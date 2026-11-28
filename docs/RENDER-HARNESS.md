@@ -170,6 +170,13 @@ Or open a screen yourself: run the Hearth scheme in the simulator with the launc
    For a state reached by tapping, pass `page` a closure and use `Render.tap`,
    `Render.tapExpectingScreen`, `Render.tapForAlert` and `Render.search`; record a `Render.gap`
    when the control is not there. The file name's number prefix decides where the image sorts.
+
+   Taps that need the top of the page go in `page(first:)`, which runs before the scroll and must
+   leave the page as it found it; `page(then:)` runs where the scroll ended. Do not swipe a sheet
+   back to its top: a swipe down on a sheet that is already at the top dismisses it, and the taps
+   that follow land on Home. `Render.scrollToTop` drags a short way and holds instead. To close an
+   editor over a page use `Render.tapTopmost`, since both may have a button of the same name.
+   `Render.tapExpectingScreen` knows a screen by its big left title (`HearthPageTitle`).
 3. **Mind the launch budget.** Update the launch count in the method's comment. If it passes 12,
    move the new screens into a new numbered method: the runner finds methods by name, there is no
    list to update. Put `CalendarDenied` in the name of a method that needs calendar access revoked.
