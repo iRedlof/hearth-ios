@@ -26,17 +26,9 @@ struct YourWidgetsHeader: View {
                     Image(systemName: "plus")
                         .font(HearthFont.callout.font.weight(.semibold))
                     Text("Add")
-                        .font(HearthFont.button.font)
                 }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(
-                    Capsule()
-                        .fill(Color.black)
-                )
             }
-            .buttonStyle(.plain)
+            .hearthInkSmall()
         }
         .padding(.horizontal, HearthMetrics.groupInset)
     }
