@@ -30,7 +30,7 @@ struct CardStylePage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: HearthMetrics.sectionSpacing) {
                 titleSection
                 previewSection
                 if let kind { scopeSection(kind) }
@@ -38,11 +38,9 @@ struct CardStylePage: View {
                 textSizeSection
                 smallPrintSection
             }
-            .padding(.bottom, 20)
+            .padding(.bottom, HearthMetrics.pagePadding)
         }
-        .background(HearthColor.page(scheme))
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
+        .hearthPageChrome()
         .task(id: shown) { await loadPreview() }
         .onDisappear { thermostat.close() }
         .alert("Couldn't save card style", isPresented: Binding(
@@ -58,11 +56,7 @@ struct CardStylePage: View {
     // MARK: - Sections
 
     private var titleSection: some View {
-        Text("Card style")
-            .font(HearthFont.largeTitle.font)
-            .foregroundStyle(HearthColor.ink(scheme))
-            .padding(.horizontal, HearthMetrics.pagePadding)
-            .padding(.top, 20)
+        HearthPageTitle("Card style")
     }
 
     /// The real widget, as it looks now, over a wallpaper-like backdrop.
@@ -91,7 +85,7 @@ struct CardStylePage: View {
 
     /// Whose style this page changes: every card's (All cards), or just this one's.
     private func scopeSection(_ kind: HomeWidgetKind) -> some View {
-        VStack(alignment: .leading, spacing: HearthMetrics.smallPadding) {
+        VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
             HearthGroup("This card uses") {
                 Picker("This card uses", selection: Binding(get: { follows }, set: { choose(follows: $0, for: kind) })) {
                     Text("Same as all cards").tag(true)
@@ -105,7 +99,7 @@ struct CardStylePage: View {
     }
 
     private var backgroundSection: some View {
-        VStack(alignment: .leading, spacing: HearthMetrics.smallPadding) {
+        VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
             HearthGroup("Background") {
                 CardBackgroundTiles(current: style.background) { save(style.with(background: $0)) }
                 if case .colour(let colour) = style.background {
@@ -138,11 +132,7 @@ struct CardStylePage: View {
     }
 
     private func helper(_ text: String) -> some View {
-        Text(text)
-            .font(HearthFont.subtitle.font)
-            .foregroundStyle(HearthColor.sub(scheme))
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, HearthMetrics.groupInset + HearthMetrics.mediumPadding)
+        HearthFootnote(text)
     }
 
     // MARK: - Preview
