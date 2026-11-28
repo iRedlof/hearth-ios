@@ -43,50 +43,48 @@ struct MultiEntityPickerView: View {
     }
 
     var body: some View {
-        List {
-            Section {
-                Text(selectionCount)
+        HearthPage(title) {
+            HearthSearchField(text: $search)
+            VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
+                HearthSectionLabel(selectionCount)
                     .accessibilityIdentifier("settings.picker.count")
                 if let limit, selected.count >= limit {
-                    Text("Remove a selected item before adding another. Existing selections stay until you remove them.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    HearthFootnote("Remove a selected item before adding another. Existing selections stay until you remove them.")
                 } else if limitBlocked {
-                    Text("Remove a selected item before adding another.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    HearthFootnote("Remove a selected item before adding another.")
                 }
-            }
-            switch phase {
-            case .loading:
-                HStack(spacing: 10) { ProgressView(); Text("Loading entities…") }.foregroundStyle(.secondary)
-            case .failed(let message):
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(message).foregroundStyle(.red)
-                    Button("Try again") { Task { await load() } }
+                switch phase {
+                case .loading:
+                    HearthLoadingGroup()
+                case .failed(let message):
+                    HearthFailureGroup(message) { Task { await load() } }
+                case .loaded:
+                    let shown = entitiesMatching(entities, query: search)
+                    if entities.isEmpty {
+                        HearthGroup { HearthTextRow("Nothing to pick from in Home Assistant") }
+                    } else if shown.isEmpty {
+                        HearthGroup { HearthTextRow("Nothing matches “\(search)”") }
+                    } else {
+                        // Names two offered entities share: those rows show the id to tell them apart.
+                        let ambiguous = ambiguousEntityNames(entities)
+                        HearthLazyGroup(shown, id: \.id) { row($0, ambiguous: ambiguous) }
+                    }
                 }
-            case .loaded:
-                let shown = entitiesMatching(entities, query: search)
-                if entities.isEmpty { Text("No matching entities found").foregroundStyle(.secondary) }
-                else if shown.isEmpty { Text("Nothing matches “\(search)”").foregroundStyle(.secondary) }
-                ForEach(shown) { row($0) }
             }
             if !missingSelections.isEmpty {
-                Section(phase == .loaded ? "Not currently found" : "Saved selections") {
-                    ForEach(missingSelections, id: \.self) { id in row(HaEntity(id: id, name: id)) }
+                HearthLazyGroup(missingSelections, id: \.self,
+                                label: phase == .loaded ? "Not currently found" : "Saved selections") { id in
+                    row(HaEntity(id: id, name: id))
                 }
             }
         }
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
-        .autocorrectionDisabled()
-        .textInputAutocapitalization(.never)
         .task { await load() }
         .alert("Couldn't save settings", isPresented: Binding(
             get: { saveError != nil }, set: { if !$0 { saveError = nil } }
         )) { Button("OK", role: .cancel) {} } message: { Text(saveError ?? "") }
     }
 
-    private func row(_ e: HaEntity) -> some View {
+    private func row(_ e: HaEntity, ambiguous: Set<String> = []) -> some View {
         Button {
             guard settingsDiscoveryCurrent(config: config, scope: requestScope, current: runtime.loadHa()) else {
                 phase = .failed("Your account changed. Reopen Settings to continue.")
@@ -101,18 +99,8 @@ struct MultiEntityPickerView: View {
                 selected = Set(edit.ids)
             } catch { saveError = friendlyError(error) }
         } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(e.name).foregroundStyle(.primary)
-                    Text(e.id).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                if selected.contains(e.id) {
-                    Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint)
-                }
-            }
-            // The whole row is the target, blank space included.
-            .contentShape(Rectangle())
+            HearthChoiceRow(e.name, subtitle: entityPickerSubtitle(e, ambiguous: ambiguous, query: search),
+                            selected: selected.contains(e.id))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("settings.picker.\(e.id)")
