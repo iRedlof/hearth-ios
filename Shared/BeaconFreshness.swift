@@ -14,7 +14,7 @@ struct BeaconMiddle<Content: View>: View {
                 .frame(height: min(maximumHeight, geometry.size.height))
                 .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, PanelMetrics.middlePadding)
     }
 }
 
@@ -28,26 +28,27 @@ struct BeaconFreshness: View {
     var ink: Color
     var interactionsEnabled: Bool = true
     var thermostatSelection: ThermostatSelectionOrigin? = nil
-    /// False when there is no check time to print (not set up, never read): the reload button
-    /// then stands alone.
+    /// False when the header has no room for the stamp: the reload button then stands alone.
     var showsStamp: Bool = true
     @Environment(\.cardStyle) private var cardStyle
 
     private var textScale: CGFloat { cardStyle.textSize.scale }
+    /// Nil when there is no check time to print (not set up, never read): never "Checked —".
+    private var checkedTime: String? { showsStamp ? panelCheckedTime(checkedAt) : nil }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: PanelMetrics.stampSpacing) {
             // "Checked …" is small print: Card style can hide it (Android `BeaconChrome.kt:248`).
-            if showsStamp && cardShowsCheckedStamp(smallPrint: cardStyle.smallPrint) {
+            if let checkedTime, cardShowsCheckedStamp(smallPrint: cardStyle.smallPrint) {
                 // Each line keeps its own width. Squeezed by a long title, the stamp used to
                 // break mid-word ("Checke" / "d"); now the title gives way instead.
-                VStack(alignment: .trailing, spacing: -1) {
+                VStack(alignment: .trailing, spacing: PanelMetrics.stampLineOverlap) {
                     Text("Checked").font(HearthFont.caption.font(scale: textScale))
-                    Text(checkedAt).font(HearthFont.caption.font(scale: textScale))
+                    Text(checkedTime).font(HearthFont.caption.font(scale: textScale))
                 }
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(ink.opacity(0.78))
+                .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity))
                 .invalidatableContent()
             }
             if interactionsEnabled && (kind != "com.rohit.hearth.thermostat" || thermostatSelection != nil) {
@@ -62,8 +63,8 @@ struct BeaconFreshness: View {
     private var refreshLabel: some View {
         Image(systemName: "arrow.clockwise")
             .font(HearthFont.footnote.font.weight(.semibold))
-            .foregroundStyle(ink.opacity(0.9))
-            .frame(width: 26, height: 26)
-            .background(ink.opacity(0.14), in: Circle())
+            .foregroundStyle(ink.opacity(PanelMetrics.reloadGlyphOpacity))
+            .frame(width: PanelMetrics.reloadButtonSize, height: PanelMetrics.reloadButtonSize)
+            .background(ink.opacity(PanelMetrics.reloadFillOpacity), in: Circle())
     }
 }

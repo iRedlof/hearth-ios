@@ -3,37 +3,47 @@ import AppIntents
 import HearthKit
 
 /// What a body shows in place of its items: one message in a well ("Connect Home Assistant",
-/// "Checking…"), and under it the one button the person can use (Connect / Sign in / Open
-/// Settings), which opens Hearth through `HaSetupIntent`. The Alarm card's setup layout.
+/// "Checking…"), and under it the one key the person can use (Connect / Sign in / Open
+/// Settings), which opens Hearth through `HaSetupIntent`. The same on every card.
 struct BeaconPanelPrompt: View {
     let prompt: PanelPrompt
     let look: BeaconLook
+    /// False in an inert sample: the key is drawn but is not a control.
+    var interactionsEnabled = true
     @Environment(\.cardTextScale) private var textScale
-
-    private var ink: Color { Color(argb: look.ink) }
 
     var body: some View {
         VStack(spacing: 0) {
             BeaconMiddle(maximumHeight: PanelMetrics.promptWellMaximumHeight) {
-                Text(prompt.message).font(HearthFont.callout.font(scale: textScale).weight(.semibold))
-                    .foregroundStyle(ink).multilineTextAlignment(.center)
-                    .lineLimit(2).minimumScaleFactor(PanelMetrics.promptMessageShrink)
-                    .padding(.horizontal, PanelMetrics.tileHorizontalPadding)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(argb: look.chipFaint),
-                                in: RoundedRectangle(cornerRadius: PanelMetrics.promptWellRadius))
+                BeaconPanelWell(look: look) {
+                    Text(prompt.message).font(HearthFont.callout.font(scale: textScale).weight(.semibold))
+                        .foregroundStyle(Color(argb: look.ink)).multilineTextAlignment(.center)
+                        .lineLimit(2).minimumScaleFactor(PanelMetrics.promptMessageShrink)
+                }
             }
             if let action = prompt.action {
-                Button(intent: HaSetupIntent(reconnect: action.reconnect)) { button(action.label) }
-                    .buttonStyle(.plain)
+                if interactionsEnabled {
+                    Button(intent: HaSetupIntent(reconnect: action.reconnect)) { BeaconPanelKey(title: action.label) }
+                        .buttonStyle(.plain)
+                } else {
+                    BeaconPanelKey(title: action.label)
+                }
             }
         }
     }
+}
 
-    private func button(_ label: String) -> some View {
-        Text(label).font(HearthFont.callout.font(scale: textScale).weight(.semibold))
-            .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(PanelMetrics.nameShrink)
-            .frame(maxWidth: .infinity).frame(height: PanelMetrics.promptButtonHeight)
-            .background(Color(argb: look.chip), in: RoundedRectangle(cornerRadius: PanelMetrics.promptButtonRadius))
+/// The recessed well a body centres between its header and its keys: the prompt's message, the
+/// Thermostat card's "Off".
+struct BeaconPanelWell<Content: View>: View {
+    let look: BeaconLook
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content()
+            .padding(.horizontal, PanelMetrics.tileHorizontalPadding)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(argb: look.chipFaint),
+                        in: RoundedRectangle(cornerRadius: PanelMetrics.promptWellRadius))
     }
 }

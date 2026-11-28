@@ -1,0 +1,117 @@
+import SwiftUI
+import HearthKit
+
+/// A rail that lists readings (Thermostat, Car): a number on top with the widget's glyph beside
+/// it, a line or two under it, a rule, then rows of name and value. It shares the status rail's
+/// insets, gradient and type; in a compact card its rows close up so that all of them stay.
+struct BeaconReadingsRail<Content: View>: View {
+    let fillARGB: UInt32
+    let compact: Bool
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            content()
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, PanelMetrics.railHorizontalPadding)
+        .padding(.vertical, compact ? PanelMetrics.railCompactVerticalPadding : PanelMetrics.railVerticalPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(BeaconRailBackground(fillARGB: fillARGB, fade: PanelMetrics.railFade))
+    }
+}
+
+/// The number a readings rail leads with ("65°", "79" + "%"), and the widget's glyph at its right.
+struct BeaconRailHero: View {
+    let value: String
+    /// Set small after the number ("%"); nil: none.
+    var unit: String? = nil
+    let icon: String
+    let ink: Color
+    @Environment(\.cardTextScale) private var textScale
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: PanelMetrics.railGlyphGap) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text(value).font(.system(size: PanelMetrics.heroSize * textScale, weight: .heavy))
+                    .tracking(PanelMetrics.heroTracking)
+                if let unit {
+                    Text(unit).font(.system(size: PanelMetrics.heroUnitSize * textScale, weight: .heavy))
+                }
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+            Image(systemName: icon).font(HearthFont.groupLabel.font)
+                .foregroundStyle(ink.opacity(PanelMetrics.heroGlyphOpacity))
+        }
+        .foregroundStyle(ink)
+        .frame(height: PanelMetrics.heroRowHeight, alignment: .leading)
+    }
+}
+
+/// A line under the hero. The first names the number ("In the room", "242 mi range"); the rest
+/// are detail in the status rail's quieter ink.
+struct BeaconRailLine: View {
+    let text: String
+    var names = false
+    let ink: Color
+    @Environment(\.cardTextScale) private var textScale
+
+    var body: some View {
+        Text(text).font(HearthFont.footnote.font(scale: textScale).weight(names ? .medium : .regular))
+            .foregroundStyle(names ? ink : ink.opacity(PanelMetrics.railDetailOpacity))
+            .lineLimit(1)
+            .frame(height: PanelMetrics.railLineHeight, alignment: .leading)
+    }
+}
+
+/// The rule between the lines and the readings.
+struct BeaconRailRule: View {
+    let ink: Color
+    let compact: Bool
+
+    var body: some View {
+        Rectangle().fill(ink.opacity(PanelMetrics.railRuleOpacity)).frame(height: 1)
+            .padding(.vertical, compact ? PanelMetrics.railCompactRulePadding : PanelMetrics.railRulePadding)
+    }
+}
+
+/// One reading: its name, and its value in bold at the right. A value that warns is heavier and
+/// underlined; one that is last known has a clock before it.
+struct BeaconRailReading: View {
+    let name: String
+    let value: String
+    var warns = false
+    var lastKnown = false
+    let ink: Color
+    let compact: Bool
+    @Environment(\.cardTextScale) private var textScale
+
+    var body: some View {
+        HStack(spacing: PanelMetrics.railRowGap) {
+            Text(name).font(HearthFont.footnote.font(scale: textScale))
+                .foregroundStyle(ink.opacity(PanelMetrics.railDetailOpacity)).lineLimit(1)
+            Spacer(minLength: 0)
+            HStack(spacing: PanelMetrics.railRowGap) {
+                if lastKnown {
+                    Image(systemName: "clock").font(HearthFont.caption.font)
+                        .foregroundStyle(ink.opacity(PanelMetrics.railDetailOpacity))
+                }
+                Text(value).font(HearthFont.footnote.font(scale: textScale).weight(warns ? .heavy : .bold))
+                    .foregroundStyle(ink).underline(warns)
+                    .lineLimit(1).minimumScaleFactor(PanelMetrics.railValueShrink)
+            }
+            .layoutPriority(1)
+        }
+        .beaconRailRow(compact: compact)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name), \(value)\(lastKnown ? ", last known" : "")")
+    }
+}
+
+extension View {
+    /// The height of one row of a readings rail.
+    func beaconRailRow(compact: Bool) -> some View {
+        frame(height: compact ? PanelMetrics.railCompactRowHeight : PanelMetrics.railRowHeight)
+    }
+}
