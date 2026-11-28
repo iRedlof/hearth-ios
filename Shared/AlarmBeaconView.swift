@@ -20,11 +20,11 @@ public struct AlarmBeaconView: View {
     private var hasOrigin: Bool { !snap.requestScope.isEmpty && !snap.alarmRevision.isEmpty }
     private var textScale: CGFloat { look.textScale }
     private var doorStatusColor: Color {
-        if snap.doorStale || snap.doorError != nil { return surfaceInk.opacity(0.78) }
+        if snap.doorStale || snap.doorError != nil { return surfaceInk.opacity(PanelMetrics.secondaryOpacity) }
         switch snap.doorLocked {
         case .some(true):  return Color(argb: look.secure)  // green when locked
         case .some(false): return Color(argb: look.alert)   // red when unlocked
-        case nil:          return surfaceInk.opacity(0.75)  // unknown / in-transit
+        case nil:          return surfaceInk.opacity(PanelMetrics.secondaryOpacity)  // unknown / in-transit
         }
     }
 
@@ -38,54 +38,57 @@ public struct AlarmBeaconView: View {
     /// The shared rail. At a large text size the glyph and the state shrink before the line under
     /// them is given up; that line stays whole ("Armed at 8:36 AM" a little smaller, or wrapped)
     /// and the unreachable line is said in fewer words ("Can't reach home").
-    private var rail: some View {
-        BeaconStatusRail(icon: glyphSymbol, word: snap.stateWord, wordLines: Self.stateWordLines,
-                         longWord: snap.stateWord.count > Self.longStateWord,
-                         detail: beaconRailDetail(snap.commandFeedback ?? snap.detail),
-                         fillARGB: snap.tone.fillARGB, inkARGB: snap.tone.inkARGB,
-                         detailAccessibilityLabel: snap.commandError ?? snap.commandFeedback ?? snap.detail)
+    @ViewBuilder private var rail: some View {
+        if snap.setup {
+            // Not set up reads the same on every card.
+            BeaconStatusRail(panelSetupRail(icon: glyphSymbol))
+        } else {
+            BeaconStatusRail(icon: glyphSymbol, word: snap.stateWord, wordLines: Self.stateWordLines,
+                             longWord: snap.stateWord.count > Self.longStateWord,
+                             detail: beaconRailDetail(snap.commandFeedback ?? snap.detail),
+                             fillARGB: snap.tone.fillARGB, inkARGB: snap.tone.inkARGB,
+                             detailAccessibilityLabel: snap.commandError ?? snap.commandFeedback ?? snap.detail)
+        }
     }
 
     /// "Armed home" may take two lines; a state longer than this is set in the smaller size.
     private static let stateWordLines = 2
     private static let longStateWord = 10
+    private static let kind = "com.rohit.hearth.alarm"
+    private static let setupMessage = "Set up home alarm"
 
     // MARK: Right — the body (home, door, actions), painted by the Card style
+    /// The shared body: its header, and in place of the doors the shared prompt until the alarm
+    /// is set up. The doors keep their own gap above and below, so the body adds none.
     private var surface: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 6) {
-                Text(alarmTitle).font(.system(size: 16 * textScale, weight: .bold)).foregroundStyle(surfaceInk).lineLimit(1)
-                    .minimumScaleFactor(Self.titleShrink).layoutPriority(1)
-                Spacer(minLength: 2)
-                BeaconFreshness(checkedAt: snap.checkedAt, kind: "com.rohit.hearth.alarm", ink: surfaceInk)
-            }
-            if let garage = snap.garage, snap.compactDoorRows {
-                compactDoorRows(garage)
-            } else {
-                BeaconMiddle(maximumHeight: 72) {
-                    if snap.setup {
-                        Text("Set up home alarm").font(HearthFont.callout.font(scale: textScale).weight(.semibold)).foregroundStyle(surfaceInk)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Color(argb: look.chipFaint), in: RoundedRectangle(cornerRadius: 13))
-                    } else {
-                        doorRow
-                    }
+        BeaconPanelBody(title: alarmTitle, kind: Self.kind, checked: panelCheckedTime(snap.checkedAt),
+                        notice: nil, prompt: setupPrompt, itemsGap: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                if let garage = snap.garage, snap.compactDoorRows {
+                    compactDoorRows(garage)
+                } else {
+                    BeaconMiddle(maximumHeight: PanelMetrics.promptWellMaximumHeight) { doorRow }
                 }
-            }
-            if snap.setup || snap.error.map(beaconNeedsSettings) == true || snap.error.map(beaconNeedsSignIn) == true {
-                Button(intent: HaSetupIntent(reconnect: snap.needsSignIn)) {
-                    Text(snap.needsSignIn ? "Sign in" : snap.setup ? "Connect" : "Open Settings")
-                        .font(HearthFont.callout.font(scale: textScale).weight(.semibold)).foregroundStyle(surfaceInk)
-                        .frame(maxWidth: .infinity).frame(height: AlarmCardMetrics.actionHeight)
-                        .background(Color(argb: look.chip), in: RoundedRectangle(cornerRadius: 10))
-                }.buttonStyle(.plain)
-            } else {
-                actionsRow
+                if needsRecovery { recoveryKey } else { actionsRow }
             }
         }
-        .padding(.horizontal, 13).padding(.top, AlarmCardMetrics.surfaceTopPadding)
-        .padding(.bottom, AlarmCardMetrics.surfaceBottomPadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var setupPrompt: PanelPrompt? {
+        guard snap.setup else { return nil }
+        return PanelPrompt(message: Self.setupMessage,
+                           action: panelRecoveryAction(setup: true, needsSignIn: snap.needsSignIn))
+    }
+
+    /// Only the person can put it right: the key opens Hearth instead of arming.
+    private var needsRecovery: Bool {
+        snap.error.map(beaconNeedsSettings) == true || snap.error.map(beaconNeedsSignIn) == true
+    }
+
+    private var recoveryKey: some View {
+        Button(intent: HaSetupIntent(reconnect: snap.needsSignIn)) {
+            BeaconPanelKey(title: panelRecoveryAction(setup: false, needsSignIn: snap.needsSignIn).label)
+        }.buttonStyle(.plain)
     }
 
     /// Front door over garage, sized for the height actually left between the header and the arm
@@ -116,10 +119,10 @@ public struct AlarmBeaconView: View {
                     Label("No door selected", systemImage: "questionmark.circle")
                         .font(HearthFont.groupLabel.font(scale: textScale).weight(.semibold)).foregroundStyle(surfaceInk)
                     Text("Choose a door in Settings").font(HearthFont.footnote.font(scale: textScale))
-                        .foregroundStyle(surfaceInk.opacity(0.8))
+                        .foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(argb: look.chipFaint), in: RoundedRectangle(cornerRadius: 11))
+                .background(Color(argb: look.chipFaint), in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
             }.buttonStyle(.plain)
         }
     }
@@ -127,7 +130,8 @@ public struct AlarmBeaconView: View {
     private var selectedDoorRow: some View {
         HStack(spacing: 8) {
             Image(systemName: doorIcon)
-                .font(HearthFont.cardHeading.font).foregroundStyle(surfaceInk.opacity(0.9)).frame(width: 20)
+                .font(HearthFont.cardHeading.font).foregroundStyle(surfaceInk.opacity(PanelMetrics.heroGlyphOpacity))
+                .frame(width: Self.doorIconWidth)
             VStack(alignment: .leading, spacing: 1) {
                 Text(snap.doorName).font(HearthFont.groupLabel.font(scale: textScale).weight(.semibold)).foregroundStyle(surfaceInk).lineLimit(1)
                     .minimumScaleFactor(Self.doorTextShrink)
@@ -135,16 +139,17 @@ public struct AlarmBeaconView: View {
                 Text(snap.doorState).font(HearthFont.footnote.font(scale: textScale).weight(.semibold)).foregroundStyle(doorStatusColor).lineLimit(1)
                 if let since = snap.doorSince {
                     Text(snap.doorStale ? since.replacingOccurrences(of: "Last checked ", with: "") : since)
-                        .font(HearthFont.caption.font(scale: textScale)).foregroundStyle(surfaceInk.opacity(0.75)).lineLimit(1)
+                        .font(HearthFont.caption.font(scale: textScale))
+                        .foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
                         .minimumScaleFactor(Self.doorTextShrink)
                         .accessibilityLabel(since)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             doorControl(compact: nil)
         }
-        .padding(9)
+        .padding(Self.doorRowPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(argb: look.chipFaint), in: RoundedRectangle(cornerRadius: 11))
+        .background(Color(argb: look.chipFaint), in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(doorAccessibilityText)
     }
@@ -166,7 +171,8 @@ public struct AlarmBeaconView: View {
                 doorLabel(snap.doorError.map(beaconNeedsSignIn) == true ? "Sign in" : "Settings", compact: compact)
             }.buttonStyle(.plain)
         } else if snap.commandPending && snap.doorLocked != nil {
-            doorLabel(snap.doorLocked == true ? "Unlock" : "Lock", compact: compact).opacity(0.7)
+            doorLabel(snap.doorLocked == true ? "Unlock" : "Lock", compact: compact)
+                .opacity(PanelMetrics.keyPendingOpacity)
         }
     }
 
@@ -175,8 +181,10 @@ public struct AlarmBeaconView: View {
             AlarmCompactDoorLabel(text: text, ink: surfaceInk, fill: Color(argb: look.chip), layout: compact)
         } else {
             Text(text).font(HearthFont.groupLabel.font(scale: textScale).weight(.semibold)).lineLimit(1)
-                .foregroundStyle(surfaceInk).padding(.horizontal, 8).frame(height: 32)
-                .background(Color(argb: look.chip), in: RoundedRectangle(cornerRadius: 9))
+                .foregroundStyle(surfaceInk).padding(.horizontal, AlarmDoorRowsMetrics.buttonHorizontalPadding)
+                .frame(height: Self.doorButtonHeight)
+                .background(Color(argb: look.chip),
+                            in: RoundedRectangle(cornerRadius: AlarmDoorRowsMetrics.buttonCornerRadius))
                 .fixedSize(horizontal: true, vertical: false)
         }
     }
@@ -195,15 +203,16 @@ public struct AlarmBeaconView: View {
     }
 
     private var actionsRow: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: PanelMetrics.keySpacing) {
             if snap.actionSlots.isEmpty {
                 Text(snap.commandPending ? "Updating…" : snap.stale || snap.error != nil ? "Refresh to check" : "No supported controls")
-                    .font(HearthFont.footnote.font(scale: textScale)).foregroundStyle(surfaceInk.opacity(0.75))
-                    .frame(maxWidth: .infinity).frame(height: AlarmCardMetrics.actionHeight)
+                    .font(HearthFont.footnote.font(scale: textScale))
+                    .foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
+                    .frame(maxWidth: .infinity).frame(height: PanelMetrics.keyHeight)
             }
             ForEach(snap.actionSlots, id: \.self) { action in
                 if !hasOrigin || !snap.actions.contains(action) {
-                    actionLabel(action).opacity(snap.commandPending ? 0.7 : 1)
+                    actionLabel(action).opacity(snap.commandPending ? PanelMetrics.keyPendingOpacity : 1)
                 } else if action.needsConfirm {
                     Button(intent: AlarmGatedIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) { actionLabel(action) }
                         .buttonStyle(.plain)
@@ -215,34 +224,18 @@ public struct AlarmBeaconView: View {
         }
     }
 
-    /// A pill styled like the Android action button (now with an icon); Disarm is the bright "primary" pill.
-    /// Two pills side by side at a large text size have no room for icon and label: the label
-    /// keeps its full size and the icon goes first, then the label shrinks; it is never cut
-    /// ("Arm ho…").
+    /// The shared key, with the action's icon; Disarm is the bright primary one. Two keys side by
+    /// side at a large text size have no room for icon and label: the key gives up the icon
+    /// first, then shrinks the label; it is never cut ("Arm ho…").
     private func actionLabel(_ action: AlarmAction) -> some View {
-        let primary = (action == .disarm)
-        let title = Text(action.label).font(HearthFont.groupLabel.font(scale: textScale).weight(.semibold)).lineLimit(1)
-        return ViewThatFits(in: .horizontal) {
-            // The first two test their natural width: a truncating Text would always "fit".
-            HStack(spacing: 5) {
-                Image(systemName: armIcon(action)).font(HearthFont.caption.font.weight(.semibold))
-                title.fixedSize()
-            }
-            title.fixedSize()
-            title.minimumScaleFactor(Self.actionLabelShrink)
-        }
-        .padding(.horizontal, Self.actionLabelPadding)
-        .foregroundStyle(primary ? Color(argb: look.chipPrimaryInk) : surfaceInk)
-        .frame(maxWidth: .infinity).frame(height: AlarmCardMetrics.actionHeight)
-        .background(Color(argb: primary ? look.chipPrimary : look.chip),
-                    in: RoundedRectangle(cornerRadius: 10))
+        BeaconPanelKey(title: action.label, icon: armIcon(action), style: action == .disarm ? .primary : .plain)
     }
 
-    private static let titleShrink: CGFloat = 0.8
-    private static let actionLabelShrink: CGFloat = 0.7
-    private static let actionLabelPadding: CGFloat = 3
     /// The single door row's name and "since" line shrink this far before they are cut.
     private static let doorTextShrink: CGFloat = 0.8
+    private static let doorRowPadding: CGFloat = 9
+    private static let doorButtonHeight: CGFloat = 32
+    private static let doorIconWidth: CGFloat = 20
 
     private func armIcon(_ action: AlarmAction) -> String {
         switch action {

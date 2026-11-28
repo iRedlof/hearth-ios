@@ -36,11 +36,11 @@ struct AlarmGarageRowView: View {
 
     /// The lock row's rule: green when shut, red when open, plain ink while moving, unknown or last known.
     private var statusColor: Color {
-        if garage.stale || garage.error != nil || garage.moving { return ink.opacity(0.78) }
+        if garage.stale || garage.error != nil || garage.moving { return ink.opacity(PanelMetrics.secondaryOpacity) }
         switch garage.open {
         case .some(false): return Color(argb: look.secure)
         case .some(true): return Color(argb: look.alert)
-        case nil: return ink.opacity(0.75)
+        case nil: return ink.opacity(PanelMetrics.secondaryOpacity)
         }
     }
 

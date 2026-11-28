@@ -1,23 +1,23 @@
 import Foundation
 
-/// Fixed vertical parts of the Alarm card's body, shared by the view and the layout tests.
+/// Fixed vertical parts of the Alarm card's body, shared by the view and the layout tests. They
+/// are the parts every card's body has (`PanelLayout`).
 public enum AlarmCardMetrics {
-    public static let surfaceTopPadding = 11.0
-    public static let surfaceBottomPadding = 6.0
+    public static let surfaceTopPadding = PanelLayout.bodyTopPadding
+    public static let surfaceBottomPadding = PanelLayout.bodyBottomPadding
     /// The full-width Arm / Disarm button under the door rows.
-    public static let actionHeight = 34.0
+    public static let actionHeight = PanelLayout.keyHeight
 }
 
 /// The two compact door rows (front door, garage) in the middle of a medium Alarm card.
 public enum AlarmDoorRowsMetrics {
     public static let rowCount = 2
-    /// Clear space above and below the pair of rows.
-    public static let margin = 5.0
+    /// Clear space above and below the pair of rows: the gap every body keeps between its sections.
+    public static let margin = PanelLayout.sectionGap
     public static let rowSpacing = 4.0
     public static let maximumRowHeight = 38.0
     public static let rowVerticalPadding = 1.5
     public static let rowHorizontalPadding = 7.0
-    public static let rowCornerRadius = 9.0
     /// `HearthFont.groupLabel` and `.caption`, before the card's text size.
     public static let nameSize = 13.0
     public static let statusSize = 11.0
