@@ -74,12 +74,14 @@ public struct IconTile: View {
     }
 
     public var body: some View {
-        RoundedRectangle(cornerRadius: HearthMetrics.iconTileRadius)
+        RoundedRectangle(cornerRadius: HearthMetrics.iconTileRadius, style: .continuous)
             .fill(hue.fill(colorScheme))
             .frame(width: HearthMetrics.iconTile, height: HearthMetrics.iconTile)
             .overlay(
+                // The tile is a fixed size, so its symbol is too: one that grew with Dynamic Type
+                // spilled out of the tile and over the row's text at the largest sizes.
                 Image(systemName: systemName)
-                    .font(HearthFont.iconMedium.font)
+                    .font(HearthFont.iconMedium.font(fixedSize: HearthMetrics.iconMedium))
                     .foregroundStyle(hue.ink(colorScheme))
             )
     }
