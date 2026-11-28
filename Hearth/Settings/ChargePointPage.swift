@@ -494,6 +494,8 @@ struct ChargePointPage: View {
             minutesLeft: minutesLeft,
             lastAttempt: attempt,
             lastAction: cp.lastAction,
+            lastUnauthorized: cp.lastUnauthorized,
+            hoursSinceRenewal: cpHoursSinceRenewal(renewedAtMs: session.renewedAt, now: Date()),
             appVersion: info?["CFBundleShortVersionString"] as? String ?? "—",
             build: info?["CFBundleVersion"] as? String ?? "—"
         )

@@ -131,6 +131,21 @@ public enum CpLog {
         logger.log("CP action=\(action, privacy: .public) sent=\(requestSent, privacy: .public) host=\(host ?? "none", privacy: .private) status=\(status ?? 0, privacy: .public) outcome=\(outcome, privacy: .public)")
         #endif
     }
+
+    /// One line per HTTP 401, naming the request and what it did to the session. The request is a
+    /// fixed purpose name and the effect an enum raw value; the host is `.private`. No secret.
+    public static func unauthorized(request: String, host: String?, effect: String) {
+        #if canImport(os)
+        logger.error("CP 401 request=\(request, privacy: .public) host=\(host ?? "unknown", privacy: .private) effect=\(effect, privacy: .public)")
+        #endif
+    }
+
+    /// The daily session renewal is best-effort (Android logs and carries on); say why it failed.
+    public static func renewFailed(reason: String) {
+        #if canImport(os)
+        logger.log("CP renew failed reason=\(reason, privacy: .public)")
+        #endif
+    }
 }
 
 /// The last ChargePoint action the phone attempted, described without any secret. Shown in the
@@ -212,17 +227,31 @@ public struct CpDiagnosticsInput: Sendable, Equatable {
     public let lastAttempt: CpDiagnosticsAttempt?
     /// The last action the phone attempted (tap or Auto arm), secret-free. Nil if none recorded.
     public let lastAction: CpActionRecord?
+    /// The last request ChargePoint answered with 401 and what it did to the session. Nil if none.
+    public let lastUnauthorized: CpUnauthorizedRecord?
+    /// Whole hours since the long-lived cookie was last minted. Nil when it never was.
+    public let hoursSinceRenewal: Int?
     public let appVersion: String
     public let build: String
 
     public init(tokenPresent: Bool, userIDPresent: Bool, expired: Bool, minutesLeft: Int?,
                 lastAttempt: CpDiagnosticsAttempt?, lastAction: CpActionRecord? = nil,
+                lastUnauthorized: CpUnauthorizedRecord? = nil, hoursSinceRenewal: Int? = nil,
                 appVersion: String, build: String) {
         self.tokenPresent = tokenPresent; self.userIDPresent = userIDPresent; self.expired = expired
         self.minutesLeft = minutesLeft; self.lastAttempt = lastAttempt; self.lastAction = lastAction
+        self.lastUnauthorized = lastUnauthorized; self.hoursSinceRenewal = hoursSinceRenewal
         self.appVersion = appVersion; self.build = build
     }
 }
+
+/// Whole hours since the session was last renewed, for Diagnostics. Nil when it never was.
+public func cpHoursSinceRenewal(renewedAtMs: Int64, now: Date) -> Int? {
+    guard renewedAtMs > 0 else { return nil }
+    let elapsedMs = Int64((now.timeIntervalSince1970 * 1000).rounded()) - renewedAtMs
+    return Int(max(elapsedMs, 0) / cpMillisecondsPerHour)
+}
+private let cpMillisecondsPerHour: Int64 = 60 * 60 * 1000
 
 /// Pure builder for the copyable diagnostics text. Deterministic; no secrets by construction.
 public func cpDiagnosticsText(_ input: CpDiagnosticsInput) -> String {
@@ -238,6 +267,15 @@ public func cpDiagnosticsText(_ input: CpDiagnosticsInput) -> String {
         } else {
             lines.append("Token valid for: unknown")
         }
+        lines.append("Session renewed: \(input.hoursSinceRenewal.map { "\($0) h ago" } ?? "never")")
+    }
+    if let refusal = input.lastUnauthorized {
+        // Names the request that ChargePoint refused, so an unexpected sign-out explains itself.
+        lines.append("Last 401: \(refusal.request) at \(HearthTimeFormatter.shortTime(refusal.at))")
+        lines.append("401 host: \(refusal.host ?? "unknown")")
+        lines.append("401 effect: \(refusal.effectText)")
+    } else {
+        lines.append("Last 401: none recorded")
     }
     if let attempt = input.lastAttempt {
         lines.append("Last read: \(attempt.at)")

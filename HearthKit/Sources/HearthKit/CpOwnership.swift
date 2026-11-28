@@ -251,6 +251,8 @@ public struct CpStoreSnapshot: Sendable, Equatable {
     public var providerActionable: Bool? = nil
     /// The last attempted action (tap or Auto arm), secret-free, for the Diagnostics block.
     public var lastAction: CpActionRecord? = nil
+    /// The last request ChargePoint answered with 401, secret-free, for the Diagnostics block.
+    public var lastUnauthorized: CpUnauthorizedRecord? = nil
 
     public var settingsOrigin: CpSettingsOrigin { CpSettingsOrigin(context: context) }
 
@@ -260,17 +262,28 @@ public struct CpStoreSnapshot: Sendable, Equatable {
         get throws {
             let provider = reading?.provider
             return CpState(signedOut: !session.isSignedIn,
-                account: cpAccount(hasSession: session.userId > 0 && !session.token.isEmpty,
-                    expired: session.expired, joinExpired: session.joinExpired),
+                account: cpAccount(hasSession: session.hasCredential,
+                    expired: session.expired, joinExpired: joinNeedsSignIn),
                 location: location, now: provider?.availability, waitlist: provider?.waitlist ?? .notQueued,
                 charging: provider?.charging, autoOn: run.armed,
                 floors: provider?.floors ?? [], snoozesLeft: provider?.snoozesLeft)
         }
     }
 
+    /// The account host refused Join and there is nothing in line to show instead: the card asks
+    /// for a sign-in. While in line or charging the card keeps showing that (Android `cantJoin`
+    /// only replaces the idle card), since the offer's answers do not need the account host.
+    private var joinNeedsSignIn: Bool {
+        guard session.joinExpired, let provider = reading?.provider else { return session.joinExpired }
+        if provider.charging != nil { return false }
+        if case .inLine = provider.waitlist { return false }
+        return true
+    }
+
     public func displaySnapshot(now: Date = .now) throws -> CpSnapshot {
         guard now.timeIntervalSinceReferenceDate.isFinite else { throw CpStateStoreError.invalidClock }
-        var display = cpSnapshot(try viewState, email: session.email,
+        let state = try viewState
+        var display = cpSnapshot(state, email: session.email,
             checkedAt: reading.map { cpClockString($0.observedAt) } ?? "—", now: now)
         if run.snoozeUsed, case let .inLine(_, phase, _, _, _) = reading?.provider.waitlist,
            phase == "ACCEPT_PENDING" || CP_HELD.contains(phase) {

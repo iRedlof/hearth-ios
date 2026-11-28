@@ -2,8 +2,9 @@ import Foundation
 
 /// The persisted ChargePoint web session. Ported from Android `CpSession` — the `coulomb_sess`
 /// cookie IS the credential (no OAuth/bearer); it rolls on every response. `userId`/`email` come
-/// from the profile call at sign-in. `expired` = full sign-out needed; `joinExpired` = view-only
-/// (the account host dropped but the map still answers).
+/// from the profile call at sign-in. `expired` = the map host answered 401: sign in again (a later
+/// good map read clears it). `joinExpired` = the account host refused Join while the map still
+/// answers: sign in again to join, everything else carries on. See `cpUnauthorizedEffect`.
 public struct CpSession: Sendable, Equatable, Codable {
     public var token: String
     public var userId: Int64
@@ -19,6 +20,18 @@ public struct CpSession: Sendable, Equatable, Codable {
     }
 
     public var isSignedIn: Bool { !token.isEmpty && userId != 0 && !expired }
+    /// A kept cookie and account, whatever ChargePoint last said about them. Android keeps reading
+    /// with these after a 401 (`CpSession.auth`), so a good read can show the session is alive again.
+    public var hasCredential: Bool { !token.isEmpty && userId != 0 }
+}
+
+/// Re-mint the six-month cookie when the last one is older than this (Android `CP_RENEW_AFTER_MS`).
+public let CP_RENEW_AFTER_MS: Int64 = 20 * 60 * 60 * 1000
+
+/// Whether the long-lived cookie is due to be minted again. `lastRenewedMs` is 0 when it never was.
+/// Ported from Android `cpShouldRenew` (ChargePoint.kt).
+public func cpShouldRenew(lastRenewedMs: Int64, nowMs: Int64) -> Bool {
+    lastRenewedMs <= 0 || nowMs - lastRenewedMs >= CP_RENEW_AFTER_MS
 }
 
 public let CP_REFUSED = "ChargePoint refused the request"
@@ -190,11 +203,22 @@ public struct CpClient: Sendable {
     }
 
     /// Extract a cookie value by name from a `Set-Cookie` header (value runs to the next `;`).
+    /// The name must start the header or follow a separator, so another cookie whose name merely
+    /// ends in `name` is not mistaken for it (Android `cpCookieValue`).
     static func cookieValue(_ header: String, _ name: String) -> String? {
-        guard let r = header.range(of: "\(name)=") else { return nil }
-        let value = header[r.upperBound...].prefix { $0 != ";" && $0 != "," && $0 != " " }
-        return value.isEmpty ? nil : String(value)
+        var search = header.startIndex..<header.endIndex
+        while let found = header.range(of: "\(name)=", range: search) {
+            let startsName = found.lowerBound == header.startIndex ||
+                cookieSeparators.contains(header[header.index(before: found.lowerBound)])
+            if startsName {
+                let value = header[found.upperBound...].prefix { !cookieSeparators.contains($0) }
+                return value.isEmpty ? nil : String(value)
+            }
+            search = found.upperBound..<header.endIndex
+        }
+        return nil
     }
+    private static let cookieSeparators: Set<Character> = [";", ",", " "]
 }
 
 /// Parse the `profile/user` response into (userId, email) — used at sign-in to validate the captured

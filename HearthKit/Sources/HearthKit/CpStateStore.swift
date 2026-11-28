@@ -41,6 +41,9 @@ public struct CpStateStore: Sendable {
         /// The last attempted action, secret-free, surfaced only in Diagnostics. Optional so records
         /// persisted before this field existed still decode (as nil).
         var lastAction: CpActionRecord?
+        /// The last request ChargePoint answered with 401, secret-free, surfaced only in
+        /// Diagnostics. Optional so records persisted before this field existed still decode.
+        var lastUnauthorized: CpUnauthorizedRecord?
 
         init(session: CpSession, location: CpLocation?, run: CpRun, alerts: CpAlertPrefs, udid: String) {
             self.session = session; self.location = location; runWire = cpRunToWire(run)
@@ -62,6 +65,7 @@ public struct CpStateStore: Sendable {
                 value.providerActionable = journal.observation == nil ? nil : journal.actionable
             }
             value.lastAction = lastAction
+            value.lastUnauthorized = lastUnauthorized
             return value
         }
         mutating func rotate(account: Bool = false, selection: Bool = false, run: Bool = false,
@@ -330,7 +334,9 @@ public struct CpStateStore: Sendable {
         try requireFinite(now)
         return try locked {
             var stored = try read()
-            guard stored.context == expected, stored.session.isSignedIn else { return nil }
+            // Android reads with the kept cookie even after a 401 (`CpSession.auth`), so a good map
+            // read can show the session is alive again. Only the status read is admitted meanwhile.
+            guard stored.context == expected, stored.session.hasCredential else { return nil }
             let expiry = now.addingTimeInterval(Self.readLease)
             guard expiry.timeIntervalSinceReferenceDate.isFinite,
                   expiry.timeIntervalSince(now) == Self.readLease else { throw CpStateStoreError.invalidClock }
@@ -373,6 +379,16 @@ public struct CpStateStore: Sendable {
             stored.journal!.actionRevision = UUID().uuidString
             try write(stored)
             return stored.snapshot
+        }
+    }
+
+    /// Give back a read lease that published nothing (the daily session renewal).
+    public func endRead(owner: CpReadOwner) throws {
+        try locked {
+            var stored = try read()
+            guard stored.activeRead == owner else { return }
+            stored.activeRead = nil
+            try write(stored)
         }
     }
 
@@ -536,7 +552,8 @@ public struct CpStateStore: Sendable {
             if case .signIn(let owner) = admission.authority {
                 guard authorityCurrent(stored, authority: .signIn(owner), now: now),
                       stored.journal!.candidate?.credentialRevision == admission.credentialRevision else { return false }
-                if let cookie = metadata.cookie, !cookie.isEmpty, cookie != stored.journal!.candidate!.token {
+                if Self.successStatuses.contains(metadata.status),
+                   let cookie = metadata.cookie, !cookie.isEmpty, cookie != stored.journal!.candidate!.token {
                     stored.journal!.candidate!.token = cookie
                     stored.journal!.candidate!.credentialRevision = UUID().uuidString
                 }
@@ -547,30 +564,68 @@ public struct CpStateStore: Sendable {
             guard admission.credentialRevision == stored.journal?.credentialRevision else { return false }
             stored.journal!.lastResponseStatus = metadata.status
             stored.journal!.lastResponseHost = metadata.host
-            var changed = false
+            let current = authorityCurrent(stored, authority: admission.authority, now: now)
             var expiredNow = false
-            if let cookie = metadata.cookie, !cookie.isEmpty, cookie != stored.session.token {
-                stored.session.token = cookie; stored.journal!.credentialRevision = UUID().uuidString
-                changed = true
+            if Self.successStatuses.contains(metadata.status) {
+                try applySuccess(&stored, admission: admission, cookie: metadata.cookie, current: current, now: now)
+            } else if metadata.status == Self.unauthorizedStatus, current {
+                expiredNow = applyUnauthorized(&stored, admission: admission, host: metadata.host, now: now)
             }
-            if metadata.status == 401, authorityCurrent(stored, authority: admission.authority, now: now) {
-                stored.session.expired = true
-                stored.journal!.actionable = false
-                stored.journal!.actionRevision = UUID().uuidString
-                stored.journal!.credentialRevision = UUID().uuidString
-                stored.activeRead = nil
-                if stored.journal!.operation?.stage == .admitted {
-                    stored.journal!.operation!.stage = .uncertain
-                    stored.journal!.operation!.reconciliationAfter = now
-                    stored.journal!.feedback = .noResponse
-                    if let operation = stored.journal!.operation { parkAutomaticFailure(&stored, operation: operation) }
-                }
-                changed = true
-                expiredNow = true
-            }
-            if changed || stored.journal!.lastResponseStatus != nil { try write(stored) }
+            try write(stored)
             if expiredNow { synchronousAlert(.signedOut, stored.snapshot) }
             return true
+        }
+    }
+
+    private static let successStatuses = 200..<300
+    private static let unauthorizedStatus = 401
+
+    /// A good reply: keep the cookie ChargePoint rolled, and note what the reply proves. Android
+    /// reads `Set-Cookie` only after the status check (`CpClient.send`), so a refusal can never
+    /// replace a working cookie with the one it carries.
+    private func applySuccess(_ stored: inout Stored, admission: CpDispatchAdmission, cookie: String?,
+                              current: Bool, now: Date) throws {
+        if let cookie, !cookie.isEmpty, cookie != stored.session.token {
+            stored.session.token = cookie; stored.journal!.credentialRevision = UUID().uuidString
+        }
+        guard current else { return }
+        switch admission.purpose {
+        case .status:
+            // The map answered, so the session works: drop a stale 401 verdict (Android `markLive`).
+            stored.session.expired = false
+        case .renew:
+            stored.session.renewedAt = try epochMilliseconds(now)
+        default: break
+        }
+    }
+
+    /// A 401 from the owner of the current request. Returns whether the session expired just now,
+    /// so the person is told once (Android notifies only on the first read that finds it signed out).
+    private func applyUnauthorized(_ stored: inout Stored, admission: CpDispatchAdmission, host: String?,
+                                   now: Date) -> Bool {
+        let effect = cpUnauthorizedEffect(admission.purpose)
+        let request = admission.purpose.diagnosticName
+        stored.lastUnauthorized = CpUnauthorizedRecord(request: request, host: host, at: now, effect: effect)
+        CpLog.unauthorized(request: request, host: host, effect: effect.rawValue)
+        switch effect {
+        case .kept: return false
+        case .joinOnly:
+            stored.session.joinExpired = true
+            return false
+        case .signedOut:
+            let wasExpired = stored.session.expired
+            stored.session.expired = true
+            stored.journal!.actionable = false
+            stored.journal!.actionRevision = UUID().uuidString
+            stored.journal!.credentialRevision = UUID().uuidString
+            stored.activeRead = nil
+            if stored.journal!.operation?.stage == .admitted {
+                stored.journal!.operation!.stage = .uncertain
+                stored.journal!.operation!.reconciliationAfter = now
+                stored.journal!.feedback = .noResponse
+                if let operation = stored.journal!.operation { parkAutomaticFailure(&stored, operation: operation) }
+            }
+            return !wasExpired
         }
     }
 
@@ -641,7 +696,8 @@ public struct CpStateStore: Sendable {
         try requireFinite(now)
         return try locked {
             var stored = try read()
-            guard sameMode(stored.context, origin.context), stored.session.isSignedIn, !stored.session.joinExpired,
+            // A lapsed account host stops Join only; accepting and snoozing use the portal host.
+            guard sameMode(stored.context, origin.context), stored.session.isSignedIn,
                   stored.journal!.operation == nil, stored.journal!.actionable,
                   stored.snapshot.renderedOrigin == origin, let observation = stored.journal!.observation,
                   withinSavedLocation(stored, observation: observation) else { return nil }
@@ -716,7 +772,7 @@ public struct CpStateStore: Sendable {
     private func claim(_ stored: inout Stored, origin: CpRenderedOrigin, action: CpOwnedAction,
                        cause: CpOperationCause, now: Date) -> CpClaimResult {
         let journal = stored.journal!
-        guard stored.session.isSignedIn, !stored.session.joinExpired, stored.location != nil,
+        guard stored.session.isSignedIn, !joinNeedsSignIn(stored, action: action), stored.location != nil,
               sameScope(stored.context, origin.context), journal.queueRevision == origin.queueRevision,
               journal.assignmentRevision == origin.assignmentRevision, journal.actionRevision == origin.actionRevision,
               journal.observationID == origin.observationID, origin.observationID != nil, journal.actionable,
@@ -764,7 +820,8 @@ public struct CpStateStore: Sendable {
     /// The specific, secret-free reason a local claim would be refused. MUST mirror the guards in
     /// `claim` so Diagnostics names the predicate that actually dropped the tap. No value is read.
     private func claimDropReason(_ stored: Stored, origin: CpRenderedOrigin, action: CpOwnedAction, now: Date) -> String {
-        guard stored.session.isSignedIn, !stored.session.joinExpired else { return "Signed out" }
+        guard stored.session.isSignedIn else { return "Signed out" }
+        guard !joinNeedsSignIn(stored, action: action) else { return "Sign in again to join" }
         guard stored.location != nil else { return "No saved location" }
         let journal = stored.journal!
         guard sameScope(stored.context, origin.context) else { return "Selection changed" }
@@ -778,6 +835,11 @@ public struct CpStateStore: Sendable {
         if action != .stop, !selectedQueue(stored, observation: observation) { return "No live waitlist entry" }
         if !permits(action, observation: observation, now: now) { return "Offer not ready" }
         return "Details changed"
+    }
+
+    /// Android's can't-join: the account host refused Join, so only Join waits for a new sign-in.
+    private func joinNeedsSignIn(_ stored: Stored, action: CpOwnedAction) -> Bool {
+        action == .join && stored.session.joinExpired
     }
 
     private func sameScope(_ current: CpContextStamp, _ expected: CpContextStamp) -> Bool {
@@ -896,7 +958,11 @@ public struct CpStateStore: Sendable {
             return CpRequestCredential(authority: .signIn(owner), revision: candidate.credentialRevision,
                 token: candidate.token, userID: candidate.userID, location: nil, udid: stored.udid, target: nil)
         }
-        guard stored.session.isSignedIn else { return nil }
+        guard stored.session.hasCredential else { return nil }
+        if stored.session.expired {
+            // Signed out by ChargePoint: nothing but the liveness read may use the kept cookie.
+            guard case .read = authority, case .status = purpose else { return nil }
+        }
         var target: CpObservedIdentity?
         switch authority {
         case .read(let owner):
