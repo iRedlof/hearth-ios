@@ -116,11 +116,9 @@ public struct CpBeaconView: View {
             .lineLimit(1).minimumScaleFactor(PanelMetrics.promptMessageShrink)
     }
 
-    /// A line of detail, in every rail's detail type and ink.
+    /// A line of detail, as every rail sets it: on one line when it can be, else wrapped.
     private func detail(_ text: String, lines: Int) -> some View {
-        Text(text).font(HearthFont.footnote.font(scale: textScale))
-            .foregroundStyle(ink.opacity(PanelMetrics.railDetailOpacity))
-            .lineLimit(lines).minimumScaleFactor(PanelMetrics.promptMessageShrink)
+        BeaconRailDetailLine(line: text, wrapLines: lines, ink: ink)
     }
 
     private var autoLabel: some View {
