@@ -75,16 +75,30 @@ struct BeaconStatusRail: View {
     }
 
     private func detailLine(_ line: String, wrapLines: Int) -> some View {
+        BeaconRailDetailLine(line: line, wrapLines: wrapLines, ink: ink)
+    }
+}
+
+/// One line of detail on a rail, in every rail's detail type and ink. It stays on one line when
+/// it can, slightly smaller if that is all it takes, and wraps into `wrapLines` otherwise, so it
+/// is never cut mid-word while it has a line to wrap into.
+struct BeaconRailDetailLine: View {
+    let line: String
+    let wrapLines: Int
+    let ink: Color
+    @Environment(\.cardTextScale) private var textScale
+
+    var body: some View {
         // The first two test their natural width: a truncating one-line Text would always "fit".
         ViewThatFits(in: .horizontal) {
-            detailText(line, scale: 1).lineLimit(1).fixedSize()
-            detailText(line, scale: PanelMetrics.railDetailShrink).lineLimit(1).fixedSize()
-            detailText(line, scale: wrapLines > 1 ? 1 : PanelMetrics.railDetailShrink)
+            text(scale: 1).lineLimit(1).fixedSize()
+            text(scale: PanelMetrics.railDetailShrink).lineLimit(1).fixedSize()
+            text(scale: wrapLines > 1 ? 1 : PanelMetrics.railDetailShrink)
                 .lineLimit(wrapLines).fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func detailText(_ line: String, scale: CGFloat) -> some View {
+    private func text(scale: CGFloat) -> some View {
         Text(line).font(HearthFont.footnote.font(scale: textScale * scale))
             .foregroundStyle(ink.opacity(PanelMetrics.railDetailOpacity))
             .multilineTextAlignment(.leading)

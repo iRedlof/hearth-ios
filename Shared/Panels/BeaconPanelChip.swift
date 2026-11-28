@@ -27,7 +27,7 @@ struct BeaconPanelChip: View {
                 if !tile.reading.isEmpty {
                     Text(tile.reading).font(HearthFont.caption.font(scale: textScale))
                         .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
-                        .minimumScaleFactor(PanelMetrics.nameShrink)
+                        .minimumScaleFactor(PanelMetrics.readingShrink)
                 }
             }
             // Not a Spacer: beside one, the name is offered only half the chip and wraps early.

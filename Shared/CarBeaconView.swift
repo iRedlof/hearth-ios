@@ -33,63 +33,45 @@ public struct CarBeaconView: View {
     private var textScale: CGFloat { look.textScale }
 
     public var body: some View {
-        GeometryReader { geo in
-            let s = beaconSplit(width: geo.size.width)   // Android rail is ~37%, not 50%
-            let compact = geo.size.height < 165
-            HStack(alignment: .top, spacing: 0) {
-                left(compact: compact)
-                    .frame(width: s.rail, height: geo.size.height, alignment: .topLeading)
-                right(compact: compact)
-                    .frame(width: geo.size.width - s.rail, height: geo.size.height, alignment: .topLeading)
-            }
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
-            .background(CardSurfaceView(look.body))
-        }
+        BeaconTwoPanel { compact in rail(compact: compact) } surface: { _ in surface }
     }
+
+    private static let kind = "com.rohit.hearth.car"
+    private static let glyph = "car.fill"
+    /// Nothing is connected: the car needs only Home Assistant (it is found, not chosen).
+    private var isSetup: Bool { snap.needsSetup }
 
     // MARK: Left — the rail, in the car's state colour
-    private func left(compact: Bool) -> some View {
-        // At 155pt: 41 hero + 15 range + 3 divider + 5×16 readings + 14 padding = 153pt.
-        let rowHeight: CGFloat = compact ? 16 : 17
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text(snap.battery.map(String.init) ?? "—").font(.system(size: 34 * textScale, weight: .heavy)).tracking(-1.2)
-                    if snap.battery != nil { Text("%").font(.system(size: 15 * textScale, weight: .heavy)) }
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "car.fill").font(HearthFont.groupLabel.font).foregroundStyle(ink.opacity(0.9))
-            }
-            .foregroundStyle(ink).frame(height: 41, alignment: .leading)
-            Text(snap.range).font(HearthFont.footnote.font(scale: textScale).weight(.medium)).foregroundStyle(ink)
-                .lineLimit(1).frame(height: compact ? 15 : 16, alignment: .leading)
-            Rectangle().fill(ink.opacity(0.26)).frame(height: 1)
-                .padding(.vertical, compact ? 1 : 2)
-            statusRow("Lock", snap.lock, snap.lockWarn, height: rowHeight)
-            if snap.doorsWarn {
-                openingWarning(height: rowHeight)
-            } else {
-                statusRow("Doors", snap.doors, false, height: rowHeight)
-            }
-            statusRow("Cabin", snap.cabin, false, height: rowHeight)
-            statusRow("Outside", snap.outside, false, height: rowHeight)
-            statusRow("Tires", snap.tires, snap.tiresWarn, height: rowHeight)
-            Spacer(minLength: 0)
+    /// Not set up reads the same on every card; otherwise the shared readings rail.
+    @ViewBuilder private func rail(compact: Bool) -> some View {
+        if isSetup {
+            BeaconStatusRail(panelSetupRail(icon: Self.glyph))
+        } else {
+            readings(compact: compact)
         }
-        .padding(.horizontal, HearthMetrics.mediumPadding).padding(.vertical, compact ? 7 : 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(BeaconRailBackground(fillARGB: snap.tone.fillARGB, fade: 0.9))
     }
 
-    private func statusRow(_ key: String, _ value: String, _ warn: Bool, height: CGFloat) -> some View {
-        HStack(spacing: 1) {
-            Text(key).font(HearthFont.groupLabel.font(scale: textScale)).foregroundStyle(ink.opacity(0.82)).lineLimit(1)
-            Spacer(minLength: 0)
-            Text(value).font(HearthFont.groupLabel.font(scale: textScale).weight(warn ? .heavy : .bold)).foregroundStyle(ink)
-                .underline(warn).lineLimit(1).minimumScaleFactor(0.9)
-        }.frame(height: height)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(key), \(value)")
+    private func readings(compact: Bool) -> some View {
+        // At 155pt: 41 hero + 15 range + 3 rule + 5×16 readings + 16 padding = 155pt.
+        BeaconReadingsRail(fillARGB: snap.tone.fillARGB, compact: compact) {
+            BeaconRailHero(value: snap.battery.map(String.init) ?? "—", unit: snap.battery == nil ? nil : "%",
+                           icon: Self.glyph, ink: ink)
+            BeaconRailLine(text: snap.range, names: true, ink: ink)
+            BeaconRailRule(ink: ink, compact: compact)
+            statusRow("Lock", snap.lock, snap.lockWarn, compact: compact)
+            if snap.doorsWarn {
+                openingWarning(compact: compact)
+            } else {
+                statusRow("Doors", snap.doors, false, compact: compact)
+            }
+            statusRow("Cabin", snap.cabin, false, compact: compact)
+            statusRow("Outside", snap.outside, false, compact: compact)
+            statusRow("Tires", snap.tires, snap.tiresWarn, compact: compact)
+        }
+    }
+
+    private func statusRow(_ key: String, _ value: String, _ warn: Bool, compact: Bool) -> some View {
+        BeaconRailReading(name: key, value: value, warns: warn, ink: ink, compact: compact)
     }
 
     private var hasSavedReadings: Bool {
@@ -97,59 +79,63 @@ public struct CarBeaconView: View {
         return true
     }
 
-    private func openingWarning(height: CGFloat) -> some View {
+    private func openingWarning(compact: Bool) -> some View {
         // Test intrinsic width: a truncating one-line Text would always appear to fit.
         ViewThatFits(in: .horizontal) {
             Text(snap.doors).fixedSize(horizontal: true, vertical: true)
             Text(hasSavedReadings ? "Open · Details" : "Open")
                 .fixedSize(horizontal: true, vertical: true)
         }
-        .font(HearthFont.groupLabel.font(scale: textScale).weight(.heavy))
+        .font(HearthFont.footnote.font(scale: textScale).weight(.heavy))
         .foregroundStyle(ink).underline()
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: height)
+        .beaconRailRow(compact: compact)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(snap.stale ? "Last-known reported openings" : "Reported openings"), \(snap.doors)")
         .accessibilityHint(hasSavedReadings ? "Open saved Car readings." : "")
     }
 
-    private static let titleShrink: CGFloat = 0.8
-
     // MARK: Right — the body, painted by the Card style
-    private func right(compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 6) {
-                // The "Checked" stamp keeps its width; the name takes the rest and shrinks before it is cut.
-                Text(snap.name).font(.system(size: 18 * textScale, weight: .bold)).foregroundStyle(surfaceInk).lineLimit(1)
-                    .minimumScaleFactor(Self.titleShrink).layoutPriority(1)
-                Spacer(minLength: 2)
-                BeaconFreshness(checkedAt: snap.checkedAt, kind: "com.rohit.hearth.car",
-                    ink: surfaceInk, interactionsEnabled: interactionMode == .live)
+    /// The shared body: its header, and the shared prompt until Home Assistant is connected.
+    private var surface: some View {
+        BeaconPanelBody(title: snap.name, kind: Self.kind, checked: panelCheckedTime(snap.checkedAt),
+                        notice: nil, prompt: setupPrompt, interactionsEnabled: interactionMode == .live,
+                        itemsGap: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(snap.place).font(HearthFont.footnote.font(scale: textScale)).foregroundStyle(surfaceInk)
+                    .lineLimit(1).minimumScaleFactor(Self.placeShrink)
+                    .frame(height: PanelMetrics.railLineHeight, alignment: .leading).padding(.top, Self.placeGap)
+                // The photo takes the remaining height; readings and the footer retain their own rows.
+                Image("CarPremium").resizable().scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .layoutPriority(-1)
+                chargeBar.frame(height: Self.chargeBarHeight)
+                // Unplugged (left) + Sentry on/off (right-aligned) share one line — frees a row for the photo.
+                HStack(spacing: PanelMetrics.headerSpacing) {
+                    Text(snap.chargeLine).font(HearthFont.footnote.font(scale: textScale)).foregroundStyle(surfaceInk)
+                        .lineLimit(1).minimumScaleFactor(PanelMetrics.promptMessageShrink)
+                        .accessibilityLabel(snap.error ?? snap.chargeLine)
+                    Spacer(minLength: PanelMetrics.noticeGap)
+                    HStack(spacing: PanelMetrics.noticeGap) {
+                        Image(systemName: "lock.shield.fill").font(HearthFont.caption.font)
+                        Text(sentryText).font(HearthFont.footnote.font(scale: textScale).weight(.medium))
+                    }.foregroundStyle(sentryInk).lineLimit(1).minimumScaleFactor(PanelMetrics.nameShrink).fixedSize()
+                }.frame(height: Self.chargeLineHeight).padding(.top, PanelMetrics.railRowGap)
+                openTesla.padding(.top, PanelMetrics.sectionGap)
             }
-            .frame(height: 26, alignment: .top)
-            Text(snap.place).font(HearthFont.subtitle.font(scale: textScale)).foregroundStyle(surfaceInk)
-                .lineLimit(1).minimumScaleFactor(0.72).frame(height: 15, alignment: .leading).padding(.top, 2)
-            // The photo takes the remaining height; readings and the footer retain their own rows.
-            Image("CarPremium").resizable().scaledToFit()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .layoutPriority(-1)
-            chargeBar.frame(height: 7)
-            // Unplugged (left) + Sentry on/off (right-aligned) share one line — frees a row for the photo.
-            HStack(spacing: 6) {
-                Text(snap.chargeLine).font(HearthFont.footnote.font(scale: textScale)).foregroundStyle(surfaceInk)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                    .accessibilityLabel(snap.error ?? snap.chargeLine)
-                Spacer(minLength: 4)
-                HStack(spacing: 4) {
-                    Image(systemName: "lock.shield.fill").font(HearthFont.caption.font)
-                    Text(sentryText).font(HearthFont.footnote.font(scale: textScale).weight(.medium))
-                }.foregroundStyle(sentryInk).lineLimit(1).minimumScaleFactor(0.85).fixedSize()
-            }.frame(height: 16).padding(.top, 3)
-            openTesla.padding(.top, 5)
         }
-        .padding(.horizontal, 13).padding(.top, compact ? 8 : 10).padding(.bottom, 6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
+
+    private var setupPrompt: PanelPrompt? {
+        guard isSetup else { return nil }
+        return PanelPrompt(message: PanelCopy.connectHome, action: .connect)
+    }
+
+    private static let placeShrink: CGFloat = 0.72
+    private static let placeGap: CGFloat = 2
+    private static let chargeBarHeight: CGFloat = 7
+    private static let chargeLineHeight: CGFloat = 16
+    private static let chargeLimitWidth: CGFloat = 2
 
     private var sentryText: String {
         switch snap.sentry { case .on: "Sentry on"; case .off: "Sentry off"; case .unknown: "Sentry —" }
@@ -163,36 +149,32 @@ public struct CarBeaconView: View {
                     .fill(Color(argb: snap.tone == .mint ? 0xFF8FF0C4 : snap.tone.fillARGB))
                     .frame(width: g.size.width * CGFloat(min(max(snap.battery ?? 0, 0), 100)) / 100)
                 if let limit = snap.limit {
-                    Rectangle().fill(surfaceInk).frame(width: 2)
-                        .offset(x: max(0, min(g.size.width - 2,
-                            g.size.width * CGFloat(min(max(limit, 0), 100)) / 100 - 1)))
+                    Rectangle().fill(surfaceInk).frame(width: Self.chargeLimitWidth)
+                        .offset(x: max(0, min(g.size.width - Self.chargeLimitWidth,
+                            g.size.width * CGFloat(min(max(limit, 0), 100)) / 100 - Self.chargeLimitWidth / 2)))
                 }
             }
         }
     }
 
+    /// The key under the readings: the Tesla app, or Hearth when only the person can put the
+    /// card right (sign in again, a missing entity).
     @ViewBuilder private var openTesla: some View {
+        let recovery = panelRecoveryAction(setup: false, needsSignIn: snap.needsSignIn).label
         if interactionMode == .inert {
-            actionLabel(snap.needsSettings
-                ? (snap.needsSignIn ? "Sign in" : "Open Settings") : "Open Tesla")
+            actionLabel(snap.needsSettings ? recovery : Self.openTeslaTitle)
         } else if snap.needsSettings {
-            Button(intent: HaSetupIntent(reconnect: snap.needsSignIn)) {
-                actionLabel(snap.needsSignIn ? "Sign in" : "Open Settings")
-            }.buttonStyle(.plain)
+            Button(intent: HaSetupIntent(reconnect: snap.needsSignIn)) { actionLabel(recovery) }.buttonStyle(.plain)
         } else {
             // Deep-links to the Tesla app. The whole card otherwise opens Hearth.
-            Link(destination: URL(string: "tesla://")!) { actionLabel("Open Tesla") }
+            Link(destination: URL(string: "tesla://")!) { actionLabel(Self.openTeslaTitle) }
         }
     }
 
+    private static let openTeslaTitle = "Open Tesla"
+
     private func actionLabel(_ title: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "arrow.right").font(HearthFont.groupLabel.font.weight(.semibold))
-            Text(title).font(HearthFont.groupLabel.font(scale: textScale).weight(.semibold))
-        }
-            .foregroundStyle(surfaceInk)
-            .frame(maxWidth: .infinity).frame(height: 36)
-            .background(Color(argb: look.chip), in: RoundedRectangle(cornerRadius: 11))
+        BeaconPanelKey(title: title, icon: "arrow.right")
     }
 }
 

@@ -24,7 +24,7 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
                 HStack(spacing: Metrics.iconSpacing) {
                     Image(systemName: icon)
                         .font(.system(size: layout.nameSize * Metrics.iconScale, weight: .semibold))
-                        .foregroundStyle(ink.opacity(0.9))
+                        .foregroundStyle(ink.opacity(PanelMetrics.heroGlyphOpacity))
                     Text(name)
                         .font(HearthFont.groupLabel.font(fixedSize: layout.nameSize).weight(.semibold))
                         .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(Metrics.nameShrink)
@@ -37,7 +37,7 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
         .padding(.horizontal, Metrics.rowHorizontalPadding)
         .frame(maxWidth: .infinity)
         .frame(height: layout.rowHeight)
-        .background(fill, in: RoundedRectangle(cornerRadius: Metrics.rowCornerRadius))
+        .background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityText)
     }

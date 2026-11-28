@@ -54,6 +54,6 @@ struct BeaconPanelTile: View {
     private var reading: some View {
         Text(tile.reading).font(HearthFont.caption.font(scale: textScale))
             .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
-            .minimumScaleFactor(PanelMetrics.nameShrink)
+            .minimumScaleFactor(PanelMetrics.readingShrink)
     }
 }

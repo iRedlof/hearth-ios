@@ -1,8 +1,8 @@
 import SwiftUI
 import HearthKit
 
-/// The right half of a two-panel widget, on the body the Card style paints: the header, then
-/// either the prompt (not set up, checking, nothing found) or the notice and the items.
+/// The right half of every card, on the body the Card style paints: the header, then either the
+/// prompt (not set up, checking, nothing found) or the notice and the items.
 ///
 /// `items` is given all the height left and must fit it: each widget offers `ViewThatFits` its
 /// layouts from fullest to barest.
@@ -12,6 +12,12 @@ struct BeaconPanelBody<Items: View>: View {
     let checked: String?
     let notice: String?
     let prompt: PanelPrompt?
+    /// False in an inert sample: the reload button and the prompt's key are drawn, not controls.
+    var interactionsEnabled = true
+    var thermostatSelection: ThermostatSelectionOrigin? = nil
+    /// The gap above the items. A card whose items keep that gap themselves (a well centred in
+    /// the middle, the Alarm card's door rows) passes 0.
+    var itemsGap = PanelMetrics.sectionGap
     @ViewBuilder let items: () -> Items
     @Environment(\.cardStyle) private var cardStyle
 
@@ -20,21 +26,29 @@ struct BeaconPanelBody<Items: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            BeaconPanelHeader(title: title, kind: kind, checked: checked, ink: ink)
+            BeaconPanelHeader(title: title, kind: kind, checked: checked, ink: ink,
+                              interactionsEnabled: interactionsEnabled, thermostatSelection: thermostatSelection)
             if let prompt {
-                BeaconPanelPrompt(prompt: prompt, look: look)
+                BeaconPanelPrompt(prompt: prompt, look: look, interactionsEnabled: interactionsEnabled)
             } else {
                 if let notice {
                     BeaconPanelNotice(message: notice, ink: ink).padding(.top, PanelMetrics.noticeGap)
                 }
                 items()
-                    .padding(.top, PanelMetrics.sectionGap)
+                    .padding(.top, itemsGap)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
-        .padding(.horizontal, PanelMetrics.bodyHorizontalPadding)
-        .padding(.top, PanelMetrics.bodyTopPadding)
-        .padding(.bottom, PanelMetrics.bodyBottomPadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .beaconBodyInsets()
+    }
+}
+
+extension View {
+    /// The insets of every card's body, and its place in its half of the card.
+    func beaconBodyInsets() -> some View {
+        padding(.horizontal, PanelMetrics.bodyHorizontalPadding)
+            .padding(.top, PanelMetrics.bodyTopPadding)
+            .padding(.bottom, PanelMetrics.bodyBottomPadding)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }

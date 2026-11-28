@@ -1,0 +1,84 @@
+import SwiftUI
+import HearthKit
+
+/// How a key is filled.
+enum BeaconKeyStyle: Equatable {
+    /// The body's flat chip: most keys (Connect, Arm home, Open Tesla, Open).
+    case plain
+    /// The body's bright pill: the one key that undoes the state (Disarm).
+    case primary
+    /// The rail's own colour and ink: ChargePoint's keys.
+    case tone(BeaconTone)
+}
+
+/// The label of a key at the bottom of a body. Every card's keys are this one: the same height,
+/// corner, type and spacing, whatever the key does. The card wraps it in its own button or link.
+///
+/// The label is never cut. It keeps its full size and gives up its icon first; a key that may
+/// wrap ("Open ChargePoint" beside "Leave") then takes two lines; last, the label shrinks.
+struct BeaconPanelKey: View {
+    let title: String
+    var icon: String? = nil
+    var style: BeaconKeyStyle = .plain
+    /// A long label may take two lines before it shrinks.
+    var wraps = false
+    /// False: the key is only as wide as its word, beside the main key.
+    var fillsWidth = true
+    @Environment(\.cardStyle) private var cardStyle
+
+    private var look: BeaconLook { beaconLook(cardStyle) }
+
+    private var ink: Color {
+        switch style {
+        case .plain: Color(argb: look.ink)
+        case .primary: Color(argb: look.chipPrimaryInk)
+        case .tone(let tone): Color(argb: tone.inkARGB)
+        }
+    }
+
+    private var fill: Color {
+        switch style {
+        case .plain: Color(argb: look.chip)
+        case .primary: Color(argb: look.chipPrimary)
+        case .tone(let tone): Color(argb: tone.fillARGB)
+        }
+    }
+
+    private var label: Text {
+        Text(title).font(HearthFont.groupLabel.font(scale: look.textScale).weight(.semibold))
+    }
+
+    var body: some View {
+        fitted
+            .padding(.horizontal, fillsWidth ? PanelMetrics.keyHorizontalPadding : PanelMetrics.keyNarrowPadding)
+            .foregroundStyle(ink)
+            .frame(maxWidth: fillsWidth ? .infinity : nil)
+            .frame(height: PanelMetrics.keyHeight)
+            .background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.keyRadius))
+    }
+
+    /// The first two of each test their natural width: a truncating Text would always "fit".
+    @ViewBuilder private var fitted: some View {
+        if let icon {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: PanelMetrics.keyIconGap) {
+                    Image(systemName: icon).font(HearthFont.caption.font.weight(.semibold))
+                    label.lineLimit(1).fixedSize()
+                }
+                label.lineLimit(1).fixedSize()
+                last
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                label.lineLimit(1).fixedSize()
+                last
+            }
+        }
+    }
+
+    private var last: some View {
+        label.multilineTextAlignment(.center)
+            .lineLimit(wraps ? PanelMetrics.keyWrapLines : 1)
+            .minimumScaleFactor(PanelMetrics.keyLabelShrink)
+    }
+}

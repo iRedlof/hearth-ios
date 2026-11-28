@@ -1,17 +1,31 @@
 import SwiftUI
 import HearthKit
 
-/// The body's header: the widget's title on the left, the shared "Checked" stamp and reload
-/// button on the right. The reload button is always there. A long title at a large text size
-/// shrinks a little before the stamp is given up; neither is ever cut mid-word.
-struct BeaconPanelHeader: View {
+/// The body's header, the same on every card: the title on the left, the shared "Checked" stamp
+/// and reload button on the right. The reload button is always there. A long title at a large
+/// text size shrinks a little before the stamp is given up; neither is ever cut mid-word.
+///
+/// `subtitle` is a line of the card's own under the title, beside the stamp (ChargePoint's
+/// account). It takes the width the title has and never decides whether the stamp is shown.
+struct BeaconPanelHeader<Subtitle: View>: View {
     let title: String
     /// The widget kind id the reload button refreshes.
     let kind: String
     /// The time after "Checked"; nil: no stamp.
     let checked: String?
     let ink: Color
+    /// False in an inert sample: the reload button is drawn but is not a control.
+    let interactionsEnabled: Bool
+    let thermostatSelection: ThermostatSelectionOrigin?
+    let subtitle: Subtitle
     @Environment(\.cardTextScale) private var textScale
+
+    init(title: String, kind: String, checked: String?, ink: Color, interactionsEnabled: Bool = true,
+         thermostatSelection: ThermostatSelectionOrigin? = nil, @ViewBuilder subtitle: () -> Subtitle) {
+        self.title = title; self.kind = kind; self.checked = checked; self.ink = ink
+        self.interactionsEnabled = interactionsEnabled; self.thermostatSelection = thermostatSelection
+        self.subtitle = subtitle()
+    }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -25,8 +39,15 @@ struct BeaconPanelHeader: View {
     private func row<Title: View>(title: Title, showsStamp: Bool) -> some View {
         HStack(alignment: .top, spacing: PanelMetrics.headerSpacing) {
             // The title owns the spare width (a Spacer beside it would take half of it).
-            title.frame(maxWidth: .infinity, alignment: .leading)
-            BeaconFreshness(checkedAt: checked ?? "", kind: kind, ink: ink, showsStamp: showsStamp)
+            VStack(alignment: .leading, spacing: 0) {
+                title
+                // No ideal width of its own: only the title is tested against the stamp.
+                subtitle.frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            BeaconFreshness(checkedAt: checked ?? "", kind: kind, ink: ink,
+                            interactionsEnabled: interactionsEnabled, thermostatSelection: thermostatSelection,
+                            showsStamp: showsStamp)
         }
     }
 
@@ -40,5 +61,13 @@ struct BeaconPanelHeader: View {
 
     private var flexibleTitle: some View {
         titleText(1).minimumScaleFactor(PanelMetrics.titleShrinkSteps.last ?? 1)
+    }
+}
+
+extension BeaconPanelHeader where Subtitle == EmptyView {
+    init(title: String, kind: String, checked: String?, ink: Color, interactionsEnabled: Bool = true,
+         thermostatSelection: ThermostatSelectionOrigin? = nil) {
+        self.init(title: title, kind: kind, checked: checked, ink: ink, interactionsEnabled: interactionsEnabled,
+                  thermostatSelection: thermostatSelection) { EmptyView() }
     }
 }

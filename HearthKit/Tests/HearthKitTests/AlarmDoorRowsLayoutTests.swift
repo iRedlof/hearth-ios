@@ -6,9 +6,9 @@ import Testing
 @Suite("Alarm door rows layout")
 struct AlarmDoorRowsLayoutTests {
     private typealias Metrics = AlarmDoorRowsMetrics
-    /// The header is the taller of the 26pt reload button and the two-line "Checked" stamp
+    /// The header is the taller of the reload button and the two-line "Checked" stamp
     /// (caption, 11pt, lines overlapped by 1pt) at the card's text size.
-    private static let reloadButton = 26.0
+    private static let reloadButton = PanelLayout.reloadButtonSize
     private static let stampSize = 11.0
     private static let stampOverlap = 1.0
 
@@ -37,10 +37,10 @@ struct AlarmDoorRowsLayoutTests {
     @Test("329×155 at Normal: both rows fit at full text size")
     func smallNormal() {
         let available = Self.available(card: 155, textScale: 1)
-        #expect(available == 78)
+        #expect(available == 80)
         let layout = alarmDoorRowsLayout(availableHeight: available, textScale: 1)
         #expect(Self.fits(layout, in: available))
-        #expect(layout.rowHeight == 32)
+        #expect(layout.rowHeight == 33)
         #expect(layout.textScale == 1)
         #expect(layout.nameSize == 13)
         #expect(layout.statusSize == 11)
@@ -78,6 +78,14 @@ struct AlarmDoorRowsLayoutTests {
         // At the smallest size the text keeps its floor and gives up the row's inner padding.
         #expect(layout.textHeight <= layout.rowHeight)
         #expect(layout.textScale > Metrics.minimumTextScale || card < 155)
+    }
+
+    @Test("The Alarm body is every card's body: same insets, section gap and key")
+    func sharedAnatomy() {
+        #expect(AlarmCardMetrics.surfaceTopPadding == PanelLayout.bodyTopPadding)
+        #expect(AlarmCardMetrics.surfaceBottomPadding == PanelLayout.bodyBottomPadding)
+        #expect(AlarmCardMetrics.actionHeight == PanelLayout.keyHeight)
+        #expect(Metrics.margin == PanelLayout.sectionGap)
     }
 
     @Test("Smaller text is honoured, never enlarged to fill the row")
