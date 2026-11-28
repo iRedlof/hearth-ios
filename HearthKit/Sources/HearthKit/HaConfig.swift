@@ -23,7 +23,8 @@ public struct HaConfig: Sendable, Equatable, Codable {
     public var favouriteIdsJson: String
     public var doorsChosen: Bool
     /// The Alarm card's garage (`cover.*`). nil: never chosen, so the old Doors selection may
-    /// supply it (`garageSelectedID`); empty: None was chosen.
+    /// supply it (`garageSelectedID`), else the only garage Home Assistant offers is saved
+    /// (`garageAutoSelection`); empty: None was chosen, and stays None.
     public var garageId: String?
 
     public init(baseUrl: String, token: String, entityId: String, refreshToken: String = "",

@@ -41,3 +41,46 @@ public func garageDoorEntities(_ statesJSON: String) -> [HaEntity] {
     }
     .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 }
+
+/// What is stored for the Alarm card's garage, before Home Assistant is asked what it offers.
+public enum GarageStoredChoice: Sendable, Equatable {
+    /// Nothing was ever saved, and the old Doors selection supplies no garage.
+    case neverChosen
+    /// None was chosen in the picker, or pinned by a Doors edit. It stays None.
+    case none
+    /// A saved garage, or the one cover migrated from the old Doors selection.
+    case chosen(String)
+}
+
+/// `garageId` is nil until the garage is first saved, which is what tells "never chosen" from an
+/// empty, chosen None.
+public func garageStoredChoice(_ config: HaConfig) -> GarageStoredChoice {
+    if let saved = config.garageId { return saved.isEmpty ? .none : .chosen(saved) }
+    return garageSelectedID(config).map(GarageStoredChoice.chosen) ?? .neverChosen
+}
+
+public enum GarageAutoSelection: Sendable, Equatable {
+    case unchanged
+    case select(String)
+}
+
+/// The only garage or gate cover Home Assistant offers is selected when the garage was never
+/// chosen. None stays None, several covers are not guessed between, and a chosen garage is kept
+/// even when Home Assistant no longer offers it.
+public func garageAutoSelection(stored: GarageStoredChoice, eligibleCoverIDs: [String]) -> GarageAutoSelection {
+    guard stored == .neverChosen else { return .unchanged }
+    let covers = Set(eligibleCoverIDs.filter { doorKindForID($0) == .garage })
+    guard covers.count == 1, let only = covers.first else { return .unchanged }
+    return .select(only)
+}
+
+/// `config` with the only garage in a Home Assistant state list saved (`garageAutoSelection`,
+/// with the picker's eligibility); nil when nothing changes.
+public func autoSelectingOnlyGarage(_ config: HaConfig, statesJSON: String) -> HaConfig? {
+    let eligible = garageDoorEntities(statesJSON).map(\.id)
+    guard case .select(let id) = garageAutoSelection(stored: garageStoredChoice(config),
+                                                     eligibleCoverIDs: eligible) else { return nil }
+    var edited = config
+    edited.garageId = id
+    return edited
+}
