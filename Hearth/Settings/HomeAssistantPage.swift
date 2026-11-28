@@ -203,7 +203,8 @@ struct HomeAssistantPage: View {
         resetTask = nil
 
         do {
-            _ = try await runtime.discoverHa(config: config, scope: editScope, purpose: .names)
+            let discovery = try await runtime.discoverHa(config: config, scope: editScope, purpose: .names)
+            selectOnlyGarage(discovery, for: config)
             heroOverride = haHeroCheckOK()
             // Reset to normal after 2 seconds (cancellation-safe)
             resetTask = Task { @MainActor in
@@ -452,6 +453,15 @@ struct HomeAssistantPage: View {
             discovery.entities.map { ($0.id, $0.name) },
             uniquingKeysWith: { first, _ in first }
         )
+        selectOnlyGarage(discovery, for: config)
+    }
+
+    /// Never chosen, and Home Assistant offers one garage: it becomes the Garage door row's choice.
+    private func selectOnlyGarage(_ discovery: SettingsDiscovery, for config: HaConfig) {
+        guard let next = GarageAutoSelect.run(discovery: discovery, config: config, scope: editScope,
+                                              runtime: runtime) else { return }
+        self.config = next
+        onChange(next)
     }
 
     private func synchronizeConfig() {
