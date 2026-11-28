@@ -23,10 +23,10 @@ struct GoodnightPage: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
+        HearthPage("Goodnight key") {
+            Group {
                 // Enable toggle
-                HearthGroup("Goodnight key") {
+                HearthGroup {
                     HearthRow(
                         icon: "moon.stars",
                         hue: .purple,
@@ -42,7 +42,6 @@ struct GoodnightPage: View {
                         ))
                     }
                 }
-                .padding(.top, 20)
 
                 // No alarm banner (when alarm not configured)
                 if goodnightPageState(hasAlarm: hasAlarm) == .noAlarm {
@@ -60,11 +59,7 @@ struct GoodnightPage: View {
                 }
             }
             .hearthContentAnimation(value: hasAlarm, reduceMotion: reduceMotion)
-            .padding(.bottom, 20)
         }
-        .background(HearthColor.page(scheme))
-        .navigationTitle("Goodnight key")
-        .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showHomeAssistant) {
             NavigationStack {
                 HomeAssistantPage(config: HaConfigStore.load()) { next in
@@ -74,14 +69,10 @@ struct GoodnightPage: View {
                         showHomeAssistant = false
                     }
                 }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") {
-                            showHomeAssistant = false
-                            // Reload hasAlarm on dismiss
-                            hasAlarm = HaConfigStore.load()?.isComplete == true
-                        }
-                    }
+                .hearthCloseButton {
+                    showHomeAssistant = false
+                    // Reload hasAlarm on dismiss
+                    hasAlarm = HaConfigStore.load()?.isComplete == true
                 }
             }
         }
@@ -94,7 +85,8 @@ struct GoodnightPage: View {
                     config.endHour = end
                     GoodnightStore.save(config)
                     showHoursPicker = false
-                }
+                },
+                onCancel: { showHoursPicker = false }
             )
         }
         .sheet(isPresented: $showArmModePicker) {
@@ -104,7 +96,8 @@ struct GoodnightPage: View {
                     config.armMode = mode
                     GoodnightStore.save(config)
                     showArmModePicker = false
-                }
+                },
+                onCancel: { showArmModePicker = false }
             )
         }
         .sheet(isPresented: $showKeepOnPicker) {
@@ -115,7 +108,8 @@ struct GoodnightPage: View {
                     config.keepOnLights = lights
                     GoodnightStore.save(config)
                     showKeepOnPicker = false
-                }
+                },
+                onCancel: { showKeepOnPicker = false }
             )
         }
         .task {
@@ -155,55 +149,30 @@ struct GoodnightPage: View {
 
     // MARK: - No Alarm Banner
 
-    @ViewBuilder
     private var noAlarmBanner: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "shield.checkered")
-                .font(HearthFont.iconLarge.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-
-            Text("Uses the Home key on an Alarm widget")
-                .font(HearthFont.subtitle.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-                .fixedSize(horizontal: false, vertical: true)
-
-            Spacer()
-
-            Button {
-                showHomeAssistant = true
-            } label: {
-                Text("Add Alarm")
-                    .font(HearthFont.rowTitle.font)
-                    .foregroundStyle(HearthColor.onAccent(scheme))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(HearthColor.amber(scheme))
-                    .clipShape(Capsule())
-            }
+        HearthBanner(
+            icon: "shield.checkered",
+            title: "Needs an Alarm widget",
+            detail: "Uses the Home key on an Alarm widget",
+            actionTitle: "Add Alarm"
+        ) {
+            showHomeAssistant = true
         }
-        .padding(HearthMetrics.pagePadding)
-        .background(HearthColor.card(scheme))
-        .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.groupRadius))
-        .padding(.horizontal, HearthMetrics.groupInset)
     }
 
     // MARK: - One Tap Does Section
 
     @ViewBuilder
     private var oneTapDoesSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("One tap on the Home key does")
-                .font(HearthFont.groupLabel.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-                .padding(.horizontal, HearthMetrics.groupInset + 12)
-
-            HStack(spacing: 20) {
-                actionIcon("garage.closed", label: "Close garage")
+        HearthGroup("One tap on the Home key does") {
+            HStack(alignment: .top, spacing: HearthMetrics.smallPadding) {
+                actionIcon("door.garage.closed", label: "Close garage")
                 actionIcon("lightbulb.slash", label: "Lights off")
                 actionIcon("lock", label: "Lock")
                 actionIcon("shield.checkered", label: "Arm Night")
             }
-            .padding(.horizontal, HearthMetrics.groupInset + 12)
+            .padding(.horizontal, HearthMetrics.rowSidePadding)
+            .padding(.vertical, HearthMetrics.groupInset)
         }
     }
 
@@ -215,7 +184,7 @@ struct GoodnightPage: View {
                 .foregroundStyle(HearthColor.sub(scheme))
                 .frame(width: HearthMetrics.iconTile, height: HearthMetrics.iconTile)
                 .background(HearthColor.tint(scheme))
-                .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.iconTileRadius))
+                .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.iconTileRadius, style: .continuous))
 
             Text(label)
                 .font(HearthFont.subtitle.font)
@@ -230,13 +199,8 @@ struct GoodnightPage: View {
 
     @ViewBuilder
     private var whenGroup: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("WHEN")
-                .font(HearthFont.groupLabel.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-                .padding(.horizontal, HearthMetrics.groupInset + 12)
-
-            HearthGroup {
+        Group {
+            HearthGroup("When") {
                 // Hours row
                 Button {
                     showHoursPicker = true
@@ -247,15 +211,10 @@ struct GoodnightPage: View {
                         title: "Hours",
                         subtitle: hoursSubtitle
                     ) {
-                        Image(systemName: "chevron.right")
-                            .font(HearthFont.iconSmall.font.weight(.semibold))
-                            .foregroundStyle(HearthColor.sub(scheme))
+                        HearthChevron()
                     }
                 }
                 .buttonStyle(.plain)
-
-                Divider()
-                    .padding(.leading, HearthMetrics.dividerInset)
 
                 // Arm mode row
                 Button {
@@ -267,9 +226,7 @@ struct GoodnightPage: View {
                         title: "Arm mode",
                         subtitle: armModeSubtitle
                     ) {
-                        Image(systemName: "chevron.right")
-                            .font(HearthFont.iconSmall.font.weight(.semibold))
-                            .foregroundStyle(HearthColor.sub(scheme))
+                        HearthChevron()
                     }
                 }
                 .buttonStyle(.plain)
@@ -301,13 +258,8 @@ struct GoodnightPage: View {
 
     @ViewBuilder
     private var keepOnGroup: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("KEEP ON AT NIGHT")
-                .font(HearthFont.groupLabel.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-                .padding(.horizontal, HearthMetrics.groupInset + 12)
-
-            HearthGroup {
+        Group {
+            HearthGroup("Keep on at night") {
                 Button {
                     showKeepOnPicker = true
                 } label: {
@@ -317,9 +269,7 @@ struct GoodnightPage: View {
                         title: "Keep on",
                         subtitle: keepOnSubtitle
                     ) {
-                        Image(systemName: "chevron.right")
-                            .font(HearthFont.iconSmall.font.weight(.semibold))
-                            .foregroundStyle(HearthColor.sub(scheme))
+                        HearthChevron()
                     }
                 }
                 .buttonStyle(.plain)
@@ -342,11 +292,7 @@ struct GoodnightPage: View {
 
     @ViewBuilder
     private var footerText: some View {
-        Text("Works from the lock screen. A learned routine that does the same is shown as \"Same as Goodnight key\".")
-            .font(HearthFont.subtitle.font)
-            .foregroundStyle(HearthColor.sub(scheme))
-            .padding(.horizontal, HearthMetrics.groupInset + 12)
-            .fixedSize(horizontal: false, vertical: true)
+        HearthFootnote("Works from the lock screen. A learned routine that does the same is shown as \"Same as Goodnight key\".")
     }
 }
 
@@ -407,38 +353,38 @@ private struct HoursPickerSheet: View {
     @State private var startHour: Int
     @State private var endHour: Int
     let onSave: (Int, Int) -> Void
+    let onCancel: () -> Void
     @Environment(\.colorScheme) private var scheme
 
-    init(startHour: Int, endHour: Int, onSave: @escaping (Int, Int) -> Void) {
+    init(startHour: Int, endHour: Int, onSave: @escaping (Int, Int) -> Void, onCancel: @escaping () -> Void) {
         _startHour = State(initialValue: startHour)
         _endHour = State(initialValue: endHour)
         self.onSave = onSave
+        self.onCancel = onCancel
     }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Picker("Start hour", selection: $startHour) {
-                    ForEach(0..<24, id: \.self) { hour in
-                        Text(formatHour(hour)).tag(hour)
-                    }
+            HearthPage("Hours") {
+                HearthGroup {
+                    hourRow("Start hour", icon: "moon", selection: $startHour)
+                    hourRow("End hour", icon: "sunrise", selection: $endHour)
                 }
+            }
+            .hearthCloseButton("Cancel", action: onCancel)
+            .hearthSaveButton { onSave(startHour, endHour) }
+        }
+    }
 
-                Picker("End hour", selection: $endHour) {
-                    ForEach(0..<24, id: \.self) { hour in
-                        Text(formatHour(hour)).tag(hour)
-                    }
+    private func hourRow(_ title: String, icon: String, selection: Binding<Int>) -> some View {
+        HearthRow(icon: icon, hue: .purple, title: title) {
+            Picker(title, selection: selection) {
+                ForEach(0..<24, id: \.self) { hour in
+                    Text(formatHour(hour)).tag(hour)
                 }
             }
-            .navigationTitle("Hours")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        onSave(startHour, endHour)
-                    }
-                }
-            }
+            .pickerStyle(.menu)
+            .tint(HearthColor.ink(scheme))
         }
     }
 
@@ -454,38 +400,38 @@ private struct HoursPickerSheet: View {
 private struct ArmModePickerSheet: View {
     @State private var armMode: GoodnightArmMode
     let onSave: (GoodnightArmMode) -> Void
-    @Environment(\.colorScheme) private var scheme
+    let onCancel: () -> Void
 
-    init(armMode: GoodnightArmMode, onSave: @escaping (GoodnightArmMode) -> Void) {
+    init(armMode: GoodnightArmMode, onSave: @escaping (GoodnightArmMode) -> Void, onCancel: @escaping () -> Void) {
         _armMode = State(initialValue: armMode)
         self.onSave = onSave
+        self.onCancel = onCancel
     }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Picker("Arm mode", selection: $armMode) {
-                    Text("Night").tag(GoodnightArmMode.night)
-                    Text("Home").tag(GoodnightArmMode.home)
-                }
-                .pickerStyle(.inline)
-
-                Section {
-                    Text("Night mode provides perimeter protection while allowing interior motion. Home mode is used if your panel doesn't support Night.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .navigationTitle("Arm mode")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        onSave(armMode)
+            HearthPage("Arm mode") {
+                VStack(spacing: HearthMetrics.labelSpacing) {
+                    HearthGroup(dividerInset: HearthMetrics.rowSidePadding) {
+                        choice("Night", .night)
+                        choice("Home", .home)
                     }
+                    HearthFootnote("Night guards the doors and windows while you move around inside. Home is used if your panel has no Night.")
                 }
             }
+            .hearthCloseButton("Cancel", action: onCancel)
+            .hearthSaveButton { onSave(armMode) }
         }
+    }
+
+    private func choice(_ title: String, _ mode: GoodnightArmMode) -> some View {
+        Button {
+            armMode = mode
+        } label: {
+            HearthChoiceRow(title, selected: armMode == mode)
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(armMode == mode ? "Selected" : "Not selected")
     }
 }
 
@@ -494,24 +440,25 @@ private struct KeepOnLightsSheet: View {
     @State private var selectedLights: [String]
     let allLights: [String]
     let onSave: ([String]) -> Void
-    @Environment(\.colorScheme) private var scheme
+    let onCancel: () -> Void
 
-    init(selectedLights: [String], allLights: [String], onSave: @escaping ([String]) -> Void) {
+    init(selectedLights: [String], allLights: [String], onSave: @escaping ([String]) -> Void,
+         onCancel: @escaping () -> Void) {
         _selectedLights = State(initialValue: selectedLights)
         self.allLights = allLights
         self.onSave = onSave
+        self.onCancel = onCancel
     }
 
     var body: some View {
         NavigationStack {
-            List {
+            HearthPage("Keep on at night") {
                 if allLights.isEmpty {
-                    Text("No lights found. Make sure you're connected to Home Assistant.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .padding()
+                    HearthGroup {
+                        HearthTextRow("No lights found. Check that Home Assistant is connected.")
+                    }
                 } else {
-                    ForEach(allLights, id: \.self) { lightId in
+                    HearthLazyGroup(allLights, id: \.self) { lightId in
                         Button {
                             if selectedLights.contains(lightId) {
                                 selectedLights.removeAll { $0 == lightId }
@@ -519,31 +466,15 @@ private struct KeepOnLightsSheet: View {
                                 selectedLights.append(lightId)
                             }
                         } label: {
-                            HStack {
-                                Text(lightName(lightId))
-                                    .foregroundStyle(.primary)
-                                Spacer()
-                                if selectedLights.contains(lightId) {
-                                    Image(systemName: "checkmark")
-                                        .foregroundStyle(.blue)
-                                }
-                            }
-                            // The whole row is the target, blank space included.
-                            .contentShape(Rectangle())
+                            HearthChoiceRow(lightName(lightId), selected: selectedLights.contains(lightId))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityValue(selectedLights.contains(lightId) ? "Selected" : "Not selected")
                     }
                 }
             }
-            .navigationTitle("Keep on at night")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        onSave(selectedLights)
-                    }
-                }
-            }
+            .hearthCloseButton("Cancel", action: onCancel)
+            .hearthSaveButton { onSave(selectedLights) }
         }
     }
 

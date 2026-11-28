@@ -12,87 +12,66 @@ struct TravelDaysPage: View {
     @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
     @State private var nextTripText: String = "No trips in the next 7 days"
 
-    @Environment(\.colorScheme) private var scheme
-
     init() {
         _enabled = State(initialValue: HouseFeaturesStore.travelEnabled)
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Travel days")
-                    .font(HearthFont.pageTitle.font)
-                    .foregroundStyle(HearthColor.ink(scheme))
-                Text("Asks before a trip on your calendar")
-                    .font(HearthFont.subtitle.font)
-                    .foregroundStyle(HearthColor.sub(scheme))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, HearthMetrics.groupInset + 12)
-            .padding(.top, 24)
-            .padding(.bottom, 20)
+        HearthPage("Travel days", subtitle: "Asks before a trip on your calendar") {
+            // Enable toggle
+            HearthGroup {
+                HearthRow(
+                    icon: "calendar",
+                    hue: .neutral,
+                    title: "Travel days",
+                    subtitle: enabled ? subtitleText : "Off"
+                ) {
+                    HearthSwitch(isOn: Binding(
+                        get: { enabled },
+                        set: { newValue in
+                            enabled = newValue
+                            HouseFeaturesStore.travelEnabled = newValue
 
-            ScrollView {
-                VStack(spacing: 20) {
-                    // Enable toggle
-                    HearthGroup {
-                        HearthRow(
-                            icon: "calendar",
-                            hue: .neutral,
-                            title: "Travel days",
-                            subtitle: enabled ? subtitleText : "Off"
-                        ) {
-                            HearthSwitch(isOn: Binding(
-                                get: { enabled },
-                                set: { newValue in
-                                    enabled = newValue
-                                    HouseFeaturesStore.travelEnabled = newValue
-
-                                    // Request calendar permission when enabling (if not determined)
-                                    if newValue && calendarStatus == .notDetermined {
-                                        Task {
-                                            let granted = await CalendarAccess().requestAccess()
-                                            calendarStatus = granted ? .authorized : .denied
-                                            if granted {
-                                                await loadNextTrip()
-                                            }
-                                        }
-                                    }
-
-                                    // Request notification permission when enabling (if not determined)
-                                    if newValue && notificationStatus == .notDetermined {
-                                        Task {
-                                            let granted = await HouseNotify.requestPermission()
-                                            notificationStatus = granted ? .authorized : .denied
-                                        }
+                            // Request calendar permission when enabling (if not determined)
+                            if newValue && calendarStatus == .notDetermined {
+                                Task {
+                                    let granted = await CalendarAccess().requestAccess()
+                                    calendarStatus = granted ? .authorized : .denied
+                                    if granted {
+                                        await loadNextTrip()
                                     }
                                 }
-                            ))
+                            }
+
+                            // Request notification permission when enabling (if not determined)
+                            if newValue && notificationStatus == .notDetermined {
+                                Task {
+                                    let granted = await HouseNotify.requestPermission()
+                                    notificationStatus = granted ? .authorized : .denied
+                                }
+                            }
                         }
-                    }
-
-                    // Calendar permission banner (only when enabled and calendar access needed)
-                    if enabled {
-                        if calendarStatus == .notDetermined || calendarStatus == .denied {
-                            calendarDeniedBanner
-                        } else if calendarStatus == .restricted {
-                            calendarRestrictedBanner
-                        }
-                    }
-
-                    // Description sections (3 icon bullets)
-                    tripDefinitionSection
-                    notificationTimeSection
-                    confirmationSection
-
-                    // Privacy note
-                    privacySection
+                    ))
                 }
-                .padding(.bottom, 20)
             }
+
+            // Calendar permission banner (only when enabled and calendar access needed)
+            if enabled {
+                if calendarStatus == .notDetermined || calendarStatus == .denied {
+                    calendarDeniedBanner
+                } else if calendarStatus == .restricted {
+                    calendarRestrictedBanner
+                }
+            }
+
+            // Description sections (3 icon bullets)
+            tripDefinitionSection
+            notificationTimeSection
+            confirmationSection
+
+            // Privacy note
+            privacySection
         }
-        .background(HearthColor.page(scheme))
         .task {
             calendarStatus = CalendarAccess().authorizationStatus()
             notificationStatus = await HouseNotify.authorizationStatus()
@@ -109,132 +88,43 @@ struct TravelDaysPage: View {
 
     // MARK: - Calendar Denied Banner
 
-    @ViewBuilder
     private var calendarDeniedBanner: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: "calendar.badge.exclamationmark")
-                    .font(HearthFont.iconLarge.font)
-                    .foregroundStyle(HearthColor.amber(scheme))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Needs calendar access")
-                        .font(HearthFont.cardHeading.font)
-                        .foregroundStyle(HearthColor.ink(scheme))
-
-                    Text("Hearth reads event times and places")
-                        .font(HearthFont.subtitle.font)
-                        .foregroundStyle(HearthColor.sub(scheme))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            Button {
-                handleCalendarPermission()
-            } label: {
-                Text("Allow")
-                    .font(HearthFont.rowTitle.font)
-                    .foregroundStyle(HearthColor.onAccent(scheme))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(HearthColor.amber(scheme))
-                    .clipShape(Capsule())
-            }
+        HearthBanner(
+            icon: "calendar.badge.exclamationmark",
+            title: "Needs calendar access",
+            detail: "Hearth reads event times and places",
+            actionTitle: "Allow"
+        ) {
+            handleCalendarPermission()
         }
-        .padding(HearthMetrics.pagePadding)
-        .background(HearthColor.amberBg(scheme))
-        .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.groupRadius))
-        .padding(.horizontal, HearthMetrics.groupInset)
     }
 
     // MARK: - Calendar Restricted Banner
 
-    @ViewBuilder
     private var calendarRestrictedBanner: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: "exclamationmark.lock")
-                    .font(HearthFont.iconLarge.font)
-                    .foregroundStyle(HearthColor.amber(scheme))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Calendar access is restricted")
-                        .font(HearthFont.cardHeading.font)
-                        .foregroundStyle(HearthColor.ink(scheme))
-
-                    Text("Screen Time or parental controls prevent calendar access. This setting cannot be changed.")
-                        .font(HearthFont.subtitle.font)
-                        .foregroundStyle(HearthColor.sub(scheme))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        .padding(HearthMetrics.pagePadding)
-        .background(HearthColor.amberBg(scheme))
-        .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.groupRadius))
-        .padding(.horizontal, HearthMetrics.groupInset)
+        HearthBanner(
+            icon: "exclamationmark.lock",
+            title: "Calendar access is restricted",
+            detail: "Screen Time or parental controls prevent calendar access. This setting cannot be changed."
+        )
     }
 
     // MARK: - Description Sections
 
-    @ViewBuilder
     private var tripDefinitionSection: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "calendar")
-                .font(HearthFont.iconMedium.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-
-            Text("A trip is an all-day event, or one 24 h or longer, in the next 7 days.")
-                .font(HearthFont.subtitle.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, HearthMetrics.groupInset + 12)
+        HearthFootnote("A trip is an all-day event, or one 24 h or longer, in the next 7 days.", icon: "calendar")
     }
 
-    @ViewBuilder
     private var notificationTimeSection: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "clock")
-                .font(HearthFont.iconMedium.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-
-            Text("At 8 PM the night before, Hearth offers: arm Away, thermostat low.")
-                .font(HearthFont.subtitle.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, HearthMetrics.groupInset + 12)
+        HearthFootnote("At 8 PM the night before, Hearth offers: arm Away, thermostat low.", icon: "clock")
     }
 
-    @ViewBuilder
     private var confirmationSection: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "hand.tap")
-                .font(HearthFont.iconMedium.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-
-            Text("Nothing runs until you confirm.")
-                .font(HearthFont.subtitle.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, HearthMetrics.groupInset + 12)
+        HearthFootnote("Nothing runs until you confirm.", icon: "hand.tap")
     }
 
-    @ViewBuilder
     private var privacySection: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "lock.shield")
-                .font(HearthFont.iconMedium.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-
-            Text("Reads your calendar on this phone only. Nothing leaves the device.")
-                .font(HearthFont.subtitle.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, HearthMetrics.groupInset + 12)
+        HearthFootnote("Reads your calendar on this phone only. Nothing leaves the device.", icon: "lock.shield")
     }
 
     // MARK: - Helpers

@@ -11,76 +11,37 @@ struct HouseConfirmSheet: View {
     let onConfirm: () -> Void
     let onCancel: () -> Void
 
-    @Environment(\.colorScheme) private var scheme
-
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    // Header
-                    VStack(spacing: 12) {
-                        Image(systemName: "figure.walk")
-                            .font(HearthFont.iconHero.font)
-                            .foregroundStyle(HearthColor.ink(scheme))
-
-                        Text(title)
-                            .font(HearthFont.pageTitle.font)
-                            .foregroundStyle(HearthColor.ink(scheme))
-
-                        Text("Confirm to run")
-                            .font(HearthFont.subtitle.font)
-                            .foregroundStyle(HearthColor.sub(scheme))
+            HearthPage(title, subtitle: "Confirm to run") {
+                // Actions list (non-interactive, describes what WILL happen)
+                HearthGroup("Actions") {
+                    ForEach(actions) { action in
+                        HearthRow(
+                            icon: action.icon,
+                            hue: action.hue,
+                            title: action.title,
+                            subtitle: action.subtitle
+                        )
                     }
-                    .padding(.top, 20)
+                }
 
-                    // Actions list (non-interactive, describes what WILL happen)
-                    HearthGroup("Actions") {
-                        ForEach(actions) { action in
-                            HearthRow(
-                                icon: action.icon,
-                                hue: action.hue,
-                                title: action.title,
-                                subtitle: action.subtitle
-                            )
-                        }
-                    }
-
-                    // Confirm button
+                VStack(spacing: HearthMetrics.mediumPadding) {
                     Button {
                         onConfirm()
                     } label: {
-                        Text("Confirm")
-                            .font(HearthFont.button.font)
-                            .foregroundStyle(HearthColor.onAccent(scheme))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, HearthMetrics.mediumPadding)
-                            .background(HearthColor.ink(scheme))
-                            .clipShape(Capsule())
+                        Text("Confirm").frame(maxWidth: .infinity)
                     }
-                    .padding(.horizontal, HearthMetrics.groupInset)
+                    .hearthInk()
 
-                    // Cancel button
-                    Button {
-                        onCancel()
-                    } label: {
-                        Text("Not now")
-                            .font(HearthFont.rowTitle.font)
-                            .foregroundStyle(HearthColor.red(scheme))
-                    }
-                    .padding(.top, 8)
-                }
-                .padding(.bottom, 20)
-            }
-            .background(HearthColor.page(scheme))
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button("Not now") {
                         onCancel()
                     }
+                    .hearthInline()
                 }
+                .padding(.horizontal, HearthMetrics.groupInset)
             }
+            .hearthCloseButton("Cancel") { onCancel() }
         }
     }
 }
