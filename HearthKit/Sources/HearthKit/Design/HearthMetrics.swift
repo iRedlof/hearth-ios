@@ -12,6 +12,15 @@ public enum HearthMetrics {
     public static let mediumPadding: CGFloat = 12
     public static let groupInset: CGFloat = 16
     public static let pagePadding: CGFloat = 20
+    /// Between a page's sections (title, groups, banners, footers).
+    public static let sectionSpacing: CGFloat = 20
+    /// Between a group's label and its card, and between a card and the helper text under it.
+    public static let labelSpacing: CGFloat = 8
+    /// A page's big left title, under the bar that holds Done or Back.
+    public static let pageTitleTop: CGFloat = 8
+    /// The left edge of text that sits outside a card (group labels, helper text): the card's inset
+    /// plus the distance to where a card's own text would start.
+    public static let labelInset: CGFloat = groupInset + mediumPadding
 
     // Row & card metrics
     public static let rowMinHeight: CGFloat = 62
@@ -30,6 +39,8 @@ public enum HearthMetrics {
     public static let buttonH: CGFloat = 40
     public static let buttonHSmall: CGFloat = 32
     public static let chipH: CGFloat = 30
+    /// The least height of anything tappable.
+    public static let minTapTarget: CGFloat = 44
 
     // Icon sizes (SF Symbols)
     public static let iconSmall: CGFloat = 14
