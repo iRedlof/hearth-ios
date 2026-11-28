@@ -285,6 +285,13 @@ public struct CpStoreSnapshot: Sendable, Equatable {
         let state = try viewState
         var display = cpSnapshot(state, email: session.email,
             checkedAt: reading.map { cpClockString($0.observedAt) } ?? "—", now: now)
+        if state.signedOut || state.account.needsReauth {
+            // Sign-in is the whole answer. Nothing kept from the last reading — a place in line,
+            // an offer, its countdown, a failed check — may speak over it as if it were current.
+            if run.armed { display.autoOn = true; display.autoControl = .stop }
+            display.origin = renderedOrigin
+            return display
+        }
         if run.snoozeUsed, case let .inLine(_, phase, _, _, _) = reading?.provider.waitlist,
            phase == "ACCEPT_PENDING" || CP_HELD.contains(phase) {
             // Local completed history can be newer than retained provider allowance evidence.
@@ -295,6 +302,12 @@ public struct CpStoreSnapshot: Sendable, Equatable {
             display.showOpen = false
             display.keys = []
             display.autoControl = run.armed ? .stop : .disabled
+        }
+        if let aged = agedPlace(now: now), display.bigAnswer == "#\(aged.place)" {
+            // The line moves. A place nobody has confirmed for this long is not shown as today's.
+            display.bigAnswer = "In line"; display.unit = ""
+            display.sub = "Last checked \(cpClockString(aged.checked))"
+            display.statusDescription = "Place in line not confirmed since \(cpClockString(aged.checked)). Refresh to check."
         }
         if let failure {
             // Keep what failed: show the real reason instead of a generic "Couldn't check".
@@ -347,6 +360,32 @@ public struct CpStoreSnapshot: Sendable, Equatable {
         }
         display.origin = renderedOrigin
         return display
+    }
+}
+
+/// A place in line older than this is no longer shown as a number: three idle refreshes missed.
+public let CP_PLACE_STALE_SECONDS: TimeInterval = 3 * CP_RELOAD_IDLE_SECONDS
+
+public extension CpStoreSnapshot {
+    /// The kept reading's place in line and when it was read, once it is too old to repeat.
+    internal func agedPlace(now: Date) -> (place: Int, checked: Date)? {
+        guard let reading, case .inLine(let place?, _, _, _, _) = reading.provider.waitlist,
+              now.timeIntervalSince(reading.observedAt) >= CP_PLACE_STALE_SECONDS else { return nil }
+        return (place, reading.observedAt)
+    }
+
+    /// The later moments at which this same stored state reads differently with no new check: an
+    /// offer or hold running out, and a place in line growing too old. The widget draws an entry
+    /// for each, so it corrects itself even when iOS does not grant it a refresh in time.
+    func displayChangeDates(after now: Date) -> [Date] {
+        guard session.isSignedIn, let reading, reading.provider.charging == nil,
+              case .inLine(let place, _, _, let offer, _) = reading.provider.waitlist else { return [] }
+        var dates: [Date] = []
+        if let offer, offer.untilMs > 0 {
+            dates.append(Date(timeIntervalSince1970: Double(offer.untilMs) / 1000))
+        }
+        if place != nil { dates.append(reading.observedAt.addingTimeInterval(CP_PLACE_STALE_SECONDS)) }
+        return dates.filter { $0 > now }.sorted()
     }
 }
 
