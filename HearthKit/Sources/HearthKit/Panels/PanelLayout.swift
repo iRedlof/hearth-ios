@@ -1,0 +1,26 @@
+import Foundation
+
+/// The fixed parts every widget card shares, in points: the body's insets, the gap between its
+/// sections, a key, the reload button. All nine cards draw with these (`PanelMetrics` in the
+/// views), and the layouts that are planned in points (the Alarm card's door rows) count with the
+/// same numbers, so a card cannot drift from the others.
+public enum PanelLayout {
+    public static let bodyTopPadding = 9.0
+    public static let bodyBottomPadding = 6.0
+    /// Between the header and what is under it, and between that and the keys.
+    public static let sectionGap = 5.0
+    /// A key at the bottom of a body: Connect, Arm home, Open Tesla, Join, a Mode chip.
+    public static let keyHeight = 34.0
+    /// The round reload button in every header.
+    public static let reloadButtonSize = 26.0
+    /// A card lower than this is the small iPhones' medium widget (155pt against 170pt): the
+    /// rails that list readings (Thermostat, Car) tighten their rows to keep all of them.
+    public static let compactHeight = 165.0
+}
+
+/// The one key a card offers when only the person can put it right: sign in again when the
+/// session ended, connect when nothing is set up, otherwise Settings (a missing entity).
+public func panelRecoveryAction(setup: Bool, needsSignIn: Bool) -> PanelAction {
+    if needsSignIn { return .signIn }
+    return setup ? .connect : .openSettings
+}

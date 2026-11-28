@@ -43,6 +43,10 @@ public struct CarSnapshot: Sendable, Equatable {
         self.needsSignIn = needsSignIn
     }
 
+    /// Home Assistant is not connected yet: Settings is needed and no refresh has failed
+    /// (`CarFetchResult.snapshot`). The card then shows the shared "Set up" prompt.
+    public var needsSetup: Bool { needsSettings && error == nil }
+
     /// Realistic sample for previews / the gallery — matches the on-device v1.4.28 screenshot.
     public static let sample = CarSnapshot(
         name: "My car", checkedAt: "3:47 PM", battery: 72, range: "219 mi range",
