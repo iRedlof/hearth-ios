@@ -19,7 +19,8 @@ struct AlarmGarageRowView: View {
     private var hasOrigin: Bool { !scope.isEmpty && !garage.actionRevision.isEmpty }
 
     var body: some View {
-        AlarmCompactDoorRow(icon: icon, name: garage.name,
+        // The short title fits the row; VoiceOver keeps the cover's full name.
+        AlarmCompactDoorRow(icon: icon, name: garage.title,
             statusLines: alarmGarageStatusLines(garage),
             statusColor: statusColor, ink: ink, fill: Color(argb: look.chipFaint), layout: layout,
             accessibilityText: "\(garage.name), \(garage.stale ? "last known " : "")\(garage.state). \(garage.error ?? "")") {
