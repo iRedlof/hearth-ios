@@ -19,6 +19,8 @@ struct CpSignInView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            HearthPageTitle("ChargePoint", subtitle: "Sign in on ChargePoint's own page")
+                .padding(.bottom, HearthMetrics.mediumPadding)
             if let owner {
                 CookieCaptureWebView(url: URL(string: "https://sso.chargepoint.com/")!, cookieName: "coulomb_sess") { token in
                     latestToken = token
@@ -36,8 +38,7 @@ struct CpSignInView: View {
             } else { ProgressView() }
             Text(phase).font(.caption).foregroundStyle(.secondary).padding(HearthMetrics.smallPadding)
         }
-        .navigationTitle("ChargePoint")
-        .navigationBarTitleDisplayMode(.inline)
+        .hearthPageChrome()
         .task {
             do {
                 guard let expected, let attempt = try CpSessionStore.repository().store.beginSignIn(expected: expected) else {

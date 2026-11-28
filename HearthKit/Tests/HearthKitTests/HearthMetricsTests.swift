@@ -1,3 +1,4 @@
+import CoreGraphics
 import Testing
 import HearthKit
 
@@ -14,6 +15,9 @@ func test_metricsMatchSpec() {
     #expect(HearthMetrics.mediumPadding == 12)
     #expect(HearthMetrics.groupInset == 16)
     #expect(HearthMetrics.pagePadding == 20)
+    #expect(HearthMetrics.sectionSpacing == 20)
+    #expect(HearthMetrics.labelSpacing == 8)
+    #expect(HearthMetrics.pageTitleTop == 8)
 
     // Row & card metrics
     #expect(HearthMetrics.rowMinHeight == 62)
@@ -32,4 +36,12 @@ func test_metricsMatchSpec() {
     #expect(HearthMetrics.buttonH == 40)
     #expect(HearthMetrics.buttonHSmall == 32)
     #expect(HearthMetrics.chipH == 30)
+    #expect(HearthMetrics.minTapTarget == 44)
+}
+
+@Test("Text outside a card starts where a card's own text would")
+func test_labelInsetIsTheCardInsetPlusItsTextInset() {
+    let cardTextEdge = HearthMetrics.groupInset + HearthMetrics.mediumPadding
+    #expect(HearthMetrics.labelInset == cardTextEdge)
+    #expect(HearthMetrics.labelInset == 28)
 }

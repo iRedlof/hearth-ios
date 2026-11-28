@@ -21,7 +21,7 @@ struct EveryDaySection: View {
                     title: "Goodnight key",
                     subtitle: "One tap: close garage, lights off, lock, arm"
                 ) {
-                    HomeChevron()
+                    HearthChevron()
                 }
             }
             .buttonStyle(.plain)
@@ -35,7 +35,7 @@ struct EveryDaySection: View {
                     title: "Routines",
                     subtitle: routinesSubtitle
                 ) {
-                    HomeChevron()
+                    HearthChevron()
                 }
             }
             .buttonStyle(.plain)
@@ -49,7 +49,7 @@ struct EveryDaySection: View {
                     title: "Leave-by times",
                     subtitle: leaveBySubtitle
                 ) {
-                    HomeChevron()
+                    HearthChevron()
                 }
             }
             .buttonStyle(.plain)
@@ -63,7 +63,7 @@ struct EveryDaySection: View {
                     title: "Travel days",
                     subtitle: travelDaysSubtitle
                 ) {
-                    HomeChevron()
+                    HearthChevron()
                 }
             }
             .buttonStyle(.plain)
@@ -77,7 +77,7 @@ struct EveryDaySection: View {
                     title: "Safety alerts",
                     subtitle: safetyAlertsSubtitle
                 ) {
-                    HomeChevron()
+                    HearthChevron()
                 }
             }
             .buttonStyle(.plain)

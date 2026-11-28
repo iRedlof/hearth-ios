@@ -20,11 +20,16 @@ final class HearthRenderTests: XCTestCase {
     private let both: [Render.Appearance] = [.light, .dark]
     private let demo = "demo house"
 
-    /// One launch: `args` over the demo house, captured from top to bottom.
+    /// One launch: `args` over the demo house, captured from top to bottom. `first` runs before the
+    /// scroll, on the untouched top of the page, and must leave the page as it found it; `then` runs
+    /// after it, where the scroll ended. Name the closure at the call: a bare trailing closure is
+    /// taken as `first`.
     private func page(_ base: String, _ args: [String], _ appearance: Render.Appearance, group: String,
                       shows: String, source: String? = nil, demoHouse: Bool = true,
+                      first prepare: ((XCUIApplication) -> Void)? = nil,
                       then interact: ((XCUIApplication) -> Void)? = nil) {
         let app = Render.launch(args, appearance: appearance, demoHouse: demoHouse)
+        prepare?(app)
         Render.captureScroll(Render.scrollView(app), base: base, appearance: appearance, group: group,
             reached: "launch " + ((demoHouse ? ["-demoHouse"] : []) + args).joined(separator: " "),
             shows: shows, source: source ?? demo)
@@ -100,7 +105,7 @@ final class HearthRenderTests: XCTestCase {
                             shows: "Web address sheet", source: demo)
                 Render.tap(app, "Cancel")
             } else { Render.gap("03-ha-address-\(a.rawValue)", group: group, reason: "Web address sheet did not present") }
-            if Render.tapExpecting(app, "Sign-in", expect: "About Sign-in") {
+            if Render.tapExpecting(app, "Sign-in", expect: "About sign-in") {
                 Render.shot("03-ha-signin-\(a.rawValue)", group: group, reached: "Home Assistant → Sign-in",
                             shows: "Sign-in explainer sheet", source: demo)
                 if Render.tapForAlert(app, "Sign out") {
@@ -109,7 +114,9 @@ final class HearthRenderTests: XCTestCase {
                                 shows: "Sign out of Home Assistant? alert", source: demo)
                     Render.tap(app, "Cancel")
                 } else { Render.gap("03-ha-signout-\(a.rawValue)", group: group, reason: "sign-out alert did not present") }
-                Render.tap(app, "Done")
+                // Sign out closes the explainer before it asks. Only close what is still open: the
+                // page's own Done would close the Home Assistant page and leave Home to be captured.
+                if Render.findExact(app, "About sign-in") != nil { Render.tapTopmost(app, "Done") }
             } else { Render.gap("03-ha-signin-\(a.rawValue)", group: group, reason: "Sign-in explainer did not present") }
             Render.captureScroll(Render.scrollView(app), base: "03-ha", appearance: a, group: group,
                 reached: "launch -demoHouse -demoHomeAssistant", shows: "Home Assistant page, connected", source: demo)
@@ -142,14 +149,14 @@ final class HearthRenderTests: XCTestCase {
     func test05ChargePoint() {
         let group = "05 ChargePoint"
         for a in both {
-            page("05-cp", ["-demoChargePoint"], a, group: group, shows: "ChargePoint page, connected") { app in
+            page("05-cp", ["-demoChargePoint"], a, group: group, shows: "ChargePoint page, connected", then: { app in
                 // Sign out sits at the bottom, where the scroll capture ended.
                 if Render.tapForAlert(app, "Sign out") {
                     Render.shot("05-cp-signout-\(a.rawValue)", group: group, reached: "ChargePoint → Sign out",
                                 shows: "Sign out of ChargePoint? alert", source: self.demo)
                     Render.tap(app, "Cancel")
                 } else { Render.gap("05-cp-signout-\(a.rawValue)", group: group, reason: "sign-out alert did not present") }
-            }
+            })
             screen("05-cp-fasteroffers", ["-demoChargePoint", "-cpShowFasterOffers"], a, group: group,
                    shows: "Faster Offers sheet")
             page("05-cp-alerts", ["-cpAlerts"], a, group: group, shows: "ChargePoint alerts page",
@@ -165,9 +172,8 @@ final class HearthRenderTests: XCTestCase {
         let group = "06 Look"
         for a in both {
             page("06-addgallery", ["-addGallery"], a, group: group, shows: "Add a widget gallery")
-            page("06-cardstyle", ["-cardStyle"], a, group: group, shows: "Card style (All cards), Status") { app in
-                // The real controls, from the top: Colour shows the eight swatches.
-                Render.scrollToTop(Render.scrollView(app))
+            page("06-cardstyle", ["-cardStyle"], a, group: group, shows: "Card style (All cards), Status", first: { app in
+                // The real controls, before any scrolling: Colour shows the eight swatches.
                 let steps = [("Colour", "colour", "Background: Colour, with the colour swatches"),
                              ("Plum", "colour-plum", "Background: Colour, Plum picked"),
                              ("Black", "black", "Background: Black"),
@@ -180,7 +186,10 @@ final class HearthRenderTests: XCTestCase {
                         Render.gap("06-cardstyle-tap-\(slug)-\(a.rawValue)", group: group, reason: "\(label) not hittable")
                     }
                 }
-            }
+                // Back to the launch's look, so the scroll that follows shows Status and Normal.
+                Render.tap(app, "Status")
+                Render.tap(app, "Normal")
+            })
             page("06-cardstyle-colour", ["-cardStyle", "-demoCardStyle", "colour:ocean"], a, group: group,
                  shows: "Card style (All cards), Colour: swatches, Ocean picked")
             page("06-cardstyle-black-larger", ["-cardStyle", "-demoCardStyle", "black,text=larger,small=off"], a,
@@ -231,25 +240,25 @@ final class HearthRenderTests: XCTestCase {
     func test10EveryDayA() {
         let group = "08 Every day"
         for a in both {
-            page("08-goodnight", ["-goodnight"], a, group: group, shows: "Goodnight key page (configured)") { app in
+            page("08-goodnight", ["-goodnight"], a, group: group, shows: "Goodnight key page (configured)", first: { app in
                 guard a == .light else { return }
-                Render.scrollToTop(Render.scrollView(app))
                 for (row, title, slug) in [("Hours", "Hours", "hours"), ("Arm mode", "Arm mode", "armmode"),
                                            ("Keep on", "Keep on at night", "keepon")] {
                     if Render.tapExpectingScreen(app, row, title: title) {
                         Render.shot("08-goodnight-\(slug)-light", group: group, reached: "Goodnight key → \(row)",
                                     shows: "Goodnight \(row) editor", source: self.demo)
-                        if !Render.tap(app, "Cancel") { Render.tap(app, "Save") }
+                        // Close the editor (Cancel, else Save), never the page under it.
+                        if !Render.tapTopmost(app, "Cancel") { Render.tapTopmost(app, "Save") }
                     } else {
                         Render.gap("08-goodnight-\(slug)-light", group: group, reason: "\(row) editor did not present")
                     }
                 }
-            }
+            })
             page("08-routines", ["-routines"], a, group: group, shows: "Routines, one learned",
-                 source: "demo house (seeded history)") { app in
+                 source: "demo house (seeded history)", then: { app in
                 guard a == .light else { return }
-                Render.scrollToTop(Render.scrollView(app))
                 let learn = app.switches.firstMatch
+                if !(learn.exists && learn.isHittable) { Render.scrollToTop(Render.scrollView(app)) }
                 guard learn.exists, learn.isHittable else {
                     Render.gap("08-routines-turnoff-light", group: group, reason: "Learn my routines switch not found")
                     return
@@ -264,7 +273,7 @@ final class HearthRenderTests: XCTestCase {
                                     shows: "Routines, off", source: self.demo)
                     }
                 } else { Render.gap("08-routines-turnoff-light", group: group, reason: "turn-off confirmation did not present") }
-            }
+            })
             screen("08-leaveby", ["-leaveBy"], a, group: group, shows: "Leave-by times (bottom sheet)")
         }
     }

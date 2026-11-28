@@ -24,7 +24,7 @@ struct LookSection: View {
                     title: "Card style",
                     subtitle: summary
                 ) {
-                    HomeChevron()
+                    HearthChevron()
                 }
             }
             .buttonStyle(.plain)

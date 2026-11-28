@@ -40,11 +40,8 @@ struct WidgetPage: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                // Title with pencil
-                titleSection
-
+        HearthPage(displayName, titleAccessory: { renameButton }) {
+            Group {
                 // Preview mat
                 previewMat
 
@@ -86,11 +83,7 @@ struct WidgetPage: View {
                     removeSection
                 }
             }
-            .padding(.bottom, 20)
         }
-        .background(HearthColor.page(scheme))
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
         .task { await loadNames() }
         .task(id: config) { await loadSnapshot() }
         .onDisappear { thermostat.close() }
@@ -121,22 +114,19 @@ struct WidgetPage: View {
 
     // MARK: - Sections
 
-    private var titleSection: some View {
-        HStack {
-            Text(displayName)
-                .font(HearthFont.largeTitle.font)
-                .foregroundStyle(HearthColor.ink(scheme))
-            Button {
-                showRename = true
-            } label: {
-                Image(systemName: "pencil")
-                    .font(.title3)
-                    .foregroundStyle(HearthColor.sub(scheme))
-            }
-            Spacer()
+    private var renameButton: some View {
+        Button {
+            showRename = true
+        } label: {
+            Image(systemName: "pencil")
+                .font(HearthFont.iconMedium.font)
+                .foregroundStyle(HearthColor.sub(scheme))
+                // A full-width target, with the pencil at its leading edge so it stays by the name.
+                .frame(width: HearthMetrics.minTapTarget, height: HearthMetrics.buttonHSmall, alignment: .leading)
+                .contentShape(Rectangle())
         }
-        .padding(.horizontal, HearthMetrics.pagePadding)
-        .padding(.top, 20)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Rename")
     }
 
     /// The same live picture the Card style page draws: the person's own widget, in this widget's
@@ -149,14 +139,15 @@ struct WidgetPage: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 24)
         .background(HearthColor.widgetPreviewBg(scheme))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .padding(.horizontal, HearthMetrics.pagePadding)
+        .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.groupRadius, style: .continuous))
+        .padding(.horizontal, HearthMetrics.groupInset)
     }
 
     private var statusSection: some View {
         Text(widgetPreviewCaption(previewSource, status: statusLine))
-            .font(HearthFont.rowTitle.font)
+            .font(HearthFont.subtitle.font)
             .foregroundStyle(isSetUp && health != .ok ? HearthColor.amber(scheme) : HearthColor.sub(scheme))
+            .multilineTextAlignment(.center)
             .padding(.horizontal, HearthMetrics.pagePadding)
     }
 
@@ -189,11 +180,7 @@ struct WidgetPage: View {
 
         case .car:
             HearthGroup("Uses") {
-                groupNote {
-                    Text("Your Tesla is auto-discovered from Home Assistant.")
-                        .font(HearthFont.rowTitle.font)
-                        .foregroundStyle(HearthColor.sub(scheme))
-                }
+                HearthTextRow("Your Tesla is auto-discovered from Home Assistant.")
             }
 
         case .lights:
@@ -227,11 +214,7 @@ struct WidgetPage: View {
 
         case .chargePoint:
             HearthGroup("Uses") {
-                groupNote {
-                    Text("Your ChargePoint account is used for all charging stations.")
-                        .font(HearthFont.rowTitle.font)
-                        .foregroundStyle(HearthColor.sub(scheme))
-                }
+                HearthTextRow("Your ChargePoint account is used for all charging stations.")
             }
         }
     }
@@ -243,20 +226,9 @@ struct WidgetPage: View {
                 confirmWithBiometric.toggle()
                 try? apply { $0.confirmWith = confirmWithBiometric ? CONFIRM_BIOMETRIC : CONFIRM_DIALOG }
             } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Disarm & unlock")
-                            .font(HearthFont.rowTitle.font)
-                            .foregroundStyle(HearthColor.ink(scheme))
-                        Text("Hearth asks first")
-                            .font(HearthFont.subtitle.font)
-                            .foregroundStyle(HearthColor.sub(scheme))
-                    }
-                    Spacer()
+                HearthRow(icon: "faceid", hue: .green, title: "Disarm & unlock", subtitle: "Hearth asks first") {
                     HearthSwitch(isOn: $confirmWithBiometric)
                 }
-                .padding(HearthMetrics.mediumPadding)
-                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
@@ -269,9 +241,10 @@ struct WidgetPage: View {
                     HStack(spacing: HearthMetrics.smallPadding) {
                         ForEach(labels, id: \.self) { label in
                             Text(label)
-                                .font(.caption.weight(.medium))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
+                                .font(HearthFont.pill.font)
+                                .foregroundStyle(HearthColor.ink(scheme))
+                                .padding(.horizontal, HearthMetrics.mediumPadding)
+                                .frame(minHeight: HearthMetrics.chipH)
                                 .background(HearthColor.tint(scheme))
                                 .clipShape(Capsule())
                         }
@@ -305,7 +278,9 @@ struct WidgetPage: View {
                     icon: "moon.fill",
                     hue: .purple,
                     title: "Goodnight key"
-                )
+                ) {
+                    HearthChevron()
+                }
             }
             .buttonStyle(.plain)
         }
@@ -321,80 +296,53 @@ struct WidgetPage: View {
                     hue: .neutral,
                     title: "Card style",
                     subtitle: cardStyleEntrySubtitle(own: CardStyleStore.override(for: kind))
-                )
+                ) {
+                    HearthChevron()
+                }
             }
             .buttonStyle(.plain)
         }
     }
 
     private var notSetUpCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Image(systemName: "exclamationmark.circle.fill")
-                    .foregroundStyle(HearthColor.amber(scheme))
-                Text(setupHeader)
-                    .font(HearthFont.cardHeading.font)
-                    .foregroundStyle(HearthColor.ink(scheme))
-            }
-            Text(setupInstructions)
-                .font(HearthFont.rowTitle.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-        }
-        .padding(16)
-        .background(HearthColor.card(scheme))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .padding(.horizontal, HearthMetrics.pagePadding)
+        HearthBanner(icon: "exclamationmark.circle.fill", title: setupHeader, detail: setupInstructions)
     }
 
     private var removeSection: some View {
-        Button {
+        Button("Remove from home screen") {
             showRemove = true
-        } label: {
-            Text("Remove from home screen")
-                .font(HearthFont.rowTitle.font)
-                .foregroundStyle(.red)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
         }
-        .padding(.horizontal, HearthMetrics.pagePadding)
+        .hearthDestructive()
     }
 
     // MARK: - Sheets
 
     private var renameSheet: some View {
         NavigationStack {
-            VStack(spacing: 16) {
-                TextField("Widget name", text: Binding(
-                    get: { customName ?? kind.displayName },
-                    set: { customName = $0 }
-                ))
-                .textFieldStyle(.roundedBorder)
-                .padding()
+            HearthPage("Rename") {
+                HearthGroup {
+                    TextField("", text: Binding(
+                        get: { customName ?? kind.displayName },
+                        set: { customName = $0 }
+                    ), prompt: Text("Widget name").foregroundStyle(HearthColor.mute(scheme)))
+                    .font(HearthFont.rowTitle.font)
+                    .foregroundStyle(HearthColor.ink(scheme))
+                    .accessibilityLabel("Widget name")
+                    .padding(.horizontal, HearthMetrics.rowSidePadding)
+                    .frame(minHeight: HearthMetrics.rowMinHeight)
+                }
 
-                Text("Shown on Hearth home and in Card style. Starts as the device's name.")
-                    .font(HearthFont.subtitle.font)
-                    .foregroundStyle(HearthColor.sub(scheme))
-                    .padding(.horizontal)
-
-                Spacer()
+                HearthFootnote("Shown on Hearth home and in Card style. Starts as the device's name.")
             }
-            .navigationTitle("Rename")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        customName = WidgetNameStore.name(for: kind)
-                        showRename = false
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        let trimmed = customName?.trimmingCharacters(in: .whitespaces)
-                        WidgetNameStore.setName(trimmed?.isEmpty == false ? trimmed : nil, for: kind)
-                        customName = WidgetNameStore.name(for: kind)
-                        showRename = false
-                    }
-                }
+            .hearthCloseButton("Cancel") {
+                customName = WidgetNameStore.name(for: kind)
+                showRename = false
+            }
+            .hearthSaveButton {
+                let trimmed = customName?.trimmingCharacters(in: .whitespaces)
+                WidgetNameStore.setName(trimmed?.isEmpty == false ? trimmed : nil, for: kind)
+                customName = WidgetNameStore.name(for: kind)
+                showRename = false
             }
         }
         .presentationDetents([.medium])
@@ -402,36 +350,16 @@ struct WidgetPage: View {
 
     private var removeSheet: some View {
         NavigationStack {
-            VStack(spacing: 24) {
-                Image(systemName: "hand.tap.fill")
-                    .font(HearthFont.heroLarge.font)
-                    .foregroundStyle(HearthColor.sub(scheme))
-                    .padding(.top, 40)
-
-                VStack(spacing: 12) {
-                    Text("Long-press the widget on your home screen, then tap Remove Widget.")
-                        .font(HearthFont.rowTitle.font)
-                        .foregroundStyle(HearthColor.ink(scheme))
-                        .multilineTextAlignment(.center)
-
-                    Text("Your settings will stay saved if you add it back later.")
-                        .font(HearthFont.subtitle.font)
-                        .foregroundStyle(HearthColor.sub(scheme))
-                        .multilineTextAlignment(.center)
+            HearthPage("Remove from home screen") {
+                HearthGroup {
+                    HearthRow(icon: "hand.tap", hue: .neutral,
+                              title: "Long-press the widget on your home screen",
+                              subtitle: "Then tap Remove Widget")
                 }
-                .padding(.horizontal, 32)
 
-                Spacer()
-
-                Button("Got it") {
-                    showRemove = false
-                }
-                .hearthInk()
-                .padding(.horizontal, HearthMetrics.pagePadding)
-                .padding(.bottom, 20)
+                HearthFootnote("Your settings stay saved if you add it back later.")
             }
-            .navigationTitle("Remove from home screen")
-            .navigationBarTitleDisplayMode(.inline)
+            .hearthCloseButton { showRemove = false }
         }
         .presentationDetents([.medium])
     }
@@ -467,7 +395,9 @@ struct WidgetPage: View {
                 title: title,
                 subtitle: selection.isEmpty ? "Not set" : notFound ? "Not found · Pick another" : (entityNames[selection] ?? selection),
                 subtitleWarn: notFound
-            )
+            ) {
+                HearthChevron()
+            }
         }
         .buttonStyle(.plain)
     }
@@ -497,7 +427,9 @@ struct WidgetPage: View {
                 hue: hue,
                 title: title,
                 subtitle: selected.isEmpty ? "None" : "\(selected.count) selected"
-            )
+            ) {
+                HearthChevron()
+            }
         }
         .buttonStyle(.plain)
     }

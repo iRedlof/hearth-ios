@@ -63,3 +63,30 @@ public func entitiesMatching(_ entities: [HaEntity], query: String) -> [HaEntity
 private func searchFolded(_ text: String) -> String {
     text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
 }
+
+/// The names more than one of `entities` carries, folded for comparison. Only these need their
+/// entity id shown in a picker: the id is what tells two "Bedroom"s apart.
+public func ambiguousEntityNames(_ entities: [HaEntity]) -> Set<String> {
+    var seen = Set<String>()
+    var repeated = Set<String>()
+    for entity in entities {
+        let key = pickerNameKey(entity.name)
+        if !seen.insert(key).inserted { repeated.insert(key) }
+    }
+    return repeated
+}
+
+/// A picker row's second line: the entity id, only where it is needed. That is where it tells
+/// entities with the same name apart, and where the search found the row by its id (so the person
+/// can see what matched). An entity that is named by its id, and the None choice, never repeat it.
+public func entityPickerSubtitle(_ entity: HaEntity, ambiguous: Set<String>, query: String = "") -> String? {
+    guard !entity.id.isEmpty, entity.name != entity.id else { return nil }
+    if ambiguous.contains(pickerNameKey(entity.name)) { return entity.id }
+    let words = query.split(whereSeparator: \.isWhitespace).map { searchFolded(String($0)) }
+    let name = searchFolded(entity.name)
+    return words.allSatisfy { name.contains($0) } ? nil : entity.id
+}
+
+private func pickerNameKey(_ name: String) -> String {
+    searchFolded(name.trimmingCharacters(in: .whitespaces)).lowercased()
+}

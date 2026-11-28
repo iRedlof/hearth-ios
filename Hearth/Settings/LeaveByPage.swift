@@ -23,91 +23,65 @@ struct LeaveByPage: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Leave-by")
-                    .font(HearthFont.pageTitle.font)
-                    .foregroundStyle(HearthColor.ink(scheme))
-                Text("Checks the house before you go")
-                    .font(HearthFont.subtitle.font)
-                    .foregroundStyle(HearthColor.sub(scheme))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, HearthMetrics.groupInset + 12)
-            .padding(.top, 24)
-            .padding(.bottom, 20)
+        HearthPage("Leave-by", subtitle: "Checks the house before you go") {
+            Group {
+                // Enable toggle
+                HearthGroup {
+                    HearthRow(
+                        icon: "figure.walk",
+                        hue: .neutral,
+                        title: "Leave-by",
+                        subtitle: enabled ? "On" : "Off"
+                    ) {
+                        HearthSwitch(isOn: Binding(
+                            get: { enabled },
+                            set: { newValue in
+                                enabled = newValue
+                                HouseFeaturesStore.leaveByEnabled = newValue
 
-            ScrollView {
-                VStack(spacing: 20) {
-                    // Enable toggle
-                    HearthGroup {
-                        HearthRow(
-                            icon: "figure.walk",
-                            hue: .neutral,
-                            title: "Leave-by",
-                            subtitle: enabled ? "On" : "Off"
-                        ) {
-                            HearthSwitch(isOn: Binding(
-                                get: { enabled },
-                                set: { newValue in
-                                    enabled = newValue
-                                    HouseFeaturesStore.leaveByEnabled = newValue
-
-                                    // Request calendar permission when enabling (if not determined)
-                                    if newValue && calendarStatus == .notDetermined {
-                                        Task {
-                                            let granted = await CalendarAccess().requestAccess()
-                                            calendarStatus = granted ? .authorized : .denied
-                                        }
-                                    }
-
-                                    // Request notification permission when enabling (if not determined)
-                                    if newValue && notificationStatus == .notDetermined {
-                                        Task {
-                                            let granted = await HouseNotify.requestPermission()
-                                            notificationStatus = granted ? .authorized : .denied
-                                        }
+                                // Request calendar permission when enabling (if not determined)
+                                if newValue && calendarStatus == .notDetermined {
+                                    Task {
+                                        let granted = await CalendarAccess().requestAccess()
+                                        calendarStatus = granted ? .authorized : .denied
                                     }
                                 }
-                            ))
-                        }
+
+                                // Request notification permission when enabling (if not determined)
+                                if newValue && notificationStatus == .notDetermined {
+                                    Task {
+                                        let granted = await HouseNotify.requestPermission()
+                                        notificationStatus = granted ? .authorized : .denied
+                                    }
+                                }
+                            }
+                        ))
                     }
-
-                    // Calendar permission banner (only when enabled and calendar access needed)
-                    if enabled {
-                        if calendarStatus == .notDetermined || calendarStatus == .denied {
-                            calendarDeniedBanner
-                        } else if calendarStatus == .restricted {
-                            calendarRestrictedBanner
-                        }
-                    }
-
-                    // Description
-                    HStack(spacing: 12) {
-                        Image(systemName: "figure.walk")
-                            .font(HearthFont.iconMedium.font)
-                            .foregroundStyle(HearthColor.sub(scheme))
-
-                        Text("Checks Home alarm, Front door and Hallway thermostat. Asks before it arms, locks or sets Eco; nothing runs until you confirm.")
-                            .font(HearthFont.subtitle.font)
-                            .foregroundStyle(HearthColor.ink(scheme))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.horizontal, HearthMetrics.groupInset + 12)
-
-                    // Minutes before chips (only when enabled)
-                    if enabled {
-                        minutesBeforeSection
-                    }
-
-                    // Privacy note (always show)
-                    privacySection
                 }
-                .hearthContentAnimation(value: enabled, reduceMotion: reduceMotion)
-                .padding(.bottom, 20)
+
+                // Calendar permission banner (only when enabled and calendar access needed)
+                if enabled {
+                    if calendarStatus == .notDetermined || calendarStatus == .denied {
+                        calendarDeniedBanner
+                    } else if calendarStatus == .restricted {
+                        calendarRestrictedBanner
+                    }
+                }
+
+                // Description
+                HearthFootnote("Checks Home alarm, Front door and Hallway thermostat. Asks before it arms, locks or sets Eco; nothing runs until you confirm.",
+                               icon: "figure.walk")
+
+                // Minutes before chips (only when enabled)
+                if enabled {
+                    minutesBeforeSection
+                }
+
+                // Privacy note (always show)
+                privacySection
             }
+            .hearthContentAnimation(value: enabled, reduceMotion: reduceMotion)
         }
-        .background(HearthColor.page(scheme))
         .task {
             calendarStatus = CalendarAccess().authorizationStatus()
             notificationStatus = await HouseNotify.authorizationStatus()
@@ -116,117 +90,65 @@ struct LeaveByPage: View {
 
     // MARK: - Calendar Denied Banner
 
-    @ViewBuilder
     private var calendarDeniedBanner: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: "calendar.badge.exclamationmark")
-                    .font(HearthFont.iconLarge.font)
-                    .foregroundStyle(HearthColor.amber(scheme))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Needs calendar access")
-                        .font(HearthFont.cardHeading.font)
-                        .foregroundStyle(HearthColor.ink(scheme))
-
-                    Text("Hearth reads event times and places")
-                        .font(HearthFont.subtitle.font)
-                        .foregroundStyle(HearthColor.sub(scheme))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            Button {
-                handleCalendarPermission()
-            } label: {
-                Text("Allow")
-                    .font(HearthFont.rowTitle.font)
-                    .foregroundStyle(HearthColor.onAccent(scheme))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(HearthColor.amber(scheme))
-                    .clipShape(Capsule())
-            }
+        HearthBanner(
+            icon: "calendar.badge.exclamationmark",
+            title: "Needs calendar access",
+            detail: "Hearth reads event times and places",
+            actionTitle: "Allow"
+        ) {
+            handleCalendarPermission()
         }
-        .padding(HearthMetrics.pagePadding)
-        .background(HearthColor.amberBg(scheme))
-        .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.groupRadius))
-        .padding(.horizontal, HearthMetrics.groupInset)
     }
 
     // MARK: - Calendar Restricted Banner
 
-    @ViewBuilder
     private var calendarRestrictedBanner: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: "exclamationmark.lock")
-                    .font(HearthFont.iconLarge.font)
-                    .foregroundStyle(HearthColor.amber(scheme))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Calendar access is restricted")
-                        .font(HearthFont.cardHeading.font)
-                        .foregroundStyle(HearthColor.ink(scheme))
-
-                    Text("Screen Time or parental controls prevent calendar access. This setting cannot be changed.")
-                        .font(HearthFont.subtitle.font)
-                        .foregroundStyle(HearthColor.sub(scheme))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        .padding(HearthMetrics.pagePadding)
-        .background(HearthColor.amberBg(scheme))
-        .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.groupRadius))
-        .padding(.horizontal, HearthMetrics.groupInset)
+        HearthBanner(
+            icon: "exclamationmark.lock",
+            title: "Calendar access is restricted",
+            detail: "Screen Time or parental controls prevent calendar access. This setting cannot be changed."
+        )
     }
 
     // MARK: - Minutes Before Section
 
     @ViewBuilder
     private var minutesBeforeSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Minutes before it starts · Dentist 3:00 → check 2:40")
-                .font(HearthFont.subtitle.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-                .padding(.horizontal, HearthMetrics.groupInset + 12)
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
+            HearthSectionLabel("Minutes before it starts")
 
-            HStack(spacing: 12) {
+            HStack(spacing: HearthMetrics.smallPadding) {
                 ForEach(minutesOptions, id: \.self) { minutes in
                     Button {
                         minutesBefore = minutes
                         HouseFeaturesStore.leaveByMinutes = minutes
                     } label: {
-                        Text(minutes == 60 ? "60 min" : "\(minutes)")
+                        Text("\(minutes)")
                             .font(HearthFont.button.font)
                             .foregroundStyle(minutesBefore == minutes ? HearthColor.onAccent(scheme) : HearthColor.ink(scheme))
-                            .frame(minWidth: 44, minHeight: 44)
+                            .frame(maxWidth: .infinity, minHeight: HearthMetrics.minTapTarget)
                             .background(minutesBefore == minutes ? HearthColor.ink(scheme) : HearthColor.tint(scheme))
-                            .clipShape(Circle())
+                            .clipShape(Capsule())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(minutes) minutes")
+                    .accessibilityAddTraits(minutesBefore == minutes ? .isSelected : [])
                 }
             }
-            .padding(.horizontal, HearthMetrics.groupInset + 12)
+            .padding(HearthMetrics.mediumPadding)
+            .background(HearthColor.card(scheme))
+            .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.groupRadius, style: .continuous))
+            .padding(.horizontal, HearthMetrics.groupInset)
+
+            HearthFootnote("Dentist 3:00 → check 2:40")
         }
     }
 
     // MARK: - Privacy Section
 
-    @ViewBuilder
     private var privacySection: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "lock.shield")
-                .font(HearthFont.iconMedium.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-
-            Text("Reads your calendar on this phone only. Nothing leaves the device.")
-                .font(HearthFont.subtitle.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, HearthMetrics.groupInset + 12)
+        HearthFootnote("Reads your calendar on this phone only. Nothing leaves the device.", icon: "lock.shield")
     }
 
     // MARK: - Helpers

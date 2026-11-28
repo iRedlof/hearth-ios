@@ -24,41 +24,39 @@ struct AddWidgetGallery: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                // Top banner when HA not set up
-                if config == nil || (config?.baseUrl.isEmpty ?? true) {
-                    connectBanner
-                }
-
-                // Categories
-                ForEach(AddCategory.allCases, id: \.rawValue) { category in
-                    categorySection(category)
-                }
+        HearthPage("Add a widget") {
+            // Top banner when HA not set up
+            if config == nil || (config?.baseUrl.isEmpty ?? true) {
+                connectBanner
             }
-            .padding(16)
+
+            // Categories
+            ForEach(AddCategory.allCases, id: \.rawValue) { category in
+                categorySection(category)
+            }
         }
-        .background(HearthColor.page(scheme).ignoresSafeArea())
-        .navigationTitle("Add a widget")
     }
 
     // MARK: - Connect Banner
 
     private var connectBanner: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        HStack(spacing: HearthMetrics.mediumPadding) {
             Text("Most of these need Home Assistant")
                 .font(HearthFont.rowTitle.font)
                 .foregroundStyle(HearthColor.ink(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: HearthMetrics.smallPadding)
 
             Button("Connect") {
                 onConnectHA()
             }
-            .hearthInk()
-            .frame(maxWidth: .infinity)
+            .hearthInkSmall()
         }
-        .padding(16)
+        .padding(HearthMetrics.rowSidePadding)
         .background(HearthColor.card(scheme))
         .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.groupRadius, style: .continuous))
+        .padding(.horizontal, HearthMetrics.groupInset)
     }
 
     // MARK: - Category Section

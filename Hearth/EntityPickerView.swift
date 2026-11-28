@@ -46,41 +46,38 @@ struct EntityPickerView: View {
     }
 
     var body: some View {
-        List {
+        HearthPage(title) {
+            HearthSearchField(text: $search)
             switch phase {
             case .loading:
-                HStack(spacing: 10) { ProgressView(); Text("Loading entities…") }
-                    .foregroundStyle(.secondary)
+                HearthLoadingGroup()
             case .failed(let message):
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(message).foregroundStyle(.red)
-                    Button("Try again") { Task { await load() } }
-                }
+                HearthFailureGroup(message) { Task { await load() } }
             case .loaded:
                 let shown = entitiesMatching(entities, query: search)
-                if allowNone, search.trimmingCharacters(in: .whitespaces).isEmpty { row(id: "", name: "None") }
-                if entities.isEmpty {
-                    Text("No \(title.lowercased()) entities found")
-                        .foregroundStyle(.secondary)
-                } else if shown.isEmpty {
-                    Text("Nothing matches “\(search)”").foregroundStyle(.secondary)
+                let offersNone = allowNone && search.trimmingCharacters(in: .whitespaces).isEmpty
+                let choices = (offersNone ? [HaEntity(id: "", name: "None")] : []) + shown
+                // Names two offered entities share: those rows show the entity id to tell them apart.
+                let ambiguous = ambiguousEntityNames(entities)
+                if !choices.isEmpty {
+                    HearthLazyGroup(choices, id: \.id) { row($0, ambiguous: ambiguous) }
                 }
-                ForEach(shown) { row(id: $0.id, name: $0.name) }
+                if entities.isEmpty {
+                    HearthGroup { HearthTextRow("No \(title.lowercased()) found in Home Assistant") }
+                } else if shown.isEmpty {
+                    HearthGroup { HearthTextRow("Nothing matches “\(search)”") }
+                }
             }
         }
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
-        .autocorrectionDisabled()
-        .textInputAutocapitalization(.never)
         .task { await load() }
         .alert("Couldn't save settings", isPresented: Binding(
             get: { saveError != nil }, set: { if !$0 { saveError = nil } }
         )) { Button("OK", role: .cancel) {} } message: { Text(saveError ?? "") }
     }
 
-    @ViewBuilder private func row(id: String, name: String) -> some View {
-        Button {
+    private func row(_ entity: HaEntity, ambiguous: Set<String>) -> some View {
+        let (id, name) = (entity.id, entity.name)
+        return Button {
             guard settingsDiscoveryCurrent(config: config, scope: requestScope, current: runtime.loadHa()) else {
                 phase = .failed("Your account changed. Reopen Settings to continue.")
                 return
@@ -90,20 +87,8 @@ struct EntityPickerView: View {
                 dismiss()
             } catch { saveError = friendlyError(error) }
         } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name).foregroundStyle(.primary)
-                    if !id.isEmpty {
-                        Text(id).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                if id == selected {
-                    Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint)
-                }
-            }
-            // The whole row is the target, blank space included.
-            .contentShape(Rectangle())
+            HearthChoiceRow(name, subtitle: entityPickerSubtitle(entity, ambiguous: ambiguous, query: search),
+                            selected: id == selected)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("settings.picker.\(id.isEmpty ? "none" : id)")

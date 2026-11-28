@@ -128,6 +128,8 @@ struct ContentView: View {
     #endif
     private let carReadingsRuntime: CarReadingsRuntime
     private let inertTabs: Bool
+    /// Leave-by times and Travel days open as bottom sheets of the same height.
+    private static let featureSheetHeight: CGFloat = 520
 
     init(carReadingsRuntime: CarReadingsRuntime? = nil, inertTabs: Bool = false) {
         self.carReadingsRuntime = carReadingsRuntime
@@ -150,7 +152,7 @@ struct ContentView: View {
             }
             Button("Cancel", role: .cancel) { if !inertTabs { climateGate.dismiss() } }
         }
-        .alert("Thermostat", isPresented: Binding(
+        .alert("Couldn't update thermostat", isPresented: Binding(
             get: { !inertTabs && climateGate.error != nil }, set: { if !inertTabs && !$0 { climateGate.error = nil } }
         )) {
             Button("OK") { if !inertTabs { climateGate.error = nil } }
@@ -231,11 +233,7 @@ struct ContentView: View {
                         SignInView(initialURL: config?.baseUrl) {
                             finishReconnect(sheet, completed: true)
                         }
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Cancel") { finishReconnect(sheet, completed: false) }
-                            }
-                        }
+                        .hearthCloseButton("Cancel") { finishReconnect(sheet, completed: false) }
                     }
                 }
                 .id(sheet.id)
@@ -266,9 +264,7 @@ struct ContentView: View {
                             onComplete: { finishThermostatReconnect(sheet, completed: true) })
                     } else {
                         SignInView(initialURL: config?.baseUrl) { finishThermostatReconnect(sheet, completed: true) }
-                            .toolbar { ToolbarItem(placement: .cancellationAction) {
-                                Button("Cancel") { finishThermostatReconnect(sheet, completed: false) }.frame(minHeight: 44)
-                            } }
+                            .hearthCloseButton("Cancel") { finishThermostatReconnect(sheet, completed: false) }
                     }
                 }.id(returning.transitionID).interactiveDismissDisabled()
             case .car(let request):
@@ -300,27 +296,19 @@ struct ContentView: View {
                     HomeAssistantPage(config: config, runtime: LiveSettingsRuntime.shared) {
                         config = $0
                     }
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") {
-                                guard presentedSheet?.id == sheet.id else { return }
-                                if !inertTabs { config = HaConfigStore.load() }
-                                presentedSheet = nil
-                            }
-                        }
+                    .hearthCloseButton {
+                        guard presentedSheet?.id == sheet.id else { return }
+                        if !inertTabs { config = HaConfigStore.load() }
+                        presentedSheet = nil
                     }
                 }
                 .id(sheet.id)
             case .chargePointPage(let initialRoute, _):
                 NavigationStack {
                     ChargePointPage(initialRoute: initialRoute, runtime: LiveSettingsRuntime.shared)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Done") {
-                                    guard presentedSheet?.id == sheet.id else { return }
-                                    presentedSheet = nil
-                                }
-                            }
+                        .hearthCloseButton {
+                            guard presentedSheet?.id == sheet.id else { return }
+                            presentedSheet = nil
                         }
                 }
                 .id(sheet.id)
@@ -329,14 +317,10 @@ struct ContentView: View {
                     WidgetPage(kind: kind, config: config, onRoute: handleHomeRoute) { next in
                         config = next
                     }
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") {
-                                guard presentedSheet?.id == sheet.id else { return }
-                                if !inertTabs { config = HaConfigStore.load() }
-                                presentedSheet = nil
-                            }
-                        }
+                    .hearthCloseButton {
+                        guard presentedSheet?.id == sheet.id else { return }
+                        if !inertTabs { config = HaConfigStore.load() }
+                        presentedSheet = nil
                     }
                 }
                 .id(sheet.id)
@@ -352,13 +336,9 @@ struct ContentView: View {
                             presentedSheet = .homeAssistantPage(UUID())
                         }
                     )
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") {
-                                guard presentedSheet?.id == sheet.id else { return }
-                                presentedSheet = nil
-                            }
-                        }
+                    .hearthCloseButton {
+                        guard presentedSheet?.id == sheet.id else { return }
+                        presentedSheet = nil
                     }
                 }
                 .id(sheet.id)
@@ -366,95 +346,67 @@ struct ContentView: View {
                 NavigationStack {
                     CardStylePage(kind: kind, config: config,
                                   cpSignedIn: (try? CpSessionStore.context().session.isSignedIn) == true)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Done") {
-                                    guard presentedSheet?.id == sheet.id else { return }
-                                    presentedSheet = nil
-                                }
-                            }
+                        .hearthCloseButton {
+                            guard presentedSheet?.id == sheet.id else { return }
+                            presentedSheet = nil
                         }
                 }
                 .id(sheet.id)
             case .morningCommute(_):
                 NavigationStack {
                     MorningCommutePage()
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Done") {
-                                    guard presentedSheet?.id == sheet.id else { return }
-                                    presentedSheet = nil
-                                }
-                            }
+                        .hearthCloseButton {
+                            guard presentedSheet?.id == sheet.id else { return }
+                            presentedSheet = nil
                         }
                 }
                 .id(sheet.id)
             case .leaveBy(_):
                 NavigationStack {
                     LeaveByPage()
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Done") {
-                                    guard presentedSheet?.id == sheet.id else { return }
-                                    presentedSheet = nil
-                                }
-                            }
+                        .hearthCloseButton {
+                            guard presentedSheet?.id == sheet.id else { return }
+                            presentedSheet = nil
                         }
                 }
-                .presentationDetents([.height(480), .medium])
+                .presentationDetents([.height(Self.featureSheetHeight), .medium])
                 .presentationDragIndicator(.visible)
                 .id(sheet.id)
             case .travelDays(_):
                 NavigationStack {
                     TravelDaysPage()
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Done") {
-                                    guard presentedSheet?.id == sheet.id else { return }
-                                    presentedSheet = nil
-                                }
-                            }
+                        .hearthCloseButton {
+                            guard presentedSheet?.id == sheet.id else { return }
+                            presentedSheet = nil
                         }
                 }
-                .presentationDetents([.height(520), .medium])
+                .presentationDetents([.height(Self.featureSheetHeight), .medium])
                 .presentationDragIndicator(.visible)
                 .id(sheet.id)
             case .safetyAlerts(_):
                 NavigationStack {
                     SafetyAlertsPage()
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Done") {
-                                    guard presentedSheet?.id == sheet.id else { return }
-                                    presentedSheet = nil
-                                }
-                            }
+                        .hearthCloseButton {
+                            guard presentedSheet?.id == sheet.id else { return }
+                            presentedSheet = nil
                         }
                 }
                 .id(sheet.id)
             case .goodnight(_):
                 NavigationStack {
                     GoodnightPage()
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Done") {
-                                    guard presentedSheet?.id == sheet.id else { return }
-                                    presentedSheet = nil
-                                }
-                            }
+                        .hearthCloseButton {
+                            guard presentedSheet?.id == sheet.id else { return }
+                            presentedSheet = nil
                         }
                 }
                 .id(sheet.id)
             case .routines(_):
                 NavigationStack {
                     RoutinesPage()
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Done") {
-                                    guard presentedSheet?.id == sheet.id else { return }
-                                    presentedSheet = nil
-                                }
-                            }
+                        .hearthCloseButton {
+                            guard presentedSheet?.id == sheet.id else { return }
+                            presentedSheet = nil
                         }
                 }
                 .id(sheet.id)

@@ -15,57 +15,45 @@ struct RoutinesPage: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                // Toggle row
-                HearthGroup {
-                    HearthRow(
-                        icon: "arrow.triangle.2.circlepath",
-                        hue: .purple,
-                        title: "Learn my routines",
-                        subtitle: "Shows a one-tap suggestion on your widget near the usual time"
-                    ) {
-                        HearthSwitch(isOn: Binding(
-                            get: { enabled },
-                            set: { newValue in
-                                if !newValue && !routines.isEmpty {
-                                    // Show off-confirm dialog
-                                    showOffConfirm = true
-                                } else {
-                                    enabled = newValue
-                                    HouseFeaturesStore.routinesEnabled = newValue
-                                }
+        HearthPage("Routines") {
+            // Toggle row
+            HearthGroup {
+                HearthRow(
+                    icon: "arrow.triangle.2.circlepath",
+                    hue: .purple,
+                    title: "Learn my routines",
+                    subtitle: "Shows a one-tap suggestion on your widget near the usual time"
+                ) {
+                    HearthSwitch(isOn: Binding(
+                        get: { enabled },
+                        set: { newValue in
+                            if !newValue && !routines.isEmpty {
+                                // Show off-confirm dialog
+                                showOffConfirm = true
+                            } else {
+                                enabled = newValue
+                                HouseFeaturesStore.routinesEnabled = newValue
                             }
-                        ))
-                    }
-                }
-                .padding(.top, 20)
-
-                // Disclaimer (always visible per 5b lesson)
-                Text("Never runs on its own. Stays on this phone.")
-                    .font(HearthFont.subtitle.font)
-                    .foregroundStyle(HearthColor.sub(scheme))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, HearthMetrics.groupInset + 12)
-
-                // Learned section or learning state
-                if enabled {
-                    if routines.isEmpty {
-                        learningStateCard
-                    } else {
-                        learnedSection
-                    }
+                        }
+                    ))
                 }
             }
-            .padding(.bottom, 20)
+
+            // Disclaimer (always visible per 5b lesson)
+            HearthFootnote("Never runs on its own. Stays on this phone.")
+
+            // Learned section or learning state
+            if enabled {
+                if routines.isEmpty {
+                    learningStateCard
+                } else {
+                    learnedSection
+                }
+            }
         }
-        .background(HearthColor.page(scheme))
-        .navigationTitle("Routines")
-        .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(
+        .alert(
             "Forget \(routines.count) routine\(routines.count == 1 ? "" : "s")?",
-            isPresented: $showOffConfirm,
-            titleVisibility: .visible
+            isPresented: $showOffConfirm
         ) {
             Button("Cancel", role: .cancel) {}
             Button("Turn off", role: .destructive) {
@@ -107,11 +95,8 @@ struct RoutinesPage: View {
     }
 
     private var learnedSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("LEARNED")
-                .font(HearthFont.groupLabel.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-                .padding(.horizontal, HearthMetrics.groupInset + 12)
+        VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
+            HearthSectionLabel("Learned")
 
             ForEach(routines) { routine in
                 routineCard(routine)
@@ -244,7 +229,7 @@ struct RoutinesPage: View {
         } else if domains.contains("lock") {
             return ("Locks", "lock")
         } else if domains.contains("cover") {
-            return ("Garage", "garage.closed")
+            return ("Garage", "door.garage.closed")
         } else {
             return ("Home", "house")
         }
@@ -303,7 +288,7 @@ struct RoutinesPage: View {
         if lower.contains("off") {
             return "lightbulb.fill"  // Mock shows lightbulb for off
         } else if lower.contains("close") {
-            return "garage.closed"
+            return "door.garage.closed"
         } else if lower.contains("lock") {
             return "lock.fill"
         } else if lower.contains("arm") {
@@ -526,7 +511,7 @@ private struct RoutinesPagePreview: View {
         } else if domains.contains("lock") {
             return ("Locks", "lock")
         } else if domains.contains("cover") {
-            return ("Garage", "garage.closed")
+            return ("Garage", "door.garage.closed")
         } else {
             return ("Home", "house")
         }
@@ -608,7 +593,7 @@ private struct RoutinesPagePreview: View {
         if lower.contains("off") {
             return "lightbulb.fill"
         } else if lower.contains("close") {
-            return "garage.closed"
+            return "door.garage.closed"
         } else if lower.contains("lock") {
             return "lock.fill"
         } else if lower.contains("arm") {
