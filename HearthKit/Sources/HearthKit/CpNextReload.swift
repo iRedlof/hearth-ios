@@ -13,8 +13,11 @@ public let CP_WAKE_SLACK_SECONDS: TimeInterval = 5
 /// `CpAutoStep.WakeAt`; iOS has no such alarm, so the widget asks WidgetKit — and the app asks the
 /// system — to come back at this time instead of on a flat interval. A flat 15 minutes could land
 /// before a 2-minute action window opened and again after the offer had ended.
+///
+/// `acceptMode` is the person's "Accept offers" choice, so this agrees with what the next run will
+/// do: with "Right away" an offer is due at once and there is no window to wait for.
 public func cpNextReload(run: CpRun, phase: String, deadlineMs: Int64?, snoozesLeft: Int?,
-                         charging: Bool, now: Date) -> Date {
+                         charging: Bool, acceptMode: CpAcceptMode, now: Date) -> Date {
     let nowMs = Int64((now.timeIntervalSince1970 * 1000).rounded())
     let queued = !charging && !["NOT_QUEUED", "UNKNOWN", "", "CHARGING"].contains(phase)
     let interval = run.armed && queued ? CP_RELOAD_ARMED_SECONDS : CP_RELOAD_IDLE_SECONDS
@@ -22,7 +25,7 @@ public func cpNextReload(run: CpRun, phase: String, deadlineMs: Int64?, snoozesL
 
     if run.armed {
         switch cpAutoDecide(run, state: phase, untilMs: deadlineMs, snoozesLeft: snoozesLeft,
-                            charging: charging, now: nowMs) {
+                            charging: charging, now: nowMs, acceptMarginMs: acceptMode.marginMs) {
         case .wakeAt(let ms):
             wait = min(wait, TimeInterval(ms - nowMs) / 1000 + CP_WAKE_SLACK_SECONDS)
         case .accept, .snooze:
@@ -48,6 +51,6 @@ public extension CpStoreSnapshot {
             deadline = offer.map { Int64($0.untilMs) }
         }
         return cpNextReload(run: run, phase: phase, deadlineMs: deadline, snoozesLeft: provider?.snoozesLeft,
-                            charging: provider?.charging != nil, now: now)
+                            charging: provider?.charging != nil, acceptMode: acceptMode, now: now)
     }
 }

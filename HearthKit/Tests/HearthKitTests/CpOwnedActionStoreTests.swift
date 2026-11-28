@@ -247,15 +247,20 @@ final class CpOwnedActionStoreTests: XCTestCase {
         XCTAssertEqual(starts, 0)
     }
 
-    func testSupersededReadCanRollMatchingCookieButCannotExpireOrPublishNewerRead() throws {
+    func testSupersededReadCannotExpireOrPublishNewerReadAndRollsOnlyAGoodRepliesCookie() throws {
         let value = try store()
         let a = try XCTUnwrap(value.beginRead(expected: value.snapshot(now: now).context, now: now))
         let credential = try XCTUnwrap(value.requestCredential(authority: .read(a), purpose: .status, now: now))
         let admission = try XCTUnwrap(value.authorizeAndStart(credential: credential, purpose: .status, now: now) { _ in })
         let b = try XCTUnwrap(value.beginRead(expected: value.snapshot(now: now).context, now: now))
-        XCTAssertTrue(try value.commitResponse(admission: admission, metadata: CpResponseMetadata(status: 401, cookie: "rolled"), now: now))
+        XCTAssertTrue(try value.commitResponse(admission: admission, metadata: CpResponseMetadata(status: 401, cookie: "refused"), now: now))
+        let refused = try value.snapshot(now: now)
+        XCTAssertFalse(refused.session.expired)
+        // Android reads Set-Cookie only after the status check: a refusal never replaces the cookie.
+        XCTAssertEqual(refused.session.token, CpStoreFixture.session.token)
+        XCTAssertEqual(refused.activeRead, b)
+        XCTAssertTrue(try value.commitResponse(admission: admission, metadata: CpResponseMetadata(status: 200, cookie: "rolled"), now: now))
         let current = try value.snapshot(now: now)
-        XCTAssertFalse(current.session.expired)
         XCTAssertEqual(current.session.token, "rolled")
         XCTAssertEqual(current.activeRead, b)
         XCTAssertNil(try value.failRead(owner: a, message: "old failure", now: now))

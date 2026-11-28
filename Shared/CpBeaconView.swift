@@ -268,11 +268,16 @@ public struct CpBeaconView: View {
         }
     }
 
+    /// The key says where it leads: a signed-out or expired card reads "Sign in to ChargePoint",
+    /// as Android's key does.
+    private static let actionTitles = ["Open": "Open ChargePoint", "Sign in": "Sign in to ChargePoint"]
+
     /// "Open" deep-links to the ChargePoint app; "Sign in"/"Join" are plain (the card's default tap
     /// opens Hearth, where sign-in / join live).
     @ViewBuilder private var actionButton: some View {
-        let label = Text(snap.actionLabel == "Open" ? "Open ChargePoint" : snap.actionLabel)
+        let label = Text(Self.actionTitles[snap.actionLabel] ?? snap.actionLabel)
             .font(HearthFont.groupLabel.font(scale: textScale).weight(.semibold)).foregroundStyle(Color(white: 0.12))
+            .lineLimit(1).minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity).frame(height: 36)
             .background(fill, in: RoundedRectangle(cornerRadius: 11))
         if snap.bigAnswer == "Set up" {

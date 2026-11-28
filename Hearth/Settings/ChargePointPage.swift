@@ -13,6 +13,7 @@ struct ChargePointPage: View {
     @State private var showLocation = false
     @State private var showSignInAgain = false
     @State private var showFasterOffers = false
+    @State private var showAcceptOffers = false
     @State private var showSignOutConfirm = false
     @State private var nameDraft: String = ""
     @State private var nameOrigin: CpSettingsOrigin?
@@ -109,6 +110,16 @@ struct ChargePointPage: View {
         }
         .sheet(isPresented: $showFasterOffers) {
             FasterOffersSheet()
+        }
+        .sheet(isPresented: $showAcceptOffers) {
+            AcceptOffersSheet(
+                mode: cp.acceptMode,
+                onSave: { mode in
+                    showAcceptOffers = false
+                    perform(.acceptMode(mode))
+                },
+                onCancel: { showAcceptOffers = false }
+            )
         }
         .alert("Sign out of ChargePoint?", isPresented: $showSignOutConfirm) {
             Button("Cancel", role: .cancel) {}
@@ -352,6 +363,24 @@ struct ChargePointPage: View {
             .disabled(!cp.auto && (cp.autoControl == .disabled || cp.renderedOrigin == nil))
 
             Button {
+                showAcceptOffers = true
+            } label: {
+                HearthRow(
+                    icon: "checkmark.circle",
+                    hue: .green,
+                    title: "Accept offers",
+                    subtitle: cp.auto ? cp.acceptMode.title : "Turn on Auto-waitlist first",
+                    subtitleWarn: !cp.auto
+                ) {
+                    if cp.auto {
+                        HearthChevron()
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(!cp.auto)
+
+            Button {
                 // TODO Phase 5: Navigate to morning commute settings
             } label: {
                 HearthRow(
@@ -494,6 +523,8 @@ struct ChargePointPage: View {
             minutesLeft: minutesLeft,
             lastAttempt: attempt,
             lastAction: cp.lastAction,
+            lastUnauthorized: cp.lastUnauthorized,
+            hoursSinceRenewal: cpHoursSinceRenewal(renewedAtMs: session.renewedAt, now: Date()),
             appVersion: info?["CFBundleShortVersionString"] as? String ?? "—",
             build: info?["CFBundleVersion"] as? String ?? "—"
         )
@@ -534,6 +565,47 @@ struct ChargePointPage: View {
         guard let origin = nameOrigin else { return }
         nameOrigin = nil
         perform(.locationName(nameDraft), expected: origin)
+    }
+}
+
+// MARK: - Accept Offers Sheet
+
+/// "Accept offers": when Auto-waitlist takes an offer. Nothing is saved until Save.
+@MainActor
+private struct AcceptOffersSheet: View {
+    @State private var mode: CpAcceptMode
+    let onSave: (CpAcceptMode) -> Void
+    let onCancel: () -> Void
+
+    init(mode: CpAcceptMode, onSave: @escaping (CpAcceptMode) -> Void, onCancel: @escaping () -> Void) {
+        _mode = State(initialValue: mode)
+        self.onSave = onSave
+        self.onCancel = onCancel
+    }
+
+    var body: some View {
+        NavigationStack {
+            HearthPage("Accept offers") {
+                VStack(spacing: HearthMetrics.labelSpacing) {
+                    HearthGroup(dividerInset: HearthMetrics.rowSidePadding) {
+                        ForEach(CpAcceptMode.allCases, id: \.self) { choice($0) }
+                    }
+                    HearthFootnote("Hearth acts when your ChargePoint widget refreshes, and iPhone decides when that is. Waiting for the last 2 minutes can miss an offer. Right away starts your time to plug in sooner.")
+                }
+            }
+            .hearthCloseButton("Cancel", action: onCancel)
+            .hearthSaveButton { onSave(mode) }
+        }
+    }
+
+    private func choice(_ option: CpAcceptMode) -> some View {
+        Button {
+            mode = option
+        } label: {
+            HearthChoiceRow(option.title, subtitle: option.detail, selected: mode == option)
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(mode == option ? "Selected" : "Not selected")
     }
 }
 

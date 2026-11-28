@@ -16,10 +16,12 @@ public struct CpOwnedRuntime: Sendable {
 
     public func refresh(runAuto: Bool = true) async throws -> CpSnapshot {
         let current = try store.snapshot(now: now())
-        guard current.session.isSignedIn, current.location != nil,
+        // A kept cookie is read even after a 401, as Android does: a good map read revives it.
+        guard current.session.hasCredential, current.location != nil,
               let owner = try store.beginRead(expected: current.context, now: now()) else {
             return try current.displaySnapshot(now: now())
         }
+        var readPublished = false
         do {
             let observation = try await fetch(authority: .read(owner), location: current.location)
             guard let observed = try store.commitObservation(owner: owner, observation: observation, observedAt: now(), now: now()) else {
@@ -30,6 +32,7 @@ public struct CpOwnedRuntime: Sendable {
                 _ = try await execute(operation)
                 return try await refresh(runAuto: false)
             }
+            readPublished = true
         } catch {
             // Keep what failed and log it once (no secrets), so the owner and we can see the reason.
             let kind = cpClassifyReadFailure(error)
@@ -42,7 +45,31 @@ public struct CpOwnedRuntime: Sendable {
                                    kind: kind, host: host, status: status,
                                    request: parse?.request.rawValue, detail: parse?.detail)
         }
+        if readPublished { await renewIfDue() }
         return try store.snapshot(now: now()).displaySnapshot(now: now())
+    }
+
+    /// About once a day, after a good read, Android mints the six-month cookie again so a long
+    /// idle stretch cannot drop the session (`ChargePointRepository.refresh`, `cpShouldRenew`).
+    /// This runs wherever a read runs — the widget's timeline, a background refresh or the app.
+    /// Best-effort, as on Android: a failure is logged and the rolling cookie carries on.
+    private func renewIfDue() async {
+        do {
+            let current = try store.snapshot(now: now())
+            let nowMs = Int64((now().timeIntervalSince1970 * 1000).rounded())
+            guard current.session.isSignedIn,
+                  cpShouldRenew(lastRenewedMs: current.session.renewedAt, nowMs: nowMs),
+                  let owner = try store.beginRead(expected: current.context, now: now()) else { return }
+            do {
+                // The store stamps `renewedAt` and keeps the minted cookie when this reply is 2xx.
+                _ = try await http.send(authority: .read(owner), purpose: .renew, now: now)
+            } catch {
+                CpLog.renewFailed(reason: cpFailurePresentation(cpClassifyReadFailure(error)).reason)
+            }
+            try store.endRead(owner: owner)
+        } catch {
+            CpLog.renewFailed(reason: "ChargePoint storage unavailable")
+        }
     }
     public func perform(origin: CpRenderedOrigin, action: CpOwnedAction) async throws -> CpSnapshot {
         try await act(origin: origin, claim: store.claim(origin: origin, action: action, now: now()))
@@ -152,7 +179,9 @@ public struct CpOwnedRuntime: Sendable {
         } catch {
             let operation = try store.snapshot(now: now()).operation
             if operation?.owner == owner, operation?.stage == .admitted {
-                if !mutationReplied, let status = error as? HaError, status.code == 403 {
+                // 403 is a refusal. A 401 that left the operation admitted is Join's: the account
+                // host wants a new sign-in, and nothing was joined (Android's can't-join).
+                if !mutationReplied, let status = error as? HaError, Self.refusalStatuses.contains(status.code) {
                     _ = try store.commitOutcome(owner: owner, outcome: .refused(status.message), now: now(), synchronousAlert: onAlert)
                 } else {
                     _ = try store.commitOutcome(owner: owner, outcome: .uncertain, now: now(), synchronousAlert: onAlert)
@@ -163,6 +192,8 @@ public struct CpOwnedRuntime: Sendable {
             return false
         }
     }
+
+    private static let refusalStatuses: Set<Int> = [401, 403]
 
     /// Turn an opaque `.malformed` from a user-status parse into a self-identifying `CpParseError`
     /// that names the request, host and HTTP status (which was a 2xx), plus a structural reason.

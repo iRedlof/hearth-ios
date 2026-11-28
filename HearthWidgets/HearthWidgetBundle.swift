@@ -496,7 +496,22 @@ struct CpProvider: TimelineProvider {
         nonisolated(unsafe) let completion = completion
         Task {
             let snap = await CpProvider.fetch()
-            completion(Timeline(entries: [CpEntry(date: .now, snap: snap)], policy: .after(CpProvider.nextReload())))
+            let entries = [CpEntry(date: .now, snap: snap)] + CpProvider.laterEntries()
+            completion(Timeline(entries: entries, policy: .after(CpProvider.nextReload())))
+        }
+    }
+
+    /// What the same stored reading says later (an offer run out, a place in line grown old), so
+    /// the widget does not go on showing it as current if iOS is late with the next refresh.
+    private static func laterEntries(now: Date = .now) -> [CpEntry] {
+        #if DEBUG
+        if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return [] }
+        #endif
+        do {
+            let stored = try CpSessionStore.repository().store.snapshot(now: now)
+            return try stored.displayChangeDates(after: now).map { CpEntry(date: $0, snap: try stored.displaySnapshot(now: $0)) }
+        } catch {
+            return []   // no stored state: the entry for now already says so
         }
     }
 

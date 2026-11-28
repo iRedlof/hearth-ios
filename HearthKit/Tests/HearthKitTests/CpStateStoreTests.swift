@@ -537,9 +537,11 @@ final class CpStateStoreTests: XCTestCase {
         let armed = try CpStateStore(directory: directory).snapshot(now: observedAt)
         XCTAssertEqual(armed.reading?.provider, provider)
         XCTAssertEqual(armed.reading?.observedAt, observedAt)
+        // Android's can't-join replaces only the idle card: in line, the place stays on show
+        // (ChargePointView.kt puts the queued states before `cantJoin`).
         let display = try armed.displaySnapshot(now: observedAt.addingTimeInterval(10))
-        XCTAssertEqual(display.bigAnswer, "Sign in")
-        XCTAssertEqual(display.actionLabel, "Sign in")
+        XCTAssertEqual(display.bigAnswer, "#3")
+        XCTAssertEqual(display.actionLabel, "Open")
         XCTAssertEqual(display.checkedAt, cpClockString(observedAt))
         XCTAssertTrue(display.autoOn)
         XCTAssertEqual(display.autoControl, .stop)
@@ -549,8 +551,24 @@ final class CpStateStoreTests: XCTestCase {
         XCTAssertEqual(paused.reading, armed.reading)
         let after = try paused.displaySnapshot(now: observedAt.addingTimeInterval(10))
         XCTAssertFalse(after.autoOn)
-        XCTAssertEqual(after.autoControl, .signin)
+        XCTAssertEqual(after.autoControl, .resume)
         XCTAssertEqual(after.checkedAt, cpClockString(observedAt))
+    }
+
+    func testJoinExpiredIdleCardAsksForSignIn() throws {
+        let directory = try CpStoreFixture.directory(self)
+        let store = CpStateStore(directory: directory)
+        var session = CpStoreFixture.session
+        session.joinExpired = true
+        let before = try store.bootstrap(legacy: CpLegacyState(session: session, location: CpStoreFixture.location,
+            runWire: "0|0|0|7|0|||"), now: CpStoreFixture.now)
+        let owner = try XCTUnwrap(store.beginRead(expected: before.context, now: CpStoreFixture.now))
+        let idle = try XCTUnwrap(store.commitRead(owner: owner, provider: CpProviderReading(),
+            observedAt: CpStoreFixture.now, now: CpStoreFixture.now))
+        let display = try idle.displaySnapshot(now: CpStoreFixture.now)
+        XCTAssertEqual(display.bigAnswer, "Sign in")
+        XCTAssertEqual(display.actionLabel, "Sign in")
+        XCTAssertEqual(display.autoControl, .signin)
     }
 
     func testChargingProviderReadingKeepsLocalAutoUntilPauseWithoutOfferingResume() throws {

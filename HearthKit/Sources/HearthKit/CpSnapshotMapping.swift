@@ -47,12 +47,15 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
         ["of \($0.total) plugs", "\($0.inUse) in use", "\($0.offline) offline"]
     } ?? [] : []
     if !freeDetail.isEmpty { sub = "" }
+    // Sign-in is the whole answer: nothing from the last reading is repeated beside it.
+    let needsSignIn = state.signedOut || state.account.needsReauth
     var notes: [String] = []
-    if charging { notes = ["Charging"] + [state.charging?.vehicle].compactMap { $0 } }
+    if needsSignIn { notes = [] }
+    else if charging { notes = ["Charging"] + [state.charging?.vehicle].compactMap { $0 } }
     else if status == "ACCEPT_PENDING" || CP_HELD.contains(status) {
         notes = [ans.big] + (state.snoozesLeft.map { [$0 > 0 ? "\($0) snooze\($0 == 1 ? "" : "s") left" : "No snoozes left"] } ?? [])
     }
-    let stats = state.charging.map(cpChargingStats) ?? []
+    let stats = needsSignIn ? [] : state.charging.map(cpChargingStats) ?? []
     return CpSnapshot(
         site: state.location?.title ?? "ChargePoint",
         account: account,
