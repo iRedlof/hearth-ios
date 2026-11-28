@@ -6,6 +6,9 @@ import Foundation
 // these steps is best-effort on iOS (see ChargePointRun / notes) — but this logic is exact.
 
 public let CP_AUTO_MARGIN_MS: Int64 = 120_000      // act 2 min before each deadline
+/// "Right away": a lead longer than any offer, so an offer that is seen is acted on in that same
+/// run — including one whose deadline ChargePoint did not send.
+public let CP_AUTO_MARGIN_RIGHT_AWAY_MS: Int64 = .max
 public let CP_AUTO_SNOOZE_SECONDS = 3600           // auto-snooze length (60 min)
 public let CP_HELD: Set<String> = ["PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN"]
 
@@ -50,26 +53,66 @@ public struct CpRun: Sendable, Equatable {
     }
 }
 
-/// The core decision. Ported verbatim from `cpAutoDecide` (ChargePointAuto.kt:40-58).
+/// When Auto accepts an offer. Android accepts in the last two minutes and relies on an exact alarm
+/// to wake then; an iPhone cannot promise a wake at a set time, so there the default is to accept
+/// as soon as the offer is seen (two offers in a row ran out on a real account, 2026-11-28).
+public enum CpAcceptMode: String, Sendable, Equatable, CaseIterable {
+    case rightAway
+    case lastTwoMinutes
+
+    /// What a phone that has never been asked uses.
+    public static let iosDefault: CpAcceptMode = .rightAway
+
+    /// The lead `cpAutoDecide` gives an offer.
+    public var marginMs: Int64 {
+        switch self {
+        case .rightAway: return CP_AUTO_MARGIN_RIGHT_AWAY_MS
+        case .lastTwoMinutes: return CP_AUTO_MARGIN_MS
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .rightAway: return "Right away"
+        case .lastTwoMinutes: return "In the last 2 minutes"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .rightAway: return "As soon as Hearth sees the offer"
+        case .lastTwoMinutes: return "Just before the offer runs out"
+        }
+    }
+
+    /// A stored value this build does not know reads as the default, never as a broken record.
+    public init(stored: String?) { self = stored.flatMap(CpAcceptMode.init(rawValue:)) ?? .iosDefault }
+}
+
+/// The core decision. Ported from `cpAutoDecide` (ChargePointAuto.kt:40-58): `marginMs` is
+/// Android's one lead for every step. `acceptMarginMs`, when given, is the lead for accepting an
+/// offer alone (`CpAcceptMode.marginMs`); snoozing a hold and the drive alert keep `marginMs`.
 public func cpAutoDecide(_ run: CpRun, state: String, untilMs: Int64?, snoozesLeft: Int?,
-                         charging: Bool, now: Int64, marginMs: Int64 = CP_AUTO_MARGIN_MS) -> CpAutoStep {
+                         charging: Bool, now: Int64, marginMs: Int64 = CP_AUTO_MARGIN_MS,
+                         acceptMarginMs: Int64? = nil) -> CpAutoStep {
     if !run.armed { return .idle }
     if charging || state == "CHARGING" { return .done }
     if run.failedState == state && run.failedUntil == untilMs { return .idle }
 
     // act now if within the margin of the deadline, else schedule a wake just before it
-    func timed(_ act: CpAutoStep) -> CpAutoStep {
+    func timed(_ act: CpAutoStep, margin: Int64) -> CpAutoStep {
+        if margin == CP_AUTO_MARGIN_RIGHT_AWAY_MS { return act }
         guard let until = untilMs else { return .idle }
-        return (until - now <= marginMs) ? act : .wakeAt(until - marginMs)
+        return (until - now <= margin) ? act : .wakeAt(until - margin)
     }
 
     switch state {
     case "ACCEPT_PENDING":
-        return timed(.accept(run))
+        return timed(.accept(run), margin: acceptMarginMs ?? marginMs)
     case let s where CP_HELD.contains(s):
         if (snoozesLeft ?? 0) > 0 && !run.snoozeUsed {
             var r = run; r.snoozeUsed = true
-            return timed(.snooze(r))
+            return timed(.snooze(r), margin: marginMs)
         } else if run.drivePushed {
             return .idle
         } else {

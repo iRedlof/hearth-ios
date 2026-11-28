@@ -36,6 +36,8 @@ struct SettingsCpState {
     var lastAction: CpActionRecord? = nil
     /// The last request ChargePoint answered with 401, for the Diagnostics block. Never a secret.
     var lastUnauthorized: CpUnauthorizedRecord? = nil
+    /// When Auto accepts an offer ("Accept offers").
+    var acceptMode: CpAcceptMode = .iosDefault
 
     var accountName: String {
         let local = session.email.split(separator: "@").first.map(String.init) ?? ""
@@ -49,6 +51,7 @@ enum SettingsCpEdit {
     case signOut
     case auto(CpDesiredAutoAction, CpRenderedOrigin?)
     case alert(String, Bool)
+    case acceptMode(CpAcceptMode)
 }
 
 enum SettingsHaEdit {
@@ -144,7 +147,8 @@ final class LiveSettingsRuntime: SettingsRuntime {
         SettingsCpState(session: current.session, location: current.location, auto: current.run.armed,
             alerts: current.alerts, origin: current.settingsOrigin, renderedOrigin: current.renderedOrigin,
             autoControl: try current.displaySnapshot().autoControl, lastFailure: current.failure,
-            lastAction: current.lastAction, lastUnauthorized: current.lastUnauthorized)
+            lastAction: current.lastAction, lastUnauthorized: current.lastUnauthorized,
+            acceptMode: current.acceptMode)
     }
 
     func performCpEdit(_ edit: SettingsCpEdit, expected: CpSettingsOrigin?) async throws -> SettingsCpState {
@@ -182,6 +186,8 @@ final class LiveSettingsRuntime: SettingsRuntime {
         case .alert(let key, let on):
             guard let preference = CpAlertPreference(rawValue: key) else { throw HaError("Unknown ChargePoint alert") }
             localEdit = .alert(preference, on)
+        case .acceptMode(let mode):
+            localEdit = .acceptMode(mode)
         }
         if let localEdit {
             guard let value = try repository.store.edit(expected: expected, edit: localEdit) else { throw CpFeedback.detailsChanged }

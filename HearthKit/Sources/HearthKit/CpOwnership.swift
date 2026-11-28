@@ -215,6 +215,8 @@ public enum CpStoreEdit: Sendable {
     case signOut
     case pause
     case alert(CpAlertPreference, Bool)
+    /// When Auto accepts an offer ("Accept offers").
+    case acceptMode(CpAcceptMode)
 }
 
 /// A one-time import value; the App Group adapter will decode legacy defaults at its boundary.
@@ -253,6 +255,8 @@ public struct CpStoreSnapshot: Sendable, Equatable {
     public var lastAction: CpActionRecord? = nil
     /// The last request ChargePoint answered with 401, secret-free, for the Diagnostics block.
     public var lastUnauthorized: CpUnauthorizedRecord? = nil
+    /// When Auto accepts an offer. A record written before the choice existed reads as the default.
+    public var acceptMode: CpAcceptMode = .iosDefault
 
     public var settingsOrigin: CpSettingsOrigin { CpSettingsOrigin(context: context) }
 

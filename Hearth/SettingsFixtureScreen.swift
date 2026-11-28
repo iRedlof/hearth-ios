@@ -173,6 +173,9 @@ final class FixtureSettingsRuntime: ObservableObject, SettingsRuntime {
             default: throw HaError("Unknown ChargePoint alert")
             }
             detail = "alert \(key): \(on)"
+        case .acceptMode(let mode):
+            cp.acceptMode = mode
+            detail = "accept offers: \(mode.rawValue)"
         }
         effects.record("performCpEdit", detail: detail)
         return cp

@@ -44,6 +44,10 @@ public struct CpStateStore: Sendable {
         /// The last request ChargePoint answered with 401, secret-free, surfaced only in
         /// Diagnostics. Optional so records persisted before this field existed still decode.
         var lastUnauthorized: CpUnauthorizedRecord?
+        /// The "Accept offers" choice (`CpAcceptMode` raw value), kept with the alert and Auto
+        /// preferences. Optional so records persisted before it existed still decode; a missing
+        /// or unknown value reads as the default.
+        var acceptMode: String?
 
         init(session: CpSession, location: CpLocation?, run: CpRun, alerts: CpAlertPrefs, udid: String) {
             self.session = session; self.location = location; runWire = cpRunToWire(run)
@@ -66,6 +70,7 @@ public struct CpStateStore: Sendable {
             }
             value.lastAction = lastAction
             value.lastUnauthorized = lastUnauthorized
+            value.acceptMode = CpAcceptMode(stored: acceptMode)
             return value
         }
         mutating func rotate(account: Bool = false, selection: Bool = false, run: Bool = false,
@@ -130,8 +135,9 @@ public struct CpStateStore: Sendable {
         return try locked {
             let previous = try? read()
             try ensureMarker()
-            let stored = Stored(session: CpSession(), location: nil, run: CpRun(),
+            var stored = Stored(session: CpSession(), location: nil, run: CpRun(),
                 alerts: previous?.alerts.value ?? CpAlertPrefs(), udid: previous?.udid ?? UUID().uuidString)
+            stored.acceptMode = previous?.acceptMode
             try write(stored)
             return stored.snapshot
         }
@@ -321,6 +327,10 @@ public struct CpStateStore: Sendable {
                     case .snoozed: stored.alerts.snoozed = on
                     case .second: stored.alerts.second = on
                     }
+                    stored.rotate()
+                case .acceptMode(let mode):
+                    guard CpAcceptMode(stored: stored.acceptMode) != mode else { return stored.snapshot }
+                    stored.acceptMode = mode.rawValue
                     stored.rotate()
                 case .pause: break
                 }
@@ -711,7 +721,7 @@ public struct CpStateStore: Sendable {
             if observation.identity.phase != "ACCEPT_PENDING" { run.offerPushed = false }
             let step = cpAutoDecide(run, state: observation.identity.phase, untilMs: observation.identity.deadlineMs,
                 snoozesLeft: observation.provider.snoozesLeft, charging: observation.identity.sessionID != nil,
-                now: try epochMilliseconds(now))
+                now: try epochMilliseconds(now), acceptMarginMs: CpAcceptMode(stored: stored.acceptMode).marginMs)
             var alert: CpAlert?
             switch step {
             case .accept:

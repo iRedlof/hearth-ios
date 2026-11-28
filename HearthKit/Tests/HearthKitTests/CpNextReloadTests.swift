@@ -8,10 +8,33 @@ final class CpNextReloadTests: XCTestCase {
     private var nowMs: Int64 { Int64(now.timeIntervalSince1970 * 1000) }
     private let armed = CpRun(armed: true, startedAt: 1000)
 
+    /// Android's behaviour ("In the last 2 minutes") unless a test asks for "Right away".
     private func next(_ run: CpRun, _ phase: String, deadlineIn seconds: Int64?, snoozes: Int? = nil,
-                      charging: Bool = false) -> TimeInterval {
+                      charging: Bool = false, accept: CpAcceptMode = .lastTwoMinutes) -> TimeInterval {
         cpNextReload(run: run, phase: phase, deadlineMs: seconds.map { nowMs + $0 * 1000 },
-                     snoozesLeft: snoozes, charging: charging, now: now).timeIntervalSince(now)
+                     snoozesLeft: snoozes, charging: charging, acceptMode: accept, now: now).timeIntervalSince(now)
+    }
+
+    // MARK: - "Right away"
+
+    func testRightAwayArmedOfferIsDueAtOnceWhateverItsDeadline() {
+        for seconds: Int64? in [1200, 320, 90, nil] {
+            XCTAssertEqual(next(armed, "ACCEPT_PENDING", deadlineIn: seconds, accept: .rightAway),
+                           CP_RELOAD_AFTER_ACTION_SECONDS, "\(String(describing: seconds))")
+        }
+    }
+
+    func testRightAwayLeavesEverythingButTheArmedOfferAsItWas() {
+        let cases: [(CpRun, String, Int64?, Int?)] = [
+            (CpRun(), "NOT_QUEUED", nil, nil), (CpRun(), "ACCEPT_PENDING", 600, nil),
+            (armed, "WAITING", nil, nil), (armed, "PENDING_PLUG_IN", 1200, 1),
+            (armed, "PENDING_PLUG_IN", 150, 1), (armed, "PENDING_PLUG_IN", 600, 0), (armed, "PASS", 900, nil),
+        ]
+        for (run, phase, seconds, snoozes) in cases {
+            XCTAssertEqual(next(run, phase, deadlineIn: seconds, snoozes: snoozes, accept: .rightAway),
+                           next(run, phase, deadlineIn: seconds, snoozes: snoozes, accept: .lastTwoMinutes),
+                           "\(phase) \(String(describing: seconds))")
+        }
     }
 
     func testNotArmedAndNothingPendingUsesTheIdleInterval() {
