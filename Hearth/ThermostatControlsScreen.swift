@@ -12,41 +12,39 @@ struct ThermostatControlsScreen: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if let session = model.session {
-                        identity(session)
-                        if let message = recovery(session) {
-                            Text(message).fixedSize(horizontal: false, vertical: true)
-                        }
-                        if let error = model.error { Text(error).foregroundStyle(.secondary) }
-                        targets(session.shownEnvelope, origin: session.controlOrigin)
-                        if let origin = session.controlOrigin { controls(session.shownEnvelope, origin: origin) }
-                        if session.status == .current {
+            HearthPage(model.session?.shownEnvelope.snapshot.name ?? "Thermostat",
+                       subtitle: model.session.map(savedReading)) {
+                if let session = model.session {
+                    if let message = recovery(session) {
+                        HearthBanner(icon: "info.circle.fill", title: message)
+                    }
+                    if let error = model.error {
+                        HearthGroup { HearthTextRow(error) }
+                    }
+                    targets(session.shownEnvelope, origin: session.controlOrigin)
+                    if let origin = session.controlOrigin { controls(session.shownEnvelope, origin: origin) }
+                    if session.status == .current {
+                        VStack(spacing: HearthMetrics.labelSpacing) {
                             Button { model.refresh() } label: {
                                 Label(model.checking ? "Checking Home Assistant…" : "Refresh", systemImage: "arrow.clockwise")
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                            }.buttonStyle(.bordered)
-                                .disabled(model.checking || session.shownEnvelope.evidence.operation?.pending == true)
-                            Text("Refresh checks Home Assistant. Opening this screen uses saved readings.")
-                                .font(.callout).foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .hearthInk()
+                            .disabled(model.checking || session.shownEnvelope.evidence.operation?.pending == true)
+                            .padding(.horizontal, HearthMetrics.groupInset)
+                            HearthFootnote("Refresh checks Home Assistant. Opening this screen uses saved readings.")
                         }
-                        if session.shownEnvelope.presentation.recovery == .authentication {
-                            Button("Sign in again", action: onReconnect).frame(minHeight: 44)
-                        }
-                        readings(session.shownEnvelope.presentation)
-                    } else {
-                        Text(model.explanation ?? "Opening saved readings…")
-                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    Button("Open Settings", action: onSettings).frame(minHeight: 44)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                    if session.shownEnvelope.presentation.recovery == .authentication {
+                        Button("Sign in again", action: onReconnect).hearthInk()
+                    }
+                    readings(session.shownEnvelope.presentation)
+                } else {
+                    HearthGroup { HearthTextRow(model.explanation ?? "Opening saved readings…") }
+                }
+                Button("Open Settings", action: onSettings).hearthInline()
             }
-            .navigationTitle("Thermostat")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) {
-                Button("Close", action: onClose).frame(minHeight: 44)
-            } }
+            .hearthCloseButton(action: onClose)
             .confirmationDialog(model.picker?.title ?? "", isPresented: Binding(
                 get: { model.picker != nil }, set: { if !$0 { model.dismissPicker() } }
             ), titleVisibility: .visible, presenting: model.picker) { pick in
@@ -62,17 +60,13 @@ struct ThermostatControlsScreen: View {
         .onChange(of: signal.tick) { model.revalidate() }
         .onDisappear { model.close() }
     }
-    private func identity(_ session: ThermostatRouteSession) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(session.shownEnvelope.snapshot.name).font(.title2.weight(.bold))
-                .fixedSize(horizontal: false, vertical: true)
-            Text(session.openingTicket.evidence.entityID).font(.callout).foregroundStyle(.secondary)
-            if let date = thermostatSavedObservation(session.shownEnvelope.presentation) {
-                Text("Saved reading · \(thermostatObservationText(date))")
-                    .accessibilityLabel("Saved reading, \(thermostatObservationText(date))")
-            } else { Text("No saved reading") }
-        }
+
+    /// Under the title: when the readings on this page were saved.
+    private func savedReading(_ session: ThermostatRouteSession) -> String {
+        guard let date = thermostatSavedObservation(session.shownEnvelope.presentation) else { return "No saved reading" }
+        return "Saved reading · \(thermostatObservationText(date))"
     }
+
     private func recovery(_ session: ThermostatRouteSession) -> String? {
         switch session.status {
         case .expired: return "These saved readings have expired. Open Live and use Refresh."
@@ -99,7 +93,7 @@ struct ThermostatControlsScreen: View {
         let facts = thermostatTargetFacts(envelope.presentation)
         let snap = envelope.snapshot
         if !facts.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
+            HearthGroup("Set to", dividerInset: HearthMetrics.rowSidePadding) {
                 ForEach(facts, id: \.kind) { fact in
                     target(fact, origin: origin,
                         canDown: fact.kind == .heat ? snap.canAdjustHeatDown : fact.kind == .cool ? snap.canAdjustCoolDown : false,
@@ -111,86 +105,82 @@ struct ThermostatControlsScreen: View {
     @ViewBuilder private func controls(_ envelope: ThermostatLiveEnvelope, origin: ClimateControlOrigin) -> some View {
         let snap = envelope.snapshot
         if snap.canPickMode || snap.canPickFan || snap.canResume {
-            VStack(alignment: .leading, spacing: 12) {
+            HearthGroup("Controls") {
                 if snap.canPickMode {
                     Button { model.choose(kind: "mode") } label: {
-                        Text("Mode · \(envelope.presentation.state?.mode ?? snap.mode)")
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    }.buttonStyle(.bordered)
+                        HearthRow(icon: "thermometer.medium", hue: .orange, title: "Mode",
+                                  subtitle: (envelope.presentation.state?.mode ?? snap.mode).capitalized) { HearthChevron() }
+                    }.buttonStyle(.plain)
                 }
                 if snap.canPickFan {
                     Button { model.choose(kind: "fan") } label: {
-                        Text("Fan · \(envelope.presentation.state?.fanMode ?? "Choose")")
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    }.buttonStyle(.bordered)
+                        HearthRow(icon: "fan", hue: .blue, title: "Fan",
+                                  subtitle: (envelope.presentation.state?.fanMode ?? "Choose").capitalized) { HearthChevron() }
+                    }.buttonStyle(.plain)
                 }
                 if snap.canResume {
-                    Button("Resume") { model.act("resume", origin: origin) }
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).buttonStyle(.bordered)
+                    Button { model.act("resume", origin: origin) } label: {
+                        HearthRow(icon: "play", hue: .green, title: "Resume")
+                    }.buttonStyle(.plain)
                 }
             }.disabled(model.checking)
         }
     }
     private func target(_ fact: ThermostatTargetFact, origin: ClimateControlOrigin?,
                         canDown: Bool, canUp: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: HearthMetrics.smallPadding) {
             targetValue(fact)
             if let origin, canDown || canUp {
-                HStack {
-                    Button("Lower") { model.act(fact.kind == .heat ? "heatDown" : "coolDown", origin: origin) }
-                        .frame(maxWidth: .infinity, minHeight: 44).disabled(!canDown)
-                    Button("Raise") { model.act(fact.kind == .heat ? "heatUp" : "coolUp", origin: origin) }
-                        .frame(maxWidth: .infinity, minHeight: 44).disabled(!canUp)
-                }.buttonStyle(.bordered).disabled(model.checking)
+                Button("Lower") { model.act(fact.kind == .heat ? "heatDown" : "coolDown", origin: origin) }
+                    .disabled(!canDown)
+                Button("Raise") { model.act(fact.kind == .heat ? "heatUp" : "coolUp", origin: origin) }
+                    .disabled(!canUp)
             }
         }
+        .hearthInline()
+        .disabled(model.checking)
+        .padding(.trailing, HearthMetrics.rowSidePadding)
     }
     private func targetValue(_ fact: ThermostatTargetFact) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("\(fact.kind.title) · \(fact.valueText())").font(.headline)
-            Text(fact.reportedUnit.map { "Reported unit · \($0)" } ?? "Unit not reported")
-                .font(.callout).foregroundStyle(.secondary)
-        }
+        HearthValueRow(fact.kind.title, value: fact.valueText(),
+                       note: fact.reportedUnit == nil ? "Unit not reported" : nil)
     }
-    private func readings(_ presentation: ThermostatPresentation) -> some View {
+    @ViewBuilder private func readings(_ presentation: ThermostatPresentation) -> some View {
         let otherTargets = thermostatOtherReportedTargets(presentation)
-        return VStack(alignment: .leading, spacing: 18) {
-            Text("Readings").font(.headline)
+        HearthGroup("Readings", dividerInset: HearthMetrics.rowSidePadding) {
             facet(presentation.room)
-            if let humidity = presentation.humidity { Text("Relative humidity · \(humidity.formatted())%") }
-            if let state = presentation.state {
-                Text("HVAC mode · \(state.mode)")
-                Text("HVAC action · \(state.action ?? "Not reported")")
-                if let fan = state.fanMode { Text("Fan mode · \(fan)") }
+            if let humidity = presentation.humidity {
+                HearthValueRow("Humidity", value: "\(humidity.formatted())%")
             }
-            if !otherTargets.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Other reported targets").font(.headline)
-                    Text("Read only").font(.callout).foregroundStyle(.secondary)
-                    ForEach(otherTargets, id: \.kind) { targetValue($0) }
-                }
+            if let state = presentation.state {
+                HearthValueRow("Mode", value: state.mode.capitalized)
+                HearthValueRow("Now", value: (state.action ?? "Not reported").capitalized)
+                if let fan = state.fanMode { HearthValueRow("Fan", value: fan.capitalized) }
             }
             ForEach(presentation.sensors, id: \.entityID) { facet($0) }
-            if !presentation.unfetchedSensorIDs.isEmpty {
-                Text("Not fetched · \(presentation.unfetchedSensorIDs.joined(separator: ", ")). Only the first three selected sensors are checked.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        if !otherTargets.isEmpty {
+            VStack(spacing: HearthMetrics.labelSpacing) {
+                HearthGroup("Other reported targets", dividerInset: HearthMetrics.rowSidePadding) {
+                    ForEach(otherTargets, id: \.kind) { targetValue($0) }
+                }
+                HearthFootnote("Read only")
             }
+        }
+        if !presentation.unfetchedSensorIDs.isEmpty {
+            HearthFootnote("Not fetched · \(presentation.unfetchedSensorIDs.joined(separator: ", ")). Only the first three selected sensors are checked.")
         }
     }
     private func facet(_ reading: ThermostatReadingFacet) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(reading.name).font(.headline)
-            Text(value(reading)).font(.title3)
-            Text(availability(reading.availability))
-            Text(reading.reportedUnit.map { "Reported unit · \($0)" } ?? "Unit not reported")
-            Text("Home Assistant · \(reading.entityID)").font(.callout).foregroundStyle(.secondary)
-            if let checked = reading.checkedAt { Text("Checked · \(thermostatObservationText(checked))") }
-            if let changed = reading.lastChanged { Text("Changed · \(thermostatObservationText(changed))") }
-            if let failure = reading.failure {
-                Text("Check failed · \(failure.message)").foregroundStyle(.secondary)
-                Text("Attempt · \(thermostatObservationText(failure.checkedAt))").font(.callout)
-            }
-        }.fixedSize(horizontal: false, vertical: true)
+        var notes = [availability(reading.availability)]
+        if reading.reportedUnit == nil { notes.append("Unit not reported") }
+        if let checked = reading.checkedAt { notes.append("Checked · \(thermostatObservationText(checked))") }
+        if let changed = reading.lastChanged { notes.append("Changed · \(thermostatObservationText(changed))") }
+        if let failure = reading.failure {
+            notes.append("Check failed · \(failure.message)")
+            notes.append("Attempt · \(thermostatObservationText(failure.checkedAt))")
+        }
+        return HearthValueRow(reading.name, value: value(reading), note: notes.joined(separator: "\n"))
     }
     private func value(_ reading: ThermostatReadingFacet) -> String {
         switch reading.value {

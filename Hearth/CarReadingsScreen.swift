@@ -201,6 +201,7 @@ struct CarReadingsScreen: View {
     @StateObject private var model: CarReadingsScreenModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var scheme
     let onClose: () -> Void
     let onSettings: () -> Void
     let onReconnect: () -> Void
@@ -216,65 +217,54 @@ struct CarReadingsScreen: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            HearthPage("Car readings") {
                 if let detail = model.detail {
-                    Section {
-                        Text(detail.title).font(.title2.bold())
-                        Text(detail.attention.title).font(.headline)
-                        if let message = detail.attention.message, message != detail.error {
-                            Text(message).foregroundStyle(.secondary)
-                        }
-                        Text(model.openingTicket?.id == model.session?.shownTicket.id
-                            ? "The reading this widget opened." : "Refreshed reading. The original widget record is retained below.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
+                    summary(detail)
                 }
                 if model.status != .current {
-                    Section("Reading availability") {
-                        Text(availabilityMessage).fixedSize(horizontal: false, vertical: true)
-                    }
+                    textGroup("Reading availability", availabilityMessage)
                 }
                 if let detail = model.detail, let error = detail.error {
-                    Section("Read error") { Text(error).fixedSize(horizontal: false, vertical: true) }
+                    textGroup("Read error", error)
                 }
                 if case .failure(let message, _) = model.session?.shownTicket.reply,
                    message != model.detail?.error {
-                    Section("Home Assistant response") { Text(message).fixedSize(horizontal: false, vertical: true) }
+                    textGroup("Home Assistant response", message)
                 }
                 actions
                 if let feedback = model.feedback {
-                    Section("Result") { Text(feedback).fixedSize(horizontal: false, vertical: true) }
+                    textGroup("Result", feedback)
                 }
                 if let detail = model.detail {
-                    Section {
-                        Image("CarPremium")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: .infinity, maxHeight: 160)
-                            .accessibilityHidden(true)
-                    }
+                    Image("CarPremium")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: Layout.carImageHeight)
+                        .padding(.vertical, HearthMetrics.mediumPadding)
+                        .background(HearthColor.card(scheme))
+                        .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.groupRadius, style: .continuous))
+                        .padding(.horizontal, HearthMetrics.groupInset)
+                        .accessibilityHidden(true)
                     readingSources(detail)
                     readingSections(detail)
                 }
                 if let original = model.openingTicket, original.id != model.session?.shownTicket.id {
-                    Section("Original widget record") {
-                        Text("Refresh shows a newer reading above. The widget's opening record is retained below.")
+                    HearthGroup("Original widget record", dividerInset: HearthMetrics.rowSidePadding) {
+                        HearthTextRow("Refresh shows a newer reading above. The widget's opening record is retained below.")
                         DisclosureGroup("Show original readings") {
                             originalRows(original)
                         }
+                        .font(HearthFont.rowTitle.font)
+                        .tint(HearthColor.ink(scheme))
+                        .padding(.horizontal, HearthMetrics.rowSidePadding)
+                        .padding(.vertical, HearthMetrics.mediumPadding)
                     }
                 }
-                Section("Connection") {
-                    Button(action: leaveForSettings) { controlLabel("Home Assistant settings", symbol: "gearshape") }
+                HearthGroup("Connection") {
+                    control("Home Assistant settings", symbol: "gearshape", hue: .blue, opens: true, action: leaveForSettings)
                 }
             }
-            .navigationTitle("Car readings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { model.close(); onClose() } label: { Text("Close").frame(minHeight: 44) }
-                }
-            }
+            .hearthCloseButton { model.close(); onClose() }
         }
         .presentationDetents([.large])
         .task { model.load() }
@@ -287,91 +277,134 @@ struct CarReadingsScreen: View {
         }
     }
 
+    private enum Layout {
+        static let carImageHeight: CGFloat = 160
+    }
+
+    /// The car, what needs attention, and which reading this is.
+    private func summary(_ detail: CarDetailedReadings) -> some View {
+        VStack(spacing: HearthMetrics.labelSpacing) {
+            HearthGroup(dividerInset: HearthMetrics.rowSidePadding) {
+                HearthValueRow(detail.title, value: detail.attention.title,
+                               note: detail.attention.message.flatMap { $0 != detail.error ? $0 : nil })
+            }
+            HearthFootnote(model.openingTicket?.id == model.session?.shownTicket.id
+                ? "The reading this widget opened." : "Refreshed reading. The original widget record is retained below.")
+        }
+    }
+
+    private func textGroup(_ label: String, _ text: String) -> some View {
+        HearthGroup(label) { HearthTextRow(text, tone: .ink) }
+    }
+
     private var actions: some View {
-        Section("Actions") {
-            if model.status == .current {
-                Button { model.refresh() } label: {
-                    controlLabel(model.refreshing ? "Refreshing…" : "Refresh", symbol: "arrow.clockwise")
-                }.disabled(model.refreshing)
-                Button {
-                    model.revalidate()
-                    guard model.status == .current else { return }
-                    openURL(URL(string: "tesla://")!) { model.externalResult($0) }
-                } label: { controlLabel("Open Tesla", symbol: "arrow.up.forward.app") }
-                Text("Opens the Tesla app. Check the selected vehicle there.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            } else {
-                Button { model.requestedWidgetRefresh() } label: {
-                    controlLabel("Refresh widget", symbol: "arrow.clockwise")
+        VStack(spacing: HearthMetrics.labelSpacing) {
+            HearthGroup("Actions") {
+                if model.status == .current {
+                    control(model.refreshing ? "Refreshing…" : "Refresh", symbol: "arrow.clockwise", hue: .green) {
+                        model.refresh()
+                    }
+                    .disabled(model.refreshing)
+                    control("Open Tesla", symbol: "arrow.up.forward.app", hue: .red, opens: true) {
+                        model.revalidate()
+                        guard model.status == .current else { return }
+                        openURL(URL(string: "tesla://")!) { model.externalResult($0) }
+                    }
+                } else {
+                    control("Refresh widget", symbol: "arrow.clockwise", hue: .green) { model.requestedWidgetRefresh() }
                 }
-                Text("Open the new reading from your Home Screen after the widget updates.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            }
-            if model.detail?.originStatus == .authenticationFailure {
-                Button { model.close(); onReconnect() } label: {
-                    controlLabel("Sign in again", symbol: "person.crop.circle")
+                if model.detail?.originStatus == .authenticationFailure {
+                    control("Sign in again", symbol: "person.crop.circle", hue: .amber, opens: true) {
+                        model.close(); onReconnect()
+                    }
+                } else if model.detail?.setup == true {
+                    control("Connect Home Assistant", symbol: "house", hue: .blue, opens: true, action: leaveForSettings)
                 }
-            } else if model.detail?.setup == true {
-                Button(action: leaveForSettings) { controlLabel("Connect Home Assistant", symbol: "house") }
             }
+            HearthFootnote(model.status == .current
+                ? "Opens the Tesla app. Check the selected vehicle there."
+                : "Open the new reading from your Home Screen after the widget updates.")
         }
     }
 
     @ViewBuilder private func readingSections(_ detail: CarDetailedReadings) -> some View {
         ForEach(detail.cohorts) { cohort in
             ForEach(cohort.sections) { section in
-                Section(cohort.attribution == .historical ? "\(cohort.title) · \(section.title)" : section.title) {
-                    ForEach(section.rows) { readingRow($0) }
-                }
+                rowGroup(cohort.attribution == .historical ? "\(cohort.title) · \(section.title)" : section.title,
+                         section.rows)
             }
         }
     }
 
     @ViewBuilder private func readingSources(_ detail: CarDetailedReadings) -> some View {
-        Section("Reading source") {
-            ForEach(detail.sourceRows) { readingRow($0) }
-            Text(detail.sourceNote).font(.subheadline).foregroundStyle(.secondary)
+        VStack(spacing: HearthMetrics.labelSpacing) {
+            rowGroup("Reading source", detail.sourceRows)
+            HearthFootnote(detail.sourceNote)
         }
         ForEach(detail.cohorts) { cohort in
-            Section(cohort.title) { ForEach(cohort.sourceRows) { readingRow($0) } }
+            rowGroup(cohort.title, cohort.sourceRows)
+        }
+    }
+
+    private func rowGroup(_ label: String, _ rows: [CarDetailedReadingRow]) -> some View {
+        HearthGroup(label, dividerInset: HearthMetrics.rowSidePadding) {
+            ForEach(rows) { readingRow($0) }
         }
     }
 
     private func originalRows(_ ticket: CarReadingsTicket) -> some View {
         let detail = CarReadingsScreenModel.detail(ticket)
-        return VStack(alignment: .leading, spacing: 20) {
-            if let error = detail.error { Text(error).fixedSize(horizontal: false, vertical: true) }
+        return VStack(alignment: .leading, spacing: HearthMetrics.mediumPadding) {
+            if let error = detail.error { originalNote(error) }
             if case .failure(let message, _) = ticket.reply, message != detail.error {
-                Text(message).fixedSize(horizontal: false, vertical: true)
+                originalNote(message)
             }
-            ForEach(detail.sourceRows) { readingRow($0) }
-            Text(detail.sourceNote).font(.subheadline).foregroundStyle(.secondary)
+            ForEach(detail.sourceRows) { originalRow($0) }
+            originalNote(detail.sourceNote)
             ForEach(detail.cohorts) { cohort in
-                Text("Original record · \(cohort.title)").font(.headline)
-                ForEach(cohort.sourceRows) { readingRow($0) }
+                originalHeading("Original record · \(cohort.title)")
+                ForEach(cohort.sourceRows) { originalRow($0) }
                 ForEach(cohort.sections) { section in
-                    Text("Original record · \(cohort.title) · \(section.title)").font(.headline)
-                    ForEach(section.rows) { readingRow($0) }
+                    originalHeading("Original record · \(cohort.title) · \(section.title)")
+                    ForEach(section.rows) { originalRow($0) }
                 }
             }
         }
+        .padding(.top, HearthMetrics.mediumPadding)
+    }
+
+    private func originalHeading(_ text: String) -> some View {
+        Text(text.uppercased())
+            .font(HearthFont.groupLabel.font)
+            .foregroundStyle(HearthColor.sub(scheme))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func originalNote(_ text: String) -> some View {
+        Text(text)
+            .font(HearthFont.subtitle.font)
+            .foregroundStyle(HearthColor.sub(scheme))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// A reading inside the disclosure, which has the card's side padding already.
+    private func originalRow(_ row: CarDetailedReadingRow) -> some View {
+        readingRow(row).padding(.horizontal, -HearthMetrics.rowSidePadding)
     }
 
     private func readingRow(_ row: CarDetailedReadingRow) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(row.label).font(.subheadline).foregroundStyle(.secondary)
-            Text(row.value).font(.body).fixedSize(horizontal: false, vertical: true)
-            if let note = row.note {
-                Text(note).font(.subheadline).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }.padding(.vertical, 4).accessibilityElement(children: .combine)
+        HearthValueRow(row.label, value: row.value, note: row.note)
     }
 
-    private func controlLabel(_ title: String, symbol: String) -> some View {
-        Label(title, systemImage: symbol).font(.body.weight(.semibold))
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+    /// An action row: the app's icon tile and row title, with a chevron when it leaves this page.
+    private func control(_ title: String, symbol: String, hue: TileHue, opens: Bool = false,
+                         action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HearthRow(icon: symbol, hue: hue, title: title) {
+                if opens { HearthChevron() }
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     private func leaveForSettings() { model.close(); onSettings() }
