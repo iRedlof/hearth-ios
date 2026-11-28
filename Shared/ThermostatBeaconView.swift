@@ -55,105 +55,77 @@ public struct ThermostatBeaconView: View {
     }
 
     private var ordinaryBody: some View {
-        GeometryReader { geo in
-            let s = beaconSplit(width: geo.size.width)   // Android rail is ~37%, not 50%
-            let compact = geo.size.height < 165
-            HStack(alignment: .top, spacing: 0) {
-                left(compact: compact)
-                    .frame(width: s.rail, height: geo.size.height, alignment: .topLeading)
-                right(compact: compact)
-                    .frame(width: geo.size.width - s.rail, height: geo.size.height, alignment: .topLeading)
-            }
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
-            .background(CardSurfaceView(look.body))
-        }
+        BeaconTwoPanel { compact in rail(compact: compact) } surface: { _ in surface }
     }
+
+    private static let kind = "com.rohit.hearth.thermostat"
+    private static let glyph = "thermometer.medium"
+    private static let setupMessage = "Set up thermostat"
+    private static let sensorLimit = 3
 
     // MARK: Left — readings
-    private func left(compact: Bool) -> some View {
-        // At 155pt with humidity and all three sensors: 43+15+15+15+3+3×16+14 = 153pt.
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(snap.roomTemp).font(.system(size: 36 * textScale, weight: .heavy)).tracking(-1).foregroundStyle(ink)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                Image(systemName: "thermometer.medium").font(HearthFont.groupLabel.font).foregroundStyle(ink.opacity(0.9))
-            }
-            .frame(height: 43, alignment: .leading)
-            Text(snap.roomSub).font(HearthFont.footnote.font(scale: textScale).weight(.medium)).foregroundStyle(ink)
-                .lineLimit(1).frame(height: 15, alignment: .leading)
-            if let h = snap.humidity {
-                Text(h).font(HearthFont.footnote.font(scale: textScale)).foregroundStyle(ink.opacity(0.82)).lineLimit(1)
-                    .frame(height: 15, alignment: .leading)
-            }
-            Text(snap.commandFeedback ?? snap.status).font(HearthFont.footnote.font(scale: textScale)).foregroundStyle(ink.opacity(0.82)).lineLimit(1)
-                .frame(height: 15, alignment: .leading)
-                .accessibilityLabel(snap.commandError ?? snap.error ?? snap.commandFeedback ?? snap.status)
-            Rectangle().fill(ink.opacity(0.26)).frame(height: 1).padding(.vertical, compact ? 1 : 2)
-            ForEach(snap.sensors.prefix(3), id: \.id) { s in
-                HStack(spacing: 3) {
-                    Text(s.name).font(HearthFont.footnote.font(scale: textScale)).foregroundStyle(ink.opacity(0.82)).lineLimit(1)
-                    Spacer(minLength: 2)
-                    HStack(spacing: 2) {
-                        if s.stale {
-                            Image(systemName: "clock").font(HearthFont.caption.font).foregroundStyle(ink.opacity(0.85))
-                        }
-                        Text(s.value).font(HearthFont.footnote.font(scale: textScale).weight(.bold)).foregroundStyle(ink).lineLimit(1)
-                    }.layoutPriority(1)
-                }.frame(height: compact ? 16 : 17)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(s.name), \(s.value)\(s.stale ? ", last known" : "")")
-            }
-            Spacer(minLength: 0)
+    /// Not set up reads the same on every card; otherwise the shared readings rail.
+    @ViewBuilder private func rail(compact: Bool) -> some View {
+        if isSetup {
+            BeaconStatusRail(panelSetupRail(icon: Self.glyph))
+        } else {
+            readings(compact: compact)
         }
-        .padding(.horizontal, HearthMetrics.mediumPadding).padding(.vertical, compact ? 7 : 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(BeaconRailBackground(fillARGB: snap.tone.fillARGB, fade: 0.9))
     }
 
-    private static let titleShrink: CGFloat = 0.8
-
-    // MARK: Right — controls, on the body the Card style paints
-    private func right(compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 6) {
-                // The "Checked" stamp keeps its width; the name takes the rest and shrinks before it is cut.
-                Text(snap.name).font(.system(size: 16 * textScale, weight: .bold)).foregroundStyle(surfaceInk).lineLimit(1)
-                    .minimumScaleFactor(Self.titleShrink).layoutPriority(1)
-                Spacer(minLength: 2)
-                // Use the shared freshness cluster (Checked stamp + circular refresh button to its RIGHT),
-                // same as Alarm/Car/ChargePoint and Android — was a bespoke header (bare icon on the left).
-                BeaconFreshness(checkedAt: snap.checkedAt, kind: "com.rohit.hearth.thermostat", ink: surfaceInk,
-                    thermostatSelection: snap.evidence?.origin)
-            }
-            .frame(height: 26, alignment: .top)
-            BeaconMiddle(maximumHeight: 92) { middleContent }
-            if isSetup || snap.needsSettings {
-                connectButton
-            } else {
-                controlRow
+    private func readings(compact: Bool) -> some View {
+        // At 155pt with humidity and all three sensors: 41+15+15+15+3+3×16+16 = 153pt.
+        BeaconReadingsRail(fillARGB: snap.tone.fillARGB, compact: compact) {
+            BeaconRailHero(value: snap.roomTemp, icon: Self.glyph, ink: ink)
+            BeaconRailLine(text: snap.roomSub, names: true, ink: ink)
+            if let humidity = snap.humidity { BeaconRailLine(text: humidity, ink: ink) }
+            BeaconRailLine(text: snap.commandFeedback ?? snap.status, ink: ink)
+                .accessibilityLabel(snap.commandError ?? snap.error ?? snap.commandFeedback ?? snap.status)
+            BeaconRailRule(ink: ink, compact: compact)
+            ForEach(snap.sensors.prefix(Self.sensorLimit), id: \.id) { sensor in
+                BeaconRailReading(name: sensor.name, value: sensor.value, lastKnown: sensor.stale,
+                                  ink: ink, compact: compact)
             }
         }
-        .padding(.horizontal, 13).padding(.top, compact ? 8 : 11).padding(.bottom, 6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    // MARK: Right — controls, on the body the Card style paints
+    /// The shared body: its header, and the shared prompt until a thermostat is set up. The
+    /// middle is centred between the header and the keys, so the body adds no gap of its own.
+    private var surface: some View {
+        BeaconPanelBody(title: snap.name, kind: Self.kind, checked: panelCheckedTime(snap.checkedAt),
+                        notice: nil, prompt: setupPrompt, thermostatSelection: snap.evidence?.origin,
+                        itemsGap: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                BeaconMiddle(maximumHeight: Self.middleMaximumHeight) { middleContent }
+                if snap.needsSettings { recoveryKey } else { controlRow }
+            }
+        }
+    }
+
+    /// Two setpoint rows need more than a prompt's well.
+    private static let middleMaximumHeight: CGFloat = 92
+
+    private var setupPrompt: PanelPrompt? {
+        guard isSetup else { return nil }
+        return PanelPrompt(message: Self.setupMessage,
+                           action: panelRecoveryAction(setup: true, needsSignIn: snap.needsSignIn))
     }
 
     @ViewBuilder private var middleContent: some View {
-        if isSetup {
-            setupCta
-        } else if isOff && !stale {
+        if isOff && !stale {
             offCard
         } else if snap.heatSetpoint == nil && snap.coolSetpoint == nil {
-            VStack(spacing: 3) {
+            VStack(spacing: Self.wellLineGap) {
                 Text(stale ? "Unavailable" : snap.mode).font(HearthFont.callout.font(scale: textScale).weight(.semibold))
                 if !stale {
                     Text("No temperature target").font(HearthFont.footnote.font(scale: textScale))
-                        .foregroundStyle(surfaceInk.opacity(0.7)).multilineTextAlignment(.center)
+                        .foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity)).multilineTextAlignment(.center)
                 }
             }
             .foregroundStyle(surfaceInk).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: PanelMetrics.sectionGap) {
                 if let heat = snap.heatSetpoint { setpointRow("Heat to", heat, look.heat, side: .heat) }
                 if let cool = snap.coolSetpoint { setpointRow("Cool to", cool, look.cool, side: .cool) }
             }.disabled(stale)
@@ -235,38 +207,32 @@ public struct ThermostatBeaconView: View {
             .accessibilityAddTraits(option.isCurrent ? .isSelected : [])
     }
 
-    /// Setup middle CTA — a large recessed "Set up thermostat" button filling the mid-region (Android parity).
-    private var setupCta: some View {
-        Text("Set up thermostat").font(HearthFont.groupLabel.font(scale: textScale).weight(.semibold)).foregroundStyle(surfaceInk)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(argb: look.chipFaint), in: RoundedRectangle(cornerRadius: 13))
-    }
-
-    /// Setup bottom action — a full-width "Connect" in place of the Mode/Fan/Resume row.
-    private var connectButton: some View {
+    /// Only the person can put it right (sign in again, a missing entity): the one key opens
+    /// Hearth in place of the Mode / Fan / Resume row.
+    private var recoveryKey: some View {
         Button(intent: HaSetupIntent(reconnect: snap.needsSignIn)) {
-            Text(snap.needsSignIn ? "Sign in" : isSetup ? "Connect" : "Open Settings")
-                .font(HearthFont.groupLabel.font(scale: textScale).weight(.semibold)).foregroundStyle(surfaceInk)
-                .frame(maxWidth: .infinity).frame(height: 34)
-                .background(Color(argb: look.chip), in: RoundedRectangle(cornerRadius: 9))
+            BeaconPanelKey(title: panelRecoveryAction(setup: false, needsSignIn: snap.needsSignIn).label)
         }.buttonStyle(.plain)
     }
 
-    /// Off middle message — a recessed card "Off / Choose a mode to turn on" (Android parity).
+    /// Off middle message — the shared well, "Off / Choose a mode to turn on" (Android parity).
     private var offCard: some View {
-        VStack(spacing: 3) {
-            Text("Off").font(HearthFont.callout.font(scale: textScale).weight(.semibold)).foregroundStyle(surfaceInk)
-            Text("Choose a mode to turn on").font(HearthFont.footnote.font(scale: textScale)).foregroundStyle(surfaceInk.opacity(0.7))
-                .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
+        BeaconPanelWell(look: look) {
+            VStack(spacing: Self.wellLineGap) {
+                Text("Off").font(HearthFont.callout.font(scale: textScale).weight(.semibold)).foregroundStyle(surfaceInk)
+                Text("Choose a mode to turn on").font(HearthFont.footnote.font(scale: textScale))
+                    .foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
+                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(PanelMetrics.promptMessageShrink)
+            }
         }
-        .padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(argb: look.chipFaint), in: RoundedRectangle(cornerRadius: 13))
     }
 
+    private static let wellLineGap: CGFloat = 3
+
     private func setpointRow(_ label: String, _ value: String, _ valueColor: UInt32, side: ClimateSide) -> some View {
-        HStack(spacing: 5) {
-            Text(label).font(HearthFont.footnote.font(scale: textScale)).foregroundStyle(surfaceInk).lineLimit(1).minimumScaleFactor(0.8)
+        HStack(spacing: PanelMetrics.sectionGap) {
+            Text(label).font(HearthFont.footnote.font(scale: textScale)).foregroundStyle(surfaceInk).lineLimit(1)
+                .minimumScaleFactor(PanelMetrics.promptMessageShrink)
             Spacer(minLength: 2)
             Button(intent: ClimateSetpointIntent("\(side.rawValue)Down", entityID: snap.entityID,
                 scope: snap.requestScope, revision: snap.climateRevision, selectionRevision: selectionRevision, expectedMode: observedMode)) {
@@ -289,10 +255,13 @@ public struct ThermostatBeaconView: View {
 
     private func chip(_ label: String?, _ value: String, enabled: Bool) -> some View {
         VStack(spacing: 0) {
-            if let label { Text(label).font(HearthFont.caption.font(scale: textScale)).foregroundStyle(surfaceInk.opacity(0.7)) }
+            if let label {
+                Text(label).font(HearthFont.caption.font(scale: textScale))
+                    .foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
+            }
             Text(value).font(HearthFont.footnote.font(scale: textScale).weight(.semibold))
-                .foregroundStyle(surfaceInk.opacity(enabled ? 1 : 0.82))
-                .lineLimit(1).minimumScaleFactor(0.8)
+                .foregroundStyle(surfaceInk.opacity(enabled ? 1 : PanelMetrics.railDetailOpacity))
+                .lineLimit(1).minimumScaleFactor(PanelMetrics.promptMessageShrink)
         }
         .frame(maxWidth: .infinity).frame(height: ControlChip.height)
         .background(Color(argb: enabled ? look.chip : look.chipFaint),
@@ -302,14 +271,15 @@ public struct ThermostatBeaconView: View {
     }
 }
 
-/// The shared geometry of the bottom-row chips (Mode / Fan / Resume and the opened choices).
+/// The geometry of the bottom-row chips (Mode / Fan / Resume and the opened choices): every
+/// card's key.
 private enum ControlChip {
-    static let spacing: CGFloat = 6
-    static let height: CGFloat = 34
-    static let radius: CGFloat = 9
+    static let spacing = PanelMetrics.keySpacing
+    static let height = PanelMetrics.keyHeight
+    static let radius = PanelMetrics.keyRadius
     /// Up to seven modes share the row on one line, so their names may shrink further than a value chip's.
     static let choiceScale: CGFloat = 0.6
-    static let choiceInset: CGFloat = 3
+    static let choiceInset = PanelMetrics.keyHorizontalPadding
 }
 
 /// The complete destination keeps the controls/readings; this card's footer only navigates.
@@ -346,7 +316,8 @@ private struct ThermostatFocusedCard: View {
                         panel(showHeader: true, showTarget: false).fixedSize(horizontal: false, vertical: true)
                         panel(showHeader: false, showTarget: false)
                     }
-                    .padding(.horizontal, 13).padding(.top, 8).padding(.bottom, 6)
+                    .padding(.horizontal, PanelMetrics.bodyHorizontalPadding)
+                    .padding(.top, PanelMetrics.bodyTopPadding).padding(.bottom, PanelMetrics.bodyBottomPadding)
                     .frame(width: geometry.size.width - split.rail, height: geometry.size.height)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
@@ -394,7 +365,7 @@ private struct ThermostatFocusedCard: View {
             .padding(.horizontal, HearthMetrics.mediumPadding)
             .frame(width: size.width, height: size.height * 0.54)
             .foregroundStyle(ink)
-            .background(BeaconRailBackground(fillARGB: content.tone.fillARGB, fade: 0.9))
+            .background(BeaconRailBackground(fillARGB: content.tone.fillARGB, fade: PanelMetrics.railFade))
             Group {
                 if let context = content.context {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -428,7 +399,7 @@ private struct ThermostatFocusedCard: View {
             .font(.system(size: captionSize, weight: .semibold))
             .frame(width: 44, height: 44)
             // On the rail, which no Card style reaches: its own fixed chip.
-            .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 9))
+            .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: PanelMetrics.keyRadius))
     }
 
     private var accessibilityRoomStatusSymbol: String? {
@@ -496,7 +467,7 @@ private struct ThermostatFocusedCard: View {
         .padding(.horizontal, HearthMetrics.mediumPadding).padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .foregroundStyle(ink)
-        .background(BeaconRailBackground(fillARGB: content.tone.fillARGB, fade: 0.9))
+        .background(BeaconRailBackground(fillARGB: content.tone.fillARGB, fade: PanelMetrics.railFade))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(payload.snapshot.name). "
             + thermostatFocusedReadingAccessibility(content.room, attribution: content.roomAttribution) + ". "
@@ -547,7 +518,7 @@ private struct ThermostatFocusedCard: View {
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
         .frame(maxWidth: .infinity, minHeight: 44)
-        .background(Color(argb: look.chip), in: RoundedRectangle(cornerRadius: 9))
+        .background(Color(argb: look.chip), in: RoundedRectangle(cornerRadius: PanelMetrics.keyRadius))
     }
 
     private func readingValue(_ reading: ThermostatReadingFacet) -> String {
