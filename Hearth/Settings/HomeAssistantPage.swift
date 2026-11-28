@@ -36,8 +36,8 @@ struct HomeAssistantPage: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
+        HearthPage("Home Assistant") {
+            Group {
                 // Connection Hero
                 ConnectionHero(
                     presentation: effectivePresentation,
@@ -46,7 +46,6 @@ struct HomeAssistantPage: View {
                 ) {
                     ctaButton
                 }
-                .padding(.top, 20)
                 .padding(.horizontal, HearthMetrics.groupInset)
 
                 // Connection Group
@@ -59,7 +58,9 @@ struct HomeAssistantPage: View {
                             hue: .blue,
                             title: "Web address",
                             subtitle: config?.baseUrl ?? "Not set"
-                        )
+                        ) {
+                            HearthChevron()
+                        }
                     }
                     .buttonStyle(.plain)
 
@@ -71,7 +72,9 @@ struct HomeAssistantPage: View {
                             hue: .green,
                             title: "Sign-in",
                             subtitle: "Home Assistant login · renews by itself"
-                        )
+                        ) {
+                            HearthChevron()
+                        }
                     }
                     .buttonStyle(.plain)
                 }
@@ -82,11 +85,7 @@ struct HomeAssistantPage: View {
                 }
             }
             .hearthContentAnimation(value: config?.baseUrl, reduceMotion: reduceMotion)
-            .padding(.bottom, 20)
         }
-        .background(HearthColor.page(scheme))
-        .navigationTitle("Home Assistant")
-        .navigationBarTitleDisplayMode(.inline)
         .task { await loadNames() }
         .onAppear { synchronizeConfig() }
         .sheet(isPresented: $showSignIn) {
@@ -96,11 +95,7 @@ struct HomeAssistantPage: View {
                     onChange(config)
                     showSignIn = false
                 }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { showSignIn = false }
-                    }
-                }
+                .hearthCloseButton("Cancel") { showSignIn = false }
             }
         }
         .sheet(isPresented: $showAddress) {
@@ -292,7 +287,9 @@ struct HomeAssistantPage: View {
                     hue: .red,
                     title: "Room sensors",
                     subtitle: config.sensorIds.isEmpty ? "None" : "\(config.sensorIds.count) selected"
-                )
+) {
+                    HearthChevron()
+                }
             }
             .buttonStyle(.plain)
 
@@ -312,7 +309,9 @@ struct HomeAssistantPage: View {
                     hue: .amber,
                     title: "Lights",
                     subtitle: config.lightPins.isEmpty ? "None" : "\(config.lightPins.count) selected"
-                )
+) {
+                    HearthChevron()
+                }
             }
             .buttonStyle(.plain)
 
@@ -333,7 +332,9 @@ struct HomeAssistantPage: View {
                     hue: .purple,
                     title: "Quick",
                     subtitle: config.scriptIds.isEmpty ? "None" : "\(config.scriptIds.count) selected"
-                )
+) {
+                    HearthChevron()
+                }
             }
             .buttonStyle(.plain)
 
@@ -354,7 +355,9 @@ struct HomeAssistantPage: View {
                     hue: .orange,
                     title: "Favourites",
                     subtitle: config.favouriteIds.isEmpty ? "None" : "\(config.favouriteIds.count) selected"
-                )
+) {
+                    HearthChevron()
+                }
             }
             .buttonStyle(.plain)
 
@@ -375,7 +378,9 @@ struct HomeAssistantPage: View {
                     hue: .neutral,
                     title: "Doors",
                     subtitle: config.doorIds.isEmpty ? "None" : "\(config.doorIds.count) selected"
-                )
+) {
+                    HearthChevron()
+                }
             }
             .buttonStyle(.plain)
         }
@@ -410,7 +415,9 @@ struct HomeAssistantPage: View {
                 hue: hue,
                 title: title,
                 subtitle: selection.isEmpty ? "Not set" : (entityNames[selection] ?? selection)
-            )
+            ) {
+                HearthChevron()
+            }
         }
         .buttonStyle(.plain)
     }
@@ -492,6 +499,7 @@ struct HomeAssistantPage: View {
 @MainActor
 private struct AddressSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     @State private var urlText: String
 
     let runtime: any SettingsRuntime
@@ -505,30 +513,24 @@ private struct AddressSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("https://home.example.com", text: $urlText)
+            HearthPage("Web address") {
+                HearthGroup {
+                    TextField("", text: $urlText,
+                              prompt: Text("https://home.example.com").foregroundStyle(HearthColor.mute(scheme)))
+                        .font(HearthFont.rowTitle.font)
+                        .foregroundStyle(HearthColor.ink(scheme))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
-                } header: {
-                    Text("Home Assistant URL")
-                } footer: {
-                    Text("Enter the web address of your Home Assistant server. Must start with https://")
+                        .accessibilityLabel("Web address")
+                        .padding(.horizontal, HearthMetrics.rowSidePadding)
+                        .frame(minHeight: HearthMetrics.rowMinHeight)
                 }
+                HearthFootnote("The web address of your Home Assistant. It starts with https://")
             }
-            .navigationTitle("Web address")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        onSave(urlText)
-                    }
-                    .disabled(urlText.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
+            .hearthCloseButton("Cancel") { dismiss() }
+            .hearthSaveButton(disabled: urlText.trimmingCharacters(in: .whitespaces).isEmpty) {
+                onSave(urlText)
             }
         }
     }
@@ -545,63 +547,38 @@ private struct SignInExplainerSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    // Header
-                    VStack(spacing: 12) {
-                        Image(systemName: "shield.checkered")
-                            .font(HearthFont.iconHero.font)
-                            .foregroundStyle(HearthColor.green(scheme))
+            HearthPage("About sign-in") {
+                HearthGroup {
+                    HearthRow(
+                        icon: "checkmark.circle",
+                        hue: .green,
+                        title: "Signs in on your server",
+                        subtitle: "You sign in on your own Home Assistant, not with Hearth"
+                    )
 
-                        Text("About Sign-in")
-                            .font(HearthFont.pageTitle.font)
-                    }
-                    .padding(.top, 20)
-
-                    // Explanation
-                    HearthGroup {
-                        HearthRow(
-                            icon: "checkmark.circle",
-                            hue: .green,
-                            title: "Secure authentication",
-                            subtitle: "OAuth sign-in through your Home Assistant server"
-                        )
-
-                        HearthRow(
-                            icon: "arrow.triangle.2.circlepath",
-                            hue: .blue,
-                            title: "Automatic renewal",
-                            subtitle: "Session refreshes by itself — you won't need to sign in again"
-                        )
-                    }
-
-                    HearthGroup {
-                        HearthRow(
-                            icon: "key",
-                            hue: .purple,
-                            title: "Use an access token",
-                            subtitle: "Advanced: paste a long-lived access token from Home Assistant"
-                        )
-                    }
-
-                    // Sign out button
-                    Button("Sign out", role: .destructive) {
-                        onSignOut()
-                    }
-                    .hearthInk()
-                    .padding(.top, 20)
+                    HearthRow(
+                        icon: "arrow.triangle.2.circlepath",
+                        hue: .blue,
+                        title: "Renews by itself",
+                        subtitle: "You won't need to sign in again"
+                    )
                 }
-                .padding(.horizontal, HearthMetrics.groupInset)
-                .padding(.bottom, 20)
-            }
-            .background(HearthColor.page(scheme))
-            .navigationTitle("Sign-in")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+
+                HearthGroup {
+                    HearthRow(
+                        icon: "key",
+                        hue: .purple,
+                        title: "Use an access token",
+                        subtitle: "Advanced: paste a long-lived access token from Home Assistant"
+                    )
                 }
+
+                Button("Sign out") {
+                    onSignOut()
+                }
+                .hearthDestructive()
             }
+            .hearthCloseButton { dismiss() }
         }
     }
 }

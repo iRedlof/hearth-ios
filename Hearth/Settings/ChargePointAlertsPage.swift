@@ -11,8 +11,6 @@ struct ChargePointAlertsPage: View {
 
     let runtime: any SettingsRuntime
 
-    @Environment(\.colorScheme) private var scheme
-
     init(runtime: any SettingsRuntime = LiveSettingsRuntime.shared) {
         self.runtime = runtime
         let initial = runtime.loadCp()
@@ -20,30 +18,16 @@ struct ChargePointAlertsPage: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                // Caption
-                Text("In the order a charge happens.")
-                    .font(HearthFont.subtitle.font)
-                    .foregroundStyle(HearthColor.sub(scheme))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, HearthMetrics.groupInset + 12)
-                    .padding(.top, 20)
+        HearthPage("Alerts", subtitle: "In the order a charge happens") {
+            // Every charge
+            everyChargeGroup
 
-                // Every charge
-                everyChargeGroup
+            // While Auto runs
+            whileAutoRunsGroup
 
-                // While Auto runs
-                whileAutoRunsGroup
-
-                // Always sent
-                alwaysSentGroup
-            }
-            .padding(.bottom, 20)
+            // Always sent
+            alwaysSentGroup
         }
-        .background(HearthColor.page(scheme))
-        .navigationTitle("Alerts")
-        .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             editID = UUID()
             cp = runtime.loadCp()
@@ -81,7 +65,7 @@ struct ChargePointAlertsPage: View {
 
     @ViewBuilder
     private var whileAutoRunsGroup: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
             HearthGroup("While Auto runs") {
                 HearthRow(
                     icon: "checkmark.circle",
@@ -127,10 +111,7 @@ struct ChargePointAlertsPage: View {
             }
 
             if !whileAutoRunsEnabled(autoOn: cp.auto) {
-                Text("Turn on Auto-waitlist to get these.")
-                    .font(HearthFont.subtitle.font)
-                    .foregroundStyle(HearthColor.sub(scheme))
-                    .padding(.horizontal, HearthMetrics.groupInset + 12)
+                HearthFootnote("Turn on Auto-waitlist to get these.")
             }
         }
     }
@@ -139,7 +120,7 @@ struct ChargePointAlertsPage: View {
 
     @ViewBuilder
     private var alwaysSentGroup: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
             HearthGroup("Always sent") {
                 HearthRow(
                     icon: "car",
@@ -170,10 +151,7 @@ struct ChargePointAlertsPage: View {
                 )
             }
 
-            Text("Hearth sends at most 2 reminders a charge and 1 commute nudge a day.")
-                .font(HearthFont.subtitle.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-                .padding(.horizontal, HearthMetrics.groupInset + 12)
+            HearthFootnote("Hearth sends at most 2 reminders a charge and 1 commute nudge a day.")
         }
     }
 

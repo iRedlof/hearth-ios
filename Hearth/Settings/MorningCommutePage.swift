@@ -13,8 +13,6 @@ struct MorningCommutePage: View {
     @State private var copiedSensor = false
     @State private var copiedAutomation = false
 
-    @Environment(\.colorScheme) private var scheme
-
     init() {
         _autojoinEnabled = State(initialValue: CommuteStore.enabled)
         _checkBeforeLeaveEnabled = State(initialValue: CommuteStore.checkBeforeLeaveEnabled)
@@ -22,74 +20,67 @@ struct MorningCommutePage: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                // Two toggle rows in one card
-                HearthGroup {
-                    HearthRow(
-                        icon: "figure.run",
-                        hue: .blue,
-                        title: "Auto-join on my commute",
-                        subtitle: "Weekday mornings, when Home Assistant sees you ~30 min from work, Hearth joins in auto-run"
-                    ) {
-                        HearthSwitch(isOn: Binding(
-                            get: { autojoinEnabled },
-                            set: { newValue in
-                                autojoinEnabled = newValue
-                                CommuteStore.enabled = newValue
+        HearthPage("Morning commute") {
+            // Two toggle rows in one card
+            HearthGroup {
+                HearthRow(
+                    icon: "figure.run",
+                    hue: .blue,
+                    title: "Auto-join on my commute",
+                    subtitle: "Weekday mornings, when Home Assistant sees you ~30 min from work, Hearth joins in auto-run"
+                ) {
+                    HearthSwitch(isOn: Binding(
+                        get: { autojoinEnabled },
+                        set: { newValue in
+                            autojoinEnabled = newValue
+                            CommuteStore.enabled = newValue
 
-                                // Request notification permission when enabling (if not determined)
-                                if newValue && notificationStatus == .notDetermined {
-                                    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
-                                        Task { @MainActor in
-                                            await refreshNotificationStatus()
-                                        }
+                            // Request notification permission when enabling (if not determined)
+                            if newValue && notificationStatus == .notDetermined {
+                                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                                    Task { @MainActor in
+                                        await refreshNotificationStatus()
                                     }
                                 }
                             }
-                        ))
-                    }
+                        }
+                    ))
+                }
 
-                    HearthRow(
-                        icon: "checkmark.rectangle.portrait",
-                        hue: .purple,
-                        title: "Check before I leave",
-                        subtitle: "At the door, asks you to sign in if Join would run out"
-                    ) {
-                        HearthSwitch(isOn: Binding(
-                            get: { checkBeforeLeaveEnabled },
-                            set: { newValue in
-                                checkBeforeLeaveEnabled = newValue
-                                CommuteStore.checkBeforeLeaveEnabled = newValue
-                                // Request notification permission when enabling (if not determined)
-                                if newValue && notificationStatus == .notDetermined {
-                                    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
-                                        Task { @MainActor in
-                                            await refreshNotificationStatus()
-                                        }
+                HearthRow(
+                    icon: "checkmark.rectangle.portrait",
+                    hue: .purple,
+                    title: "Check before I leave",
+                    subtitle: "At the door, asks you to sign in if Join would run out"
+                ) {
+                    HearthSwitch(isOn: Binding(
+                        get: { checkBeforeLeaveEnabled },
+                        set: { newValue in
+                            checkBeforeLeaveEnabled = newValue
+                            CommuteStore.checkBeforeLeaveEnabled = newValue
+                            // Request notification permission when enabling (if not determined)
+                            if newValue && notificationStatus == .notDetermined {
+                                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                                    Task { @MainActor in
+                                        await refreshNotificationStatus()
                                     }
                                 }
                             }
-                        ))
-                    }
-                }
-                .padding(.top, 20)
-
-                // Notifications denied banner
-                if notificationStatus == .denied {
-                    notificationsDeniedBanner
-                }
-
-                // Needed for Check before I leave section
-                if checkBeforeLeaveEnabled {
-                    haConfigSection
+                        }
+                    ))
                 }
             }
-            .padding(.bottom, 20)
+
+            // Notifications denied banner
+            if notificationStatus == .denied {
+                notificationsDeniedBanner
+            }
+
+            // Needed for Check before I leave section
+            if checkBeforeLeaveEnabled {
+                haConfigSection
+            }
         }
-        .background(HearthColor.page(scheme))
-        .navigationTitle("Morning Commute")
-        .navigationBarTitleDisplayMode(.inline)
         .task {
             await refreshNotificationStatus()
             lastHeardDate = CommuteStore.lastHeard
@@ -127,58 +118,25 @@ struct MorningCommutePage: View {
 
     // MARK: - Notifications Denied Banner
 
-    @ViewBuilder
     private var notificationsDeniedBanner: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: "bell.slash.fill")
-                    .font(HearthFont.title3.font)
-                    .foregroundStyle(HearthColor.amber(scheme))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Notifications disabled")
-                        .font(HearthFont.cardHeading.font)
-                        .foregroundStyle(HearthColor.ink(scheme))
-
-                    Text("Enable notifications to receive sign-in reminders when your ChargePoint session expires during your commute.")
-                        .font(HearthFont.subtitle.font)
-                        .foregroundStyle(HearthColor.sub(scheme))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            Button {
-                if let url = URL(string: UIApplication.openSettingsURLString) {
-                    UIApplication.shared.open(url)
-                }
-            } label: {
-                Text("Open Settings")
-                    .font(HearthFont.rowTitle.font)
-                    .foregroundStyle(HearthColor.onAccent(scheme))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(HearthColor.amber(scheme))
-                    .clipShape(Capsule())
+        HearthBanner(
+            icon: "bell.slash.fill",
+            title: "Notifications are off for Hearth",
+            detail: "Sign-in reminders can't reach you",
+            actionTitle: "Turn on"
+        ) {
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(url)
             }
         }
-        .padding(HearthMetrics.pagePadding)
-        .background(HearthColor.amberBg(scheme))
-        .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.groupRadius))
-        .padding(.horizontal, HearthMetrics.groupInset)
     }
 
     // MARK: - HA Config Section
 
     @ViewBuilder
     private var haConfigSection: some View {
-        VStack(spacing: 16) {
-            Text("Needed for Check before I leave")
-                .font(HearthFont.groupLabel.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, HearthMetrics.groupInset + 12)
-
-            HearthGroup {
+        VStack(spacing: HearthMetrics.labelSpacing) {
+            HearthGroup("Needed for Check before I leave") {
                 HearthRow(
                     icon: "sensor",
                     hue: .green,
@@ -193,18 +151,9 @@ struct MorningCommutePage: View {
                             copiedSensor = false
                         }
                     } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "doc.on.doc")
-                                .font(HearthFont.callout.font.weight(.semibold))
-                            Text("Copy")
-                                .font(HearthFont.button.font)
-                        }
-                        .foregroundStyle(HearthColor.ink(scheme))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(HearthColor.tint(scheme))
-                        .clipShape(Capsule())
+                        Label("Copy", systemImage: "doc.on.doc")
                     }
+                    .hearthInline()
                 }
 
                 HearthRow(
@@ -221,26 +170,13 @@ struct MorningCommutePage: View {
                             copiedAutomation = false
                         }
                     } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "doc.on.doc")
-                                .font(HearthFont.callout.font.weight(.semibold))
-                            Text("Copy")
-                                .font(HearthFont.button.font)
-                        }
-                        .foregroundStyle(HearthColor.ink(scheme))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(HearthColor.tint(scheme))
-                        .clipShape(Capsule())
+                        Label("Copy", systemImage: "doc.on.doc")
                     }
+                    .hearthInline()
                 }
             }
 
-            Text("Paste the sensor into configuration.yaml and the automation as a new automation. Nothing else is shared.")
-                .font(HearthFont.subtitle.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-                .padding(.horizontal, HearthMetrics.groupInset + 12)
-                .fixedSize(horizontal: false, vertical: true)
+            HearthFootnote("Paste the sensor into configuration.yaml and the automation as a new automation. Nothing else is shared.")
         }
     }
 

@@ -20,36 +20,34 @@ struct CpLocationSearchView: View {
     }
 
     var body: some View {
-        List {
-            Section {
-                HStack {
-                    TextField("Address, building or ZIP", text: $query)
-                        .textInputAutocapitalization(.words).onSubmit { Task { await search() } }
-                    Button("Search") { Task { await search() } }
-                        .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty || expected == nil)
-                }
+        HearthPage("Pick your place", subtitle: "Where you charge") {
+            HStack(spacing: HearthMetrics.smallPadding) {
+                HearthSearchField(text: $query, prompt: "Address, building or ZIP", capitalizesWords: true)
+                    .padding(.horizontal, -HearthMetrics.groupInset)
+                    .onSubmit { Task { await search() } }
+                Button("Search") { Task { await search() } }
+                    .hearthInk()
+                    .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty || expected == nil)
             }
+            .padding(.horizontal, HearthMetrics.groupInset)
             switch phase {
             case .searching:
-                HStack(spacing: 10) { ProgressView(); Text("Searching…") }.foregroundStyle(.secondary)
-            case .failed(let message): Text(message).foregroundStyle(.red)
+                HearthLoadingGroup("Searching…")
+            case .failed(let message):
+                HearthGroup { HearthTextRow(message, tone: .critical) }
             case .idle:
                 if !results.isEmpty {
-                    Section("ChargePoint locations near there") {
-                        ForEach(results, id: \.name) { loc in
-                            Button { pick(loc) } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(loc.title).foregroundStyle(.primary)
-                                    Text("\(loc.fullAddress) · \(loc.deviceIds.count) chargers")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
+                    HearthLazyGroup(results, id: \.name, label: "ChargePoint locations near there") { loc in
+                        Button { pick(loc) } label: {
+                            HearthChoiceRow(loc.title,
+                                            subtitle: "\(loc.fullAddress) · \(loc.deviceIds.count) chargers",
+                                            selected: false)
                         }
+                        .buttonStyle(.plain)
                     }
                 }
             }
         }
-        .navigationTitle("ChargePoint location").navigationBarTitleDisplayMode(.inline)
         .onChange(of: query) { _, _ in owner = nil; results = []; phase = .idle }
     }
 

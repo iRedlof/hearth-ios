@@ -31,41 +31,34 @@ struct ChargePointPage: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                // Connection Hero
-                ConnectionHero(
-                    presentation: cpHeroPresentation(connectionStatus),
-                    title: "ChargePoint",
-                    detail: heroDetail,
-                    showsSide: connectionStatus == .needsSignIn
-                ) {
-                    ctaButton
-                }
-                .padding(.top, 20)
-                .padding(.horizontal, HearthMetrics.groupInset)
-
-                if !cp.session.isSignedIn {
-                    // Not set up / needs sign in
-                    setupCard
-                } else {
-                    // Connected
-                    accountGroup
-                    waitlistGroup
-                    alertsGroup
-                    morningCommuteGroup
-                    widgetGroup
-                    signOutButton
-                }
-
-                // Always available — the diagnostics the phone needs to explain a ChargePoint failure.
-                diagnosticsGroup
+        HearthPage("ChargePoint") {
+            // Connection Hero
+            ConnectionHero(
+                presentation: cpHeroPresentation(connectionStatus),
+                title: "ChargePoint",
+                detail: heroDetail,
+                showsSide: connectionStatus == .needsSignIn
+            ) {
+                ctaButton
             }
-            .padding(.bottom, 20)
+            .padding(.horizontal, HearthMetrics.groupInset)
+
+            if !cp.session.isSignedIn {
+                // Not set up / needs sign in
+                setupCard
+            } else {
+                // Connected
+                accountGroup
+                waitlistGroup
+                alertsGroup
+                morningCommuteGroup
+                widgetGroup
+                signOutButton
+            }
+
+            // Always available — the diagnostics the phone needs to explain a ChargePoint failure.
+            diagnosticsGroup
         }
-        .background(HearthColor.page(scheme))
-        .navigationTitle("ChargePoint")
-        .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             editID = UUID()
             cp = runtime.loadCp()
@@ -93,11 +86,7 @@ struct ChargePointPage: View {
                     cp = runtime.loadCp()
                     showSignIn = false
                 }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { showSignIn = false }
-                    }
-                }
+                .hearthCloseButton("Cancel") { showSignIn = false }
             }
         }
         .sheet(isPresented: $showSignInAgain) {
@@ -106,11 +95,7 @@ struct ChargePointPage: View {
                     cp = runtime.loadCp()
                     showSignInAgain = false
                 }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { showSignInAgain = false }
-                    }
-                }
+                .hearthCloseButton("Cancel") { showSignInAgain = false }
             }
         }
         .sheet(isPresented: $showLocation) {
@@ -119,11 +104,7 @@ struct ChargePointPage: View {
                     cp = runtime.loadCp()
                     showLocation = false
                 }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { showLocation = false }
-                    }
-                }
+                .hearthCloseButton("Cancel") { showLocation = false }
             }
         }
         .sheet(isPresented: $showFasterOffers) {
@@ -135,7 +116,7 @@ struct ChargePointPage: View {
                 perform(.signOut)
             }
         } message: {
-            Text("Your ChargePoint widgets will stop until you sign in again.")
+            Text("Your ChargePoint widgets will stop updating until you sign in again.")
         }
         .alert("Couldn't update ChargePoint", isPresented: Binding(
             get: { editError != nil },
@@ -206,17 +187,10 @@ struct ChargePointPage: View {
                 Text("Sign in to continue, or stop Auto.")
                     .font(HearthFont.subtitle.font)
                     .foregroundStyle(HearthColor.sub(scheme))
-                Button {
+                Button("Stop Auto") {
                     perform(.auto(.pause, cp.renderedOrigin))
-                } label: {
-                    Text("Stop Auto")
-                        .font(HearthFont.rowTitle.font)
-                        .foregroundStyle(HearthColor.onAccent(scheme))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(HearthColor.red(scheme))
-                        .clipShape(Capsule())
                 }
+                .hearthInline()
                 .padding(.top, 4)
             }
 
@@ -242,17 +216,10 @@ struct ChargePointPage: View {
 
                     Spacer()
 
-                    Button {
+                    Button("Sign in") {
                         showSignIn = true
-                    } label: {
-                        Text("Sign in")
-                            .font(HearthFont.rowTitle.font)
-                            .foregroundStyle(HearthColor.onAccent(scheme))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                            .background(HearthColor.ink(scheme))
-                            .clipShape(Capsule())
                     }
+                    .hearthInkSmall()
                 }
 
                 Rectangle()
@@ -278,9 +245,10 @@ struct ChargePointPage: View {
                 }
             }
         }
-        .padding(HearthMetrics.pagePadding)
+        .padding(HearthMetrics.rowSidePadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(HearthColor.card(scheme))
-        .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.groupRadius))
+        .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.groupRadius, style: .continuous))
         .padding(.horizontal, HearthMetrics.groupInset)
     }
 
@@ -297,26 +265,34 @@ struct ChargePointPage: View {
                     hue: .blue,
                     title: "Place",
                     subtitle: locationSubtitle
-                )
+                ) {
+                    HearthChevron()
+                }
             }
             .buttonStyle(.plain)
 
             if cp.location != nil {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Name (optional)")
-                        .font(HearthFont.subtitle.font)
-                        .foregroundStyle(HearthColor.sub(scheme))
-                        .padding(.horizontal, HearthMetrics.groupInset + 12)
-                    TextField("", text: $nameDraft, prompt: Text("Office charger"))
-                        .textFieldStyle(.roundedBorder)
-                        .focused($nameFocused)
-                        .onSubmit { nameFocused = false }
-                        .onChange(of: nameFocused) { _, editing in
-                            if editing { nameOrigin = cp.origin } else { saveName() }
-                        }
-                        .padding(.horizontal, HearthMetrics.groupInset + 12)
+                HStack(spacing: 14) {
+                    IconTile(systemName: "pencil", hue: .neutral)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Name (optional)")
+                            .font(HearthFont.subtitle.font)
+                            .foregroundStyle(HearthColor.sub(scheme))
+                        TextField("", text: $nameDraft,
+                                  prompt: Text("Office charger").foregroundStyle(HearthColor.mute(scheme)))
+                            .font(HearthFont.rowTitle.font)
+                            .foregroundStyle(HearthColor.ink(scheme))
+                            .focused($nameFocused)
+                            .onSubmit { nameFocused = false }
+                            .onChange(of: nameFocused) { _, editing in
+                                if editing { nameOrigin = cp.origin } else { saveName() }
+                            }
+                            .accessibilityLabel("Name (optional)")
+                    }
                 }
-                .padding(.vertical, 8)
+                .padding(.horizontal, HearthMetrics.rowSidePadding)
+                .padding(.vertical, HearthMetrics.mediumPadding)
+                .frame(minHeight: HearthMetrics.rowMinHeight)
             }
 
             HearthRow(
@@ -386,9 +362,7 @@ struct ChargePointPage: View {
                     subtitleWarn: !cp.auto
                 ) {
                     if cp.auto {
-                        Image(systemName: "chevron.right")
-                            .font(HearthFont.callout.font.weight(.semibold))
-                            .foregroundStyle(HearthColor.sub(scheme))
+                        HearthChevron()
                     }
                 }
             }
@@ -404,7 +378,7 @@ struct ChargePointPage: View {
                     title: "Faster offers",
                     subtitle: nil
                 ) {
-                    HomeChevron()
+                    HearthChevron()
                 }
             }
             .buttonStyle(.plain)
@@ -425,7 +399,7 @@ struct ChargePointPage: View {
                     title: "Alerts",
                     subtitle: alertsSummary
                 ) {
-                    HomeChevron()
+                    HearthChevron()
                 }
             }
             .buttonStyle(.plain)
@@ -459,7 +433,7 @@ struct ChargePointPage: View {
                     title: "Morning commute",
                     subtitle: commuteSubtitle
                 ) {
-                    HomeChevron()
+                    HearthChevron()
                 }
             }
             .buttonStyle(.plain)
@@ -478,25 +452,27 @@ struct ChargePointPage: View {
             HearthRow(
                 icon: "square.grid.2x2",
                 hue: .neutral,
-                title: cp.location?.label ?? "Office charger",
+                title: widgetRowTitle,
                 subtitle: "Shows waitlist status and charging"
             )
         }
+    }
+
+    /// The widget's name: the place's own name when it has not been given another. A blank name
+    /// left the row with no title at all.
+    private var widgetRowTitle: String {
+        guard let location = cp.location else { return "Office charger" }
+        return location.label.isEmpty ? location.name : location.label
     }
 
     // MARK: - Sign Out Button
 
     @ViewBuilder
     private var signOutButton: some View {
-        Button {
+        Button("Sign out") {
             showSignOutConfirm = true
-        } label: {
-            Text("Sign out")
-                .font(HearthFont.rowTitle.font)
-                .foregroundStyle(HearthColor.red(scheme))
         }
-        .padding(.horizontal, HearthMetrics.groupInset)
-        .padding(.top, 8)
+        .hearthDestructive()
     }
 
     // MARK: - Diagnostics
@@ -527,23 +503,19 @@ struct ChargePointPage: View {
     private var diagnosticsGroup: some View {
         let text = cpDiagnosticsText(diagnosticsInput)
         HearthGroup("Diagnostics") {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: HearthMetrics.mediumPadding) {
                 Text(text)
                     .font(HearthFont.subtitle.font)
                     .foregroundStyle(HearthColor.sub(scheme))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button {
+                Button("Copy diagnostics") {
                     UIPasteboard.general.string = text
-                } label: {
-                    Text("Copy diagnostics")
-                        .font(HearthFont.rowTitle.font)
-                        .foregroundStyle(HearthColor.ink(scheme))
                 }
-                .buttonStyle(.plain)
+                .hearthInline()
             }
-            .padding(.horizontal, HearthMetrics.groupInset + 12)
-            .padding(.vertical, 8)
+            .padding(.horizontal, HearthMetrics.rowSidePadding)
+            .padding(.vertical, HearthMetrics.mediumPadding)
         }
     }
 
@@ -574,59 +546,33 @@ private struct FasterOffersSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    // Header
-                    VStack(spacing: 12) {
-                        Image(systemName: "bolt.circle.fill")
-                            .font(HearthFont.iconHero.font)
-                            .foregroundStyle(HearthColor.amber(scheme))
+            HearthPage("Faster offers") {
+                HearthGroup {
+                    HearthRow(
+                        icon: "clock",
+                        hue: .orange,
+                        title: "Quick response",
+                        subtitle: "Auto-waitlist accepts or snoozes offers within seconds"
+                    )
 
-                        Text("Faster Offers")
-                            .font(HearthFont.pageTitle.font)
-                    }
-                    .padding(.top, 20)
+                    HearthRow(
+                        icon: "sparkles",
+                        hue: .purple,
+                        title: "Beat the crowd",
+                        subtitle: "Faster than tapping yourself, so your odds are better"
+                    )
 
-                    // Explanation
-                    HearthGroup {
-                        HearthRow(
-                            icon: "clock",
-                            hue: .orange,
-                            title: "Quick response",
-                            subtitle: "Auto-waitlist accepts or snoozes offers within seconds"
-                        )
-
-                        HearthRow(
-                            icon: "sparkles",
-                            hue: .purple,
-                            title: "Beat the crowd",
-                            subtitle: "Faster than manual tap — improves your odds"
-                        )
-
-                        HearthRow(
-                            icon: "battery.100",
-                            hue: .green,
-                            title: "Runs in background",
-                            subtitle: "No need to keep the app open"
-                        )
-                    }
-
-                    Text("Auto-waitlist runs when your ChargePoint widget refreshes. On iOS, this happens automatically throughout the day.")
-                        .font(HearthFont.subtitle.font)
-                        .foregroundStyle(HearthColor.sub(scheme))
-                        .padding(.horizontal, HearthMetrics.groupInset + 12)
+                    HearthRow(
+                        icon: "battery.100",
+                        hue: .green,
+                        title: "Runs in the background",
+                        subtitle: "No need to keep the app open"
+                    )
                 }
-                .padding(.horizontal, HearthMetrics.groupInset)
-                .padding(.bottom, 20)
+
+                HearthFootnote("Auto-waitlist runs when your ChargePoint widget refreshes, which happens by itself through the day.")
             }
-            .background(HearthColor.page(scheme))
-            .navigationTitle("Faster Offers")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
+            .hearthCloseButton { dismiss() }
         }
     }
 }
