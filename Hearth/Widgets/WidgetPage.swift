@@ -610,6 +610,16 @@ struct WidgetPage: View {
             discovery.entities.map { ($0.id, $0.name) },
             uniquingKeysWith: { first, _ in first }
         )
+        selectOnlyGarage(discovery, for: config)
+    }
+
+    /// Never chosen, and Home Assistant offers one garage: the Alarm page's Garage door row and
+    /// the widget get it without a visit to the picker.
+    private func selectOnlyGarage(_ discovery: SettingsDiscovery, for config: HaConfig) {
+        guard kind == .alarm,
+              let next = GarageAutoSelect.run(discovery: discovery, config: config, scope: editScope,
+                                              runtime: runtime) else { return }
+        onChange(next)
     }
 
     private func apply(_ mutate: @escaping (inout HaConfig) -> Void) throws {

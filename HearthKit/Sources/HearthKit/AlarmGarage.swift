@@ -28,6 +28,9 @@ public struct AlarmGarageRow: Codable, Sendable, Equatable {
         self.actionRevision = actionRevision; self.replacingOperation = replacingOperation
         self.commandNotice = commandNotice
     }
+
+    /// What the row shows as its name (`alarmGarageTitle`); `name` stays whole for VoiceOver.
+    public var title: String { alarmGarageTitle(friendlyName: name, entityID: entityID) }
 }
 
 /// This garage's last Open/Close/Stop, ended in failure and not yet replaced by a newer reading.
@@ -44,6 +47,7 @@ public struct GarageCommandFailure: Sendable, Equatable {
 let garageUnreadableMessage = "Couldn't read garage data"
 
 private enum GarageText {
+    static let title = "Garage"
     static let unavailable = "Unavailable"
     static let noReading = "—"
     static let sincePrefix = "since "
@@ -65,6 +69,16 @@ private func garageWording(_ state: String?) -> (word: String, open: Bool?, acti
     case nil: (GarageText.noReading, nil, nil)
     default: (GarageText.unavailable, nil, nil)
     }
+}
+
+/// The garage row's title. The row is the garage row, so a name that says garage in any case
+/// ("Wyze Garage Door Garage Door"), no name, or only the entity id reads simply "Garage"; a name
+/// of its own ("Side gate") is kept.
+public func alarmGarageTitle(friendlyName: String, entityID: String) -> String {
+    let name = friendlyName.trimmingCharacters(in: .whitespacesAndNewlines)
+    let unnamed = name.isEmpty || name == entityID
+    let saysGarage = name.range(of: GarageText.title, options: .caseInsensitive) != nil
+    return unnamed || saysGarage ? GarageText.title : name
 }
 
 /// The visible reason a failed command leaves in the status line: what failed, then what to do
@@ -103,7 +117,9 @@ public func alarmGarageRow(entityID: String, reading: HaStateReading?, error: St
     let stopBlocked = wording.action == .stop && door?.supportsStop == false
     let needsSetup = beaconNeedsSettings(commandFailure?.error)
     let action = readProblem != nil || stopBlocked || needsSetup ? nil : wording.action
-    let name = door.flatMap { $0.name == entityID ? nil : $0.name } ?? doorFallbackName(entityID)
+    // A cover read with no name of its own is the garage; before any reading its id names it.
+    let name = door.map { $0.name.isEmpty || $0.name == entityID ? GarageText.title : $0.name }
+        ?? doorFallbackName(entityID)
     return AlarmGarageRow(entityID: entityID, name: name, state: wording.word, since: since,
         open: wording.open, moving: wording.action == .stop, action: action,
         stale: stale, error: problem, supportsStop: door?.supportsStop,
