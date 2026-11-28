@@ -132,11 +132,22 @@ import XCTest
         }
     }
 
-    /// Back to the top after `captureScroll`, for the taps that follow.
-    static func scrollToTop(_ element: XCUIElement, swipes: Int = 6) {
+    /// Back to the top after `captureScroll`, for the taps that follow. Every screen the walker
+    /// scrolls is a sheet, and a swipe down on a sheet that is already at its top dismisses it (the
+    /// taps that followed then landed on Home). So this drags a short way, holds before letting go
+    /// so the drag carries no fling, and stops as soon as a drag changes nothing.
+    static func scrollToTop(_ element: XCUIElement, maxDrags: Int = 12) {
         let scroller = element.exists ? element : XCUIApplication().firstMatch
-        for _ in 0..<swipes { scroller.swipeDown(velocity: .fast) }
-        settle(0.8)
+        var lastHash = screenHash()
+        for _ in 0..<maxDrags {
+            let from = scroller.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+            let to = scroller.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.4)
+            settle(0.8)
+            let hash = screenHash()
+            if hash == lastHash { break }
+            lastHash = hash
+        }
     }
 
     static func screenHash() -> String {
@@ -198,16 +209,40 @@ import XCTest
         return false
     }
 
+    /// The accessibility identifier of a page's big left title (`HearthPageTitle` in HearthKit).
+    static let pageTitleIdentifier = "hearth.pageTitle"
+
+    /// Whether the screen titled `title` is up: a page's big left title, or a navigation bar's.
+    static func showsScreen(_ app: XCUIApplication, title: String) -> Bool {
+        let pageTitle = NSPredicate(format: "identifier == %@ AND label == %@", pageTitleIdentifier, title)
+        return app.staticTexts.matching(pageTitle).firstMatch.exists || app.navigationBars[title].exists
+    }
+
     /// Tap `label`, then wait for the screen titled `title` (a pushed page or a presented sheet).
-    /// A row and the page it opens often share a name, so the title is looked for in the bar.
+    /// A row and the page it opens often share a name, so the title itself is looked for.
     @discardableResult
     static func tapExpectingScreen(_ app: XCUIApplication, _ label: String, title: String,
                                    timeout: TimeInterval = 4) -> Bool {
         guard let element = find(app, label), element.isHittable else { return false }
         element.tap()
-        guard app.navigationBars[title].waitForExistence(timeout: timeout) else { return false }
-        settle(0.8)
-        return true
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if showsScreen(app, title: title) { settle(0.8); return true }
+            settle(0.3)
+        }
+        return false
+    }
+
+    /// Tap the last button labelled `label`: the one on the topmost sheet, when the page under it has
+    /// a button of the same name ("Done" on a page and on the editor it presented).
+    @discardableResult
+    static func tapTopmost(_ app: XCUIApplication, _ label: String, settleSeconds: TimeInterval = 1.2) -> Bool {
+        let matches = app.buttons.matching(NSPredicate(format: "label == %@", label))
+        let count = matches.count
+        guard count > 0 else { return false }
+        let element = matches.element(boundBy: count - 1)
+        guard element.exists, element.isHittable else { return false }
+        element.tap(); settle(settleSeconds); return true
     }
 
     /// Tap `label`, then wait for a system alert / confirmation dialog to present.
