@@ -45,8 +45,36 @@ public struct CpOwnedRuntime: Sendable {
                                    kind: kind, host: host, status: status,
                                    request: parse?.request.rawValue, detail: parse?.detail)
         }
-        if readPublished { await renewIfDue() }
+        if readPublished {
+            await checkJoinIfIdle()
+            await renewIfDue()
+        }
         return try store.snapshot(now: now()).displaySnapshot(now: now())
+    }
+
+    /// Joining needs ChargePoint's account host, which drops its session about two hours after a
+    /// web sign-in while the map keeps answering. After a good read that finds nobody in line,
+    /// Android asks that host for the profile so the card says "Sign in" up front instead of
+    /// offering a Join that dead-ends (`ChargePointRepository.refresh`, cantJoin). The store keeps
+    /// the verdict: 401 → can't join; a good answer → clear; anything else → the last one stands.
+    /// In line the host is left alone: offers are answered elsewhere and a refusal means nothing.
+    private func checkJoinIfIdle() async {
+        do {
+            let current = try store.snapshot(now: now())
+            guard current.session.isSignedIn, let provider = current.reading?.provider else { return }
+            if case .inLine = provider.waitlist { return }
+            guard let owner = try store.beginRead(expected: current.context, now: now()) else { return }
+            do {
+                _ = try await http.send(authority: .read(owner), purpose: .joinCheck, now: now)
+            } catch {
+                // A refusal is already recorded by the store; nothing else changes the verdict.
+                CpLog.joinCheckFailed(reason: cpFailurePresentation(cpClassifyReadFailure(error)).reason,
+                                      status: cpFailureStatus(error))
+            }
+            try store.endRead(owner: owner)
+        } catch {
+            CpLog.joinCheckFailed(reason: "ChargePoint storage unavailable", status: nil)
+        }
     }
 
     /// About once a day, after a good read, Android mints the six-month cookie again so a long

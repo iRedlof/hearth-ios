@@ -146,6 +146,14 @@ public enum CpLog {
         logger.log("CP renew failed reason=\(reason, privacy: .public)")
         #endif
     }
+
+    /// The idle read's "would Join work?" question could not be answered (a refusal is the
+    /// answer, and is logged as an unauthorized request instead).
+    public static func joinCheckFailed(reason: String, status: Int?) {
+        #if canImport(os)
+        logger.log("CP join check failed reason=\(reason, privacy: .public) status=\(status ?? 0, privacy: .public)")
+        #endif
+    }
 }
 
 /// The last ChargePoint action the phone attempted, described without any secret. Shown in the

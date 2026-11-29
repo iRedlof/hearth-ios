@@ -232,7 +232,7 @@ func cpOwnedRequest(_ credential: CpRequestCredential, purpose: CpRequestPurpose
     case .charging(let id):
         path = CpClient.DRIVER + "v1/sessions/\(id)"
         json = ["user_id": credential.userID, "charging_status": ["session_id": id, "mfhs": []]]
-    case .profile:
+    case .profile, .joinCheck:
         path = CpClient.ACCOUNT + "v1/driver/profile/user"; method = "GET"
     case .renew:
         path = CpClient.WEBSERVICES + "mobileapi/v5"; json = ["user_id": credential.userID]

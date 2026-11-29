@@ -326,20 +326,8 @@ struct ChargePointPage: View {
     }
 
     private var signInSubtitle: String {
-        let token = cp.session.token
-        guard !token.isEmpty else {
-            return "Not signed in"
-        }
-        guard let minutesLeft = CpToken.minutesLeft(token: token, now: Date()) else {
-            return "Signed in"
-        }
-        if minutesLeft < 60 {
-            return "Good for \(minutesLeft) min · then sign in again"
-        } else {
-            let hoursLeft = minutesLeft / 60
-            let hourText = hoursLeft == 1 ? "hour" : "hours"
-            return "Good for \(hoursLeft) \(hourText) · then sign in again"
-        }
+        cpSignInRowSubtitle(session: cp.session,
+                            minutesLeft: CpToken.minutesLeft(token: cp.session.token, now: Date()))
     }
 
     // MARK: - Waitlist Group

@@ -18,11 +18,13 @@ public enum CpUnauthorizedEffect: String, Codable, Sendable, Equatable {
 
 /// Ported from Android: `refresh` lets only `stations` / `userStatus` (map host) reach its 401
 /// handler and wraps every other read in `runCatching`; `run` flags Join's 401 as can't-join and
-/// expires on any other command's; the acknowledgement poll ignores every failure.
+/// expires on any other command's; the acknowledgement poll ignores every failure. The idle
+/// read's profile probe is the one detail read that speaks: its 401 is can't-join.
 public func cpUnauthorizedEffect(_ purpose: CpRequestPurpose) -> CpUnauthorizedEffect {
     switch purpose {
     case .status, .stations: return .signedOut
     case .inline, .allowance, .charging, .renew, .profile, .acknowledgement: return .kept
+    case .joinCheck: return .joinOnly
     case .mutation(let action): return action == .join ? .joinOnly : .signedOut
     }
 }
@@ -37,6 +39,7 @@ public extension CpRequestPurpose {
         case .charging: return "charging details"
         case .stations: return "stations"
         case .profile: return "profile"
+        case .joinCheck: return "join check"
         case .renew: return "renew"
         case .mutation(let action): return action.rawValue
         case .acknowledgement: return "acknowledgement"

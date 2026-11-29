@@ -74,8 +74,25 @@ public func cpConnectionStatus(signedIn: Bool, hasAccount: Bool) -> CpConnection
 /// - Returns: `connected` when signed in; `needsSignIn` when an account exists but is signed out
 ///   (including expired); `notSetUp` when no account has ever been configured.
 public func cpConnectionStatus(for session: CpSession) -> CpConnectionStatus {
-    cpConnectionStatus(signedIn: session.isSignedIn,
+    // Joining needs a new sign-in (the account host refused): the map still answers, but the
+    // one thing an idle card is for cannot be done, so this is not "Connected".
+    cpConnectionStatus(signedIn: session.isSignedIn && !session.joinExpired,
                        hasAccount: session.userId != 0 || !session.email.isEmpty)
+}
+
+/// The ChargePoint page's "Sign-in" row, from the same stored session as the status above so the
+/// row can never say "Signed in" under a hero that says "Needs sign-in".
+/// - Parameters:
+///   - session: The persisted ChargePoint session.
+///   - minutesLeft: Minutes until the session's own expiry, when the session carries one.
+public func cpSignInRowSubtitle(session: CpSession, minutesLeft: Int?) -> String {
+    guard !session.token.isEmpty else { return "Not signed in" }
+    if session.expired { return "Signed out by ChargePoint · sign in again" }
+    if session.joinExpired { return "Sign in again to join the waitlist" }
+    guard let minutesLeft else { return "Signed in" }
+    if minutesLeft < 60 { return "Good for \(minutesLeft) min · then sign in again" }
+    let hoursLeft = minutesLeft / 60
+    return "Good for \(hoursLeft) \(hoursLeft == 1 ? "hour" : "hours") · then sign in again"
 }
 
 public extension CpConnectionStatus {
