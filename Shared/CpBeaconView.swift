@@ -279,7 +279,7 @@ public struct CpBeaconView: View {
 
     /// The key says where it leads: a signed-out or expired card reads "Sign in to ChargePoint",
     /// as Android's key does.
-    private static let actionTitles = ["Open": "Open ChargePoint", "Sign in": "Sign in to ChargePoint"]
+    private static let actionTitles = ["Open": cpOpenAppKeyLabel, "Sign in": "Sign in to ChargePoint"]
 
     /// "Open" deep-links to the ChargePoint app; "Sign in"/"Join" are plain (the card's default tap
     /// opens Hearth, where sign-in / join live).
@@ -289,6 +289,7 @@ public struct CpBeaconView: View {
             Button(intent: CpSetupIntent("location")) { label }.buttonStyle(.plain)
         } else if snap.actionLabel == "Open" {
             Link(destination: URL(string: "chargepoint://")!) { label }
+                .accessibilityLabel(cpOpenAppKeySpokenLabel)
         } else if snap.actionLabel == "Join" {
             Button(intent: CpJoinIntent(origin: CpSessionStore.encodedActionOrigin(snap.origin))) { label }.buttonStyle(.plain)
                 .disabled(snap.working || snap.stale || snap.origin == nil)
@@ -305,6 +306,7 @@ public struct CpBeaconView: View {
             ForEach(snap.keys, id: \.command) { key in
                 if key.command == "open" {
                     Link(destination: URL(string: "chargepoint://")!) { keyLabel(key.label) }
+                        .accessibilityLabel(cpOpenAppKeySpokenLabel)
                 } else if key.command == "snooze" {
                     Button(intent: CpSnoozeIntent(origin: CpSessionStore.encodedActionOrigin(snap.origin))) { keyLabel(key.label) }.buttonStyle(.plain)
                         .disabled(snap.working || snap.stale || snap.origin == nil)

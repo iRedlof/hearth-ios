@@ -15,7 +15,7 @@ enum BeaconKeyStyle: Equatable {
 /// corner, type and spacing, whatever the key does. The card wraps it in its own button or link.
 ///
 /// The label is never cut. It keeps its full size and gives up its icon first; a key that may
-/// wrap ("Open ChargePoint" beside "Leave") then takes two lines; last, the label shrinks.
+/// wrap (a long label beside another key) then takes two lines; last, the label shrinks.
 struct BeaconPanelKey: View {
     let title: String
     var icon: String? = nil
