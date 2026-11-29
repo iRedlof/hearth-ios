@@ -21,7 +21,7 @@ struct BeaconMiddle<Content: View>: View {
 /// The shared freshness cluster for every widget header: the "Checked <time>" stamp with a **circular
 /// reload button to its RIGHT** (ported from Android's raised circular refresh). Used everywhere so the
 /// wording ("Checked") and the reload button are identical across all widgets, iOS and — once ported —
-/// Android. The reload arrow itself answers a tap (see `refreshLabel`); the stamp stays still.
+/// Android. The reload control itself answers a tap (see `refreshLabel`); the stamp stays still.
 struct BeaconFreshness: View {
     let checkedAt: String
     let kind: String      // widget kind id, for WidgetRefreshIntent
@@ -59,18 +59,33 @@ struct BeaconFreshness: View {
         }
     }
 
-    /// The button that was tapped is the thing that answers: iOS shows its own "updating" look on
-    /// the arrow from the tap until the fresh reading lands (`invalidatableContent`), and the
-    /// arrow is then drawn one full turn further on, which iOS animates as a single spin.
+    /// The reload control is a pulse ring: a dot inside a ring, nothing that turns (a turning
+    /// arrow never sat on its own centre). From the tap until the fresh reading lands iOS shows
+    /// its own "waiting" look on it (`invalidatableContent`); the fresh drawing is then a new
+    /// ring and dot (their identity is the tap count), so the old ring ripples outwards and
+    /// fades while the new dot grows in. Apple: associate the view with its data using `id(_:)`
+    /// and add a transition; a widget animation lasts at most two seconds.
     private var refreshLabel: some View {
-        let turns = RefreshTurnsStore.turns(kind: kind)
-        return Image(systemName: "arrow.clockwise")
-            .font(HearthFont.footnote.font.weight(.semibold))
-            .foregroundStyle(ink.opacity(PanelMetrics.reloadGlyphOpacity))
-            .rotationEffect(.degrees(RefreshTurns.degrees(turns)))
-            .animation(.easeInOut(duration: PanelMetrics.reloadSpinSeconds), value: turns)
-            .invalidatableContent()
-            .frame(width: PanelMetrics.reloadButtonSize, height: PanelMetrics.reloadButtonSize)
-            .background(ink.opacity(PanelMetrics.reloadFillOpacity), in: Circle())
+        let taps = RefreshTurnsStore.turns(kind: kind)
+        let glyph = ink.opacity(PanelMetrics.reloadGlyphOpacity)
+        return ZStack {
+            Circle()
+                .stroke(glyph, lineWidth: PanelMetrics.reloadRingLine)
+                .frame(width: PanelMetrics.reloadRingSize, height: PanelMetrics.reloadRingSize)
+                .id(taps)
+                .transition(.asymmetric(insertion: .opacity,
+                                        removal: .scale(scale: PanelMetrics.reloadRippleScale).combined(with: .opacity)))
+            Circle()
+                .fill(glyph)
+                .frame(width: PanelMetrics.reloadDotSize, height: PanelMetrics.reloadDotSize)
+                .id(taps)
+                .transition(.asymmetric(insertion: .scale(scale: PanelMetrics.reloadDotGrowFrom).combined(with: .opacity),
+                                        removal: .opacity))
+        }
+        .animation(.easeOut(duration: PanelMetrics.reloadRippleSeconds), value: taps)
+        .invalidatableContent()
+        .frame(width: PanelMetrics.reloadButtonSize, height: PanelMetrics.reloadButtonSize)
+        .background(ink.opacity(PanelMetrics.reloadFillOpacity), in: Circle())
+        .accessibilityLabel("Check again")
     }
 }

@@ -1,7 +1,7 @@
 import Testing
 @testable import HearthKit
 
-@Suite("Reload button turns")
+@Suite("Reload control taps")
 struct RefreshTurnsTests {
     private final class Box { var values: [String: Int] = [:] }
 
@@ -13,7 +13,7 @@ struct RefreshTurnsTests {
         RefreshTurns.turns(kind: kind) { box.values[$0] ?? 0 }
     }
 
-    @Test("Each tap adds exactly one full turn for that widget only")
+    @Test("Each tap is counted once, for that widget only")
     func oneTurnPerTap() {
         let box = Box()
         #expect(turns(box, "com.rohit.hearth.chargepoint") == 0)
@@ -21,11 +21,9 @@ struct RefreshTurnsTests {
         bump(box, "com.rohit.hearth.chargepoint")
         #expect(turns(box, "com.rohit.hearth.chargepoint") == 2)
         #expect(turns(box, "com.rohit.hearth.alarm") == 0)
-        #expect(RefreshTurns.degrees(2) - RefreshTurns.degrees(1) == 360)
-        #expect(RefreshTurns.degrees(0) == 0)
     }
 
-    @Test("A reload-everything tap turns every widget's arrow")
+    @Test("A reload-everything tap counts for every widget")
     func reloadAllTurnsEveryone() {
         let box = Box()
         bump(box, "com.rohit.hearth.alarm")

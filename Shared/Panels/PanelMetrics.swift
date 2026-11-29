@@ -59,8 +59,16 @@ enum PanelMetrics {
     static let stampLineOverlap: CGFloat = -1
     static let reloadButtonSize = CGFloat(PanelLayout.reloadButtonSize)
     static let reloadGlyphOpacity: Double = 0.9
-    /// One turn of the reload arrow when a fresh reading lands.
-    static let reloadSpinSeconds: Double = 0.8
+    /// The reload control's pulse ring: a ring half the button wide around a small dot.
+    static let reloadRingSize = reloadButtonSize * 0.5
+    static let reloadRingLine: CGFloat = 1.6
+    static let reloadDotSize = reloadButtonSize * 0.19
+    /// When a fresh reading lands the old ring grows to this and fades: one ripple, inside the button.
+    static let reloadRippleScale: CGFloat = 1.9
+    /// …while the new dot grows in from this.
+    static let reloadDotGrowFrom: CGFloat = 0.3
+    /// How long that takes (Apple caps a widget animation at two seconds).
+    static let reloadRippleSeconds: Double = 0.9
     static let reloadFillOpacity: Double = 0.14
 
     // Prompt ("Connect Home Assistant" + Connect)
