@@ -41,6 +41,9 @@ public struct CpStateStore: Sendable {
         /// The last attempted action, secret-free, surfaced only in Diagnostics. Optional so records
         /// persisted before this field existed still decode (as nil).
         var lastAction: CpActionRecord?
+        /// The last step Auto took by itself (accept, snooze), kept apart from the last tap so
+        /// one never hides the other. Optional so older records still decode.
+        var lastAutoAction: CpActionRecord?
         /// The last request ChargePoint answered with 401, secret-free, surfaced only in
         /// Diagnostics. Optional so records persisted before this field existed still decode.
         var lastUnauthorized: CpUnauthorizedRecord?
@@ -69,6 +72,7 @@ public struct CpStateStore: Sendable {
                 value.providerActionable = journal.observation == nil ? nil : journal.actionable
             }
             value.lastAction = lastAction
+            value.lastAutoAction = lastAutoAction
             value.lastUnauthorized = lastUnauthorized
             value.acceptMode = CpAcceptMode(stored: acceptMode)
             return value
@@ -688,6 +692,16 @@ public struct CpStateStore: Sendable {
                              host: requestSent ? stored.journal!.lastResponseHost : nil,
                              status: requestSent ? stored.journal!.lastResponseStatus : nil,
                              outcome: cpActionOutcomeText(outcome, action: operation.action))
+            } else {
+                // Auto acted with nobody looking: Diagnostics is the only place that can say so later.
+                let requestSent = operation.mutationAdmissionID != nil
+                let outcomeText = cpActionOutcomeText(outcome, action: operation.action)
+                stored.lastAutoAction = CpActionRecord(action: operation.action.rawValue, at: now,
+                    requestSent: requestSent, host: requestSent ? stored.journal!.lastResponseHost : nil,
+                    status: requestSent ? stored.journal!.lastResponseStatus : nil, outcome: outcomeText)
+                CpLog.actionAttempted(action: "auto " + operation.action.rawValue, requestSent: requestSent,
+                    host: requestSent ? stored.journal!.lastResponseHost : nil,
+                    status: requestSent ? stored.journal!.lastResponseStatus : nil, outcome: outcomeText)
             }
             try write(stored)
             if case .success = outcome, operation.owner.cause == .autoStep {
@@ -1110,6 +1124,7 @@ public struct CpStateStore: Sendable {
         if let reading = stored.reading { try requireFinite(reading.observedAt) }
         if let failure = stored.failure { try requireFinite(failure.attemptedAt) }
         if let lastAction = stored.lastAction { try requireFinite(lastAction.at) }
+        if let lastAutoAction = stored.lastAutoAction { try requireFinite(lastAutoAction.at) }
         if let owner = stored.activeRead {
             try requireFinite(owner.startedAt); try requireFinite(owner.expiresAt)
             guard UUID(uuidString: owner.readID) != nil,

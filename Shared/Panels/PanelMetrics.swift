@@ -16,6 +16,8 @@ enum PanelMetrics {
     static let railWordTracking: CGFloat = -0.5
     /// A one-line answer shrinks this far before it is cut.
     static let railWordShrink: CGFloat = 0.6
+    /// How far a rail's detail line may shrink to keep its last word.
+    static let railLineShrink: CGFloat = 0.7
     /// A detail line is tried at this size on one line before it wraps.
     static let railDetailShrink: CGFloat = 0.88
     static let railFade: Double = 0.88

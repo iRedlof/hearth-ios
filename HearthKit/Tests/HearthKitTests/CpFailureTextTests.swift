@@ -101,6 +101,25 @@ final class CpFailureTextTests: XCTestCase {
                            lastAttempt: nil, lastAction: action, appVersion: "1.0", build: "18")
     }
 
+    func testDiagnosticsTextListsAutosOwnLastStep() {
+        let step = CpActionRecord(action: "accept", at: Date(timeIntervalSince1970: 1_000),
+                                  requestSent: true, host: "na.chargepoint.com", status: 200, outcome: "Accepted")
+        let text = cpDiagnosticsText(CpDiagnosticsInput(tokenPresent: true, userIDPresent: true, expired: false,
+            minutesLeft: nil, lastAttempt: nil, lastAutoAction: step, appVersion: "1.0", build: "18"))
+        XCTAssertTrue(text.contains("Last Auto step: accept at"))
+        XCTAssertTrue(text.contains("Auto request sent: Yes"))
+        XCTAssertTrue(text.contains("Auto host: na.chargepoint.com"))
+        XCTAssertTrue(text.contains("Auto HTTP status: 200"))
+        XCTAssertTrue(text.contains("Auto outcome: Accepted"))
+        XCTAssertTrue(text.contains("Last action: none recorded"), "A tap and an Auto step are kept apart")
+    }
+
+    func testDiagnosticsTextSaysWhenAutoHasDoneNothing() {
+        let text = cpDiagnosticsText(CpDiagnosticsInput(tokenPresent: true, userIDPresent: true, expired: false,
+            minutesLeft: nil, lastAttempt: nil, appVersion: "1.0", build: "18"))
+        XCTAssertTrue(text.contains("Last Auto step: none recorded"))
+    }
+
     func testDiagnosticsTextListsASentAction() {
         let action = CpActionRecord(action: "accept", at: Date(timeIntervalSince1970: 1_000),
                                     requestSent: true, host: "na.chargepoint.com", status: 200, outcome: "Accepted")
