@@ -21,7 +21,7 @@ struct BeaconMiddle<Content: View>: View {
 /// The shared freshness cluster for every widget header: the "Checked <time>" stamp with a **circular
 /// reload button to its RIGHT** (ported from Android's raised circular refresh). Used everywhere so the
 /// wording ("Checked") and the reload button are identical across all widgets, iOS and — once ported —
-/// Android. `invalidatableContent()` dims the stamp "updating" from tap until fresh data lands.
+/// Android. The reload arrow itself answers a tap (see `refreshLabel`); the stamp stays still.
 struct BeaconFreshness: View {
     let checkedAt: String
     let kind: String      // widget kind id, for WidgetRefreshIntent
@@ -49,7 +49,6 @@ struct BeaconFreshness: View {
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity))
-                .invalidatableContent()
             }
             if interactionsEnabled && (kind != "com.rohit.hearth.thermostat" || thermostatSelection != nil) {
                 Button(intent: WidgetRefreshIntent(kind, thermostatOrigin: thermostatOriginBinding(thermostatSelection))) { refreshLabel }
@@ -60,10 +59,17 @@ struct BeaconFreshness: View {
         }
     }
 
+    /// The button that was tapped is the thing that answers: iOS shows its own "updating" look on
+    /// the arrow from the tap until the fresh reading lands (`invalidatableContent`), and the
+    /// arrow is then drawn one full turn further on, which iOS animates as a single spin.
     private var refreshLabel: some View {
-        Image(systemName: "arrow.clockwise")
+        let turns = RefreshTurnsStore.turns(kind: kind)
+        return Image(systemName: "arrow.clockwise")
             .font(HearthFont.footnote.font.weight(.semibold))
             .foregroundStyle(ink.opacity(PanelMetrics.reloadGlyphOpacity))
+            .rotationEffect(.degrees(RefreshTurns.degrees(turns)))
+            .animation(.easeInOut(duration: PanelMetrics.reloadSpinSeconds), value: turns)
+            .invalidatableContent()
             .frame(width: PanelMetrics.reloadButtonSize, height: PanelMetrics.reloadButtonSize)
             .background(ink.opacity(PanelMetrics.reloadFillOpacity), in: Circle())
     }
