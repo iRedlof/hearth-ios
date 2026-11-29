@@ -115,6 +115,9 @@ public enum CpRequestAuthority: Codable, Sendable, Equatable {
 /// Purpose is checked independently of the eventual URLRequest; a read owner cannot send a mutation.
 public enum CpRequestPurpose: Codable, Sendable, Equatable {
     case status, inline, allowance(String), charging(Int64), stations(CpBounds), profile, renew
+    /// The idle read's question to the account host: "would Join work?" Same request as `profile`,
+    /// but its answer sets or clears can't-join instead of being ignored.
+    case joinCheck
     case mutation(CpOwnedAction), acknowledgement(Int64)
 }
 

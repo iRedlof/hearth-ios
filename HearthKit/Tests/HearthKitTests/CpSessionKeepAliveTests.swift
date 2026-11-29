@@ -150,14 +150,14 @@ final class CpSessionKeepAliveTests: XCTestCase {
         let runtime = runtime(store, directory, transport)
         let display = try await runtime.refresh(runAuto: false)
         XCTAssertEqual(display.actionLabel, "Join")
-        XCTAssertEqual(transport.sent, ["status", "stations", "renew"])
+        XCTAssertEqual(transport.sent, ["status", "stations", "profile", "renew"])
         let after = try store.snapshot(now: now)
         XCTAssertEqual(after.session.renewedAt, Self.nowMs)
         XCTAssertEqual(after.session.token, "minted-long-lived")
         XCTAssertNil(after.activeRead, "The renewal gives its read lease back")
         XCTAssertNotNil(after.reading, "The reading it followed is kept")
         _ = try await runtime.refresh(runAuto: false)
-        XCTAssertEqual(transport.sent, ["status", "stations", "renew", "status", "stations"])
+        XCTAssertEqual(transport.sent, ["status", "stations", "profile", "renew", "status", "stations", "profile"])
     }
 
     func testRefreshRenewsASessionThatWasNeverRenewed() async throws {
@@ -172,7 +172,7 @@ final class CpSessionKeepAliveTests: XCTestCase {
         let (store, directory) = try configured(renewedHoursAgo: 19)
         let transport = CpScriptedTransport()
         _ = try await runtime(store, directory, transport).refresh(runAuto: false)
-        XCTAssertEqual(transport.sent, ["status", "stations"])
+        XCTAssertEqual(transport.sent, ["status", "stations", "profile"])
         XCTAssertEqual(try store.snapshot(now: now).session.renewedAt, Self.nowMs - 19 * Self.hourMs)
     }
 
@@ -255,7 +255,7 @@ final class CpSessionKeepAliveTests: XCTestCase {
         let display = try await runtime(store, directory, transport).refresh(runAuto: false)
         XCTAssertFalse(try store.snapshot(now: now).session.expired)
         XCTAssertEqual(display.actionLabel, "Join")
-        XCTAssertEqual(transport.sent, ["status", "stations"])
+        XCTAssertEqual(transport.sent, ["status", "stations", "profile"])
     }
 
     func testStillExpiredSessionSendsOnlyTheLivenessReadAndStaysSignedOut() async throws {
@@ -291,7 +291,8 @@ final class CpSessionKeepAliveTests: XCTestCase {
         XCTAssertEqual(display.bigAnswer, "Sign in")
         XCTAssertEqual(display.actionLabel, "Sign in")
         XCTAssertEqual(alerts.all, [])
-        // Reads still work, and Join stays closed until the next sign-in.
+        // Reads still work, and Join stays closed while the account host keeps refusing.
+        transport.failures["profile"] = .status(401)
         _ = try await runtime.refresh(runAuto: false)
         let again = try XCTUnwrap(store.snapshot(now: now).renderedOrigin)
         _ = try await runtime.perform(origin: again, action: .join)

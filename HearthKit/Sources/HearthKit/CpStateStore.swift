@@ -605,6 +605,9 @@ public struct CpStateStore: Sendable {
             stored.session.expired = false
         case .renew:
             stored.session.renewedAt = try epochMilliseconds(now)
+        case .joinCheck:
+            // The account host answered, so Join would work again (Android clears can't-join).
+            stored.session.joinExpired = false
         default: break
         }
     }
@@ -1007,7 +1010,7 @@ public struct CpStateStore: Sendable {
 
     private func readPurpose(_ purpose: CpRequestPurpose) -> Bool {
         switch purpose {
-        case .status, .inline, .allowance, .charging, .stations, .renew: true
+        case .status, .inline, .allowance, .charging, .stations, .renew, .joinCheck: true
         default: false
         }
     }
