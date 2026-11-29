@@ -1,9 +1,9 @@
 import Foundation
 
-/// How many times a widget's reload button has been tapped. The button's arrow is drawn turned by
-/// that many full turns, so each tap's fresh drawing differs from the last by exactly one turn —
-/// which iOS animates as a single spin when the new reading lands. A widget cannot run a looping
-/// animation of its own (Android swaps the arrow for a spinner while it checks).
+/// How many times a widget's reload control has been tapped. The arrow is drawn turned by that
+/// many full turns, plus one while the control is in its tapped ("checking") state. Apple allows
+/// a widget animation at most two seconds, so the arrow cannot keep spinning while a check runs
+/// (Android swaps it for a spinner); it turns once when tapped and stays there.
 public enum RefreshTurns {
     /// Taps on a button that reloads every widget.
     public static let allKey = "widget.refreshTurns.all"
@@ -26,4 +26,11 @@ public enum RefreshTurns {
 
     /// The arrow's rotation for that many turns.
     public static func degrees(_ turns: Int) -> Double { Double(turns) * 360 }
+
+    /// The arrow's rotation given the control's state. From the tap the arrow is one turn further
+    /// on (iOS animates that as a spin); the tap is counted before the fresh drawing, so the new
+    /// drawing has the same angle and the arrow does not unwind.
+    public static func degrees(turns: Int, checking: Bool) -> Double {
+        degrees(turns &+ (checking ? 1 : 0))
+    }
 }

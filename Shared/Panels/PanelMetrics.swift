@@ -59,7 +59,9 @@ enum PanelMetrics {
     static let stampLineOverlap: CGFloat = -1
     static let reloadButtonSize = CGFloat(PanelLayout.reloadButtonSize)
     static let reloadGlyphOpacity: Double = 0.9
-    /// One turn of the reload arrow when a fresh reading lands.
+    /// The reload control's fill from the tap until the fresh reading lands.
+    static let reloadCheckingFillOpacity: Double = 0.28
+    /// One turn of the reload arrow when tapped (Apple caps a widget animation at two seconds).
     static let reloadSpinSeconds: Double = 0.8
     static let reloadFillOpacity: Double = 0.14
 
