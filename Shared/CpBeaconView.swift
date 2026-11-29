@@ -203,11 +203,13 @@ public struct CpBeaconView: View {
         .accessibilityLabel("Join and start Auto")
     }
 
-    /// A narrow "Open" key beside the primary action, deep-linking to ChargePoint (Android idle parity).
+    /// A narrow key beside the primary action, deep-linking to ChargePoint (Android idle parity).
+    /// It carries the same words as every other key that opens ChargePoint's app.
     private var openKey: some View {
         Link(destination: URL(string: "chargepoint://")!) {
-            BeaconPanelKey(title: "Open", fillsWidth: false)
+            BeaconPanelKey(title: cpOpenAppKeyLabel, fillsWidth: false)
         }
+        .accessibilityLabel(cpOpenAppKeySpokenLabel)
     }
 
     /// The shared key in ChargePoint's orange. Beside another key a long label may take two lines.
