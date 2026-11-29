@@ -502,14 +502,16 @@ struct CpProvider: TimelineProvider {
     }
 
     /// What the same stored reading says later (an offer run out, a place in line grown old), so
-    /// the widget does not go on showing it as current if iOS is late with the next refresh.
+    /// the widget does not go on showing it as current if iOS is late with the next refresh —
+    /// and a step of the countdown every few seconds while one is showing, so the clock moves
+    /// between refreshes even where iOS leaves a widget's timer text still.
     private static func laterEntries(now: Date = .now) -> [CpEntry] {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return [] }
         #endif
         do {
             let stored = try CpSessionStore.repository().store.snapshot(now: now)
-            return try stored.displayChangeDates(after: now).map { CpEntry(date: $0, snap: try stored.displaySnapshot(now: $0)) }
+            return try stored.timelineEntryDates(after: now).map { CpEntry(date: $0, snap: try stored.displaySnapshot(now: $0)) }
         } catch {
             return []   // no stored state: the entry for now already says so
         }
@@ -535,7 +537,7 @@ struct ChargePointWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "com.rohit.hearth.chargepoint", provider: CpProvider()) { entry in
             CardStyledContent(beacon: .chargePoint) {
-                ParityWidgetContent(prefix: "chargepoint") { CpBeaconView(entry.snap) }
+                ParityWidgetContent(prefix: "chargepoint") { CpBeaconView(entry.snap, drawnFor: entry.date) }
             }
         }
         .configurationDisplayName("ChargePoint")

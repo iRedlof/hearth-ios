@@ -8,8 +8,12 @@ import HearthKit
 /// Uses the production snapshot mapper for state-specific commands, countdowns and Auto controls.
 public struct CpBeaconView: View {
     public let snap: CpSnapshot
+    /// The moment this drawing is for. A widget draws its later timeline entries ahead of time,
+    /// so each one's countdown must start from its own entry date, not from when it was drawn.
+    /// Nil in the app, where the view is drawn as it is shown.
+    private let drawnFor: Date?
     @Environment(\.cardStyle) private var cardStyle
-    public init(_ snap: CpSnapshot) { self.snap = snap }
+    public init(_ snap: CpSnapshot, drawnFor: Date? = nil) { self.snap = snap; self.drawnFor = drawnFor }
 
     /// The Card style paints the body; the rail keeps ChargePoint's orange and its own ink.
     private var look: BeaconLook { beaconLook(cardStyle) }
@@ -73,7 +77,7 @@ public struct CpBeaconView: View {
             if let deadline = snap.deadline {
                 // Timed states (offer / held): the countdown clock IS the hero, matching Android.
                 Group {
-                    if let interval = cpCountdownInterval(until: deadline) {
+                    if let interval = cpCountdownInterval(until: deadline, now: drawnFor ?? Date()) {
                         Text(timerInterval: interval, countsDown: true)
                     } else {
                         Text("0:00")
