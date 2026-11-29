@@ -21,10 +21,13 @@ struct WidgetRefreshIntent: AppIntent {
         if kind == "com.rohit.hearth.thermostat" {
             guard let origin = HearthKit.thermostatOrigin(from: thermostatOrigin),
                   let context = HaConfigStore.context(), origin.matches(context) else { return .result() }
+            RefreshTurnsStore.bump(kind: kind)
             WidgetCenter.shared.reloadTimelines(ofKind: kind)
             RefreshSignal.shared.requestThermostatRefresh(ThermostatRefreshRequest(selection: origin))
             return .result()
         }
+        // One more turn for the arrow: the fresh drawing spins it once as the new reading lands.
+        RefreshTurnsStore.bump(kind: kind)
         if kind.isEmpty {
             WidgetCenter.shared.reloadAllTimelines()
         } else {
