@@ -125,6 +125,26 @@ public func cpDeadline(_ s: CpState) -> Date? {
     return Date(timeIntervalSince1970: Double(offer.untilMs) / 1000)
 }
 
+/// How far apart the widget's countdown entries are. iOS draws a widget's timer text itself and
+/// normally ticks it every second, but a widget is only re-drawn at its timeline entries; where
+/// the system leaves the timer text still, these entries are what move it.
+public let CP_COUNTDOWN_STEP_SECONDS: TimeInterval = 15
+/// At most this many countdown entries per timeline (30 minutes at 15 s): a timeline is drawn
+/// up front inside the widget extension's small time and memory allowance.
+public let CP_COUNTDOWN_MAX_STEPS = 120
+
+/// The moments before `deadline` at which a whole number of steps is left ("14:45", "14:30", …),
+/// soonest first. The deadline itself is not one of them: the card changes there, not the clock.
+public func cpCountdownStepDates(until deadline: Date, after now: Date,
+                                 step: TimeInterval = CP_COUNTDOWN_STEP_SECONDS,
+                                 limit: Int = CP_COUNTDOWN_MAX_STEPS) -> [Date] {
+    let left = deadline.timeIntervalSince(now)
+    guard step > 0, limit > 0, left > step else { return [] }
+    // Whole steps still ahead, not counting the one that would land on `now` or on the deadline.
+    let ahead = Int((left / step).rounded(.up)) - 1
+    return (1...ahead).reversed().prefix(limit).map { deadline.addingTimeInterval(-Double($0) * step) }
+}
+
 /// SwiftUI timer ranges must remain ordered, including when a cached offer has expired.
 public func cpCountdownInterval(until deadline: Date, now: Date = Date()) -> ClosedRange<Date>? {
     deadline > now ? now...deadline : nil

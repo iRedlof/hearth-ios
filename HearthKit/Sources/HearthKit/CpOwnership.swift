@@ -391,6 +391,17 @@ public extension CpStoreSnapshot {
         if place != nil { dates.append(reading.observedAt.addingTimeInterval(CP_PLACE_STALE_SECONDS)) }
         return dates.filter { $0 > now }.sorted()
     }
+
+    /// Every later moment the widget draws an entry for: the changes above, plus a step of the
+    /// countdown while one is showing, so the clock keeps moving between checks even where iOS
+    /// does not tick a widget's timer text by itself.
+    func timelineEntryDates(after now: Date) throws -> [Date] {
+        var dates = Set(displayChangeDates(after: now))
+        if let deadline = try displaySnapshot(now: now).deadline {
+            dates.formUnion(cpCountdownStepDates(until: deadline, after: now))
+        }
+        return dates.sorted()
+    }
 }
 
 public enum CpStateStoreError: Error, Equatable {

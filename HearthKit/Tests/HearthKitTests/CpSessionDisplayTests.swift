@@ -187,4 +187,53 @@ final class CpAgedReadingDisplayTests: XCTestCase {
         XCTAssertEqual(try offered.displaySnapshot(now: Date(timeIntervalSince1970: 1_300)).sub, "Time\nelapsed")
         XCTAssertEqual(try stored(CpScriptedTransport.idle, inline: nil).displayChangeDates(after: now), [])
     }
+
+    // MARK: - The countdown moves between checks
+
+    func testCountdownStepsLandOnWholeStepsBeforeTheDeadline() {
+        let deadline = Date(timeIntervalSince1970: 1_300)
+        let steps = cpCountdownStepDates(until: deadline, after: Date(timeIntervalSince1970: 1_000))
+        XCTAssertEqual(steps.first, Date(timeIntervalSince1970: 1_015), "14:45 left")
+        XCTAssertEqual(steps.last, Date(timeIntervalSince1970: 1_285), "0:15 left; the deadline itself is its own entry")
+        XCTAssertEqual(steps.count, 19)
+        XCTAssertEqual(steps, steps.sorted())
+        // Started between steps: the first one still lands on a whole step of time left.
+        XCTAssertEqual(cpCountdownStepDates(until: deadline, after: Date(timeIntervalSince1970: 1_007)).first,
+                       Date(timeIntervalSince1970: 1_015))
+        XCTAssertEqual(CP_COUNTDOWN_STEP_SECONDS, 15)
+    }
+
+    func testCountdownStepsAreBoundedAndNeverPastTheDeadline() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        let far = cpCountdownStepDates(until: start.addingTimeInterval(4 * 60 * 60), after: start)
+        XCTAssertEqual(far.count, CP_COUNTDOWN_MAX_STEPS)
+        XCTAssertEqual(far.first, start.addingTimeInterval(CP_COUNTDOWN_STEP_SECONDS))
+        XCTAssertEqual(far.last, start.addingTimeInterval(Double(CP_COUNTDOWN_MAX_STEPS) * CP_COUNTDOWN_STEP_SECONDS))
+        XCTAssertEqual(cpCountdownStepDates(until: start, after: start), [])
+        XCTAssertEqual(cpCountdownStepDates(until: start.addingTimeInterval(-60), after: start), [])
+        XCTAssertEqual(cpCountdownStepDates(until: start.addingTimeInterval(10), after: start), [])
+    }
+
+    func testTheWidgetIsGivenAnEntryForEachCountdownStep() throws {
+        let offered = try stored(Self.offer)   // runs out at 1 300 s
+        let dates = try offered.timelineEntryDates(after: now)
+        let steps = cpCountdownStepDates(until: Date(timeIntervalSince1970: 1_300), after: now)
+        XCTAssertFalse(steps.isEmpty)
+        XCTAssertEqual(dates, (steps + offered.displayChangeDates(after: now)).sorted())
+        XCTAssertEqual(Set(dates).count, dates.count, "No moment twice")
+        for step in steps {
+            XCTAssertEqual(try offered.displaySnapshot(now: step).deadline, Date(timeIntervalSince1970: 1_300))
+        }
+        // Nothing counting down: only the moments the reading itself changes.
+        let inLine = try stored(Self.waiting)
+        XCTAssertEqual(try inLine.timelineEntryDates(after: now), inLine.displayChangeDates(after: now))
+        XCTAssertEqual(try stored(CpScriptedTransport.idle, inline: nil).timelineEntryDates(after: now), [])
+    }
+
+    func testACountdownDrawnForALaterEntryStartsFromThatEntry() {
+        let deadline = Date(timeIntervalSince1970: 1_300)
+        let entry = Date(timeIntervalSince1970: 1_015)
+        XCTAssertEqual(cpCountdownInterval(until: deadline, now: entry), entry...deadline)
+        XCTAssertNil(cpCountdownInterval(until: deadline, now: deadline))
+    }
 }
