@@ -392,9 +392,8 @@ public extension CpStoreSnapshot {
         return dates.filter { $0 > now }.sorted()
     }
 
-    /// Every later moment the widget draws an entry for: the changes above, plus a step of the
-    /// countdown while one is showing, so the clock keeps moving between checks even where iOS
-    /// does not tick a widget's timer text by itself.
+    /// The changes above plus a step of the countdown while one is showing. Used only in the
+    /// Simulator, which does not tick a widget's timer text; an iPhone does.
     func timelineEntryDates(after now: Date) throws -> [Date] {
         var dates = Set(displayChangeDates(after: now))
         if let deadline = try displaySnapshot(now: now).deadline {

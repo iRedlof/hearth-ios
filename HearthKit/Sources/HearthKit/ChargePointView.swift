@@ -125,9 +125,9 @@ public func cpDeadline(_ s: CpState) -> Date? {
     return Date(timeIntervalSince1970: Double(offer.untilMs) / 1000)
 }
 
-/// How far apart the widget's countdown entries are. iOS draws a widget's timer text itself and
-/// normally ticks it every second, but a widget is only re-drawn at its timeline entries; where
-/// the system leaves the timer text still, these entries are what move it.
+/// How far apart the Simulator's countdown entries are. On an iPhone the system ticks a widget's
+/// timer text every second by itself; the Simulator leaves it still, so there the widget is
+/// given an entry per step instead (see `CpProvider.laterDates`).
 public let CP_COUNTDOWN_STEP_SECONDS: TimeInterval = 15
 /// At most this many countdown entries per timeline (30 minutes at 15 s): a timeline is drawn
 /// up front inside the widget extension's small time and memory allowance.

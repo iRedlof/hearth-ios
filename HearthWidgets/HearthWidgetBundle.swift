@@ -502,19 +502,30 @@ struct CpProvider: TimelineProvider {
     }
 
     /// What the same stored reading says later (an offer run out, a place in line grown old), so
-    /// the widget does not go on showing it as current if iOS is late with the next refresh —
-    /// and a step of the countdown every few seconds while one is showing, so the clock moves
-    /// between refreshes even where iOS leaves a widget's timer text still.
+    /// the widget does not go on showing it as current if iOS is late with the next refresh.
     private static func laterEntries(now: Date = .now) -> [CpEntry] {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return [] }
         #endif
         do {
             let stored = try CpSessionStore.repository().store.snapshot(now: now)
-            return try stored.timelineEntryDates(after: now).map { CpEntry(date: $0, snap: try stored.displaySnapshot(now: $0)) }
+            return try laterDates(stored, after: now).map { CpEntry(date: $0, snap: try stored.displaySnapshot(now: $0)) }
         } catch {
             return []   // no stored state: the entry for now already says so
         }
+    }
+
+    /// On an iPhone the countdown is the system's own timer text and ticks every second by itself
+    /// (checked on a real device, 2026-11-29), so the timeline carries only the moments the
+    /// reading changes — Apple asks for entries "at least about 5 minutes apart". The Simulator
+    /// leaves a widget's timer text still, so there, and only there, an entry is added for each
+    /// step of the countdown to keep the clock moving while the app is being looked at.
+    private static func laterDates(_ stored: CpStoreSnapshot, after now: Date) throws -> [Date] {
+        #if targetEnvironment(simulator)
+        return try stored.timelineEntryDates(after: now)
+        #else
+        return stored.displayChangeDates(after: now)
+        #endif
     }
 
     /// When to ask WidgetKit for the next refresh: auto-run's next action time when there is one,
