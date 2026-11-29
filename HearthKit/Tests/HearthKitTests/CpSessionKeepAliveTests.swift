@@ -316,6 +316,37 @@ final class CpSessionKeepAliveTests: XCTestCase {
         XCTAssertEqual(transport.sent.filter { $0 == "accept" }.count, 1)
     }
 
+    // MARK: - Auto's own steps are remembered for Diagnostics
+
+    func testAutoAcceptIsRecordedAsAutosLastStepAndLeavesTheLastTapAlone() async throws {
+        let (store, directory) = try configured(armed: true)
+        let transport = CpScriptedTransport()
+        transport.statusBody = CpScriptedTransport.offer
+        transport.statusAfterAccept = CpScriptedTransport.held
+        _ = try await runtime(store, directory, transport).refresh()
+        XCTAssertEqual(transport.sent.filter { $0 == "accept" }.count, 1)
+        let after = try store.snapshot(now: now)
+        XCTAssertNil(after.lastAction, "Nobody tapped anything")
+        let step = try XCTUnwrap(after.lastAutoAction)
+        XCTAssertEqual(step.action, "accept")
+        XCTAssertTrue(step.requestSent)
+        XCTAssertEqual(step.status, 200)
+        XCTAssertEqual(step.outcome, cpActionOutcomeText(.success, action: .accept))
+        XCTAssertEqual(step.at, now)
+    }
+
+    func testATapDoesNotCountAsAnAutoStep() async throws {
+        let (store, directory) = try configured()
+        let transport = CpScriptedTransport()
+        transport.statusBody = CpScriptedTransport.offer
+        let runtime = runtime(store, directory, transport)
+        _ = try await runtime.refresh(runAuto: false)
+        _ = try await runtime.perform(origin: XCTUnwrap(store.snapshot(now: now).renderedOrigin), action: .accept)
+        let after = try store.snapshot(now: now)
+        XCTAssertEqual(after.lastAction?.action, "accept")
+        XCTAssertNil(after.lastAutoAction)
+    }
+
     // MARK: - Cookie names
 
     func testCookieValueMatchesTheWholeName() {

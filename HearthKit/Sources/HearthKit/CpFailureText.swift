@@ -235,6 +235,8 @@ public struct CpDiagnosticsInput: Sendable, Equatable {
     public let lastAttempt: CpDiagnosticsAttempt?
     /// The last action the phone attempted (tap or Auto arm), secret-free. Nil if none recorded.
     public let lastAction: CpActionRecord?
+    /// The last step Auto took by itself (accept, snooze), secret-free. Nil if none recorded.
+    public let lastAutoAction: CpActionRecord?
     /// The last request ChargePoint answered with 401 and what it did to the session. Nil if none.
     public let lastUnauthorized: CpUnauthorizedRecord?
     /// Whole hours since the long-lived cookie was last minted. Nil when it never was.
@@ -244,10 +246,12 @@ public struct CpDiagnosticsInput: Sendable, Equatable {
 
     public init(tokenPresent: Bool, userIDPresent: Bool, expired: Bool, minutesLeft: Int?,
                 lastAttempt: CpDiagnosticsAttempt?, lastAction: CpActionRecord? = nil,
+                lastAutoAction: CpActionRecord? = nil,
                 lastUnauthorized: CpUnauthorizedRecord? = nil, hoursSinceRenewal: Int? = nil,
                 appVersion: String, build: String) {
         self.tokenPresent = tokenPresent; self.userIDPresent = userIDPresent; self.expired = expired
         self.minutesLeft = minutesLeft; self.lastAttempt = lastAttempt; self.lastAction = lastAction
+        self.lastAutoAction = lastAutoAction
         self.lastUnauthorized = lastUnauthorized; self.hoursSinceRenewal = hoursSinceRenewal
         self.appVersion = appVersion; self.build = build
     }
@@ -305,6 +309,17 @@ public func cpDiagnosticsText(_ input: CpDiagnosticsInput) -> String {
         lines.append("Outcome: \(action.outcome)")
     } else {
         lines.append("Last action: none recorded")
+    }
+    if let step = input.lastAutoAction {
+        lines.append("Last Auto step: \(step.action) at \(HearthTimeFormatter.shortTime(step.at))")
+        lines.append("Auto request sent: \(yesNo(step.requestSent))")
+        if step.requestSent {
+            lines.append("Auto host: \(step.host ?? "unknown")")
+            lines.append("Auto HTTP status: \(step.status.map(String.init) ?? "none")")
+        }
+        lines.append("Auto outcome: \(step.outcome)")
+    } else {
+        lines.append("Last Auto step: none recorded")
     }
     lines.append("App version: \(input.appVersion) (\(input.build))")
     return lines.joined(separator: "\n")

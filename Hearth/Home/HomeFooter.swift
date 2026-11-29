@@ -1,7 +1,7 @@
 import SwiftUI
 import HearthKit
 
-/// Version footer with centered version string and update check affordance.
+/// Version footer: the version, and "Check for updates" where there is somewhere to check.
 struct HomeFooter: View {
     @Environment(\.colorScheme) var colorScheme
 
@@ -11,18 +11,25 @@ struct HomeFooter: View {
         return hearthVersionString(short: shortVersion, build: buildVersion)
     }
 
+    /// TestFlight is where this build's updates arrive; other builds have nothing to check.
+    private var updateSource: HearthUpdateSource {
+        hearthUpdateSource(receiptName: Bundle.main.appStoreReceiptURL?.lastPathComponent,
+                           hasEmbeddedProfile: Bundle.main.path(forResource: "embedded", ofType: "mobileprovision") != nil)
+    }
+
     var body: some View {
         VStack(spacing: 8) {
             Text(versionText)
                 .font(HearthFont.subtitle.font)
                 .foregroundStyle(HearthColor.mute(colorScheme))
 
-            Button(action: {
-                // TODO Phase 6: iOS has no Sparkle; wire an updater affordance
-            }) {
-                Text("Check for updates")
-                    .font(HearthFont.subtitle.font)
-                    .foregroundStyle(HearthColor.mute(colorScheme))
+            if let url = updateSource.url {
+                Link(destination: url) {
+                    Text("Check for updates")
+                        .font(HearthFont.subtitle.font)
+                        .foregroundStyle(HearthColor.mute(colorScheme))
+                }
+                .accessibilityHint("Opens TestFlight")
             }
         }
         .frame(maxWidth: .infinity)

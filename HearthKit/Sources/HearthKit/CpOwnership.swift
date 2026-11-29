@@ -253,6 +253,8 @@ public struct CpStoreSnapshot: Sendable, Equatable {
     public var providerActionable: Bool? = nil
     /// The last attempted action (tap or Auto arm), secret-free, for the Diagnostics block.
     public var lastAction: CpActionRecord? = nil
+    /// The last step Auto took by itself, secret-free, for the Diagnostics block.
+    public var lastAutoAction: CpActionRecord? = nil
     /// The last request ChargePoint answered with 401, secret-free, for the Diagnostics block.
     public var lastUnauthorized: CpUnauthorizedRecord? = nil
     /// When Auto accepts an offer. A record written before the choice existed reads as the default.

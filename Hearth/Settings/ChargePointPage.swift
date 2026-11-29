@@ -369,24 +369,6 @@ struct ChargePointPage: View {
             .disabled(!cp.auto)
 
             Button {
-                // TODO Phase 5: Navigate to morning commute settings
-            } label: {
-                HearthRow(
-                    icon: "sunrise",
-                    hue: .orange,
-                    title: "Morning commute",
-                    subtitle: !cp.auto ? "Turn on Auto-waitlist first" : nil,
-                    subtitleWarn: !cp.auto
-                ) {
-                    if cp.auto {
-                        HearthChevron()
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(!cp.auto)
-
-            Button {
                 showFasterOffers = true
             } label: {
                 HearthRow(
@@ -511,6 +493,7 @@ struct ChargePointPage: View {
             minutesLeft: minutesLeft,
             lastAttempt: attempt,
             lastAction: cp.lastAction,
+            lastAutoAction: cp.lastAutoAction,
             lastUnauthorized: cp.lastUnauthorized,
             hoursSinceRenewal: cpHoursSinceRenewal(renewedAtMs: session.renewedAt, now: Date()),
             appVersion: info?["CFBundleShortVersionString"] as? String ?? "—",

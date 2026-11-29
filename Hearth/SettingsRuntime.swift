@@ -34,6 +34,8 @@ struct SettingsCpState {
     var lastFailure: CpStateFailure? = nil
     /// The last attempted action (tap or Auto arm), for the Diagnostics block. Never a secret.
     var lastAction: CpActionRecord? = nil
+    /// The last step Auto took by itself, for the Diagnostics block. Never a secret.
+    var lastAutoAction: CpActionRecord? = nil
     /// The last request ChargePoint answered with 401, for the Diagnostics block. Never a secret.
     var lastUnauthorized: CpUnauthorizedRecord? = nil
     /// When Auto accepts an offer ("Accept offers").
@@ -147,7 +149,8 @@ final class LiveSettingsRuntime: SettingsRuntime {
         SettingsCpState(session: current.session, location: current.location, auto: current.run.armed,
             alerts: current.alerts, origin: current.settingsOrigin, renderedOrigin: current.renderedOrigin,
             autoControl: try current.displaySnapshot().autoControl, lastFailure: current.failure,
-            lastAction: current.lastAction, lastUnauthorized: current.lastUnauthorized,
+            lastAction: current.lastAction, lastAutoAction: current.lastAutoAction,
+            lastUnauthorized: current.lastUnauthorized,
             acceptMode: current.acceptMode)
     }
 
