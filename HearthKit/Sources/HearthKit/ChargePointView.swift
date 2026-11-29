@@ -130,10 +130,20 @@ public func cpCountdownInterval(until deadline: Date, now: Date = Date()) -> Clo
     deadline > now ? now...deadline : nil
 }
 
+/// The key that leaves Hearth for ChargePoint's own app. It sits on the ChargePoint card, so
+/// "app" can only mean that one, and it is short enough to share a row on one line
+/// ("Open ChargePoint" wrapped beside "Leave").
+public let cpOpenAppKeyLabel = "Open app"
+/// What VoiceOver says for that key: off the card, the app has to be named.
+public let cpOpenAppKeySpokenLabel = "Open the ChargePoint app"
+/// The longest label that fits half the key row on one line at the standard text size
+/// ("Keep charging"). A longer label for a shared row needs a shorter word, not a second line.
+public let cpSharedRowKeyLabelLimit = 13
+
 public func cpManualKeys(_ s: CpState) -> [CpKey] {
     if s.signedOut || s.account.needsReauth { return [] }
     if let charging = s.charging {
-        return [charging.canStop ? CpKey(command: "stop", label: "Stop") : CpKey(command: "open", label: "Open ChargePoint")]
+        return [charging.canStop ? CpKey(command: "stop", label: "Stop") : CpKey(command: "open", label: cpOpenAppKeyLabel)]
     }
     guard case let .inLine(_, state, _, _, _) = s.waitlist else { return [] }
     switch state {
@@ -141,10 +151,10 @@ public func cpManualKeys(_ s: CpState) -> [CpKey] {
         return [CpKey(command: "accept", label: "Accept"),
                 (s.snoozesLeft ?? 0) > 0 ? CpKey(command: "snooze", label: "Snooze") : CpKey(command: "leave", label: "Leave")]
     case "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN":
-        return [CpKey(command: "open", label: "Open ChargePoint"),
+        return [CpKey(command: "open", label: cpOpenAppKeyLabel),
                 (s.snoozesLeft ?? 0) > 0 ? CpKey(command: "snooze", label: "Snooze") : CpKey(command: "leave", label: "Leave")]
     case "PASS": return [CpKey(command: "unsnooze", label: "Rejoin"), CpKey(command: "leave", label: "Leave")]
-    case "CHARGING", "PENDING_PLUG_OUT", "OVER_STAYED": return [CpKey(command: "open", label: "Open ChargePoint")]
+    case "CHARGING", "PENDING_PLUG_OUT", "OVER_STAYED": return [CpKey(command: "open", label: cpOpenAppKeyLabel)]
     case "CHARGING_FAULT", "DIB_PLUG_OUT": return [CpKey(command: "still", label: "Keep charging"), CpKey(command: "done", label: "I'm done")]
     default: return [CpKey(command: "leave", label: "Leave")]
     }

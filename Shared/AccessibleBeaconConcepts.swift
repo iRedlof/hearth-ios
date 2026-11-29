@@ -248,7 +248,7 @@ struct AccessibleBeaconConcept: Identifiable {
         }
             + (s.keys.isEmpty ? [.init(title: s.actionLabel, symbol: "arrow.up.right")] : [])
             + (s.showOpen && !s.keys.contains { $0.command == "open" }
-                ? [.init(title: "Open ChargePoint", symbol: "arrow.up.right")] : [])
+                ? [.init(title: cpOpenAppKeySpokenLabel, symbol: "arrow.up.right")] : [])
             + (s.autoControl == .disabled ? [] : [.init(title: autoTitle, symbol: "playpause")])
             + [.init(title: "Refresh", symbol: "arrow.clockwise")]
         return .init(id: "chargepoint-readable-\(name)", identity: s.site, primary: answer,
