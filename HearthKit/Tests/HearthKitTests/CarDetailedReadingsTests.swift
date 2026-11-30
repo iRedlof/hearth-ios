@@ -146,6 +146,21 @@ final class CarDetailedReadingsTests: XCTestCase {
     }
 
     // Whole-car fallback cannot silently attach fresh fields/time to an old displayed cohort.
+    func testSourceRowsUsePlainWordsNotIntegrationTerms() throws {
+        let model = details(CarReadingsCache(current: try reply(["sensor.battery_level": "84"]), lastGood: nil,
+                                             checkedAt: checked, lastGoodCheckedAt: nil))
+        XCTAssertEqual(model.sourceRows.map(\.label),
+            ["Reading status", "Car's name in Home Assistant", "Reading taken", "Last successful check", "Last check tried"])
+        XCTAssertEqual(model.sourceRows.first { $0.id == "vehiclePrefix" }?.note,
+                       "The name Home Assistant uses for this car. It is not the VIN.")
+        XCTAssertEqual(try cohort(0, in: model).sourceRows.map(\.label),
+            ["Car name", "Car's name in Home Assistant", "Checked", "Awake or asleep since"])
+        let words = (model.sourceRows + (try cohort(0, in: model).sourceRows)).flatMap { [$0.label, $0.note ?? ""] }
+        for word in ["prefix", "entity", "integration", "Reply", "observed", "attempt"] {
+            XCTAssertFalse(words.contains { $0.localizedCaseInsensitiveContains(word) }, word)
+        }
+    }
+
     func testHistoryAndLatestReplyAreSeparateAttributedCohorts() throws {
         let oldDate = checked.addingTimeInterval(-3_600)
         let good = try reply(["sensor.battery_level": "84", "lock.lock": "locked", "switch.sentry_mode": "off"])

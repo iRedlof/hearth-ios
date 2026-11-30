@@ -89,15 +89,15 @@ public struct CarDetailedReadings: Sendable, Equatable {
         title = cohorts.first?.name ?? "Car readings"
         sourceRows = [
             formatter.textRow("originStatus", "Reading status", selection.statusLabel),
-            formatter.textRow("vehiclePrefix", "Home Assistant vehicle prefix",
+            formatter.textRow("vehiclePrefix", "Car's name in Home Assistant",
                 origin.vehiclePrefix ?? "Not identified",
-                note: "This is the integration's entity prefix, not a VIN."),
-            formatter.dateRow("displayedObservedAt", "Displayed reading observed",
+                note: "The name Home Assistant uses for this car. It is not the VIN."),
+            formatter.dateRow("displayedObservedAt", "Reading taken",
                 selection.replies.first?.observedAt, missing: "Reading time unavailable"),
-            formatter.dateRow("checkedAt", "Last successful reply checked", cache?.checkedAt,
-                missing: "No successful reply recorded"),
-            formatter.dateRow("attemptedAt", "Latest read attempt completed", origin.attemptedAt,
-                missing: "Attempt time unavailable")
+            formatter.dateRow("checkedAt", "Last successful check", cache?.checkedAt,
+                missing: "No successful check yet"),
+            formatter.dateRow("attemptedAt", "Last check tried", origin.attemptedAt,
+                missing: "Time unavailable")
         ]
         attention = selection.attention
     }
@@ -344,23 +344,23 @@ private struct CarDetailFormatter {
     func cohort(_ raw: CarDetailRawReply, id: String, attribution: CarDetailedReadingAttribution,
                 observedAt: Date?, title: String) -> CarDetailedReadingCohort {
         var sourceRows = [
-            textRow("name", "Vehicle name", raw.name),
-            textRow("prefix", "Home Assistant vehicle prefix", raw.prefix ?? "Not identified"),
-            dateRow("observedAt", attribution == .historical ? "Last-known reading observed" : "Reply checked",
+            textRow("name", "Car name", raw.name),
+            textRow("prefix", "Car's name in Home Assistant", raw.prefix ?? "Not identified"),
+            dateRow("observedAt", attribution == .historical ? "Last known reading taken" : "Checked",
                 observedAt, missing: "Reading time unavailable")
         ]
         if let value = raw.statusSince {
             let parsed = parseOffsetDateTime(value)
             sourceRows.append(parsed != nil
-                ? dateRow("statusSince", "Awake state last changed", parsed,
-                    missing: "Transition time unavailable", rawState: value)
-                : CarDetailedReadingRow(id: "statusSince", label: "Awake state last changed",
+                ? dateRow("statusSince", "Awake or asleep since", parsed,
+                    missing: "Time unavailable", rawState: value)
+                : CarDetailedReadingRow(id: "statusSince", label: "Awake or asleep since",
                     value: value.isEmpty ? "Not reported" : "Unrecognized time: \(value)",
                     rawState: value, availability: value.isEmpty ? .notReported : .unrecognized,
                     unit: nil, unitUnavailable: false, note: nil, date: nil))
         } else {
-            sourceRows.append(dateRow("statusSince", "Awake state last changed", nil,
-                missing: "Transition time unavailable"))
+            sourceRows.append(dateRow("statusSince", "Awake or asleep since", nil,
+                missing: "Time unavailable"))
         }
         let sections = Self.fields.map { definition in
             CarDetailedReadingSection(id: definition.id, title: definition.title,
