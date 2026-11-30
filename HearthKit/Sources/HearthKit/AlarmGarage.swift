@@ -184,3 +184,10 @@ public func alarmGarageStatusLines(_ garage: AlarmGarageRow) -> [String] {
     let short = notice.components(separatedBy: GarageText.separator).first ?? notice
     return notice == short ? [notice] : [notice, short]
 }
+
+/// What VoiceOver says for a row's key: the key's word and what it acts on ("Unlock Front Door",
+/// "Open Garage"). On the widget the key shows only its word, which read as a bare "Open".
+public func rowKeyAccessibilityLabel(_ key: String, on name: String) -> String {
+    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    return name.isEmpty ? key : "\(key) \(name)"
+}
