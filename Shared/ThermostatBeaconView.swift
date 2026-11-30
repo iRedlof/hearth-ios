@@ -238,6 +238,8 @@ public struct ThermostatBeaconView: View {
                 scope: snap.requestScope, revision: snap.climateRevision, selectionRevision: selectionRevision, expectedMode: observedMode)) {
                 Image(systemName: "minus.circle.fill").font(HearthFont.iconMedium.font).foregroundStyle(surfaceInk.opacity(0.85))
             }.buttonStyle(.plain).disabled(!canAdjust(side, up: false)).opacity(canAdjust(side, up: false) ? 1 : 0.4)
+            .accessibilityLabel(climateStepAccessibilityLabel(side: side, up: false, value: value,
+                                                              enabled: canAdjust(side, up: false)))
             Text(value).font(HearthFont.cardHeading.font(scale: textScale).weight(.semibold))
                 .foregroundStyle(stale ? Color(argb: BeaconTone.offline.fillARGB) : Color(argb: valueColor))
                 .lineLimit(1).frame(minWidth: 36)
@@ -245,6 +247,8 @@ public struct ThermostatBeaconView: View {
                 scope: snap.requestScope, revision: snap.climateRevision, selectionRevision: selectionRevision, expectedMode: observedMode)) {
                 Image(systemName: "plus.circle.fill").font(HearthFont.iconMedium.font).foregroundStyle(surfaceInk.opacity(0.85))
             }.buttonStyle(.plain).disabled(!canAdjust(side, up: true)).opacity(canAdjust(side, up: true) ? 1 : 0.4)
+            .accessibilityLabel(climateStepAccessibilityLabel(side: side, up: true, value: value,
+                                                              enabled: canAdjust(side, up: true)))
         }
     }
 
