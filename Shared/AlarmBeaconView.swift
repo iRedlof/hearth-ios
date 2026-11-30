@@ -195,10 +195,12 @@ public struct AlarmBeaconView: View {
             Button(intent: AlarmGatedIntent(action.rawValue, snapshot: snap, entityID: snap.lockID)) {
                 doorLabel(action.label, compact: compact)
             }.buttonStyle(.plain)
+                .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: snap.doorName))
         } else {
             Button(intent: AlarmControlIntent(action.rawValue, snapshot: snap, entityID: snap.lockID)) {
                 doorLabel(action.label, compact: compact)
             }.buttonStyle(.plain)
+                .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: snap.doorName))
         }
     }
 

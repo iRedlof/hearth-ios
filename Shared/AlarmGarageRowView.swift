@@ -51,6 +51,7 @@ struct AlarmGarageRowView: View {
                     action: action, replacingOperation: action == .stop ? garage.replacingOperation : "")) {
                     label(action.label)
                 }.buttonStyle(.plain)
+                    .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: garage.name))
             } else {
                 label(action.label)
             }
