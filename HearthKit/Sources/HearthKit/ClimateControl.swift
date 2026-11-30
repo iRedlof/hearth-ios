@@ -2,6 +2,14 @@ import Foundation
 
 public enum ClimateSide: String, Sendable { case heat, cool }
 
+/// What VoiceOver says for a setpoint's − and + keys. They are drawn as bare symbols, which
+/// VoiceOver read as "Remove" and "Add" for all four keys alike.
+public func climateStepAccessibilityLabel(side: ClimateSide, up: Bool, value: String, enabled: Bool) -> String {
+    let which = side == .heat ? "heat" : "cool"
+    let action = up ? "Raise" : "Lower"
+    return "\(action) \(which) setpoint, now \(value)" + (enabled ? "" : ", unavailable")
+}
+
 /// The `climate.set_temperature` payload for a one-step nudge of a setpoint — honouring range vs
 /// single mode and the thermostat's limits (via the existing `nudge`). Returns nil when no valid
 /// command can be formed (missing targets). Mirrors Android `ClimateRepository.nudgeTarget`.
