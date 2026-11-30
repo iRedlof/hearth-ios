@@ -16,6 +16,35 @@ struct WidgetPageStatusTests {
         #expect(status == "On your home screen")
     }
 
+    @Test("A widget that is not on any Home Screen is never said to be on one")
+    func notPlaced() {
+        #expect(widgetPageStatus(health: .ok, fresh: "6:49 PM", isSetUp: true, placed: false)
+                == "Not on your home screen yet · updated 6:49 PM")
+        #expect(widgetPageStatus(health: .ok, fresh: nil, isSetUp: true, placed: false) == "Not on your home screen yet")
+    }
+
+    @Test("Until iOS has answered, the line makes no claim about the Home Screen")
+    func placementUnknown() {
+        #expect(widgetPageStatus(health: .ok, fresh: "6:49 PM", isSetUp: true, placed: nil) == "Updated 6:49 PM")
+        #expect(widgetPageStatus(health: .ok, fresh: nil, isSetUp: true, placed: nil) == "Ready")
+    }
+
+    @Test("A problem is reported whether or not the widget is placed")
+    func problemsWinOverPlacement() {
+        #expect(widgetPageStatus(health: .stale, fresh: "15 min ago", isSetUp: true, placed: false)
+                == widgetPageStatus(health: .stale, fresh: "15 min ago", isSetUp: true, placed: true))
+    }
+
+    @Test("Each widget's system identifier matches the widget extension")
+    func systemIdentifiers() {
+        #expect(HomeWidgetKind.chargePoint.widgetKitKind == "com.rohit.hearth.chargepoint")
+        #expect(HomeWidgetKind.car.widgetKitKind == "com.rohit.hearth.car")
+        #expect(Set(HomeWidgetKind.allCases.map(\.widgetKitKind)) == [
+            "com.rohit.hearth.car", "com.rohit.hearth.alarm", "com.rohit.hearth.thermostat",
+            "com.rohit.hearth.quick", "com.rohit.hearth.lights", "com.rohit.hearth.favourites",
+            "com.rohit.hearth.activity", "com.rohit.hearth.battery", "com.rohit.hearth.chargepoint"])
+    }
+
     @Test("Not set up shows example status")
     func notSetUp() {
         let status = widgetPageStatus(health: .setup, fresh: nil, isSetUp: false)

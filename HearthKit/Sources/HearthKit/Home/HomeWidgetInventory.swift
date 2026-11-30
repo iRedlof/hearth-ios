@@ -12,6 +12,9 @@ public enum HomeWidgetKind: String, CaseIterable, Sendable {
     case battery
     case chargePoint
 
+    /// The identifier iOS knows this widget by (`StaticConfiguration(kind:)` in the widget extension).
+    public var widgetKitKind: String { "com.rohit.hearth." + rawValue.lowercased() }
+
     /// User-facing display name for this widget type.
     public var displayName: String {
         switch self {

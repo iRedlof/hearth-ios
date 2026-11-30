@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 import HearthKit
 
 /// Per-widget settings page template: pencil-editable title, preview mat, status line, Uses/Safety/Shows/
@@ -16,6 +17,9 @@ struct WidgetPage: View {
     @State private var customName: String?
     @State private var showRename = false
     @State private var showRemove = false
+    @State private var showAdd = false
+    /// Whether iOS has this widget on a Home Screen. Nil until it has answered.
+    @State private var placed: Bool?
     @State private var saveError: String?
     @State private var confirmWithBiometric: Bool
 
@@ -80,11 +84,12 @@ struct WidgetPage: View {
 
                 // Remove row (only if set up)
                 if isSetUp {
-                    removeSection
+                    if placed == false { addSection } else { removeSection }
                 }
             }
         }
         .task { await loadNames() }
+        .task { await loadPlacement() }
         .task(id: config) { await loadSnapshot() }
         .onDisappear { thermostat.close() }
         #if DEBUG
@@ -99,6 +104,7 @@ struct WidgetPage: View {
         .sheet(isPresented: $showRename) {
             renameSheet
         }
+        .sheet(isPresented: $showAdd) { addSheet }
         .sheet(isPresented: $showRemove) {
             removeSheet
         }
@@ -306,6 +312,41 @@ struct WidgetPage: View {
 
     private var notSetUpCard: some View {
         HearthBanner(icon: "exclamationmark.circle.fill", title: setupHeader, detail: setupInstructions)
+    }
+
+    /// An app cannot place a widget; it can say truthfully that this one is not placed and how to do it.
+    private var addSection: some View {
+        Button("Add to home screen") {
+            showAdd = true
+        }
+        .hearthInline()
+    }
+
+    private var addSheet: some View {
+        NavigationStack {
+            HearthPage("Add to home screen") {
+                HearthGroup {
+                    HearthRow(icon: "hand.tap", hue: .neutral,
+                              title: "Touch and hold an empty spot on your home screen",
+                              subtitle: "Then tap Edit, and Add Widget")
+                    HearthRow(icon: "magnifyingglass", hue: .neutral,
+                              title: "Search for Hearth",
+                              subtitle: "Swipe to \(kind.displayName), then tap Add Widget")
+                }
+            }
+            .hearthCloseButton { showAdd = false }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func loadPlacement() async {
+        let wanted = kind.widgetKitKind
+        placed = await withCheckedContinuation { continuation in
+            WidgetCenter.shared.getCurrentConfigurations { result in
+                // If iOS cannot say, make no claim either way.
+                continuation.resume(returning: (try? result.get()).map { $0.contains { $0.kind == wanted } })
+            }
+        }
     }
 
     private var removeSection: some View {
@@ -535,7 +576,7 @@ struct WidgetPage: View {
 
     private var statusLine: String {
         widgetPageStatus(health: health, fresh: freshness, isSetUp: isSetUp,
-                         service: kind == .chargePoint ? "ChargePoint" : "Home Assistant")
+                         service: kind == .chargePoint ? "ChargePoint" : "Home Assistant", placed: placed)
     }
 
     private var freshness: String? {
