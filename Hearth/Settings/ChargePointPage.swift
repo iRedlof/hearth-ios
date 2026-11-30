@@ -60,6 +60,14 @@ struct ChargePointPage: View {
             // Always available — the diagnostics the phone needs to explain a ChargePoint failure.
             diagnosticsGroup
         }
+        // The widget and the "Check ChargePoint now" action change ChargePoint while this page sits
+        // open behind the Home Screen. Coming back must show what is stored now, not what was
+        // loaded when the page first appeared (seen on a phone: Diagnostics a day out of date).
+        // (The scene-phase environment value does not change inside a sheet, so listen for the
+        // app becoming active instead.)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            cp = runtime.loadCp()
+        }
         .onAppear {
             editID = UUID()
             cp = runtime.loadCp()
