@@ -3,12 +3,17 @@ import Foundation
 /// The status a healthy, set-up widget page shows. Only a preview drawn from the person's own
 /// data may sit above this line (see `widgetPreviewCaption`).
 let widgetPageOnHomeScreen = "On your home screen"
+/// The same line for a widget that is set up in Hearth but not placed on any Home Screen.
+let widgetPageNotOnHomeScreen = "Not on your home screen yet"
 
 /// Returns the status line for a widget settings page based on health, freshness, and setup state.
 /// `service` is what the widget reads from, so a ChargePoint problem does not send the person to
 /// Home Assistant.
+///
+/// `placed` is what iOS reports: whether this widget is on a Home Screen at all (nil while that is
+/// still being asked). The page never claims "On your home screen" for a widget that is not there.
 public func widgetPageStatus(health: WidgetHealth, fresh: String?, isSetUp: Bool,
-                             service: String = "Home Assistant") -> String {
+                             service: String = "Home Assistant", placed: Bool? = true) -> String {
     // Not set up case
     if !isSetUp || health == .setup {
         return "Example · yours appears after setup"
@@ -27,11 +32,13 @@ public func widgetPageStatus(health: WidgetHealth, fresh: String?, isSetUp: Bool
     case .paused:
         return "Updates paused"
     case .ok, .setup:
-        // OK: show "On your home screen" with optional freshness
-        if let fresh {
-            return "\(widgetPageOnHomeScreen) · updated \(fresh)"
-        } else {
-            return widgetPageOnHomeScreen
+        // OK: say where the widget is (when known), with optional freshness
+        let place: String? = placed.map { $0 ? widgetPageOnHomeScreen : widgetPageNotOnHomeScreen }
+        switch (place, fresh) {
+        case let (place?, fresh?): return "\(place) · updated \(fresh)"
+        case let (place?, nil): return place
+        case let (nil, fresh?): return "Updated \(fresh)"
+        case (nil, nil): return "Ready"
         }
     }
 }
