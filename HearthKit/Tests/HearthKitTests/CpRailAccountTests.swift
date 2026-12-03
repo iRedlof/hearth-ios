@@ -53,9 +53,10 @@ final class CpRailAccountTests: XCTestCase {
     }
 
     func testAnOlderStoredCardWithoutTheNameStillReads() throws {
-        var json = try XCTUnwrap(String(data: JSONEncoder().encode(CpSnapshot.sample), encoding: .utf8))
-        json = json.replacingOccurrences(of: #","accountName":"driver""#, with: "")
-        let decoded = try JSONDecoder().decode(CpSnapshot.self, from: Data(json.utf8))
+        // Remove the field itself: the encoder's key order is not fixed, so no text match.
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(CpSnapshot.sample)) as? [String: Any])
+        XCTAssertNotNil(object.removeValue(forKey: "accountName"))
+        let decoded = try JSONDecoder().decode(CpSnapshot.self, from: JSONSerialization.data(withJSONObject: object))
         XCTAssertNil(decoded.accountName)
         XCTAssertEqual(CpSnapshot.sample.accountName, "driver")
     }
