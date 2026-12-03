@@ -2,8 +2,9 @@ import SwiftUI
 import HearthKit
 
 /// The body's header, the same on every card: the title on the left, the shared "Checked" stamp
-/// and reload button on the right. The reload button is always there. A long title at a large
-/// text size shrinks a little before the stamp is given up; neither is ever cut mid-word.
+/// and reload button on the right. Both are always there. A long title shrinks a little, then
+/// ends in "…" on its one line; it never wraps and never pushes the stamp out (owner, Dec 2026:
+/// a long site name was hiding the "Checked" time).
 ///
 /// `subtitle` is a line of the card's own under the title, beside the stamp (ChargePoint's
 /// account). It takes the width the title has and never decides whether the stamp is shown.
@@ -32,7 +33,7 @@ struct BeaconPanelHeader<Subtitle: View>: View {
             ForEach(PanelMetrics.titleShrinkSteps, id: \.self) { step in
                 row(title: fixedTitle(step), showsStamp: checked != nil)
             }
-            row(title: flexibleTitle, showsStamp: false)
+            row(title: flexibleTitle, showsStamp: checked != nil)
         }
     }
 
@@ -59,8 +60,9 @@ struct BeaconPanelHeader<Subtitle: View>: View {
     /// At its natural width, so `ViewThatFits` can tell whether it fits beside the stamp.
     private func fixedTitle(_ step: CGFloat) -> some View { titleText(step).fixedSize() }
 
+    /// Too long at every step: the smallest step, then "…" at the end.
     private var flexibleTitle: some View {
-        titleText(1).minimumScaleFactor(PanelMetrics.titleShrinkSteps.last ?? 1)
+        titleText(PanelMetrics.titleShrinkSteps.last ?? 1).truncationMode(.tail)
     }
 }
 
