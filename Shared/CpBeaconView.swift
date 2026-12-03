@@ -33,13 +33,18 @@ public struct CpBeaconView: View {
 
     private static let kind = "com.rohit.hearth.chargepoint"
 
-    /// The rail. Its extra detail lines give way first when the text is large or the widget short.
+    /// The rail. The account footer gives way first, then the extra detail lines, when the text is
+    /// large or the widget short (Android fits its rail footer the same way).
     private var left: some View {
         ViewThatFits(in: .vertical) {
-            leftColumn(showsDetail: true, compactHero: false)
-            leftColumn(showsDetail: true, compactHero: true)
-            leftColumn(showsDetail: false, compactHero: false)
-            leftColumn(showsDetail: false, compactHero: true)
+            if snap.accountName != nil {
+                leftColumn(showsDetail: true, compactHero: false, showsAccount: true)
+                leftColumn(showsDetail: true, compactHero: true, showsAccount: true)
+            }
+            leftColumn(showsDetail: true, compactHero: false, showsAccount: false)
+            leftColumn(showsDetail: true, compactHero: true, showsAccount: false)
+            leftColumn(showsDetail: false, compactHero: false, showsAccount: false)
+            leftColumn(showsDetail: false, compactHero: true, showsAccount: false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(BeaconRailBackground(fillARGB: snap.tone.fillARGB, fade: PanelMetrics.railFade))
@@ -65,7 +70,7 @@ public struct CpBeaconView: View {
         return compactHero ? Self.compactWordFit.wordSize : Self.wordFit.wordSize
     }
 
-    private func leftColumn(showsDetail: Bool, compactHero: Bool) -> some View {
+    private func leftColumn(showsDetail: Bool, compactHero: Bool, showsAccount: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: PanelMetrics.railGlyphGap) {
                 Image("CpLogo").renderingMode(.template).resizable().scaledToFit()
@@ -74,6 +79,32 @@ public struct CpBeaconView: View {
                 autoPill
             }
             Spacer(minLength: PanelMetrics.railGlyphGap)
+            answer(showsDetail: showsDetail, compactHero: compactHero, showsAccount: showsAccount)
+            // "Sign in" sits in the middle of the rail; a count or a clock stays above the footer.
+            if snap.centresAnswer { Spacer(minLength: PanelMetrics.railGlyphGap) }
+            if showsAccount, let name = snap.accountName {
+                accountFooter(name).padding(.top, PanelMetrics.railDetailGap)
+            }
+        }
+        .padding(.horizontal, PanelMetrics.railHorizontalPadding)
+        .padding(.vertical, PanelMetrics.railVerticalPadding)
+    }
+
+    /// The account, at the foot of the rail (Android's rail footer): the person, then the name.
+    private func accountFooter(_ name: String) -> some View {
+        HStack(spacing: PanelMetrics.noticeGap) {
+            Image(systemName: "person.fill").font(HearthFont.caption.font)
+            Text(name).font(HearthFont.footnote.font(scale: textScale))
+                .lineLimit(1).minimumScaleFactor(PanelMetrics.promptMessageShrink)
+        }
+        .foregroundStyle(ink)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Account \(name)")
+    }
+
+    /// The rail's answer and the lines under it.
+    @ViewBuilder private func answer(showsDetail: Bool, compactHero: Bool, showsAccount: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             if let deadline = snap.deadline {
                 // Timed states (offer / held): the countdown clock IS the hero, matching Android.
                 Group {
@@ -102,7 +133,7 @@ public struct CpBeaconView: View {
                     .minimumScaleFactor(answerIsCount ? Self.heroShrink : PanelMetrics.railWordShrink)
                 if !snap.unit.isEmpty { names(snap.unit) }
                 if showsDetail {
-                    ForEach(snap.freeDetail, id: \.self) { detail($0, lines: 1) }
+                    ForEach(cpRailDetailLines(snap.freeDetail, withAccount: showsAccount), id: \.self) { detail($0, lines: 1) }
                 }
                 if !snap.sub.isEmpty {
                     detail(snap.sub, lines: 2).padding(.top, snap.unit.isEmpty ? PanelMetrics.railDetailGap : 0)
@@ -110,8 +141,6 @@ public struct CpBeaconView: View {
                 }
             }
         }
-        .padding(.horizontal, PanelMetrics.railHorizontalPadding)
-        .padding(.vertical, PanelMetrics.railVerticalPadding)
     }
 
     /// The line that names the hero ("plugs free", "to accept"): every numbered rail's first line.
@@ -168,17 +197,9 @@ public struct CpBeaconView: View {
 
     private func rightColumn(floorRows: Int) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            // The shared header; the account sits under the site, beside the "Checked" stamp.
+            // The account sits at the foot of the rail now (Android's place for it).
             BeaconPanelHeader(title: snap.site, kind: Self.kind, checked: panelCheckedTime(snap.checkedAt),
-                              ink: surfaceInk) {
-                HStack(spacing: PanelMetrics.noticeGap) {
-                    Image(systemName: "person.fill").font(HearthFont.caption.font)
-                        .foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
-                    Text(snap.account).font(HearthFont.footnote.font(scale: textScale))
-                        .foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
-                        .lineLimit(1).minimumScaleFactor(PanelMetrics.promptMessageShrink)
-                }
-            }
+                              ink: surfaceInk)
             Spacer(minLength: Self.detailGap)
             detail(floorRows: floorRows)
             Spacer(minLength: Self.detailGap)
