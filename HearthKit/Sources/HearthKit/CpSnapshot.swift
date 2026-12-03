@@ -33,6 +33,8 @@ public struct CpSnapshot: Sendable, Equatable, Codable {
     public var autoControl: CpAutoControl
     public var origin: CpRenderedOrigin? = nil
     public var statusDescription: String? = nil
+    /// The account's name ("driver"), signed in or not, for the rail's footer. Nil when unknown.
+    public var accountName: String? = nil
 
     public init(site: String, account: String, bigAnswer: String, unit: String, sub: String,
                 plugsFree: String?, autoOn: Bool, actionLabel: String, keys: [CpKey] = [],
@@ -55,10 +57,18 @@ public struct CpSnapshot: Sendable, Equatable, Codable {
         site: "Main garage", account: "driver", bigAnswer: "Your turn", unit: "",
         sub: "Respond now", plugsFree: nil, autoOn: true, actionLabel: "Open",
         keys: [CpKey(command: "accept", label: "Accept"), CpKey(command: "snooze", label: "Snooze")],
-        deadline: Date().addingTimeInterval(165), goTo: "MG-29 P3")
+        deadline: Date().addingTimeInterval(165), goTo: "MG-29 P3").withAccountName("driver")
+
+    func withAccountName(_ name: String?) -> CpSnapshot {
+        var copy = self; copy.accountName = name; return copy
+    }
 }
 
 public extension CpSnapshot {
+    /// The card asks for a sign-in: its answer ("Sign in") sits in the middle of the rail, as on
+    /// Android, instead of above the details a count would have.
+    var centresAnswer: Bool { actionLabel == "Sign in" }
+
     /// Not in line and Auto is off: the widget offers "Join" and "Join + Auto" side by side.
     /// Android asks this in a sheet on every Join; an iPhone widget cannot show a sheet, so the
     /// choice is two buttons (owner decision, 2026-11-27).

@@ -4,11 +4,14 @@ import Foundation
 /// local part is shown); pass nil when unknown.
 public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now: Date = Date()) -> CpSnapshot {
     let ans = cpAnswer(state)
+    // The part before the "@"; an address with nothing there names no one.
+    let accountName = email?.trimmingCharacters(in: .whitespaces)
+        .split(separator: "@", omittingEmptySubsequences: false).first
+        .map(String.init).flatMap { $0.isEmpty ? nil : $0 }
     let account: String
     if state.signedOut {
         account = "Signed out"
-    } else if let local = email?.trimmingCharacters(in: .whitespaces).split(separator: "@").first.map(String.init),
-              !local.isEmpty {
+    } else if let local = accountName {
         account = local
     } else {
         account = "Account unknown"
@@ -72,7 +75,14 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
         checkedAt: checkedAt,
         freeDetail: freeDetail, showOpen: showPlugs,
         railNotes: notes, stats: stats,
-        tone: .orange, autoControl: cpAutoControl(state))
+        tone: .orange, autoControl: cpAutoControl(state)).withAccountName(accountName)
+}
+
+/// The rail's detail lines. Beside the account footer there is one line fewer, so the last two
+/// ("9 in use", "4 offline") share a line.
+public func cpRailDetailLines(_ lines: [String], withAccount: Bool) -> [String] {
+    guard withAccount, lines.count >= 3 else { return lines }
+    return Array(lines.dropLast(2)) + [lines.suffix(2).joined(separator: " · ")]
 }
 
 private func cpChargingStats(_ session: CpCharging) -> [CpStat] {
