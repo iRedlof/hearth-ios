@@ -255,6 +255,8 @@ public struct CpStoreSnapshot: Sendable, Equatable {
     public var lastAction: CpActionRecord? = nil
     /// The last step Auto took by itself, secret-free, for the Diagnostics block.
     public var lastAutoAction: CpActionRecord? = nil
+    /// The saved site's plug counts from the public map, read while signed out.
+    public var publicAvailability: CpPublicAvailability? = nil
     /// The last request ChargePoint answered with 401, secret-free, for the Diagnostics block.
     public var lastUnauthorized: CpUnauthorizedRecord? = nil
     /// When Auto accepts an offer. A record written before the choice existed reads as the default.
@@ -286,14 +288,36 @@ public struct CpStoreSnapshot: Sendable, Equatable {
         return true
     }
 
+    /// The plug counts the signed-out card may show: from this account's own read when only joining
+    /// needs a new sign-in (that read is still made), else from the public map. Counts older than
+    /// a place in line may be shown (`CP_PLACE_STALE_SECONDS`) or for another site are not shown.
+    private func availabilityWhileSignedOut(now: Date) -> (floors: [CpFloor], now: CpNow, observedAt: Date)? {
+        guard location != nil else { return nil }
+        if session.isSignedIn, session.joinExpired, let reading, let counts = reading.provider.availability,
+           now.timeIntervalSince(reading.observedAt) < CP_PLACE_STALE_SECONDS {
+            return (reading.provider.floors, counts, reading.observedAt)
+        }
+        if !session.isSignedIn, let site = publicAvailability, site.selectionRevision == context.selectionRevision,
+           now.timeIntervalSince(site.observedAt) < CP_PLACE_STALE_SECONDS {
+            return (site.floors, site.now, site.observedAt)
+        }
+        return nil
+    }
+
     public func displaySnapshot(now: Date = .now) throws -> CpSnapshot {
         guard now.timeIntervalSinceReferenceDate.isFinite else { throw CpStateStoreError.invalidClock }
         let state = try viewState
         var display = cpSnapshot(state, email: session.email,
             checkedAt: reading.map { cpClockString($0.observedAt) } ?? "—", now: now)
         if state.signedOut || state.account.needsReauth {
-            // Sign-in is the whole answer. Nothing kept from the last reading — a place in line,
-            // an offer, its countdown, a failed check — may speak over it as if it were current.
+            // Sign-in is the answer. Nothing kept from the last reading — a place in line, an
+            // offer, its countdown, a failed check — may speak over it as if it were current. The
+            // site's plug counts may: they are public, and only recent ones are shown.
+            if let site = availabilityWhileSignedOut(now: now) {
+                display.floors = site.floors
+                display.plugsFree = "\(site.now.free) of \(site.now.total) free"
+                display.checkedAt = cpClockString(site.observedAt)
+            }
             if run.armed { display.autoOn = true; display.autoControl = .stop }
             display.origin = renderedOrigin
             return display

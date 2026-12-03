@@ -4,13 +4,16 @@ import Foundation
 public struct CpOwnedRuntime: Sendable {
     public let store: CpStateStore
     public let http: CpOwnedHTTP
+    /// Also used directly for the public station map, which needs no session.
+    private let transport: any CpOwnedTransport
     private let now: @Sendable () -> Date
     private let onAlert: @Sendable (CpAlert, CpStoreSnapshot) -> Void
 
     public init(store: CpStateStore, directory: URL, transport: any CpOwnedTransport = CpURLSessionTransport(),
                 now: @escaping @Sendable () -> Date = { .now },
                 onAlert: @escaping @Sendable (CpAlert, CpStoreSnapshot) -> Void = { _, _ in }) {
-        self.store = store; http = CpOwnedHTTP(store: store, directory: directory, transport: transport, onAlert: onAlert)
+        self.store = store; self.transport = transport
+        http = CpOwnedHTTP(store: store, directory: directory, transport: transport, onAlert: onAlert)
         self.now = now; self.onAlert = onAlert
     }
 
@@ -19,7 +22,8 @@ public struct CpOwnedRuntime: Sendable {
         // A kept cookie is read even after a 401, as Android does: a good map read revives it.
         guard current.session.hasCredential, current.location != nil,
               let owner = try store.beginRead(expected: current.context, now: now()) else {
-            return try current.displaySnapshot(now: now())
+            await readPublicAvailabilityIfSignedOut()
+            return try store.snapshot(now: now()).displaySnapshot(now: now())
         }
         var readPublished = false
         do {
@@ -49,7 +53,30 @@ public struct CpOwnedRuntime: Sendable {
             await checkJoinIfIdle()
             await renewIfDue()
         }
+        await readPublicAvailabilityIfSignedOut()
         return try store.snapshot(now: now()).displaySnapshot(now: now())
+    }
+
+    /// Signed out, the saved site's plug counts still come from ChargePoint's public station map,
+    /// which needs no session: the request carries no cookie and no account. Best-effort: a
+    /// failure is logged and the card shows its sign-in alone.
+    private func readPublicAvailabilityIfSignedOut() async {
+        do {
+            let current = try store.snapshot(now: now())
+            guard !current.session.isSignedIn, let location = current.location else { return }
+            let prepared = try transport.prepare(try cpPublicStationsRequest(location.bounds))
+            prepared.start()
+            let (data, response) = try await prepared.response()
+            guard (200..<300).contains(response.statusCode) else { throw HaError("HTTP \(response.statusCode)", code: response.statusCode) }
+            let stations = try cpOwnedStations(String(decoding: data, as: UTF8.self))
+            guard stations.contains(where: { location.deviceIds.contains($0.deviceId) }) else { return }
+            let counts = cpLocationNow(location, stations)
+            try store.recordPublicAvailability(CpPublicAvailability(observedAt: now(),
+                selectionRevision: current.context.selectionRevision, floors: cpFloorsFrom(location, stations),
+                free: counts.free, inUse: counts.inUse, offline: counts.offline, stations: counts.stations))
+        } catch {
+            CpLog.publicReadFailed(reason: cpFailurePresentation(cpClassifyReadFailure(error)).reason)
+        }
     }
 
     /// Joining needs ChargePoint's account host, which drops its session about two hours after a

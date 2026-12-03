@@ -141,6 +141,13 @@ public enum CpLog {
     }
 
     /// The daily session renewal is best-effort (Android logs and carries on); say why it failed.
+    /// Signed out, the public station-map read is best-effort; say why it failed.
+    public static func publicReadFailed(reason: String) {
+        #if canImport(os)
+        logger.log("CP public map read failed reason=\(reason, privacy: .public)")
+        #endif
+    }
+
     public static func renewFailed(reason: String) {
         #if canImport(os)
         logger.log("CP renew failed reason=\(reason, privacy: .public)")
