@@ -51,6 +51,9 @@ public struct CpStateStore: Sendable {
         /// preferences. Optional so records persisted before it existed still decode; a missing
         /// or unknown value reads as the default.
         var acceptMode: String?
+        /// The saved site's plug counts from the public map, read while signed out. Optional so
+        /// older records still decode.
+        var publicAvailability: CpPublicAvailability?
 
         init(session: CpSession, location: CpLocation?, run: CpRun, alerts: CpAlertPrefs, udid: String) {
             self.session = session; self.location = location; runWire = cpRunToWire(run)
@@ -75,6 +78,7 @@ public struct CpStateStore: Sendable {
             value.lastAutoAction = lastAutoAction
             value.lastUnauthorized = lastUnauthorized
             value.acceptMode = CpAcceptMode(stored: acceptMode)
+            value.publicAvailability = publicAvailability
             return value
         }
         mutating func rotate(account: Bool = false, selection: Bool = false, run: Bool = false,
@@ -776,6 +780,20 @@ public struct CpStateStore: Sendable {
         }
     }
 
+    /// Keep the public map's counts for the saved site. Returns false, and keeps nothing, when the
+    /// site was changed while they were being read.
+    @discardableResult
+    public func recordPublicAvailability(_ availability: CpPublicAvailability) throws -> Bool {
+        try requireFinite(availability.observedAt)
+        return try locked {
+            var stored = try read()
+            guard stored.location != nil, stored.context.selectionRevision == availability.selectionRevision else { return false }
+            stored.publicAvailability = availability
+            try write(stored)
+            return true
+        }
+    }
+
     public func recordFeedback(origin: CpRenderedOrigin, feedback: CpFeedback, now: Date = .now) throws {
         try requireFinite(now)
         try locked {
@@ -1125,6 +1143,7 @@ public struct CpStateStore: Sendable {
         if let failure = stored.failure { try requireFinite(failure.attemptedAt) }
         if let lastAction = stored.lastAction { try requireFinite(lastAction.at) }
         if let lastAutoAction = stored.lastAutoAction { try requireFinite(lastAutoAction.at) }
+        if let publicAvailability = stored.publicAvailability { try requireFinite(publicAvailability.observedAt) }
         if let owner = stored.activeRead {
             try requireFinite(owner.startedAt); try requireFinite(owner.expiresAt)
             guard UUID(uuidString: owner.readID) != nil,

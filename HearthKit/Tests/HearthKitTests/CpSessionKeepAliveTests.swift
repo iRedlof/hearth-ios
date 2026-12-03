@@ -244,7 +244,10 @@ final class CpSessionKeepAliveTests: XCTestCase {
         let alerts = CpAlertLog()
         let display = try await runtime(store, directory, transport, alerts: alerts).refresh(runAuto: false)
         XCTAssertTrue(try store.snapshot(now: now).session.expired)
-        XCTAssertEqual(transport.sent, ["status"])
+        // The kept cookie goes only to the liveness read; the site's plug counts then come
+        // from the public map with no session at all.
+        XCTAssertEqual(transport.sent, ["status", "stations"])
+        XCTAssertEqual(transport.sentWithoutSession, ["stations"])
         XCTAssertEqual(display.bigAnswer, "Sign in")
         XCTAssertEqual(alerts.all, [.signedOut])
     }
@@ -265,7 +268,10 @@ final class CpSessionKeepAliveTests: XCTestCase {
         let alerts = CpAlertLog()
         let display = try await runtime(store, directory, transport, alerts: alerts).refresh(runAuto: false)
         XCTAssertTrue(try store.snapshot(now: now).session.expired)
-        XCTAssertEqual(transport.sent, ["status"])
+        // The kept cookie goes only to the liveness read; the site's plug counts then come
+        // from the public map with no session at all.
+        XCTAssertEqual(transport.sent, ["status", "stations"])
+        XCTAssertEqual(transport.sentWithoutSession, ["stations"])
         XCTAssertEqual(display.actionLabel, "Sign in")
         XCTAssertEqual(alerts.all, [])
     }
@@ -438,6 +444,8 @@ final class CpScriptedTransport: CpOwnedTransport, @unchecked Sendable {
     private var log: [String] = []
     private var snoozes: Int?
     private var afterAccept: String?
+    private var stations: String?
+    private var cookieless: [String] = []
 
     var statusBody: String { get { lock.withLock { status } } set { lock.withLock { status = newValue } } }
     var failures: [String: CpScriptedFailure] { get { lock.withLock { failing } } set { lock.withLock { failing = newValue } } }
@@ -446,6 +454,10 @@ final class CpScriptedTransport: CpOwnedTransport, @unchecked Sendable {
     var allowance: Int? { get { lock.withLock { snoozes } } set { lock.withLock { snoozes = newValue } } }
     /// What the status read answers once an Accept has been sent.
     var statusAfterAccept: String? { get { lock.withLock { afterAccept } } set { lock.withLock { afterAccept = newValue } } }
+    /// What a stations read answers (the map reply). Nil: "{}".
+    var stationsBody: String? { get { lock.withLock { stations } } set { lock.withLock { stations = newValue } } }
+    /// The kinds of the requests sent with no session at all (no cookie, no session token).
+    var sentWithoutSession: [String] { lock.withLock { cookieless } }
 
     static func kind(_ request: URLRequest) -> String {
         let path = request.url?.path ?? ""
@@ -464,9 +476,12 @@ final class CpScriptedTransport: CpOwnedTransport, @unchecked Sendable {
     func prepare(_ request: URLRequest) throws -> any CpPreparedRequest {
         let kind = Self.kind(request)
         let url = try XCTUnwrap(request.url)
+        let anonymous = request.value(forHTTPHeaderField: "Cookie") == nil
+            && request.value(forHTTPHeaderField: "cp-session-token") == nil
         return CpScriptedPrepared(url: url, body: body(kind), failure: failures[kind], cookie: cookies[kind]) { [self] in
             lock.withLock {
                 log.append(kind)
+                if anonymous { cookieless.append(kind) }
                 if kind == "accept", let afterAccept { status = afterAccept }
             }
         }
@@ -478,6 +493,7 @@ final class CpScriptedTransport: CpOwnedTransport, @unchecked Sendable {
         case "inline": return "{\"positionInline\":1}"
         case "allowance": return allowance.map { "{\"response\":{\"remainingSnoozeCount\":\($0)}}" } ?? "{}"
         case "accept", "snooze": return "{\"result\":true,\"response\":{\"success\":true}}"
+        case "stations": return stationsBody ?? "{}"
         default: return "{}"
         }
     }
