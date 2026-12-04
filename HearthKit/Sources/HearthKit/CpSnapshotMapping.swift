@@ -36,7 +36,7 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
         if CP_HELD.contains(status) { unit = "to plug in" }
     }
     if let deadline {
-        if status == "ACCEPT_PENDING" { sub = "Respond by \(cpClockString(deadline))" }
+        if status == "ACCEPT_PENDING" { sub = "By \(cpClockString(deadline))" }
         if ["PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN"].contains(status) {
             sub = "Plug in by \(cpClockString(deadline))"
         }
@@ -56,7 +56,7 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
     if needsSignIn { notes = [] }
     else if charging { notes = ["Charging"] + [state.charging?.vehicle].compactMap { $0 } }
     else if status == "ACCEPT_PENDING" || CP_HELD.contains(status) {
-        notes = [ans.big] + (state.snoozesLeft.map { [$0 > 0 ? "\($0) snooze\($0 == 1 ? "" : "s") left" : "No snoozes left"] } ?? [])
+        notes = (cpRailHeadline(status) == nil ? [ans.big] : []) + (state.snoozesLeft.map { [$0 > 0 ? "\($0) snooze\($0 == 1 ? "" : "s") left" : "No snoozes left"] } ?? [])
     }
     let stats = needsSignIn ? [] : state.charging.map(cpChargingStats) ?? []
     return CpSnapshot(
@@ -76,6 +76,21 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
         freeDetail: freeDetail, showOpen: showPlugs,
         railNotes: notes, stats: stats,
         tone: .orange, autoControl: cpAutoControl(state)).withAccountName(accountName)
+        .withRailHeadline(configured && deadline != nil && !expired ? cpRailHeadline(status) : nil)
+}
+
+/// ChargePoint's own state words (its app's "You're Up!", "On Hold", "Not Charging", "Charging Complete").
+func cpRailHeadline(_ status: String) -> String? {
+    switch status {
+    case "ACCEPT_PENDING": return "You're up"
+    case "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN": return "On hold"
+    case "PASS": return "Snoozed"
+    case "CHARGING_FAULT": return "Not charging"
+    case "DIB_PLUG_OUT": return "Unplugged"
+    case "PENDING_PLUG_OUT": return "Complete"
+    case "OVER_STAYED": return "Move your car"
+    default: return nil
+    }
 }
 
 /// The rail's detail lines. Beside the account footer there is one line fewer, so the last two

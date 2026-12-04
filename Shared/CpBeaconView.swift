@@ -61,6 +61,11 @@ public struct CpBeaconView: View {
     /// The rail's answer in words, at the status rail's sizes.
     private static let wordFit = PanelRailFit.choices[0]
     private static let compactWordFit = PanelRailFit.choices[1]
+    /// The state word above a countdown, at Android's rail headline size; the clock stays the hero.
+    private static let headlineSize = PanelRailFit.choices[3].wordSize
+    private static let compactHeadlineSize = PanelRailFit.choices[4].wordSize
+    /// Under a state word the countdown is a little larger than the word, not twice its size (Android).
+    private static let headlineClockSize: CGFloat = 24
 
     /// A count or a place in line; anything with a letter in it is a word.
     private var answerIsCount: Bool { !snap.bigAnswer.contains(where: \.isLetter) }
@@ -78,10 +83,12 @@ public struct CpBeaconView: View {
                 Spacer(minLength: Self.pillGap)
                 autoPill
             }
-            Spacer(minLength: PanelMetrics.railGlyphGap)
+            // A worded timed state reads from the top, under the logo, as Android's rail does.
+            if snap.railHeadline == nil { Spacer(minLength: PanelMetrics.railGlyphGap) }
+            else { Spacer().frame(height: PanelMetrics.railGlyphGap * 2) }
             answer(showsDetail: showsDetail, compactHero: compactHero, showsAccount: showsAccount)
             // "Sign in" sits in the middle of the rail; a count or a clock stays above the footer.
-            if snap.centresAnswer { Spacer(minLength: PanelMetrics.railGlyphGap) }
+            if snap.centresAnswer || snap.railHeadline != nil { Spacer(minLength: PanelMetrics.railGlyphGap) }
             if showsAccount, let name = snap.accountName {
                 accountFooter(name).padding(.top, PanelMetrics.railDetailGap)
             }
@@ -106,7 +113,12 @@ public struct CpBeaconView: View {
     @ViewBuilder private func answer(showsDetail: Bool, compactHero: Bool, showsAccount: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let deadline = snap.deadline {
-                // Timed states (offer / held): the countdown clock IS the hero, matching Android.
+                // Timed states: ChargePoint's state word, then the countdown (Android's rail order).
+                if let word = snap.railHeadline {
+                    Text(word).font(.system(size: (compactHero ? Self.compactHeadlineSize : Self.headlineSize) * textScale, weight: .heavy))
+                        .tracking(PanelMetrics.railWordTracking).foregroundStyle(ink).lineLimit(1)
+                        .minimumScaleFactor(PanelMetrics.railWordShrink)
+                }
                 Group {
                     if let interval = cpCountdownInterval(until: deadline, now: drawnFor ?? Date()) {
                         Text(timerInterval: interval, countsDown: true)
@@ -114,7 +126,7 @@ public struct CpBeaconView: View {
                         Text("0:00")
                     }
                 }
-                .font(.system(size: PanelMetrics.heroSize * textScale, weight: .heavy)).monospacedDigit()
+                .font(.system(size: (snap.railHeadline == nil ? PanelMetrics.heroSize : Self.headlineClockSize) * textScale, weight: .heavy)).monospacedDigit()
                 .tracking(PanelMetrics.heroTracking)
                 .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(Self.heroShrink)
                 names(snap.unit.isEmpty ? snap.bigAnswer : snap.unit)
@@ -145,7 +157,7 @@ public struct CpBeaconView: View {
 
     /// The line that names the hero ("plugs free", "to accept"): every numbered rail's first line.
     private func names(_ text: String) -> some View {
-        Text(text).font(HearthFont.footnote.font(scale: textScale).weight(.medium)).foregroundStyle(ink)
+        Text(text).font(HearthFont.footnote.font(scale: textScale).weight(.bold)).foregroundStyle(ink)
             .lineLimit(1).minimumScaleFactor(PanelMetrics.promptMessageShrink)
     }
 
@@ -155,15 +167,16 @@ public struct CpBeaconView: View {
     }
 
     private var autoLabel: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 0) {
             Text("Auto").font(HearthFont.footnote.font(scale: textScale).weight(.bold))
+            Spacer(minLength: 5)
             Circle().fill(Color(argb: snap.autoOn ? 0xFF34C759 : 0xFF626A63))
                 .overlay(Circle().strokeBorder(ink.opacity(0.45), lineWidth: 0.7))
                 .frame(width: 8, height: 8)
         }
+        .padding(.leading, 9).padding(.trailing, 6)
         .foregroundStyle(ink).frame(width: 62, height: 22)
-        .background(ink.opacity(0.08), in: Capsule())
-        .overlay(Capsule().strokeBorder(ink.opacity(0.23), lineWidth: 1))
+        .background(ink.opacity(0.14), in: Capsule())
     }
 
     @ViewBuilder private var autoPill: some View {

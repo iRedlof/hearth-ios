@@ -35,6 +35,8 @@ public struct CpSnapshot: Sendable, Equatable, Codable {
     public var statusDescription: String? = nil
     /// The account's name ("driver"), signed in or not, for the rail's footer. Nil when unknown.
     public var accountName: String? = nil
+    /// The state word above a timed rail's countdown, in ChargePoint's own words ("You're up", "On hold").
+    public var railHeadline: String? = nil
 
     public init(site: String, account: String, bigAnswer: String, unit: String, sub: String,
                 plugsFree: String?, autoOn: Bool, actionLabel: String, keys: [CpKey] = [],
@@ -59,6 +61,9 @@ public struct CpSnapshot: Sendable, Equatable, Codable {
         keys: [CpKey(command: "accept", label: "Accept"), CpKey(command: "snooze", label: "Snooze")],
         deadline: Date().addingTimeInterval(165), goTo: "MG-29 P3").withAccountName("driver")
 
+    func withRailHeadline(_ word: String?) -> CpSnapshot {
+        var copy = self; copy.railHeadline = word; return copy
+    }
     func withAccountName(_ name: String?) -> CpSnapshot {
         var copy = self; copy.accountName = name; return copy
     }
