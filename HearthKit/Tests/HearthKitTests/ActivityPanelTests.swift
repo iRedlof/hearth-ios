@@ -96,7 +96,7 @@ struct ActivityPanelTests {
     @Test("Not set up and loading")
     func prompts() {
         let setup = panel(ActivitySnapshot(items: [], checkedAt: "", state: .setup))
-        #expect(setup.rail == panelSetupRail(icon: "clock.arrow.circlepath"))
+        #expect(setup.rail == panelConnectRail(icon: "clock.arrow.circlepath"))
         #expect(setup.prompt == PanelPrompt(message: "Connect Home Assistant", action: .connect, keyOnly: true))
         #expect(panel(.loading).rail == panelCheckingRail(icon: "clock.arrow.circlepath"))
     }

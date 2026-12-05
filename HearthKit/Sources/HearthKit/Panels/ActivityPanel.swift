@@ -104,7 +104,7 @@ private func activityRail(_ state: TileSnapshotState, latest: ActivityItem?,
     let icon = ActivityPanelCopy.icon
     switch state {
     case .setup:
-        return panelSetupRail(icon: icon)
+        return panelConnectRail(icon: icon)
     case .loading:
         return panelCheckingRail(icon: icon)
     case .failed, .ready, .empty, .choose:

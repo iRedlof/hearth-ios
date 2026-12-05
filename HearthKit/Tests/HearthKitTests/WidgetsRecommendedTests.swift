@@ -160,4 +160,25 @@ struct WidgetsRecommendedTests {
         #expect(tightTruncationCandidates("A") == ["A"])
         #expect(tightTruncationCandidates(String(repeating: "x", count: 200)).count == tightTruncationCandidateLimit + 1)
     }
+
+    @Test("The Thermostat rail's sensor rows each keep their own reading")
+    func thermostatRowsAreDistinct() throws {
+        func reading(_ id: String, _ raw: [String: Any]) throws -> HaStateReading {
+            HaStateReading(entityID: id, json: String(decoding: try JSONSerialization.data(withJSONObject: raw), as: UTF8.self),
+                           checkedAt: now)
+        }
+        let ids = ["sensor.outside", "sensor.bedroom", "sensor.thermo"]
+        var readings = [String: HaStateReading]()
+        readings["climate.t"] = try reading("climate.t", ["entity_id": "climate.t", "state": "heat",
+            "attributes": ["temperature_unit": "°F", "current_temperature": 65, "temperature": 68,
+                           "hvac_modes": ["off", "heat"], "hvac_action": "heating"]])
+        for (id, (name, value)) in zip(ids, [("Outside", "48"), ("Bedroom", "67.5"), ("Thermo", "69.5")]) {
+            readings[id] = try reading(id, ["entity_id": id, "state": value,
+                "attributes": ["friendly_name": name, "unit_of_measurement": "°F"]])
+        }
+        let snapshot = ThermostatFetchResult(entityID: "climate.t", sensorIDs: ids, readings: readings)
+            .snapshot(now: now, zone: TimeZone(identifier: "UTC")!, locale: Locale(identifier: "en_US"))
+        #expect(snapshot.sensors.map(\.name) == ["Outside", "Bedroom", "Thermo"])
+        #expect(snapshot.sensors.map(\.value) == ["48°", "67.5°", "69.5°"])
+    }
 }

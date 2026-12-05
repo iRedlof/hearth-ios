@@ -72,7 +72,7 @@ struct LightsPanelTests {
     @Test("Not set up")
     func setup() {
         let panel = lightsPanel(LightsSnapshot(summary: lightsSummary([], now: now), checkedAt: "", state: .setup))
-        #expect(panel.rail == panelSetupRail(icon: "lightbulb.fill"))
+        #expect(panel.rail == panelConnectRail(icon: "lightbulb.fill"))
         #expect(panel.prompt == PanelPrompt(message: "Connect Home Assistant", action: .connect, keyOnly: true))
         #expect(panel.tiles.isEmpty)
         #expect(panel.checked == nil)

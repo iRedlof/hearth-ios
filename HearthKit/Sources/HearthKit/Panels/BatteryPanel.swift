@@ -59,7 +59,7 @@ private func batteryRail(_ snap: BatterySnapshot) -> PanelRail {
     let icon = anyLow ? BatteryPanelCopy.lowIcon : BatteryPanelCopy.goodIcon
     switch snap.state {
     case .setup:
-        return panelSetupRail(icon: BatteryPanelCopy.setupIcon)
+        return panelConnectRail(icon: BatteryPanelCopy.setupIcon)
     case .loading:
         return panelCheckingRail(icon: BatteryPanelCopy.goodIcon)
     case .failed:

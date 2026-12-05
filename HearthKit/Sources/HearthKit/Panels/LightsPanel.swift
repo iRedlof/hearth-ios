@@ -41,7 +41,7 @@ private func lightsRail(_ state: TileSnapshotState, tiles: [PanelTile], lastOn: 
     let ofDetail = "of \(PanelCopy.counted(counts.total, LightsPanelCopy.noun))"
     switch state {
     case .setup:
-        return panelSetupRail(icon: LightsPanelCopy.onIcon)
+        return panelConnectRail(icon: LightsPanelCopy.onIcon)
     case .loading:
         return panelCheckingRail(icon: LightsPanelCopy.offIcon)
     case .failed:

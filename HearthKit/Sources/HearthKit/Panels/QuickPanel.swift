@@ -48,7 +48,7 @@ private func quickRail(_ state: TileSnapshotState, tiles: [PanelTile]) -> PanelR
     let icon = QuickPanelCopy.icon
     switch state {
     case .setup:
-        return panelSetupRail(icon: icon)
+        return panelConnectRail(icon: icon)
     case .loading:
         return panelCheckingRail(icon: icon)
     case .failed:

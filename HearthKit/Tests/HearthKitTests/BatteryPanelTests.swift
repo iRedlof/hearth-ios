@@ -70,7 +70,7 @@ struct BatteryPanelTests {
     @Test("Not set up, loading, none found")
     func prompts() {
         let setup = batteryPanel(BatterySnapshot(summary: batterySummary([]), checkedAt: "", state: .setup))
-        #expect(setup.rail == panelSetupRail(icon: "battery.100"))
+        #expect(setup.rail == panelConnectRail(icon: "battery.100"))
         #expect(setup.prompt == PanelPrompt(message: "Connect Home Assistant", action: .connect, keyOnly: true))
         #expect(batteryPanel(.loading).rail == panelCheckingRail(icon: "battery.100"))
         let none = batteryPanel(BatterySnapshot(summary: batterySummary([]), checkedAt: "9:41 AM", state: .empty))

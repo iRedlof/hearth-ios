@@ -51,7 +51,7 @@ struct FavouritesPanelTests {
     @Test("Not set up and nothing chosen")
     func prompts() {
         let setup = favouritesPanel(FavSnapshot(items: [], checkedAt: "", state: .setup))
-        #expect(setup.rail == panelSetupRail(icon: "star.fill"))
+        #expect(setup.rail == panelConnectRail(icon: "star.fill"))
         let choose = favouritesPanel(FavSnapshot(items: [], checkedAt: "", state: .choose))
         #expect(choose.rail == PanelRail(icon: "star.fill", word: "None yet", detail: "Choose favourites", tone: .unknown))
         #expect(choose.prompt == PanelPrompt(message: "Choose your favourites", action: .openSettings))

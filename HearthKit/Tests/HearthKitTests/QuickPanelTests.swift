@@ -47,7 +47,7 @@ struct QuickPanelTests {
     @Test("Not set up, nothing chosen, loading")
     func prompts() {
         let setup = quickPanel(QuickSnapshot(keys: [], checkedAt: "", state: .setup))
-        #expect(setup.rail == panelSetupRail(icon: "bolt.fill"))
+        #expect(setup.rail == panelConnectRail(icon: "bolt.fill"))
         #expect(setup.prompt == PanelPrompt(message: "Connect Home Assistant", action: .connect, keyOnly: true))
         let choose = quickPanel(QuickSnapshot(keys: [], checkedAt: "", state: .choose))
         #expect(choose.rail == PanelRail(icon: "bolt.fill", word: "No actions", detail: "Choose scripts", tone: .unknown))

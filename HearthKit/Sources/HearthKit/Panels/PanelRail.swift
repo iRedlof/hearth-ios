@@ -18,8 +18,10 @@ public enum PanelTone {
 /// Wording shared by every two-panel widget.
 public enum PanelCopy {
     public static let setupWord = "Set up"
-    /// What is missing, said once on the rail; the Connect key and the whole card open setup.
-    public static let setupDetail = "Connect Home Assistant"
+    /// The cards' setup rail (Alarm, Thermostat, Car), as the owner approved it.
+    public static let setupDetail = "Tap to connect"
+    /// The two-panel widgets' setup rail: what is missing, said once; the body shows only the key.
+    public static let setupConnectDetail = "Connect Home Assistant"
     public static let connectHome = "Connect Home Assistant"
     public static let checking = "Checking…"
     public static let unavailable = "Unavailable"
@@ -54,9 +56,15 @@ public struct PanelRail: Sendable, Equatable {
     public var wordLines: Int { word.count > Self.longestOneLineWord ? 2 : 1 }
 }
 
-/// Not set up: the same words on every rail, apart from its glyph.
+/// Not set up: the same words on every card's rail, apart from its glyph.
 public func panelSetupRail(icon: String) -> PanelRail {
     PanelRail(icon: icon, word: PanelCopy.setupWord, detail: PanelCopy.setupDetail, tone: PanelTone.neutral)
+}
+
+/// Not set up, on a two-panel widget (Lights, Quick actions, Favourites, Activity, Batteries): the
+/// rail says what is missing, since the body shows only the Connect key.
+public func panelConnectRail(icon: String) -> PanelRail {
+    PanelRail(icon: icon, word: PanelCopy.setupWord, detail: PanelCopy.setupConnectDetail, tone: PanelTone.neutral)
 }
 
 /// The first read is still on its way.

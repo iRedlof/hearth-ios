@@ -49,7 +49,7 @@ private func favouritesRail(_ state: TileSnapshotState, tiles: [PanelTile]) -> P
     let counts = PanelTileCounts(tiles)
     switch state {
     case .setup:
-        return panelSetupRail(icon: icon)
+        return panelConnectRail(icon: icon)
     case .loading:
         return panelCheckingRail(icon: icon)
     case .failed:
