@@ -66,14 +66,17 @@ struct BeaconPanelTile: View {
             .foregroundStyle(ink)
     }
 
-    /// The state line. With a tie-breaker ("On · 80% · Fixture 3") it may shrink as "Unavailable"
-    /// does; if it still does not fit, the tie-breaker goes whole rather than being cut mid-word.
+    /// The state line. With a tie-breaker, identity beats detail: each shorter line
+    /// (`readingLines`: "On · 80% · Fixture 3", "On · Fixture 3", "Fixture 3") is tried at full
+    /// size, then each at the allowed shrink; the tie-breaker alone stays as the last resort.
     @ViewBuilder private var reading: some View {
         if tile.tieBreaker != nil {
+            let lines = tile.readingLines
+            // Every line at full size, then every line shrunk; one list so each choice has its own id.
+            let choices = [CGFloat(1), PanelMetrics.readingShrink].flatMap { scale in lines.map { ($0, scale) } }
             ViewThatFits(in: .horizontal) {
-                readingText(tile.readingLine).fixedSize()
-                readingText(tile.readingLine, scale: PanelMetrics.readingShrink).fixedSize()
-                readingText(tile.reading).minimumScaleFactor(PanelMetrics.readingShrink)
+                ForEach(choices.indices, id: \.self) { readingText(choices[$0].0, scale: choices[$0].1).fixedSize() }
+                readingText(lines.last ?? tile.reading).minimumScaleFactor(PanelMetrics.readingShrink)
             }
         } else if !tile.reading.isEmpty {
             readingText(tile.reading).minimumScaleFactor(PanelMetrics.readingShrink)

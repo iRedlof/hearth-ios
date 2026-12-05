@@ -27,8 +27,8 @@ public struct PanelTile: Sendable, Equatable, Identifiable {
         self.tieBreaker = tieBreaker
     }
 
-    /// Its second line with the tie-breaker after the state ("On · 80% · Fixture 3").
-    public var readingLine: String { tileReadingLine(reading: reading, tieBreaker: tieBreaker) }
+    /// Its second line, most complete first; the tie-breaker is in every one (`tileReadingLines`).
+    public var readingLines: [String] { tileReadingLines(reading: reading, tieBreaker: tieBreaker) }
 }
 
 /// The tiles as a widget shows them (TIS40): never a raw entity id for a name, and a tie-breaker on

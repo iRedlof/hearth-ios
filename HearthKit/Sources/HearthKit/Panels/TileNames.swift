@@ -40,41 +40,63 @@ private func tileNameKey(_ name: String) -> String {
     name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 }
 
-/// For each item, in order: nil while no other item on the widget shows the same name; otherwise
-/// its area, when Home Assistant gives one that no other same-named item shares, else its cleaned
-/// id without the words its name already says ("light.desk_lamp_2" named "Desk lamp" → "2"), as
-/// Android does, so it stays short; the whole cleaned id if that short form would itself be shared.
-/// Whole words only.
+/// For each item, in order: nil while no other item on the widget shows the same name. Otherwise
+/// each same-named item gets one of, in turn, the first set that tells every one of them apart
+/// without repeating the name:
+/// 1. its area, when Home Assistant gives one no sibling shares, else its cleaned id less the words
+///    its name already says ("light.desk_lamp_2" named "Desk lamp" → "2"), as Android does;
+/// 2. the same with the whole cleaned id;
+/// 3. its position among them in the widget's order: "1", "2", "3"…
 public func tileTieBreakers(_ items: [TileNameItem]) -> [String?] {
-    let groups = Dictionary(grouping: items, by: { tileNameKey($0.name) })
-    return items.map { item in
-        let group = groups[tileNameKey(item.name)] ?? []
-        guard group.count > 1 else { return nil }
-        if let area = item.area?.trimmingCharacters(in: .whitespacesAndNewlines), !area.isEmpty,
-           group.filter({ tileNameKey($0.area ?? "") == tileNameKey(area) }).count == 1 {
-            return area
-        }
-        let short = tileIdTieBreaker(id: item.id, name: item.name)
-        let shared = group.filter { tileNameKey(tileIdTieBreaker(id: $0.id, name: $0.name)) == tileNameKey(short) }
-        return shared.count == 1 ? short : tileCleanedId(item.id)
+    let groups = Dictionary(grouping: items.indices, by: { tileNameKey(items[$0].name) })
+    var ties = [String?](repeating: nil, count: items.count)
+    for indices in groups.values where indices.count > 1 {
+        let group = indices.sorted().map { items[$0] }
+        let chosen = tileDistinct(group, group.map { tileAreaOrId($0, in: group, id: tileIdTieBreaker) })
+            ?? tileDistinct(group, group.map { tileAreaOrId($0, in: group, id: { id, _ in tileCleanedId(id) }) })
+            ?? group.indices.map { String($0 + 1) }
+        zip(indices.sorted(), chosen).forEach { ties[$0] = $1 }
     }
+    return ties
 }
 
-/// The cleaned id, less the words the name already says; all of it when the name says every word.
-private func tileIdTieBreaker(id: String, name: String) -> String {
+/// An item's area when no sibling shares it, else what `id` makes of its entity id (nil: nothing).
+private func tileAreaOrId(_ item: TileNameItem, in group: [TileNameItem],
+                          id: (String, String) -> String?) -> String? {
+    if let area = item.area?.trimmingCharacters(in: .whitespacesAndNewlines), !area.isEmpty,
+       group.filter({ tileNameKey($0.area ?? "") == tileNameKey(area) }).count == 1 {
+        return area
+    }
+    return id(item.id, item.name)
+}
+
+/// The tie-breakers when every one exists, none repeats its item's name, and no two are the same.
+private func tileDistinct(_ group: [TileNameItem], _ ties: [String?]) -> [String]? {
+    let found = ties.compactMap { $0 }.filter { !$0.isEmpty }
+    guard found.count == group.count,
+          zip(group, found).allSatisfy({ tileNameKey($0.name) != tileNameKey($1) }),
+          Set(found.map(tileNameKey)).count == found.count else { return nil }
+    return found
+}
+
+/// The cleaned id, less the words the name already says; nil when it says nothing more.
+private func tileIdTieBreaker(id: String, name: String) -> String? {
     let said = Set(name.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
-    let words = tileCleanedId(id).split(separator: " ")
-    let left = words.filter { !said.contains($0.lowercased()) }
-    guard !left.isEmpty, left.count < words.count else { return tileCleanedId(id) }
+    let left = tileCleanedId(id).split(separator: " ").filter { !said.contains($0.lowercased()) }
+    guard !left.isEmpty else { return nil }
     let joined = left.joined(separator: " ")
     return joined.prefix(1).uppercased() + joined.dropFirst()
 }
 
-/// The second line with its tie-breaker after the state ("On · 80% · Fixture 3"); the state alone
-/// when there is none.
-public func tileReadingLine(reading: String, tieBreaker: String?) -> String {
-    guard let tieBreaker, !tieBreaker.isEmpty else { return reading }
-    return reading.isEmpty ? tieBreaker : reading + TileNameCopy.separator + tieBreaker
+/// The second line with its tie-breaker, most complete first, for a view that keeps the first that
+/// fits. Identity beats detail: the details after the state word go first ("On · 80% · Fixture 3"
+/// → "On · Fixture 3"), then the state word ("Fixture 3"); the tie-breaker is never dropped.
+/// Without a tie-breaker, the state line alone.
+public func tileReadingLines(reading: String, tieBreaker: String?) -> [String] {
+    guard let tieBreaker, !tieBreaker.isEmpty else { return [reading] }
+    let parts = reading.components(separatedBy: TileNameCopy.separator).filter { !$0.isEmpty }
+    let kept = stride(from: parts.count, through: 0, by: -1).map { Array(parts.prefix($0)) }
+    return kept.map { ($0 + [tieBreaker]).joined(separator: TileNameCopy.separator) }
 }
 
 /// "Fixture battery 1" → "Fixture battery 1 · ": the tie-breaker a list row shows before its name.

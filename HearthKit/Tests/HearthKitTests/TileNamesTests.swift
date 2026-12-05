@@ -67,21 +67,58 @@ struct TileNamesTests {
         #expect(tileDisplayName(id: "light.fixture_1", name: "Kitchen") == "Kitchen")
     }
 
-    @Test("The tie-breaker goes after the state on the second line, whole")
+    @Test("The tie-breaker goes after the state, whole; no tie-breaker leaves the state alone")
     func readingLine() {
-        #expect(tileReadingLine(reading: "On · 80%", tieBreaker: nil) == "On · 80%")
-        #expect(tileReadingLine(reading: "On · 80%", tieBreaker: "Fixture 3") == "On · 80% · Fixture 3")
-        #expect(tileReadingLine(reading: "", tieBreaker: "Fixture 3") == "Fixture 3")
+        #expect(tileReadingLines(reading: "On · 80%", tieBreaker: nil) == ["On · 80%"])
+        #expect(tileReadingLines(reading: "On · 80%", tieBreaker: "Fixture 3").first == "On · 80% · Fixture 3")
+        #expect(tileReadingLines(reading: "", tieBreaker: "Fixture 3") == ["Fixture 3"])
         #expect(tileRowPrefix("Fixture battery 1") == "Fixture battery 1 · ")
         #expect(tileRowPrefix(nil) == nil)
     }
 
+    @Test("Identity beats detail: the level goes first, then the state word, never the tie-breaker")
+    func readingPriority() {
+        #expect(tileReadingLines(reading: "On · 80%", tieBreaker: "Fixture 3")
+            == ["On · 80% · Fixture 3", "On · Fixture 3", "Fixture 3"])
+        #expect(tileReadingLines(reading: "Never run", tieBreaker: "2") == ["Never run · 2", "2"])
+        #expect(tileReadingLines(reading: "Unavailable", tieBreaker: "Office") == ["Unavailable · Office", "Office"])
+        let lines = tileReadingLines(reading: "On · 80% · Since 9 PM", tieBreaker: "Hall")
+        #expect(lines == ["On · 80% · Since 9 PM · Hall", "On · 80% · Hall", "On · Hall", "Hall"])
+        #expect(lines.allSatisfy { $0.hasSuffix("Hall") })
+    }
+
     @Test("Words the name already says are left out of the id tie-breaker, as on Android")
     func shortIdTieBreaker() {
-        let items = [TileNameItem(id: "light.desk_lamp", name: "Desk lamp"),
-                     TileNameItem(id: "light.desk_lamp_2", name: "Desk lamp"),
+        let items = [TileNameItem(id: "light.desk_lamp_2", name: "Desk lamp"),
                      TileNameItem(id: "light.desk_lamp_office", name: "Desk Lamp")]
-        #expect(tileTieBreakers(items) == ["Desk lamp", "2", "Office"])
+        #expect(tileTieBreakers(items) == ["2", "Office"])
+    }
+
+    @Test("An id that adds nothing beyond the name numbers every duplicate in widget order")
+    func numberedWhenIdRepeatsName() {
+        let items = [TileNameItem(id: "switch.coffee_maker", name: "Coffee maker"),
+                     TileNameItem(id: "switch.kettle", name: "Kettle"),
+                     TileNameItem(id: "switch.coffee_maker_2", name: "Coffee maker"),
+                     TileNameItem(id: "switch.coffee_maker_3", name: "coffee maker")]
+        let ties = tileTieBreakers(items)
+        #expect(ties == ["1", nil, "2", "3"])
+        #expect(!ties.contains("Coffee maker"))
+    }
+
+    @Test("Numbering applies per name; other duplicate names keep their id tie-breakers")
+    func numberingIsPerGroup() {
+        let items = [TileNameItem(id: "switch.fan", name: "Fan"), TileNameItem(id: "switch.fan_2", name: "Fan"),
+                     TileNameItem(id: "light.fixture_1", name: "Lamp"), TileNameItem(id: "light.fixture_2", name: "Lamp")]
+        #expect(tileTieBreakers(items) == ["1", "2", "Fixture 1", "Fixture 2"])
+    }
+
+    @Test("Every duplicate gets a distinct tie-breaker that never repeats its name")
+    func alwaysDistinct() {
+        let items = (1...12).map { TileNameItem(id: "switch.lamp" + ($0 == 1 ? "" : "_\($0)"), name: "Lamp") }
+        let ties = tileTieBreakers(items).compactMap { $0 }
+        #expect(ties.count == 12)
+        #expect(Set(ties).count == 12)
+        #expect(!ties.contains { $0.lowercased() == "lamp" })
     }
 
     @Test("A short tie-breaker two items would share falls back to their whole cleaned ids")
@@ -102,7 +139,7 @@ struct TileNamesTests {
         #expect(tiles["light.kitchen"]?.tieBreaker == nil)
         #expect(tiles["light.fixture_1"]?.tieBreaker == "Fixture 1")
         #expect(tiles["light.fixture_2"]?.tieBreaker == "Fixture 2")
-        #expect(tiles["light.fixture_1"]?.readingLine == "On · 80% · Fixture 1")
+        #expect(tiles["light.fixture_1"]?.readingLines == ["On · 80% · Fixture 1", "On · Fixture 1", "Fixture 1"])
     }
 
     @Test("Batteries with the same name get a tie-breaker before the name")
