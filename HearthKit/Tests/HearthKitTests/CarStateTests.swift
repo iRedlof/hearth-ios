@@ -43,6 +43,13 @@ final class CarStateTests: XCTestCase {
         carView(car(overrides), now: now, zone: zone, locale: loc, stale: stale)
     }
 
+    func testCabinAndOutsideUseABareDegreeAsTheThermostatDoes() {
+        let snapshot = carSnapshot(car(["sensor.inside_temperature": "68.9"]), now: now, stale: false,
+                                   checkedAt: now, zone: zone, locale: loc)
+        XCTAssertTrue(snapshot.cabin.hasSuffix("°"), snapshot.cabin)
+        XCTAssertFalse(snapshot.cabin.contains("F"), snapshot.cabin)
+    }
+
     func test01_noCarIsNone() {
         XCTAssertNil(carFromTemplate(#"{"found": false}"#))
     }

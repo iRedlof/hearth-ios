@@ -218,7 +218,7 @@ public struct AlarmBeaconView: View {
                 Text(LockAction.unlock.label).hidden()
                 TightEllipsis.text(text, pointSize: HearthFont.groupLabel.pointSize(scale: textScale))
             }
-            .font(HearthFont.groupLabel.font(scale: textScale).weight(.semibold)).lineLimit(1)
+            .font(HearthFont.groupLabel.font(scale: textScale).weight(PanelMetrics.keyLabelWeight)).lineLimit(1)
                 .foregroundStyle(tint ?? surfaceInk).padding(.horizontal, AlarmDoorRowsMetrics.buttonHorizontalPadding)
                 .frame(height: Self.doorButtonHeight)
                 .background(Color(argb: look.chip),

@@ -3,9 +3,44 @@ import Foundation
 /// A script key on the Quick widget.
 public struct QuickKey: Sendable, Equatable {
     public let id: String; public let name: String; public let available: Bool
-    public init(id: String, name: String, available: Bool = true) {
-        self.id = id; self.name = name; self.available = available
+    /// When the script last ran ("Last: 9:05 PM", "Never run"), worded when it was read.
+    public let lastRun: String
+    public init(id: String, name: String, available: Bool = true, lastRun: String = quickNeverRun) {
+        self.id = id; self.name = name; self.available = available; self.lastRun = lastRun
     }
+}
+
+public let quickNeverRun = "Never run"
+
+/// "Last: 9:05 PM" (today), "Last: yesterday 8:35 PM", "Last: Sat 8:35 PM" (this week),
+/// "Last: Aug 9", or "Never run": Android's `lastRunLabel`, word for word.
+public func quickLastRunLabel(_ at: Date?, now: Date, zone: TimeZone = .current, locale: Locale = .current) -> String {
+    guard let at else { return quickNeverRun }
+    var calendar = Calendar(identifier: .gregorian); calendar.timeZone = zone
+    let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: at), to: calendar.startOfDay(for: now)).day ?? 0
+    let time = HearthTimeFormatter.shortTime(at, locale: locale, timeZone: zone)
+    func formatted(_ pattern: String) -> String {
+        let formatter = DateFormatter(); formatter.timeZone = zone; formatter.locale = locale
+        formatter.dateFormat = pattern
+        return formatter.string(from: at)
+    }
+    switch days {
+    case 0: return "Last: \(time)"
+    case 1: return "Last: yesterday \(time)"
+    case 2...6: return "Last: \(formatted("EEE")) \(time)"
+    default: return "Last: \(formatted("MMM d"))"
+    }
+}
+
+/// A script's `last_triggered` time, when Home Assistant has one.
+func quickLastTriggered(_ object: [String: Any]) -> Date? {
+    guard let attributes = object["attributes"] as? [String: Any],
+          let value = attributes["last_triggered"] as? String else { return nil }
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    if let date = formatter.date(from: value) { return date }
+    formatter.formatOptions = [.withInternetDateTime]
+    return formatter.date(from: value)
 }
 
 public struct QuickSnapshot: Sendable, Equatable {
@@ -64,7 +99,8 @@ public func mapQuickSnapshot(_ config: HaConfig?, replies: [String: Result<Strin
             let object = try tileStateObject(json, id: id)
             let name = friendlyName(ofStateJson: json) ?? scriptShortName(id)
             keys.append(QuickKey(id: id, name: name, available: id.hasPrefix("script.") &&
-                                 ["on", "off"].contains(object["state"] as? String ?? "")))
+                                 ["on", "off"].contains(object["state"] as? String ?? ""),
+                                 lastRun: quickLastRunLabel(quickLastTriggered(object), now: now)))
             succeeded = true
         } catch {
             keys.append(QuickKey(id: id, name: scriptShortName(id), available: false))

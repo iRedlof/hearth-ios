@@ -18,7 +18,7 @@ struct BatteryPanelTests {
     @Test("All good is green and counts what is tracked")
     func allGood() {
         let panel = batteryPanel(snapshot([92, 78, 64, 88]))
-        #expect(panel.rail == PanelRail(icon: "battery.100", word: "All good", detail: "4 tracked", tone: .calm))
+        #expect(panel.rail == PanelRail(icon: "battery.100", word: "All good", detail: "of 4 tracked", tone: .calm))
         #expect(panel.rows.map(\.name) == ["Living Room Remote", "Backyard Motion", "Garage Sensor", "Front Door Lock"])
         #expect(panel.rows.map(\.reading) == ["64%", "78%", "88%", "92%"])
         #expect(panel.rows.allSatisfy { $0.tone == .normal })
@@ -26,11 +26,11 @@ struct BatteryPanelTests {
         #expect(panel.checked == "9:41 AM")
     }
 
-    @Test("Low is amber and names what is low")
+    @Test("Low is amber; the rail counts, and the list sorted lowest first names them")
     func low() {
         let panel = batteryPanel(snapshot([24, 61, 88, nil]))
         #expect(panel.rail == PanelRail(icon: "battery.25", word: "1 low",
-                                        detail: "Front Door Lock 24% · 1 unavailable", tone: .warn))
+                                        detail: "of 4 tracked · 1 unavailable", tone: .warn))
         #expect(panel.rows.map(\.tone) == [.low, .unavailable, .normal, .normal])
         #expect(panel.rows.map(\.reading) == ["24%", "Unavailable", "61%", "88%"])
         #expect(panel.rows.map(\.emphasised) == [true, false, false, false])
@@ -47,17 +47,16 @@ struct BatteryPanelTests {
     @Test("Batteries that stopped reporting, with none low, are neutral")
     func unavailableOnly() {
         let panel = batteryPanel(snapshot([nil, 61]))
-        #expect(panel.rail == PanelRail(icon: "battery.100", word: "1 unavailable", detail: "2 tracked", tone: .unknown))
+        #expect(panel.rail == PanelRail(icon: "battery.100", word: "1 unavailable", detail: "of 2 tracked · 1 unavailable", tone: .unknown))
     }
 
     @Test("Unreachable keeps the last-known answer and levels on a neutral rail")
     func failed() {
         let panel = batteryPanel(snapshot([9, 24, 61, 88], state: .failed, error: unreachable))
-        #expect(panel.rail == PanelRail(icon: "battery.25", word: "2 low",
-                                        detail: "Front Door Lock 9%, Backyard Motion 24%", tone: .unknown))
-        #expect(panel.notice == unreachable)
+        #expect(panel.rail == PanelRail(icon: "battery.25", word: "2 low", detail: "of 4 tracked", tone: .unknown))
+        #expect(panel.notice == "\(unreachable) · last checked 9:41 AM")
         #expect(panel.rows.map(\.reading) == ["9%", "24%", "61%", "88%"])
-        #expect(panel.checked == "9:41 AM")
+        #expect(panel.checked == nil)
     }
 
     @Test("Unreachable with nothing last known")
@@ -71,18 +70,22 @@ struct BatteryPanelTests {
     @Test("Not set up, loading, none found")
     func prompts() {
         let setup = batteryPanel(BatterySnapshot(summary: batterySummary([]), checkedAt: "", state: .setup))
-        #expect(setup.rail == panelSetupRail(icon: "minus.plus.batteryblock.fill"))
-        #expect(setup.prompt == PanelPrompt(message: "Connect Home Assistant", action: .connect))
+        #expect(setup.rail == panelConnectRail(icon: "battery.100"))
+        #expect(setup.prompt == PanelPrompt(message: "Connect Home Assistant", action: .connect, keyOnly: true))
         #expect(batteryPanel(.loading).rail == panelCheckingRail(icon: "battery.100"))
         let none = batteryPanel(BatterySnapshot(summary: batterySummary([]), checkedAt: "9:41 AM", state: .empty))
         #expect(none.rail == PanelRail(icon: "battery.100", word: "No batteries", detail: "", tone: .unknown))
         #expect(none.prompt == PanelPrompt(message: "No batteries found", action: nil))
     }
 
-    @Test("Three rows, then how many more")
+    @Test("One left over is shown, never \"+1 more\"; the more line counts the unavailable it hides")
     func paging() {
-        let page = panelPage(batteryPanel(snapshot([92, 78, 64, 88])).rows, limit: PanelLimits.maxRows)
-        #expect(page.shown.count == 3)
-        #expect(page.moreLabel == "+1 more")
+        let rows = batteryPanel(snapshot([92, 78, 64, 88])).rows
+        #expect(panelRowPage(rows, limit: 3).shown.count == 4)
+        let mixed = batteryPanel(snapshot([9, 24, 61, nil, nil])).rows
+        let page = panelRowPage(mixed, limit: 2)
+        #expect(page.moreLabel == "+3 more")
+        #expect(batteryMoreLabel(mixed, page: page) == "+3 more · 2 unavailable")
+        #expect(batteryMoreLabel(rows, page: panelRowPage(rows, limit: 4)) == nil)
     }
 }

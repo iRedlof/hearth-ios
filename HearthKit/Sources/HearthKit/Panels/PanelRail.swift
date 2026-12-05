@@ -18,13 +18,18 @@ public enum PanelTone {
 /// Wording shared by every two-panel widget.
 public enum PanelCopy {
     public static let setupWord = "Set up"
+    /// The cards' setup rail (Alarm, Thermostat, Car), as the owner approved it.
     public static let setupDetail = "Tap to connect"
+    /// The two-panel widgets' setup rail: what is missing, said once; the body shows only the key.
+    public static let setupConnectDetail = "Connect Home Assistant"
     public static let connectHome = "Connect Home Assistant"
     public static let checking = "Checking…"
     public static let unavailable = "Unavailable"
     public static let cantRead = "Can't read"
     public static let homeUnreachable = "Home is unreachable"
     public static let couldNotRead = "Couldn't read your home"
+    /// Joins the failure to the time of the last good read ("· last checked 8:00 AM").
+    public static let lastChecked = "last checked"
 
     /// "3 lights", "1 action".
     public static func counted(_ count: Int, _ noun: String) -> String {
@@ -43,16 +48,23 @@ public struct PanelRail: Sendable, Equatable {
         self.icon = icon; self.word = word; self.detail = detail; self.tone = tone
     }
 
-    /// The longest answer that still reads as one line ("4 actions", "Front Door").
-    static let longestOneLineWord = 10
+    /// The longest answer that still reads as one line, shrinking if it must ("4 actions",
+    /// "4 unavailable").
+    static let longestOneLineWord = 13
 
     /// A long answer ("3 not reporting") may wrap to two lines; a short one shrinks to stay on one.
     public var wordLines: Int { word.count > Self.longestOneLineWord ? 2 : 1 }
 }
 
-/// Not set up: the same words on every rail, apart from its glyph.
+/// Not set up: the same words on every card's rail, apart from its glyph.
 public func panelSetupRail(icon: String) -> PanelRail {
     PanelRail(icon: icon, word: PanelCopy.setupWord, detail: PanelCopy.setupDetail, tone: PanelTone.neutral)
+}
+
+/// Not set up, on a two-panel widget (Lights, Quick actions, Favourites, Activity, Batteries): the
+/// rail says what is missing, since the body shows only the Connect key.
+public func panelConnectRail(icon: String) -> PanelRail {
+    PanelRail(icon: icon, word: PanelCopy.setupWord, detail: PanelCopy.setupConnectDetail, tone: PanelTone.neutral)
 }
 
 /// The first read is still on its way.
@@ -60,15 +72,30 @@ public func panelCheckingRail(icon: String) -> PanelRail {
     PanelRail(icon: icon, word: PanelCopy.checking, detail: "", tone: PanelTone.neutral)
 }
 
-/// Home Assistant can't be reached: "3 not reporting" over "3 lights". With nothing last known
-/// there is no count to give, so the rail says the read failed.
-public func panelNotReportingRail(icon: String, count: Int, noun: String) -> PanelRail {
+/// Home Assistant can't be reached and nothing is known: "3 unavailable" over "of 3 lights", the
+/// tiles' own word, on one line. With nothing last known there is no count to give, so the rail
+/// says the read failed.
+public func panelNotReportingRail(icon: String, count: Int, ofDetail: String) -> PanelRail {
     guard count > 0 else {
         return PanelRail(icon: icon, word: PanelCopy.cantRead, detail: PanelCopy.homeUnreachable,
                          tone: PanelTone.neutral)
     }
-    return PanelRail(icon: icon, word: "\(count) not reporting", detail: PanelCopy.counted(count, noun),
+    return PanelRail(icon: icon, word: "\(count) \(PanelCopy.unavailable.lowercased())", detail: ofDetail,
                      tone: PanelTone.neutral)
+}
+
+/// The header's time while a read is good; nil while failing, when the time moves into the reason
+/// line instead (`panelFailureNotice`), so it is never shown as if fresh.
+public func panelHeaderChecked(_ checkedAt: String, failed: Bool) -> String? {
+    failed ? nil : panelCheckedTime(checkedAt)
+}
+
+/// The line under the header while items are last known: why, and when the last good read was
+/// ("Can't reach Home Assistant · last checked 8:00 AM").
+public func panelFailureNotice(error: String?, prompt: PanelPrompt?, checkedAt: String, failed: Bool) -> String? {
+    guard let notice = panelNotice(error: error, prompt: prompt) else { return nil }
+    guard failed, let time = panelCheckedTime(checkedAt) else { return notice }
+    return "\(notice) · \(PanelCopy.lastChecked) \(time)"
 }
 
 /// The tone of an on/off rail (Lights, Favourites): warm while anything is on, calm when all are

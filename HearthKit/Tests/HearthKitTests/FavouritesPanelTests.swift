@@ -34,7 +34,7 @@ struct FavouritesPanelTests {
     func failed() {
         let lastKnown = items.prefix(4).map { Fav(id: $0.id, name: $0.name, on: false, available: false) }
         let panel = favouritesPanel(FavSnapshot(items: lastKnown, checkedAt: "", state: .failed, error: unreachable))
-        #expect(panel.rail == PanelRail(icon: "star.fill", word: "4 not reporting", detail: "4 favourites", tone: .unknown))
+        #expect(panel.rail == PanelRail(icon: "star.fill", word: "4 unavailable", detail: "of 4", tone: .unknown))
         #expect(panel.notice == unreachable)
         #expect(panel.tiles.allSatisfy { !$0.live && !$0.lit && $0.reading == "Unavailable" })
     }
@@ -51,7 +51,7 @@ struct FavouritesPanelTests {
     @Test("Not set up and nothing chosen")
     func prompts() {
         let setup = favouritesPanel(FavSnapshot(items: [], checkedAt: "", state: .setup))
-        #expect(setup.rail == panelSetupRail(icon: "star.fill"))
+        #expect(setup.rail == panelConnectRail(icon: "star.fill"))
         let choose = favouritesPanel(FavSnapshot(items: [], checkedAt: "", state: .choose))
         #expect(choose.rail == PanelRail(icon: "star.fill", word: "None yet", detail: "Choose favourites", tone: .unknown))
         #expect(choose.prompt == PanelPrompt(message: "Choose your favourites", action: .openSettings))

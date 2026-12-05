@@ -21,9 +21,11 @@ public enum PanelAction: Sendable, Equatable {
 public struct PanelPrompt: Sendable, Equatable {
     public let message: String
     public let action: PanelAction?
+    /// The message is already on the rail ("Connect Home Assistant"): the body shows only the key.
+    public let keyOnly: Bool
 
-    public init(message: String, action: PanelAction?) {
-        self.message = message; self.action = action
+    public init(message: String, action: PanelAction?, keyOnly: Bool = false) {
+        self.message = message; self.action = action; self.keyOnly = keyOnly
     }
 }
 
@@ -35,7 +37,7 @@ public func panelPrompt(state: TileSnapshotState, error: String?, hasItems: Bool
                         choice: String, empty: String) -> PanelPrompt? {
     switch state {
     case .setup:
-        return PanelPrompt(message: PanelCopy.connectHome, action: .connect)
+        return PanelPrompt(message: PanelCopy.connectHome, action: .connect, keyOnly: true)
     case .choose:
         return PanelPrompt(message: choice, action: .openSettings)
     case .loading:

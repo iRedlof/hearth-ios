@@ -28,3 +28,20 @@ public func tightEllipsisParts(_ string: String) -> [TightEllipsisPart] {
         return dots + (text.isEmpty ? [] : [TightEllipsisPart(text)])
     }
 }
+
+/// The most cuts a truncating line offers its layout: enough for any name a tile or row holds.
+public let tightTruncationCandidateLimit = 80
+
+/// `string`, then each shorter cut of it ending in "…", longest first, for a view that keeps the
+/// first that fits. A cut never ends in a space before its "…"; a string that is already short
+/// enough is simply the first candidate.
+public func tightTruncationCandidates(_ string: String) -> [String] {
+    let characters = Array(string)
+    guard characters.count > 1 else { return [string] }
+    let cuts = stride(from: characters.count - 1, through: 1, by: -1).prefix(tightTruncationCandidateLimit).compactMap { length -> String? in
+        let head = String(characters.prefix(length)).trimmingCharacters(in: .whitespaces)
+        return head.isEmpty ? nil : head + ellipsis
+    }
+    var seen = Set<String>()
+    return ([string] + cuts).filter { seen.insert($0).inserted }
+}

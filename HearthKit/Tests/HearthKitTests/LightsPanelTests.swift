@@ -32,11 +32,11 @@ struct LightsPanelTests {
     func tiles() {
         let panel = lightsPanel(lights(three, pinned: ["light.living"]))
         #expect(panel.tiles.map(\.id) == ["light.desk", "light.kitchen", "light.living"])
-        #expect(panel.tiles.map(\.reading) == ["80%", "On", "Off"])
+        #expect(panel.tiles.map(\.reading) == ["On · 80%", "On", "Off"])
         #expect(panel.tiles.map(\.lit) == [true, true, false])
         #expect(panel.tiles.map(\.turnOn) == [false, false, true])
         #expect(panel.tiles.allSatisfy { $0.live })
-        #expect(panel.tiles.map(\.icon) == ["lightbulb.fill", "lightbulb.fill", "lightbulb"])
+        #expect(panel.tiles.map(\.icon) == ["lightbulb.fill", "lightbulb.fill", "lightbulb.fill"])
         #expect(panel.tiles.map(\.accentARGB) == [nil, 0xFF7FB0FF, nil])
     }
 
@@ -59,7 +59,7 @@ struct LightsPanelTests {
         let panel = lightsPanel(lights(three.map {
             Light(id: $0.id, name: $0.name, on: false, percent: nil, since: nil)
         }))
-        #expect(panel.rail == PanelRail(icon: "lightbulb", word: "All off", detail: "of 3 lights", tone: .calm))
+        #expect(panel.rail == PanelRail(icon: "lightbulb.fill", word: "All off", detail: "of 3 lights", tone: .calm))
     }
 
     @Test("One light reads in the singular")
@@ -72,8 +72,8 @@ struct LightsPanelTests {
     @Test("Not set up")
     func setup() {
         let panel = lightsPanel(LightsSnapshot(summary: lightsSummary([], now: now), checkedAt: "", state: .setup))
-        #expect(panel.rail == panelSetupRail(icon: "lightbulb.fill"))
-        #expect(panel.prompt == PanelPrompt(message: "Connect Home Assistant", action: .connect))
+        #expect(panel.rail == panelConnectRail(icon: "lightbulb.fill"))
+        #expect(panel.prompt == PanelPrompt(message: "Connect Home Assistant", action: .connect, keyOnly: true))
         #expect(panel.tiles.isEmpty)
         #expect(panel.checked == nil)
     }
@@ -83,7 +83,7 @@ struct LightsPanelTests {
         let lastKnown = three.map { Light(id: $0.id, name: $0.name, on: false, percent: nil, since: nil, available: false) }
         let panel = lightsPanel(LightsSnapshot(summary: lightsSummary(lastKnown, now: now), checkedAt: "",
                                                state: .failed, error: unreachable))
-        #expect(panel.rail == PanelRail(icon: "lightbulb", word: "3 not reporting", detail: "3 lights", tone: .unknown))
+        #expect(panel.rail == PanelRail(icon: "lightbulb.fill", word: "3 unavailable", detail: "of 3 lights", tone: .unknown))
         #expect(panel.notice == unreachable)
         #expect(panel.prompt == nil)
         #expect(panel.tiles.count == 3)
@@ -91,17 +91,19 @@ struct LightsPanelTests {
         #expect(panel.checked == nil)
     }
 
-    @Test("A failed snapshot never offers a toggle, even for a light it still calls available")
+    @Test("A failed snapshot never offers a toggle, and keeps the last-known answer on a neutral rail")
     func failedNeverLive() {
         let panel = lightsPanel(lights(three, state: .failed, error: unreachable))
         #expect(panel.tiles.allSatisfy { !$0.live && $0.reading == "Unavailable" })
-        #expect(panel.rail.word == "3 not reporting")
+        #expect(panel.rail == PanelRail(icon: "lightbulb.fill", word: "2 on", detail: "of 3 lights", tone: .unknown))
+        #expect(panel.checked == nil)
+        #expect(panel.notice == "\(unreachable) · last checked 10:00 AM")
     }
 
     @Test("Unreachable with nothing last known says the read failed")
     func failedEmpty() {
         let panel = lightsPanel(lights([], state: .failed, error: unreachable))
-        #expect(panel.rail == PanelRail(icon: "lightbulb", word: "Can't read", detail: "Home is unreachable", tone: .unknown))
+        #expect(panel.rail == PanelRail(icon: "lightbulb.fill", word: "Can't read", detail: "Home is unreachable", tone: .unknown))
         #expect(panel.prompt == PanelPrompt(message: unreachable, action: nil))
         #expect(panel.notice == nil)
     }
@@ -110,17 +112,17 @@ struct LightsPanelTests {
     func unavailable() {
         let list = three.map { Light(id: $0.id, name: $0.name, on: false, percent: nil, since: nil, available: false) }
         let all = lightsPanel(lights(list))
-        #expect(all.rail == PanelRail(icon: "lightbulb", word: "3 not reporting", detail: "3 lights", tone: .unknown))
+        #expect(all.rail == PanelRail(icon: "lightbulb.fill", word: "3 unavailable", detail: "of 3 lights", tone: .unknown))
         let some = lightsPanel(lights([list[0], Light(id: "light.x", name: "X", on: false, percent: nil, since: nil)]))
-        #expect(some.rail == PanelRail(icon: "lightbulb", word: "All off", detail: "of 2 lights", tone: .unknown))
+        #expect(some.rail == PanelRail(icon: "lightbulb.fill", word: "All off", detail: "of 2 lights", tone: .unknown))
     }
 
     @Test("Loading and an empty home")
     func passive() {
-        #expect(lightsPanel(.loading).rail == panelCheckingRail(icon: "lightbulb"))
+        #expect(lightsPanel(.loading).rail == panelCheckingRail(icon: "lightbulb.fill"))
         #expect(lightsPanel(.loading).prompt == PanelPrompt(message: "Checking…", action: nil))
         let empty = lightsPanel(lights([], state: .empty))
-        #expect(empty.rail == PanelRail(icon: "lightbulb", word: "No lights", detail: "", tone: .unknown))
+        #expect(empty.rail == PanelRail(icon: "lightbulb.fill", word: "No lights", detail: "", tone: .unknown))
         #expect(empty.prompt == PanelPrompt(message: "No lights found", action: nil))
     }
 }

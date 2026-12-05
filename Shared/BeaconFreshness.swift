@@ -30,6 +30,8 @@ struct BeaconFreshness: View {
     var thermostatSelection: ThermostatSelectionOrigin? = nil
     /// False when the header has no room for the stamp: the reload button then stands alone.
     var showsStamp: Bool = true
+    /// A command is running: "Checking" over the time, and the reload ring dimmed.
+    var inFlight: Bool = false
     @Environment(\.cardStyle) private var cardStyle
 
     private var textScale: CGFloat { cardStyle.textSize.scale }
@@ -43,7 +45,7 @@ struct BeaconFreshness: View {
                 // Each line keeps its own width. Squeezed by a long title, the stamp used to
                 // break mid-word ("Checke" / "d"); now the title gives way instead.
                 VStack(alignment: .trailing, spacing: PanelMetrics.stampLineOverlap) {
-                    Text("Checked").font(HearthFont.caption.font(scale: textScale))
+                    Text(inFlight ? "Checking" : "Checked").font(HearthFont.caption.font(scale: textScale))
                     Text(checkedTime).font(HearthFont.caption.font(scale: textScale))
                 }
                 .lineLimit(1)
@@ -67,7 +69,7 @@ struct BeaconFreshness: View {
     /// and add a transition; a widget animation lasts at most two seconds.
     private var refreshLabel: some View {
         let taps = RefreshTurnsStore.turns(kind: kind)
-        let glyph = ink.opacity(PanelMetrics.reloadGlyphOpacity)
+        let glyph = ink.opacity(inFlight ? PanelMetrics.reloadInFlightOpacity : PanelMetrics.reloadGlyphOpacity)
         return ZStack {
             Circle()
                 .stroke(glyph, lineWidth: PanelMetrics.reloadRingLine)

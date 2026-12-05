@@ -52,15 +52,16 @@ public struct CarBeaconView: View {
     }
 
     private func readings(compact: Bool) -> some View {
-        // At 155pt: 41 hero + 15 range + 3 rule + 5×16 readings + 16 padding = 155pt.
+        // At 170pt: 18 glyph + 36 hero + 15 range + 5 rule + 5×14 readings + 24 padding = 168pt.
         BeaconReadingsRail(fillARGB: snap.tone.fillARGB, compact: compact) {
             BeaconRailHero(value: snap.battery.map(String.init) ?? "—", unit: snap.battery == nil ? nil : "%",
                            icon: Self.glyph, ink: ink)
-            BeaconRailLine(text: snap.range, names: true, ink: ink)
+            BeaconRailLine(text: snap.range, names: true, namesWeight: .medium, ink: ink)
             BeaconRailRule(ink: ink, compact: compact)
             statusRow("Lock", snap.lock, snap.lockWarn, compact: compact)
+            // An opening keeps the "Doors" label, with the opening as its warning value.
             if snap.doorsWarn {
-                openingWarning(compact: compact)
+                openingRow(compact: compact)
             } else {
                 statusRow("Doors", snap.doors, false, compact: compact)
             }
@@ -71,7 +72,7 @@ public struct CarBeaconView: View {
     }
 
     private func statusRow(_ key: String, _ value: String, _ warn: Bool, compact: Bool) -> some View {
-        BeaconRailReading(name: key, value: value, warns: warn, ink: ink, compact: compact)
+        BeaconRailReading(name: key, value: value, warns: warn, dimmed: snap.stale, ink: ink, compact: compact)
     }
 
     private var hasSavedReadings: Bool {
@@ -79,20 +80,19 @@ public struct CarBeaconView: View {
         return true
     }
 
-    private func openingWarning(compact: Bool) -> some View {
-        // Test intrinsic width: a truncating one-line Text would always appear to fit.
+    /// "Doors" and the opening ("Trunk open"); a value too long for the rail says "Open".
+    private func openingRow(compact: Bool) -> some View {
         ViewThatFits(in: .horizontal) {
-            Text(snap.doors).fixedSize(horizontal: true, vertical: true)
-            Text(hasSavedReadings ? "Open · Details" : "Open")
-                .fixedSize(horizontal: true, vertical: true)
+            openingReading(snap.doors, compact: compact)
+            openingReading(hasSavedReadings ? "Open · Details" : "Open", compact: compact)
         }
-        .font(HearthFont.footnote.font(scale: textScale).weight(.heavy))
-        .foregroundStyle(ink).underline()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .beaconRailRow(compact: compact)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(snap.stale ? "Last-known reported openings" : "Reported openings"), \(snap.doors)")
         .accessibilityHint(hasSavedReadings ? "Open saved Car readings." : "")
+    }
+
+    private func openingReading(_ value: String, compact: Bool) -> some View {
+        BeaconRailReading(name: "Doors", value: value, warns: true, dimmed: snap.stale, ink: ink, compact: compact)
     }
 
     // MARK: Right — the body, painted by the Card style

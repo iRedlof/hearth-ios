@@ -176,7 +176,7 @@ final class CpAcceptModeTests: XCTestCase {
         let display = try await runtime.refresh()
         XCTAssertEqual(transport.sent.filter { $0 == "accept" }.count, 0, "19 minutes left: not yet")
         XCTAssertEqual(alerts.all, [.offer])
-        XCTAssertEqual(display.bigAnswer, "Your turn")
+        XCTAssertEqual(display.bigAnswer, "You're up")
         XCTAssertTrue(try value.snapshot(now: instant).run.offerPushed)
     }
 

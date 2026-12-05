@@ -74,9 +74,9 @@ public struct ThermostatBeaconView: View {
     }
 
     private func readings(compact: Bool) -> some View {
-        // At 155pt with humidity and all three sensors: 41+15+15+15+3+3×16+16 = 153pt.
+        // At 170pt with humidity and all three sensors: 18+36+15+15+15+5+3×14+24 = 170pt.
         BeaconReadingsRail(fillARGB: snap.tone.fillARGB, compact: compact) {
-            BeaconRailHero(value: snap.roomTemp, icon: Self.glyph, ink: ink)
+            BeaconRailHero(value: snap.roomTemp, icon: BeaconRailGlyph.thermometer, ink: ink)
             BeaconRailLine(text: snap.roomSub, names: true, ink: ink)
             if let humidity = snap.humidity { BeaconRailLine(text: humidity, ink: ink) }
             BeaconRailLine(text: snap.commandFeedback ?? snap.status, ink: ink)
@@ -125,10 +125,14 @@ public struct ThermostatBeaconView: View {
             }
             .foregroundStyle(surfaceInk).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            VStack(alignment: .leading, spacing: PanelMetrics.sectionGap) {
-                if let heat = snap.heatSetpoint { setpointRow("Heat to", heat, look.heat, side: .heat) }
-                if let cool = snap.coolSetpoint { setpointRow("Cool to", cool, look.cool, side: .cool) }
-            }.disabled(stale)
+            // The rows spread evenly between the header and the keys.
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer(minLength: 0)
+                if let heat = snap.heatSetpoint { setpointRow("Heat to", heat, look.heat, side: .heat); Spacer(minLength: 0) }
+                if let cool = snap.coolSetpoint { setpointRow("Cool to", cool, look.cool, side: .cool); Spacer(minLength: 0) }
+            }
+            .frame(maxHeight: .infinity)
+            .disabled(stale)
         }
     }
 
@@ -195,7 +199,7 @@ public struct ThermostatBeaconView: View {
     }
 
     private func choiceChip(_ option: ThermostatInlineOption, kind: String) -> some View {
-        Text(option.label).font(HearthFont.footnote.font(scale: textScale).weight(.semibold))
+        Text(option.label).font(HearthFont.footnote.font(scale: textScale).weight(PanelMetrics.keyLabelWeight))
             .foregroundStyle(option.isCurrent ? ink : surfaceInk)
             .lineLimit(1).minimumScaleFactor(ControlChip.choiceScale)
             .padding(.horizontal, ControlChip.choiceInset)
@@ -228,24 +232,34 @@ public struct ThermostatBeaconView: View {
     }
 
     private static let wellLineGap: CGFloat = 3
+    /// The −/+ steppers, about 0.8 of the setpoint's height: a good tap target beside it.
+    private static let stepperSize: CGFloat = 26
+    /// Anything that can't be used while offline: clearly disabled, caption and value together.
+    private static let disabledOpacity: Double = 0.45
+    /// The Mode / Fan caption is small print over the value.
+    private static let captionScale: CGFloat = 0.82
+    private static let captionGap: CGFloat = 1
 
     private func setpointRow(_ label: String, _ value: String, _ valueColor: UInt32, side: ClimateSide) -> some View {
         HStack(spacing: PanelMetrics.sectionGap) {
-            Text(label).font(HearthFont.footnote.font(scale: textScale)).foregroundStyle(surfaceInk).lineLimit(1)
+            // Unusable while offline: the whole row dims, its label too.
+            Text(label).font(HearthFont.footnote.font(scale: textScale))
+                .foregroundStyle(surfaceInk.opacity(stale ? Self.disabledOpacity : 1)).lineLimit(1)
                 .minimumScaleFactor(PanelMetrics.promptMessageShrink)
             Spacer(minLength: 2)
             Button(intent: ClimateSetpointIntent("\(side.rawValue)Down", entityID: snap.entityID,
                 scope: snap.requestScope, revision: snap.climateRevision, selectionRevision: selectionRevision, expectedMode: observedMode)) {
-                Image(systemName: "minus.circle.fill").font(HearthFont.iconMedium.font).foregroundStyle(surfaceInk.opacity(0.85))
+                Image(systemName: "minus.circle.fill").font(.system(size: Self.stepperSize)).foregroundStyle(surfaceInk.opacity(0.85))
             }.buttonStyle(.plain).disabled(!canAdjust(side, up: false)).opacity(canAdjust(side, up: false) ? 1 : 0.4)
             .accessibilityLabel(climateStepAccessibilityLabel(side: side, up: false, value: value,
                                                               enabled: canAdjust(side, up: false)))
             Text(value).font(HearthFont.cardHeading.font(scale: textScale).weight(.semibold))
-                .foregroundStyle(stale ? Color(argb: BeaconTone.offline.fillARGB) : Color(argb: valueColor))
+                // Offline keeps the heat/cool hue, dimmed, so the rows stay recognisable.
+                .foregroundStyle(Color(argb: valueColor).opacity(stale ? Self.disabledOpacity : 1))
                 .lineLimit(1).frame(minWidth: 36)
             Button(intent: ClimateSetpointIntent("\(side.rawValue)Up", entityID: snap.entityID,
                 scope: snap.requestScope, revision: snap.climateRevision, selectionRevision: selectionRevision, expectedMode: observedMode)) {
-                Image(systemName: "plus.circle.fill").font(HearthFont.iconMedium.font).foregroundStyle(surfaceInk.opacity(0.85))
+                Image(systemName: "plus.circle.fill").font(.system(size: Self.stepperSize)).foregroundStyle(surfaceInk.opacity(0.85))
             }.buttonStyle(.plain).disabled(!canAdjust(side, up: true)).opacity(canAdjust(side, up: true) ? 1 : 0.4)
             .accessibilityLabel(climateStepAccessibilityLabel(side: side, up: true, value: value,
                                                               enabled: canAdjust(side, up: true)))
@@ -258,15 +272,17 @@ public struct ThermostatBeaconView: View {
     }
 
     private func chip(_ label: String?, _ value: String, enabled: Bool) -> some View {
-        VStack(spacing: 0) {
+        VStack(spacing: Self.captionGap) {
             if let label {
-                Text(label).font(HearthFont.caption.font(scale: textScale))
+                Text(label).font(HearthFont.caption.font(scale: textScale * Self.captionScale))
                     .foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
             }
-            Text(value).font(HearthFont.footnote.font(scale: textScale).weight(.semibold))
-                .foregroundStyle(surfaceInk.opacity(enabled ? 1 : PanelMetrics.railDetailOpacity))
+            Text(value).font(HearthFont.groupLabel.font(scale: textScale).weight(PanelMetrics.keyLabelWeight))
+                .foregroundStyle(surfaceInk.opacity(enabled || stale ? 1 : PanelMetrics.railDetailOpacity))
                 .lineLimit(1).minimumScaleFactor(PanelMetrics.promptMessageShrink)
         }
+        // Unavailable (offline): caption and value dim together to a plainly disabled level.
+        .opacity(stale && !enabled ? Self.disabledOpacity : 1)
         .frame(maxWidth: .infinity).frame(height: ControlChip.height)
         .background(Color(argb: enabled ? look.chip : look.chipFaint),
                     in: RoundedRectangle(cornerRadius: ControlChip.radius))

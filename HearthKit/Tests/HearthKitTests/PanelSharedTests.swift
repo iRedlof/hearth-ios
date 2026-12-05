@@ -23,14 +23,17 @@ struct PanelSharedTests {
     func setupRail() {
         let rail = panelSetupRail(icon: "bolt.fill")
         #expect(rail == PanelRail(icon: "bolt.fill", word: "Set up", detail: "Tap to connect", tone: .unknown))
+        // The two-panel widgets say what is missing; their body shows only the Connect key.
+        #expect(panelConnectRail(icon: "bolt.fill")
+            == PanelRail(icon: "bolt.fill", word: "Set up", detail: "Connect Home Assistant", tone: .unknown))
     }
 
-    @Test("Unreachable says how many are not reporting, or that the read failed when none is known")
+    @Test("Unreachable says how many are unavailable in the tiles' word, or that the read failed when none is known")
     func notReporting() {
-        #expect(panelNotReportingRail(icon: "lightbulb", count: 3, noun: "light")
-            == PanelRail(icon: "lightbulb", word: "3 not reporting", detail: "3 lights", tone: .unknown))
-        #expect(panelNotReportingRail(icon: "star.fill", count: 1, noun: "favourite").detail == "1 favourite")
-        #expect(panelNotReportingRail(icon: "lightbulb", count: 0, noun: "light")
+        #expect(panelNotReportingRail(icon: "lightbulb", count: 3, ofDetail: "of 3 lights")
+            == PanelRail(icon: "lightbulb", word: "3 unavailable", detail: "of 3 lights", tone: .unknown))
+        #expect(panelNotReportingRail(icon: "star.fill", count: 1, ofDetail: "of 1").detail == "of 1")
+        #expect(panelNotReportingRail(icon: "lightbulb", count: 0, ofDetail: "of 0 lights")
             == PanelRail(icon: "lightbulb", word: "Can't read", detail: "Home is unreachable", tone: .unknown))
     }
 
@@ -63,12 +66,12 @@ struct PanelSharedTests {
         #expect(panelPage(["a"], limit: -3).hiddenCount == 1)
     }
 
-    @Test("A medium body holds four tiles or three rows")
+    @Test("A medium body holds four tiles or up to five rows")
     func limits() {
         #expect(PanelLimits.tileColumns == 2)
         #expect(PanelLimits.tileRows == 2)
         #expect(PanelLimits.maxTiles == 4)
-        #expect(PanelLimits.maxRows == 3)
+        #expect(PanelLimits.maxRows == 5)
     }
 }
 
@@ -80,7 +83,7 @@ struct PanelPromptTests {
 
     @Test("Not set up offers Connect")
     func setup() {
-        #expect(prompt(.setup) == PanelPrompt(message: "Connect Home Assistant", action: .connect))
+        #expect(prompt(.setup) == PanelPrompt(message: "Connect Home Assistant", action: .connect, keyOnly: true))
         #expect(PanelAction.connect.label == "Connect")
         #expect(!PanelAction.connect.reconnect)
     }

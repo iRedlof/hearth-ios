@@ -1,16 +1,25 @@
 import SwiftUI
 import HearthKit
 
-/// A grid tile for a light or a favourite: its glyph, its name, and its reading ("80%", "On",
-/// "Unavailable"). Roomy puts the glyph above the name, as pictured; otherwise the glyph sits
-/// before the reading and the tile is one line shorter. Either way the name has the tile's width.
+/// A grid tile: its glyph at the top-left, its name (two lines, then "…"; never shrunk), and one
+/// state line ("On · 80%", "Last: 9:05 PM", "Unavailable"). Roomy stacks glyph, name and state;
+/// otherwise the state sits beside the glyph on the top row, the name keeps the full width under
+/// them, and the tile is one line shorter.
+///
+/// A switch (Lights, Favourites) carries its glyph in a disk and fills light while it is on. An
+/// action (Quick actions) has its own bare glyph on the body's chip.
 struct BeaconPanelTile: View {
     let tile: PanelTile
     let roomy: Bool
+    let shape: BeaconTileShape
     let look: BeaconLook
-    @Environment(\.cardTextScale) private var textScale
 
-    private var ink: Color { Color(argb: look.ink) }
+    private var switchOn: Bool { shape == .tile && tile.lit }
+    private var ink: Color { Color(argb: switchOn ? look.chipPrimaryInk : look.ink) }
+    private var fill: Color {
+        if switchOn { return Color(argb: look.chipPrimary) }
+        return Color(argb: tile.live ? look.chip : look.chipFaint)
+    }
     /// A light's own colour, else the body's warm accent.
     private var accent: Color { Color(argb: tile.accentARGB ?? look.heat) }
 
@@ -18,42 +27,50 @@ struct BeaconPanelTile: View {
         content
             .padding(.horizontal, PanelMetrics.tileHorizontalPadding)
             .padding(.vertical, PanelMetrics.tileVerticalPadding)
-            .frame(maxWidth: .infinity, maxHeight: PanelMetrics.tileMaximumHeight, alignment: .leading)
-            .background(Color(argb: tile.lit ? look.chip : look.chipFaint),
-                        in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(tile.name), \(tile.reading)")
+            .accessibilityLabel(tile.reading.isEmpty ? tile.name : "\(tile.name), \(tile.reading)")
     }
 
     @ViewBuilder private var content: some View {
         if roomy {
             VStack(alignment: .leading, spacing: PanelMetrics.tileLineGap) {
-                glyph
-                Spacer(minLength: 0)
+                glyph.padding(.bottom, PanelMetrics.tileGlyphBottomGap)
                 name
                 reading
             }
         } else {
             VStack(alignment: .leading, spacing: PanelMetrics.tileLineGap) {
-                name
                 HStack(spacing: PanelMetrics.tileGlyphGap) { glyph; reading }
+                name
             }
         }
     }
 
-    private var glyph: some View {
-        Image(systemName: tile.icon).font(.system(size: PanelMetrics.tileGlyphSize, weight: .semibold))
-            .foregroundStyle(tile.lit ? accent : ink.opacity(PanelMetrics.dimGlyphOpacity))
+    @ViewBuilder private var glyph: some View {
+        if shape == .tile {
+            Image(systemName: tile.icon).font(.system(size: PanelMetrics.tileGlyphSize, weight: .semibold))
+                .foregroundStyle(switchOn ? Color(argb: look.chipPrimaryInk) : ink.opacity(PanelMetrics.dimGlyphOpacity))
+                .frame(width: PanelMetrics.tileDiskSize, height: PanelMetrics.tileDiskSize)
+                .background(switchOn ? accent : ink.opacity(PanelMetrics.tileDiskOpacity), in: Circle())
+        } else {
+            Image(systemName: tile.icon).font(.system(size: PanelMetrics.tileActionGlyphSize, weight: .semibold))
+                .foregroundStyle(ink.opacity(tile.live ? 1 : PanelMetrics.dimGlyphOpacity))
+                .frame(height: PanelMetrics.tileDiskSize, alignment: .leading)
+        }
     }
 
     private var name: some View {
-        Text(tile.name).font(HearthFont.footnote.font(scale: textScale).weight(.semibold))
-            .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(PanelMetrics.nameShrink)
+        TightTruncatedText(text: tile.name, token: .footnote, weight: .bold, lines: PanelMetrics.tileNameLines)
+            .foregroundStyle(ink)
     }
 
-    private var reading: some View {
-        Text(tile.reading).font(HearthFont.caption.font(scale: textScale))
-            .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
-            .minimumScaleFactor(PanelMetrics.readingShrink)
+    @ViewBuilder private var reading: some View {
+        if !tile.reading.isEmpty {
+            Text(tile.reading).font(HearthFont.caption.font(scale: look.textScale))
+                .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
+                .minimumScaleFactor(PanelMetrics.readingShrink)
+        }
     }
 }

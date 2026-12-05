@@ -13,7 +13,17 @@ public struct CpOperation: Sendable, Codable, Equatable {
 public func cpApplyingOperation(_ snapshot: CpSnapshot, _ operation: CpOperation?, now: Date = Date()) -> CpSnapshot {
     guard let operation else { return snapshot }
     var value = snapshot
-    if let error = operation.error { value.sub = error; return value }
+    if let error = operation.error {
+        // The approved failed-action words: "Didn't accept", then why. A timed rail keeps its
+        // "By <time>" line, since the deadline still stands.
+        if value.deadline != nil {
+            value.statusLine = cpFailedLine(operation.command)
+            value.railNotes = [error]
+        } else {
+            value.sub = error
+        }
+        return value
+    }
     guard now.timeIntervalSince(operation.startedAt) < 120 else {
         value.sub = "No response · Refresh to check"
         return value
@@ -30,10 +40,26 @@ public func cpApplyingOperation(_ snapshot: CpSnapshot, _ operation: CpOperation
     default: label = "Working…"
     }
     value.working = true
-    value.sub = label
+    // A timed rail keeps "By <time>" while the command runs; the live state takes the place of the
+    // lines under it ("1 snooze left"), so the rail stays the same length.
+    if value.deadline != nil { value.statusLine = label } else { value.sub = label }
     value.keys = value.keys.map { $0.command == operation.command ? CpKey(command: $0.command, label: label) : $0 }
     if operation.command == "join" { value.actionLabel = label }
     return value
+}
+
+/// The rail's line after a command failed ("Didn't accept").
+public func cpFailedLine(_ command: String) -> String {
+    switch command {
+    case "accept": "Didn't accept"
+    case "snooze": "Didn't snooze"
+    case "leave": "Didn't leave"
+    case "unsnooze", "rejoin": "Didn't rejoin"
+    case "stop": "Didn't stop"
+    case "join": "Didn't join"
+    case "auto": "Didn't start Auto"
+    default: "Didn't work"
+    }
 }
 
 /// Widget commands share one injectable runtime with the native AppIntents.

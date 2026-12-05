@@ -15,7 +15,7 @@ public struct BatteriesPanelView: View {
     public var body: some View {
         let panel = batteryPanel(snap)
         BeaconTwoPanel {
-            BeaconStatusRail(panel.rail)
+            BeaconStatusRail(panel.rail, compactGlyph: true)
         } surface: {
             BeaconPanelBody(title: "Batteries", kind: "com.rohit.hearth.battery", checked: panel.checked,
                             notice: panel.notice, prompt: panel.prompt) {
@@ -27,10 +27,10 @@ public struct BatteriesPanelView: View {
     }
 
     private func rows(_ all: [BatteryPanelRow], limit: Int) -> some View {
-        let page = panelPage(all, limit: limit)
+        let page = panelRowPage(all, limit: limit)
         return VStack(alignment: .leading, spacing: PanelMetrics.rowSpacing) {
             ForEach(page.shown) { BatteryPanelRowView(row: $0, look: look) }
-            if let more = page.moreLabel {
+            if let more = batteryMoreLabel(all, page: page) {
                 BeaconPanelMore(label: more, opensSettings: false, ink: ink).padding(.top, PanelMetrics.moreGap)
             }
         }

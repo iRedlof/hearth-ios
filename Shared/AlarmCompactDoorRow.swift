@@ -65,7 +65,7 @@ struct AlarmCompactDoorLabel: View {
 
     var body: some View {
         TightEllipsis.text(text, pointSize: layout.buttonTextSize)
-            .font(HearthFont.groupLabel.font(fixedSize: layout.buttonTextSize).weight(.semibold))
+            .font(HearthFont.groupLabel.font(fixedSize: layout.buttonTextSize).weight(PanelMetrics.keyLabelWeight))
             .lineLimit(1).foregroundStyle(ink)
             .padding(.horizontal, Metrics.buttonHorizontalPadding)
             .frame(minWidth: layout.buttonMinimumWidth)

@@ -2,7 +2,8 @@ import Foundation
 
 private enum LightsPanelCopy {
     static let onIcon = "lightbulb.fill"
-    static let offIcon = "lightbulb"
+    /// Filled in every state (approved rail-glyph rule): only the tone says the lights are off.
+    static let offIcon = "lightbulb.fill"
     static let noun = "light"
     static let none = "No lights"
     static let empty = "No lights found"
@@ -16,9 +17,11 @@ public func lightsPanel(_ snap: LightsSnapshot) -> TilePanel {
     let tiles = (snap.summary.on + snap.summary.pinned + snap.summary.off).map { lightTile($0, unreachable: unreachable) }
     let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !tiles.isEmpty,
                              choice: LightsPanelCopy.empty, empty: LightsPanelCopy.empty)
-    return TilePanel(rail: lightsRail(snap.state, tiles: tiles), prompt: prompt,
-                     notice: panelNotice(error: snap.error, prompt: prompt), tiles: tiles,
-                     checked: panelCheckedTime(snap.checkedAt))
+    let failed = snap.state == .failed
+    let lastOn = snap.summary.on.filter { $0.available && $0.on }.count
+    return TilePanel(rail: lightsRail(snap.state, tiles: tiles, lastOn: lastOn), prompt: prompt,
+                     notice: panelFailureNotice(error: snap.error, prompt: prompt, checkedAt: snap.checkedAt, failed: failed),
+                     tiles: tiles, checked: panelHeaderChecked(snap.checkedAt, failed: failed))
 }
 
 /// A light is live only when it reported and Home Assistant answered; otherwise it is last known:
@@ -26,27 +29,31 @@ public func lightsPanel(_ snap: LightsSnapshot) -> TilePanel {
 private func lightTile(_ light: LightView, unreachable: Bool) -> PanelTile {
     let live = light.available && !unreachable
     let lit = live && light.on
-    let reading = light.percent.map { "\($0)%" } ?? (light.on ? "On" : "Off")
+    // One state line: "On · 80%", "On", "Off".
+    let reading = light.on ? (light.percent.map { "On · \($0)%" } ?? "On") : "Off"
     return PanelTile(id: light.id, name: light.name, reading: live ? reading : PanelCopy.unavailable,
                      icon: lit ? LightsPanelCopy.onIcon : LightsPanelCopy.offIcon, lit: lit, live: live,
                      turnOn: !light.on, accentARGB: lit ? light.rgb : nil)
 }
 
-private func lightsRail(_ state: TileSnapshotState, tiles: [PanelTile]) -> PanelRail {
+private func lightsRail(_ state: TileSnapshotState, tiles: [PanelTile], lastOn: Int) -> PanelRail {
     let counts = PanelTileCounts(tiles)
+    let ofDetail = "of \(PanelCopy.counted(counts.total, LightsPanelCopy.noun))"
     switch state {
     case .setup:
-        return panelSetupRail(icon: LightsPanelCopy.onIcon)
+        return panelConnectRail(icon: LightsPanelCopy.onIcon)
     case .loading:
         return panelCheckingRail(icon: LightsPanelCopy.offIcon)
     case .failed:
-        return panelNotReportingRail(icon: LightsPanelCopy.offIcon, count: counts.total, noun: LightsPanelCopy.noun)
+        // The last answer stays while it is known ("3 on"); a neutral rail says it is not live.
+        if lastOn > 0 {
+            return PanelRail(icon: LightsPanelCopy.onIcon, word: "\(lastOn) on", detail: ofDetail, tone: PanelTone.neutral)
+        }
+        return panelNotReportingRail(icon: LightsPanelCopy.offIcon, count: counts.total, ofDetail: ofDetail)
     case .ready, .empty, .choose:
         guard counts.total > 0 else {
             return PanelRail(icon: LightsPanelCopy.offIcon, word: LightsPanelCopy.none, detail: "", tone: PanelTone.neutral)
         }
-        return panelOnOffRail(counts, onIcon: LightsPanelCopy.onIcon, offIcon: LightsPanelCopy.offIcon,
-                              noun: LightsPanelCopy.noun,
-                              ofDetail: "of \(PanelCopy.counted(counts.total, LightsPanelCopy.noun))")
+        return panelOnOffRail(counts, onIcon: LightsPanelCopy.onIcon, offIcon: LightsPanelCopy.offIcon, ofDetail: ofDetail)
     }
 }

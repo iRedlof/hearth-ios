@@ -19,6 +19,9 @@ struct BeaconPanelPrompt: View {
         VStack(spacing: 0) {
             if helper {
                 helperMessage
+            } else if prompt.keyOnly {
+                // The rail already says it ("Connect Home Assistant"): only the key, at the foot.
+                Spacer(minLength: 0)
             } else {
                 BeaconMiddle(maximumHeight: PanelMetrics.promptWellMaximumHeight) {
                     BeaconPanelWell(look: look) {

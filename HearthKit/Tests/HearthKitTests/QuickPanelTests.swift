@@ -16,8 +16,9 @@ struct QuickPanelTests {
         let panel = quickPanel(QuickSnapshot(keys: keys, checkedAt: "10:00 AM"))
         #expect(panel.rail == PanelRail(icon: "bolt.fill", word: "4 actions", detail: "Tap to run", tone: .calm))
         #expect(panel.tiles.map(\.id) == keys.map(\.id))
-        #expect(panel.tiles.allSatisfy { $0.live && $0.lit && $0.reading.isEmpty && $0.turnOn })
-        #expect(panel.tiles.allSatisfy { $0.icon == "play.circle.fill" })
+        #expect(panel.tiles.allSatisfy { $0.live && $0.lit && $0.reading == "Never run" && $0.turnOn })
+        // Each action's own glyph, from what its name says it does.
+        #expect(panel.tiles.map(\.icon) == ["play.fill", "play.fill", "lightbulb.fill", "sparkles"])
         #expect(panel.checked == "10:00 AM")
         #expect(quickPanel(QuickSnapshot(keys: [keys[0]], checkedAt: "")).rail.word == "1 action")
     }
@@ -28,14 +29,14 @@ struct QuickPanelTests {
                                              checkedAt: "10:00 AM"))
         #expect(panel.rail.word == "2 actions")
         #expect(panel.tiles.map(\.live) == [true, false])
-        #expect(panel.tiles.map(\.reading) == ["", "Unavailable"])
+        #expect(panel.tiles.map(\.reading) == ["Never run", "Unavailable"])
     }
 
     @Test("Unreachable: can't run, every action unavailable")
     func failed() {
         let lastKnown = keys.map { QuickKey(id: $0.id, name: $0.name, available: false) }
         let panel = quickPanel(QuickSnapshot(keys: lastKnown, checkedAt: "", state: .failed, error: unreachable))
-        #expect(panel.rail == PanelRail(icon: "bolt.fill", word: "Can't run", detail: "Home is unreachable", tone: .unknown))
+        #expect(panel.rail == PanelRail(icon: "bolt.fill", word: "4 unavailable", detail: "of 4 actions", tone: .unknown))
         #expect(panel.notice == unreachable)
         #expect(panel.tiles.count == 4)
         #expect(panel.tiles.allSatisfy { !$0.live && $0.reading == "Unavailable" })
@@ -46,8 +47,8 @@ struct QuickPanelTests {
     @Test("Not set up, nothing chosen, loading")
     func prompts() {
         let setup = quickPanel(QuickSnapshot(keys: [], checkedAt: "", state: .setup))
-        #expect(setup.rail == panelSetupRail(icon: "bolt.fill"))
-        #expect(setup.prompt == PanelPrompt(message: "Connect Home Assistant", action: .connect))
+        #expect(setup.rail == panelConnectRail(icon: "bolt.fill"))
+        #expect(setup.prompt == PanelPrompt(message: "Connect Home Assistant", action: .connect, keyOnly: true))
         let choose = quickPanel(QuickSnapshot(keys: [], checkedAt: "", state: .choose))
         #expect(choose.rail == PanelRail(icon: "bolt.fill", word: "No actions", detail: "Choose scripts", tone: .unknown))
         #expect(choose.prompt == PanelPrompt(message: "Choose your scripts", action: .openSettings))

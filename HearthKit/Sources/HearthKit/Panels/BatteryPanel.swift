@@ -1,7 +1,8 @@
 import Foundation
 
 private enum BatteryPanelCopy {
-    static let setupIcon = "minus.plus.batteryblock.fill"
+    /// A device's battery cell, not a car battery.
+    static let setupIcon = "battery.100"
     static let goodIcon = "battery.100"
     static let lowIcon = "battery.25"
     static let none = "No batteries"
@@ -41,9 +42,10 @@ public func batteryPanel(_ snap: BatterySnapshot) -> BatteryPanel {
     let rows = snap.summary.rows.map(batteryPanelRow)
     let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !rows.isEmpty,
                              choice: BatteryPanelCopy.choose, empty: BatteryPanelCopy.empty)
+    let failed = snap.state == .failed
     return BatteryPanel(rail: batteryRail(snap), prompt: prompt,
-                        notice: panelNotice(error: snap.error, prompt: prompt), rows: rows,
-                        checked: panelCheckedTime(snap.checkedAt))
+                        notice: panelFailureNotice(error: snap.error, prompt: prompt, checkedAt: snap.checkedAt, failed: failed),
+                        rows: rows, checked: panelHeaderChecked(snap.checkedAt, failed: failed))
 }
 
 private func batteryPanelRow(_ row: BatteryRow) -> BatteryPanelRow {
@@ -57,7 +59,7 @@ private func batteryRail(_ snap: BatterySnapshot) -> PanelRail {
     let icon = anyLow ? BatteryPanelCopy.lowIcon : BatteryPanelCopy.goodIcon
     switch snap.state {
     case .setup:
-        return panelSetupRail(icon: BatteryPanelCopy.setupIcon)
+        return panelConnectRail(icon: BatteryPanelCopy.setupIcon)
     case .loading:
         return panelCheckingRail(icon: BatteryPanelCopy.goodIcon)
     case .failed:
@@ -77,10 +79,19 @@ private func batteryRail(_ snap: BatterySnapshot) -> PanelRail {
     }
 }
 
-/// What is low, by name; otherwise how many batteries are tracked.
-private func batteryRailDetail(_ summary: BatterySummary) -> String {
-    if summary.rows.contains(where: \.low), let detail = summary.detail { return detail }
-    return "\(summary.rows.count) tracked"
+/// How many are tracked, and how many of those can't be read: "of 4 tracked · 1 unavailable".
+/// No names: the list under it is sorted lowest first and already says which.
+func batteryRailDetail(_ summary: BatterySummary) -> String {
+    let unavailable = summary.rows.filter { !$0.available }.count
+    let tracked = "of \(summary.rows.count) tracked"
+    return unavailable > 0 ? "\(tracked) · \(unavailable) \(PanelCopy.unavailable.lowercased())" : tracked
+}
+
+/// "+3 more", with how many of those can't be read: "+3 more · 1 unavailable".
+public func batteryMoreLabel(_ rows: [BatteryPanelRow], page: PanelPage<BatteryPanelRow>) -> String? {
+    guard let more = page.moreLabel else { return nil }
+    let unavailable = rows.dropFirst(page.shown.count).filter { $0.tone == .unavailable }.count
+    return unavailable > 0 ? "\(more) · \(unavailable) \(PanelCopy.unavailable.lowercased())" : more
 }
 
 /// Green "All good", amber "N low". A nearly empty battery is red in its own row; the rail keeps

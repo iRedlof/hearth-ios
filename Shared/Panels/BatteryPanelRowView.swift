@@ -26,14 +26,13 @@ struct BatteryPanelRowView: View {
 
     var body: some View {
         HStack(spacing: PanelMetrics.rowColumnGap) {
-            Text(row.name).font(HearthFont.groupLabel.font(scale: textScale).weight(row.emphasised ? .semibold : .regular))
-                .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(PanelMetrics.nameShrink)
+            TightTruncatedText(text: row.name, token: .groupLabel, weight: row.emphasised ? .semibold : .medium)
+                .foregroundStyle(ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(row.reading).font(readingFont)
                 .foregroundStyle(readingColor).lineLimit(1).fixedSize()
         }
         .padding(.vertical, PanelMetrics.rowVerticalPadding)
-        .frame(maxHeight: PanelMetrics.rowMaximumHeight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(row.name), \(row.reading)")
     }

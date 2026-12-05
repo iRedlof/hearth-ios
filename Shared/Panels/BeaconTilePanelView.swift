@@ -4,9 +4,9 @@ import HearthKit
 
 /// How a tile-grid widget draws its tiles.
 enum BeaconTileShape {
-    /// Glyph, name and reading (Lights, Favourites).
+    /// A switch: its glyph in a disk, filled light while on (Lights, Favourites).
     case tile
-    /// Run glyph and a name that may take two lines (Quick actions).
+    /// An action: its own bare glyph, and when it last ran (Quick actions).
     case chip
 }
 
@@ -27,7 +27,7 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
 
     var body: some View {
         BeaconTwoPanel {
-            BeaconStatusRail(panel.rail)
+            BeaconStatusRail(panel.rail, compactGlyph: true)
         } surface: {
             BeaconPanelBody(title: title, kind: kind, checked: panel.checked, notice: panel.notice,
                             prompt: panel.prompt) {
@@ -57,9 +57,6 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
     }
 
     @ViewBuilder private func label(_ tile: PanelTile, roomy: Bool) -> some View {
-        switch shape {
-        case .tile: BeaconPanelTile(tile: tile, roomy: roomy, look: look)
-        case .chip: BeaconPanelChip(tile: tile, roomy: roomy, look: look)
-        }
+        BeaconPanelTile(tile: tile, roomy: roomy, shape: shape, look: look)
     }
 }
