@@ -23,7 +23,7 @@ final class CpRailHeadlineTests: XCTestCase {
     func testEachTimedStateUsesChargePointsWord() {
         let words = ["ACCEPT_PENDING": "You're up", "PENDING_PLUG_IN": "On hold", "DIB_PENDING_PLUG_IN": "On hold",
                      "PASS": "Snoozed", "CHARGING_FAULT": "Not charging", "DIB_PLUG_OUT": "Unplugged",
-                     "PENDING_PLUG_OUT": "Complete", "OVER_STAYED": "Move your car"]
+                     "PENDING_PLUG_OUT": "Complete", "OVER_STAYED": "Overdue"]
         for (status, word) in words {
             XCTAssertEqual(cpRailHeadline(status), word, status)
         }
@@ -48,8 +48,37 @@ final class CpRailHeadlineTests: XCTestCase {
     func testHeldReadsOnHoldWithItsPlugInDeadline() {
         let snap = cpSnapshot(state("PENDING_PLUG_IN"), email: nil, checkedAt: "9:41 AM", now: now)
         XCTAssertEqual(snap.railHeadline, "On hold")
-        XCTAssertTrue(snap.sub.hasPrefix("Plug in by "), snap.sub)
+        XCTAssertEqual(snap.unit, "to plug in")
+        XCTAssertTrue(snap.sub.hasPrefix("By "), snap.sub)
         XCTAssertFalse(snap.railNotes.contains("Held for you"))
+        XCTAssertEqual(cpSnapshot(state("DIB_PENDING_PLUG_IN"), email: nil, checkedAt: "", now: now).unit, "to plug in again")
+    }
+
+    /// The word is not repeated under the clock: Snoozed reads "snooze left", "Back at", then ChargePoint's note.
+    func testSnoozedNamesItsClockOnceAndKeepsChargePointsNote() {
+        let snap = cpSnapshot(state("PASS"), email: nil, checkedAt: "", now: now)
+        XCTAssertEqual(snap.railHeadline, "Snoozed")
+        XCTAssertEqual(snap.unit, "snooze left")
+        XCTAssertTrue(snap.sub.hasPrefix("Back at "), snap.sub)
+        XCTAssertEqual(snap.railNotes, ["Place kept"])
+        XCTAssertFalse([snap.unit, snap.sub].contains("Snoozed"))
+    }
+
+    func testDoneChargingSaysCompleteToMoveBy() {
+        let snap = cpSnapshot(state("PENDING_PLUG_OUT"), email: nil, checkedAt: "", now: now)
+        XCTAssertEqual(snap.railHeadline, "Complete")
+        XCTAssertEqual(snap.unit, "to move")
+        XCTAssertTrue(snap.sub.hasPrefix("By "), snap.sub)
+    }
+
+    func testNoTimedWordRepeatsItsHeadlineBelowIt() {
+        for status in ["ACCEPT_PENDING", "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN", "PASS", "CHARGING_FAULT",
+                       "DIB_PLUG_OUT", "PENDING_PLUG_OUT"] {
+            let snap = cpSnapshot(state(status), email: nil, checkedAt: "", now: now)
+            guard let word = snap.railHeadline else { XCTFail("no word for \(status)"); continue }
+            XCTAssertFalse(snap.unit.isEmpty, status)
+            XCTAssertFalse(([snap.unit, snap.sub] + snap.railNotes).contains(word), status)
+        }
     }
 
     func testAnElapsedDeadlineDropsTheHeadlineWithTheClock() {

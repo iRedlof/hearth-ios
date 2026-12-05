@@ -33,15 +33,19 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
     var unit = ans.unit
     if configured {
         if status == "ACCEPT_PENDING" { unit = "to accept" }
-        if CP_HELD.contains(status) { unit = "to plug in" }
+        if CP_HELD.contains(status) { unit = status == "DIB_PENDING_PLUG_IN" ? "to plug in again" : "to plug in" }
     }
+    // Under ChargePoint's state word the lines follow Android's rail: what the clock is for, then by when.
+    let worded = configured && deadline != nil && !expired && cpRailHeadline(status) != nil
+    if worded && status == "PASS" { unit = "snooze left" }
+    if worded && CP_MOVE_STATES.contains(status) { unit = "to move" }
     if let deadline {
         if status == "ACCEPT_PENDING" { sub = "By \(cpClockString(deadline))" }
         if ["PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN"].contains(status) {
-            sub = "Plug in by \(cpClockString(deadline))"
+            sub = worded ? "By \(cpClockString(deadline))" : "Plug in by \(cpClockString(deadline))"
         }
-        if status == "PASS" { sub = "Back in line at \(cpClockString(deadline))" }
-        if ["PENDING_PLUG_OUT", "OVER_STAYED"].contains(status) { sub = "Move by \(cpClockString(deadline))" }
+        if status == "PASS" { sub = worded ? "Back at \(cpClockString(deadline))" : "Back in line at \(cpClockString(deadline))" }
+        if CP_MOVE_STATES.contains(status) { sub = worded ? "By \(cpClockString(deadline))" : "Move by \(cpClockString(deadline))" }
     } else if configured && (status == "ACCEPT_PENDING" || CP_HELD.contains(status)) {
         sub = "Deadline unknown"
     }
@@ -56,8 +60,10 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
     if needsSignIn { notes = [] }
     else if charging { notes = ["Charging"] + [state.charging?.vehicle].compactMap { $0 } }
     else if status == "ACCEPT_PENDING" || CP_HELD.contains(status) {
-        notes = (cpRailHeadline(status) == nil ? [ans.big] : []) + (state.snoozesLeft.map { [$0 > 0 ? "\($0) snooze\($0 == 1 ? "" : "s") left" : "No snoozes left"] } ?? [])
+        notes = (worded ? [] : [ans.big]) + (state.snoozesLeft.map { [$0 > 0 ? "\($0) snooze\($0 == 1 ? "" : "s") left" : "No snoozes left"] } ?? [])
     }
+    // Snoozed keeps ChargePoint's own note beside the clock ("Place kept" / "Offer missed").
+    if worded && status == "PASS" { notes = [ans.sub] }
     let stats = needsSignIn ? [] : state.charging.map(cpChargingStats) ?? []
     return CpSnapshot(
         site: state.location?.title ?? "ChargePoint",
@@ -76,10 +82,13 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
         freeDetail: freeDetail, showOpen: showPlugs,
         railNotes: notes, stats: stats,
         tone: .orange, autoControl: cpAutoControl(state)).withAccountName(accountName)
-        .withRailHeadline(configured && deadline != nil && !expired ? cpRailHeadline(status) : nil)
+        .withRailHeadline(worded ? cpRailHeadline(status) : nil)
 }
 
-/// ChargePoint's own state words (its app's "You're Up!", "On Hold", "Not Charging", "Charging Complete").
+/// ChargePoint's own state words (its app's "You're Up!", "On Hold", "Not Charging", "Charging Complete"),
+/// as Hearth Android's rail names them.
+let CP_MOVE_STATES: Set<String> = ["PENDING_PLUG_OUT", "OVER_STAYED"]
+
 func cpRailHeadline(_ status: String) -> String? {
     switch status {
     case "ACCEPT_PENDING": return "You're up"
@@ -88,7 +97,7 @@ func cpRailHeadline(_ status: String) -> String? {
     case "CHARGING_FAULT": return "Not charging"
     case "DIB_PLUG_OUT": return "Unplugged"
     case "PENDING_PLUG_OUT": return "Complete"
-    case "OVER_STAYED": return "Move your car"
+    case "OVER_STAYED": return "Overdue"
     default: return nil
     }
 }
