@@ -21,6 +21,10 @@ struct BeaconStatusRail: View {
     let inkARGB: UInt32
     /// What VoiceOver reads for the detail when it differs from the text shown.
     var detailAccessibilityLabel: String? = nil
+    /// The detail in semibold: a failure said in words ("Didn't arm").
+    var detailEmphasized = false
+    /// A detail line shrinks further to keep to one line before it wraps ("Signed out: sign in again").
+    var detailShrinksBeforeWrapping = false
     @Environment(\.cardTextScale) private var textScale
 
     private var ink: Color { Color(argb: inkARGB) }
@@ -75,7 +79,8 @@ struct BeaconStatusRail: View {
     }
 
     private func detailLine(_ line: String, wrapLines: Int) -> some View {
-        BeaconRailDetailLine(line: line, wrapLines: wrapLines, ink: ink)
+        BeaconRailDetailLine(line: line, wrapLines: wrapLines, ink: ink, emphasized: detailEmphasized,
+                             shrinksBeforeWrapping: detailShrinksBeforeWrapping)
     }
 }
 
@@ -86,23 +91,31 @@ struct BeaconRailDetailLine: View {
     let line: String
     let wrapLines: Int
     let ink: Color
+    var emphasized = false
+    var shrinksBeforeWrapping = false
     @Environment(\.cardTextScale) private var textScale
 
     var body: some View {
-        // The first two test their natural width: a truncating one-line Text would always "fit".
+        // The first ones test their natural width: a truncating one-line Text would always "fit".
         ViewThatFits(in: .horizontal) {
             text(scale: 1).lineLimit(1).fixedSize()
             text(scale: PanelMetrics.railDetailShrink).lineLimit(1).fixedSize()
+            if shrinksBeforeWrapping {
+                text(scale: PanelMetrics.railLineShrink).lineLimit(1).fixedSize()
+            }
             text(scale: wrapLines > 1 ? 1 : PanelMetrics.railDetailShrink)
                 .lineLimit(wrapLines).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func text(scale: CGFloat) -> some View {
-        Text(line).font(HearthFont.footnote.font(scale: textScale * scale))
+        TightEllipsis.text(line, pointSize: HearthFont.footnote.pointSize(scale: textScale * scale))
+            .font(emphasized ? font(scale).weight(.semibold) : font(scale))
             .foregroundStyle(ink.opacity(PanelMetrics.railDetailOpacity))
             .multilineTextAlignment(.leading)
     }
+
+    private func font(_ scale: CGFloat) -> Font { HearthFont.footnote.font(scale: textScale * scale) }
 }
 
 extension BeaconStatusRail {

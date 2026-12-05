@@ -110,7 +110,7 @@ struct AlarmGarageRowTests {
         #expect(row.action == nil)
         #expect(row.open == false)
         #expect(alarmDoorStatusLines(state: row.state, since: row.since, stale: row.stale)
-            == ["Closed · 9:41 AM", "Closed"])
+            == ["Closed · Last known · 9:41 AM", "Closed · Last known", "Closed"])
     }
 
     @Test("A cover that is not a garage or gate, or the wrong entity, is never read as the garage")
@@ -132,7 +132,7 @@ struct AlarmGarageRowTests {
         #expect(alarmDoorStatusLines(state: "Locked", since: "since 7:44 PM", stale: false)
             == ["Locked · since 7:44 PM", "Locked · 7:44 PM", "Locked"])
         #expect(alarmDoorStatusLines(state: "Locked", since: "Last checked 7:44 PM", stale: true)
-            == ["Locked · 7:44 PM", "Locked"])
+            == ["Locked · Last known · 7:44 PM", "Locked · Last known", "Locked"])
         #expect(alarmDoorStatusLines(state: "Choose in Settings", since: nil, stale: false) == ["Choose in Settings"])
     }
 

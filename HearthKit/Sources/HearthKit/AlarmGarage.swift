@@ -46,7 +46,7 @@ public struct GarageCommandFailure: Sendable, Equatable {
 /// A reply that is not the selected garage/gate cover, at fetch time or from the cache.
 let garageUnreadableMessage = "Couldn't read garage data"
 
-private enum GarageText {
+enum GarageText {
     static let title = "Garage"
     static let unavailable = "Unavailable"
     static let noReading = "—"
@@ -170,7 +170,10 @@ public func alarmDoorStatusLines(state: String, since: String?, stale: Bool) -> 
     guard let since, !since.isEmpty else { return [state] }
     let prefix = stale ? GarageText.lastCheckedPrefix : GarageText.sincePrefix
     let time = since.hasPrefix(prefix) ? String(since.dropFirst(prefix.count)) : since
-    let lines = (stale ? [] : [state + GarageText.separator + since]) + [state + GarageText.separator + time, state]
+    let joined = state + GarageText.separator
+    // A last-known value says so beside its time, as the front door's single row does.
+    let lines = stale ? [joined + AlarmDoorText.lastKnown + GarageText.separator + time, joined + AlarmDoorText.lastKnown, state]
+        : [joined + since, joined + time, state]
     var seen = Set<String>()
     return lines.filter { seen.insert($0).inserted }
 }

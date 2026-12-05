@@ -58,7 +58,8 @@ struct BeaconRailLine: View {
     @Environment(\.cardTextScale) private var textScale
 
     var body: some View {
-        Text(text).font(HearthFont.footnote.font(scale: textScale).weight(names ? .medium : .regular))
+        TightEllipsis.text(text, pointSize: HearthFont.footnote.pointSize(scale: textScale))
+            .font(HearthFont.footnote.font(scale: textScale).weight(names ? .medium : .regular))
             .foregroundStyle(names ? ink : ink.opacity(PanelMetrics.railDetailOpacity))
             // Never cut: a long line ("Fan only · set 64–68°") gets smaller before it loses its end.
             .lineLimit(1).minimumScaleFactor(PanelMetrics.railLineShrink)

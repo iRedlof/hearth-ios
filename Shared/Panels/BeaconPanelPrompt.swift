@@ -10,26 +10,45 @@ struct BeaconPanelPrompt: View {
     let look: BeaconLook
     /// False in an inert sample: the key is drawn but is not a control.
     var interactionsEnabled = true
+    /// The message is a helper line, not a row: plain secondary text at the title's left edge,
+    /// with the key as the one bright action (the Alarm card's "Connect your alarm").
+    var helper = false
     @Environment(\.cardTextScale) private var textScale
 
     var body: some View {
         VStack(spacing: 0) {
-            BeaconMiddle(maximumHeight: PanelMetrics.promptWellMaximumHeight) {
-                BeaconPanelWell(look: look) {
-                    Text(prompt.message).font(HearthFont.callout.font(scale: textScale).weight(.semibold))
-                        .foregroundStyle(Color(argb: look.ink)).multilineTextAlignment(.center)
-                        .lineLimit(2).minimumScaleFactor(PanelMetrics.promptMessageShrink)
+            if helper {
+                helperMessage
+            } else {
+                BeaconMiddle(maximumHeight: PanelMetrics.promptWellMaximumHeight) {
+                    BeaconPanelWell(look: look) {
+                        Text(prompt.message).font(HearthFont.callout.font(scale: textScale).weight(.semibold))
+                            .foregroundStyle(Color(argb: look.ink)).multilineTextAlignment(.center)
+                            .lineLimit(2).minimumScaleFactor(PanelMetrics.promptMessageShrink)
+                    }
                 }
             }
             if let action = prompt.action {
                 if interactionsEnabled {
-                    Button(intent: HaSetupIntent(reconnect: action.reconnect)) { BeaconPanelKey(title: action.label) }
+                    Button(intent: HaSetupIntent(reconnect: action.reconnect)) { key(action) }
                         .buttonStyle(.plain)
                 } else {
-                    BeaconPanelKey(title: action.label)
+                    key(action)
                 }
             }
         }
+    }
+
+    private var helperMessage: some View {
+        Text(prompt.message).font(HearthFont.callout.font(scale: textScale))
+            .foregroundStyle(Color(argb: look.ink).opacity(PanelMetrics.secondaryOpacity))
+            .multilineTextAlignment(.leading)
+            .lineLimit(2).minimumScaleFactor(PanelMetrics.promptMessageShrink)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    private func key(_ action: PanelAction) -> BeaconPanelKey {
+        BeaconPanelKey(title: action.label, style: helper ? .primary : .plain)
     }
 }
 

@@ -31,9 +31,21 @@ public func sinceLabel(_ changed: Date?, now: Date, zone: TimeZone = .current, l
 /// A Beacon rail is narrow: there the unreachable line is said in fewer words ("Can't reach
 /// home"), so it stays on one line instead of being cut ("Can't reach Ho…"). The body and
 /// VoiceOver keep the full sentence.
+///
+/// The header already stamps "Checked 9:41 AM", so the rail drops the "last checked …" line, and
+/// old data says so in one line ("Not checked recently") rather than "Last known · Refresh to check".
 public func beaconRailDetail(_ detail: String) -> String {
-    detail.replacingOccurrences(of: "Can't reach Home Assistant", with: "Can't reach home")
+    detail.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        .filter { !$0.hasPrefix(railCheckedPrefix) }
+        .map { $0 == alarmOldDataError ? railOldDataLine : $0 }
+        .joined(separator: "\n")
+        .replacingOccurrences(of: "Can't reach Home Assistant", with: "Can't reach home")
 }
+
+private let railCheckedPrefix = "last checked "
+/// The error a reading older than its freshness window carries (`AlarmFetchResult.snapshot`).
+let alarmOldDataError = "Last known · Refresh to check"
+private let railOldDataLine = "Not checked recently"
 
 /// The status row, honestly: live state + when it changed; on error the last known state greyed with
 /// when it was last checked; never a made-up state.

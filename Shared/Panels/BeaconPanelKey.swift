@@ -24,12 +24,16 @@ struct BeaconPanelKey: View {
     var wraps = false
     /// False: the key is only as wide as its word, beside the main key.
     var fillsWidth = true
+    /// Draws the label and icon in this colour instead of the style's ink: the amber of a key
+    /// whose action failed ("Try again").
+    var tint: Color? = nil
     @Environment(\.cardStyle) private var cardStyle
 
     private var look: BeaconLook { beaconLook(cardStyle) }
 
     private var ink: Color {
-        switch style {
+        if let tint { return tint }
+        return switch style {
         case .plain: Color(argb: look.ink)
         case .primary: Color(argb: look.chipPrimaryInk)
         case .tone(let tone): Color(argb: tone.inkARGB)
@@ -45,7 +49,8 @@ struct BeaconPanelKey: View {
     }
 
     private var label: Text {
-        Text(title).font(HearthFont.groupLabel.font(scale: look.textScale).weight(.semibold))
+        TightEllipsis.text(title, pointSize: HearthFont.groupLabel.pointSize(scale: look.textScale))
+            .font(HearthFont.groupLabel.font(scale: look.textScale).weight(.semibold))
     }
 
     var body: some View {
