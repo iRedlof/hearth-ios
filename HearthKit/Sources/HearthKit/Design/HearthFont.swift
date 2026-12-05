@@ -63,6 +63,10 @@ public enum HearthFont {
         Font.custom(Self.family, fixedSize: fixedSize).weight(approximateWeight)
     }
 
+    /// This token's point size at `scale`, before Dynamic Type: for spacing that is set in
+    /// points but must follow the type (the tight ellipsis' kerning).
+    public func pointSize(scale: CGFloat = 1) -> CGFloat { Self.scaledSize(self, scale: scale) }
+
     private static let family = "Roboto Flex"
 
     /// The declared size of `token` times `scale`.

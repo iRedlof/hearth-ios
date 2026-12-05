@@ -147,8 +147,8 @@ final class BeaconAlarmTests: XCTestCase {
     }
 
     func testRailSaysTheUnreachableLineInFewerWordsAndLeavesTheRestAlone() {
-        XCTAssertEqual(beaconRailDetail("Can't reach Home Assistant\nlast checked 9:42 AM"),
-                       "Can't reach home\nlast checked 9:42 AM")
+        // The header already stamps the time, so the rail drops its "last checked" line.
+        XCTAssertEqual(beaconRailDetail("Can't reach Home Assistant\nlast checked 9:42 AM"), "Can't reach home")
         XCTAssertEqual(beaconRailDetail("Armed at 8:36 AM"), "Armed at 8:36 AM")
         XCTAssertEqual(beaconRailDetail("Signed out: sign in again"), "Signed out: sign in again")
     }

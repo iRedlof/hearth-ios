@@ -46,7 +46,7 @@ public struct GarageCommandFailure: Sendable, Equatable {
 /// A reply that is not the selected garage/gate cover, at fetch time or from the cache.
 let garageUnreadableMessage = "Couldn't read garage data"
 
-private enum GarageText {
+enum GarageText {
     static let title = "Garage"
     static let unavailable = "Unavailable"
     static let noReading = "—"

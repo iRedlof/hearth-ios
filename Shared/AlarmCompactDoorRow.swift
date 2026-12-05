@@ -24,7 +24,7 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
                 HStack(spacing: Metrics.iconSpacing) {
                     Image(systemName: icon)
                         .font(.system(size: layout.nameSize * Metrics.iconScale, weight: .semibold))
-                        .foregroundStyle(ink.opacity(PanelMetrics.heroGlyphOpacity))
+                        .foregroundStyle(ink)   // the name's own ink, so the two read as one
                     Text(name)
                         .font(HearthFont.groupLabel.font(fixedSize: layout.nameSize).weight(.semibold))
                         .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(Metrics.nameShrink)
@@ -46,7 +46,7 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
     private var status: some View {
         ViewThatFits(in: .horizontal) {
             ForEach(statusLines, id: \.self) { line in
-                Text(line)
+                TightEllipsis.text(line, pointSize: layout.statusSize)
                     .font(HearthFont.caption.font(fixedSize: layout.statusSize).weight(.semibold))
                     .foregroundStyle(statusColor).lineLimit(1)
             }
@@ -64,7 +64,7 @@ struct AlarmCompactDoorLabel: View {
     private typealias Metrics = AlarmDoorRowsMetrics
 
     var body: some View {
-        Text(text)
+        TightEllipsis.text(text, pointSize: layout.buttonTextSize)
             .font(HearthFont.groupLabel.font(fixedSize: layout.buttonTextSize).weight(.semibold))
             .lineLimit(1).foregroundStyle(ink)
             .padding(.horizontal, Metrics.buttonHorizontalPadding)

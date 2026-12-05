@@ -18,6 +18,8 @@ struct BeaconPanelBody<Items: View>: View {
     /// The gap above the items. A card whose items keep that gap themselves (a well centred in
     /// the middle, the Alarm card's door rows) passes 0.
     var itemsGap = PanelMetrics.sectionGap
+    /// The prompt is a helper line beside one bright key (`BeaconPanelPrompt.helper`).
+    var helperPrompt = false
     @ViewBuilder let items: () -> Items
     @Environment(\.cardStyle) private var cardStyle
 
@@ -29,7 +31,8 @@ struct BeaconPanelBody<Items: View>: View {
             BeaconPanelHeader(title: title, kind: kind, checked: checked, ink: ink,
                               interactionsEnabled: interactionsEnabled, thermostatSelection: thermostatSelection)
             if let prompt {
-                BeaconPanelPrompt(prompt: prompt, look: look, interactionsEnabled: interactionsEnabled)
+                BeaconPanelPrompt(prompt: prompt, look: look, interactionsEnabled: interactionsEnabled,
+                                  helper: helperPrompt)
             } else {
                 if let notice {
                     BeaconPanelNotice(message: notice, ink: ink).padding(.top, PanelMetrics.noticeGap)

@@ -29,7 +29,7 @@ public struct AlarmFetchResult: Sendable {
             if readings[id] != nil && reading == nil { return "Couldn't read security data" }
             if let reading {
                 let age = now.timeIntervalSince(reading.checkedAt)
-                if age > 15 * 60 || age < -60 { return "Last known · Refresh to check" }
+                if age > 15 * 60 || age < -60 { return alarmOldDataError }
             }
             return nil
         }
