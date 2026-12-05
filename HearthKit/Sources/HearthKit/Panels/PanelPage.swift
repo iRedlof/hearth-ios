@@ -6,8 +6,8 @@ public enum PanelLimits {
     public static let tileRows = 2
     /// Lights, Quick actions, Favourites: a 2×2 grid.
     public static let maxTiles = tileColumns * tileRows
-    /// Activity, Batteries: three rows.
-    public static let maxRows = 3
+    /// Activity, Batteries: as many rows as the body holds, up to five.
+    public static let maxRows = 5
 }
 
 /// The items a body shows and how many it leaves out.
@@ -23,4 +23,10 @@ public struct PanelPage<Item: Sendable>: Sendable {
 public func panelPage<Item: Sendable>(_ items: [Item], limit: Int) -> PanelPage<Item> {
     let shown = Array(items.prefix(max(0, limit)))
     return PanelPage(shown: shown, hiddenCount: items.count - shown.count)
+}
+
+/// A read-only list's page: like `panelPage`, but one item left over is shown in place of a
+/// "+1 more" line, which would take the same room. "+N more" is only for two or more.
+public func panelRowPage<Item: Sendable>(_ items: [Item], limit: Int) -> PanelPage<Item> {
+    items.count == limit + 1 ? panelPage(items, limit: items.count) : panelPage(items, limit: limit)
 }

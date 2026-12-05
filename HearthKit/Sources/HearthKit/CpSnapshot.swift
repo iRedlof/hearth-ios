@@ -7,6 +7,9 @@ public struct CpStat: Sendable, Equatable, Codable {
     public init(label: String, value: String) { self.label = label; self.value = value }
 }
 
+/// The body's label over an offered level.
+public let cpGoToLabel = "Go to level"
+
 /// Everything the ChargePoint Beacon view renders, already formatted (mirrors the other snapshots).
 /// ChargePoint's rail is a FIXED brand orange (`.orange`), unlike the state-driven tones of the others.
 public struct CpSnapshot: Sendable, Equatable, Codable {
@@ -37,6 +40,21 @@ public struct CpSnapshot: Sendable, Equatable, Codable {
     public var accountName: String? = nil
     /// The state word above a timed rail's countdown, in ChargePoint's own words ("You're up", "On hold").
     public var railHeadline: String? = nil
+    /// A command's live state on the rail ("Accepting…", "Didn't accept"), in bold full ink. While
+    /// it shows, it takes the place of the extra rail lines ("1 snooze left").
+    public var statusLine: String? = nil
+    /// `sub` is the time to act by ("By 11:02 PM", "Back at …", "Past move-by"): drawn bold, full ink.
+    public var subIsDeadline = false
+    /// Shown in place of the countdown when the deadline has already passed ("Now").
+    public var clockText: String? = nil
+    /// The label over the assigned level in the body: "Go to level", "Complete" once charged,
+    /// "Assigned level" while the offer can't be confirmed.
+    public var goToLabel: String = cpGoToLabel
+    /// The body's label is a status headline ("Complete"), drawn in amber.
+    public var goToLabelIsStatus = false
+    /// Not signed in, or no site chosen: one sentence in the body saying what the card needs. The
+    /// header then has no "Checked" time and no reload, as there is nothing to check yet.
+    public var setupSentence: String? = nil
 
     public init(site: String, account: String, bigAnswer: String, unit: String, sub: String,
                 plugsFree: String?, autoOn: Bool, actionLabel: String, keys: [CpKey] = [],
@@ -56,7 +74,7 @@ public struct CpSnapshot: Sendable, Equatable, Codable {
 
     /// Sample previews an offered state (keys + a live countdown visible).
     public static let sample = CpSnapshot(
-        site: "Main garage", account: "driver", bigAnswer: "Your turn", unit: "",
+        site: "Main garage", account: "driver", bigAnswer: "You're up", unit: "",
         sub: "Respond now", plugsFree: nil, autoOn: true, actionLabel: "Open",
         keys: [CpKey(command: "accept", label: "Accept"), CpKey(command: "snooze", label: "Snooze")],
         deadline: Date().addingTimeInterval(165), goTo: "MG-29 P3").withAccountName("driver")

@@ -45,7 +45,9 @@ final class CpSessionDisplayTests: XCTestCase {
     private func assertPlainSignIn(_ display: CpSnapshot, auto: CpAutoControl = .signin,
                                    file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(display.bigAnswer, "Sign in", file: file, line: line)
-        XCTAssertEqual(display.sub, "Session expired", file: file, line: line)
+        // The reason is the bold line under "Sign in"; the helper says what signing in is for.
+        XCTAssertEqual(display.unit, "Session expired", file: file, line: line)
+        XCTAssertEqual(display.sub, "Sign in to join", file: file, line: line)
         XCTAssertEqual(display.actionLabel, "Sign in", file: file, line: line)
         XCTAssertEqual(display.account, "Signed out", file: file, line: line)
         XCTAssertEqual(display.autoControl, auto, file: file, line: line)
@@ -157,7 +159,7 @@ final class CpAgedReadingDisplayTests: XCTestCase {
         let inLine = try stored(Self.waiting)
         let justBefore = now.addingTimeInterval(CP_PLACE_STALE_SECONDS - 1)
         XCTAssertEqual(try inLine.displaySnapshot(now: justBefore).bigAnswer, "#1")
-        XCTAssertEqual(try inLine.displaySnapshot(now: justBefore).unit, "in line")
+        XCTAssertEqual(try inLine.displaySnapshot(now: justBefore).unit, "place in line")
     }
 
     func testAnOldPlaceInLineIsNotRepeatedAsANumber() throws {

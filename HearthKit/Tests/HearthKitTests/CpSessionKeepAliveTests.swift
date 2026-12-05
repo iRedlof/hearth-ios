@@ -216,7 +216,7 @@ final class CpSessionKeepAliveTests: XCTestCase {
         let after = try store.snapshot(now: now)
         XCTAssertFalse(after.session.expired, "One 401 from the account host must not sign the person out")
         XCTAssertEqual(transport.sent, ["status", "inline", "allowance", "stations"], "The read carries on")
-        XCTAssertEqual(display.bigAnswer, "Your turn")
+        XCTAssertEqual(display.bigAnswer, "You're up")
         XCTAssertEqual(display.keys.first?.command, "accept")
         XCTAssertNotEqual(display.actionLabel, "Sign in")
         XCTAssertEqual(alerts.all, [])
@@ -317,7 +317,7 @@ final class CpSessionKeepAliveTests: XCTestCase {
         // Joined from another device: the offer's answers go to the portal host, which still works.
         transport.statusBody = CpScriptedTransport.offer
         let offered = try await runtime.refresh(runAuto: false)
-        XCTAssertEqual(offered.bigAnswer, "Your turn")
+        XCTAssertEqual(offered.bigAnswer, "You're up")
         _ = try await runtime.perform(origin: XCTUnwrap(store.snapshot(now: now).renderedOrigin), action: .accept)
         XCTAssertEqual(transport.sent.filter { $0 == "accept" }.count, 1)
     }

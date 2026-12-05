@@ -2,7 +2,7 @@ import Foundation
 
 private enum QuickPanelCopy {
     static let icon = "bolt.fill"
-    static let keyIcon = "play.circle.fill"
+    static let keyIcon = "play.fill"
     static let noun = "action"
     static let cantRun = "Can't run"
     static let tapToRun = "Tap to run"
@@ -18,17 +18,30 @@ public func quickPanel(_ snap: QuickSnapshot) -> TilePanel {
     let tiles = snap.keys.map { quickTile($0, unreachable: unreachable) }
     let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !tiles.isEmpty,
                              choice: QuickPanelCopy.choose, empty: QuickPanelCopy.empty)
+    let failed = snap.state == .failed
     return TilePanel(rail: quickRail(snap.state, tiles: tiles), prompt: prompt,
-                     notice: panelNotice(error: snap.error, prompt: prompt), tiles: tiles,
-                     checked: panelCheckedTime(snap.checkedAt))
+                     notice: panelFailureNotice(error: snap.error, prompt: prompt, checkedAt: snap.checkedAt, failed: failed),
+                     tiles: tiles, checked: panelHeaderChecked(snap.checkedAt, failed: failed))
 }
 
 /// An action can run only when its script reported and Home Assistant answered; otherwise the chip
 /// keeps its name, says "Unavailable", and is not tappable.
 private func quickTile(_ key: QuickKey, unreachable: Bool) -> PanelTile {
     let runnable = key.available && !unreachable
-    return PanelTile(id: key.id, name: key.name, reading: runnable ? "" : PanelCopy.unavailable,
-                     icon: QuickPanelCopy.keyIcon, lit: runnable, live: runnable, turnOn: true)
+    return PanelTile(id: key.id, name: key.name, reading: runnable ? key.lastRun : PanelCopy.unavailable,
+                     icon: quickActionIcon(key.name), lit: runnable, live: runnable, turnOn: true)
+}
+
+/// The glyph for an action, from what its name says it does (Android `QuickWidget.iconFor`).
+public func quickActionIcon(_ name: String) -> String {
+    let words = name.lowercased()
+    if words.contains("everything") || words.contains("power") { return "power" }
+    if words.contains("light") || words.contains("lamp") { return "lightbulb.fill" }
+    if words.contains("fan") { return "fan.fill" }
+    if words.contains("media") || words.contains("tv") || words.contains("music") { return "tv.fill" }
+    if words.contains("vacuum") || words.contains("clean") { return "sparkles" }
+    if words.contains("hvac") || words.contains("heat") || words.contains("cool") { return "thermometer.medium" }
+    return QuickPanelCopy.keyIcon
 }
 
 private func quickRail(_ state: TileSnapshotState, tiles: [PanelTile]) -> PanelRail {
@@ -39,8 +52,9 @@ private func quickRail(_ state: TileSnapshotState, tiles: [PanelTile]) -> PanelR
     case .loading:
         return panelCheckingRail(icon: icon)
     case .failed:
-        return PanelRail(icon: icon, word: QuickPanelCopy.cantRun, detail: PanelCopy.homeUnreachable,
-                         tone: PanelTone.neutral)
+        // Every action is unknown: the tiles' own word, over how many there are.
+        return panelNotReportingRail(icon: icon, count: tiles.count,
+                                     ofDetail: "of \(PanelCopy.counted(tiles.count, QuickPanelCopy.noun))")
     case .choose, .ready, .empty:
         guard !tiles.isEmpty else {
             return PanelRail(icon: icon, word: QuickPanelCopy.none,

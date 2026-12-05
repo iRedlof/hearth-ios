@@ -13,9 +13,9 @@ struct PanelFitTests {
         #expect(choices.allSatisfy { $0.tileLimit <= PanelLimits.maxTiles })
     }
 
-    @Test("Rows: three, then two, then one; never none")
+    @Test("Rows: five down to one; never none")
     func rows() {
-        #expect(PanelRowFit.choices == [3, 2, 1])
+        #expect(PanelRowFit.choices == [5, 4, 3, 2, 1])
     }
 
     @Test("The rail's glyph and answer shrink before a line of detail is dropped")

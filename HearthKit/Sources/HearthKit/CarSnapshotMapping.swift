@@ -26,7 +26,8 @@ public func carSnapshot(_ car: Car?, now: Date, stale: Bool, checkedAt: Date?,
 
     func temp(_ precise: Double?, _ whole: Int?) -> String {
         guard let v = precise ?? whole.map(Double.init) else { return "—" }
-        return numberFmt(v) + (car.tempUnit.isEmpty ? "°" : car.tempUnit)
+        // A bare "°", as on the Thermostat card: the unit is the car's own and never mixed.
+        return numberFmt(v) + "°"
     }
 
     // Location line: "<place> · <age>", where age = "Last known" (stale) or the asOf line with

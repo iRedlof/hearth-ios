@@ -28,14 +28,16 @@ struct BeaconPanelBody<Items: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // Not connected yet: nothing to check, so no stamp and no reload.
             BeaconPanelHeader(title: title, kind: kind, checked: checked, ink: ink,
                               interactionsEnabled: interactionsEnabled, thermostatSelection: thermostatSelection)
+                .freshness(inFlight: false, shown: prompt?.keyOnly != true)
             if let prompt {
                 BeaconPanelPrompt(prompt: prompt, look: look, interactionsEnabled: interactionsEnabled,
                                   helper: helperPrompt)
             } else {
                 if let notice {
-                    BeaconPanelNotice(message: notice, ink: ink).padding(.top, PanelMetrics.noticeGap)
+                    BeaconPanelNotice(message: notice, ink: Color(argb: look.heat)).padding(.top, PanelMetrics.noticeGap)
                 }
                 items()
                     .padding(.top, itemsGap)

@@ -3,19 +3,33 @@ import Foundation
 private enum ActivityPanelCopy {
     static let icon = "clock.arrow.circlepath"
     static let quiet = "Quiet"
-    static let quietDetail = "No recent events"
+    /// Carries the window the title no longer names.
+    static let quietDetail = "No events in the last 24 hours"
     static let choose = "Choose events"
     static let empty = "No recent activity"
     static let nothingElse = "Nothing else recent"
 }
 
-/// One earlier event in the body: when, its glyph, and what happened.
+/// One earlier event in the body: when, its glyph, what, and what happened to it.
 public struct ActivityPanelRow: Sendable, Equatable, Identifiable {
     public let id: String
     public let time: String
     /// SF Symbol name.
     public let icon: String
+    /// The whole event in words ("Front Door unlocked"), for VoiceOver.
     public let text: String
+    /// The device ("Front Door"); it truncates, the verb never does.
+    public let name: String
+    /// What happened ("unlocked"), in its own trailing column.
+    public let verb: String
+    /// Who or what did it ("by Ring Armed & Home routine"), a grey second line when there is room.
+    public let by: String?
+
+    public init(id: String, time: String, icon: String, text: String, name: String = "", verb: String = "",
+                by: String? = nil) {
+        self.id = id; self.time = time; self.icon = icon; self.text = text
+        self.name = name.isEmpty ? text : name; self.verb = verb; self.by = by
+    }
 }
 
 /// Everything the Activity widget draws.
@@ -48,21 +62,41 @@ public func activityPanel(_ snap: ActivitySnapshot, now: Date, zone: TimeZone = 
                           locale: Locale = .current) -> ActivityPanel {
     let items = activityInWindow(snap.items, now: now)
     let time: (ActivityItem) -> String = { activityTimeLabel($0.at, now: now, zone: zone, locale: locale) }
-    let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !items.isEmpty,
-                             choice: ActivityPanelCopy.choose, empty: ActivityPanelCopy.empty)
+    // Nothing happened: the rail says so once; the body stays empty under its header.
+    let quiet = items.isEmpty && [.ready, .empty].contains(snap.state)
+    let prompt = quiet ? nil : panelPrompt(state: snap.state, error: snap.error, hasItems: !items.isEmpty,
+                                           choice: ActivityPanelCopy.choose, empty: ActivityPanelCopy.empty)
     let rows = items.dropFirst().enumerated().map { index, item in
-        ActivityPanelRow(id: "\(index)|\(item.eventKey)", time: time(item), icon: activityIcon(item.kind),
-                         text: activityRowText(item))
+        let parts = activityPanelParts(item)
+        return ActivityPanelRow(id: "\(index)|\(item.eventKey)", time: time(item), icon: activityPanelIcon(item, verb: parts.action),
+                                text: [parts.name, parts.action].filter { !$0.isEmpty }.joined(separator: " "),
+                                name: parts.name, verb: parts.action, by: activityAttribution(item))
     }
+    let failed = snap.state == .failed
     return ActivityPanel(rail: activityRail(snap.state, latest: items.first, time: time), prompt: prompt,
-                         notice: panelNotice(error: snap.error, prompt: prompt), rows: rows,
-                         note: prompt == nil && rows.isEmpty ? ActivityPanelCopy.nothingElse : nil,
-                         checked: panelCheckedTime(snap.checkedAt))
+                         notice: panelFailureNotice(error: snap.error, prompt: prompt, checkedAt: snap.checkedAt, failed: failed),
+                         rows: rows,
+                         note: prompt == nil && rows.isEmpty && !quiet ? ActivityPanelCopy.nothingElse : nil,
+                         checked: panelHeaderChecked(snap.checkedAt, failed: failed))
 }
 
-private func activityRowText(_ item: ActivityItem) -> String {
+/// The name and verb as the panel words them: a door or garage that closed is "shut", the word
+/// the Alarm card's door table uses.
+func activityPanelParts(_ item: ActivityItem) -> ActivityDisplayParts {
     let parts = activityDisplayParts(item)
-    return [parts.name, parts.action].filter { !$0.isEmpty }.joined(separator: " ")
+    guard [.door, .garage].contains(item.kind), parts.action == "closed" else { return parts }
+    return ActivityDisplayParts(name: parts.name, action: "shut")
+}
+
+/// A door that opened is drawn open.
+private func activityPanelIcon(_ item: ActivityItem, verb: String) -> String {
+    item.kind == .door && verb == "opened" ? "door.left.hand.open" : activityIcon(item.kind)
+}
+
+/// "by Ring Armed & Home routine", or nil when nothing says who.
+func activityAttribution(_ item: ActivityItem) -> String? {
+    guard let by = item.by?.trimmingCharacters(in: .whitespaces), !by.isEmpty else { return nil }
+    return by.lowercased().hasPrefix("by ") ? by : "by \(by)"
 }
 
 private func activityRail(_ state: TileSnapshotState, latest: ActivityItem?,
@@ -80,9 +114,11 @@ private func activityRail(_ state: TileSnapshotState, latest: ActivityItem?,
                 : PanelRail(icon: icon, word: ActivityPanelCopy.quiet, detail: ActivityPanelCopy.quietDetail,
                             tone: PanelTone.neutral)
         }
-        let parts = activityDisplayParts(latest)
-        return PanelRail(icon: activityIcon(latest.kind), word: parts.name,
-                         detail: [parts.action, time(latest)].filter { !$0.isEmpty }.joined(separator: "\n"),
+        let parts = activityPanelParts(latest)
+        // One sub-line under the hero, "shut · 9:55 AM", then who did it when known.
+        let when = [parts.action, time(latest)].filter { !$0.isEmpty }.joined(separator: " · ")
+        return PanelRail(icon: activityPanelIcon(latest, verb: parts.action), word: parts.name,
+                         detail: ([when] + [activityAttribution(latest)].compactMap { $0 }).joined(separator: "\n"),
                          tone: PanelTone.neutral)
     }
 }

@@ -52,7 +52,7 @@ struct PanelTileCounts {
 
 /// The rail of an on/off widget once Home Assistant has answered: "2 on" over `ofDetail`, or
 /// "All off". Items that did not report are never counted as off.
-func panelOnOffRail(_ counts: PanelTileCounts, onIcon: String, offIcon: String, noun: String,
+func panelOnOffRail(_ counts: PanelTileCounts, onIcon: String, offIcon: String,
                     ofDetail: String) -> PanelRail {
     if counts.on > 0 {
         return PanelRail(icon: onIcon, word: "\(counts.on) on", detail: ofDetail,
@@ -60,7 +60,7 @@ func panelOnOffRail(_ counts: PanelTileCounts, onIcon: String, offIcon: String, 
                                               unavailableCount: counts.unavailable))
     }
     if counts.unavailable == counts.total {
-        return panelNotReportingRail(icon: offIcon, count: counts.total, noun: noun)
+        return panelNotReportingRail(icon: offIcon, count: counts.total, ofDetail: ofDetail)
     }
     return PanelRail(icon: offIcon, word: "All off", detail: ofDetail,
                      tone: panelOnOffTone(itemCount: counts.total, onCount: 0,

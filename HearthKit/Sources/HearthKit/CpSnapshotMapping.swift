@@ -62,10 +62,21 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
     else if status == "ACCEPT_PENDING" || CP_HELD.contains(status) {
         notes = (worded ? [] : [ans.big]) + (state.snoozesLeft.map { [$0 > 0 ? "\($0) snooze\($0 == 1 ? "" : "s") left" : "No snoozes left"] } ?? [])
     }
+    // An allowance not yet confirmed is said, not left out.
+    if configured && state.snoozesLeft == nil && (status == "ACCEPT_PENDING" || CP_HELD.contains(status)) {
+        notes.append(cpCheckSnoozesLine)
+    }
     // Snoozed keeps ChargePoint's own note beside the clock ("Place kept" / "Offer missed").
     if worded && status == "PASS" { notes = [ans.sub] }
+    // Overstayed: the move-by time has passed, so no clock runs under "Overdue".
+    let overdue = worded && status == "OVER_STAYED"
+    if overdue { sub = cpPastMoveByLine }
     let stats = needsSignIn ? [] : state.charging.map(cpChargingStats) ?? []
-    return CpSnapshot(
+    let unknownOffer = configured && status == "ACCEPT_PENDING" && deadline == nil
+    var keys = cpManualKeys(state)
+    // An offer whose deadline can't be read offers a fresh check, not an Accept that may be stale.
+    if unknownOffer { keys = [CpKey(command: cpCheckAgainCommand, label: "Check again"), CpKey(command: "leave", label: "Leave")] }
+    var snapshot = CpSnapshot(
         site: state.location?.title ?? "ChargePoint",
         account: account,
         bigAnswer: ans.big,
@@ -82,7 +93,50 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
         freeDetail: freeDetail, showOpen: showPlugs,
         railNotes: notes, stats: stats,
         tone: .orange, autoControl: cpAutoControl(state)).withAccountName(accountName)
-        .withRailHeadline(worded ? cpRailHeadline(status) : nil)
+        .withRailHeadline(worded ? cpRailHeadline(status)
+            : configured ? cpUntimedHeadline(status: status, place: cpPlace(state), charging: charging,
+                                             idle: showPlugs && state.now != nil) : nil)
+    snapshot.keys = keys
+    snapshot.subIsDeadline = deadline != nil && !expired && (sub.hasPrefix("By ") || sub.hasPrefix("Back at ")
+        || sub.hasPrefix("Plug in by ") || sub.hasPrefix("Move by ") || overdue)
+    if overdue { snapshot.clockText = cpOverdueClock }
+    if unknownOffer { snapshot.goToLabel = cpAssignedLevelLabel }
+    if configured && status == "PENDING_PLUG_OUT" {
+        snapshot.goToLabel = cpRailHeadline(status) ?? cpGoToLabel
+        snapshot.goToLabelIsStatus = true
+    }
+    snapshot.setupSentence = cpSetupSentence(needsSignIn: needsSignIn, location: state.location)
+    return snapshot
+}
+
+/// The key that checks an offer again when its deadline can't be read.
+public let cpCheckAgainCommand = "check"
+let cpCheckSnoozesLine = "Check snoozes"
+let cpPastMoveByLine = "Past move-by"
+let cpOverdueClock = "Now"
+let cpAssignedLevelLabel = "Assigned level"
+
+/// The body's one sentence while there is nothing to show yet (Android's setup body).
+func cpSetupSentence(needsSignIn: Bool, location: CpLocation?) -> String? {
+    guard location == nil else { return nil }
+    return needsSignIn ? "Sign in to join Waitlist and see your place in line."
+        : "Pick the site whose plugs Auto watches"
+}
+
+private func cpPlace(_ state: CpState) -> Int? {
+    if case let .inLine(place, _, _, _, _) = state.waitlist { return place }
+    return nil
+}
+
+/// The state word above an untimed rail's number, so every ChargePoint rail reads word first:
+/// "Join" over the plugs free, "In line" over the place, "Charging" over the energy, "Pending"
+/// over the time the waitlist opens.
+func cpUntimedHeadline(status: String, place: Int?, charging: Bool, idle: Bool) -> String? {
+    if charging { return "Charging" }
+    if idle { return "Join" }
+    if status == "PENDING" { return "Pending" }
+    if status == "WAITING", place != nil { return "In line" }
+    return nil
 }
 
 /// ChargePoint's own state words (its app's "You're Up!", "On Hold", "Not Charging", "Charging Complete"),
@@ -115,7 +169,7 @@ private func cpChargingStats(_ session: CpCharging) -> [CpStat] {
         rows.append(CpStat(label: "Est. distance", value: miles < 10 ? String(format: "%.1f mi", miles) : "\(Int(miles)) mi"))
     }
     if let seconds = session.seconds ?? session.minutes.map({ $0 * 60 }) {
-        let time = seconds >= 3600 ? String(format: "%d h %02d", seconds / 3600, (seconds % 3600) / 60)
+        let time = seconds >= 3600 ? String(format: "%dh %02dm", seconds / 3600, (seconds % 3600) / 60)
             : seconds >= 60 ? String(format: "%dm %02ds", seconds / 60, seconds % 60) : "\(seconds)s"
         rows.append(CpStat(label: "Time elapsed", value: time))
     }

@@ -58,6 +58,7 @@ public struct CpBeaconView: View {
     private static let heroShrink: CGFloat = 0.5
     private static let logoSize: CGFloat = 18
     private static let pillGap: CGFloat = 2
+    private static let pillInset: CGFloat = 7
     /// The rail's answer in words, at the status rail's sizes.
     private static let wordFit = PanelRailFit.choices[0]
     private static let compactWordFit = PanelRailFit.choices[1]
@@ -83,12 +84,10 @@ public struct CpBeaconView: View {
                 Spacer(minLength: Self.pillGap)
                 autoPill
             }
-            // A worded timed state reads from the top, under the logo, as Android's rail does.
-            if snap.railHeadline == nil { Spacer(minLength: PanelMetrics.railGlyphGap) }
-            else { Spacer().frame(height: PanelMetrics.railGlyphGap * 2) }
+            // Every state reads from the top, under the logo; the account is pinned at the foot.
+            Spacer().frame(height: PanelMetrics.railGlyphGap * 2)
             answer(showsDetail: showsDetail, compactHero: compactHero, showsAccount: showsAccount)
-            // "Sign in" sits in the middle of the rail; a count or a clock stays above the footer.
-            if snap.centresAnswer || snap.railHeadline != nil { Spacer(minLength: PanelMetrics.railGlyphGap) }
+            Spacer(minLength: PanelMetrics.railGlyphGap)
             if showsAccount, let name = snap.accountName {
                 accountFooter(name).padding(.top, PanelMetrics.railDetailGap)
             }
@@ -112,15 +111,13 @@ public struct CpBeaconView: View {
     /// The rail's answer and the lines under it.
     @ViewBuilder private func answer(showsDetail: Bool, compactHero: Bool, showsAccount: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let word = snap.railHeadline { headline(word, compactHero: compactHero) }
             if let deadline = snap.deadline {
                 // Timed states: ChargePoint's state word, then the countdown (Android's rail order).
-                if let word = snap.railHeadline {
-                    Text(word).font(.system(size: (compactHero ? Self.compactHeadlineSize : Self.headlineSize) * textScale, weight: .heavy))
-                        .tracking(PanelMetrics.railWordTracking).foregroundStyle(ink).lineLimit(1)
-                        .minimumScaleFactor(PanelMetrics.railWordShrink)
-                }
                 Group {
-                    if let interval = cpCountdownInterval(until: deadline, now: drawnFor ?? Date()) {
+                    if let clock = snap.clockText {
+                        Text(clock)
+                    } else if let interval = cpCountdownInterval(until: deadline, now: drawnFor ?? Date()) {
                         Text(timerInterval: interval, countsDown: true)
                     } else {
                         Text("0:00")
@@ -130,20 +127,33 @@ public struct CpBeaconView: View {
                 .tracking(PanelMetrics.heroTracking)
                 .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(Self.heroShrink)
                 names(snap.unit.isEmpty ? snap.bigAnswer : snap.unit)
+                // The deadline is the time to act by: bold and full strength, like the line above.
                 if !snap.sub.isEmpty {
-                    detail(snap.sub, lines: 2).accessibilityLabel(snap.statusDescription ?? snap.sub)
+                    if snap.subIsDeadline {
+                        names(snap.sub).accessibilityLabel(snap.statusDescription ?? snap.sub)
+                    } else {
+                        detail(snap.sub, lines: 2).accessibilityLabel(snap.statusDescription ?? snap.sub)
+                    }
                 }
-                if showsDetail {
+                if let status = snap.statusLine { names(status) }
+                // While a command runs its state takes the place of these lines.
+                if showsDetail && !snap.working {
                     ForEach(contextLines, id: \.self) { detail($0, lines: 1) }
                 }
             } else {
-                // Android parity: a large plug-count hero + the "of 86 plugs / 7 in use / 1 offline" detail.
-                Text(snap.bigAnswer)
-                    .font(.system(size: answerSize(compactHero: compactHero) * textScale, weight: .heavy))
-                    .tracking(answerIsCount ? PanelMetrics.heroTracking : PanelMetrics.railWordTracking)
-                    .foregroundStyle(ink).lineLimit(1)
-                    .minimumScaleFactor(answerIsCount ? Self.heroShrink : PanelMetrics.railWordShrink)
-                if !snap.unit.isEmpty { names(snap.unit) }
+                if snap.railHeadline == nil {
+                    Text(snap.bigAnswer)
+                        .font(.system(size: answerSize(compactHero: compactHero) * textScale, weight: .heavy))
+                        .tracking(answerIsCount ? PanelMetrics.heroTracking : PanelMetrics.railWordTracking)
+                        .foregroundStyle(ink).lineLimit(1)
+                        .minimumScaleFactor(answerIsCount ? Self.heroShrink : PanelMetrics.railWordShrink)
+                } else {
+                    // Under the state word the number is one step larger than the word, as a countdown is.
+                    Self.clockLine(snap.bigAnswer, size: Self.headlineClockSize * textScale)
+                        .tracking(PanelMetrics.heroTracking)
+                        .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(Self.heroShrink)
+                }
+                if !snap.unit.isEmpty { names(snap.unit, lines: 2) }
                 if showsDetail {
                     ForEach(cpRailDetailLines(snap.freeDetail, withAccount: showsAccount), id: \.self) { detail($0, lines: 1) }
                 }
@@ -155,10 +165,34 @@ public struct CpBeaconView: View {
         }
     }
 
+    /// ChargePoint's state word, the rail's first line.
+    private func headline(_ word: String, compactHero: Bool) -> some View {
+        Text(word).font(.system(size: (compactHero ? Self.compactHeadlineSize : Self.headlineSize) * textScale, weight: .heavy))
+            .tracking(PanelMetrics.railWordTracking).foregroundStyle(ink).lineLimit(1)
+            .minimumScaleFactor(PanelMetrics.railWordShrink)
+    }
+
+    /// A number, or a time whose "AM"/"PM" is set small and raised after the digits, so the
+    /// digits stay the hero ("8:00 PM").
+    static func clockLine(_ value: String, size: CGFloat) -> Text {
+        for suffix in [" AM", " PM"] where value.hasSuffix(suffix) {
+            let digits = String(value.dropLast(suffix.count))
+            return Text(digits).font(.system(size: size, weight: .heavy)).monospacedDigit()
+                + Text(" " + suffix.dropFirst()).font(.system(size: size * meridiemScale, weight: .heavy))
+                    .baselineOffset(size * meridiemRaise)
+        }
+        return Text(value).font(.system(size: size, weight: .heavy)).monospacedDigit()
+    }
+    private static let meridiemScale: CGFloat = 0.42
+    private static let meridiemRaise: CGFloat = 0.36
+
     /// The line that names the hero ("plugs free", "to accept"): every numbered rail's first line.
-    private func names(_ text: String) -> some View {
-        Text(text).font(HearthFont.footnote.font(scale: textScale).weight(.bold)).foregroundStyle(ink)
-            .lineLimit(1).minimumScaleFactor(PanelMetrics.promptMessageShrink)
+    /// An instruction ("Choose a location") may take a second line rather than shrink.
+    private func names(_ text: String, lines: Int = 1) -> some View {
+        TightEllipsis.text(text, pointSize: HearthFont.footnote.pointSize(scale: textScale))
+            .font(HearthFont.footnote.font(scale: textScale).weight(.bold)).foregroundStyle(ink)
+            .lineLimit(lines).minimumScaleFactor(lines > 1 ? 1 : PanelMetrics.promptMessageShrink)
+            .fixedSize(horizontal: false, vertical: lines > 1)
     }
 
     /// A line of detail, as every rail sets it: on one line when it can be, else wrapped.
@@ -170,11 +204,11 @@ public struct CpBeaconView: View {
         HStack(spacing: 0) {
             Text("Auto").font(HearthFont.footnote.font(scale: textScale).weight(.bold))
             Spacer(minLength: 5)
+            // A plain dot, no ring, at the right end; the same inset at both ends.
             Circle().fill(Color(argb: snap.autoOn ? 0xFF34C759 : 0xFF626A63))
-                .overlay(Circle().strokeBorder(ink.opacity(0.45), lineWidth: 0.7))
                 .frame(width: 8, height: 8)
         }
-        .padding(.leading, 9).padding(.trailing, 6)
+        .padding(.horizontal, Self.pillInset)
         .foregroundStyle(ink).frame(width: 62, height: 22)
         .background(ink.opacity(0.14), in: Capsule())
     }
@@ -213,9 +247,10 @@ public struct CpBeaconView: View {
             // The account sits at the foot of the rail now (Android's place for it).
             BeaconPanelHeader(title: snap.site, kind: Self.kind, checked: panelCheckedTime(snap.checkedAt),
                               ink: surfaceInk)
-            Spacer(minLength: Self.detailGap)
+                .freshness(inFlight: snap.working, shown: snap.setupSentence == nil)
             detail(floorRows: floorRows)
-            Spacer(minLength: Self.detailGap)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: snap.setupSentence == nil ? .leading : .topLeading)
+                .padding(.vertical, Self.detailGap)
             if snap.keys.isEmpty {
                 if snap.offersJoinWithAuto { HStack(spacing: PanelMetrics.keySpacing) { actionButton; joinAutoKey } }
                 else if snap.showOpen { HStack(spacing: PanelMetrics.keySpacing) { actionButton; openKey } }
@@ -248,22 +283,23 @@ public struct CpBeaconView: View {
 
     /// The shared key in ChargePoint's orange. Beside another key a long label may take two lines.
     private func toneKey(_ title: String) -> some View {
-        BeaconPanelKey(title: title, style: .tone(snap.tone), wraps: true)
+        // A label that fits half the row ("Keep charging") steps down rather than wrapping.
+        BeaconPanelKey(title: title, style: .tone(snap.tone), wraps: title.count > cpSharedRowKeyLabelLimit)
     }
 
     /// The middle detail: "Go to <charger>" when offered/held, else per-level floor stats when idle,
     /// else the aggregate plugs-free line (ports Android's CpRight.GoTo / Floors).
     @ViewBuilder private func detail(floorRows: Int) -> some View {
-        if let goTo = snap.goTo {
+        if let sentence = snap.setupSentence {
+            Text(sentence).font(HearthFont.callout.font(scale: textScale)).foregroundStyle(surfaceInk)
+                .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                .padding(.top, PanelMetrics.sectionGap)
+        } else if let goTo = snap.goTo {
             if let level = cpLevelOf(goTo) {
+                // The level is the body's hero: as large as the room above the keys allows, with
+                // even gaps around it.
                 ViewThatFits(in: .vertical) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Go to level").font(HearthFont.groupLabel.font(scale: textScale)).foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
-                        Text(level).font(HearthFont.largeTitle.font(scale: textScale).weight(.heavy))
-                            .foregroundStyle(fill).lineLimit(1)
-                        Text(cpChargerShort(goTo)).font(HearthFont.callout.font(scale: textScale).weight(.bold))
-                            .foregroundStyle(surfaceInk).lineLimit(1).minimumScaleFactor(0.85)
-                    }
+                    ForEach(Self.levelSizes, id: \.self) { size in levelStack(level: level, charger: goTo, size: size) }
                     HStack(spacing: 8) {
                         Text(level).font(HearthFont.title3.font(scale: textScale).weight(.heavy)).foregroundStyle(fill)
                         Text(cpChargerShort(goTo)).font(HearthFont.callout.font(scale: textScale).weight(.bold))
@@ -271,10 +307,17 @@ public struct CpBeaconView: View {
                     }
                 }
             } else {
+                // No level: the charger's name is the body's hero.
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Go to charger").font(HearthFont.groupLabel.font(scale: textScale)).foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
-                    Text(cpChargerShort(goTo)).font(HearthFont.cardHeading.font(scale: textScale).weight(.bold))
-                        .foregroundStyle(surfaceInk).lineLimit(2).minimumScaleFactor(0.85)
+                    goToLabel("Go to charger")
+                    ViewThatFits(in: .vertical) {
+                        ForEach(Self.chargerSizes, id: \.self) { size in
+                            Text(cpChargerShort(goTo)).font(.system(size: size * textScale, weight: .heavy))
+                                .foregroundStyle(surfaceInk).lineLimit(1).fixedSize()
+                        }
+                        Text(cpChargerShort(goTo)).font(HearthFont.cardHeading.font(scale: textScale).weight(.bold))
+                            .foregroundStyle(surfaceInk).lineLimit(2).minimumScaleFactor(0.85)
+                    }
                 }
             }
         } else if !snap.stats.isEmpty {
@@ -300,11 +343,43 @@ public struct CpBeaconView: View {
         }
     }
 
-    /// One parking level: label + a mini availability bar + "free/total".
+    /// The level's sizes, largest first; the first that fits above the keys is used.
+    private static let levelSizes: [CGFloat] = [56, 50, 44, 38, 34]
+    /// A charger name without a level, as the body's hero.
+    private static let chargerSizes: [CGFloat] = [34, 30, 26, 22]
+
+    private func levelStack(level: String, charger: String, size: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            goToLabel(snap.goToLabel)
+            Spacer(minLength: 0)
+            Text(level).font(.system(size: size * textScale, weight: .heavy))
+                .foregroundStyle(fill).lineLimit(1).fixedSize()
+            Spacer(minLength: 0)
+            Text(cpChargerShort(charger)).font(HearthFont.callout.font(scale: textScale).weight(.bold))
+                .foregroundStyle(surfaceInk).lineLimit(1).minimumScaleFactor(0.85)
+        }
+    }
+
+    /// "Go to level" in the body's quiet grey, or a status headline ("Complete") in amber.
+    private func goToLabel(_ text: String) -> some View {
+        Group {
+            if snap.goToLabelIsStatus {
+                Text(text).font(HearthFont.cardHeading.font(scale: textScale).weight(.heavy))
+                    .foregroundStyle(Color(argb: look.heat))
+            } else {
+                Text(text).font(HearthFont.groupLabel.font(scale: textScale))
+                    .foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
+            }
+        }
+        .lineLimit(1)
+    }
+
+    /// One parking level: its label, a bar from just after the label to just before the count,
+    /// and "free/total".
     private func floorRow(_ f: CpFloor) -> some View {
-        HStack(spacing: 6) {
-            Text(f.level).font(HearthFont.caption.font(scale: textScale).weight(.semibold)).foregroundStyle(surfaceInk)
-                .frame(width: 26, alignment: .leading)
+        HStack(spacing: Self.floorGap) {
+            Text(f.level).font(HearthFont.caption.font(scale: textScale).weight(.bold)).foregroundStyle(surfaceInk)
+                .lineLimit(1).fixedSize()
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     Capsule().fill(surfaceInk.opacity(0.14))
@@ -313,9 +388,10 @@ public struct CpBeaconView: View {
                 }
             }.frame(height: 5)
             Text("\(f.free)/\(f.total)").font(HearthFont.caption.font(scale: textScale)).foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
-                .frame(width: 40, alignment: .trailing)
+                .lineLimit(1).fixedSize()
         }
     }
+    private static let floorGap: CGFloat = 6
 
     /// The key says where it leads: a signed-out or expired card reads "Sign in to ChargePoint",
     /// as Android's key does.
@@ -341,18 +417,24 @@ public struct CpBeaconView: View {
     }
 
     /// State-specific manual commands (Accept / Snooze / Leave / Rejoin) when the waitlist offers them.
+    /// While a command runs no key is a control: the pressed one shows its state at full strength
+    /// ("Accepting…"), the others dim.
     private var keyRow: some View {
         HStack(spacing: PanelMetrics.keySpacing) {
             ForEach(snap.keys, id: \.command) { key in
-                if key.command == "open" {
+                if snap.working {
+                    keyLabel(key.label).opacity(key.label.hasSuffix("…") ? 1 : PanelMetrics.keyPendingOpacity)
+                } else if key.command == cpCheckAgainCommand {
+                    Button(intent: WidgetRefreshIntent(Self.kind)) { keyLabel(key.label) }.buttonStyle(.plain)
+                } else if key.command == "open" {
                     Link(destination: URL(string: "chargepoint://")!) { keyLabel(key.label) }
                         .accessibilityLabel(cpOpenAppKeySpokenLabel)
                 } else if key.command == "snooze" {
                     Button(intent: CpSnoozeIntent(origin: CpSessionStore.encodedActionOrigin(snap.origin))) { keyLabel(key.label) }.buttonStyle(.plain)
-                        .disabled(snap.working || snap.stale || snap.origin == nil)
+                        .disabled(snap.stale || snap.origin == nil)
                 } else {
                     Button(intent: CpCommandIntent(key.command, origin: CpSessionStore.encodedActionOrigin(snap.origin))) { keyLabel(key.label) }.buttonStyle(.plain)
-                        .disabled(snap.working || snap.stale || snap.origin == nil)
+                        .disabled(snap.stale || snap.origin == nil)
                 }
             }
         }

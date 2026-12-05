@@ -17,7 +17,7 @@ public struct ActivityPanelView: View {
     public var body: some View {
         let panel = activityPanel(snap, now: referenceNow ?? Date())
         BeaconTwoPanel {
-            BeaconStatusRail(panel.rail)
+            BeaconStatusRail(panel.rail, compactGlyph: true)
         } surface: {
             BeaconPanelBody(title: "Activity", kind: "com.rohit.hearth.activity", checked: panel.checked,
                             notice: panel.notice, prompt: panel.prompt) {
@@ -25,18 +25,22 @@ public struct ActivityPanelView: View {
                     Text(note).font(HearthFont.footnote.font(scale: look.textScale))
                         .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity))
                 } else {
+                    // The most rows that fit, with who did it while there is room for that too.
                     ViewThatFits(in: .vertical) {
-                        ForEach(PanelRowFit.choices, id: \.self) { rows(panel.rows, limit: $0) }
+                        ForEach(PanelRowFit.choices, id: \.self) { limit in
+                            rows(panel.rows, limit: limit, attribution: true)
+                            rows(panel.rows, limit: limit, attribution: false)
+                        }
                     }
                 }
             }
         }
     }
 
-    private func rows(_ all: [ActivityPanelRow], limit: Int) -> some View {
-        let page = panelPage(all, limit: limit)
+    private func rows(_ all: [ActivityPanelRow], limit: Int, attribution: Bool) -> some View {
+        let page = panelRowPage(all, limit: limit)
         return VStack(alignment: .leading, spacing: PanelMetrics.rowSpacing) {
-            ForEach(page.shown) { ActivityPanelRowView(row: $0, ink: ink) }
+            ForEach(page.shown) { ActivityPanelRowView(row: $0, ink: ink, showsAttribution: attribution) }
             if let more = page.moreLabel {
                 BeaconPanelMore(label: more, opensSettings: false, ink: ink).padding(.top, PanelMetrics.moreGap)
             }

@@ -18,6 +18,10 @@ struct BeaconPanelHeader<Subtitle: View>: View {
     /// False in an inert sample: the reload button is drawn but is not a control.
     let interactionsEnabled: Bool
     let thermostatSelection: ThermostatSelectionOrigin?
+    /// A command of the card's own is running: the stamp reads "Checking" and the reload dims.
+    var inFlight = false
+    /// False while there is nothing to check yet (not signed in, no site): no stamp, no reload.
+    var showsFreshness = true
     let subtitle: Subtitle
     @Environment(\.cardTextScale) private var textScale
 
@@ -46,10 +50,17 @@ struct BeaconPanelHeader<Subtitle: View>: View {
                 subtitle.frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            BeaconFreshness(checkedAt: checked ?? "", kind: kind, ink: ink,
-                            interactionsEnabled: interactionsEnabled, thermostatSelection: thermostatSelection,
-                            showsStamp: showsStamp)
+            if showsFreshness {
+                BeaconFreshness(checkedAt: checked ?? "", kind: kind, ink: ink,
+                                interactionsEnabled: interactionsEnabled, thermostatSelection: thermostatSelection,
+                                showsStamp: showsStamp, inFlight: inFlight)
+            }
         }
+    }
+
+    /// The same header with its freshness cluster changed (`inFlight`, `showsFreshness`).
+    func freshness(inFlight: Bool, shown: Bool) -> Self {
+        var copy = self; copy.inFlight = inFlight; copy.showsFreshness = shown; return copy
     }
 
     private func titleText(_ step: CGFloat) -> some View {

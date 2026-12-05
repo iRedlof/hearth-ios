@@ -27,16 +27,22 @@ struct ActivityPanelTests {
     @Test("The rail is the latest event; the body is what came before it")
     func ready() {
         let result = panel(ActivitySnapshot(items: five, checkedAt: "10:00 AM"))
-        #expect(result.rail == PanelRail(icon: "door.garage.closed", word: "Garage", detail: "closed\n9:55 AM", tone: .unknown))
+        // A garage or door that closed is "shut", on one sub-line with its time; then who did it.
+        #expect(result.rail == PanelRail(icon: "door.garage.closed", word: "Garage",
+                                         detail: "shut · 9:55 AM\nby Ring Armed & Home routine", tone: .unknown))
         #expect(result.rows.map(\.text) == ["Home Alarm disarmed", "Front Door unlocked", "Back Door opened", "Tesla plugged in"])
         #expect(result.rows.map(\.time) == ["9:30 AM", "9:00 AM", "8:15 AM", "7:30 AM"])
-        #expect(result.rows.map(\.icon) == ["shield.fill", "lock.fill", "door.left.hand.closed", "bolt.fill"])
+        #expect(result.rows.map(\.name) == ["Home Alarm", "Front Door", "Back Door", "Tesla"])
+        #expect(result.rows.map(\.verb) == ["disarmed", "unlocked", "opened", "plugged in"])
+        #expect(result.rows.map(\.icon) == ["shield.fill", "lock.fill", "door.left.hand.open", "bolt.fill"])
         #expect(result.prompt == nil)
         #expect(result.note == nil)
         #expect(result.checked == "10:00 AM")
-        let page = panelPage(result.rows, limit: PanelLimits.maxRows)
-        #expect(page.shown.count == 3)
-        #expect(page.moreLabel == "+1 more")
+        // One left over is shown instead of a "+1 more" line; "+N more" is for two or more.
+        let page = panelRowPage(result.rows, limit: 3)
+        #expect(page.shown.count == 4)
+        #expect(page.moreLabel == nil)
+        #expect(panelRowPage(result.rows, limit: 2).moreLabel == "+2 more")
     }
 
     @Test("Activity only informs: its rail is always neutral")
@@ -66,8 +72,11 @@ struct ActivityPanelTests {
         let result = panel(ActivitySnapshot(items: [five[0], old], checkedAt: "10:00 AM"))
         #expect(result.rows.isEmpty)
         let quiet = panel(ActivitySnapshot(items: [old], checkedAt: "10:00 AM", state: .empty))
-        #expect(quiet.rail == PanelRail(icon: "clock.arrow.circlepath", word: "Quiet", detail: "No recent events", tone: .unknown))
-        #expect(quiet.prompt == PanelPrompt(message: "No recent activity", action: nil))
+        #expect(quiet.rail == PanelRail(icon: "clock.arrow.circlepath", word: "Quiet",
+                                        detail: "No events in the last 24 hours", tone: .unknown))
+        // Said once, on the rail: the body stays empty.
+        #expect(quiet.prompt == nil)
+        #expect(quiet.note == nil)
     }
 
     @Test("Unreachable keeps the last-known events and says why")
@@ -75,9 +84,10 @@ struct ActivityPanelTests {
         let result = panel(ActivitySnapshot(items: five, checkedAt: "8:00 AM", state: .failed, error: unreachable))
         #expect(result.rail.word == "Garage")
         #expect(result.rail.tone == .unknown)
-        #expect(result.notice == unreachable)
+        // The time moves into the reason line, so it never reads as a fresh check.
+        #expect(result.notice == "\(unreachable) · last checked 8:00 AM")
         #expect(result.rows.count == 4)
-        #expect(result.checked == "8:00 AM")
+        #expect(result.checked == nil)
         let nothing = panel(ActivitySnapshot(items: [], checkedAt: "", state: .failed, error: unreachable))
         #expect(nothing.rail == PanelRail(icon: "clock.arrow.circlepath", word: "Can't read", detail: "Home is unreachable", tone: .unknown))
         #expect(nothing.prompt == PanelPrompt(message: unreachable, action: nil))
@@ -87,7 +97,7 @@ struct ActivityPanelTests {
     func prompts() {
         let setup = panel(ActivitySnapshot(items: [], checkedAt: "", state: .setup))
         #expect(setup.rail == panelSetupRail(icon: "clock.arrow.circlepath"))
-        #expect(setup.prompt == PanelPrompt(message: "Connect Home Assistant", action: .connect))
+        #expect(setup.prompt == PanelPrompt(message: "Connect Home Assistant", action: .connect, keyOnly: true))
         #expect(panel(.loading).rail == panelCheckingRail(icon: "clock.arrow.circlepath"))
     }
 
@@ -96,7 +106,7 @@ struct ActivityPanelTests {
         let legacy = ActivityItem(at: now.addingTimeInterval(-300), kind: .lock, text: "Front Door locked", by: nil)
         let result = panel(ActivitySnapshot(items: [legacy, legacy], checkedAt: ""))
         #expect(result.rail.word == "Front Door")
-        #expect(result.rail.detail == "locked\n9:55 AM")
+        #expect(result.rail.detail == "locked · 9:55 AM")
         #expect(result.rows.map(\.text) == ["Front Door locked"])
     }
 

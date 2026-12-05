@@ -21,7 +21,8 @@ struct BeaconReadingsRail<Content: View>: View {
     }
 }
 
-/// The number a readings rail leads with ("65°", "79" + "%"), and the widget's glyph at its right.
+/// The number a readings rail leads with ("65°", "79" + "%"), under the widget's small glyph at
+/// the top-left: the same place the Alarm card's glyph has (approved rule).
 struct BeaconRailHero: View {
     let value: String
     /// Set small after the number ("%"); nil: none.
@@ -31,7 +32,9 @@ struct BeaconRailHero: View {
     @Environment(\.cardTextScale) private var textScale
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: PanelMetrics.railGlyphGap) {
+        VStack(alignment: .leading, spacing: 0) {
+            BeaconRailGlyph(icon: icon, ink: ink)
+                .frame(height: PanelMetrics.railSmallGlyphRow, alignment: .topLeading)
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text(value).font(.system(size: PanelMetrics.heroSize * textScale, weight: .heavy))
                     .tracking(PanelMetrics.heroTracking)
@@ -39,27 +42,62 @@ struct BeaconRailHero: View {
                     Text(unit).font(.system(size: PanelMetrics.heroUnitSize * textScale, weight: .heavy))
                 }
             }
-            .lineLimit(1)
-            Spacer(minLength: 0)
-            Image(systemName: icon).font(HearthFont.groupLabel.font)
-                .foregroundStyle(ink.opacity(PanelMetrics.heroGlyphOpacity))
+            .lineLimit(1).minimumScaleFactor(PanelMetrics.railWordShrink)
+            .frame(height: PanelMetrics.heroRowHeight, alignment: .leading)
         }
         .foregroundStyle(ink)
-        .frame(height: PanelMetrics.heroRowHeight, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// A line under the hero. The first names the number ("In the room", "242 mi range"); the rest
-/// are detail in the status rail's quieter ink.
+/// A readings rail's small filled glyph. The thermometer is drawn: every SF thermometer carries a
+/// scale beside its stem, and the approved rail glyph is a plain filled one.
+struct BeaconRailGlyph: View {
+    let icon: String
+    let ink: Color
+
+    var body: some View {
+        if icon == Self.thermometer {
+            ThermometerGlyph().fill(ink)
+                .frame(width: PanelMetrics.railSmallGlyphSize * 0.5, height: PanelMetrics.railSmallGlyphSize)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: icon).font(.system(size: PanelMetrics.railSmallGlyphSize, weight: .semibold))
+                .foregroundStyle(ink)
+        }
+    }
+
+    /// The name that asks for the drawn thermometer.
+    static let thermometer = "hearth.thermometer"
+}
+
+/// A plain thermometer: a round-ended stem on a round bulb, one filled shape.
+struct ThermometerGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let bulb = rect.width
+        let stem = rect.width * 0.5
+        let stemRect = CGRect(x: rect.midX - stem / 2, y: rect.minY, width: stem, height: rect.height - bulb * 0.6)
+        var path = Path(roundedRect: stemRect, cornerRadius: stem / 2)
+        path.addEllipse(in: CGRect(x: rect.minX, y: rect.maxY - bulb, width: bulb, height: bulb))
+        return path
+    }
+}
+
+/// A line under the hero. The first names the number ("In the room", "242 mi range"), one size
+/// above the lines and rows under it; the rest are detail in the status rail's quieter ink.
 struct BeaconRailLine: View {
     let text: String
     var names = false
+    /// The naming line's weight: bold on the Thermostat, medium for the Car's range.
+    var namesWeight: Font.Weight = .bold
     let ink: Color
     @Environment(\.cardTextScale) private var textScale
 
+    private var token: HearthFont { names ? .groupLabel : .footnote }
+
     var body: some View {
-        TightEllipsis.text(text, pointSize: HearthFont.footnote.pointSize(scale: textScale))
-            .font(HearthFont.footnote.font(scale: textScale).weight(names ? .medium : .regular))
+        TightEllipsis.text(text, pointSize: token.pointSize(scale: textScale))
+            .font(token.font(scale: textScale).weight(names ? namesWeight : .regular))
             .foregroundStyle(names ? ink : ink.opacity(PanelMetrics.railDetailOpacity))
             // Never cut: a long line ("Fan only · set 64–68°") gets smaller before it loses its end.
             .lineLimit(1).minimumScaleFactor(PanelMetrics.railLineShrink)
@@ -85,13 +123,15 @@ struct BeaconRailReading: View {
     let value: String
     var warns = false
     var lastKnown = false
+    /// The whole card is last known: the value dims with its name, so old data looks old.
+    var dimmed = false
     let ink: Color
     let compact: Bool
     @Environment(\.cardTextScale) private var textScale
 
     var body: some View {
         HStack(spacing: PanelMetrics.railRowGap) {
-            Text(name).font(HearthFont.footnote.font(scale: textScale))
+            Text(name).font(HearthFont.caption.font(scale: textScale))
                 .foregroundStyle(ink.opacity(PanelMetrics.railDetailOpacity)).lineLimit(1)
             Spacer(minLength: 0)
             HStack(spacing: PanelMetrics.railRowGap) {
@@ -99,8 +139,8 @@ struct BeaconRailReading: View {
                     Image(systemName: "clock").font(HearthFont.caption.font)
                         .foregroundStyle(ink.opacity(PanelMetrics.railDetailOpacity))
                 }
-                Text(value).font(HearthFont.footnote.font(scale: textScale).weight(warns ? .heavy : .bold))
-                    .foregroundStyle(ink).underline(warns)
+                Text(value).font(HearthFont.caption.font(scale: textScale).weight(warns ? .heavy : .bold))
+                    .foregroundStyle(dimmed ? ink.opacity(PanelMetrics.railDetailOpacity) : ink).underline(warns)
                     .lineLimit(1).minimumScaleFactor(PanelMetrics.railValueShrink)
             }
             .layoutPriority(1)

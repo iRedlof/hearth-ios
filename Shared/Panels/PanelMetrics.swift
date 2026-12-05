@@ -13,7 +13,8 @@ enum PanelMetrics {
     static let railCompactVerticalPadding: CGFloat = 8
     static let railGlyphGap: CGFloat = 4
     static let railDetailGap: CGFloat = 3
-    static let railWordTracking: CGFloat = -0.5
+    /// Rail heroes in words keep normal letter spacing (approved rule).
+    static let railWordTracking: CGFloat = 0
     /// A one-line answer shrinks this far before it is cut.
     static let railWordShrink: CGFloat = 0.6
     /// How far a rail's detail line may shrink to keep its last word.
@@ -21,18 +22,23 @@ enum PanelMetrics {
     /// A detail line is tried at this size on one line before it wraps.
     static let railDetailShrink: CGFloat = 0.88
     static let railFade: Double = 0.88
+    /// The two-panel widgets' rail glyph (Lights, Quick actions, Favourites, Activity, Batteries).
+    static let railCompactGlyphSize: CGFloat = 24
     static let railDetailOpacity: Double = 0.82
 
     // A rail whose answer is a number (Thermostat, Car, ChargePoint's countdown)
     static let heroSize: CGFloat = 34
     static let heroTracking: CGFloat = -1
     static let heroUnitSize: CGFloat = 15
-    static let heroRowHeight: CGFloat = 41
-    static let heroGlyphOpacity: Double = 0.9
+    static let heroRowHeight: CGFloat = 36
+    /// A readings rail's glyph, small at the top-left, and the row it sits in above the number.
+    static let railSmallGlyphSize: CGFloat = 15
+    static let railSmallGlyphRow: CGFloat = 18
     /// A line under the hero, and a row of the readings under the rule.
     static let railLineHeight: CGFloat = 15
-    static let railRowHeight: CGFloat = 17
-    static let railCompactRowHeight: CGFloat = 16
+    /// One step smaller than the lines above it, as on Android.
+    static let railRowHeight: CGFloat = 14
+    static let railCompactRowHeight: CGFloat = 13
     static let railRowGap: CGFloat = 3
     static let railRuleOpacity: Double = 0.26
     static let railRulePadding: CGFloat = 2
@@ -49,7 +55,6 @@ enum PanelMetrics {
     static let middlePadding: CGFloat = 8
     static let noticeGap: CGFloat = 4
     static let secondaryOpacity: Double = 0.78
-    static let faintOpacity: Double = 0.62
     static let dimGlyphOpacity: Double = 0.45
 
     // Header
@@ -61,6 +66,8 @@ enum PanelMetrics {
     static let stampLineOverlap: CGFloat = -1
     static let reloadButtonSize = CGFloat(PanelLayout.reloadButtonSize)
     static let reloadGlyphOpacity: Double = 0.9
+    /// The ring while the card's own command runs: still there, plainly not the thing to press.
+    static let reloadInFlightOpacity: Double = 0.4
     /// The reload control's pulse ring: a ring half the button wide around a small dot.
     static let reloadRingSize = reloadButtonSize * 0.5
     static let reloadRingLine: CGFloat = 1.6
@@ -81,9 +88,12 @@ enum PanelMetrics {
     // Keys (Connect, Arm home, Open Tesla, Join, Mode / Fan / Resume)
     static let keyHeight = CGFloat(PanelLayout.keyHeight)
     static let keyRadius: CGFloat = 10
+    /// Every widget key's label: medium, a weight Android's widgets can draw as well.
+    static let keyLabelWeight: Font.Weight = .medium
     /// Between two keys side by side: the grid's own spacing.
     static let keySpacing: CGFloat = gridSpacing
-    static let keyHorizontalPadding: CGFloat = 3
+    /// The least room beside a key's label; a label that would crowd it steps down.
+    static let keyHorizontalPadding: CGFloat = 8
     static let keyIconGap: CGFloat = 5
     /// A label that does not fit its key shrinks this far; it is never cut ("Arm ho…").
     static let keyLabelShrink: CGFloat = 0.7
@@ -97,17 +107,19 @@ enum PanelMetrics {
     static let gridSpacing: CGFloat = 6
     static let tileRadius: CGFloat = 11
     static let tileHorizontalPadding: CGFloat = 8
-    static let tileVerticalPadding: CGFloat = 4
-    static let tileMaximumHeight: CGFloat = 56
-    static let tileGlyphSize: CGFloat = 11
+    static let tileVerticalPadding: CGFloat = 3
+    /// A switch's glyph sits in a disk this wide; an action's bare glyph is as tall.
+    static let tileDiskSize: CGFloat = 14
+    static let tileDiskOpacity: Double = 0.14
+    static let tileGlyphSize: CGFloat = 8
+    static let tileActionGlyphSize: CGFloat = 12
     static let tileGlyphGap: CGFloat = 4
+    /// Under a roomy tile's glyph, before the name.
+    static let tileGlyphBottomGap: CGFloat = 1
     static let tileLineGap: CGFloat = 1
-    static let chipMinimumHeight: CGFloat = 32
-    static let chipMaximumHeight: CGFloat = 50
-    static let chipVerticalPadding: CGFloat = 5
-    static let chipRoomyNameLines = 2
+    /// A tile's name takes two lines, then ends in "…"; it is never shrunk.
+    static let tileNameLines = 2
     static let nameShrink: CGFloat = 0.85
-    static let chipNameShrink: CGFloat = 0.8
     /// A reading is a fixed word ("Unavailable"): beside its glyph in half a compact card at
     /// Larger text it needs this much to stay whole.
     static let readingShrink: CGFloat = 0.75
@@ -115,7 +127,6 @@ enum PanelMetrics {
     // Rows
     static let rowSpacing: CGFloat = 2
     static let rowVerticalPadding: CGFloat = 2
-    static let rowMaximumHeight: CGFloat = 30
     static let rowColumnGap: CGFloat = 6
     /// Wide enough for a same-day time ("10:30 AM") at the card's Normal text size; a time with
     /// its day ("Yest 9:30 PM") wraps under itself.
@@ -123,7 +134,5 @@ enum PanelMetrics {
     static let activityGlyphWidth: CGFloat = 13
     static let activityColumnGap: CGFloat = 5
     static let activityTextLines = 2
-    /// An event's text is tried at this size on one line before it wraps.
-    static let activityTextShrink: CGFloat = 0.86
     static let moreGap: CGFloat = 2
 }

@@ -17,9 +17,10 @@ public func favouritesPanel(_ snap: FavSnapshot) -> TilePanel {
     let tiles = snap.items.map { favouriteTile($0, unreachable: unreachable) }
     let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !tiles.isEmpty,
                              choice: FavouritesPanelCopy.choose, empty: FavouritesPanelCopy.empty)
+    let failed = snap.state == .failed
     return TilePanel(rail: favouritesRail(snap.state, tiles: tiles), prompt: prompt,
-                     notice: panelNotice(error: snap.error, prompt: prompt), tiles: tiles,
-                     checked: panelCheckedTime(snap.checkedAt))
+                     notice: panelFailureNotice(error: snap.error, prompt: prompt, checkedAt: snap.checkedAt, failed: failed),
+                     tiles: tiles, checked: panelHeaderChecked(snap.checkedAt, failed: failed))
 }
 
 /// A favourite is live only when it reported and Home Assistant answered; otherwise it is last
@@ -52,13 +53,13 @@ private func favouritesRail(_ state: TileSnapshotState, tiles: [PanelTile]) -> P
     case .loading:
         return panelCheckingRail(icon: icon)
     case .failed:
-        return panelNotReportingRail(icon: icon, count: counts.total, noun: FavouritesPanelCopy.noun)
+        return panelNotReportingRail(icon: icon, count: counts.total, ofDetail: "of \(counts.total)")
     case .choose, .ready, .empty:
         guard counts.total > 0 else {
             return PanelRail(icon: icon, word: FavouritesPanelCopy.none,
                              detail: FavouritesPanelCopy.chooseDetail, tone: PanelTone.neutral)
         }
-        return panelOnOffRail(counts, onIcon: icon, offIcon: icon, noun: FavouritesPanelCopy.noun,
+        return panelOnOffRail(counts, onIcon: icon, offIcon: icon,
                               ofDetail: "of \(counts.total)")
     }
 }

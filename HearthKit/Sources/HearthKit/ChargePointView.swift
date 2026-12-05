@@ -55,8 +55,12 @@ private func fmt1(_ d: Double) -> String {
 public func cpAnswer(_ s: CpState) -> CpAnswer {
     // Signed out / join-session expired → the hero is the sign-in prompt.
     if s.signedOut || s.account.needsReauth {
-        let sub = s.account.text.contains("Signed out") ? "Session expired" : "Use its own sign-in page"
-        return CpAnswer(big: "Sign in", unit: "", sub: sub, action: "Sign in")
+        // A chosen site means this account was signed in: say why, and what signing in is for.
+        // Otherwise the hint keeps "sign-in" whole on its line (a non-breaking hyphen).
+        if s.account.text.contains("Signed out") || s.location != nil {
+            return CpAnswer(big: "Sign in", unit: "Session expired", sub: "Sign in to join", action: "Sign in")
+        }
+        return CpAnswer(big: "Sign in", unit: "", sub: "Use its own sign\u{2011}in page", action: "Sign in")
     }
     // Charging → the hero is the live session.
     if let c = s.charging {
@@ -69,7 +73,7 @@ public func cpAnswer(_ s: CpState) -> CpAnswer {
         switch state {
         case "ACCEPT_PENDING":
             let who = offer.map { $0.charger }.flatMap { $0.isEmpty ? nil : cpChargerShort($0) }
-            return CpAnswer(big: "Your turn", unit: "", sub: who ?? "Respond now", action: "Open")
+            return CpAnswer(big: "You're up", unit: "", sub: who ?? "Respond now", action: "Open")
         case "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN":
             return CpAnswer(big: state == "DIB_PENDING_PLUG_IN" ? "Held again" : "Held for you",
                             unit: "", sub: "Plug in", action: "Open")
@@ -86,7 +90,7 @@ public func cpAnswer(_ s: CpState) -> CpAnswer {
         case "OVER_STAYED":
             return CpAnswer(big: "Move your car", unit: "to move", sub: "Move your car", action: "Open")
         case "BLOCKED":
-            return CpAnswer(big: "Blocked", unit: "", sub: "ChargePoint says so", action: "Open")
+            return CpAnswer(big: "Blocked", unit: "ChargePoint says so", sub: "Check its app", action: "Open")
         case "PENDING":
             let opens = offer.flatMap { $0.startMs > 0 ? Date(timeIntervalSince1970: Double($0.startMs) / 1000) : nil }
             return CpAnswer(big: opens.map(cpClockString) ?? "Soon", unit: "waitlist opens",
@@ -94,13 +98,13 @@ public func cpAnswer(_ s: CpState) -> CpAnswer {
         default: // WAITING and the like
             let chargers = stations > 0 ? stations : (s.location?.deviceIds.count ?? 0)
             return CpAnswer(big: place.map { "#\($0)" } ?? "In line",
-                            unit: place != nil ? "in line" : "",
+                            unit: place != nil ? "place in line" : "",
                             sub: "\(chargers) charger\(chargers == 1 ? "" : "s")", action: "Open")
         }
     }
     // Signed in, idle. Without a chosen location we can't show plug counts → prompt to set one.
     if s.location == nil {
-        return CpAnswer(big: "Set up", unit: "", sub: "Choose a location", action: "Choose location")
+        return CpAnswer(big: "Set up", unit: "Choose a location", sub: "Address, building or ZIP", action: "Choose location")
     }
     guard let reading = s.now else {
         return CpAnswer(big: "—", unit: "plugs free", sub: "Reading pending", action: "Join")

@@ -25,6 +25,8 @@ struct BeaconStatusRail: View {
     var detailEmphasized = false
     /// A detail line shrinks further to keep to one line before it wraps ("Signed out: sign in again").
     var detailShrinksBeforeWrapping = false
+    /// The two-panel widgets' glyph: small, as the approved rail glyph is beside a list.
+    var compactGlyph = false
     @Environment(\.cardTextScale) private var textScale
 
     private var ink: Color { Color(argb: inkARGB) }
@@ -42,7 +44,10 @@ struct BeaconStatusRail: View {
 
     private func column(_ fit: PanelRailFit) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Image(systemName: icon).font(.system(size: fit.iconSize, weight: .semibold)).foregroundStyle(ink)
+            Image(systemName: icon)
+                .font(.system(size: compactGlyph ? min(fit.iconSize, PanelMetrics.railCompactGlyphSize) : fit.iconSize,
+                              weight: .semibold))
+                .foregroundStyle(ink)
             Spacer(minLength: PanelMetrics.railGlyphGap)
             answer(fit)
             details(lines: fit.detailLines)
@@ -120,8 +125,9 @@ struct BeaconRailDetailLine: View {
 
 extension BeaconStatusRail {
     /// A two-panel widget's rail, as HearthKit decided it.
-    init(_ rail: PanelRail) {
+    init(_ rail: PanelRail, compactGlyph: Bool = false) {
         self.init(icon: rail.icon, word: rail.word, wordLines: rail.wordLines, longWord: rail.wordLines > 1,
-                  detail: rail.detail, fillARGB: rail.tone.fillARGB, inkARGB: rail.tone.inkARGB)
+                  detail: rail.detail, fillARGB: rail.tone.fillARGB, inkARGB: rail.tone.inkARGB,
+                  compactGlyph: compactGlyph)
     }
 }

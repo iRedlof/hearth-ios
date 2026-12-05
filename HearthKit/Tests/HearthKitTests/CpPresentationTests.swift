@@ -50,7 +50,7 @@ final class CpPresentationTests: XCTestCase {
         let snap = cpSnapshot(value, email: nil, checkedAt: "9:41 AM", now: now)
         XCTAssertEqual(snap.bigAnswer, "7.4")
         XCTAssertEqual(snap.unit, "kWh added")
-        XCTAssertEqual(snap.stats.map(\.value), ["31 mi", "1 h 05", "MG-29 · P3"])
+        XCTAssertEqual(snap.stats.map(\.value), ["31 mi", "1h 05m", "MG-29 · P3"])
         XCTAssertEqual(snap.keys.map(\.command), ["open"])
         XCTAssertFalse(snap.autoOn)
     }

@@ -22,7 +22,7 @@ struct BeaconPanelMore: View {
 
     private var text: some View {
         Text(label).font(HearthFont.caption.font(scale: textScale))
-            .foregroundStyle(ink.opacity(PanelMetrics.faintOpacity)).lineLimit(1)
+            .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

@@ -10,7 +10,7 @@ public struct QuickPanelView: View {
     public init(_ snap: QuickSnapshot) { self.snap = snap }
 
     public var body: some View {
-        BeaconTilePanelView(panel: quickPanel(snap), title: "Quick", kind: "com.rohit.hearth.quick",
+        BeaconTilePanelView(panel: quickPanel(snap), title: "Quick actions", kind: "com.rohit.hearth.quick",
                             shape: .chip) { QuickRunIntent($0.id) }
     }
 }

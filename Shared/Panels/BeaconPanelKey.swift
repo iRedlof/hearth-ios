@@ -50,7 +50,8 @@ struct BeaconPanelKey: View {
 
     private var label: Text {
         TightEllipsis.text(title, pointSize: HearthFont.groupLabel.pointSize(scale: look.textScale))
-            .font(HearthFont.groupLabel.font(scale: look.textScale).weight(.semibold))
+            // Medium: the weight Android's widgets can draw too (they have no semibold).
+            .font(HearthFont.groupLabel.font(scale: look.textScale).weight(PanelMetrics.keyLabelWeight))
     }
 
     var body: some View {
