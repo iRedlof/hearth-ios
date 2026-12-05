@@ -14,7 +14,7 @@ private enum FavouritesPanelCopy {
 /// (or run, for a script).
 public func favouritesPanel(_ snap: FavSnapshot) -> TilePanel {
     let unreachable = snap.state == .failed
-    let tiles = snap.items.map { favouriteTile($0, unreachable: unreachable) }
+    let tiles = panelNamedTiles(snap.items.map { favouriteTile($0, unreachable: unreachable) })
     let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !tiles.isEmpty,
                              choice: FavouritesPanelCopy.choose, empty: FavouritesPanelCopy.empty)
     let failed = snap.state == .failed

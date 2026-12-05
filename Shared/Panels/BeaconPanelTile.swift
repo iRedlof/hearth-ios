@@ -30,7 +30,7 @@ struct BeaconPanelTile: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(tile.reading.isEmpty ? tile.name : "\(tile.name), \(tile.reading)")
+            .accessibilityLabel([tile.name, tile.reading, tile.tieBreaker ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 
     @ViewBuilder private var content: some View {
@@ -66,11 +66,22 @@ struct BeaconPanelTile: View {
             .foregroundStyle(ink)
     }
 
+    /// The state line. With a tie-breaker ("On · 80% · Fixture 3") it may shrink as "Unavailable"
+    /// does; if it still does not fit, the tie-breaker goes whole rather than being cut mid-word.
     @ViewBuilder private var reading: some View {
-        if !tile.reading.isEmpty {
-            Text(tile.reading).font(HearthFont.caption.font(scale: look.textScale))
-                .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
-                .minimumScaleFactor(PanelMetrics.readingShrink)
+        if tile.tieBreaker != nil {
+            ViewThatFits(in: .horizontal) {
+                readingText(tile.readingLine).fixedSize()
+                readingText(tile.readingLine, scale: PanelMetrics.readingShrink).fixedSize()
+                readingText(tile.reading).minimumScaleFactor(PanelMetrics.readingShrink)
+            }
+        } else if !tile.reading.isEmpty {
+            readingText(tile.reading).minimumScaleFactor(PanelMetrics.readingShrink)
         }
+    }
+
+    private func readingText(_ string: String, scale: CGFloat = 1) -> some View {
+        Text(string).font(HearthFont.caption.font(scale: look.textScale * scale))
+            .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
     }
 }

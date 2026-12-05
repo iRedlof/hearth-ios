@@ -26,14 +26,21 @@ struct BatteryPanelRowView: View {
 
     var body: some View {
         HStack(spacing: PanelMetrics.rowColumnGap) {
-            TightTruncatedText(text: row.name, token: .groupLabel, weight: row.emphasised ? .semibold : .medium)
-                .foregroundStyle(ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 0) {
+                // A tie-breaker ("Fixture battery 1 · ") stays whole; the name gives way first.
+                if let prefix = tileRowPrefix(row.tieBreaker) {
+                    Text(prefix).font(HearthFont.groupLabel.font(scale: textScale))
+                        .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1).fixedSize()
+                }
+                TightTruncatedText(text: row.name, token: .groupLabel, weight: row.emphasised ? .semibold : .medium)
+                    .foregroundStyle(ink)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Text(row.reading).font(readingFont)
                 .foregroundStyle(readingColor).lineLimit(1).fixedSize()
         }
         .padding(.vertical, PanelMetrics.rowVerticalPadding)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(row.name), \(row.reading)")
+        .accessibilityLabel([row.name, row.tieBreaker, row.reading].compactMap { $0 }.joined(separator: ", "))
     }
 }

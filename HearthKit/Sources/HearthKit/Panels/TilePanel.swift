@@ -16,11 +16,30 @@ public struct PanelTile: Sendable, Equatable, Identifiable {
     public let turnOn: Bool
     /// The light's own colour, when it has one.
     public let accentARGB: UInt32?
+    /// What tells it apart from another tile showing the same name ("Fixture 3"), drawn after the
+    /// reading; nil while its name is the only one (`tileTieBreakers`).
+    public let tieBreaker: String?
 
     public init(id: String, name: String, reading: String, icon: String, lit: Bool, live: Bool,
-                turnOn: Bool, accentARGB: UInt32? = nil) {
+                turnOn: Bool, accentARGB: UInt32? = nil, tieBreaker: String? = nil) {
         self.id = id; self.name = name; self.reading = reading; self.icon = icon
         self.lit = lit; self.live = live; self.turnOn = turnOn; self.accentARGB = accentARGB
+        self.tieBreaker = tieBreaker
+    }
+
+    /// Its second line with the tie-breaker after the state ("On · 80% · Fixture 3").
+    public var readingLine: String { tileReadingLine(reading: reading, tieBreaker: tieBreaker) }
+}
+
+/// The tiles as a widget shows them (TIS40): never a raw entity id for a name, and a tie-breaker on
+/// each tile whose name another tile also shows.
+func panelNamedTiles(_ tiles: [PanelTile]) -> [PanelTile] {
+    let names = tiles.map { tileDisplayName(id: $0.id, name: $0.name) }
+    let ties = tileTieBreakers(zip(tiles, names).map { TileNameItem(id: $0.id, name: $1) })
+    return tiles.indices.map { index in
+        let tile = tiles[index]
+        return PanelTile(id: tile.id, name: names[index], reading: tile.reading, icon: tile.icon, lit: tile.lit,
+                         live: tile.live, turnOn: tile.turnOn, accentARGB: tile.accentARGB, tieBreaker: ties[index])
     }
 }
 
