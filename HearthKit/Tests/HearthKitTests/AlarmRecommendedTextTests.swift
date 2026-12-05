@@ -80,6 +80,20 @@ final class AlarmRecommendedTextTests: XCTestCase {
         XCTAssertEqual(snap.doorDetailLine, "Pick another in Settings")
     }
 
+    func testCompactRowUsesTheSameLinesAsTheSingleRow() {
+        var missing = snapshot(error: "Not found: check the entity")
+        missing.doorStale = true; missing.doorSince = "Last checked 9:41 AM"
+        XCTAssertEqual(missing.doorCompactStatusLines, ["Not found · Pick another in Settings", "Not found"])
+        var stale = snapshot(error: "Can't reach Home Assistant")
+        stale.doorStale = true; stale.doorSince = "Last checked 9:41 AM"
+        XCTAssertEqual(stale.doorCompactStatusLines,
+                       ["Locked · Last known · 9:41 AM", "Locked · Last known", "Locked"])
+        XCTAssertEqual(snapshot().doorCompactStatusLines,
+                       ["Locked · since 7:44 PM", "Locked · 7:44 PM", "Locked"])
+        var none = snapshot(); none.doorSince = nil
+        XCTAssertEqual(none.doorCompactStatusLines, ["Locked"])
+    }
+
     func testSignedOutDoorIsNotMissing() {
         XCTAssertFalse(snapshot(error: "Signed out: sign in again").doorMissing)
     }

@@ -113,7 +113,7 @@ public struct AlarmBeaconView: View {
             let layout = alarmDoorRowsLayout(availableHeight: geometry.size.height, textScale: textScale)
             VStack(spacing: layout.rowSpacing) {
                 AlarmCompactDoorRow(icon: doorIcon, name: snap.doorName,
-                    statusLines: alarmDoorStatusLines(state: snap.doorStatusWord, since: snap.doorSince, stale: snap.doorStale),
+                    statusLines: snap.doorCompactStatusLines,
                     statusColor: doorStatusColor, ink: surfaceInk, fill: Color(argb: look.chipFaint),
                     layout: layout, accessibilityText: doorAccessibilityText) {
                     doorControl(compact: layout)
@@ -181,11 +181,10 @@ public struct AlarmBeaconView: View {
 
     /// The front door's trailing control, in the single row's size or a compact row's.
     @ViewBuilder private func doorControl(compact: AlarmDoorRowsLayout?) -> some View {
-        let pendingKey: LockAction = snap.doorLocked == true ? .unlock : .lock
-        if let action = snap.doorAction {
+        if let action = snap.doorAction, !snap.commandPending {
             doorButton(action, compact: compact)
-        } else if snap.commandPending, snap.doorLocked != nil, let title = snap.alarmKeyTitle(for: pendingKey.rawValue) {
-            doorLabel(title, compact: compact)          // the pressed key: "Working…"
+        } else if let sent = pendingDoorCommand, let title = snap.alarmKeyTitle(for: sent.rawValue) {
+            doorLabel(title, compact: compact)          // the pressed key: "Working…", whatever the lock reports meanwhile
         } else if doorSignInRepeatsMainKey {
             EmptyView()                                  // one "Sign in" is enough: the full-width key
         } else if !snap.doorSelected || snap.doorError.map(beaconNeedsSettings) == true
@@ -194,9 +193,16 @@ public struct AlarmBeaconView: View {
                 doorLabel(snap.doorError.map(beaconNeedsSignIn) == true ? "Sign in" : "Settings", compact: compact)
             }.buttonStyle(.plain)
         } else if snap.commandPending && snap.doorLocked != nil {
-            doorLabel(pendingKey.label, compact: compact)
+            // An alarm command runs: the door key is drawn, not a control, and dims like the others.
+            doorLabel(snap.doorLocked == true ? LockAction.unlock.label : LockAction.lock.label, compact: compact)
                 .opacity(PanelMetrics.keyPendingOpacity)
         }
+    }
+
+    /// The lock command actually sent, while it runs.
+    private var pendingDoorCommand: LockAction? {
+        guard snap.commandPending, let operation = snap.operation else { return nil }
+        return LockAction(rawValue: operation.action)
     }
 
     private var doorSignInRepeatsMainKey: Bool {
@@ -252,7 +258,8 @@ public struct AlarmBeaconView: View {
                 }
             }
             ForEach(snap.actionSlots, id: \.self) { action in
-                if !hasOrigin || !snap.actions.contains(action) {
+                // While a command runs no key is a control: the pressed one reads "Working…", the rest dim.
+                if !hasOrigin || snap.commandPending || !snap.actions.contains(action) {
                     // While an action runs the other keys dim; the pressed one stays bright ("Working…").
                     let pressed = snap.alarmKeyTitle(for: action.rawValue) != nil
                     actionLabel(action).opacity(snap.commandPending && !pressed ? PanelMetrics.keyPendingOpacity : 1)

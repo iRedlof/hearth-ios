@@ -28,6 +28,16 @@ extension AlarmSnapshot {
     }
 }
 
+extension AlarmSnapshot {
+    /// The compact row's one status line, longest first, with the same words as the single row's
+    /// second and third lines: "Not found · Pick another in Settings", "Locked · Last known · 9:41 AM",
+    /// "Locked · since 8:36 AM", each falling back to shorter forms and last to the status alone.
+    public var doorCompactStatusLines: [String] {
+        guard doorMissing else { return alarmDoorStatusLines(state: doorStatusWord, since: doorSince, stale: doorStale) }
+        return [doorStatusWord + GarageText.separator + AlarmDoorText.pickAnother, doorStatusWord]
+    }
+}
+
 public enum AlarmDoorText {
     public static let lastKnown = "Last known"
     public static let pickAnother = "Pick another in Settings"

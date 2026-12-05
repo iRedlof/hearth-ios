@@ -7,7 +7,7 @@ import HearthKit
 struct AlarmCompactDoorRow<Trailing: View>: View {
     let icon: String
     let name: String
-    /// Longest first; the first that fits the row is shown (`alarmDoorStatusLines`).
+    /// Longest first; the first that fits the row is shown (`doorCompactStatusLines`).
     let statusLines: [String]
     let statusColor: Color
     let ink: Color
