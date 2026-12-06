@@ -16,7 +16,7 @@ public struct AlarmGarageRow: Codable, Sendable, Equatable {
     public var pending: Bool            // this garage's own command is in flight
     public var actionRevision: String   // the door-command origin rendered with the button
     public var replacingOperation: String   // the pending Open/Close a Stop tap takes over
-    public var commandNotice: String?   // "Couldn't open · try again": why its last command failed
+    public var commandNotice: String?   // "Didn't open · try again": why its last command failed
 
     public init(entityID: String, name: String, state: String, since: String? = nil, open: Bool? = nil,
                 moving: Bool = false, action: DoorAction? = nil, stale: Bool = false, error: String? = nil,
@@ -180,7 +180,7 @@ public func alarmDoorStatusLines(state: String, since: String?, stale: Bool) -> 
 }
 
 /// The garage row's one-line status, longest first. A failed command's reason takes the line
-/// ("Couldn't open · try again", else "Couldn't open") until a newer reading or a retry.
+/// ("Didn't open · try again", else "Didn't open") until a newer reading or a retry.
 public func alarmGarageStatusLines(_ garage: AlarmGarageRow) -> [String] {
     guard let notice = garage.commandNotice, !garage.pending else {
         return alarmDoorStatusLines(state: garage.state, since: garage.since, stale: garage.stale)

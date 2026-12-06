@@ -36,7 +36,9 @@ struct AlarmGarageRowView: View {
     }
 
     /// The lock row's rule: green when shut, red when open, plain ink while moving, unknown or last known.
+    /// A command that didn't go through reads in amber, like the "Try again" key: it's what someone walks away from.
     private var statusColor: Color {
+        if garage.commandNotice != nil { return Color(argb: look.heat) }
         if garage.stale || garage.error != nil || garage.moving { return ink.opacity(PanelMetrics.secondaryOpacity) }
         switch garage.open {
         case .some(false): return Color(argb: look.secure)
