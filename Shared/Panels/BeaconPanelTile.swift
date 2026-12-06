@@ -10,6 +10,8 @@ import HearthKit
 /// action (Quick actions) has its own bare glyph on the body's chip.
 struct BeaconPanelTile: View {
     let tile: PanelTile
+    /// Every shown tile's shortest state line (`panelShortestLines`): the page shares one scale.
+    let pageLines: [String]
     let roomy: Bool
     let shape: BeaconTileShape
     let look: BeaconLook
@@ -66,20 +68,35 @@ struct BeaconPanelTile: View {
             .foregroundStyle(ink)
     }
 
-    /// The state line. With a tie-breaker, identity beats detail: each shorter line
-    /// (`readingLines`: "On · 80% · Fixture 3", "On · Fixture 3", "Fixture 3") is tried at full
-    /// size, then each at the allowed shrink; the tie-breaker alone stays as the last resort.
+    /// The state line, at one scale for the whole page: the largest of `PanelMetrics.readingScales`
+    /// at which every tile's shortest line (`pageLines`) fits, so the tiles read as one set. At that
+    /// scale identity beats detail: the most complete of `readingLines` that fits ("On · 80% ·
+    /// Fixture 3", "On · Fixture 3", "Fixture 3"); the tie-breaker is never dropped.
     @ViewBuilder private var reading: some View {
-        if tile.tieBreaker != nil {
-            let lines = tile.readingLines
-            // Every line at full size, then every line shrunk; one list so each choice has its own id.
-            let choices = [CGFloat(1), PanelMetrics.readingShrink].flatMap { scale in lines.map { ($0, scale) } }
+        if tile.readingLines.contains(where: { !$0.isEmpty }) {
             ViewThatFits(in: .horizontal) {
-                ForEach(choices.indices, id: \.self) { readingText(choices[$0].0, scale: choices[$0].1).fixedSize() }
-                readingText(lines.last ?? tile.reading).minimumScaleFactor(PanelMetrics.readingShrink)
+                ForEach(PanelMetrics.readingScales.indices, id: \.self) { readingSet(scale: PanelMetrics.readingScales[$0]) }
+                ownLines(scale: PanelMetrics.readingShrink)
             }
-        } else if !tile.reading.isEmpty {
-            readingText(tile.reading).minimumScaleFactor(PanelMetrics.readingShrink)
+        }
+    }
+
+    /// As wide as the page's widest shortest line at `scale` (so every tile settles on the same
+    /// scale), filling the slot with this tile's own line.
+    private func readingSet(scale: CGFloat) -> some View {
+        ZStack(alignment: .leading) {
+            ForEach(pageLines.indices, id: \.self) { readingText(pageLines[$0], scale: scale).fixedSize().hidden() }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .leading) { ownLines(scale: scale) }
+    }
+
+    /// This tile's most complete line that fits at `scale`; the last is cut only past the allowed shrink.
+    private func ownLines(scale: CGFloat) -> some View {
+        let lines = tile.readingLines
+        return ViewThatFits(in: .horizontal) {
+            ForEach(lines.indices, id: \.self) { readingText(lines[$0], scale: scale).fixedSize() }
+            readingText(lines.last ?? tile.reading, scale: scale)
         }
     }
 

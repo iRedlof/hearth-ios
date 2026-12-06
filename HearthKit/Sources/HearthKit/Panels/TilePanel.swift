@@ -29,6 +29,24 @@ public struct PanelTile: Sendable, Equatable, Identifiable {
 
     /// Its second line, most complete first; the tie-breaker is in every one (`tileReadingLines`).
     public var readingLines: [String] { tileReadingLines(reading: reading, tieBreaker: tieBreaker) }
+
+    /// The same tile with `tieBreaker` in place of its own.
+    func with(tieBreaker: String?) -> PanelTile {
+        PanelTile(id: id, name: name, reading: reading, icon: icon, lit: lit, live: live, turnOn: turnOn,
+                  accentARGB: accentARGB, tieBreaker: tieBreaker)
+    }
+}
+
+/// Each shown tile's shortest state line (its tie-breaker alone, else its state), the lines a page
+/// sizes its one shared scale by. Tiles with no line are left out.
+public func panelShortestLines(_ shown: [PanelTile]) -> [String] {
+    shown.compactMap(\.readingLines.last).filter { !$0.isEmpty }
+}
+
+/// The tiles one page shows, each keeping its tie-breaker only while a same-named tile is beside it.
+public func panelShownTiles(_ shown: [PanelTile]) -> [PanelTile] {
+    let ties = tileShownTieBreakers(names: shown.map(\.name), ties: shown.map(\.tieBreaker))
+    return zip(shown, ties).map { $0.with(tieBreaker: $1) }
 }
 
 /// The tiles as a widget shows them (TIS40): never a raw entity id for a name, and a tie-breaker on

@@ -70,6 +70,13 @@ private func tileAreaOrId(_ item: TileNameItem, in group: [TileNameItem],
     return id(item.id, item.name)
 }
 
+/// The tie-breakers among the items shown together: one is kept only while another shown item has
+/// the same name. They were chosen from the whole list, so an item keeps the same one on any page.
+public func tileShownTieBreakers(names: [String], ties: [String?]) -> [String?] {
+    let counts = Dictionary(grouping: names, by: tileNameKey).mapValues(\.count)
+    return zip(names, ties).map { name, tie in (counts[tileNameKey(name)] ?? 0) > 1 ? tie : nil }
+}
+
 /// The tie-breakers when every one exists, none repeats its item's name, and no two are the same.
 private func tileDistinct(_ group: [TileNameItem], _ ties: [String?]) -> [String]? {
     let found = ties.compactMap { $0 }.filter { !$0.isEmpty }

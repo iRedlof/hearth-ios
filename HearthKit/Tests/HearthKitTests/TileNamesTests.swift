@@ -149,4 +149,45 @@ struct TileNamesTests {
         let snap = BatterySnapshot(summary: batterySummary(list), checkedAt: "10:00 AM", state: .ready)
         #expect(batteryPanel(snap).rows.map(\.tieBreaker) == ["Fixture battery 1", "Fixture battery 2"])
     }
+
+    @Test("A tie-breaker shows only while a same-named tile is shown beside it")
+    func shownTogetherOnly() {
+        #expect(tileShownTieBreakers(names: ["Fan", "Lamp", "fan", "Kettle"], ties: ["1", "1", "2", "1"])
+            == ["1", nil, "2", nil])
+    }
+
+    @Test("Numbers come from the whole list, so an item keeps its number on any page")
+    func numbersStableAcrossPages() {
+        let tiles = (0..<6).map { index in
+            PanelTile(id: ["switch.fan", "switch.lamp", "switch.kettle"].indices.contains(index)
+                          ? ["switch.fan", "switch.lamp", "switch.kettle"][index] : "switch.lamp_\(index)",
+                      name: index < 3 ? ["Fan", "Lamp", "Kettle"][index] : "Lamp",
+                      reading: "Off", icon: "power", lit: false, live: true, turnOn: true)
+        }
+        let named = panelNamedTiles(tiles)
+        let firstPage = panelShownTiles(Array(named.prefix(4)))
+        #expect(firstPage.map(\.tieBreaker) == [nil, "1", nil, "2"])
+        // A page showing only one Lamp drops its tie-breaker; one showing two keeps their numbers.
+        #expect(panelShownTiles(Array(named.prefix(3))).map(\.tieBreaker) == [nil, nil, nil])
+        #expect(panelShownTiles([named[4], named[5]]).map(\.tieBreaker) == ["3", "4"])
+    }
+
+    @Test("Battery rows keep a tie-breaker only beside a same-named row")
+    func batteryShownTogether() {
+        let list = [Battery(id: "sensor.fixture_battery_1", name: "Front Door Lock", level: 50),
+                    Battery(id: "sensor.fixture_battery_2", name: "Front Door Lock", level: 60),
+                    Battery(id: "sensor.fixture_battery_3", name: "Backyard", level: 70),
+                    Battery(id: "sensor.fixture_battery_4", name: "Backyard", level: 80)]
+        let rows = batteryPanel(BatterySnapshot(summary: batterySummary(list), checkedAt: "10:00 AM", state: .ready)).rows
+        #expect(batteryShownRows(Array(rows.prefix(3))).map(\.tieBreaker) == ["Fixture battery 1", "Fixture battery 2", nil])
+    }
+
+    @Test("The page's shared scale is sized by each tile's shortest line: its tie-breaker, else its state")
+    func shortestLines() {
+        let tiles = [PanelTile(id: "a", name: "A", reading: "On · 80%", icon: "", lit: true, live: true, turnOn: false,
+                               tieBreaker: "Fixture 3"),
+                     PanelTile(id: "b", name: "B", reading: "Unavailable", icon: "", lit: false, live: false, turnOn: true),
+                     PanelTile(id: "c", name: "C", reading: "", icon: "", lit: false, live: true, turnOn: true)]
+        #expect(panelShortestLines(tiles) == ["Fixture 3", "Unavailable"])
+    }
 }

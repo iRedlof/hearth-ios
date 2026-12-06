@@ -59,6 +59,15 @@ private func batteryNamedRows(_ rows: [BatteryRow]) -> [BatteryPanelRow] {
     return rows.indices.map { batteryPanelRow(rows[$0], name: names[$0], tieBreaker: ties[$0]) }
 }
 
+/// The rows one page shows, each keeping its tie-breaker only while a same-named row is beside it.
+public func batteryShownRows(_ shown: [BatteryPanelRow]) -> [BatteryPanelRow] {
+    let ties = tileShownTieBreakers(names: shown.map(\.name), ties: shown.map(\.tieBreaker))
+    return zip(shown, ties).map {
+        BatteryPanelRow(id: $0.id, name: $0.name, reading: $0.reading, tone: $0.tone, emphasised: $0.emphasised,
+                        tieBreaker: $1)
+    }
+}
+
 private func batteryPanelRow(_ row: BatteryRow, name: String, tieBreaker: String?) -> BatteryPanelRow {
     let tone: BatteryReadingTone = !row.available ? .unavailable : row.empty ? .empty : row.low ? .low : .normal
     return BatteryPanelRow(id: row.id, name: name, reading: row.readingLabel, tone: tone, emphasised: row.low,

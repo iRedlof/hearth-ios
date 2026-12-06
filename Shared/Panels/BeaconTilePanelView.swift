@@ -40,23 +40,25 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
 
     private func grid(_ fit: PanelTileFit) -> some View {
         let page = panelPage(panel.tiles, limit: fit.tileLimit)
+        let shown = panelShownTiles(page.shown)
+        let lines = panelShortestLines(shown)
         return VStack(alignment: .leading, spacing: PanelMetrics.moreGap) {
-            BeaconTileGrid(tiles: page.shown) { cell($0, roomy: fit.roomy) }
+            BeaconTileGrid(tiles: shown) { cell($0, roomy: fit.roomy, pageLines: lines) }
             if let more = page.moreLabel {
                 BeaconPanelMore(label: more, opensSettings: true, ink: Color(argb: look.ink))
             }
         }
     }
 
-    @ViewBuilder private func cell(_ tile: PanelTile, roomy: Bool) -> some View {
+    @ViewBuilder private func cell(_ tile: PanelTile, roomy: Bool, pageLines: [String]) -> some View {
         if tile.live {
-            Button(intent: intent(tile)) { label(tile, roomy: roomy) }.buttonStyle(.plain)
+            Button(intent: intent(tile)) { label(tile, roomy: roomy, pageLines: pageLines) }.buttonStyle(.plain)
         } else {
-            label(tile, roomy: roomy)
+            label(tile, roomy: roomy, pageLines: pageLines)
         }
     }
 
-    @ViewBuilder private func label(_ tile: PanelTile, roomy: Bool) -> some View {
-        BeaconPanelTile(tile: tile, roomy: roomy, shape: shape, look: look)
+    @ViewBuilder private func label(_ tile: PanelTile, roomy: Bool, pageLines: [String]) -> some View {
+        BeaconPanelTile(tile: tile, pageLines: pageLines, roomy: roomy, shape: shape, look: look)
     }
 }

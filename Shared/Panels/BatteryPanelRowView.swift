@@ -41,6 +41,6 @@ struct BatteryPanelRowView: View {
         }
         .padding(.vertical, PanelMetrics.rowVerticalPadding)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([row.name, row.tieBreaker, row.reading].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([row.tieBreaker, row.name, row.reading].compactMap { $0 }.joined(separator: ", "))
     }
 }
