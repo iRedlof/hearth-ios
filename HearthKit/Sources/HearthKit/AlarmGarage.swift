@@ -5,7 +5,7 @@ import Foundation
 public struct AlarmGarageRow: Codable, Sendable, Equatable {
     public var entityID: String
     public var name: String             // the cover's friendly name, e.g. "Garage"
-    public var state: String            // "Closed" / "Open" / "Opening…" / "Closing…" / "Unavailable" / "—"
+    public var state: String            // "Shut" / "Open" / "Opening…" / "Closing…" / "Unavailable" / "—"
     public var since: String?           // "since 9:50 AM"; "Last checked 9:41 AM" when last known
     public var open: Bool?              // false closed, true open or moving, nil unknown
     public var moving: Bool             // opening / closing, or its own command in flight
@@ -16,7 +16,7 @@ public struct AlarmGarageRow: Codable, Sendable, Equatable {
     public var pending: Bool            // this garage's own command is in flight
     public var actionRevision: String   // the door-command origin rendered with the button
     public var replacingOperation: String   // the pending Open/Close a Stop tap takes over
-    public var commandNotice: String?   // "Couldn't open · try again": why its last command failed
+    public var commandNotice: String?   // "Didn't open · try again": why its last command failed
 
     public init(entityID: String, name: String, state: String, since: String? = nil, open: Bool? = nil,
                 moving: Bool = false, action: DoorAction? = nil, stale: Bool = false, error: String? = nil,
@@ -62,7 +62,8 @@ enum GarageText {
 
 private func garageWording(_ state: String?) -> (word: String, open: Bool?, action: DoorAction?) {
     switch state {
-    case "closed": ("Closed", false, .open)
+    // "Shut", the door table's word (and Android's), so the garage and the doors read alike.
+    case "closed": (AlarmHouseText.shut, false, .open)
     case "open": ("Open", true, .close)
     case "opening": (DoorAction.open.pending, true, .stop)
     case "closing": (DoorAction.close.pending, true, .stop)
@@ -165,7 +166,8 @@ public func alarmApplyingDoorOperation(_ snapshot: AlarmSnapshot, _ operation: D
 }
 
 /// A compact door row's one-line status, longest first; the view shows the first that fits, so a
-/// narrow card drops "since", then the time, and never cuts the state word.
+/// narrow card drops the whole "· since 8:36 AM" at once (owner's drop order, as Android) and
+/// never cuts the state word.
 public func alarmDoorStatusLines(state: String, since: String?, stale: Bool) -> [String] {
     guard let since, !since.isEmpty else { return [state] }
     let prefix = stale ? GarageText.lastCheckedPrefix : GarageText.sincePrefix
@@ -173,13 +175,13 @@ public func alarmDoorStatusLines(state: String, since: String?, stale: Bool) -> 
     let joined = state + GarageText.separator
     // A last-known value says so beside its time, as the front door's single row does.
     let lines = stale ? [joined + AlarmDoorText.lastKnown + GarageText.separator + time, joined + AlarmDoorText.lastKnown, state]
-        : [joined + since, joined + time, state]
+        : [joined + since, state]
     var seen = Set<String>()
     return lines.filter { seen.insert($0).inserted }
 }
 
 /// The garage row's one-line status, longest first. A failed command's reason takes the line
-/// ("Couldn't open · try again", else "Couldn't open") until a newer reading or a retry.
+/// ("Didn't open · try again", else "Didn't open") until a newer reading or a retry.
 public func alarmGarageStatusLines(_ garage: AlarmGarageRow) -> [String] {
     guard let notice = garage.commandNotice, !garage.pending else {
         return alarmDoorStatusLines(state: garage.state, since: garage.since, stale: garage.stale)

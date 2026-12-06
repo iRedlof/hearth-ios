@@ -79,6 +79,7 @@ public enum AlarmAction: String, Codable, Sendable, CaseIterable {
     }
     /// Android gates Disarm behind biometric/dialog confirmation; arming fires directly.
     public var needsConfirm: Bool { self == .disarm }
+    public var isArm: Bool { self != .disarm }
 }
 
 /// How the status row reads and looks for a state.

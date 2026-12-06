@@ -8,6 +8,7 @@ public func alarmStoredSnapshot(_ context: HaStoreSnapshot, now: Date = .now,
     let result: AlarmFetchResult
     if let config = context.config, config.isComplete {
         let garageID = garageSelectedID(config) ?? ""
+        let houseIDs = alarmHouseDoorIDs(config)
         var errors = context.failures.mapValues(\.message)
         let commandFailure = garageCommandFailure(context.doorOperation, entityID: garageID,
                                                   readings: context.readings, failures: context.failures)
@@ -15,10 +16,11 @@ public func alarmStoredSnapshot(_ context: HaStoreSnapshot, now: Date = .now,
             errors[config.entityId] = transientError
             if config.hasLock { errors[config.lockId] = transientError }
             if !garageID.isEmpty { errors[garageID] = transientError }
+            for id in houseIDs { errors[id] = transientError }
         }
         result = AlarmFetchResult(entityID: config.entityId, lockID: config.hasLock ? config.lockId : "",
             lockName: config.lockName, garageID: garageID, readings: context.readings, errors: errors,
-            garageCommandFailure: commandFailure)
+            garageCommandFailure: commandFailure, houseIDs: houseIDs)
     } else { result = AlarmFetchResult(setup: true) }
     var snapshot = result.snapshot(now: now, zone: zone, locale: locale)
     snapshot.requestScope = context.scope

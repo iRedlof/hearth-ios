@@ -31,14 +31,14 @@ struct AlarmGarageRowTests {
     func closed() {
         let row = Self.row(Self.reading("closed"))
         #expect(row.name == "Garage")
-        #expect(row.state == "Closed")
+        #expect(row.state == "Shut")
         #expect(row.since == "since 9:20 AM")
         #expect(row.open == false)
         #expect(!row.moving)
         #expect(row.action == .open)
         #expect(!row.stale)
         #expect(alarmDoorStatusLines(state: row.state, since: row.since, stale: row.stale)
-            == ["Closed · since 9:20 AM", "Closed · 9:20 AM", "Closed"])
+            == ["Shut · since 9:20 AM", "Shut"])
     }
 
     @Test("An open garage offers Close")
@@ -104,13 +104,13 @@ struct AlarmGarageRowTests {
     @Test("Offline shows the last known state and when it was checked, with no button")
     func lastKnown() {
         let row = Self.row(Self.reading("closed"), error: "Can't reach Home Assistant")
-        #expect(row.state == "Closed")
+        #expect(row.state == "Shut")
         #expect(row.stale)
         #expect(row.since == "Last checked 9:41 AM")
         #expect(row.action == nil)
         #expect(row.open == false)
         #expect(alarmDoorStatusLines(state: row.state, since: row.since, stale: row.stale)
-            == ["Closed · Last known · 9:41 AM", "Closed · Last known", "Closed"])
+            == ["Shut · Last known · 9:41 AM", "Shut · Last known", "Shut"])
     }
 
     @Test("A cover that is not a garage or gate, or the wrong entity, is never read as the garage")
@@ -130,7 +130,7 @@ struct AlarmGarageRowTests {
     @Test("The lock row's one-line status drops words before it drops the state")
     func lockStatusLines() {
         #expect(alarmDoorStatusLines(state: "Locked", since: "since 7:44 PM", stale: false)
-            == ["Locked · since 7:44 PM", "Locked · 7:44 PM", "Locked"])
+            == ["Locked · since 7:44 PM", "Locked"])
         #expect(alarmDoorStatusLines(state: "Locked", since: "Last checked 7:44 PM", stale: true)
             == ["Locked · Last known · 7:44 PM", "Locked · Last known", "Locked"])
         #expect(alarmDoorStatusLines(state: "Choose in Settings", since: nil, stale: false) == ["Choose in Settings"])
@@ -231,7 +231,7 @@ struct AlarmGarageRowTests {
     func otherDoorPending() throws {
         let operation = DoorOperation(entityID: "lock.side", action: "lock", startedAt: Self.now)
         let garage = try #require(Self.stored(Self.context(operation: operation)).garage)
-        #expect(garage.state == "Closed")
+        #expect(garage.state == "Shut")
         #expect(!garage.pending)
         #expect(garage.action == nil)
     }
@@ -253,8 +253,8 @@ struct AlarmGarageRowTests {
         #expect(garage.action == .open)
         #expect(garage.actionRevision == "door-rev")
         #expect(garage.error == "Couldn't confirm · Refresh to check")
-        #expect(garage.commandNotice == "Couldn't open · try again")
-        #expect(alarmGarageStatusLines(garage) == ["Couldn't open · try again", "Couldn't open"])
+        #expect(garage.commandNotice == "Didn't open · try again")
+        #expect(alarmGarageStatusLines(garage) == ["Didn't open · try again", "Didn't open"])
 
         var context = Self.context(operation: failed)
         context = HaStoreSnapshot(config: context.config, scope: context.scope,
@@ -265,13 +265,13 @@ struct AlarmGarageRowTests {
         #expect(refreshed.action == .open)
         #expect(refreshed.error == nil)
         #expect(refreshed.commandNotice == nil)
-        #expect(alarmGarageStatusLines(refreshed) == ["Closed · since 9:20 AM", "Closed · 9:20 AM", "Closed"])
+        #expect(alarmGarageStatusLines(refreshed) == ["Shut · since 9:20 AM", "Shut"])
     }
 
     @Test("The reason names the command that failed and the retry is the row's own button", arguments: [
-        ("open", "closed", "Couldn't open · try again", DoorAction.open),
-        ("close", "open", "Couldn't close · try again", DoorAction.close),
-        ("stop", "opening", "Couldn't stop · try again", DoorAction.stop),
+        ("open", "closed", "Didn't open · try again", DoorAction.open),
+        ("close", "open", "Didn't close · try again", DoorAction.close),
+        ("stop", "opening", "Didn't stop · try again", DoorAction.stop),
     ])
     func failedCommandNamesTheAction(action: String, state: String, line: String, retry: DoorAction) throws {
         let context = Self.context(garage: state, operation: Self.failedOperation(action, error: "Can't reach Home Assistant"))
@@ -282,14 +282,14 @@ struct AlarmGarageRowTests {
     }
 
     @Test("A command refused for sign-in or setup points there instead of offering a retry", arguments: [
-        ("Signed out: sign in again", "Couldn't open · sign in"),
-        ("Not found: check the entity", "Couldn't open · check Settings"),
+        ("Signed out: sign in again", "Didn't open · sign in"),
+        ("Not found: check the entity", "Didn't open · check Settings"),
     ])
     func failedCommandNeedingSetup(error: String, line: String) throws {
         let garage = try #require(Self.stored(Self.context(operation: Self.failedOperation(error: error))).garage)
         #expect(garage.action == nil)
         #expect(garage.error == error)
-        #expect(alarmGarageStatusLines(garage) == [line, "Couldn't open"])
+        #expect(alarmGarageStatusLines(garage) == [line, "Didn't open"])
     }
 
     @Test("With the reading failed too there is no button, and the line says to refresh")
@@ -299,7 +299,7 @@ struct AlarmGarageRowTests {
         let garage = try #require(Self.stored(context).garage)
         #expect(garage.stale)
         #expect(garage.action == nil)
-        #expect(alarmGarageStatusLines(garage) == ["Couldn't open · refresh to check", "Couldn't open"])
+        #expect(alarmGarageStatusLines(garage) == ["Didn't open · refresh to check", "Didn't open"])
     }
 
     @Test("A failed command on a garage with no reading stays Unavailable with no button")
@@ -310,7 +310,7 @@ struct AlarmGarageRowTests {
         let garage = try #require(Self.stored(context).garage)
         #expect(garage.state == "Unavailable")
         #expect(garage.action == nil)
-        #expect(alarmGarageStatusLines(garage) == ["Couldn't open · refresh to check", "Couldn't open"])
+        #expect(alarmGarageStatusLines(garage) == ["Didn't open · refresh to check", "Didn't open"])
     }
 
     @Test("A retry in flight replaces the reason with the command's progress")

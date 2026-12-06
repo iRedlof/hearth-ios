@@ -38,7 +38,7 @@ struct AlarmGarageFetchTests {
         let snapshot = result.snapshot(now: Self.now)
         let garage = try #require(snapshot.garage)
         #expect(garage.name == "Garage")
-        #expect(garage.state == "Closed")
+        #expect(garage.state == "Shut")
         #expect(garage.action == .open)
         #expect(snapshot.doorAction == .unlock)
         #expect(snapshot.actions == [.armHome, .armAway])
@@ -80,7 +80,7 @@ struct AlarmGarageFetchTests {
         let snapshot = result.snapshot(now: Self.now)
         let garage = try #require(snapshot.garage)
         #expect(garage.stale)
-        #expect(garage.state == "Closed")
+        #expect(garage.state == "Shut")
         #expect(garage.action == nil)
         #expect(!snapshot.doorStale)
     }

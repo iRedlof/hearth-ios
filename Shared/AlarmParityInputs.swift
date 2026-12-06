@@ -11,12 +11,24 @@ enum AlarmParityInputs {
         "door_unknown", "door_unavailable", "panel_unavailable", "panel_unknown",
         "home_only", "away_only", "no_arm_modes", "code_required", "pending_arm", "failed_arm",
         "pending_door", "failed_door", "interrupted", "auth_failed", "door_bad_entity", "old_cache"
-    ] + garageStates.keys.sorted()
+    ] + garageStates.keys.sorted() + ["house_no_garage"]
     /// Front door + garage: the cover state behind each `alarm-garage_*` id. `garage_closed` is
     /// disarmed with the front door locked, `garage_open` is armed away, `garage_offline` is last known.
+    /// `garage_failed` is `garage_open` after a Close that was sent but not confirmed.
+    /// `failed_arm_deck` and `triggered_house` are a failed Arm home and a trigger with the deck open.
     private static let garageStates = [
-        "garage_closed": "closed", "garage_open": "open", "garage_moving": "opening", "garage_offline": "closed"
+        "garage_closed": "closed", "garage_open": "open", "garage_failed": "open", "garage_moving": "opening", "garage_offline": "closed",
+        "failed_arm_deck": "closed", "triggered_house": "closed", "house_shut": "closed", "house_open": "open"
     ]
+    /// The house's other doors, as Android's fixtures have them: contact sensors that have no row
+    /// in the body, so the rail lists them (layout B). `house_shut` / `house_open` have the garage
+    /// opener too (open 3 minutes in `house_open`), as Android's; without a garage cover
+    /// (`house_no_garage`) the garage's own sensor has no body row either and is listed first.
+    private static let houseStates: Set = ["garage_closed", "garage_open", "garage_failed", "failed_arm_deck", "triggered_house",
+                                           "house_shut", "house_open", "house_no_garage"]
+    private static let garageSensorID = "binary_sensor.garage_door"
+    private static let houseDoors = [("binary_sensor.main_door", "Main Door"), ("binary_sensor.deck_door", "Deck Door"),
+                                     ("binary_sensor.pantry_door", "Pantry Door")]
     private static let garageID = "cover.garage"
     /// Open, close and stop.
     private static let garageFeatures = 11
@@ -32,7 +44,8 @@ enum AlarmParityInputs {
         }
         let alarmStates = ["disarmed", "armed_home", "armed_away", "armed_night", "armed_vacation",
                            "armed_custom_bypass", "arming", "disarming", "pending", "triggered"]
-        let panelState = ["historical_triggered", "triggered_pending_door"].contains(state) ? "triggered" : alarmStates.contains(state) ? state
+        let panelState = ["historical_triggered", "triggered_pending_door", "triggered_house"].contains(state) ? "triggered"
+            : alarmStates.contains(state) ? state
             : state == "panel_unavailable" ? "unavailable" : state == "panel_unknown" ? "unknown"
             : state == "garage_open" ? "armed_away"
             : ["offline", "panel_failed", "pending_door", "failed_door", "garage_offline"].contains(state) ? "armed_home" : "disarmed"
@@ -59,8 +72,9 @@ enum AlarmParityInputs {
         let garageState = garageStates[state]
         if let garageState {
             readings[garageID] = reading(garageID, garageState, ["friendly_name": "Garage", "device_class": "garage",
-                "supported_features": garageFeatures], old: false)
+                "supported_features": garageFeatures], old: false, changed: state == "house_open" ? recentChange : nil)
         }
+        let houseIDs = houseStates.contains(state) ? houseReadings(state, into: &readings) : []
         var errors: [String: String] = [:]
         if ["offline", "first_failure", "panel_failed", "historical_triggered", "garage_offline"].contains(state) { errors[panelID] = "Can't reach Home Assistant" }
         if ["offline", "first_failure", "door_failed", "door_first_failure", "garage_offline"].contains(state) {
@@ -72,8 +86,9 @@ enum AlarmParityInputs {
         var result = AlarmFetchResult(entityID: panelID, lockID: state == "no_door" ? "" : doorID,
             lockName: state == "long_names" ? "Main entrance beside the garage" : "Front Door",
             garageID: garageState == nil ? "" : garageID,
-            readings: readings, errors: errors).snapshot(now: now, zone: zone, locale: Locale(identifier: "en_US"))
-        if ["pending_arm", "failed_arm", "pending_door", "triggered_pending_door", "failed_door", "interrupted"].contains(state) {
+            readings: readings, errors: errors, garageCommandFailure: garageFailure(state, readings: readings),
+            houseIDs: houseIDs).snapshot(now: now, zone: zone, locale: Locale(identifier: "en_US"))
+        if ["pending_arm", "failed_arm", "failed_arm_deck", "pending_door", "triggered_pending_door", "failed_door", "interrupted"].contains(state) {
             let isDoor = state.hasSuffix("_door")
             result = alarmApplyingOperation(result, AlarmOperation(entityID: isDoor ? doorID : panelID,
                 action: isDoor ? "unlock" : "armHome", startedAt: now,
@@ -84,9 +99,37 @@ enum AlarmParityInputs {
         return result
     }
 
-    private static func reading(_ id: String, _ state: String, _ attributes: [String: Any], old: Bool) -> HaStateReading {
+    /// `garage_failed`: a Close that ended after the garage's reading, unconfirmed, through the
+    /// same rule the live card applies (`garageCommandFailure`), so the row keeps it until a newer reading.
+    private static func garageFailure(_ state: String, readings: [String: HaStateReading]) -> GarageCommandFailure? {
+        #if DEBUG
+        guard state == "garage_failed" else { return nil }
+        let operation = DoorOperation(entityID: garageID, action: "close", startedAt: checked,
+            endedAt: checked.addingTimeInterval(60), error: "Couldn't confirm · Refresh to check", delivered: true)
+        return garageCommandFailure(operation, entityID: garageID, readings: readings, failures: [:])
+        #else
+        return nil
+        #endif
+    }
+
+    /// Main, Deck and Pantry (the deck open since 8:36 AM in `failed_arm_deck` and `triggered_house`),
+    /// after the garage's sensor when no garage cover has a row (`house_no_garage`).
+    private static func houseReadings(_ state: String, into readings: inout [String: HaStateReading]) -> [String] {
+        var doors = houseDoors.map { ($0.0, $0.1, $0.0.contains("deck") && ["failed_arm_deck", "triggered_house"].contains(state)) }
+        if state == "house_no_garage" { doors.insert((garageSensorID, "Garage Door", false), at: 0) }
+        for (id, name, open) in doors {
+            readings[id] = reading(id, open ? "on" : "off", ["friendly_name": name, "device_class": "door"], old: false)
+        }
+        return doors.map(\.0)
+    }
+
+    /// Three minutes before `now`: "Open 3m".
+    private static let recentChange = "2026-10-21T16:43:00Z"
+
+    private static func reading(_ id: String, _ state: String, _ attributes: [String: Any], old: Bool,
+                                changed: String? = nil) -> HaStateReading {
         let body: [String: Any] = ["entity_id": id, "state": state,
-                                 "last_changed": "2026-10-21T15:36:00Z", "attributes": attributes]
+                                 "last_changed": changed ?? "2026-10-21T15:36:00Z", "attributes": attributes]
         return HaStateReading(entityID: id,
             json: String(data: try! JSONSerialization.data(withJSONObject: body), encoding: .utf8)!,
             checkedAt: old ? now.addingTimeInterval(-901) : checked)

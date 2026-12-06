@@ -4,7 +4,7 @@ import HearthKit
 
 /// Actual panel/door telemetry with a centered door well and controls bound to their rendered origin.
 /// With a garage configured the well holds two compact rows (front door, garage); without one the
-/// single front-door row keeps its roomier layout.
+/// single front-door row keeps its roomier layout. The house's other doors are listed in the rail.
 public struct AlarmBeaconView: View {
     public let snap: AlarmSnapshot
     @Environment(\.cardStyle) private var cardStyle
@@ -38,25 +38,26 @@ public struct AlarmBeaconView: View {
     }
 
     // MARK: Left — tone rail (the security state)
-    /// The shared rail. At a large text size the glyph and the state shrink before the line under
-    /// them is given up; that line stays whole ("Armed at 8:36 AM" a little smaller, or wrapped)
-    /// and the unreachable line is said in fewer words ("Can't reach home").
+    /// The Alarm's own rail in every state but setup: the glyph and the state at the top, every
+    /// line under it set right ("at 8:36 AM", "Can't reach home"), and the house's other doors
+    /// under a hairline when there are any (layout B; the body keeps its door rows). At a large
+    /// text size the glyph and the state shrink before a line under them is given up.
     @ViewBuilder private var rail: some View {
         if snap.setup {
             // Not set up reads the same on every card.
             BeaconStatusRail(panelSetupRail(icon: glyphSymbol))
         } else {
-            BeaconStatusRail(icon: glyphSymbol, word: snap.stateWord, wordLines: Self.stateWordLines,
-                             longWord: snap.stateWord.count > Self.longStateWord,
-                             detail: snap.railDetail,
-                             fillARGB: snap.tone.fillARGB, inkARGB: snap.tone.inkARGB,
-                             detailAccessibilityLabel: snap.commandError ?? snap.commandFeedback ?? snap.detail,
-                             detailEmphasized: snap.operationFailed, detailShrinksBeforeWrapping: true)
+            AlarmHouseRail(icon: glyphSymbol, word: snap.stateWord,
+                           longWord: snap.stateWord.count > Self.longStateWord, detail: snap.railDetail,
+                           detailAccessibilityLabel: snap.railDetailSpoken,
+                           detailEmphasized: snap.operationFailed,
+                           detailTrailing: snap.railDetailTrailing, detailHighlight: snap.railDetailHighlight,
+                           house: snap.house.flatMap { $0.rows.isEmpty ? nil : $0 },
+                           fillARGB: snap.tone.fillARGB, inkARGB: snap.tone.inkARGB)
         }
     }
 
-    /// "Armed home" may take two lines; a state longer than this is set in the smaller size.
-    private static let stateWordLines = 2
+    /// A state longer than this ("Alarm triggered") is set in the smaller size.
     private static let longStateWord = 10
     private static let kind = "com.rohit.hearth.alarm"
     /// It matches the Connect key and the rail's "Tap to connect".
