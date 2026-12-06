@@ -218,6 +218,18 @@ struct AlarmHouseTests {
         #expect(unlock.railDetail == "Didn't unlock")
     }
 
+    @Test("With the door table the time line drops the state word the hero says, and is set right")
+    func houseTimeLineDropsStateWord() {
+        let snapshot = Self.causeSnapshot("disarmed", deckMinutesAgo: nil)
+        #expect(snapshot.houseTimeLine == "at 8:36 AM")
+        #expect(snapshot.railDetail == "at 8:36 AM")
+        #expect(snapshot.railDetailSpoken == "Disarmed at 8:36 AM")
+        // A failure or a trigger keeps its own lines, left-aligned.
+        let failed = Self.causeSnapshot("disarmed", deckMinutesAgo: 70, operation: Self.failedArm())
+        #expect(failed.houseTimeLine == nil)
+        #expect(Self.causeSnapshot("triggered", deckMinutesAgo: 71).houseTimeLine == nil)
+    }
+
     @Test("A trigger names the door that opened as it went off")
     func triggerNamesDoor() {
         let snapshot = Self.causeSnapshot("triggered", deckMinutesAgo: 71)
@@ -226,13 +238,13 @@ struct AlarmHouseTests {
         #expect(snapshot.railDetailSpoken == "Deck · 8:36 AM")
     }
 
-    @Test("A trigger with no house door opening in its window keeps Triggered at")
+    @Test("A trigger with no house door opening in its window keeps the plain time line")
     func triggerWithoutHouseCause() {
         // Open since well before the trigger, or not open at all: not the cause.
-        #expect(Self.causeSnapshot("triggered", deckMinutesAgo: 90).railDetail == "Triggered at 8:36 AM")
-        #expect(Self.causeSnapshot("triggered", deckMinutesAgo: nil).railDetail == "Triggered at 8:36 AM")
+        #expect(Self.causeSnapshot("triggered", deckMinutesAgo: 90).railDetail == "at 8:36 AM")
+        #expect(Self.causeSnapshot("triggered", deckMinutesAgo: nil).railDetail == "at 8:36 AM")
         // A door open as the panel is armed (not triggered) is never a cause.
-        #expect(Self.causeSnapshot("armed_home", deckMinutesAgo: 70).railDetail == "Armed at 8:36 AM")
+        #expect(Self.causeSnapshot("armed_home", deckMinutesAgo: 70).railDetail == "at 8:36 AM")
     }
 
     @Test("The garage body row says Shut, the table's word")

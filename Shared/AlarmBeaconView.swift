@@ -50,7 +50,8 @@ public struct AlarmBeaconView: View {
             AlarmHouseRail(icon: glyphSymbol, word: snap.stateWord,
                            longWord: snap.stateWord.count > Self.longStateWord, detail: snap.railDetail,
                            detailAccessibilityLabel: snap.railDetailSpoken,
-                           detailEmphasized: snap.operationFailed, house: house,
+                           detailEmphasized: snap.operationFailed,
+                           detailTrailing: snap.houseTimeLine != nil, house: house,
                            fillARGB: snap.tone.fillARGB, inkARGB: snap.tone.inkARGB)
         } else {
             BeaconStatusRail(icon: glyphSymbol, word: snap.stateWord, wordLines: Self.stateWordLines,

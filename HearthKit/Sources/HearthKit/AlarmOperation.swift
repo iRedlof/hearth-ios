@@ -79,7 +79,17 @@ extension AlarmSnapshot {
     /// "Deck open"), and a trigger names the door that opened ("Deck · 8:36 AM").
     public var railDetail: String {
         if let doorLines = houseDetailLines { return doorLines.joined(separator: "\n") }
+        if let time = houseTimeLine { return time }
         return beaconRailDetail(operationFailed ? commandFeedback ?? detail : detail)
+    }
+
+    /// With the house's door table, the alarm's own time line drops the state word the hero
+    /// already says ("Disarmed at 8:36 AM" → "at 8:36 AM"); the rail sets it right-aligned, on the
+    /// table's value edge (owner, 2026-12-06). nil when a failure or a trigger has its own lines.
+    public var houseTimeLine: String? {
+        guard house != nil, houseDetailLines == nil, !operationFailed, !commandPending,
+              let at = detail.range(of: " at ") else { return nil }
+        return "at " + detail[at.upperBound...]
     }
 
     /// What VoiceOver reads for the rail's detail: the lines shown when a house door is the cause,

@@ -15,6 +15,8 @@ struct AlarmHouseRail: View {
     let detail: String
     let detailAccessibilityLabel: String
     let detailEmphasized: Bool
+    /// The plain time line ("at 8:36 AM") sits right, on the table's value edge.
+    let detailTrailing: Bool
     let house: AlarmHouseTable
     let fillARGB: UInt32
     let inkARGB: UInt32
@@ -64,12 +66,13 @@ struct AlarmHouseRail: View {
         let extra = fit.rowHeight == nil ? house.openLine.map { [$0] }?.filter { !lines.contains($0) } ?? [] : []
         let shown = lines + extra
         if !shown.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: detailTrailing ? .trailing : .leading, spacing: 0) {
                 ForEach(Array(shown.enumerated()), id: \.offset) { _, line in
                     BeaconRailDetailLine(line: line, wrapLines: 1, ink: ink, emphasized: detailEmphasized,
                                          shrinksBeforeWrapping: true)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: detailTrailing ? .trailing : .leading)
             .padding(.top, PanelMetrics.railDetailGap)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(([detailAccessibilityLabel] + extra).joined(separator: ", "))
