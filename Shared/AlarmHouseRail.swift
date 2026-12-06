@@ -61,6 +61,7 @@ struct AlarmHouseRail: View {
                 .foregroundStyle(ink)
                 .lineLimit(fit.wordLines).minimumScaleFactor(PanelMetrics.railWordShrink)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(wordAccessibilityLabel(fit))
             details(fit)
             if let house, fit.rowHeight != nil {
                 Rectangle().fill(ink.opacity(PanelMetrics.railRuleOpacity)).frame(height: 1)
@@ -73,12 +74,26 @@ struct AlarmHouseRail: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The detail's first lines; with no room for the table the open doors are said here instead.
-    /// Beside a table each line keeps to one; without one a line may wrap into the lines left.
-    @ViewBuilder private func details(_ fit: AlarmHouseRailFit) -> some View {
+    /// With no detail line drawn ("Entry delay" says only the answer, or no room is left),
+    /// VoiceOver still reads the detail, with the answer.
+    private func wordAccessibilityLabel(_ fit: AlarmHouseRailFit) -> String {
+        let spoken = detailAccessibilityLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shown = shownLines(fit)
+        guard shown.lines.isEmpty, shown.extra.isEmpty, !spoken.isEmpty, spoken != word else { return word }
+        return word + ", " + spoken
+    }
+
+    private func shownLines(_ fit: AlarmHouseRailFit) -> (lines: [String], extra: [String]) {
         let lines = Array(detailLines.prefix(fit.detailLines))
         let extra = house.flatMap { fit.rowHeight == nil ? $0.openLine : nil }.map { [$0] }?
             .filter { !lines.contains($0) } ?? []
+        return (lines, extra)
+    }
+
+    /// The detail's first lines; with no room for the table the open doors are said here instead.
+    /// Beside a table each line keeps to one; without one a line may wrap into the lines left.
+    @ViewBuilder private func details(_ fit: AlarmHouseRailFit) -> some View {
+        let (lines, extra) = shownLines(fit)
         let shown = lines + extra
         if !shown.isEmpty {
             VStack(alignment: detailAlignment, spacing: 0) {

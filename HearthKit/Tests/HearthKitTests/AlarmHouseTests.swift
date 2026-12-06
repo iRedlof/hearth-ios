@@ -248,6 +248,21 @@ struct AlarmHouseTests {
         #expect(alarmRailTimeLine("Can't reach home\nArmed at 8:36 AM") == "Can't reach home\nat 8:36 AM")
     }
 
+    @Test("A line that only repeats the answer is not drawn; VoiceOver still reads it")
+    func lineRepeatingAnswerDropped() {
+        var pending = Self.causeSnapshot("pending", deckMinutesAgo: nil)
+        pending.house = nil
+        #expect(pending.stateWord == "Entry delay")
+        #expect(pending.railDetail == "")
+        #expect(pending.railDetailSpoken == "Entry delay")
+        var arming = Self.causeSnapshot("arming", deckMinutesAgo: nil)
+        arming.house = nil
+        #expect(arming.stateWord == "Arming…")
+        #expect(arming.railDetail == "Exit delay")
+        #expect(alarmRailDroppingAnswer("Arming", answer: "arming…") == "")
+        #expect(alarmRailDroppingAnswer("Can't reach home\nArmed home", answer: "Armed home") == "Can't reach home")
+    }
+
     @Test("Every line under the answer is set right, on the table's value edge")
     func detailTrailing() {
         #expect(Self.causeSnapshot("disarmed", deckMinutesAgo: nil).railDetailTrailing)

@@ -77,10 +77,12 @@ extension AlarmSnapshot {
     /// action runs, since its progress shows on the pressed key; what failed ("Didn't arm") after
     /// a failure. With house doors, Android's lines: a failed arm says its cause under it
     /// ("Didn't arm" then "Deck open"), and a trigger names the door that opened ("Deck · 8:36 AM").
+    /// A line that only repeats the answer ("Entry delay" under "Entry delay") is not drawn;
+    /// VoiceOver still reads it (`railDetailSpoken`).
     public var railDetail: String {
         if let doorLines = houseDetailLines { return doorLines.joined(separator: "\n") }
         if operationFailed { return beaconRailDetail(commandFeedback ?? detail) }
-        return alarmRailTimeLine(beaconRailDetail(detail))
+        return alarmRailDroppingAnswer(alarmRailTimeLine(beaconRailDetail(detail)), answer: stateWord)
     }
 
     /// Every line under the answer is set right, on the edge of the door table's values, with or
@@ -133,3 +135,19 @@ public func alarmRailTimeLine(_ detail: String) -> String {
 }
 
 private let alarmTimeLineInfix = " at "
+
+/// `detail` without the lines that say only `answer` (case aside, and a trailing "…" aside):
+/// "Entry delay" under "Entry delay" goes, "Exit delay" under "Arming…" stays.
+public func alarmRailDroppingAnswer(_ detail: String, answer: String) -> String {
+    func plain(_ text: some StringProtocol) -> String {
+        var trimmed = text.trimmingCharacters(in: .whitespaces)
+        while trimmed.hasSuffix("…") || trimmed.hasSuffix("...") {
+            trimmed = String(trimmed.dropLast(trimmed.hasSuffix("…") ? 1 : 3))
+        }
+        return trimmed.lowercased()
+    }
+    let said = plain(answer)
+    return detail.split(separator: "\n", omittingEmptySubsequences: false)
+        .filter { plain($0) != said }
+        .joined(separator: "\n")
+}
