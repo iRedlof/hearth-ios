@@ -72,7 +72,10 @@ struct AlarmGarageRowView: View {
         }
     }
 
+    /// After a command that didn't go through, the retry key takes the same amber as the "Try again" key.
     private func label(_ text: String) -> some View {
-        AlarmCompactDoorLabel(text: text, ink: ink, fill: Color(argb: look.chip), layout: layout)
+        let retry = garage.commandNotice != nil && garage.action != nil
+        return AlarmCompactDoorLabel(text: text, ink: retry ? Color(argb: look.heat) : ink,
+                                     fill: Color(argb: look.chip), layout: layout)
     }
 }
