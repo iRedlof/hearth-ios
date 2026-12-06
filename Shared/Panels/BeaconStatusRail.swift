@@ -98,6 +98,11 @@ struct BeaconRailDetailLine: View {
     let ink: Color
     var emphasized = false
     var shrinksBeforeWrapping = false
+    /// Where a wrapped line's lines sit (the Alarm rail sets its lines right).
+    var alignment: TextAlignment = .leading
+    /// The start of the line drawn as a door table's open value: heavier, underlined, full ink
+    /// ("Deck" in "Deck · 8:36 AM"). nil, or not the line's start: the line in one style.
+    var highlight: String? = nil
     @Environment(\.cardTextScale) private var textScale
 
     var body: some View {
@@ -114,10 +119,19 @@ struct BeaconRailDetailLine: View {
     }
 
     private func text(scale: CGFloat) -> some View {
-        TightEllipsis.text(line, pointSize: HearthFont.footnote.pointSize(scale: textScale * scale))
+        styled(scale: scale)
             .font(emphasized ? font(scale).weight(.semibold) : font(scale))
             .foregroundStyle(ink.opacity(PanelMetrics.railDetailOpacity))
-            .multilineTextAlignment(.leading)
+            .multilineTextAlignment(alignment)
+    }
+
+    private func styled(scale: CGFloat) -> Text {
+        let pointSize = HearthFont.footnote.pointSize(scale: textScale * scale)
+        guard let highlight, !highlight.isEmpty, line.hasPrefix(highlight) else {
+            return TightEllipsis.text(line, pointSize: pointSize)
+        }
+        return Text(verbatim: highlight).font(font(scale).weight(.heavy)).underline().foregroundStyle(ink)
+            + TightEllipsis.text(String(line.dropFirst(highlight.count)), pointSize: pointSize)
     }
 
     private func font(_ scale: CGFloat) -> Font { HearthFont.footnote.font(scale: textScale * scale) }

@@ -218,16 +218,56 @@ struct AlarmHouseTests {
         #expect(unlock.railDetail == "Didn't unlock")
     }
 
-    @Test("With the door table the time line drops the state word the hero says, and is set right")
-    func houseTimeLineDropsStateWord() {
+    @Test("The time line drops the state word the hero says, with or without the door table")
+    func timeLineDropsStateWord() {
         let snapshot = Self.causeSnapshot("disarmed", deckMinutesAgo: nil)
-        #expect(snapshot.houseTimeLine == "at 8:36 AM")
         #expect(snapshot.railDetail == "at 8:36 AM")
         #expect(snapshot.railDetailSpoken == "Disarmed at 8:36 AM")
-        // A failure or a trigger keeps its own lines, left-aligned.
+        // A failure or a trigger keeps its own lines.
         let failed = Self.causeSnapshot("disarmed", deckMinutesAgo: 70, operation: Self.failedArm())
-        #expect(failed.houseTimeLine == nil)
-        #expect(Self.causeSnapshot("triggered", deckMinutesAgo: 71).houseTimeLine == nil)
+        #expect(failed.railDetail == "Didn't arm\nDeck open")
+        #expect(Self.causeSnapshot("triggered", deckMinutesAgo: 71).railDetail == "Deck · 8:36 AM")
+        // No house doors: the same rule.
+        var plain = Self.causeSnapshot("armed_home", deckMinutesAgo: nil)
+        plain.house = nil
+        #expect(plain.railDetail == "at 8:36 AM")
+        #expect(plain.railDetailSpoken == "Armed at 8:36 AM")
+    }
+
+    @Test("Only a line saying when the state began loses its word")
+    func timeLineRule() {
+        #expect(alarmRailTimeLine("Disarmed at 8:36 AM") == "at 8:36 AM")
+        #expect(alarmRailTimeLine("Armed at 8:36 AM") == "at 8:36 AM")
+        #expect(alarmRailTimeLine("Triggered at 8:36 AM") == "at 8:36 AM")
+        #expect(alarmRailTimeLine("Armed Mon 8:36 AM") == "Armed Mon 8:36 AM")
+        #expect(alarmRailTimeLine("Exit delay") == "Exit delay")
+        #expect(alarmRailTimeLine("Can't reach home") == "Can't reach home")
+        #expect(alarmRailTimeLine("Didn't arm") == "Didn't arm")
+        // A sentence that merely contains " at " is not a time line.
+        #expect(alarmRailTimeLine("Look at the panel") == "Look at the panel")
+        #expect(alarmRailTimeLine("Can't reach home\nArmed at 8:36 AM") == "Can't reach home\nat 8:36 AM")
+    }
+
+    @Test("Every line under the answer is set right, on the table's value edge")
+    func detailTrailing() {
+        #expect(Self.causeSnapshot("disarmed", deckMinutesAgo: nil).railDetailTrailing)
+        #expect(Self.causeSnapshot("disarmed", deckMinutesAgo: 70, operation: Self.failedArm()).railDetailTrailing)
+        var plain = Self.causeSnapshot("armed_away", deckMinutesAgo: nil)
+        plain.house = nil
+        #expect(plain.railDetailTrailing)
+        // Not set up reads the same on every card.
+        plain.setup = true
+        #expect(!plain.railDetailTrailing)
+    }
+
+    @Test("A trigger's door is highlighted at the start of its line; nothing else is")
+    func triggerHighlight() {
+        let triggered = Self.causeSnapshot("triggered", deckMinutesAgo: 71)
+        #expect(triggered.railDetailHighlight == "Deck")
+        #expect(triggered.railDetail.hasPrefix("Deck" + GarageText.separator))
+        #expect(Self.causeSnapshot("triggered", deckMinutesAgo: 90).railDetailHighlight == nil)
+        #expect(Self.causeSnapshot("disarmed", deckMinutesAgo: 70, operation: Self.failedArm()).railDetailHighlight == nil)
+        #expect(Self.causeSnapshot("disarmed", deckMinutesAgo: nil).railDetailHighlight == nil)
     }
 
     @Test("A trigger names the door that opened as it went off")

@@ -73,23 +73,25 @@ extension AlarmSnapshot {
         return operation.pending ? AlarmKeyText.working : AlarmKeyText.tryAgain
     }
 
-    /// The rail's detail: the alarm's own line ("Armed at 8:36 AM") while an action runs, since
-    /// its progress shows on the pressed key; what failed ("Didn't arm") after a failure.
-    /// With house doors, Android's lines: a failed arm says its cause under it ("Didn't arm" then
-    /// "Deck open"), and a trigger names the door that opened ("Deck · 8:36 AM").
+    /// The rail's detail: the alarm's own line ("at 8:36 AM", `alarmRailTimeLine`) while an
+    /// action runs, since its progress shows on the pressed key; what failed ("Didn't arm") after
+    /// a failure. With house doors, Android's lines: a failed arm says its cause under it
+    /// ("Didn't arm" then "Deck open"), and a trigger names the door that opened ("Deck · 8:36 AM").
     public var railDetail: String {
         if let doorLines = houseDetailLines { return doorLines.joined(separator: "\n") }
-        if let time = houseTimeLine { return time }
-        return beaconRailDetail(operationFailed ? commandFeedback ?? detail : detail)
+        if operationFailed { return beaconRailDetail(commandFeedback ?? detail) }
+        return alarmRailTimeLine(beaconRailDetail(detail))
     }
 
-    /// With the house's door table, the alarm's own time line drops the state word the hero
-    /// already says ("Disarmed at 8:36 AM" → "at 8:36 AM"); the rail sets it right-aligned, on the
-    /// table's value edge (owner, 2026-12-06). nil when a failure or a trigger has its own lines.
-    public var houseTimeLine: String? {
-        guard house != nil, houseDetailLines == nil, !operationFailed, !commandPending,
-              let at = detail.range(of: " at ") else { return nil }
-        return "at " + detail[at.upperBound...]
+    /// Every line under the answer is set right, on the edge of the door table's values, with or
+    /// without the table (owner, 2026-12-06). Not set up reads the same on every card, so no.
+    public var railDetailTrailing: Bool { !setup }
+
+    /// The part of the rail's first line drawn as the door table's open value (heavier,
+    /// underlined): the door a trigger names ("Deck" in "Deck · 8:36 AM"); nil otherwise.
+    public var railDetailHighlight: String? {
+        guard houseTriggerLine != nil else { return nil }
+        return house?.triggerCause
     }
 
     /// What VoiceOver reads for the rail's detail: the lines shown when a house door is the cause,
@@ -103,11 +105,31 @@ extension AlarmSnapshot {
            let doors = house?.openDoorsLine {
             return [alarmFailureWord(operation.action), doors]
         }
+        return houseTriggerLine.map { [$0] }
+    }
+
+    /// "Deck · 8:36 AM": the door that opened as the alarm went off, and when.
+    private var houseTriggerLine: String? {
         guard !operationFailed, let cause = house?.triggerCause else { return nil }
         // "Triggered at 8:36 AM" → "8:36 AM"; "Triggered Mon 8:36 AM" → "Mon 8:36 AM".
         let word = eventWord("triggered") + " ", at = "at "
         var time = detail.hasPrefix(word) ? String(detail.dropFirst(word.count)) : detail
         if time.hasPrefix(at) { time = String(time.dropFirst(at.count)) }
-        return [cause + GarageText.separator + time]
+        return cause + GarageText.separator + time
     }
 }
+
+/// The hero already says the state, so a line saying when it began drops its word ("Disarmed at
+/// 8:36 AM" → "at 8:36 AM", "Armed at …", "Triggered at …"); every other line stays as it is
+/// ("Armed Mon 8:36 AM", "Exit delay", "Can't reach home"). A time line is one word, " at ",
+/// then the time. VoiceOver keeps the full line (`railDetailSpoken`).
+public func alarmRailTimeLine(_ detail: String) -> String {
+    detail.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+        guard let at = line.range(of: alarmTimeLineInfix),
+              line[..<at.lowerBound].allSatisfy(\.isLetter),
+              line[at.upperBound...].first?.isNumber == true else { return String(line) }
+        return "at " + line[at.upperBound...]
+    }.joined(separator: "\n")
+}
+
+private let alarmTimeLineInfix = " at "

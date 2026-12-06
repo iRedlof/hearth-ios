@@ -25,7 +25,7 @@ final class AlarmRecommendedTextTests: XCTestCase {
         XCTAssertNil(pending.alarmKeyTitle(for: "armAway"))
         XCTAssertNil(pending.alarmKeyTitle(for: "unlock"))
         XCTAssertFalse(pending.operationFailed)
-        XCTAssertEqual(pending.railDetail, "Disarmed at 7:00 AM")
+        XCTAssertEqual(pending.railDetail, "at 7:00 AM")
     }
 
     func testFailedActionSaysWhatFailedAndOffersTryAgain() {
@@ -51,7 +51,7 @@ final class AlarmRecommendedTextTests: XCTestCase {
         let snap = snapshot()
         XCTAssertNil(snap.alarmKeyTitle(for: "armHome"))
         XCTAssertFalse(snap.operationFailed)
-        XCTAssertEqual(snap.railDetail, "Disarmed at 7:00 AM")
+        XCTAssertEqual(snap.railDetail, "at 7:00 AM")
     }
 
     func testRailSaysOldDataInOneLine() {

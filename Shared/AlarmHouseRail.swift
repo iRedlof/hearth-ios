@@ -1,13 +1,14 @@
 import SwiftUI
 import HearthKit
 
-/// The Alarm rail with the house's doors (the owner's layout B): the small state glyph at the
-/// top-left, the answer, its detail line, a hairline, then a status-only table of the doors that
-/// have no row in the body ("Main · Shut", "Deck · Open 3m" heavier and underlined).
+/// The Alarm rail (the owner's layout B): the small state glyph at the top-left, the answer, its
+/// detail lines set right on the rail's value edge, then, with house doors, a hairline and a
+/// status-only table of the doors that have no row in the body ("Main · Shut", "Deck · Open 3m"
+/// heavier and underlined). With no house doors it is the same rail without the table.
 ///
 /// It always fits its height: the glyph, the answer and the rows step down together
 /// (`AlarmHouseRailFit`), then the glyph goes; last, with no room for any table, the open doors
-/// join the detail as one line ("Deck open").
+/// join the detail as one line ("Deck open"). Without a table the detail gives up lines last.
 struct AlarmHouseRail: View {
     let icon: String
     let word: String
@@ -15,9 +16,12 @@ struct AlarmHouseRail: View {
     let detail: String
     let detailAccessibilityLabel: String
     let detailEmphasized: Bool
-    /// The plain time line ("at 8:36 AM") sits right, on the table's value edge.
+    /// The detail's lines sit right, on the table's value edge.
     let detailTrailing: Bool
-    let house: AlarmHouseTable
+    /// The start of the first line drawn as the table's open value ("Deck" in "Deck · 8:36 AM").
+    let detailHighlight: String?
+    /// nil: no house doors, so no hairline and no table.
+    let house: AlarmHouseTable?
     let fillARGB: UInt32
     let inkARGB: UInt32
     @Environment(\.cardTextScale) private var textScale
@@ -26,10 +30,13 @@ struct AlarmHouseRail: View {
     private var detailLines: [String] {
         detail.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
     }
+    private var detailAlignment: HorizontalAlignment { detailTrailing ? .trailing : .leading }
 
     var body: some View {
         ViewThatFits(in: .vertical) {
-            ForEach(AlarmHouseRailFit.choices, id: \.self) { column($0) }
+            ForEach(house == nil ? AlarmHouseRailFit.plainChoices : AlarmHouseRailFit.choices, id: \.self) {
+                column($0)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(BeaconRailBackground(fillARGB: fillARGB, fade: PanelMetrics.railFade))
@@ -40,8 +47,14 @@ struct AlarmHouseRail: View {
             if let glyph = fit.glyphSize {
                 Image(systemName: icon).font(.system(size: glyph, weight: .semibold)).foregroundStyle(ink)
                     .accessibilityHidden(true)
+                if house == nil {
+                    // Nothing below to push down: the state stays under the glyph.
+                    Color.clear.frame(height: PanelMetrics.railGlyphGap)
+                }
             }
-            Spacer(minLength: fit.glyphSize == nil ? 0 : PanelMetrics.railGlyphGap)
+            if house != nil {
+                Spacer(minLength: fit.glyphSize == nil ? 0 : PanelMetrics.railGlyphGap)
+            }
             Text(word)
                 .font(.system(size: (longWord ? fit.longWordSize : fit.wordSize) * textScale, weight: .heavy))
                 .tracking(PanelMetrics.railWordTracking)
@@ -49,10 +62,10 @@ struct AlarmHouseRail: View {
                 .lineLimit(fit.wordLines).minimumScaleFactor(PanelMetrics.railWordShrink)
                 .fixedSize(horizontal: false, vertical: true)
             details(fit)
-            if fit.rowHeight != nil {
+            if let house, fit.rowHeight != nil {
                 Rectangle().fill(ink.opacity(PanelMetrics.railRuleOpacity)).frame(height: 1)
                     .padding(.vertical, Self.rulePadding)
-                rows(fit)
+                rows(fit, house: house)
             }
         }
         .padding(.horizontal, PanelMetrics.railHorizontalPadding)
@@ -61,18 +74,22 @@ struct AlarmHouseRail: View {
     }
 
     /// The detail's first lines; with no room for the table the open doors are said here instead.
+    /// Beside a table each line keeps to one; without one a line may wrap into the lines left.
     @ViewBuilder private func details(_ fit: AlarmHouseRailFit) -> some View {
         let lines = Array(detailLines.prefix(fit.detailLines))
-        let extra = fit.rowHeight == nil ? house.openLine.map { [$0] }?.filter { !lines.contains($0) } ?? [] : []
+        let extra = house.flatMap { fit.rowHeight == nil ? $0.openLine : nil }.map { [$0] }?
+            .filter { !lines.contains($0) } ?? []
         let shown = lines + extra
         if !shown.isEmpty {
-            VStack(alignment: detailTrailing ? .trailing : .leading, spacing: 0) {
-                ForEach(Array(shown.enumerated()), id: \.offset) { _, line in
-                    BeaconRailDetailLine(line: line, wrapLines: 1, ink: ink, emphasized: detailEmphasized,
-                                         shrinksBeforeWrapping: true)
+            VStack(alignment: detailAlignment, spacing: 0) {
+                ForEach(Array(shown.enumerated()), id: \.offset) { index, line in
+                    BeaconRailDetailLine(line: line, wrapLines: house == nil ? fit.detailLines - shown.count + 1 : 1,
+                                         ink: ink, emphasized: detailEmphasized, shrinksBeforeWrapping: true,
+                                         alignment: detailTrailing ? .trailing : .leading,
+                                         highlight: index == 0 ? detailHighlight : nil)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: detailTrailing ? .trailing : .leading)
+            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: detailAlignment, vertical: .center))
             .padding(.top, PanelMetrics.railDetailGap)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(([detailAccessibilityLabel] + extra).joined(separator: ", "))
@@ -81,7 +98,7 @@ struct AlarmHouseRail: View {
 
     /// Every row in one type: the fit's, or a smaller one where a name and its state would not
     /// both fit the rail's width ("Garage  Open 3m" in a narrow card), so no name is cut alone.
-    private func rows(_ fit: AlarmHouseRailFit) -> some View {
+    private func rows(_ fit: AlarmHouseRailFit, house: AlarmHouseTable) -> some View {
         ViewThatFits(in: .horizontal) {
             ForEach(fit.rowType.andSmaller, id: \.self) { type in
                 VStack(alignment: .leading, spacing: 0) {
@@ -127,8 +144,9 @@ private struct AlarmHouseRowView: View {
     private static let shrink: CGFloat = 0.8
 }
 
-/// The sizes the house rail tries, largest first. The first is the approved picture's; each
-/// next one is smaller; the last has no table.
+/// The sizes the Alarm rail tries, largest first. The first is the approved picture's; each
+/// next one is smaller; the last of `choices` has no table. `plainChoices` are the same steps
+/// for a rail with no house doors, then fewer detail lines.
 struct AlarmHouseRailFit: Hashable, Sendable {
     /// nil: no glyph.
     let glyphSize: CGFloat?
@@ -172,4 +190,15 @@ struct AlarmHouseRailFit: Hashable, Sendable {
         AlarmHouseRailFit(glyphSize: 15, wordSize: 16, longWordSize: 14, wordLines: 1, detailLines: 2,
                           rowType: .caption, rowHeight: nil, verticalPadding: PanelMetrics.railCompactVerticalPadding),
     ]
+
+    /// No table: the table's steps without it, then the detail gives up lines.
+    static let plainChoices: [AlarmHouseRailFit] = choices.dropLast().map(\.withoutTable)
+        + [1, 0].map { choices[choices.count - 2].withoutTable.keeping(detailLines: $0) }
+
+    private var withoutTable: AlarmHouseRailFit { with(detailLines: detailLines, rowHeight: nil) }
+    private func keeping(detailLines lines: Int) -> AlarmHouseRailFit { with(detailLines: lines, rowHeight: rowHeight) }
+    private func with(detailLines lines: Int, rowHeight height: CGFloat?) -> AlarmHouseRailFit {
+        AlarmHouseRailFit(glyphSize: glyphSize, wordSize: wordSize, longWordSize: longWordSize, wordLines: wordLines,
+                          detailLines: lines, rowType: rowType, rowHeight: height, verticalPadding: verticalPadding)
+    }
 }
