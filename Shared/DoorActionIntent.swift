@@ -3,8 +3,9 @@ import Foundation
 import WidgetKit
 import HearthKit
 
-/// The Alarm card's garage button (Open / Close / Stop). Every direct door control uses the
-/// account and door-command origin captured by its rendered card.
+/// The Alarm card's garage button for Open and Stop (`DoorActionPolicy`); Close runs through the
+/// ungated `DoorCloseIntent`. Every direct door control uses the account and door-command origin
+/// captured by its rendered card.
 struct DoorActionIntent: AppIntent {
     static var title: LocalizedStringResource { "Door action" }
     static var isDiscoverable: Bool { false }
@@ -28,6 +29,29 @@ struct DoorActionIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         try await DoorActionRuntime.perform(scope: scope, revision: revision, entityID: id, action: action,
             replacingOperation: replacingOperation)
+        return .result()
+    }
+}
+
+/// The garage button's Close: it only secures the house, so (owner ruling) it runs in place with
+/// the default policy, no authentication. It performs Close and nothing else.
+struct DoorCloseIntent: AppIntent {
+    static var title: LocalizedStringResource { "Close garage" }
+    static var isDiscoverable: Bool { false }
+
+    @Parameter(title: "Entity") var id: String
+    @Parameter(title: "Action") var action: String
+    @Parameter(title: "Account scope") var scope: String
+    @Parameter(title: "Door selection") var revision: String
+
+    init() {}
+    init(scope: String, revision: String, id: String) {
+        self.scope = scope; self.revision = revision; self.id = id; self.action = DoorAction.close.rawValue
+    }
+
+    func perform() async throws -> some IntentResult {
+        guard DoorActionPolicy.ungatedIntentAccepts(action) else { return .result() }
+        try await DoorActionRuntime.perform(scope: scope, revision: revision, entityID: id, action: action)
         return .result()
     }
 }
