@@ -4,7 +4,7 @@ import HearthKit
 
 /// Actual panel/door telemetry with a centered door well and controls bound to their rendered origin.
 /// With a garage configured the well holds two compact rows (front door, garage); without one the
-/// single front-door row keeps its roomier layout.
+/// single front-door row keeps its roomier layout. The house's other doors are listed in the rail.
 public struct AlarmBeaconView: View {
     public let snap: AlarmSnapshot
     @Environment(\.cardStyle) private var cardStyle
@@ -45,6 +45,13 @@ public struct AlarmBeaconView: View {
         if snap.setup {
             // Not set up reads the same on every card.
             BeaconStatusRail(panelSetupRail(icon: glyphSymbol))
+        } else if let house = snap.house, !house.rows.isEmpty {
+            // The house's other doors under the answer (layout B); the body keeps its door rows.
+            AlarmHouseRail(icon: glyphSymbol, word: snap.stateWord,
+                           longWord: snap.stateWord.count > Self.longStateWord, detail: snap.railDetail,
+                           detailAccessibilityLabel: snap.commandError ?? snap.commandFeedback ?? snap.detail,
+                           detailEmphasized: snap.operationFailed, house: house,
+                           fillARGB: snap.tone.fillARGB, inkARGB: snap.tone.inkARGB)
         } else {
             BeaconStatusRail(icon: glyphSymbol, word: snap.stateWord, wordLines: Self.stateWordLines,
                              longWord: snap.stateWord.count > Self.longStateWord,

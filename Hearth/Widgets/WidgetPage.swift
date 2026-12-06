@@ -172,6 +172,12 @@ struct WidgetPage: View {
                           selection: config.flatMap(garageSelectedID) ?? "", garagesOnly: true) { e in
                     try apply { $0.garageId = e.id }
                 }
+                // The house's other doors, listed on the card's rail. The same Doors selection as
+                // the Home Assistant page; the front door and garage keep their own rows.
+                multiEntityRow("Doors", domains: ["cover", "binary_sensor", "lock"], selected: config?.doorIds ?? [],
+                               doorsOnly: true) { ids in
+                    try apply { $0 = settingDoorSelection($0, doorIdsJson: encodeIds(ids)) }
+                }
             }
 
         case .thermostat:
@@ -449,15 +455,17 @@ struct WidgetPage: View {
         domains: [String],
         selected: [String],
         limit: Int? = nil,
+        doorsOnly: Bool = false,
         onPick: @escaping ([String]) throws -> Void
     ) -> some View {
-        let (icon, hue) = iconAndHue(for: domains.first ?? "")
+        let (icon, hue) = doorsOnly ? ("door.left.hand.open", TileHue.neutral) : iconAndHue(for: domains.first ?? "")
         NavigationLink {
             MultiEntityPickerView(
                 config: config!,
                 domains: domains,
                 title: title,
                 selected: selected,
+                doorsOnly: doorsOnly,
                 limit: limit,
                 runtime: runtime,
                 onChange: onPick

@@ -33,6 +33,9 @@ public struct AlarmSnapshot: Codable, Sendable, Equatable {
     public var operation: AlarmOperation?
     /// The garage row under the front door; nil when no garage is configured.
     public var garage: AlarmGarageRow?
+    /// The rail's table of the house doors with no row in the body; nil when there are none, and
+    /// the rail keeps its plain layout.
+    public var house: AlarmHouseTable?
 
     /// Front door and garage share the middle of the card as two compact rows. With no garage
     /// (or during setup) the single front-door row keeps its roomier layout.

@@ -10,12 +10,15 @@ public struct AlarmFetchResult: Sendable {
     public let setup: Bool
     /// The selected garage's last command, when it failed and no newer reading has replaced it.
     public let garageCommandFailure: GarageCommandFailure?
+    /// The house doors the rail's table lists (`alarmHouseDoorIDs`).
+    public let houseIDs: [String]
     public init(entityID: String = "", lockID: String = "", lockName: String = "", garageID: String = "",
                 readings: [String: HaStateReading] = [:], errors: [String: String] = [:], setup: Bool = false,
-                garageCommandFailure: GarageCommandFailure? = nil) {
+                garageCommandFailure: GarageCommandFailure? = nil, houseIDs: [String] = []) {
         self.entityID = entityID; self.lockID = lockID; self.lockName = lockName; self.garageID = garageID
         self.readings = readings; self.errors = errors; self.setup = setup
         self.garageCommandFailure = garageCommandFailure
+        self.houseIDs = houseIDs
     }
     public func snapshot(now: Date = .now, zone: TimeZone = .current,
                          locale: Locale = .current) -> AlarmSnapshot {
@@ -24,14 +27,21 @@ public struct AlarmFetchResult: Sendable {
                   AlarmState.fromJson(value.json)?.entityID == id else { return nil }
             return value
         }
+        func old(_ reading: HaStateReading) -> Bool {
+            let age = now.timeIntervalSince(reading.checkedAt)
+            return age > 15 * 60 || age < -60
+        }
         func error(_ id: String, reading: HaStateReading?) -> String? {
             if let message = errors[id] { return message }
             if readings[id] != nil && reading == nil { return "Couldn't read security data" }
-            if let reading {
-                let age = now.timeIntervalSince(reading.checkedAt)
-                if age > 15 * 60 || age < -60 { return alarmOldDataError }
-            }
+            if let reading, old(reading) { return alarmOldDataError }
             return nil
+        }
+        func houseReading(_ id: String) -> AlarmHouseReading {
+            let value = readings[id].flatMap { $0.entityID == id ? $0 : nil }
+            let door = value.flatMap { doorFromState($0.json) }.flatMap { $0.id == id && $0.kind != .lock ? $0 : nil }
+            return AlarmHouseReading(id: id, door: door,
+                failed: errors[id] != nil || value.map(old) == true || (value != nil && door == nil))
         }
         let panel = reading(entityID), door = reading(lockID)
         let alarm = panel.flatMap { AlarmState.fromJson($0.json) }
@@ -52,6 +62,10 @@ public struct AlarmFetchResult: Sendable {
                 error: error(garageID, reading: garage), commandFailure: garageCommandFailure,
                 now: now, zone: zone, locale: locale)
         }
+        if !setup, !houseIDs.isEmpty {
+            snapshot.house = alarmHouseTable(houseIDs.map(houseReading), garageTitle: snapshot.garage?.title,
+                limit: alarmHouseRowLimit(hasGarage: snapshot.garage != nil), panelStale: snapshot.stale, now: now)
+        }
         return snapshot
     }
 }
@@ -64,23 +78,33 @@ public func fetchAlarmReadings(_ config: HaConfig?, previous: [String: HaStateRe
                                request: (@Sendable (String) async throws -> String)? = nil) async -> AlarmFetchResult {
     guard let config, config.isComplete else { return AlarmFetchResult(setup: true) }
     let garageID = garageSelectedID(config) ?? ""
+    let houseIDs = alarmHouseDoorIDs(config)
     let ids = [config.entityId] + (config.hasLock ? [config.lockId] : []) + (garageID.isEmpty ? [] : [garageID])
+        + houseIDs
     let result = await fetchHaStateReadings(config, ids: ids, previous: previous, now: now) { id in
         let json: String
         if let request { json = try await request(id) }
         else { json = try await HaClient(config).stateJson(id) }
-        try validateAlarmReply(json, id: id, garageID: garageID)
+        try validateAlarmReply(json, id: id, garageID: garageID, houseIDs: houseIDs)
         return json
     }
     return AlarmFetchResult(entityID: config.entityId, lockID: config.hasLock ? config.lockId : "",
-        lockName: config.lockName, garageID: garageID, readings: result.readings, errors: result.errors)
+        lockName: config.lockName, garageID: garageID, readings: result.readings, errors: result.errors,
+        houseIDs: houseIDs)
 }
 
-/// The garage must parse as this garage/gate cover; the panel and lock as their own entity state.
-private func validateAlarmReply(_ json: String, id: String, garageID: String) throws {
+/// The garage must parse as this garage/gate cover, a house door as this door; the panel and lock
+/// as their own entity state.
+private func validateAlarmReply(_ json: String, id: String, garageID: String, houseIDs: [String]) throws {
     if id == garageID {
         guard let door = doorFromState(json), door.id == id, door.kind == .garage else {
             throw HaError(garageUnreadableMessage)
+        }
+        return
+    }
+    if houseIDs.contains(id) {
+        guard let door = doorFromState(json), door.id == id, door.kind != .lock else {
+            throw HaError(alarmHouseUnreadableMessage)
         }
         return
     }
@@ -88,6 +112,9 @@ private func validateAlarmReply(_ json: String, id: String, garageID: String) th
         throw HaError("Couldn't read \(id.hasPrefix("lock.") ? "door" : "alarm") data")
     }
 }
+
+/// A reply that is not the selected house door.
+let alarmHouseUnreadableMessage = "Couldn't read door data"
 
 public func fetchAlarmSnapshot(_ config: HaConfig, now: Date = .now) async -> AlarmSnapshot {
     await fetchAlarmReadings(config, now: now).snapshot(now: now)
