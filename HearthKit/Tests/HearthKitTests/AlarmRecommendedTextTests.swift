@@ -89,7 +89,7 @@ final class AlarmRecommendedTextTests: XCTestCase {
         XCTAssertEqual(stale.doorCompactStatusLines,
                        ["Locked · Last known · 9:41 AM", "Locked · Last known", "Locked"])
         XCTAssertEqual(snapshot().doorCompactStatusLines,
-                       ["Locked · since 7:44 PM", "Locked · 7:44 PM", "Locked"])
+                       ["Locked · since 7:44 PM", "Locked"])
         var none = snapshot(); none.doorSince = nil
         XCTAssertEqual(none.doorCompactStatusLines, ["Locked"])
     }

@@ -166,7 +166,8 @@ public func alarmApplyingDoorOperation(_ snapshot: AlarmSnapshot, _ operation: D
 }
 
 /// A compact door row's one-line status, longest first; the view shows the first that fits, so a
-/// narrow card drops "since", then the time, and never cuts the state word.
+/// narrow card drops the whole "· since 8:36 AM" at once (owner's drop order, as Android) and
+/// never cuts the state word.
 public func alarmDoorStatusLines(state: String, since: String?, stale: Bool) -> [String] {
     guard let since, !since.isEmpty else { return [state] }
     let prefix = stale ? GarageText.lastCheckedPrefix : GarageText.sincePrefix
@@ -174,7 +175,7 @@ public func alarmDoorStatusLines(state: String, since: String?, stale: Bool) -> 
     let joined = state + GarageText.separator
     // A last-known value says so beside its time, as the front door's single row does.
     let lines = stale ? [joined + AlarmDoorText.lastKnown + GarageText.separator + time, joined + AlarmDoorText.lastKnown, state]
-        : [joined + since, joined + time, state]
+        : [joined + since, state]
     var seen = Set<String>()
     return lines.filter { seen.insert($0).inserted }
 }

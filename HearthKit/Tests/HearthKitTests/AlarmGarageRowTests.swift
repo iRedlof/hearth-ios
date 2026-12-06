@@ -38,7 +38,7 @@ struct AlarmGarageRowTests {
         #expect(row.action == .open)
         #expect(!row.stale)
         #expect(alarmDoorStatusLines(state: row.state, since: row.since, stale: row.stale)
-            == ["Shut · since 9:20 AM", "Shut · 9:20 AM", "Shut"])
+            == ["Shut · since 9:20 AM", "Shut"])
     }
 
     @Test("An open garage offers Close")
@@ -130,7 +130,7 @@ struct AlarmGarageRowTests {
     @Test("The lock row's one-line status drops words before it drops the state")
     func lockStatusLines() {
         #expect(alarmDoorStatusLines(state: "Locked", since: "since 7:44 PM", stale: false)
-            == ["Locked · since 7:44 PM", "Locked · 7:44 PM", "Locked"])
+            == ["Locked · since 7:44 PM", "Locked"])
         #expect(alarmDoorStatusLines(state: "Locked", since: "Last checked 7:44 PM", stale: true)
             == ["Locked · Last known · 7:44 PM", "Locked · Last known", "Locked"])
         #expect(alarmDoorStatusLines(state: "Choose in Settings", since: nil, stale: false) == ["Choose in Settings"])
@@ -265,7 +265,7 @@ struct AlarmGarageRowTests {
         #expect(refreshed.action == .open)
         #expect(refreshed.error == nil)
         #expect(refreshed.commandNotice == nil)
-        #expect(alarmGarageStatusLines(refreshed) == ["Shut · since 9:20 AM", "Shut · 9:20 AM", "Shut"])
+        #expect(alarmGarageStatusLines(refreshed) == ["Shut · since 9:20 AM", "Shut"])
     }
 
     @Test("The reason names the command that failed and the retry is the row's own button", arguments: [
