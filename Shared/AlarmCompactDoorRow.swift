@@ -42,7 +42,7 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
         .accessibilityLabel(accessibilityText)
     }
 
-    /// "Closed · since 9:50 AM" where it fits, else "Closed · 9:50 AM", else "Closed".
+    /// "Shut · since 9:50 AM" where it fits, else "Shut · 9:50 AM", else "Shut".
     private var status: some View {
         ViewThatFits(in: .horizontal) {
             ForEach(statusLines, id: \.self) { line in

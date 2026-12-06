@@ -24,9 +24,15 @@ public struct AlarmHouseTable: Codable, Sendable, Equatable {
     public var stale: Bool
     /// The open doors in a few words, for a rail with no room for the table: "Deck open", "2 open".
     public var openLine: String?
+    /// Why an arm failed, as Android says it under "Didn't arm": "Deck open", "2 doors open".
+    public var openDoorsLine: String?
+    /// The door that opened as the alarm went off ("Deck"); nil when no house door is the cause.
+    public var triggerCause: String?
 
-    public init(rows: [AlarmHouseRow], stale: Bool, openLine: String?) {
+    public init(rows: [AlarmHouseRow], stale: Bool, openLine: String?, openDoorsLine: String? = nil,
+                triggerCause: String? = nil) {
         self.rows = rows; self.stale = stale; self.openLine = openLine
+        self.openDoorsLine = openDoorsLine; self.triggerCause = triggerCause
     }
 }
 
@@ -38,6 +44,14 @@ public enum AlarmHouseText {
     public static let allShut = "All shut"
     static let unnamed = "Door"
     static let openSuffix = " open"
+    static let doorsOpenSuffix = " doors open"
+}
+
+/// A door that opened from this long before the alarm went off to this long after it is its cause
+/// (Android's trigger window).
+enum AlarmHouseTriggerWindow {
+    static let before: TimeInterval = 180
+    static let after: TimeInterval = 5
 }
 
 public enum AlarmHouseMetrics {
@@ -97,9 +111,10 @@ private struct HouseEntry {
 /// own sensor (its label is the garage row's) is left out: the garage has its row. Doors that share
 /// a label are one row, open if any is. With more doors than rows, the ones that matter most stay
 /// (open longest first, then not reporting, then saved order) and the rest fold into "Others".
-/// nil when no door is left for the table.
+/// nil when no door is left for the table. `triggeredAt` is when a triggered alarm went off: the
+/// latest door that opened in the trigger window is named as its cause.
 public func alarmHouseTable(_ readings: [AlarmHouseReading], garageTitle: String?, limit: Int,
-                            panelStale: Bool, now: Date) -> AlarmHouseTable? {
+                            panelStale: Bool, now: Date, triggeredAt: Date? = nil) -> AlarmHouseTable? {
     let garageLabel = garageTitle.map(alarmHouseLabel)
     let entries = readings.compactMap { reading -> HouseEntry? in
         let label = alarmHouseLabel(reading.door?.name ?? doorFallbackName(reading.id))
@@ -110,15 +125,17 @@ public func alarmHouseTable(_ readings: [AlarmHouseReading], garageTitle: String
     guard !merged.isEmpty, limit > 0 else { return nil }
     let stale = panelStale || readings.contains(where: \.failed)
     let openLabels = merged.filter(\.open).map(\.label)
-    let openLine = openLabels.isEmpty ? nil
-        : openLabels.count == 1 ? openLabels[0] + AlarmHouseText.openSuffix
-        : "\(openLabels.count)" + AlarmHouseText.openSuffix
+    let single = openLabels.count == 1 ? openLabels[0] + AlarmHouseText.openSuffix : nil
+    let openLine = openLabels.isEmpty ? nil : single ?? "\(openLabels.count)" + AlarmHouseText.openSuffix
+    let openDoorsLine = openLabels.isEmpty ? nil : single ?? "\(openLabels.count)" + AlarmHouseText.doorsOpenSuffix
+    let cause = triggeredAt.flatMap { houseTriggerCause(entries, triggeredAt: $0) }
     func row(_ entry: HouseEntry) -> AlarmHouseRow {
         AlarmHouseRow(name: entry.label, value: entry.value, open: entry.open, spoken: entry.spoken)
     }
-    guard merged.count > limit else {
-        return AlarmHouseTable(rows: merged.map(row), stale: stale, openLine: openLine)
+    func table(_ rows: [AlarmHouseRow]) -> AlarmHouseTable {
+        AlarmHouseTable(rows: rows, stale: stale, openLine: openLine, openDoorsLine: openDoorsLine, triggerCause: cause)
     }
+    guard merged.count > limit else { return table(merged.map(row)) }
     let ranked = merged.enumerated().sorted { lhs, rhs in
         let left = houseRank(lhs.element), right = houseRank(rhs.element)
         if left != right { return left < right }
@@ -133,7 +150,17 @@ public func alarmHouseTable(_ readings: [AlarmHouseReading], garageTitle: String
     let summary = openCount > 0 ? "\(openCount)" + AlarmHouseText.openSuffix
         : hidden.contains(where: \.silent) ? AlarmHouseText.noSignal : AlarmHouseText.allShut
     let others = AlarmHouseRow(name: AlarmHouseText.others, value: summary, open: openCount > 0)
-    return AlarmHouseTable(rows: shown.map(row) + [others], stale: stale, openLine: openLine)
+    return table(shown.map(row) + [others])
+}
+
+/// The open door whose opening is closest before (or just after) the alarm went off.
+private func houseTriggerCause(_ entries: [HouseEntry], triggeredAt: Date) -> String? {
+    entries.filter { entry in
+        guard entry.open, let since = entry.since else { return false }
+        let before = triggeredAt.timeIntervalSince(since)
+        return before <= AlarmHouseTriggerWindow.before && before >= -AlarmHouseTriggerWindow.after
+    }
+    .max { ($0.since ?? .distantPast) < ($1.since ?? .distantPast) }?.label
 }
 
 /// The garage's own contact sensor: the same label, or the garage's label ending in it

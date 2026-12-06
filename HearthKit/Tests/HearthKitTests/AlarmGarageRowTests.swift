@@ -31,14 +31,14 @@ struct AlarmGarageRowTests {
     func closed() {
         let row = Self.row(Self.reading("closed"))
         #expect(row.name == "Garage")
-        #expect(row.state == "Closed")
+        #expect(row.state == "Shut")
         #expect(row.since == "since 9:20 AM")
         #expect(row.open == false)
         #expect(!row.moving)
         #expect(row.action == .open)
         #expect(!row.stale)
         #expect(alarmDoorStatusLines(state: row.state, since: row.since, stale: row.stale)
-            == ["Closed · since 9:20 AM", "Closed · 9:20 AM", "Closed"])
+            == ["Shut · since 9:20 AM", "Shut · 9:20 AM", "Shut"])
     }
 
     @Test("An open garage offers Close")
@@ -104,13 +104,13 @@ struct AlarmGarageRowTests {
     @Test("Offline shows the last known state and when it was checked, with no button")
     func lastKnown() {
         let row = Self.row(Self.reading("closed"), error: "Can't reach Home Assistant")
-        #expect(row.state == "Closed")
+        #expect(row.state == "Shut")
         #expect(row.stale)
         #expect(row.since == "Last checked 9:41 AM")
         #expect(row.action == nil)
         #expect(row.open == false)
         #expect(alarmDoorStatusLines(state: row.state, since: row.since, stale: row.stale)
-            == ["Closed · Last known · 9:41 AM", "Closed · Last known", "Closed"])
+            == ["Shut · Last known · 9:41 AM", "Shut · Last known", "Shut"])
     }
 
     @Test("A cover that is not a garage or gate, or the wrong entity, is never read as the garage")
@@ -231,7 +231,7 @@ struct AlarmGarageRowTests {
     func otherDoorPending() throws {
         let operation = DoorOperation(entityID: "lock.side", action: "lock", startedAt: Self.now)
         let garage = try #require(Self.stored(Self.context(operation: operation)).garage)
-        #expect(garage.state == "Closed")
+        #expect(garage.state == "Shut")
         #expect(!garage.pending)
         #expect(garage.action == nil)
     }
@@ -265,7 +265,7 @@ struct AlarmGarageRowTests {
         #expect(refreshed.action == .open)
         #expect(refreshed.error == nil)
         #expect(refreshed.commandNotice == nil)
-        #expect(alarmGarageStatusLines(refreshed) == ["Closed · since 9:20 AM", "Closed · 9:20 AM", "Closed"])
+        #expect(alarmGarageStatusLines(refreshed) == ["Shut · since 9:20 AM", "Shut · 9:20 AM", "Shut"])
     }
 
     @Test("The reason names the command that failed and the retry is the row's own button", arguments: [

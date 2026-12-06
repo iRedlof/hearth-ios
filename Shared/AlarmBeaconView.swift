@@ -49,7 +49,7 @@ public struct AlarmBeaconView: View {
             // The house's other doors under the answer (layout B); the body keeps its door rows.
             AlarmHouseRail(icon: glyphSymbol, word: snap.stateWord,
                            longWord: snap.stateWord.count > Self.longStateWord, detail: snap.railDetail,
-                           detailAccessibilityLabel: snap.commandError ?? snap.commandFeedback ?? snap.detail,
+                           detailAccessibilityLabel: snap.railDetailSpoken,
                            detailEmphasized: snap.operationFailed, house: house,
                            fillARGB: snap.tone.fillARGB, inkARGB: snap.tone.inkARGB)
         } else {

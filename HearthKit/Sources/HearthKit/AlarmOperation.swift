@@ -75,7 +75,29 @@ extension AlarmSnapshot {
 
     /// The rail's detail: the alarm's own line ("Armed at 8:36 AM") while an action runs, since
     /// its progress shows on the pressed key; what failed ("Didn't arm") after a failure.
+    /// With house doors, Android's lines: a failed arm says its cause under it ("Didn't arm" then
+    /// "Deck open"), and a trigger names the door that opened ("Deck · 8:36 AM").
     public var railDetail: String {
-        beaconRailDetail(operationFailed ? commandFeedback ?? detail : detail)
+        if let doorLines = houseDetailLines { return doorLines.joined(separator: "\n") }
+        return beaconRailDetail(operationFailed ? commandFeedback ?? detail : detail)
+    }
+
+    /// What VoiceOver reads for the rail's detail: the lines shown when a house door is the cause,
+    /// else the failure in full or the alarm's own line.
+    public var railDetailSpoken: String {
+        houseDetailLines?.joined(separator: ", ") ?? commandError ?? commandFeedback ?? detail
+    }
+
+    private var houseDetailLines: [String]? {
+        if operationFailed, let operation, AlarmAction(rawValue: operation.action)?.isArm == true,
+           let doors = house?.openDoorsLine {
+            return [alarmFailureWord(operation.action), doors]
+        }
+        guard !operationFailed, let cause = house?.triggerCause else { return nil }
+        // "Triggered at 8:36 AM" → "8:36 AM"; "Triggered Mon 8:36 AM" → "Mon 8:36 AM".
+        let word = eventWord("triggered") + " ", at = "at "
+        var time = detail.hasPrefix(word) ? String(detail.dropFirst(word.count)) : detail
+        if time.hasPrefix(at) { time = String(time.dropFirst(at.count)) }
+        return [cause + GarageText.separator + time]
     }
 }

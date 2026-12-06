@@ -178,6 +178,70 @@ struct AlarmHouseTests {
         #expect(house.rows.map(\.value) == ["Shut", "No signal"])
     }
 
+    /// The panel in `state`, changed 70 minutes ago (8:36 AM), with Main shut and the deck
+    /// opened `deckMinutesAgo` minutes ago (nil: shut).
+    private static func causeSnapshot(_ state: String, deckMinutesAgo: Int?, pantryOpen: Bool = false,
+                                      operation: AlarmOperation? = nil) -> AlarmSnapshot {
+        let changed = ISO8601DateFormatter().string(from: now.addingTimeInterval(-70 * 60))
+        let panel = #"{"entity_id":"alarm_control_panel.home","state":"\#(state)","last_changed":"\#(changed)","#
+            + #""attributes":{"friendly_name":"Home Alarm","supported_features":3}}"#
+        var readings = [panelID: reading(panelID, panel), lockID: reading(lockID, lockJSON), garageID: reading(garageID, garageJSON),
+                        main: reading(main, sensorJSON(main, "Main Door", "off")),
+                        deck: reading(deck, sensorJSON(deck, "Deck Door", deckMinutesAgo == nil ? "off" : "on",
+                                                       minutesAgo: deckMinutesAgo ?? 70))]
+        readings[pantry] = reading(pantry, sensorJSON(pantry, "Pantry Door", pantryOpen ? "on" : "off", minutesAgo: 5))
+        let context = HaStoreSnapshot(config: config(doors: [main, deck, pantry]), scope: "scope",
+                                      readings: readings, alarmRevision: "rev", alarmOperation: operation)
+        return alarmStoredSnapshot(context, now: now, zone: zone, locale: locale)
+    }
+    private static func failedArm() -> AlarmOperation {
+        AlarmOperation(entityID: panelID, action: "armHome", startedAt: now, error: "Service rejected: check Home Assistant")
+    }
+
+    @Test("A failed arm names the open door under Didn't arm, as Android does")
+    func failedArmNamesDoor() {
+        let snapshot = Self.causeSnapshot("disarmed", deckMinutesAgo: 70, operation: Self.failedArm())
+        #expect(snapshot.railDetail == "Didn't arm\nDeck open")
+        #expect(snapshot.railDetailSpoken == "Didn't arm, Deck open")
+        let two = Self.causeSnapshot("disarmed", deckMinutesAgo: 70, pantryOpen: true, operation: Self.failedArm())
+        #expect(two.railDetail == "Didn't arm\n2 doors open")
+    }
+
+    @Test("A failed arm with every house door shut keeps today's line")
+    func failedArmNoOpenDoor() {
+        let snapshot = Self.causeSnapshot("disarmed", deckMinutesAgo: nil, operation: Self.failedArm())
+        #expect(snapshot.railDetail == "Didn't arm")
+        #expect(snapshot.railDetailSpoken == "Service rejected: check Home Assistant")
+        // Another failure (a door command) is not about the house doors.
+        let unlock = Self.causeSnapshot("disarmed", deckMinutesAgo: 70, operation: AlarmOperation(entityID: Self.lockID,
+            action: "unlock", startedAt: Self.now, error: "Service rejected: check Home Assistant"))
+        #expect(unlock.railDetail == "Didn't unlock")
+    }
+
+    @Test("A trigger names the door that opened as it went off")
+    func triggerNamesDoor() {
+        let snapshot = Self.causeSnapshot("triggered", deckMinutesAgo: 71)
+        #expect(snapshot.house?.triggerCause == "Deck")
+        #expect(snapshot.railDetail == "Deck · 8:36 AM")
+        #expect(snapshot.railDetailSpoken == "Deck · 8:36 AM")
+    }
+
+    @Test("A trigger with no house door opening in its window keeps Triggered at")
+    func triggerWithoutHouseCause() {
+        // Open since well before the trigger, or not open at all: not the cause.
+        #expect(Self.causeSnapshot("triggered", deckMinutesAgo: 90).railDetail == "Triggered at 8:36 AM")
+        #expect(Self.causeSnapshot("triggered", deckMinutesAgo: nil).railDetail == "Triggered at 8:36 AM")
+        // A door open as the panel is armed (not triggered) is never a cause.
+        #expect(Self.causeSnapshot("armed_home", deckMinutesAgo: 70).railDetail == "Armed at 8:36 AM")
+    }
+
+    @Test("The garage body row says Shut, the table's word")
+    func garageSaysShut() throws {
+        let garage = try #require(Self.causeSnapshot("disarmed", deckMinutesAgo: nil).garage)
+        #expect(garage.state == "Shut")
+        #expect(alarmGarageStatusLines(garage) == ["Shut"])
+    }
+
     @Test("A snapshot saved before the door table still decodes")
     func oldSnapshotDecodes() throws {
         let encoded = try #require(try JSONSerialization.jsonObject(

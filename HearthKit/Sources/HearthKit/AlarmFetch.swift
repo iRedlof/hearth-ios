@@ -64,7 +64,8 @@ public struct AlarmFetchResult: Sendable {
         }
         if !setup, !houseIDs.isEmpty {
             snapshot.house = alarmHouseTable(houseIDs.map(houseReading), garageTitle: snapshot.garage?.title,
-                limit: alarmHouseRowLimit(hasGarage: snapshot.garage != nil), panelStale: snapshot.stale, now: now)
+                limit: alarmHouseRowLimit(hasGarage: snapshot.garage != nil), panelStale: snapshot.stale, now: now,
+                triggeredAt: alarm?.state == "triggered" && snapshot.error == nil ? alarm?.lastChanged : nil)
         }
         return snapshot
     }

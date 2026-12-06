@@ -5,7 +5,7 @@ import Foundation
 public struct AlarmGarageRow: Codable, Sendable, Equatable {
     public var entityID: String
     public var name: String             // the cover's friendly name, e.g. "Garage"
-    public var state: String            // "Closed" / "Open" / "Opening…" / "Closing…" / "Unavailable" / "—"
+    public var state: String            // "Shut" / "Open" / "Opening…" / "Closing…" / "Unavailable" / "—"
     public var since: String?           // "since 9:50 AM"; "Last checked 9:41 AM" when last known
     public var open: Bool?              // false closed, true open or moving, nil unknown
     public var moving: Bool             // opening / closing, or its own command in flight
@@ -62,7 +62,8 @@ enum GarageText {
 
 private func garageWording(_ state: String?) -> (word: String, open: Bool?, action: DoorAction?) {
     switch state {
-    case "closed": ("Closed", false, .open)
+    // "Shut", the door table's word (and Android's), so the garage and the doors read alike.
+    case "closed": (AlarmHouseText.shut, false, .open)
     case "open": ("Open", true, .close)
     case "opening": (DoorAction.open.pending, true, .stop)
     case "closing": (DoorAction.close.pending, true, .stop)

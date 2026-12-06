@@ -11,19 +11,20 @@ enum AlarmParityInputs {
         "door_unknown", "door_unavailable", "panel_unavailable", "panel_unknown",
         "home_only", "away_only", "no_arm_modes", "code_required", "pending_arm", "failed_arm",
         "pending_door", "failed_door", "interrupted", "auth_failed", "door_bad_entity", "old_cache"
-    ] + garageStates.keys.sorted() + ["house_shut", "house_open"]
+    ] + garageStates.keys.sorted() + ["house_no_garage"]
     /// Front door + garage: the cover state behind each `alarm-garage_*` id. `garage_closed` is
     /// disarmed with the front door locked, `garage_open` is armed away, `garage_offline` is last known.
     /// `failed_arm_deck` and `triggered_house` are a failed Arm home and a trigger with the deck open.
     private static let garageStates = [
         "garage_closed": "closed", "garage_open": "open", "garage_moving": "opening", "garage_offline": "closed",
-        "failed_arm_deck": "closed", "triggered_house": "closed"
+        "failed_arm_deck": "closed", "triggered_house": "closed", "house_shut": "closed", "house_open": "open"
     ]
     /// The house's other doors, as Android's fixtures have them: contact sensors that have no row
-    /// in the body, so the rail lists them (layout B). Without a garage cover (`house_*`) the
-    /// garage's own sensor has no body row either and is listed first.
+    /// in the body, so the rail lists them (layout B). `house_shut` / `house_open` have the garage
+    /// opener too (open 3 minutes in `house_open`), as Android's; without a garage cover
+    /// (`house_no_garage`) the garage's own sensor has no body row either and is listed first.
     private static let houseStates: Set = ["garage_closed", "garage_open", "failed_arm_deck", "triggered_house",
-                                           "house_shut", "house_open"]
+                                           "house_shut", "house_open", "house_no_garage"]
     private static let garageSensorID = "binary_sensor.garage_door"
     private static let houseDoors = [("binary_sensor.main_door", "Main Door"), ("binary_sensor.deck_door", "Deck Door"),
                                      ("binary_sensor.pantry_door", "Pantry Door")]
@@ -70,7 +71,7 @@ enum AlarmParityInputs {
         let garageState = garageStates[state]
         if let garageState {
             readings[garageID] = reading(garageID, garageState, ["friendly_name": "Garage", "device_class": "garage",
-                "supported_features": garageFeatures], old: false)
+                "supported_features": garageFeatures], old: false, changed: state == "house_open" ? recentChange : nil)
         }
         let houseIDs = houseStates.contains(state) ? houseReadings(state, into: &readings) : []
         var errors: [String: String] = [:]
@@ -97,16 +98,18 @@ enum AlarmParityInputs {
     }
 
     /// Main, Deck and Pantry (the deck open since 8:36 AM in `failed_arm_deck` and `triggered_house`),
-    /// after the garage's sensor when no garage cover has a row (open 3 minutes in `house_open`).
+    /// after the garage's sensor when no garage cover has a row (`house_no_garage`).
     private static func houseReadings(_ state: String, into readings: inout [String: HaStateReading]) -> [String] {
-        var doors = houseDoors.map { ($0.0, $0.1, $0.0.contains("deck") && ["failed_arm_deck", "triggered_house"].contains(state), false) }
-        if state.hasPrefix("house_") { doors.insert((garageSensorID, "Garage Door", state == "house_open", true), at: 0) }
-        for (id, name, open, recent) in doors {
-            readings[id] = reading(id, open ? "on" : "off", ["friendly_name": name, "device_class": "door"], old: false,
-                                   changed: recent ? "2026-10-21T16:43:00Z" : nil)
+        var doors = houseDoors.map { ($0.0, $0.1, $0.0.contains("deck") && ["failed_arm_deck", "triggered_house"].contains(state)) }
+        if state == "house_no_garage" { doors.insert((garageSensorID, "Garage Door", false), at: 0) }
+        for (id, name, open) in doors {
+            readings[id] = reading(id, open ? "on" : "off", ["friendly_name": name, "device_class": "door"], old: false)
         }
         return doors.map(\.0)
     }
+
+    /// Three minutes before `now`: "Open 3m".
+    private static let recentChange = "2026-10-21T16:43:00Z"
 
     private static func reading(_ id: String, _ state: String, _ attributes: [String: Any], old: Bool,
                                 changed: String? = nil) -> HaStateReading {

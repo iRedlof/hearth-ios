@@ -60,8 +60,9 @@ struct AlarmHouseRail: View {
 
     /// The detail's first lines; with no room for the table the open doors are said here instead.
     @ViewBuilder private func details(_ fit: AlarmHouseRailFit) -> some View {
-        let extra = fit.rowHeight == nil ? house.openLine.map { [$0] } ?? [] : []
-        let shown = Array(detailLines.prefix(fit.detailLines)) + extra
+        let lines = Array(detailLines.prefix(fit.detailLines))
+        let extra = fit.rowHeight == nil ? house.openLine.map { [$0] }?.filter { !lines.contains($0) } ?? [] : []
+        let shown = lines + extra
         if !shown.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(shown.enumerated()), id: \.offset) { _, line in
@@ -155,17 +156,17 @@ struct AlarmHouseRailFit: Hashable, Sendable {
     }
 
     static let choices: [AlarmHouseRailFit] = [
-        AlarmHouseRailFit(glyphSize: 22, wordSize: 25, longWordSize: 20, wordLines: 2, detailLines: 1,
+        AlarmHouseRailFit(glyphSize: 22, wordSize: 25, longWordSize: 20, wordLines: 2, detailLines: 2,
                           rowType: .callout, rowHeight: 18, verticalPadding: PanelMetrics.railVerticalPadding),
-        AlarmHouseRailFit(glyphSize: 18, wordSize: 21, longWordSize: 17, wordLines: 2, detailLines: 1,
+        AlarmHouseRailFit(glyphSize: 18, wordSize: 21, longWordSize: 17, wordLines: 2, detailLines: 2,
                           rowType: .footnote, rowHeight: 16, verticalPadding: PanelMetrics.railVerticalPadding),
-        AlarmHouseRailFit(glyphSize: 15, wordSize: 18, longWordSize: 15, wordLines: 1, detailLines: 1,
+        AlarmHouseRailFit(glyphSize: 15, wordSize: 18, longWordSize: 15, wordLines: 1, detailLines: 2,
                           rowType: .caption, rowHeight: 14, verticalPadding: PanelMetrics.railVerticalPadding),
-        AlarmHouseRailFit(glyphSize: 15, wordSize: 16, longWordSize: 14, wordLines: 1, detailLines: 1,
+        AlarmHouseRailFit(glyphSize: 15, wordSize: 16, longWordSize: 14, wordLines: 1, detailLines: 2,
                           rowType: .caption, rowHeight: 13, verticalPadding: PanelMetrics.railCompactVerticalPadding),
-        AlarmHouseRailFit(glyphSize: nil, wordSize: 16, longWordSize: 14, wordLines: 1, detailLines: 1,
+        AlarmHouseRailFit(glyphSize: nil, wordSize: 16, longWordSize: 14, wordLines: 1, detailLines: 2,
                           rowType: .caption, rowHeight: 13, verticalPadding: PanelMetrics.railCompactVerticalPadding),
-        AlarmHouseRailFit(glyphSize: 15, wordSize: 16, longWordSize: 14, wordLines: 1, detailLines: 1,
+        AlarmHouseRailFit(glyphSize: 15, wordSize: 16, longWordSize: 14, wordLines: 1, detailLines: 2,
                           rowType: .caption, rowHeight: nil, verticalPadding: PanelMetrics.railCompactVerticalPadding),
     ]
 }
