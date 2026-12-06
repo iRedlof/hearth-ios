@@ -14,7 +14,7 @@ public func lightsPanel(_ snap: LightsSnapshot) -> TilePanel {
     let unreachable = snap.state == .failed
     // Lit (and unavailable) lights first, then the always-shown pins, then the rest. The summary's
     // three lists never overlap.
-    let tiles = (snap.summary.on + snap.summary.pinned + snap.summary.off).map { lightTile($0, unreachable: unreachable) }
+    let tiles = panelNamedTiles((snap.summary.on + snap.summary.pinned + snap.summary.off).map { lightTile($0, unreachable: unreachable) })
     let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !tiles.isEmpty,
                              choice: LightsPanelCopy.empty, empty: LightsPanelCopy.empty)
     let failed = snap.state == .failed

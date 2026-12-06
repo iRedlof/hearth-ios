@@ -16,11 +16,48 @@ public struct PanelTile: Sendable, Equatable, Identifiable {
     public let turnOn: Bool
     /// The light's own colour, when it has one.
     public let accentARGB: UInt32?
+    /// What tells it apart from another tile showing the same name ("Fixture 3"), drawn after the
+    /// reading; nil while its name is the only one (`tileTieBreakers`).
+    public let tieBreaker: String?
 
     public init(id: String, name: String, reading: String, icon: String, lit: Bool, live: Bool,
-                turnOn: Bool, accentARGB: UInt32? = nil) {
+                turnOn: Bool, accentARGB: UInt32? = nil, tieBreaker: String? = nil) {
         self.id = id; self.name = name; self.reading = reading; self.icon = icon
         self.lit = lit; self.live = live; self.turnOn = turnOn; self.accentARGB = accentARGB
+        self.tieBreaker = tieBreaker
+    }
+
+    /// Its second line, most complete first; the tie-breaker is in every one (`tileReadingLines`).
+    public var readingLines: [String] { tileReadingLines(reading: reading, tieBreaker: tieBreaker) }
+
+    /// The same tile with `tieBreaker` in place of its own.
+    func with(tieBreaker: String?) -> PanelTile {
+        PanelTile(id: id, name: name, reading: reading, icon: icon, lit: lit, live: live, turnOn: turnOn,
+                  accentARGB: accentARGB, tieBreaker: tieBreaker)
+    }
+}
+
+/// Each shown tile's shortest state line (its tie-breaker alone, else its state), the lines a page
+/// sizes its one shared scale by. Tiles with no line are left out.
+public func panelShortestLines(_ shown: [PanelTile]) -> [String] {
+    shown.compactMap(\.readingLines.last).filter { !$0.isEmpty }
+}
+
+/// The tiles one page shows, each keeping its tie-breaker only while a same-named tile is beside it.
+public func panelShownTiles(_ shown: [PanelTile]) -> [PanelTile] {
+    let ties = tileShownTieBreakers(names: shown.map(\.name), ties: shown.map(\.tieBreaker))
+    return zip(shown, ties).map { $0.with(tieBreaker: $1) }
+}
+
+/// The tiles as a widget shows them (TIS40): never a raw entity id for a name, and a tie-breaker on
+/// each tile whose name another tile also shows.
+func panelNamedTiles(_ tiles: [PanelTile]) -> [PanelTile] {
+    let names = tiles.map { tileDisplayName(id: $0.id, name: $0.name) }
+    let ties = tileTieBreakers(zip(tiles, names).map { TileNameItem(id: $0.id, name: $1) })
+    return tiles.indices.map { index in
+        let tile = tiles[index]
+        return PanelTile(id: tile.id, name: names[index], reading: tile.reading, icon: tile.icon, lit: tile.lit,
+                         live: tile.live, turnOn: tile.turnOn, accentARGB: tile.accentARGB, tieBreaker: ties[index])
     }
 }
 

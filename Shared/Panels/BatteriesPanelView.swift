@@ -29,7 +29,7 @@ public struct BatteriesPanelView: View {
     private func rows(_ all: [BatteryPanelRow], limit: Int) -> some View {
         let page = panelRowPage(all, limit: limit)
         return VStack(alignment: .leading, spacing: PanelMetrics.rowSpacing) {
-            ForEach(page.shown) { BatteryPanelRowView(row: $0, look: look) }
+            ForEach(batteryShownRows(page.shown)) { BatteryPanelRowView(row: $0, look: look) }
             if let more = batteryMoreLabel(all, page: page) {
                 BeaconPanelMore(label: more, opensSettings: false, ink: ink).padding(.top, PanelMetrics.moreGap)
             }

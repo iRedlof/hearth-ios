@@ -24,6 +24,9 @@ public struct BatteryPanelRow: Sendable, Equatable, Identifiable {
     public let tone: BatteryReadingTone
     /// A low battery's name is drawn heavier.
     public let emphasised: Bool
+    /// What tells it apart from another row showing the same name ("Fixture battery 1"), drawn
+    /// before the name; nil while its name is the only one (`tileTieBreakers`).
+    public let tieBreaker: String?
 }
 
 /// Everything the Batteries widget draws.
@@ -39,7 +42,7 @@ public struct BatteryPanel: Sendable, Equatable {
 /// The Batteries widget: "All good" (green) or "2 low" (amber) on the rail, the lowest batteries
 /// in the body. Unreachable keeps the last-known answer on a neutral rail.
 public func batteryPanel(_ snap: BatterySnapshot) -> BatteryPanel {
-    let rows = snap.summary.rows.map(batteryPanelRow)
+    let rows = batteryNamedRows(snap.summary.rows)
     let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !rows.isEmpty,
                              choice: BatteryPanelCopy.choose, empty: BatteryPanelCopy.empty)
     let failed = snap.state == .failed
@@ -48,9 +51,27 @@ public func batteryPanel(_ snap: BatterySnapshot) -> BatteryPanel {
                         rows: rows, checked: panelHeaderChecked(snap.checkedAt, failed: failed))
 }
 
-private func batteryPanelRow(_ row: BatteryRow) -> BatteryPanelRow {
+/// The rows as the widget shows them (TIS40): never a raw entity id for a name, and a tie-breaker on
+/// each row whose name another row also shows.
+private func batteryNamedRows(_ rows: [BatteryRow]) -> [BatteryPanelRow] {
+    let names = rows.map { tileDisplayName(id: $0.id, name: $0.name) }
+    let ties = tileTieBreakers(zip(rows, names).map { TileNameItem(id: $0.id, name: $1) })
+    return rows.indices.map { batteryPanelRow(rows[$0], name: names[$0], tieBreaker: ties[$0]) }
+}
+
+/// The rows one page shows, each keeping its tie-breaker only while a same-named row is beside it.
+public func batteryShownRows(_ shown: [BatteryPanelRow]) -> [BatteryPanelRow] {
+    let ties = tileShownTieBreakers(names: shown.map(\.name), ties: shown.map(\.tieBreaker))
+    return zip(shown, ties).map {
+        BatteryPanelRow(id: $0.id, name: $0.name, reading: $0.reading, tone: $0.tone, emphasised: $0.emphasised,
+                        tieBreaker: $1)
+    }
+}
+
+private func batteryPanelRow(_ row: BatteryRow, name: String, tieBreaker: String?) -> BatteryPanelRow {
     let tone: BatteryReadingTone = !row.available ? .unavailable : row.empty ? .empty : row.low ? .low : .normal
-    return BatteryPanelRow(id: row.id, name: row.name, reading: row.readingLabel, tone: tone, emphasised: row.low)
+    return BatteryPanelRow(id: row.id, name: name, reading: row.readingLabel, tone: tone, emphasised: row.low,
+                           tieBreaker: tieBreaker)
 }
 
 private func batteryRail(_ snap: BatterySnapshot) -> PanelRail {

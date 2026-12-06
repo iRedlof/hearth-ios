@@ -123,6 +123,8 @@ enum PanelMetrics {
     /// A reading is a fixed word ("Unavailable"): beside its glyph in half a compact card at
     /// Larger text it needs this much to stay whole.
     static let readingShrink: CGFloat = 0.75
+    /// The scales a page's state lines try together, largest first, down to `readingShrink`.
+    static let readingScales: [CGFloat] = [1, 0.95, 0.9, 0.85, 0.8, readingShrink]
 
     // Rows
     static let rowSpacing: CGFloat = 2
