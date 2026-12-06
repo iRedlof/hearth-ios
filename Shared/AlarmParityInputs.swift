@@ -14,16 +14,17 @@ enum AlarmParityInputs {
     ] + garageStates.keys.sorted() + ["house_no_garage"]
     /// Front door + garage: the cover state behind each `alarm-garage_*` id. `garage_closed` is
     /// disarmed with the front door locked, `garage_open` is armed away, `garage_offline` is last known.
+    /// `garage_failed` is `garage_open` after a Close that was sent but not confirmed.
     /// `failed_arm_deck` and `triggered_house` are a failed Arm home and a trigger with the deck open.
     private static let garageStates = [
-        "garage_closed": "closed", "garage_open": "open", "garage_moving": "opening", "garage_offline": "closed",
+        "garage_closed": "closed", "garage_open": "open", "garage_failed": "open", "garage_moving": "opening", "garage_offline": "closed",
         "failed_arm_deck": "closed", "triggered_house": "closed", "house_shut": "closed", "house_open": "open"
     ]
     /// The house's other doors, as Android's fixtures have them: contact sensors that have no row
     /// in the body, so the rail lists them (layout B). `house_shut` / `house_open` have the garage
     /// opener too (open 3 minutes in `house_open`), as Android's; without a garage cover
     /// (`house_no_garage`) the garage's own sensor has no body row either and is listed first.
-    private static let houseStates: Set = ["garage_closed", "garage_open", "failed_arm_deck", "triggered_house",
+    private static let houseStates: Set = ["garage_closed", "garage_open", "garage_failed", "failed_arm_deck", "triggered_house",
                                            "house_shut", "house_open", "house_no_garage"]
     private static let garageSensorID = "binary_sensor.garage_door"
     private static let houseDoors = [("binary_sensor.main_door", "Main Door"), ("binary_sensor.deck_door", "Deck Door"),
@@ -85,7 +86,8 @@ enum AlarmParityInputs {
         var result = AlarmFetchResult(entityID: panelID, lockID: state == "no_door" ? "" : doorID,
             lockName: state == "long_names" ? "Main entrance beside the garage" : "Front Door",
             garageID: garageState == nil ? "" : garageID,
-            readings: readings, errors: errors, houseIDs: houseIDs).snapshot(now: now, zone: zone, locale: Locale(identifier: "en_US"))
+            readings: readings, errors: errors, garageCommandFailure: garageFailure(state, readings: readings),
+            houseIDs: houseIDs).snapshot(now: now, zone: zone, locale: Locale(identifier: "en_US"))
         if ["pending_arm", "failed_arm", "failed_arm_deck", "pending_door", "triggered_pending_door", "failed_door", "interrupted"].contains(state) {
             let isDoor = state.hasSuffix("_door")
             result = alarmApplyingOperation(result, AlarmOperation(entityID: isDoor ? doorID : panelID,
@@ -95,6 +97,19 @@ enum AlarmParityInputs {
         }
         // An empty scope/revision renders the production controls as inert native labels.
         return result
+    }
+
+    /// `garage_failed`: a Close that ended after the garage's reading, unconfirmed, through the
+    /// same rule the live card applies (`garageCommandFailure`), so the row keeps it until a newer reading.
+    private static func garageFailure(_ state: String, readings: [String: HaStateReading]) -> GarageCommandFailure? {
+        #if DEBUG
+        guard state == "garage_failed" else { return nil }
+        let operation = DoorOperation(entityID: garageID, action: "close", startedAt: checked,
+            endedAt: checked.addingTimeInterval(60), error: "Couldn't confirm · Refresh to check", delivered: true)
+        return garageCommandFailure(operation, entityID: garageID, readings: readings, failures: [:])
+        #else
+        return nil
+        #endif
     }
 
     /// Main, Deck and Pantry (the deck open since 8:36 AM in `failed_arm_deck` and `triggered_house`),
