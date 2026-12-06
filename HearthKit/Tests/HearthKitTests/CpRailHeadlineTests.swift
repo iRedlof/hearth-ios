@@ -98,4 +98,15 @@ final class CpRailHeadlineTests: XCTestCase {
         let snap = cpSnapshot(state("ACCEPT_PENDING", snoozes: 0), email: nil, checkedAt: "", now: now)
         XCTAssertEqual(snap.railNotes, ["No snoozes left"])
     }
+
+    /// An offer whose deadline has passed can't be accepted from the card: ChargePoint's app is the way on (Android parity).
+    func testAnExpiredOfferOffersOpenAppAndLeaveNotAccept() {
+        let snap = cpSnapshot(state("ACCEPT_PENDING"), email: nil, checkedAt: "", now: now.addingTimeInterval(601))
+        XCTAssertEqual(snap.keys.map(\.command), ["open", "leave"])
+    }
+
+    func testALiveOfferStillOffersAccept() {
+        let snap = cpSnapshot(state("ACCEPT_PENDING"), email: nil, checkedAt: "", now: now)
+        XCTAssertEqual(snap.keys.first?.command, "accept")
+    }
 }

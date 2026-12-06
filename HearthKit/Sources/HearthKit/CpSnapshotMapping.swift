@@ -76,6 +76,10 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
     var keys = cpManualKeys(state)
     // An offer whose deadline can't be read offers a fresh check, not an Accept that may be stale.
     if unknownOffer { keys = [CpKey(command: cpCheckAgainCommand, label: "Check again"), CpKey(command: "leave", label: "Leave")] }
+    // An offer whose deadline has passed can't be accepted here; ChargePoint's app is the way on (Android parity).
+    if configured && status == "ACCEPT_PENDING" && expired {
+        keys = [CpKey(command: "open", label: cpOpenAppKeyLabel), CpKey(command: "leave", label: "Leave")]
+    }
     var snapshot = CpSnapshot(
         site: state.location?.title ?? "ChargePoint",
         account: account,
