@@ -18,6 +18,10 @@ final class DemoHouseURLProtocol: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.badURL))
             return
         }
+        if let failure = DemoHouseCase.current?.connectionFailure {
+            client?.urlProtocol(self, didFailWithError: failure)
+            return
+        }
         let (status, body) = Self.respond(path: url.path, method: request.httpMethod ?? "GET",
                                            body: Self.bodyString(from: request))
         let headers = ["Content-Type": "application/json"]
@@ -36,6 +40,9 @@ final class DemoHouseURLProtocol: URLProtocol {
     // MARK: - Routing
 
     private static func respond(path: String, method: String, body: String) -> (Int, String) {
+        if DemoHouseCase.current?.failsDiscovery(path: path) == true {
+            return (500, #"{"message":"Internal server error"}"#)
+        }
         if path == "/api/states" { return (200, DemoHouseCatalog.serializeStates()) }
         if path.hasPrefix("/api/states/") {
             let id = String(path.dropFirst("/api/states/".count))
