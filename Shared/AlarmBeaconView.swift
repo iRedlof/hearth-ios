@@ -145,7 +145,7 @@ public struct AlarmBeaconView: View {
 
     private var selectedDoorRow: some View {
         AlarmSingleDoorRow(icon: doorIcon, name: snap.doorName, status: snap.doorStatusWord,
-                           statusColor: doorStatusColor, detail: snap.doorDetailLine,
+                           statusColor: doorStatusColor, detail: snap.doorDetailLine, detailKind: snap.doorDetailKind,
                            ink: surfaceInk, fill: Color(argb: look.chipFaint), textScale: textScale,
                            accessibilityText: doorAccessibilityText) { narrow in
             doorControl(.single(narrow: narrow))
