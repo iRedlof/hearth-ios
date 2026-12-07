@@ -84,6 +84,15 @@ final class CpBlindAcceptTests: XCTestCase {
 
     /// The pure rule: only "Right away" with no deadline and no charger changes; the late-grace and
     /// parked-failure rules are untouched.
+    /// A zero device or port is no charger: the engine and the widget agree (review, 2026-12-07).
+    func testAZeroDeviceOrPortIsNotAKnownCharger() {
+        XCTAssertTrue(cpChargerKnown(deviceId: 16235001, port: 1))
+        XCTAssertFalse(cpChargerKnown(deviceId: 0, port: 1))
+        XCTAssertFalse(cpChargerKnown(deviceId: 16235001, port: 0))
+        XCTAssertFalse(cpChargerKnown(deviceId: nil, port: 1))
+        XCTAssertFalse(cpChargerKnown(deviceId: 16235001, port: nil))
+    }
+
     func testTheEngineRule() {
         let now: Int64 = 200_000_000
         let armed = CpRun(armed: true, startedAt: 7)

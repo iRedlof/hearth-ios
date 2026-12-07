@@ -11,6 +11,11 @@ public let CP_AUTO_MARGIN_MS: Int64 = 120_000      // act 2 min before each dead
 public let CP_AUTO_MARGIN_RIGHT_AWAY_MS: Int64 = .max
 /// How far past its deadline an offer is still tried, for clock drift between the phone and ChargePoint.
 public let CP_ACCEPT_LATE_GRACE_MS: Int64 = 30_000
+/// Whether an offer names a real charger Hearth could accept blind: a positive device id and port.
+/// One rule for the engine and the widget's reload timing, so they never disagree.
+public func cpChargerKnown(deviceId: Int64?, port: Int?) -> Bool {
+    (deviceId ?? 0) > 0 && (port ?? 0) > 0
+}
 public let CP_AUTO_SNOOZE_SECONDS = 3600           // auto-snooze length (60 min)
 public let CP_HELD: Set<String> = ["PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN"]
 

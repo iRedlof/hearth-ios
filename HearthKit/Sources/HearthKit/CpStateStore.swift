@@ -755,7 +755,7 @@ public struct CpStateStore: Sendable {
             let decided = cpAutoDecide(run, state: observation.identity.phase, untilMs: observation.identity.deadlineMs,
                 snoozesLeft: observation.provider.snoozesLeft, charging: observation.identity.sessionID != nil,
                 now: try epochMilliseconds(now), acceptMarginMs: CpAcceptMode(stored: stored.acceptMode).marginMs,
-                chargerKnown: observation.identity.deviceID != nil && observation.identity.port != nil)
+                chargerKnown: cpChargerKnown(deviceId: observation.identity.deviceID, port: observation.identity.port))
             // Plug-aware Auto: a car plugged in at Work holds off the snooze (Android #8).
             let held = cpPlugHold(decided, carAtCharger: carAtCharger, untilMs: observation.identity.deadlineMs,
                                   notedUntil: stored.plugNotedUntil)

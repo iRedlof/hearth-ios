@@ -52,7 +52,7 @@ public extension CpStoreSnapshot {
         if case .inLine(_, let state, _, let offer, _)? = provider?.waitlist {
             phase = state
             deadline = offer.map { Int64($0.untilMs) }
-            chargerKnown = offer.map { $0.deviceId > 0 && $0.port > 0 } ?? false
+            chargerKnown = offer.map { cpChargerKnown(deviceId: Int64($0.deviceId), port: $0.port) } ?? false
         }
         return cpNextReload(run: run, phase: phase, deadlineMs: deadline, snoozesLeft: provider?.snoozesLeft,
                             charging: provider?.charging != nil, acceptMode: acceptMode,
