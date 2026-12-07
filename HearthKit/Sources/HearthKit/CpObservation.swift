@@ -104,8 +104,11 @@ extension CpObservation {
                     return offer.deviceId == 0 && offer.port == 0 &&
                         offer.startMs == identity.startMs && offer.untilMs == identity.deadlineMs
                 }
+                // An offer ChargePoint sent no window for (no startTimeUTC/duration) is drawn with zero
+                // times; the identity holds none. It is the same offer, not a contradiction.
+                let window: (Int64?, Int64?) = offer.untilMs > 0 ? (offer.startMs, offer.untilMs) : (nil, nil)
                 return offer.deviceId == identity.deviceID && offer.port == identity.port &&
-                    offer.startMs == identity.startMs && offer.untilMs == identity.deadlineMs
+                    window.0 == identity.startMs && window.1 == identity.deadlineMs
             }
             return true
         }
