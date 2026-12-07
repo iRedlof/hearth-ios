@@ -341,7 +341,8 @@ private struct AddressSheet: View {
             .hearthSaveButton(disabled: unchanged) {
                 onSave(urlText)
             }
-            .onDisappear { search.stop() }
+            // An empty address: look on this Wi-Fi straight away, as the first-run screen does.
+            .haAutoDiscover(search, text: $urlText)
         }
     }
 
@@ -352,34 +353,17 @@ private struct AddressSheet: View {
                 search.start()
             } label: {
                 HStack(spacing: 6) {
-                    if search.phase == .searching {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "wifi").font(HearthFont.footnote.font.weight(.semibold))
-                            .accessibilityHidden(true)
-                    }
-                    Text(search.phase == .searching ? "Searching…" : "Search my Wi-Fi")
+                    Image(systemName: "wifi").font(HearthFont.footnote.font.weight(.semibold))
+                        .accessibilityHidden(true)
+                    Text(HaDiscoveryText.searchWifi)
                 }
             }
             .hearthInkSmall()
-            .disabled(search.phase == .searching)
+            .disabled(search.isSearching)
             .padding(.horizontal, HearthMetrics.groupInset)
             HearthFootnote(HaPageText.searchCaption)
         }
-        if !search.results.isEmpty {
-            HearthGroup("On this Wi-Fi", dividerInset: HearthMetrics.rowSidePadding) {
-                ForEach(search.results) { result in
-                    Button { urlText = result.address } label: {
-                        HearthChoiceRow(result.name, subtitle: result.address, selected: urlText == result.address)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        } else if search.phase == .done {
-            HearthFootnote(HaPageText.nothingFound)
-        } else if case .failed(let message) = search.phase {
-            HearthFootnote(message)
-        }
+        HaDiscoveryPanel(search: search, address: urlText, showsRetry: false) { urlText = $0 }
     }
 }
 

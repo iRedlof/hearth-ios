@@ -52,10 +52,10 @@ targets:
           - com.rohit.hearth.chargepoint.refresh
         UIBackgroundModes:
           - fetch
-        # Address sheet → Search my Wi-Fi: Home Assistant announces itself over Bonjour.
+        # First-run sign-in and the Web address sheet find Home Assistant over Bonjour.
         NSBonjourServices:
           - _home-assistant._tcp
-        NSLocalNetworkUsageDescription: "Hearth looks for your Home Assistant on this Wi-Fi when you tap Search my Wi-Fi."
+        NSLocalNetworkUsageDescription: "Hearth looks for your Home Assistant on this Wi-Fi so you don’t have to type its address."
     entitlements:
       path: Hearth/Hearth.entitlements
       properties:

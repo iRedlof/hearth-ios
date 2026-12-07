@@ -15,6 +15,7 @@ struct SignInView: View {
     var onSignedIn: () -> Void
 
     @StateObject private var auth = AuthCoordinator()
+    @StateObject private var search = HaLanSearch()
     @State private var urlText = ""
 
     init(initialURL: String? = nil, onSignedIn: @escaping () -> Void) {
@@ -48,6 +49,10 @@ struct SignInView: View {
                     .keyboardType(.URL)
                     .submitLabel(.go)
                     .onSubmit { auth.signIn(base: urlText) }
+                // Hearth's groups carry the page inset; this screen has its own padding already.
+                HaDiscoveryPanel(search: search, address: urlText) { urlText = $0 }
+                    .padding(.horizontal, -HearthMetrics.groupInset)
+                    .padding(.top, 4)
             }
             .padding(.top, 8)
 
@@ -77,6 +82,8 @@ struct SignInView: View {
         .background(HearthColor.page(.dark).ignoresSafeArea())
         .preferredColorScheme(.dark)
         .onAppear { auth.onSignedIn = onSignedIn }
+        // First run: look for Home Assistant on this Wi-Fi by itself (Android's set-up does).
+        .haAutoDiscover(search, text: $urlText)
     }
 }
 
