@@ -18,6 +18,7 @@ struct HearthWidgetBundle: WidgetBundle {
         LightsWidget()
         QuickWidget()
         FavouritesWidget()
+        CpLiveActivityWidget()
         #if DEBUG
         ReadableConceptWidget()
         CarReadingsRouteProbeWidget(slot: .a)

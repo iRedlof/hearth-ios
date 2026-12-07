@@ -56,6 +56,8 @@ targets:
         NSBonjourServices:
           - _home-assistant._tcp
         NSLocalNetworkUsageDescription: "Hearth looks for your Home Assistant on this Wi-Fi so you don’t have to type its address."
+        # ChargePoint Live Activity (preview): the waitlist on the Lock Screen and in the Dynamic Island.
+        NSSupportsLiveActivities: true
     entitlements:
       path: Hearth/Hearth.entitlements
       properties:
