@@ -248,8 +248,7 @@ public struct HearthValueRow: View {
                         .foregroundStyle(HearthColor.ink(scheme))
                 }
                 .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, HearthMetrics.rowSidePadding)
                 .padding(.vertical, HearthMetrics.mediumPadding)
                 .accessibilityElement(children: .combine)
