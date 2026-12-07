@@ -26,8 +26,8 @@ struct AlarmDoorRowFitTests {
         #expect(scales.min()! * 13 >= 11 - 1e-9)
     }
 
-    @Test("The way to fix a missing door is kept: only the key and the name give way")
-    func fixLineIsKept() {
+    @Test("Without a third line only the key and the name give way")
+    func noThirdLine() {
         let fits = alarmDoorRowFits(detailDroppable: false)
         #expect(fits.allSatisfy { $0.showsDetail && $0.detailScale == 1 })
         #expect(fits.first?.narrowKey == false)

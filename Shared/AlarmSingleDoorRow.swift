@@ -4,7 +4,7 @@ import HearthKit
 /// The Alarm card's single front-door row (no garage): the door glyph, then name / state / "since …"
 /// with the key on the right. It never cuts the name or the state with "…": the layouts of
 /// `alarmDoorRowFits` are tried in turn and the first that fits the row's width is drawn, so
-/// "since …" gives way first (smaller, then dropped), then the key narrows, then the name steps down.
+/// the third line ("since …", or a missing door's fix) gives way first (smaller, then dropped), then the key narrows, then the name steps down.
 struct AlarmSingleDoorRow<Key: View>: View {
     let icon: String
     let name: String
@@ -12,8 +12,6 @@ struct AlarmSingleDoorRow<Key: View>: View {
     let statusColor: Color
     /// "since 8:36 AM", "Last known · 9:41 AM", or the way to fix a missing door.
     let detail: String?
-    /// A missing door's fix may take two lines and is never dropped.
-    let detailIsFix: Bool
     let ink: Color
     let fill: Color
     let textScale: CGFloat
@@ -25,7 +23,7 @@ struct AlarmSingleDoorRow<Key: View>: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            ForEach(alarmDoorRowFits(detailDroppable: detail != nil && !detailIsFix), id: \.self) { fit in
+            ForEach(alarmDoorRowFits(detailDroppable: detail != nil), id: \.self) { fit in
                 content(fit)
             }
         }
@@ -57,18 +55,13 @@ struct AlarmSingleDoorRow<Key: View>: View {
         }
     }
 
-    /// A "since" line is one line, and only drawn where it fits whole. A missing door's fix wraps
-    /// to two lines, so it adds no width of its own to the row's choice of layout.
-    @ViewBuilder private func detailLine(_ line: String, scale: Double) -> some View {
-        let text = Text(line)
+    /// The third line ("since …", or a missing door's "Pick another in Settings") is one line,
+    /// only drawn where it fits whole.
+    private func detailLine(_ line: String, scale: Double) -> some View {
+        Text(line)
             .font(HearthFont.caption.font(scale: textScale * scale))
             .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity))
-        if detailIsFix {
-            text.lineLimit(Metrics.fixLines).minimumScaleFactor(Metrics.fixShrink)
-                .frame(idealWidth: 0, maxWidth: .infinity, alignment: .leading)
-        } else {
-            text.lineLimit(1)
-        }
+            .lineLimit(1)
     }
 
     /// Only the smallest layout may shrink its text further, at a text size where nothing else fits.
@@ -82,8 +75,5 @@ private enum AlarmSingleDoorRowMetrics {
     static let padding: CGFloat = 9
     static let spacing: CGFloat = 8
     static let iconWidth: CGFloat = 20
-    static let fixLines = 2
-    /// A missing door's fix shrinks this far before it is cut.
-    static let fixShrink: CGFloat = 0.8
     static let lastResortScale: CGFloat = 0.8
 }
