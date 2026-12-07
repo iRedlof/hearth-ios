@@ -404,8 +404,6 @@ struct ChargePointPage: View {
             }
             .buttonStyle(.plain)
 
-            plugRows
-
             Button {
                 showAcceptOffers = true
             } label: {
@@ -424,6 +422,8 @@ struct ChargePointPage: View {
             }
             .buttonStyle(.plain)
             .disabled(!cp.auto)
+
+            plugRows
 
             Button {
                 showFasterOffers = true
