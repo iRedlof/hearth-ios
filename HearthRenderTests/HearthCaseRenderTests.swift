@@ -165,6 +165,21 @@ final class HearthCaseRenderTests: XCTestCase {
         }
     }
 
+    /// Home and the Home Assistant page alone in each case (the settings-home review's pages), so a
+    /// re-render does not redraw the whole case. 8 launches each.
+    private func homePages(_ cases: [String]) {
+        for demoCase in cases {
+            let unreachable = demoCase == "offline" || demoCase == "discoveryFailed"
+            page(demoCase, "02-home", [], shows: "Home")
+            page(demoCase, "03-ha", ["-demoHomeAssistant"],
+                 shows: unreachable ? "Home Assistant page after Check connection" : "Home Assistant page",
+                 first: unreachable ? { self.checkConnection($0) } : nil)
+        }
+    }
+
+    func testCase11HomePagesA() { homePages(["chargepointOnly", "haWithoutAlarm", "lockOnly", "offline"]) }
+    func testCase11HomePagesB() { homePages(["discoveryFailed", "pickerMissing", "pickerOverLimit", "pickers"]) }
+
     /// Scratch: the Home Assistant page when the session has expired (the walker's 03-ha-needssignin
     /// fixture draws "Not set up").
     func testCase10HaNeedsSignIn() {

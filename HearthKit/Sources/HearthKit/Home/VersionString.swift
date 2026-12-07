@@ -1,8 +1,4 @@
-/// Format a version string from short version and build number.
-/// Returns "X.Y.Z (build)" for a typical version, or just the build if short is empty.
-public func hearthVersionString(short: String, build: String) -> String {
-    if short.isEmpty {
-        return build
-    }
-    return "\(short) (\(build))"
+/// "Hearth 1.7.9": the version as Android's footer writes it (the build only when there is no version).
+public func hearthVersionLabel(short: String, build: String) -> String {
+    "Hearth " + (short.isEmpty ? build : short)
 }

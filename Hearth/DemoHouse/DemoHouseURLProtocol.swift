@@ -53,6 +53,7 @@ final class DemoHouseURLProtocol: URLProtocol {
             }
             return (200, json)
         }
+        if path == "/api/config" { return (200, #"{"location_name":"Our Home","unit_system":{"temperature":"°F"}}"#) }
         if path == "/api/template" { return (200, templateResult(for: body)) }
         if path.hasPrefix("/api/services/") { return (200, "[]") }           // changed-states array; nothing re-read needs it
         if path.hasPrefix("/api/logbook/") { return (200, DemoHouseCatalog.logbookResult) }

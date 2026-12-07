@@ -9,12 +9,15 @@ public struct HearthBanner: View {
     private let detail: String?
     private let actionTitle: String?
     private let action: (() -> Void)?
+    /// The icon in an amber tile, like the row icons (the Home sign-in banner, as on Android).
+    private let tiled: Bool
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(icon: String, title: String, detail: String? = nil,
-                actionTitle: String? = nil, action: (() -> Void)? = nil) {
+                actionTitle: String? = nil, action: (() -> Void)? = nil, tiled: Bool = false) {
+        self.tiled = tiled
         self.icon = icon
         self.title = title
         self.detail = detail
@@ -47,11 +50,17 @@ public struct HearthBanner: View {
 
     private var message: some View {
         HStack(spacing: HearthMetrics.mediumPadding) {
-            Image(systemName: icon)
-                .font(HearthFont.iconMedium.font)
-                .foregroundStyle(HearthColor.amber(scheme))
-                .frame(minWidth: HearthMetrics.iconLarge)
-                .accessibilityHidden(true)
+            Group {
+                if tiled {
+                    IconTile(systemName: icon, hue: .amber)
+                } else {
+                    Image(systemName: icon)
+                        .font(HearthFont.iconMedium.font)
+                        .foregroundStyle(HearthColor.amber(scheme))
+                        .frame(minWidth: HearthMetrics.iconLarge)
+                }
+            }
+            .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)

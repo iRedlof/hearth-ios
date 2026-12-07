@@ -24,3 +24,40 @@ public func haHeroDetail(host: String, deviceCount: Int?, widgetCount: Int?) -> 
     // Otherwise, show just the host
     return trimmed
 }
+
+/// The Home Assistant page's fixed words (Android's, with iOS's own widget list).
+public enum HaPageText {
+    public static let product = "Home Assistant"
+    public static let usedBy = "Used by Alarm, Thermostat, Lights, Car and the other home widgets."
+    public static let lastReading = "They show their last reading until you sign in."
+    public static let setUpNote = "Type its address, then sign in."
+    public static let offlineNote = "Nothing to fix if you're away from home."
+    public static let addressHelper = "The address you use for Home Assistant, at home or away"
+    public static let searchCaption = "Only changes the address if you pick a result."
+    public static let nothingFound = "No Home Assistant found on this Wi-Fi"
+    public static let signInNeeded = "Needs sign-in · tap to sign in again"
+    public static let loginRenews = "Home Assistant login · renews by itself"
+    public static let accessToken = "Access token"
+    public static let notSignedIn = "Not signed in"
+}
+
+/// The Sign-in row's subtitle, from the same status as the hero, so it can never say "renews by
+/// itself" while the hero says "Needs sign-in".
+public func haSignInRowSubtitle(status: HaConnectionStatus, usesLogin: Bool) -> String {
+    switch status {
+    case .needsSignIn: return HaPageText.signInNeeded
+    case .notSetUp: return HaPageText.notSignedIn
+    case .connected: return usesLogin ? HaPageText.loginRenews : HaPageText.accessToken
+    }
+}
+
+/// "How Hearth talks to Our Home" (the home's name when known).
+public func haSignInSheetSubtitle(homeName: String?) -> String {
+    "How Hearth talks to " + (homeName ?? "Home Assistant")
+}
+
+/// Under Sign out: what it will do ("Pauses 5 widgets"); nil when nothing would pause.
+public func haSignOutConsequence(pausesCount: Int) -> String? {
+    guard pausesCount > 0 else { return nil }
+    return "Pauses \(pausesCount) \(pausesCount == 1 ? "widget" : "widgets")"
+}

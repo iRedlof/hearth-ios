@@ -64,6 +64,8 @@ struct MultiEntityPickerView: View {
                         HearthGroup { HearthTextRow("Nothing to pick from in Home Assistant") }
                     } else if shown.isEmpty {
                         HearthGroup { HearthTextRow("Nothing matches “\(search)”") }
+                    } else if doorsOnly {
+                        doorGroups(shown)
                     } else {
                         // Names two offered entities share: those rows show the id to tell them apart.
                         let ambiguous = ambiguousEntityNames(entities)
@@ -74,7 +76,9 @@ struct MultiEntityPickerView: View {
             if !missingSelections.isEmpty {
                 HearthLazyGroup(missingSelections, id: \.self,
                                 label: phase == .loaded ? "Not currently found" : "Saved selections") { id in
-                    row(HaEntity(id: id, name: id))
+                    // Never the raw id: the name last seen, else one read from the id.
+                    row(HaEntity(id: id, name: PickerNameCache.displayName(id)),
+                        subtitle: phase == .loaded ? PickerText.notFound : nil)
                 }
             }
         }
@@ -84,7 +88,28 @@ struct MultiEntityPickerView: View {
         )) { Button("OK", role: .cancel) {} } message: { Text(saveError ?? "") }
     }
 
-    private func row(_ e: HaEntity, ambiguous: Set<String> = []) -> some View {
+    /// Doors: the picked ones first (in saved order) under the count, then "Add more".
+    @ViewBuilder
+    private func doorGroups(_ shown: [HaEntity]) -> some View {
+        let ambiguous = ambiguousEntityNames(entities)
+        let picked = selectedOrder.compactMap { id in shown.first { $0.id == id } }
+        let rest = shown.filter { !selected.contains($0.id) }
+        if !picked.isEmpty {
+            HearthLazyGroup(picked, id: \.id) { row($0, ambiguous: ambiguous) }
+        }
+        if !rest.isEmpty {
+            HearthLazyGroup(rest, id: \.id, label: PickerText.addMore) { row($0, ambiguous: ambiguous) }
+        }
+    }
+
+    /// A door's row says its state ("Shut", "Locked"), with the id only where two share a name.
+    private func rowSubtitle(_ e: HaEntity, ambiguous: Set<String>) -> String? {
+        let idLine = entityPickerSubtitle(e, ambiguous: ambiguous, query: search)
+        guard doorsOnly, let state = doorPickerStateWord(entityID: e.id, state: e.state) else { return idLine }
+        return [state, idLine].compactMap { $0 }.joined(separator: HomeRowText.separator)
+    }
+
+    private func row(_ e: HaEntity, ambiguous: Set<String> = [], subtitle: String? = nil) -> some View {
         Button {
             guard settingsDiscoveryCurrent(config: config, scope: requestScope, current: runtime.loadHa()) else {
                 phase = .failed("Your account changed. Reopen Settings to continue.")
@@ -99,7 +124,7 @@ struct MultiEntityPickerView: View {
                 selected = Set(edit.ids)
             } catch { saveError = friendlyError(error) }
         } label: {
-            HearthChoiceRow(e.name, subtitle: entityPickerSubtitle(e, ambiguous: ambiguous, query: search),
+            HearthChoiceRow(e.name, subtitle: subtitle ?? rowSubtitle(e, ambiguous: ambiguous),
                             selected: selected.contains(e.id))
         }
         .buttonStyle(.plain)
@@ -139,6 +164,7 @@ struct MultiEntityPickerView: View {
             } : rows
             let filtered = String(data: try JSONSerialization.data(withJSONObject: eligible), encoding: .utf8) ?? "[]"
             entities = entitiesInDomains(parseEntities(filtered), domains)
+            PickerNameCache.remember(entities)
             if doorsOnly {
                 selectedOrder = currentConfig.doorIds
                 selected = Set(selectedOrder)
@@ -147,7 +173,8 @@ struct MultiEntityPickerView: View {
         } catch is CancellationError {
             return
         } catch {
-            phase = .failed(friendlyError(error))
+            NSLog("[Picker] \(title) list failed: \(error)")
+            phase = .failed(pickerFailureText(error))
         }
     }
 }

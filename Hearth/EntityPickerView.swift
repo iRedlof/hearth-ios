@@ -105,7 +105,8 @@ struct EntityPickerView: View {
         } catch is CancellationError {
             return
         } catch {
-            phase = .failed(friendlyError(error))
+            NSLog("[Picker] \(title) list failed: \(error)")
+            phase = .failed(pickerFailureText(error))
         }
     }
 }

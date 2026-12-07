@@ -1,0 +1,146 @@
+import Foundation
+
+/// The words on Home's rows, as Android says them: a row's subtitle gives useful detail and leaves
+/// the state to its pill, and every Every day row reads "<On/Off> · <detail>".
+public enum HomeRowText {
+    public static let separator = " · "
+    public static let haNotSetUp = "Needed by most widgets"
+    public static let cpNotSetUp = "Only for the ChargePoint widget"
+    public static let signedIn = "Signed in"
+    public static let paused = "Paused"
+    public static let needsHomeAssistant = "Needs Home Assistant"
+    public static let notificationsOff = "Notifications off · Turn on"
+    public static let pausedCard = "Paused · sign in"
+    public static let justNow = "just now"
+    static let on = "On"
+    static let off = "Off"
+    static let goodnightDetail = "close, lights off, lock, arm"
+    static let routinesDetail = "suggests what you repeat"
+    static let leaveByDetail = "checks the house before events"
+    static let travelDetail = "asks at 8 PM before a trip"
+    static let safetyDetail = "when a close, lock or arm fails"
+    /// More names than this in the paused line fold into "and N more", so the banner stays short.
+    static let pausedNamesShown = 4
+}
+
+/// "2 min ago", "3 h ago", "just now": how long ago `since` was.
+public func homeAgoText(since: Date, now: Date) -> String {
+    let minutes = Int(max(0, now.timeIntervalSince(since)) / 60)
+    if minutes < 1 { return HomeRowText.justNow }
+    if minutes < 60 { return "\(minutes) min ago" }
+    let hours = minutes / 60
+    if hours < 24 { return "\(hours) h ago" }
+    let days = hours / 24
+    return days == 1 ? "1 day ago" : "\(days) days ago"
+}
+
+/// The Home Assistant row's subtitle: the home's name and how fresh its data is when connected,
+/// since when the widgets are paused when sign-in is needed, and what it is for when not set up.
+public func haConnectionSubtitle(_ status: HaConnectionStatus, homeName: String?, lastContact: Date?,
+                                 pausedSince: Date?, now: Date, locale: Locale = .current) -> String {
+    switch status {
+    case .notSetUp:
+        return HomeRowText.haNotSetUp
+    case .needsSignIn:
+        guard let pausedSince else { return HomeRowText.paused }
+        return "Paused since \(HearthTimeFormatter.shortTime(pausedSince, locale: locale))"
+    case .connected:
+        let name = homeName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = [name?.isEmpty == false ? name : nil,
+                     lastContact.map { "updated \(homeAgoText(since: $0, now: now))" }].compactMap { $0 }
+        return parts.isEmpty ? HomeRowText.signedIn : parts.joined(separator: HomeRowText.separator)
+    }
+}
+
+/// The ChargePoint row's subtitle: the site and its free plugs when connected ("Office · 8 of 43
+/// plugs free"), what it is for when not set up. Sign-in needed keeps its words (the pill agrees).
+public func cpConnectionSubtitle(_ status: CpConnectionStatus, site: String?, plugsFree: String?) -> String {
+    switch status {
+    case .notSetUp:
+        return HomeRowText.cpNotSetUp
+    case .needsSignIn:
+        return status.label
+    case .connected:
+        let site = site?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let plugs = plugsFree.map(cpPlugsPhrase)
+        let parts = [site?.isEmpty == false ? site : nil, plugs].compactMap { $0 }
+        return parts.isEmpty ? HomeRowText.signedIn : parts.joined(separator: HomeRowText.separator)
+    }
+}
+
+/// "8 of 43 free" → "8 of 43 plugs free".
+func cpPlugsPhrase(_ plugsFree: String) -> String {
+    let suffix = " free"
+    guard plugsFree.hasSuffix(suffix), !plugsFree.contains("plug") else { return plugsFree }
+    return String(plugsFree.dropLast(suffix.count)) + " plugs free"
+}
+
+private func onOff(_ enabled: Bool, _ detail: String) -> String {
+    (enabled ? HomeRowText.on : HomeRowText.off) + HomeRowText.separator + detail
+}
+
+/// "On · 9 PM–5 AM" (its hours) / "Off · close, lights off, lock, arm".
+public func goodnightRowSubtitle(enabled: Bool, hours: String) -> String {
+    enabled ? onOff(true, hours) : onOff(false, HomeRowText.goodnightDetail)
+}
+
+/// "On · 2 learned" / "On · suggests what you repeat" / "Off · suggests what you repeat".
+public func routinesRowSubtitle(enabled: Bool, learned: Int) -> String {
+    enabled && learned > 0 ? onOff(true, "\(learned) learned") : onOff(enabled, HomeRowText.routinesDetail)
+}
+
+/// "On · 20 min before events" / "Off · checks the house before events".
+public func leaveByRowSubtitle(enabled: Bool, minutes: Int) -> String {
+    enabled ? onOff(true, "\(minutes) min before events") : onOff(false, HomeRowText.leaveByDetail)
+}
+
+/// "<On/Off> · asks at 8 PM before a trip".
+public func travelDaysRowSubtitle(enabled: Bool) -> String {
+    onOff(enabled, HomeRowText.travelDetail)
+}
+
+/// Safety alerts: the amber "Notifications off · Turn on" when they are on but cannot be delivered.
+public func safetyAlertsRowSubtitle(enabled: Bool, notificationsAllowed: Bool) -> (text: String, warn: Bool) {
+    if enabled && !notificationsAllowed { return (HomeRowText.notificationsOff, true) }
+    return (onOff(enabled, HomeRowText.safetyDetail), false)
+}
+
+/// The placed widgets that read Home Assistant (all but ChargePoint), in the order the banner
+/// names them: the house first, as Android lists them.
+public func haWidgetKinds(_ kinds: [HomeWidgetKind]) -> [HomeWidgetKind] {
+    let order: [HomeWidgetKind] = [.alarm, .thermostat, .lights, .car, .quick, .favourites, .activity, .battery]
+    return order.filter(kinds.contains)
+}
+
+/// The short name a widget kind has in a list of kinds ("Quick", not "Quick actions").
+public func homeWidgetShortName(_ kind: HomeWidgetKind) -> String {
+    kind == .quick ? "Quick" : kind.displayName
+}
+
+/// "Alarm, Thermostat, Lights and Car are paused", by kind, at most four names then "N more".
+public func pausedWidgetsLine(_ kinds: [HomeWidgetKind]) -> String? {
+    let names = haWidgetKinds(kinds).map(homeWidgetShortName)
+    guard !names.isEmpty else { return nil }
+    let shown = HomeRowText.pausedNamesShown
+    let listed: String
+    if names.count == 1 {
+        listed = names[0]
+    } else if names.count <= shown {
+        listed = names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+    } else {
+        listed = names.prefix(shown).joined(separator: ", ") + " and \(names.count - shown) more"
+    }
+    return listed + (names.count == 1 ? " is paused" : " are paused")
+}
+
+/// "5 widgets paused" / "1 widget paused".
+public func pausedWidgetCount(_ count: Int) -> String {
+    "\(count) \(count == 1 ? "widget" : "widgets") paused"
+}
+
+/// Card style's row: "<background> · <text size>", with "no small print" when it is off. iOS has
+/// no corner setting, so where Android says "Glass · Round · Normal" iOS says "Status colours · Normal".
+public func cardStyleRowSummary(_ style: CardStyle) -> String {
+    let parts = [style.background.label, style.textSize.label, style.smallPrint ? nil : "no small print"]
+    return parts.compactMap { $0 }.joined(separator: HomeRowText.separator)
+}

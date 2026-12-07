@@ -1,114 +1,74 @@
 import SwiftUI
 import HearthKit
 
-/// The "Every day" section of the iOS Home dashboard.
-/// Displays Routines, Leave-by, Travel days, and Safety alerts rows.
+/// The "Every day" section of the iOS Home dashboard: Goodnight key, Routines, Leave-by, Travel
+/// days and Safety alerts, each "<On/Off> · <detail>". Until Home Assistant is set up the rows are
+/// dimmed and say "Needs Home Assistant" (they all act on the house).
 struct EveryDaySection: View {
+    private let haReady: Bool
+    private let notificationsAllowed: Bool
     private let onTap: (HomeRoute) -> Void
 
-    init(onTap: @escaping (HomeRoute) -> Void) {
+    private static let dimmed: Double = 0.45
+
+    init(haReady: Bool = true, notificationsAllowed: Bool = true, onTap: @escaping (HomeRoute) -> Void) {
+        self.haReady = haReady
+        self.notificationsAllowed = notificationsAllowed
         self.onTap = onTap
     }
 
     var body: some View {
         HearthGroup("Every day") {
-            Button {
-                onTap(.goodnight)
-            } label: {
-                HearthRow(
-                    icon: "moon.stars.fill",
-                    hue: .purple,
-                    title: "Goodnight key",
-                    subtitle: "One tap: close garage, lights off, lock, arm"
-                ) {
-                    HearthChevron()
-                }
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                onTap(.routines)
-            } label: {
-                HearthRow(
-                    icon: "sparkles",
-                    hue: .purple,
-                    title: "Routines",
-                    subtitle: routinesSubtitle
-                ) {
-                    HearthChevron()
-                }
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                onTap(.leaveBy)
-            } label: {
-                HearthRow(
-                    icon: "figure.walk",
-                    hue: .blue,
-                    title: "Leave-by times",
-                    subtitle: leaveBySubtitle
-                ) {
-                    HearthChevron()
-                }
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                onTap(.travelDays)
-            } label: {
-                HearthRow(
-                    icon: "suitcase.fill",
-                    hue: .amber,
-                    title: "Travel days",
-                    subtitle: travelDaysSubtitle
-                ) {
-                    HearthChevron()
-                }
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                onTap(.safetyAlerts)
-            } label: {
-                HearthRow(
-                    icon: "shield.fill",
-                    hue: .red,
-                    title: "Safety alerts",
-                    subtitle: safetyAlertsSubtitle
-                ) {
-                    HearthChevron()
-                }
-            }
-            .buttonStyle(.plain)
+            row(.goodnight, icon: HearthGlyph.shieldMoon, hue: .purple, title: "Goodnight key",
+                subtitle: goodnightSubtitle)
+            row(.routines, icon: "sparkle", hue: .purple, title: "Routines", subtitle: routinesSubtitle)
+            row(.leaveBy, icon: "figure.walk", hue: .blue, title: "Leave-by",
+                subtitle: leaveByRowSubtitle(enabled: HouseFeaturesStore.leaveByEnabled,
+                                             minutes: HouseFeaturesStore.leaveByMinutes))
+            row(.travelDays, icon: "suitcase.rolling.fill", hue: .green, title: "Travel days",
+                subtitle: travelDaysRowSubtitle(enabled: HouseFeaturesStore.travelEnabled))
+            let safety = safetyAlertsRowSubtitle(enabled: HouseFeaturesStore.safetyEnabled,
+                                                 notificationsAllowed: notificationsAllowed)
+            row(.safetyAlerts, icon: HearthGlyph.shieldHouse, hue: .red, title: "Safety alerts",
+                subtitle: safety.text, warn: safety.warn)
         }
     }
 
-    private var leaveBySubtitle: String {
-        guard HouseFeaturesStore.leaveByEnabled else { return "Off" }
-        return "\(HouseFeaturesStore.leaveByMinutes) min before events with a place"
+    private func row(_ route: HomeRoute, icon: String, hue: TileHue, title: String,
+                     subtitle: String, warn: Bool = false) -> some View {
+        Button {
+            onTap(route)
+        } label: {
+            HearthRow(
+                icon: icon,
+                hue: hue,
+                title: title,
+                subtitle: haReady ? subtitle : HomeRowText.needsHomeAssistant,
+                subtitleWarn: haReady && warn
+            ) {
+                HearthChevron()
+            }
+            .opacity(haReady ? 1 : Self.dimmed)
+        }
+        .buttonStyle(.plain)
     }
 
-    private var travelDaysSubtitle: String {
-        guard HouseFeaturesStore.travelEnabled else { return "Off" }
-        return "Vacation mode the night before"
-    }
-
-    private var safetyAlertsSubtitle: String {
-        guard HouseFeaturesStore.safetyEnabled else { return "Off" }
-        return "When a close, lock or arm fails"
+    private var goodnightSubtitle: String {
+        let config = GoodnightStore.load()
+        let today = Date()
+        let calendar = Calendar.current
+        let start = calendar.date(bySettingHour: config.startHour, minute: 0, second: 0, of: today) ?? today
+        let end = calendar.date(bySettingHour: config.endHour, minute: 0, second: 0, of: today) ?? today
+        return goodnightRowSubtitle(enabled: config.enabled, hours: HearthTimeFormatter.hourRange(from: start, to: end))
     }
 
     private var routinesSubtitle: String {
         let enabled = HouseFeaturesStore.routinesEnabled
-        guard enabled else { return "Off" }
-
-        // Count suggested routines
+        guard enabled else { return routinesRowSubtitle(enabled: false, learned: 0) }
         let history = ActionHistoryStore.load()
         let goodnightActionSet = GoodnightStore.load().actionSet()
         let routines = RoutinesSuggester.suggestedRoutines(from: history, now: Date(), goodnightActionSet: goodnightActionSet)
-
-        return RoutinesViewLogic.routinesRowSubtitle(enabled: enabled, routineCount: routines.count)
+        return routinesRowSubtitle(enabled: true, learned: routines.count)
     }
 }
 

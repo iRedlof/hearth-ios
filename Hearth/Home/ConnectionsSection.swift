@@ -2,19 +2,26 @@ import SwiftUI
 import HearthKit
 
 /// The Connections section of the iOS Home dashboard.
-/// Displays Home Assistant and ChargePoint connection status with tappable rows.
+/// Displays Home Assistant and ChargePoint connection status with tappable rows. The pill says the
+/// state; the subtitle under each name says something the pill does not (`haConnectionSubtitle`).
 struct ConnectionsSection: View {
     private let ha: HaConnectionStatus
     private let cp: CpConnectionStatus
+    private let haSubtitle: String
+    private let cpSubtitle: String
     private let onTap: (HomeRoute) -> Void
 
     init(
         ha: HaConnectionStatus,
         cp: CpConnectionStatus,
+        haSubtitle: String? = nil,
+        cpSubtitle: String? = nil,
         onTap: @escaping (HomeRoute) -> Void
     ) {
         self.ha = ha
         self.cp = cp
+        self.haSubtitle = haSubtitle ?? haConnectionSubtitle(ha, homeName: nil, lastContact: nil, pausedSince: nil, now: Date())
+        self.cpSubtitle = cpSubtitle ?? cpConnectionSubtitle(cp, site: nil, plugsFree: nil)
         self.onTap = onTap
     }
 
@@ -24,11 +31,10 @@ struct ConnectionsSection: View {
                 onTap(.homeAssistant)
             } label: {
                 HearthRow(
-                    icon: "house.fill",
+                    icon: "homekit",
                     hue: .blue,
                     title: "Home Assistant",
-                    subtitle: ha.label,
-                    subtitleWarn: ha == .needsSignIn
+                    subtitle: haSubtitle
                 ) {
                     StatusPill(ha.label, tone: ha.tone)
                 }
@@ -39,10 +45,10 @@ struct ConnectionsSection: View {
                 onTap(.chargePoint)
             } label: {
                 HearthRow(
-                    icon: "bolt.car.fill",
+                    icon: "c.circle.fill",
                     hue: .orange,
                     title: "ChargePoint",
-                    subtitle: cp.label,
+                    subtitle: cpSubtitle,
                     subtitleWarn: cp == .needsSignIn
                 ) {
                     StatusPill(cp.label, tone: cp.tone)

@@ -1,23 +1,29 @@
 import SwiftUI
 import HearthKit
 
-/// Horizontal scrolling strip of widget mini-cards for the Home dashboard.
-/// Displays configured widgets with problems sorted first, plus a trailing "+ Add" card.
+/// Horizontal scrolling strip of widget mini-cards for the Home dashboard: each card is the widget
+/// itself, drawn small with the person's own data, over its name and state (Android's live
+/// thumbnails). Problems sort first, then a trailing "+ Add" card.
 struct YourWidgetsStrip: View {
     @Environment(\.colorScheme) private var colorScheme
 
     let items: [HomeWidgetItem]
+    /// The data each widget's picture draws; a kind without any is drawn as a placeholder.
+    var previews: [HomeWidgetKind: CardStylePreviewData] = [:]
+    var thermostat: ThermostatEntryPayload?
     var onTap: (HomeRoute) -> Void
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
                 ForEach(sortedProblemsFirst(items)) { item in
                     widgetCard(item)
                 }
 
                 addWidgetCard
             }
+            // Every card as tall as the tallest, the Add card included.
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, HearthMetrics.groupInset)
         }
     }
@@ -28,52 +34,51 @@ struct YourWidgetsStrip: View {
         Button {
             onTap(item.route)
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                // Icon tile
-                IconTile(
-                    systemName: item.kind.icon,
-                    hue: item.kind.hue
-                )
+            VStack(alignment: .leading, spacing: StripMetrics.previewGap) {
+                livePreview(item.kind)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    // Widget name
-                    Text(item.kind.displayName)
-                        .font(HearthFont.rowTitle.font)
-                        .foregroundStyle(HearthColor.ink(colorScheme))
-
-                    // State line
-                    Text(item.stateLine)
-                        .font(HearthFont.subtitle.font)
-                        .foregroundStyle(
-                            item.health.sortsFirst
-                                ? HearthColor.amber(colorScheme)
-                                : HearthColor.sub(colorScheme)
-                        )
-                }
-
-                Spacer()
-
-                // Status pill or chevron
-                HStack {
-                    if item.health.sortsFirst {
-                        StatusPill(statusText(item.health), tone: .warn)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Text(item.kind.displayName)
+                            .font(HearthFont.rowTitle.font)
+                            .foregroundStyle(HearthColor.ink(colorScheme))
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right")
+                            .font(HearthFont.footnote.font.weight(.semibold))
+                            .foregroundStyle(HearthColor.mute(colorScheme))
                     }
 
-                    Spacer()
-
-                    Image(systemName: "chevron.right")
-                        .font(HearthFont.footnote.font.weight(.semibold))
-                        .foregroundStyle(HearthColor.mute(colorScheme))
+                    Text(item.stateLine)
+                        .font(HearthFont.subtitle.font)
+                        .foregroundStyle(item.health.sortsFirst ? HearthColor.amber(colorScheme) : HearthColor.sub(colorScheme))
+                        .lineLimit(1)
                 }
+                .padding(.horizontal, StripMetrics.textInset)
             }
-            .padding(16)
+            .padding(StripMetrics.cardPadding)
+            .padding(.bottom, StripMetrics.textInset)
             .frame(width: HearthMetrics.miniCardW, alignment: .topLeading)
+            .frame(maxHeight: .infinity, alignment: .top)
             .background(
                 RoundedRectangle(cornerRadius: HearthMetrics.miniCardRadius)
                     .fill(HearthColor.card(colorScheme))
             )
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(item.kind.displayName), \(item.stateLine)")
+    }
+
+    /// The widget itself, small: the same drawing the Card style page and the widget's own page use.
+    private func livePreview(_ kind: HomeWidgetKind) -> some View {
+        let data = previews[kind]
+        let loading = kind == .thermostat ? thermostat == nil : data == nil
+        return CardStylePreviewCard(kind: kind, data: data, thermostat: thermostat,
+                                    style: CardStyleStore.effectiveStyle(for: kind))
+            .redacted(reason: loading ? .placeholder : [])
+            .clipShape(RoundedRectangle(cornerRadius: StripMetrics.previewRadius, style: .continuous))
+            .accessibilityHidden(true)
     }
 
     // MARK: - Add Widget Card
@@ -97,6 +102,7 @@ struct YourWidgetsStrip: View {
             }
             .padding(16)
             .frame(width: HearthMetrics.miniCardW, alignment: .topLeading)
+            .frame(minHeight: StripMetrics.addMinHeight, maxHeight: .infinity)
             .background(
                 RoundedRectangle(cornerRadius: HearthMetrics.miniCardRadius)
                     .fill(HearthColor.card(colorScheme))
@@ -104,27 +110,15 @@ struct YourWidgetsStrip: View {
         }
         .buttonStyle(.plain)
     }
+}
 
-    // MARK: - Helpers
-
-    private func statusText(_ health: WidgetHealth) -> String {
-        switch health {
-        case .ok:
-            return ""
-        case .paused:
-            return "Paused"
-        case .stale:
-            return "Stale data"
-        case .offline:
-            return "Offline"
-        case .setup:
-            return "Needs setup"
-        case .needsSignIn:
-            return "Sign in"
-        case .error:
-            return "Error"
-        }
-    }
+/// The mini card's insets: the picture nearly fills the card, the words sit under it.
+private enum StripMetrics {
+    static let cardPadding: CGFloat = 8
+    static let textInset: CGFloat = 6
+    static let previewGap: CGFloat = 8
+    static let previewRadius: CGFloat = 14
+    static let addMinHeight: CGFloat = 112
 }
 
 // MARK: - Preview

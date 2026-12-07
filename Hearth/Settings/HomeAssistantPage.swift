@@ -16,6 +16,10 @@ struct HomeAssistantPage: View {
     @State private var showSignOutConfirm = false
     @State private var saveError: String?
     @State private var resetTask: Task<Void, Never>?
+    @State private var entityCount: Int?
+    @State private var homeName = HaContactStore.homeName()
+    @State private var lastContact = HaContactStore.lastContact()
+    @State private var pausedSince = HaContactStore.pausedSince()
 
     let runtime: any SettingsRuntime
     let onChange: (HaConfig?) -> Void
@@ -38,15 +42,8 @@ struct HomeAssistantPage: View {
     var body: some View {
         HearthPage("Home Assistant") {
             Group {
-                // Connection Hero
-                ConnectionHero(
-                    presentation: effectivePresentation,
-                    title: "Home Assistant",
-                    detail: heroDetail
-                ) {
-                    ctaButton
-                }
-                .padding(.horizontal, HearthMetrics.groupInset)
+                hero
+                HearthFootnote(HaPageText.usedBy)
 
                 // Connection Group
                 HearthGroup("Connection") {
@@ -54,7 +51,7 @@ struct HomeAssistantPage: View {
                         showAddress = true
                     } label: {
                         HearthRow(
-                            icon: "globe",
+                            icon: "globe.americas.fill",
                             hue: .blue,
                             title: "Web address",
                             subtitle: config?.baseUrl ?? "Not set"
@@ -64,14 +61,18 @@ struct HomeAssistantPage: View {
                     }
                     .buttonStyle(.plain)
 
+                    // While sign-in is needed the row says so in amber and signs in again; it
+                    // never says "renews by itself" under a hero that says "Needs sign-in".
+                    let needsSignIn = status == .needsSignIn
                     Button {
-                        showSignInExplainer = true
+                        if needsSignIn { showSignIn = true } else { showSignInExplainer = true }
                     } label: {
                         HearthRow(
-                            icon: "shield",
-                            hue: .green,
+                            icon: needsSignIn ? "exclamationmark.triangle.fill" : "lock.shield.fill",
+                            hue: needsSignIn ? .amber : .blue,
                             title: "Sign-in",
-                            subtitle: "Home Assistant login · renews by itself"
+                            subtitle: haSignInRowSubtitle(status: status, usesLogin: config?.isSignedIn == true),
+                            subtitleWarn: needsSignIn
                         ) {
                             HearthChevron()
                         }
@@ -87,6 +88,7 @@ struct HomeAssistantPage: View {
             .hearthContentAnimation(value: config?.baseUrl, reduceMotion: reduceMotion)
         }
         .task { await loadNames() }
+        .task { await loadHomeDetails() }
         .onAppear { synchronizeConfig() }
         .sheet(isPresented: $showSignIn) {
             NavigationStack {
@@ -111,6 +113,13 @@ struct HomeAssistantPage: View {
         }
         .sheet(isPresented: $showSignInExplainer) {
             SignInExplainerSheet(
+                homeName: homeName,
+                usesLogin: config?.isSignedIn ?? true,
+                pausesCount: haWidgetCount,
+                onUseLogin: {
+                    showSignInExplainer = false
+                    showSignIn = true
+                },
                 onSignOut: {
                     showSignInExplainer = false
                     showSignOutConfirm = true
@@ -135,60 +144,80 @@ struct HomeAssistantPage: View {
         }
     }
 
-    // MARK: - Hero Presentation
+    // MARK: - Hero
 
-    private var effectivePresentation: HeroPresentation {
-        if let override = heroOverride {
-            return override
-        }
-        guard let config else {
-            return haHeroPresentation(.notSetUp)
-        }
-        return haHeroPresentation(haConnectionStatus(config))
+    private var status: HaConnectionStatus { config.map { haConnectionStatus($0) } ?? .notSetUp }
+
+    /// Placed widgets that read Home Assistant: the hero's count and what signing out pauses.
+    private var haWidgetCount: Int {
+        guard let config else { return 0 }
+        return haWidgetKinds(configuredWidgets(config: config, chargePointSignedIn: false)).count
     }
-
-    private var heroDetail: String {
-        guard let config else {
-            return "No server configured"
-        }
-        // Show the host (not title). Device/widget counts would require a discovery call.
-        return prettyHost(config.baseUrl)
-    }
-
-    // MARK: - CTA Button
 
     @ViewBuilder
-    private var ctaButton: some View {
-        let status = config.map { haConnectionStatus($0) } ?? .notSetUp
-
-        switch status {
-        case .connected:
-            Button {
-                Task { await checkConnection() }
-            } label: {
-                HStack(spacing: 8) {
-                    if checking {
-                        ProgressView()
-                            .tint(HearthColor.onAccent(scheme))
-                    }
-                    Text(checking ? "Checking…" : "Check connection")
+    private var hero: some View {
+        if let override = heroOverride {
+            overrideHero(override)
+        } else {
+            switch status {
+            case .connected:
+                HaStatusHero(tone: .mint, icon: "house.fill", word: status.label,
+                             detail: lastContact.map { homeAgoText(since: $0, now: Date()) },
+                             title: homeName ?? HaPageText.product,
+                             counts: heroCounts) {
+                    HaHeroKey(title: checking ? "Checking…" : "Check connection", icon: "arrow.clockwise",
+                              busy: checking) { Task { await checkConnection() } }
+                }
+            case .needsSignIn:
+                HaStatusHero(tone: .yellow, icon: "lock.fill", word: status.label,
+                             detail: pausedSince.map { "since \(HearthTimeFormatter.shortTime($0))" },
+                             title: pausedWidgetCount(haWidgetCount), note: HaPageText.lastReading) {
+                    HaHeroKey(title: "Sign in again", icon: "arrow.right.to.line", prominent: true) { showSignIn = true }
+                }
+            case .notSetUp:
+                HaStatusHero(tone: .offline, icon: "house.fill", word: status.label, detail: nil,
+                             title: HaPageText.product, note: HaPageText.setUpNote) {
+                    HaHeroKey(title: "Connect", icon: "arrow.right.to.line", prominent: true) { showSignIn = true }
                 }
             }
-            .hearthInk()
-            .disabled(checking)
-
-        case .needsSignIn:
-            Button("Sign in again") {
-                showSignIn = true
-            }
-            .hearthInk()
-
-        case .notSetUp:
-            Button("Connect") {
-                showSignIn = true
-            }
-            .hearthInk()
         }
+    }
+
+    /// A check's answer, for a moment: OK, or that the server cannot be reached.
+    @ViewBuilder
+    private func overrideHero(_ presentation: HeroPresentation) -> some View {
+        if presentation.tone == .ok {
+            HaStatusHero(tone: .mint, icon: "checkmark.circle.fill", word: presentation.word,
+                         detail: HomeRowText.justNow, title: homeName ?? HaPageText.product, counts: heroCounts) {
+                HaHeroKey(title: "Check connection", icon: "arrow.clockwise") { Task { await checkConnection() } }
+            }
+        } else {
+            HaStatusHero(tone: .offline, icon: "cloud.slash.fill", word: presentation.word,
+                         detail: lastContact.map { "last updated \(HearthTimeFormatter.shortTime($0))" },
+                         title: "Can't reach \(prettyHost(config?.baseUrl ?? ""))", note: HaPageText.offlineNote) {
+                HaHeroKey(title: checking ? "Checking…" : "Try again", icon: "arrow.clockwise", busy: checking) {
+                    Task { await checkConnection() }
+                }
+            }
+        }
+    }
+
+    private var heroCounts: [HaHeroCount] {
+        var counts: [HaHeroCount] = []
+        if let entityCount { counts.append(.init(value: "\(entityCount)", label: "entities")) }
+        counts.append(.init(value: "\(haWidgetCount)", label: haWidgetCount == 1 ? "widget" : "widgets"))
+        return counts
+    }
+
+    /// The home's name, when Home Assistant was last heard from, and since when sign-in is needed.
+    private func loadHomeDetails() async {
+        pausedSince = HaContactStore.syncPaused(status, now: Date())
+        if let config, status == .connected, let json = try? await HaClient(config).configJson() {
+            // A failed read keeps the name already known; the hero says the home's state anyway.
+            HaContactStore.saveHomeName(haLocationName(configJson: json) ?? homeName)
+        }
+        homeName = HaContactStore.homeName()
+        lastContact = HaContactStore.lastContact()
     }
 
     // MARK: - Check Connection
@@ -206,6 +235,7 @@ struct HomeAssistantPage: View {
             let discovery = try await runtime.discoverHa(config: config, scope: editScope, purpose: .names)
             selectOnlyGarage(discovery, for: config)
             heroOverride = haHeroCheckOK()
+            lastContact = HaContactStore.lastContact()
             // Reset to normal after 2 seconds (cancellation-safe)
             resetTask = Task { @MainActor in
                 try? await Task.sleep(for: .seconds(2))
@@ -453,6 +483,8 @@ struct HomeAssistantPage: View {
             discovery.entities.map { ($0.id, $0.name) },
             uniquingKeysWith: { first, _ in first }
         )
+        entityCount = discovery.entities.count
+        lastContact = HaContactStore.lastContact()
         selectOnlyGarage(discovery, for: config)
     }
 
@@ -486,6 +518,7 @@ struct HomeAssistantPage: View {
     private func signOutHa() {
         do {
             config = try runtime.saveHaEdit(expectedScope: runtime.loadHa()?.scope, edit: .signOut)
+            HaContactStore.clear()
             runtime.refreshWidgets(kinds: [])
             onChange(config)
         } catch {
@@ -511,19 +544,28 @@ private struct AddressSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @State private var urlText: String
+    @StateObject private var search = HaLanSearch()
 
+    private let currentURL: String
     let runtime: any SettingsRuntime
     let onSave: (String) -> Void
 
     init(currentURL: String, runtime: any SettingsRuntime, onSave: @escaping (String) -> Void) {
         _urlText = State(initialValue: currentURL)
+        self.currentURL = currentURL
         self.runtime = runtime
         self.onSave = onSave
     }
 
+    /// Save does something only once the address is new: until then it is dimmed, as on Android.
+    private var unchanged: Bool {
+        let typed = urlText.trimmingCharacters(in: .whitespaces)
+        return typed.isEmpty || typed == currentURL.trimmingCharacters(in: .whitespaces)
+    }
+
     var body: some View {
         NavigationStack {
-            HearthPage("Web address") {
+            HearthPage("Web address", subtitle: HaPageText.addressHelper) {
                 HearthGroup {
                     TextField("", text: $urlText,
                               prompt: Text("https://home.example.com").foregroundStyle(HearthColor.mute(scheme)))
@@ -536,57 +578,110 @@ private struct AddressSheet: View {
                         .padding(.horizontal, HearthMetrics.rowSidePadding)
                         .frame(minHeight: HearthMetrics.rowMinHeight)
                 }
-                HearthFootnote("The web address of your Home Assistant. It starts with https://")
+                searchSection
             }
             .hearthCloseButton("Cancel") { dismiss() }
-            .hearthSaveButton(disabled: urlText.trimmingCharacters(in: .whitespaces).isEmpty) {
+            .hearthSaveButton(disabled: unchanged) {
                 onSave(urlText)
             }
+            .onDisappear { search.stop() }
+        }
+    }
+
+    @ViewBuilder
+    private var searchSection: some View {
+        VStack(alignment: .leading, spacing: HearthMetrics.smallPadding) {
+            Button {
+                search.start()
+            } label: {
+                HStack(spacing: 6) {
+                    if search.phase == .searching {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "wifi").font(HearthFont.footnote.font.weight(.semibold))
+                            .accessibilityHidden(true)
+                    }
+                    Text(search.phase == .searching ? "Searching…" : "Search my Wi-Fi")
+                }
+            }
+            .hearthInkSmall()
+            .disabled(search.phase == .searching)
+            .padding(.horizontal, HearthMetrics.groupInset)
+            HearthFootnote(HaPageText.searchCaption)
+        }
+        if !search.results.isEmpty {
+            HearthGroup("On this Wi-Fi", dividerInset: HearthMetrics.rowSidePadding) {
+                ForEach(search.results) { result in
+                    Button { urlText = result.address } label: {
+                        HearthChoiceRow(result.name, subtitle: result.address, selected: urlText == result.address)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        } else if search.phase == .done {
+            HearthFootnote(HaPageText.nothingFound)
+        } else if case .failed(let message) = search.phase {
+            HearthFootnote(message)
         }
     }
 }
 
-// MARK: - Sign-in Explainer Sheet
+// MARK: - Sign-in Sheet
 
+/// How Hearth signs in to this home: the current method, the other one, and Sign out with what it
+/// pauses.
 @MainActor
 private struct SignInExplainerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
 
+    let homeName: String?
+    let usesLogin: Bool
+    let pausesCount: Int
+    let onUseLogin: () -> Void
     let onSignOut: () -> Void
 
     var body: some View {
         NavigationStack {
-            HearthPage("About sign-in") {
+            HearthPage("Sign-in", subtitle: haSignInSheetSubtitle(homeName: homeName)) {
                 HearthGroup {
-                    HearthRow(
-                        icon: "checkmark.circle",
-                        hue: .green,
-                        title: "Signs in on your server",
-                        subtitle: "You sign in on your own Home Assistant, not with Hearth"
-                    )
-
-                    HearthRow(
-                        icon: "arrow.triangle.2.circlepath",
-                        hue: .blue,
-                        title: "Renews by itself",
-                        subtitle: "You won't need to sign in again"
-                    )
+                    if usesLogin {
+                        HearthRow(icon: "checkmark.circle", hue: .green,
+                                  title: "You sign in with Home Assistant login",
+                                  subtitle: "Renews by itself")
+                    } else {
+                        HearthRow(icon: "checkmark.circle", hue: .green,
+                                  title: "You sign in with an access token",
+                                  subtitle: "From your Home Assistant profile")
+                    }
                 }
 
                 HearthGroup {
-                    HearthRow(
-                        icon: "key",
-                        hue: .purple,
-                        title: "Use an access token",
-                        subtitle: "Advanced: paste a long-lived access token from Home Assistant"
-                    )
+                    if usesLogin {
+                        HearthRow(icon: "key", hue: .purple,
+                                  title: "Use an access token instead",
+                                  subtitle: "Advanced · paste a token from your profile")
+                    } else {
+                        Button(action: onUseLogin) {
+                            HearthRow(icon: "arrow.right.to.line", hue: .blue,
+                                      title: "Use Home Assistant login instead",
+                                      subtitle: "Recommended · renews by itself") { HearthChevron() }
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
 
-                Button("Sign out") {
-                    onSignOut()
+                VStack(spacing: 4) {
+                    Button("Sign out") {
+                        onSignOut()
+                    }
+                    .hearthDestructive()
+                    if let consequence = haSignOutConsequence(pausesCount: pausesCount) {
+                        Text(consequence)
+                            .font(HearthFont.subtitle.font)
+                            .foregroundStyle(HearthColor.sub(scheme))
+                    }
                 }
-                .hearthDestructive()
             }
             .hearthCloseButton { dismiss() }
         }

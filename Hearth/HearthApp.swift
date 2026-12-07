@@ -121,7 +121,6 @@ struct ContentView: View {
     @State private var presentedSheet: HearthSheet?
     @State private var thermostatAdmission = ThermostatRouteAdmission()
     @State private var thermostatModel: ThermostatControlsModel?
-    @State private var signOutError: String?
     #if DEBUG
     /// Render harness: the picker `-demoPicker <name>` opens over the demo Home.
     @State private var demoPicker: DemoHousePicker?
@@ -140,9 +139,6 @@ struct ContentView: View {
 
     var body: some View {
         rootView
-        .alert("Couldn't sign out", isPresented: Binding(
-            get: { signOutError != nil }, set: { if !$0 { signOutError = nil } }
-        )) { Button("OK", role: .cancel) {} } message: { Text(signOutError ?? "") }
         .confirmationDialog(climateGate.pick?.title ?? "", isPresented: Binding(
             get: { !inertTabs && climateGate.pick != nil },
             set: { if !inertTabs && !$0 { climateGate.dismiss() } }
@@ -478,7 +474,7 @@ struct ContentView: View {
         if inertTabs {
             Text("Controlled Car route fixture · Single-page root")
         } else if let config, config.carReady {
-            HomeView(config: config, onRoute: handleHomeRoute, onRefresh: refreshFromHome, onSignOut: signOut)
+            HomeView(config: config, onRoute: handleHomeRoute, onRefresh: refreshFromHome)
         } else {
             SignInView(onSignedIn: { config = HaConfigStore.load() })
         }
@@ -546,15 +542,6 @@ struct ContentView: View {
         if let context = HaConfigStore.context(), let selection = ThermostatSelectionOrigin(context) {
             RefreshSignal.shared.requestThermostatRefresh(ThermostatRefreshRequest(selection: selection))
         }
-    }
-
-    private func signOut() {
-        do {
-            try HaConfigStore.clear()
-            Task { await HaAuth.shared.forget() }
-            WidgetCenter.shared.reloadAllTimelines()
-            config = nil
-        } catch { signOutError = friendlyError(error) }
     }
 
     #if DEBUG
