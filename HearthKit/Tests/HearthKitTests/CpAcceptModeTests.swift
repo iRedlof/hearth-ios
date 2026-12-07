@@ -32,6 +32,17 @@ final class CpAcceptModeTests: XCTestCase {
         }
     }
 
+    /// ChargePoint rejects an offer well past its deadline, so Right away doesn't try; a few seconds past
+    /// is clock drift and still tried (shared rule with Android).
+    func testRightAwayDoesNotAcceptAnOfferWellPastItsDeadline() {
+        XCTAssertEqual(decide(.rightAway, armed, "ACCEPT_PENDING", nowMs - CP_ACCEPT_LATE_GRACE_MS - 1), .idle)
+        XCTAssertEqual(decide(.rightAway, armed, "ACCEPT_PENDING", nowMs - 120_000), .idle)
+        // A few seconds past is clock drift: still tried.
+        XCTAssertEqual(decide(.rightAway, armed, "ACCEPT_PENDING", nowMs - CP_ACCEPT_LATE_GRACE_MS), .accept(armed))
+        XCTAssertEqual(decide(.rightAway, armed, "ACCEPT_PENDING", nowMs), .accept(armed))
+        XCTAssertEqual(decide(.rightAway, armed, "ACCEPT_PENDING", nil), .accept(armed))
+    }
+
     func testRightAwayStillNeedsAnArmedRunAndRespectsAParkedFailure() {
         XCTAssertEqual(decide(.rightAway, CpRun(), "ACCEPT_PENDING", nowMs + 600_000), .idle)
         XCTAssertEqual(decide(.rightAway, armed, "ACCEPT_PENDING", nowMs + 600_000, charging: true), .done)

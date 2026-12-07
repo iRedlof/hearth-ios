@@ -9,6 +9,8 @@ public let CP_AUTO_MARGIN_MS: Int64 = 120_000      // act 2 min before each dead
 /// "Right away": a lead longer than any offer, so an offer that is seen is acted on in that same
 /// run — including one whose deadline ChargePoint did not send.
 public let CP_AUTO_MARGIN_RIGHT_AWAY_MS: Int64 = .max
+/// How far past its deadline an offer is still tried, for clock drift between the phone and ChargePoint.
+public let CP_ACCEPT_LATE_GRACE_MS: Int64 = 30_000
 public let CP_AUTO_SNOOZE_SECONDS = 3600           // auto-snooze length (60 min)
 public let CP_HELD: Set<String> = ["PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN"]
 
@@ -103,7 +105,12 @@ public func cpAutoDecide(_ run: CpRun, state: String, untilMs: Int64?, snoozesLe
 
     // act now if within the margin of the deadline, else schedule a wake just before it
     func timed(_ act: CpAutoStep, margin: Int64) -> CpAutoStep {
-        if margin == CP_AUTO_MARGIN_RIGHT_AWAY_MS { return act }
+        if margin == CP_AUTO_MARGIN_RIGHT_AWAY_MS {
+            // An offer well past its deadline can't be taken; ChargePoint would refuse it. A few seconds
+            // past is still tried: the phone's clock and ChargePoint's can differ (shared rule with Android).
+            if let until = untilMs, now - until > CP_ACCEPT_LATE_GRACE_MS { return .idle }
+            return act
+        }
         guard let until = untilMs else { return .idle }
         return (until - now <= margin) ? act : .wakeAt(until - margin)
     }
