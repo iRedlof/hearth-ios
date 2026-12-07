@@ -11,6 +11,11 @@ public let CP_AUTO_MARGIN_MS: Int64 = 120_000      // act 2 min before each dead
 public let CP_AUTO_MARGIN_RIGHT_AWAY_MS: Int64 = .max
 /// How far past its deadline an offer is still tried, for clock drift between the phone and ChargePoint.
 public let CP_ACCEPT_LATE_GRACE_MS: Int64 = 30_000
+/// Whether an offer names a real charger Hearth could accept blind: a positive device id and port.
+/// One rule for the engine and the widget's reload timing, so they never disagree.
+public func cpChargerKnown(deviceId: Int64?, port: Int?) -> Bool {
+    (deviceId ?? 0) > 0 && (port ?? 0) > 0
+}
 public let CP_AUTO_SNOOZE_SECONDS = 3600           // auto-snooze length (60 min)
 public let CP_HELD: Set<String> = ["PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN"]
 
@@ -96,9 +101,11 @@ public enum CpAcceptMode: String, Sendable, Equatable, CaseIterable {
 /// The core decision. Ported from `cpAutoDecide` (ChargePointAuto.kt:40-58): `marginMs` is
 /// Android's one lead for every step. `acceptMarginMs`, when given, is the lead for accepting an
 /// offer alone (`CpAcceptMode.marginMs`); snoozing a hold and the drive alert keep `marginMs`.
+/// `chargerKnown` says the offer names its charger and port (`deviceId` and `portNo`): "Right away"
+/// accepts an offer with no deadline blind only then (shared rule with Android).
 public func cpAutoDecide(_ run: CpRun, state: String, untilMs: Int64?, snoozesLeft: Int?,
                          charging: Bool, now: Int64, marginMs: Int64 = CP_AUTO_MARGIN_MS,
-                         acceptMarginMs: Int64? = nil) -> CpAutoStep {
+                         acceptMarginMs: Int64? = nil, chargerKnown: Bool = true) -> CpAutoStep {
     if !run.armed { return .idle }
     if charging || state == "CHARGING" { return .done }
     if run.failedState == state && run.failedUntil == untilMs { return .idle }
@@ -117,7 +124,12 @@ public func cpAutoDecide(_ run: CpRun, state: String, untilMs: Int64?, snoozesLe
 
     switch state {
     case "ACCEPT_PENDING":
-        return timed(.accept(run), margin: acceptMarginMs ?? marginMs)
+        let margin = acceptMarginMs ?? marginMs
+        // ChargePoint sent neither a deadline nor a charger: nothing says this offer is still the
+        // one an accept would answer, and a reply that keeps repeating it would be re-accepted every
+        // poll. Tell the person once instead, as "In the last 2 minutes" announces an offer.
+        if margin == CP_AUTO_MARGIN_RIGHT_AWAY_MS, untilMs == nil, !chargerKnown { return cpOfferHeadsUp(run) }
+        return timed(.accept(run), margin: margin)
     case let s where CP_HELD.contains(s):
         if (snoozesLeft ?? 0) > 0 && !run.snoozeUsed {
             var r = run; r.snoozeUsed = true
@@ -131,6 +143,13 @@ public func cpAutoDecide(_ run: CpRun, state: String, untilMs: Int64?, snoozesLe
     default:
         return .idle
     }
+}
+
+/// The one-shot "your turn" alert for the current offer (second offer once the snooze is spent).
+private func cpOfferHeadsUp(_ run: CpRun) -> CpAutoStep {
+    if run.offerPushed { return .idle }
+    var r = run; r.offerPushed = true
+    return .alert(r.snoozeUsed ? .secondOffer : .offer, r)
 }
 
 // ── Persisted-state helpers (all pure) ───────────────────────────────────────
