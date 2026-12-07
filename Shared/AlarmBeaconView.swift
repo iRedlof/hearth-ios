@@ -117,7 +117,7 @@ public struct AlarmBeaconView: View {
                     statusLines: snap.doorCompactStatusLines,
                     statusColor: doorStatusColor, ink: surfaceInk, fill: Color(argb: look.chipFaint),
                     layout: layout, accessibilityText: doorAccessibilityText) {
-                    doorControl(compact: layout)
+                    doorControl(.compact(layout))
                 }
                 AlarmGarageRowView(garage: garage, scope: snap.requestScope, look: look, layout: layout)
             }
@@ -144,33 +144,12 @@ public struct AlarmBeaconView: View {
     }
 
     private var selectedDoorRow: some View {
-        HStack(spacing: 8) {
-            // The glyph in the name's own ink, so the two read as one.
-            Image(systemName: doorIcon)
-                .font(HearthFont.cardHeading.font).foregroundStyle(surfaceInk)
-                .frame(width: Self.doorIconWidth)
-            VStack(alignment: .leading, spacing: 1) {
-                // The name keeps its size in every state and is only cut, so rows stay aligned.
-                Text(snap.doorName).font(HearthFont.groupLabel.font(scale: textScale).weight(.semibold)).foregroundStyle(surfaceInk).lineLimit(1)
-                // Status green when locked, red when unlocked; "since …" on its own line so neither clips.
-                TightEllipsis.text(snap.doorStatusWord, pointSize: HearthFont.footnote.pointSize(scale: textScale))
-                    .font(HearthFont.footnote.font(scale: textScale).weight(.semibold)).foregroundStyle(doorStatusColor).lineLimit(1)
-                // The way to fix a missing door may take two lines rather than be cut.
-                if let line = snap.doorDetailLine {
-                    Text(line)
-                        .font(HearthFont.caption.font(scale: textScale))
-                        .foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
-                        .lineLimit(snap.doorMissing ? Self.missingDoorLines : 1)
-                        .minimumScaleFactor(Self.doorTextShrink)
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            doorControl(compact: nil)
+        AlarmSingleDoorRow(icon: doorIcon, name: snap.doorName, status: snap.doorStatusWord,
+                           statusColor: doorStatusColor, detail: snap.doorDetailLine, detailKind: snap.doorDetailKind,
+                           ink: surfaceInk, fill: Color(argb: look.chipFaint), textScale: textScale,
+                           accessibilityText: doorAccessibilityText) { narrow in
+            doorControl(.single(narrow: narrow))
         }
-        .padding(Self.doorRowPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(argb: look.chipFaint), in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(doorAccessibilityText)
     }
 
     private var doorIcon: String {
@@ -180,22 +159,28 @@ public struct AlarmBeaconView: View {
         "\(snap.doorName), \(snap.doorStale ? "last known " : "")\(snap.doorState). \(snap.doorError ?? "")"
     }
 
+    /// The size of the front door's key: the single row's (narrow when it is short of width) or a compact row's.
+    private enum DoorKeySize {
+        case single(narrow: Bool)
+        case compact(AlarmDoorRowsLayout)
+    }
+
     /// The front door's trailing control, in the single row's size or a compact row's.
-    @ViewBuilder private func doorControl(compact: AlarmDoorRowsLayout?) -> some View {
+    @ViewBuilder private func doorControl(_ size: DoorKeySize) -> some View {
         if let action = snap.doorAction, !snap.commandPending {
-            doorButton(action, compact: compact)
+            doorButton(action, size: size)
         } else if let sent = pendingDoorCommand, let title = snap.alarmKeyTitle(for: sent.rawValue) {
-            doorLabel(title, compact: compact)          // the pressed key: "Working…", whatever the lock reports meanwhile
+            doorLabel(title, size: size)          // the pressed key: "Working…", whatever the lock reports meanwhile
         } else if doorSignInRepeatsMainKey {
             EmptyView()                                  // one "Sign in" is enough: the full-width key
         } else if !snap.doorSelected || snap.doorError.map(beaconNeedsSettings) == true
                     || snap.doorError.map(beaconNeedsSignIn) == true {
             Button(intent: HaSetupIntent(reconnect: snap.doorError.map(beaconNeedsSignIn) == true)) {
-                doorLabel(snap.doorError.map(beaconNeedsSignIn) == true ? "Sign in" : "Settings", compact: compact)
+                doorLabel(snap.doorError.map(beaconNeedsSignIn) == true ? "Sign in" : "Settings", size: size)
             }.buttonStyle(.plain)
         } else if snap.commandPending && snap.doorLocked != nil {
             // An alarm command runs: the door key is drawn, not a control, and dims like the others.
-            doorLabel(snap.doorLocked == true ? LockAction.unlock.label : LockAction.lock.label, compact: compact)
+            doorLabel(snap.doorLocked == true ? LockAction.unlock.label : LockAction.lock.label, size: size)
                 .opacity(PanelMetrics.keyPendingOpacity)
         }
     }
@@ -210,17 +195,21 @@ public struct AlarmBeaconView: View {
         snap.doorError.map(beaconNeedsSignIn) == true && needsRecovery && snap.needsSignIn
     }
 
-    @ViewBuilder private func doorLabel(_ text: String, compact: AlarmDoorRowsLayout?, tint: Color? = nil) -> some View {
-        if let compact {
-            AlarmCompactDoorLabel(text: text, ink: tint ?? surfaceInk, fill: Color(argb: look.chip), layout: compact)
-        } else {
-            // As wide as "Unlock" at least, so the key keeps its size between Lock and Unlock.
+    @ViewBuilder private func doorLabel(_ text: String, size: DoorKeySize, tint: Color? = nil) -> some View {
+        switch size {
+        case .compact(let layout):
+            AlarmCompactDoorLabel(text: text, ink: tint ?? surfaceInk, fill: Color(argb: look.chip), layout: layout)
+        case .single(let narrow):
+            // As wide as "Unlock" at least, so the key keeps its size between Lock and Unlock. Short
+            // of width it narrows (less padding, the label one size down) rather than cut its label.
+            let labelScale = narrow ? textScale * AlarmDoorRowFitMetrics.narrowKeyLabelScale : textScale
+            let padding = narrow ? AlarmDoorRowFitMetrics.narrowKeyPadding : AlarmDoorRowsMetrics.buttonHorizontalPadding
             ZStack {
                 Text(LockAction.unlock.label).hidden()
-                TightEllipsis.text(text, pointSize: HearthFont.groupLabel.pointSize(scale: textScale))
+                TightEllipsis.text(text, pointSize: HearthFont.groupLabel.pointSize(scale: labelScale))
             }
-            .font(HearthFont.groupLabel.font(scale: textScale).weight(PanelMetrics.keyLabelWeight)).lineLimit(1)
-                .foregroundStyle(tint ?? surfaceInk).padding(.horizontal, AlarmDoorRowsMetrics.buttonHorizontalPadding)
+            .font(HearthFont.groupLabel.font(scale: labelScale).weight(PanelMetrics.keyLabelWeight)).lineLimit(1)
+                .foregroundStyle(tint ?? surfaceInk).padding(.horizontal, padding)
                 .frame(height: Self.doorButtonHeight)
                 .background(Color(argb: look.chip),
                             in: RoundedRectangle(cornerRadius: AlarmDoorRowsMetrics.buttonCornerRadius))
@@ -228,19 +217,19 @@ public struct AlarmBeaconView: View {
         }
     }
     /// After a failed lock or unlock the key reads "Try again" in amber; pressing it retries.
-    @ViewBuilder private func doorButton(_ action: LockAction, compact: AlarmDoorRowsLayout?) -> some View {
+    @ViewBuilder private func doorButton(_ action: LockAction, size: DoorKeySize) -> some View {
         let title = snap.alarmKeyTitle(for: action.rawValue) ?? action.label
         let tint = snap.operationFailed && title != action.label ? attention : nil
         if !hasOrigin {
-            doorLabel(title, compact: compact, tint: tint)
+            doorLabel(title, size: size, tint: tint)
         } else if action == .unlock {
             Button(intent: AlarmGatedIntent(action.rawValue, snapshot: snap, entityID: snap.lockID)) {
-                doorLabel(title, compact: compact, tint: tint)
+                doorLabel(title, size: size, tint: tint)
             }.buttonStyle(.plain)
                 .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: snap.doorName))
         } else {
             Button(intent: AlarmControlIntent(action.rawValue, snapshot: snap, entityID: snap.lockID)) {
-                doorLabel(title, compact: compact, tint: tint)
+                doorLabel(title, size: size, tint: tint)
             }.buttonStyle(.plain)
                 .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: snap.doorName))
         }
@@ -289,12 +278,7 @@ public struct AlarmBeaconView: View {
             .accessibilityLabel(title.map { "\($0): \(action.label)" } ?? action.label)
     }
 
-    /// The single door row's "since" line shrinks this far before it is cut; the name keeps its size.
-    private static let doorTextShrink: CGFloat = 0.8
-    private static let missingDoorLines = 2
-    private static let doorRowPadding: CGFloat = 9
     private static let doorButtonHeight: CGFloat = 32
-    private static let doorIconWidth: CGFloat = 20
 
     private func armIcon(_ action: AlarmAction) -> String {
         switch action {
