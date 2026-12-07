@@ -285,6 +285,16 @@ struct AlarmHouseTests {
         #expect(Self.causeSnapshot("disarmed", deckMinutesAgo: nil).railDetailHighlight == nil)
     }
 
+    @Test("A failed door command never hides the door that set the alarm off")
+    func triggerCauseBeatsDoorFailure() {
+        let unlock = AlarmOperation(entityID: Self.lockID, action: "unlock", startedAt: Self.now,
+                                    error: "Service rejected: check Home Assistant")
+        let snapshot = Self.causeSnapshot("triggered", deckMinutesAgo: 71, operation: unlock)
+        #expect(snapshot.railDetail == "Deck · 8:36 AM")
+        #expect(snapshot.railDetailHighlight == "Deck")
+        #expect(snapshot.alarmKeyTitle(for: "unlock") == AlarmKeyText.tryAgain)
+    }
+
     @Test("A trigger names the door that opened as it went off")
     func triggerNamesDoor() {
         let snapshot = Self.causeSnapshot("triggered", deckMinutesAgo: 71)

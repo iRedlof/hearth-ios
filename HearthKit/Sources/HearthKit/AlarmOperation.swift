@@ -110,9 +110,12 @@ extension AlarmSnapshot {
         return houseTriggerLine.map { [$0] }
     }
 
-    /// "Deck · 8:36 AM": the door that opened as the alarm went off, and when.
+    /// "Deck · 8:36 AM": the door that opened as the alarm went off, and when. It outranks a failed
+    /// door command, whose own key already says "Try again" (Android's fold rule: a failure takes
+    /// only the plain time line). A failed arm keeps its "Didn't arm" lines, checked first.
     private var houseTriggerLine: String? {
-        guard !operationFailed, let cause = house?.triggerCause else { return nil }
+        guard let cause = house?.triggerCause else { return nil }
+        if operationFailed, let operation, AlarmAction(rawValue: operation.action)?.isArm == true { return nil }
         // "Triggered at 8:36 AM" → "8:36 AM"; "Triggered Mon 8:36 AM" → "Mon 8:36 AM".
         let word = eventWord("triggered") + " ", at = "at "
         var time = detail.hasPrefix(word) ? String(detail.dropFirst(word.count)) : detail
