@@ -445,7 +445,8 @@ struct HomeAssistantPage: View {
                 icon: icon,
                 hue: hue,
                 title: title,
-                subtitle: selection.isEmpty ? "Not set" : (entityNames[selection] ?? selection)
+                // Never the raw id: the name Home Assistant gave, else the last one seen, else one read from the id.
+                subtitle: selection.isEmpty ? "Not set" : (entityNames[selection] ?? PickerNameCache.displayName(selection))
             ) {
                 HearthChevron()
             }
@@ -484,6 +485,7 @@ struct HomeAssistantPage: View {
             uniquingKeysWith: { first, _ in first }
         )
         entityCount = discovery.entities.count
+        PickerNameCache.remember(discovery.entities)
         lastContact = HaContactStore.lastContact()
         selectOnlyGarage(discovery, for: config)
     }
