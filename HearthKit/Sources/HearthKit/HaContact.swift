@@ -66,16 +66,3 @@ public func haLocationName(configJson: String) -> String? {
           !name.isEmpty else { return nil }
     return name
 }
-
-/// The address a Home Assistant found on this Wi-Fi offers, from its zeroconf TXT record: an https
-/// address first (it works at home and away), then its own internal or base URL, then host:port.
-public func haDiscoveredAddress(txt: [String: String], host: String?, port: Int?) -> String? {
-    let candidates = ["external_url", "internal_url", "base_url"].compactMap { key -> String? in
-        let value = txt[key]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return value.isEmpty ? nil : value.trimmedTrailingSlash
-    }
-    if let secure = candidates.first(where: { $0.lowercased().hasPrefix("https://") }) { return secure }
-    if let first = candidates.first { return first }
-    guard let host = host?.trimmingCharacters(in: CharacterSet(charactersIn: ". ")), !host.isEmpty else { return nil }
-    return "http://\(host):\(port ?? 8123)"
-}

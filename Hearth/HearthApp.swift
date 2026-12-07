@@ -414,6 +414,14 @@ struct ContentView: View {
                 .id(sheet.id)
             case .houseConfirm(_):
                 houseConfirmSheetView(for: sheet)
+            case .devicePicks(_):
+                DevicePicksSheet(runtime: LiveSettingsRuntime.shared) {
+                    guard presentedSheet?.id == sheet.id else { return }
+                    if !inertTabs { config = HaConfigStore.load() }
+                    presentedSheet = nil
+                }
+                .id(sheet.id)
+                .interactiveDismissDisabled()
             }
         }
     }
@@ -482,7 +490,28 @@ struct ContentView: View {
         } else if let config, config.carReady {
             HomeView(config: config, onRoute: handleHomeRoute, onRefresh: refreshFromHome)
         } else {
-            SignInView(onSignedIn: { config = HaConfigStore.load() })
+            SignInView(onSignedIn: {
+                config = HaConfigStore.load()
+                // First sign-in: pick the devices Home Assistant makes clear, confirm the rest.
+                Task { await offerDevicePicksIfNeeded() }
+            })
+        }
+    }
+
+    /// "Your home" opens only when sign-in left an empty slot Home Assistant has something for
+    /// (`HaAutoPick.offersPicks`): never for an account whose devices are all chosen, and never
+    /// just to say nothing was found. A failed look says nothing; the widget pages still pick.
+    private func offerDevicePicksIfNeeded() async {
+        let runtime = LiveSettingsRuntime.shared
+        guard !inertTabs, let snapshot = runtime.loadHa(), let signedIn = snapshot.config, signedIn.carReady,
+              HaAutoPick.hasOpenSlot(signedIn) else { return }
+        do {
+            let discovery = try await runtime.discoverHa(config: signedIn, scope: snapshot.scope, purpose: .names)
+            guard HaAutoPick.offersPicks(config: signedIn, statesJSON: discovery.statesJSON),
+                  presentedSheet == nil else { return }
+            presentedSheet = .devicePicks(UUID())
+        } catch {
+            NSLog("[FirstRun] device look after sign-in failed: \(friendlyError(error))")
         }
     }
 
@@ -521,6 +550,9 @@ struct ContentView: View {
         case .routines:
             retireThermostat()
             presentedSheet = .routines(UUID())
+        case .chooseDevices:
+            retireThermostat()
+            presentedSheet = .devicePicks(UUID())
         }
     }
 
@@ -578,6 +610,8 @@ struct ContentView: View {
             presentedSheet = .routines(UUID())
         } else if args.contains("-houseConfirm") {
             presentedSheet = .houseConfirm(UUID())
+        } else if args.contains("-devicePicks") {
+            presentedSheet = .devicePicks(UUID())
         } else if DemoHouse.isActive {
             handleDemoHouseLaunchArgs(args)
         }
@@ -620,6 +654,7 @@ private enum HearthSheet: Identifiable {
     case safetyAlerts(UUID)
     case goodnight(UUID)
     case houseConfirm(UUID)
+    case devicePicks(UUID)
     var id: String {
         switch self {
         case .reconnect(let id, _): "reconnect:\(id)"
@@ -638,6 +673,7 @@ private enum HearthSheet: Identifiable {
         case .safetyAlerts(let id): "safetyAlerts:\(id)"
         case .goodnight(let id): "goodnight:\(id)"
         case .houseConfirm(let id): "houseConfirm:\(id)"
+        case .devicePicks(let id): "devicePicks:\(id)"
         }
     }
 }

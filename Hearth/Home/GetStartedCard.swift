@@ -1,58 +1,52 @@
 import SwiftUI
 import HearthKit
 
-/// First-run Get-started card shown until Home Assistant is connected AND at least one widget is configured.
-/// Two steps, each one row with its key at the right end and a hairline between them (Android's card):
-/// the step still to do has a filled badge, a done step a green check and a green helper line.
+/// First-run Get started card: only the steps still to do (`getStartedSteps`), each one row with its
+/// key at the right end and a hairline between them (Android's card). The first row is the next
+/// step, with the filled badge. Putting a widget on the Home Screen is the person's to do (iOS
+/// doesn't let an app place one), so its key opens the two-line how-to in place.
 struct GetStartedCard: View {
-    private let haConnected: Bool
-    private let hasWidget: Bool
-    private let onConnect: () -> Void
-    private let onAddWidget: () -> Void
+    private let steps: [GetStartedStep]
+    private let onStep: (GetStartedStep) -> Void
 
     @Environment(\.colorScheme) private var scheme
+    #if DEBUG
+    /// Render harness: `-getStartedHowTo` opens the widget how-to.
+    @State private var showsHowTo = ProcessInfo.processInfo.arguments.contains("-getStartedHowTo")
+    #else
+    @State private var showsHowTo = false
+    #endif
 
     private static let badgeSize: CGFloat = 28
     private static let stepSpacing: CGFloat = 14
 
-    init(
-        haConnected: Bool,
-        hasWidget: Bool,
-        onConnect: @escaping () -> Void,
-        onAddWidget: @escaping () -> Void
-    ) {
-        self.haConnected = haConnected
-        self.hasWidget = hasWidget
-        self.onConnect = onConnect
-        self.onAddWidget = onAddWidget
+    init(steps: [GetStartedStep], onStep: @escaping (GetStartedStep) -> Void) {
+        self.steps = steps
+        self.onStep = onStep
     }
-
-    /// The first step not done yet: its badge is the filled one.
-    private var currentStep: Int? { !haConnected ? 1 : (!hasWidget ? 2 : nil) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Get started")
+                Text(GetStartedText.title)
                     .font(HearthFont.cardHeading.font.weight(.medium))
                     .foregroundStyle(HearthColor.ink(scheme))
-
-                Text("2 steps · this card goes away when you finish")
+                Text(GetStartedText.header(steps.count))
                     .font(HearthFont.subtitle.font)
                     .foregroundStyle(HearthColor.sub(scheme))
             }
 
             VStack(alignment: .leading, spacing: 0) {
-                step(1, done: haConnected, title: "Connect Home Assistant",
-                     helper: "Your alarm, heat, lights and car",
-                     key: haConnected ? nil : ("Connect", onConnect))
-                Rectangle()
-                    .fill(HearthColor.line(scheme))
-                    .frame(height: 1)
-                    .padding(.leading, Self.badgeSize + Self.stepSpacing)
-                step(2, done: hasWidget, title: "Add your first widget",
-                     helper: "Pick one of \(HomeWidgetKind.allCases.count) for your home screen",
-                     key: haConnected && !hasWidget ? ("Add", onAddWidget) : nil)
+                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                    if index > 0 {
+                        Rectangle()
+                            .fill(HearthColor.line(scheme))
+                            .frame(height: 1)
+                            .padding(.leading, Self.badgeSize + Self.stepSpacing)
+                    }
+                    row(index + 1, step, current: index == 0)
+                    if step == .addWidget && showsHowTo { howTo }
+                }
             }
         }
         .padding(20)
@@ -62,49 +56,59 @@ struct GetStartedCard: View {
         .padding(.horizontal, HearthMetrics.groupInset)
     }
 
-    private func step(_ number: Int, done: Bool, title: String, helper: String,
-                      key: (title: String, action: () -> Void)?) -> some View {
-        HStack(spacing: Self.stepSpacing) {
-            stepIndicator(number: number, done: done)
-
+    private func row(_ number: Int, _ step: GetStartedStep, current: Bool) -> some View {
+        let text = GetStartedText.row(step)
+        return HStack(spacing: Self.stepSpacing) {
+            badge(number, current: current)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                Text(text.title)
                     .font(HearthFont.rowTitle.font.weight(.medium))
                     .foregroundStyle(HearthColor.ink(scheme))
                     .fixedSize(horizontal: false, vertical: true)
-                Text(helper)
+                Text(text.helper)
                     .font(HearthFont.subtitle.font)
-                    .foregroundStyle(done ? HearthColor.green(scheme) : HearthColor.sub(scheme))
+                    .foregroundStyle(HearthColor.sub(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
-
             Spacer(minLength: 8)
-
-            if let key {
-                Button(key.title, action: key.action)
-                    .hearthInkSmall()
+            Button(step == .addWidget && showsHowTo ? "Hide" : text.button) {
+                if step == .addWidget { showsHowTo.toggle() } else { onStep(step) }
             }
+            .hearthInkSmall()
         }
         .padding(.vertical, 12)
     }
 
-    @ViewBuilder
-    private func stepIndicator(number: Int, done: Bool) -> some View {
-        let current = currentStep == number
+    /// iOS's own steps for adding a widget, in the order they happen.
+    private var howTo: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(Self.howToLines.enumerated()), id: \.offset) { index, line in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(index + 1).").monospacedDigit()
+                    Text(line).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(HearthFont.subtitle.font)
+                .foregroundStyle(HearthColor.sub(scheme))
+            }
+        }
+        .padding(.leading, Self.badgeSize + Self.stepSpacing)
+        .padding(.bottom, 12)
+    }
+
+    static let howToLines = [
+        "Go to your Home Screen and touch and hold an empty spot",
+        "Tap Edit, then Add Widget",
+        "Search for Hearth, pick a widget and tap Add Widget",
+    ]
+
+    private func badge(_ number: Int, current: Bool) -> some View {
         ZStack {
             Circle()
-                .fill(done ? HearthColor.green(scheme) : (current ? HearthColor.ink(scheme) : HearthColor.tint(scheme)))
+                .fill(current ? HearthColor.ink(scheme) : HearthColor.tint(scheme))
                 .frame(width: Self.badgeSize, height: Self.badgeSize)
-
-            if done {
-                Image(systemName: "checkmark")
-                    .font(HearthFont.callout.font.weight(.bold))
-                    .foregroundStyle(HearthColor.onAccent(scheme))
-            } else {
-                Text("\(number)")
-                    .font(HearthFont.subtitle.font.weight(current ? .semibold : .regular))
-                    .foregroundStyle(current ? HearthColor.onAccent(scheme) : HearthColor.mute(scheme))
-            }
+            Text("\(number)")
+                .font(HearthFont.subtitle.font.weight(current ? .semibold : .regular))
+                .foregroundStyle(current ? HearthColor.onAccent(scheme) : HearthColor.mute(scheme))
         }
         .accessibilityHidden(true)
     }
@@ -112,50 +116,16 @@ struct GetStartedCard: View {
 
 // MARK: - Previews
 
-#Preview("Step 1 incomplete — Light") {
-    GetStartedCard(
-        haConnected: false,
-        hasWidget: false,
-        onConnect: {},
-        onAddWidget: {}
-    )
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(HearthColor.page(.light))
-    .preferredColorScheme(.light)
+#Preview("After sign-in — Dark") {
+    GetStartedCard(steps: [.chooseDevices([.garage]), .addWidget], onStep: { _ in })
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(HearthColor.page(.dark))
+        .preferredColorScheme(.dark)
 }
 
-#Preview("Step 1 incomplete — Dark") {
-    GetStartedCard(
-        haConnected: false,
-        hasWidget: false,
-        onConnect: {},
-        onAddWidget: {}
-    )
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(HearthColor.page(.dark))
-    .preferredColorScheme(.dark)
-}
-
-#Preview("Step 1 done — Light") {
-    GetStartedCard(
-        haConnected: true,
-        hasWidget: false,
-        onConnect: {},
-        onAddWidget: {}
-    )
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(HearthColor.page(.light))
-    .preferredColorScheme(.light)
-}
-
-#Preview("Step 1 done — Dark") {
-    GetStartedCard(
-        haConnected: true,
-        hasWidget: false,
-        onConnect: {},
-        onAddWidget: {}
-    )
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(HearthColor.page(.dark))
-    .preferredColorScheme(.dark)
+#Preview("Not connected — Light") {
+    GetStartedCard(steps: [.connectHomeAssistant, .addWidget], onStep: { _ in })
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(HearthColor.page(.light))
+        .preferredColorScheme(.light)
 }

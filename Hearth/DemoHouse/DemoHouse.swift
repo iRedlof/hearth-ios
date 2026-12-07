@@ -49,10 +49,16 @@ enum DemoHouse {
         URLProtocol.registerClass(DemoHouseURLProtocol.self)
         CpSessionStore.demoAccountsStored = true
         seedHomeAssistant(sessionExpired: arguments.contains("-demoSessionExpired"))
+        FirstRunStore.devicesToChoose = DemoHouseCase.current?.devicesToChoose ?? []
         DemoHouseThermostat.seedReadings()
-        seedFeatures()
+        if DemoHouseCase.current?.chargePointSignedOut == true { seedFreshFeatures() } else { seedFeatures() }
         seedLook()
-        DemoHouseChargePoint.seed()
+        if DemoHouseCase.current?.chargePointSignedOut == true {
+            do { try CpSessionStore.recoverSignedOut() }
+            catch { NSLog("[DemoHouse] signing ChargePoint out failed: \(error)") }
+        } else {
+            DemoHouseChargePoint.seed()
+        }
     }
 
     /// Back to a fresh install's accounts: no Home Assistant config, ChargePoint signed out.
@@ -109,6 +115,18 @@ enum DemoHouse {
     }
 
     // MARK: - Local feature state
+
+    /// A fresh install's Every day: everything off, nothing learned.
+    private static func seedFreshFeatures() {
+        GoodnightStore.save(GoodnightConfig())
+        HouseFeaturesStore.routinesEnabled = false
+        ActionHistoryStore.save([])
+        CommuteStore.enabled = false
+        CommuteStore.checkBeforeLeaveEnabled = false
+        HouseFeaturesStore.leaveByEnabled = false
+        HouseFeaturesStore.travelEnabled = false
+        HouseFeaturesStore.safetyEnabled = false
+    }
 
     private static func seedFeatures() {
         // Goodnight: enabled with hours, arm mode and a keep-on light.

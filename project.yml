@@ -52,10 +52,10 @@ targets:
           - com.rohit.hearth.chargepoint.refresh
         UIBackgroundModes:
           - fetch
-        # Address sheet → Search my Wi-Fi: Home Assistant announces itself over Bonjour.
+        # First-run sign-in and the Web address sheet find Home Assistant over Bonjour.
         NSBonjourServices:
           - _home-assistant._tcp
-        NSLocalNetworkUsageDescription: "Hearth looks for your Home Assistant on this Wi-Fi when you tap Search my Wi-Fi."
+        NSLocalNetworkUsageDescription: "Hearth looks for your Home Assistant on this Wi-Fi so you don’t have to type its address."
     entitlements:
       path: Hearth/Hearth.entitlements
       properties:
@@ -70,6 +70,7 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: "NO"
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Hearth uses where you are once, when you ask, to find the ChargePoint chargers near you. It isn't kept."
         INFOPLIST_KEY_NSFaceIDUsageDescription: "Confirm it's you before disarming the alarm or unlocking the door."
         INFOPLIST_KEY_NSCalendarsUsageDescription: "Hearth reads your event times and places on this phone to suggest when to leave and when a trip is coming. Nothing leaves the device."
         INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "Hearth reads your event times and places on this phone to suggest when to leave and when a trip is coming. Nothing leaves the device."

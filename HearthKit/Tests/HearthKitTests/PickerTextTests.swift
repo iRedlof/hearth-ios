@@ -93,13 +93,4 @@ struct HaContactTests {
         #expect(haLocationName(configJson: "<html>") == nil)
         #expect(haLocationName(configJson: #"{"location_name":""}"#) == nil)
     }
-
-    @Test("discovered address prefers https, then the server's own URL, then host:port")
-    func discovered() {
-        #expect(haDiscoveredAddress(txt: ["internal_url": "http://192.168.1.5:8123", "external_url": "https://home.example.com/"],
-                                    host: nil, port: nil) == "https://home.example.com")
-        #expect(haDiscoveredAddress(txt: ["base_url": "http://ha.local:8123"], host: nil, port: nil) == "http://ha.local:8123")
-        #expect(haDiscoveredAddress(txt: [:], host: "homeassistant.local.", port: 8123) == "http://homeassistant.local:8123")
-        #expect(haDiscoveredAddress(txt: [:], host: nil, port: nil) == nil)
-    }
 }

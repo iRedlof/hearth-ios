@@ -10,6 +10,8 @@ struct HomeAssistantPage: View {
     @State private var checking = false
     @State private var heroOverride: HeroPresentation?
     @State private var showSignIn = false
+    /// The address just saved in the Web address sheet: sign-in opens at it straight away.
+    @State private var chosenAddress: String?
     @State private var showAddress = false
     @State private var showSignInExplainer = false
     @State private var showSignOutConfirm = false
@@ -85,9 +87,9 @@ struct HomeAssistantPage: View {
         .task { await loadNames() }
         .task { await loadHomeDetails() }
         .onAppear { synchronizeConfig() }
-        .sheet(isPresented: $showSignIn) {
+        .sheet(isPresented: $showSignIn, onDismiss: { chosenAddress = nil }) {
             NavigationStack {
-                SignInView(initialURL: config?.baseUrl) {
+                SignInView(initialURL: chosenAddress ?? config?.baseUrl, opensAtOnce: chosenAddress != nil) {
                     config = runtime.loadHa()?.config
                     onChange(config)
                     showSignIn = false
@@ -101,7 +103,9 @@ struct HomeAssistantPage: View {
                 runtime: runtime,
                 onSave: { url in
                     showAddress = false
-                    // Trigger the same connect flow as SettingsView
+                    // The new address signs in straight away (it was dropped before: sign-in
+                    // reopened at the old one).
+                    chosenAddress = url
                     showSignIn = true
                 }
             )
@@ -341,7 +345,8 @@ private struct AddressSheet: View {
             .hearthSaveButton(disabled: unchanged) {
                 onSave(urlText)
             }
-            .onDisappear { search.stop() }
+            // An empty address: look on this Wi-Fi straight away, as the first-run screen does.
+            .haAutoDiscover(search, text: $urlText)
         }
     }
 
@@ -352,34 +357,17 @@ private struct AddressSheet: View {
                 search.start()
             } label: {
                 HStack(spacing: 6) {
-                    if search.phase == .searching {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "wifi").font(HearthFont.footnote.font.weight(.semibold))
-                            .accessibilityHidden(true)
-                    }
-                    Text(search.phase == .searching ? "Searching…" : "Search my Wi-Fi")
+                    Image(systemName: "wifi").font(HearthFont.footnote.font.weight(.semibold))
+                        .accessibilityHidden(true)
+                    Text(HaDiscoveryText.searchWifi)
                 }
             }
             .hearthInkSmall()
-            .disabled(search.phase == .searching)
+            .disabled(search.isSearching)
             .padding(.horizontal, HearthMetrics.groupInset)
             HearthFootnote(HaPageText.searchCaption)
         }
-        if !search.results.isEmpty {
-            HearthGroup("On this Wi-Fi", dividerInset: HearthMetrics.rowSidePadding) {
-                ForEach(search.results) { result in
-                    Button { urlText = result.address } label: {
-                        HearthChoiceRow(result.name, subtitle: result.address, selected: urlText == result.address)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        } else if search.phase == .done {
-            HearthFootnote(HaPageText.nothingFound)
-        } else if case .failed(let message) = search.phase {
-            HearthFootnote(message)
-        }
+        HaDiscoveryPanel(search: search, address: urlText, showsRetry: false) { urlText = $0 }
     }
 }
 

@@ -98,6 +98,7 @@ struct ChargePointPage: View {
             // Render harness: open the Faster Offers sheet at launch so the walker can capture it.
             // Inert without the launch argument.
             if ProcessInfo.processInfo.arguments.contains("-cpShowFasterOffers") { showFasterOffers = true }
+            if ProcessInfo.processInfo.arguments.contains("-cpShowPlace") { showLocation = true }
             #endif
 
             // Auto-show sheet based on initialRoute
@@ -110,7 +111,10 @@ struct ChargePointPage: View {
                 }
             }
         }
-        .sheet(isPresented: $showSignIn) {
+        // Signed in with no place yet: Pick your place opens next by itself (step 2 of 2).
+        .sheet(isPresented: $showSignIn, onDismiss: {
+            if cp.session.isSignedIn && cp.location == nil { showLocation = true }
+        }) {
             NavigationStack {
                 CpSignInView(expected: cp.origin) {
                     cp = runtime.loadCp()
@@ -271,7 +275,7 @@ struct ChargePointPage: View {
                     .fill(HearthColor.line(scheme))
                     .frame(height: 1)
                     .padding(.leading, 44)
-                setupStep(2, title: "Pick your place", helper: "Your office or garage", current: false) { EmptyView() }
+                setupStep(2, title: "Pick your place", helper: "Near you or a Home Assistant place", current: false) { EmptyView() }
             }
         }
         .padding(HearthMetrics.rowSidePadding)

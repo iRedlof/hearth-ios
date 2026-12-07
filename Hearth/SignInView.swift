@@ -4,7 +4,7 @@ import AuthenticationServices
 import WidgetKit
 import HearthKit
 
-/// Browser-based Home Assistant sign-in — the same OAuth (IndieAuth) flow the Android app uses.
+/// Browser-based Home Assistant sign-in (OAuth / IndieAuth, as on Android).
 /// HA hosts its own login page, which we open in an `ASWebAuthenticationSession`; on success HA
 /// redirects to `hearth://auth-callback?code=…&state=…`, and we exchange the code for a refresh
 /// token (persisted to the App Group so the widget can use it too). No long-lived token to paste.
@@ -15,10 +15,15 @@ struct SignInView: View {
     var onSignedIn: () -> Void
 
     @StateObject private var auth = AuthCoordinator()
+    @StateObject private var search = HaLanSearch()
     @State private var urlText = ""
 
-    init(initialURL: String? = nil, onSignedIn: @escaping () -> Void) {
+    /// The address was just chosen elsewhere (the Web address sheet): open its sign-in at once.
+    private let opensAtOnce: Bool
+
+    init(initialURL: String? = nil, opensAtOnce: Bool = false, onSignedIn: @escaping () -> Void) {
         self.onSignedIn = onSignedIn
+        self.opensAtOnce = opensAtOnce
         if let initialURL, !initialURL.isEmpty { _urlText = State(initialValue: initialURL) }
     }
 
@@ -28,26 +33,35 @@ struct SignInView: View {
             Image(systemName: "house.lodge.fill")
                 .font(HearthFont.heroLarge.font)
                 .foregroundStyle(.tint)
-            Text("Connect to Home Assistant")
+            Text(HaSignInText.title)
                 .font(.title2.weight(.bold))
                 .multilineTextAlignment(.center)
-            Text("Sign in with your Home Assistant account — the same browser login as the Android app. There's no long-lived token to copy.")
+            Text(HaSignInText.body)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("HOME ASSISTANT URL")
+                Text(HaSignInText.fieldLabel)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
-                TextField("https://homeassistant.local:8123", text: $urlText)
+                TextField(HaSignInText.placeholder, text: $urlText)
                     .textFieldStyle(.roundedBorder)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
+                    .textContentType(.URL)
                     .submitLabel(.go)
                     .onSubmit { auth.signIn(base: urlText) }
+                // Hearth's groups carry the page inset; this screen has its own padding already.
+                // Tapping one of several servers found is the choice: its sign-in opens straight away.
+                HaDiscoveryPanel(search: search, address: urlText) { picked in
+                    urlText = picked
+                    auth.signIn(base: picked)
+                }
+                .padding(.horizontal, -HearthMetrics.groupInset)
+                .padding(.top, 4)
             }
             .padding(.top, 8)
 
@@ -56,13 +70,13 @@ struct SignInView: View {
             } label: {
                 HStack(spacing: 8) {
                     if auth.busy { ProgressView().tint(.white) }
-                    Text(auth.busy ? "Opening…" : "Sign in")
+                    Text(auth.busy ? HaSignInText.opening : HaSignInText.signIn)
                 }
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .disabled(auth.busy || urlText.isEmpty)
+            .disabled(auth.busy || urlText.trimmingCharacters(in: .whitespaces).isEmpty)
 
             if !auth.status.isEmpty {
                 Text(auth.status)
@@ -76,7 +90,13 @@ struct SignInView: View {
         .padding(28)
         .background(HearthColor.page(.dark).ignoresSafeArea())
         .preferredColorScheme(.dark)
-        .onAppear { auth.onSignedIn = onSignedIn }
+        .onAppear {
+            auth.onSignedIn = onSignedIn
+            if opensAtOnce { auth.signIn(base: urlText) }
+        }
+        .onChange(of: urlText) { _, _ in if auth.isError { auth.clearStatus() } }
+        // First run: look for Home Assistant on this Wi-Fi by itself (Android's set-up does).
+        .haAutoDiscover(search, text: $urlText)
     }
 }
 
@@ -94,16 +114,18 @@ final class AuthCoordinator: NSObject, ObservableObject, ASWebAuthenticationPres
 
     func signIn(base rawBase: String) {
         guard !busy else { return }
-        var base = rawBase.trimmingCharacters(in: .whitespacesAndNewlines)
-        while base.hasSuffix("/") { base.removeLast() }
-        guard base.hasPrefix("https://"), URL(string: base) != nil else {
-            set("Enter an https:// address, e.g. https://home.example.com", error: true); return
+        let base: String
+        switch haSignInAddress(rawBase) {
+        case .ready(let address): base = address
+        case .empty: return
+        case .homeWifiOnly: set(HaSignInText.homeWifiOnly, error: true); return
+        case .invalid: set(HaSignInText.invalid, error: true); return
         }
         let state = UUID().uuidString
         guard let authURL = HaAuth.authorizeURL(base, state: state) else {
-            set("That URL doesn't look valid.", error: true); return
+            set(HaSignInText.invalid, error: true); return
         }
-        set("Opening your Home Assistant login…", error: false)
+        set(HaSignInText.openingDetail, error: false)
         busy = true
 
         // The completion closure runs outside the main actor; extract only Sendable values
@@ -122,16 +144,16 @@ final class AuthCoordinator: NSObject, ObservableObject, ASWebAuthenticationPres
     }
 
     private func finish(base: String, state: String, callback: URL?, cancelled: Bool, failed: Bool) {
-        if cancelled { busy = false; set("Sign-in cancelled.", error: false); return }
+        if cancelled { busy = false; set(HaSignInText.cancelled, error: false); return }
         if failed {
-            busy = false; set("Couldn't open the login page. Check the URL and your connection.", error: true); return
+            busy = false; set(HaSignInText.unreachable, error: true); return
         }
         guard let callback,
               let comps = URLComponents(url: callback, resolvingAgainstBaseURL: false),
               let code = comps.queryItems?.first(where: { $0.name == "code" })?.value,
               comps.queryItems?.first(where: { $0.name == "state" })?.value == state else {
             // A mismatched/absent `state` means the response wasn't the one we initiated — reject it.
-            busy = false; set("The sign-in response was invalid. Please try again.", error: true); return
+            busy = false; set(HaSignInText.unfinished, error: true); return
         }
         Task { await exchange(base: base, code: code) }
     }
@@ -141,7 +163,7 @@ final class AuthCoordinator: NSObject, ObservableObject, ASWebAuthenticationPres
             let tokens = try await HaAuth.exchange(base, code)
             guard let refresh = tokens.refresh, !refresh.isEmpty else {
                 busy = false
-                set("Home Assistant didn't return a session token. Check that the dashboard client is allowed.", error: true)
+                set(HaSignInText.unfinished, error: true)
                 return
             }
             var cfg = HaConfigStore.load() ?? HaConfig(baseUrl: "", token: "", entityId: "")
@@ -152,15 +174,16 @@ final class AuthCoordinator: NSObject, ObservableObject, ASWebAuthenticationPres
             await HaAuth.shared.forget()          // drop any stale cached access token
             WidgetCenter.shared.reloadAllTimelines()
             busy = false
-            set("Signed in.", error: false)
+            set(HaSignInText.signedIn, error: false)
             onSignedIn?()
         } catch {
             busy = false
-            set(friendlyError(error), error: true)
+            set(haSignInFailureText(error), error: true)
         }
     }
 
     private func set(_ text: String, error: Bool) { status = text; isError = error }
+    func clearStatus() { set("", error: false) }
 
     // Called by the system on the main thread to find a window to present over.
     nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
