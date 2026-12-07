@@ -63,7 +63,7 @@ public func carChargeShort(_ car: Car?, withPower: Bool, locale: Locale = .curre
     return "Plug status —"
 }
 
-/// "<min>–<max>[ unit]" (en-dash U+2013), prefers precise pressures; bar keeps 1 decimal, else rounds.
+/// "<min>–<max>[ unit]" (en-dash U+2013), or one value when they are equal; prefers precise pressures; bar keeps 1 decimal, else rounds.
 public func beaconTireSummary(_ car: Car?) -> String {
     guard let car else { return "—" }
     let tires: [Double]
@@ -73,7 +73,8 @@ public func beaconTireSummary(_ car: Car?) -> String {
     guard let lo = tires.min(), let hi = tires.max() else { return "—" }
     func f(_ n: Double) -> String { car.pressureUnit.lowercased() == "bar" ? String(format: "%.1f", n) : String(Int(n.rounded())) }
     let unit = car.pressureUnit.isEmpty ? "" : " \(car.pressureUnit)"
-    return "\(f(lo))\u{2013}\(f(hi))\(unit)"
+    // One value when every tire reads the same ("42 psi"); a range only when they differ.
+    return f(lo) == f(hi) ? "\(f(lo))\(unit)" : "\(f(lo))\u{2013}\(f(hi))\(unit)"
 }
 
 // MARK: - Tone / colour

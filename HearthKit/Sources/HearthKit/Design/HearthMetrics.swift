@@ -20,6 +20,8 @@ public enum HearthMetrics {
     public static let pageTitleTop: CGFloat = 8
     /// The left edge of text that sits outside a card (group labels, helper text): the card's inset
     /// plus the distance to where a card's own text would start.
+    /// A row that is part of the row above it (Morning commute under Auto-waitlist) starts this far in.
+    public static let childRowIndent: CGFloat = 24
     public static let labelInset: CGFloat = groupInset + mediumPadding
 
     // Row & card metrics

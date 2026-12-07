@@ -48,10 +48,10 @@ struct ChargePointAlertsPage: View {
     private var everyChargeGroup: some View {
         HearthGroup("Every charge") {
             HearthRow(
-                icon: "bell",
-                hue: .red,
+                icon: "figure.walk",
+                hue: .orange,
                 title: "Your turn",
-                subtitle: "Arrives faster with Faster offers"
+                subtitle: "A plug is yours · arrives faster with Faster offers"
             ) {
                 HearthSwitch(isOn: Binding(
                     get: { cp.alerts.offer },
@@ -68,10 +68,10 @@ struct ChargePointAlertsPage: View {
         VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
             HearthGroup("While Auto runs") {
                 HearthRow(
-                    icon: "checkmark.circle",
-                    hue: .green,
+                    icon: "checkmark.circle.fill",
+                    hue: .orange,
                     title: "Accepted & held",
-                    subtitle: nil
+                    subtitle: "Hearth took the plug for you"
                 ) {
                     HearthSwitch(isOn: Binding(
                         get: { cp.alerts.accepted },
@@ -82,10 +82,10 @@ struct ChargePointAlertsPage: View {
                 .opacity(whileAutoRunsEnabled(autoOn: cp.auto) ? 1.0 : 0.5)
 
                 HearthRow(
-                    icon: "clock.arrow.circlepath",
+                    icon: "calendar.badge.clock",
                     hue: .orange,
                     title: "Snoozed",
-                    subtitle: nil
+                    subtitle: "Held a little longer"
                 ) {
                     HearthSwitch(isOn: Binding(
                         get: { cp.alerts.snoozed },
@@ -97,9 +97,9 @@ struct ChargePointAlertsPage: View {
 
                 HearthRow(
                     icon: "2.circle",
-                    hue: .purple,
+                    hue: .orange,
                     title: "Second offer",
-                    subtitle: nil
+                    subtitle: "Another plug opens"
                 ) {
                     HearthSwitch(isOn: Binding(
                         get: { cp.alerts.second },
@@ -110,9 +110,9 @@ struct ChargePointAlertsPage: View {
                 .opacity(whileAutoRunsEnabled(autoOn: cp.auto) ? 1.0 : 0.5)
             }
 
-            if !whileAutoRunsEnabled(autoOn: cp.auto) {
-                HearthFootnote("Turn on Auto-waitlist to get these.")
-            }
+            HearthFootnote(whileAutoRunsEnabled(autoOn: cp.auto)
+                           ? "Only when you picked Join & auto-run."
+                           : "Turn on Auto-waitlist to get these.")
         }
     }
 
@@ -121,35 +121,14 @@ struct ChargePointAlertsPage: View {
     @ViewBuilder
     private var alwaysSentGroup: some View {
         VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
-            HearthGroup("Always sent") {
-                HearthRow(
-                    icon: "car",
-                    hue: .blue,
-                    title: "Drive now",
-                    subtitle: nil
-                )
-
-                HearthRow(
-                    icon: "arrow.uturn.left",
-                    hue: .orange,
-                    title: "Move your car",
-                    subtitle: nil
-                )
-
-                HearthRow(
-                    icon: "exclamationmark.triangle",
-                    hue: .amber,
-                    title: "Failed action",
-                    subtitle: nil
-                )
-
-                HearthRow(
-                    icon: "lock",
-                    hue: .neutral,
-                    title: "Signed out",
-                    subtitle: nil
-                )
-            }
+            // Not settings: a light line of what always arrives, so it does not read as tappable.
+            HearthSectionLabel("Always sent")
+            HearthInlineFacts([
+                .init("car.fill", "Drive now"),
+                .init("power", "Move your car"),
+                .init("exclamationmark.triangle.fill", "Failed action"),
+                .init("rectangle.portrait.and.arrow.right", "Signed out")
+            ])
 
             HearthFootnote("Hearth sends at most 2 reminders a charge and 1 commute nudge a day.")
         }

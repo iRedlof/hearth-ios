@@ -454,7 +454,12 @@ private struct CarDetailFormatter {
                 CarDetailField("sensor.time_to_full_charge", "Expected full time", .estimate),
                 CarDetailField("sensor.charge_energy_added", "Energy added", .number)
             ]),
-            SectionDefinition(id: "security", title: "Security and openings", fields: [
+            SectionDefinition(id: "location", title: "Location and status", fields: [
+                CarDetailField("device_tracker.location", "Location", .location),
+                CarDetailField("binary_sensor.status", "Vehicle status", .named(["on": "Awake", "off": "Asleep"])),
+                CarDetailField("sensor.odometer", "Odometer", .number)
+            ]),
+            SectionDefinition(id: "security", title: "Security", fields: [
                 CarDetailField("lock.lock", "Lock", .named([
                     "locked": "Locked", "unlocked": "Unlocked", "open": "Open",
                     "locking": "Locking", "unlocking": "Unlocking", "jammed": "Jammed"])),
@@ -468,12 +473,7 @@ private struct CarDetailFormatter {
                 CarDetailField("cover.charge_port_door", "Charge port", .named(cover)),
                 CarDetailField("switch.sentry_mode", "Sentry", .named(["on": "On", "off": "Off"]))
             ]),
-            SectionDefinition(id: "location", title: "Location and vehicle status", fields: [
-                CarDetailField("device_tracker.location", "Location", .location),
-                CarDetailField("binary_sensor.status", "Vehicle status", .named(["on": "Awake", "off": "Asleep"])),
-                CarDetailField("sensor.odometer", "Odometer", .number)
-            ]),
-            SectionDefinition(id: "conditions", title: "Cabin and outside", fields: [
+            SectionDefinition(id: "conditions", title: "Cabin", fields: [
                 CarDetailField("sensor.inside_temperature", "Cabin temperature", .number),
                 CarDetailField("sensor.outside_temperature", "Outside temperature", .number),
                 CarDetailField("climate.climate", "Climate state", .named([

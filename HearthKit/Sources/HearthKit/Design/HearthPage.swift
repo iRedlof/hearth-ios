@@ -126,16 +126,27 @@ private struct HearthCloseButton: ViewModifier {
 private struct HearthSaveButton: ViewModifier {
     let title: String
     let disabled: Bool
+    let prominent: Bool
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         content.toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button(title, action: action)
-                    .font(HearthFont.button.font)
-                    .tint(HearthColor.ink(scheme))
-                    .disabled(disabled)
+                if prominent {
+                    // The one thing the sheet is for: filled, as Android's primary Save.
+                    Button(title, action: action)
+                        .font(HearthFont.button.font)
+                        .buttonStyle(.borderedProminent)
+                        .tint(HearthColor.ink(scheme))
+                        .foregroundStyle(HearthColor.onAccent(scheme))
+                        .disabled(disabled)
+                } else {
+                    Button(title, action: action)
+                        .font(HearthFont.button.font)
+                        .tint(HearthColor.ink(scheme))
+                        .disabled(disabled)
+                }
             }
         }
     }
@@ -154,9 +165,9 @@ extension View {
     }
 
     /// "Save" at the top right of an editor.
-    public func hearthSaveButton(_ title: String = "Save", disabled: Bool = false,
+    public func hearthSaveButton(_ title: String = "Save", disabled: Bool = false, prominent: Bool = false,
                                  action: @escaping () -> Void) -> some View {
-        modifier(HearthSaveButton(title: title, disabled: disabled, action: action))
+        modifier(HearthSaveButton(title: title, disabled: disabled, prominent: prominent, action: action))
     }
 }
 
@@ -224,6 +235,30 @@ public struct HearthValueRow: View {
     }
 
     public var body: some View {
+        // Label and value on one line when they fit and there is no note; otherwise stacked.
+        ViewThatFits(in: .horizontal) {
+            if note == nil {
+                HStack(alignment: .firstTextBaseline, spacing: HearthMetrics.smallPadding) {
+                    Text(label)
+                        .font(HearthFont.rowTitle.font)
+                        .foregroundStyle(HearthColor.sub(scheme))
+                    Spacer(minLength: HearthMetrics.smallPadding)
+                    Text(value)
+                        .font(HearthFont.rowTitle.font)
+                        .foregroundStyle(HearthColor.ink(scheme))
+                }
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, HearthMetrics.rowSidePadding)
+                .padding(.vertical, HearthMetrics.mediumPadding)
+                .accessibilityElement(children: .combine)
+            }
+            stacked
+        }
+    }
+
+    private var stacked: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
                 .font(HearthFont.subtitle.font)

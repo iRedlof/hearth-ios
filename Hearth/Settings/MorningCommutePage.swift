@@ -24,10 +24,10 @@ struct MorningCommutePage: View {
             // Two toggle rows in one card
             HearthGroup {
                 HearthRow(
-                    icon: "figure.run",
+                    icon: "figure.walk",
                     hue: .blue,
                     title: "Auto-join on my commute",
-                    subtitle: "Weekday mornings, when Home Assistant sees you ~30 min from work, Hearth joins in auto-run"
+                    subtitle: commuteRowSubtitle(enabled: autojoinEnabled)
                 ) {
                     HearthSwitch(isOn: Binding(
                         get: { autojoinEnabled },
@@ -47,9 +47,10 @@ struct MorningCommutePage: View {
                     ))
                 }
 
+                // A part of Auto-join: indented under it, as on Android.
                 HearthRow(
-                    icon: "checkmark.rectangle.portrait",
-                    hue: .purple,
+                    icon: "calendar.badge.clock",
+                    hue: .blue,
                     title: "Check before I leave",
                     subtitle: "At the door, asks you to sign in if Join would run out"
                 ) {
@@ -69,6 +70,7 @@ struct MorningCommutePage: View {
                         }
                     ))
                 }
+                .padding(.leading, HearthMetrics.childRowIndent)
             }
 
             // Notifications denied banner

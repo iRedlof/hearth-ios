@@ -126,7 +126,7 @@ struct CardStyleTests {
 
     @Test("Summary reads like Android's settings row")
     func summary() {
-        #expect(CardStyle.default.summary == "Status colours")
+        #expect(CardStyle.default.summary == "By state")
         #expect(CardStyle(background: .colour(.plum), textSize: .larger, smallPrint: true).summary == "Plum · Larger")
         #expect(CardStyle(background: .black, textSize: .smaller, smallPrint: false).summary
             == "Black · Smaller · no small print")
@@ -150,15 +150,14 @@ struct CardStyleScopeTests {
             == "Its own: Plum · Larger")
     }
 
-    @Test("The Background helper speaks for every card: none is singled out as a Beacon card")
-    func backgroundHelper() {
-        #expect(cardStyleBackgroundHelper.contains("each card"))
-        #expect(cardStyleBackgroundHelper.contains("body"))
-        #expect(cardStyleBackgroundHelper.contains("rail"))
-        #expect(cardStyleBackgroundHelper.contains("ChargePoint keeps its orange rail"))
-        for name in ["Alarm", "Thermostat", "Car "] {
-            #expect(!cardStyleBackgroundHelper.contains(name))
-        }
+    @Test("The Background line says what the picked option does, Android's way")
+    func backgroundLine() {
+        #expect(cardStyleBackgroundLine(.status).hasPrefix("By state: "))
+        #expect(cardStyleBackgroundLine(.colour(.ocean)).hasPrefix("Colour: "))
+        #expect(cardStyleBackgroundLine(.black).hasPrefix("Black: "))
+        #expect(cardStyleAppliesLine(count: 6) == "Applies to all 6 cards")
+        #expect(CardSmallPrintText.subtitle(thisCard: true).contains("this card"))
+        #expect(cardStylePreviewOrder([.car, .alarm, .chargePoint]) == [.alarm, .car, .chargePoint])
     }
 
     @Test("Helper text names the card being styled")

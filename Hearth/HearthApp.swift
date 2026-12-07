@@ -129,6 +129,7 @@ struct ContentView: View {
     private let inertTabs: Bool
     /// Leave-by times and Travel days open as bottom sheets of the same height.
     private static let featureSheetHeight: CGFloat = 520
+    private static let safetySheetHeight: CGFloat = 440
 
     init(carReadingsRuntime: CarReadingsRuntime? = nil, inertTabs: Bool = false) {
         self.carReadingsRuntime = carReadingsRuntime
@@ -275,7 +276,8 @@ struct ContentView: View {
                         #if DEBUG
                         recordCarTransition("settingsStarted", original: request, transitionID: sheet.id)
                         #endif
-                        presentedSheet = nil
+                        // "Widget settings": the Car widget's own page.
+                        presentedSheet = inertTabs ? nil : .widgetPage(.car, UUID())
                     },
                     onReconnect: {
                         guard presentedSheet?.id == sheet.id else { return }
@@ -301,7 +303,8 @@ struct ContentView: View {
                 .id(sheet.id)
             case .chargePointPage(let initialRoute, _):
                 NavigationStack {
-                    ChargePointPage(initialRoute: initialRoute, runtime: LiveSettingsRuntime.shared)
+                    ChargePointPage(initialRoute: initialRoute, runtime: LiveSettingsRuntime.shared,
+                                    onRoute: handleHomeRoute)
                         .hearthCloseButton {
                             guard presentedSheet?.id == sheet.id else { return }
                             presentedSheet = nil
@@ -387,6 +390,9 @@ struct ContentView: View {
                             presentedSheet = nil
                         }
                 }
+                // Sized to its content, Home showing above it (as Android's short sheet).
+                .presentationDetents([.height(Self.safetySheetHeight), .large])
+                .presentationDragIndicator(.visible)
                 .id(sheet.id)
             case .goodnight(_):
                 NavigationStack {

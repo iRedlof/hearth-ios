@@ -12,7 +12,8 @@ struct ThermostatControlsScreen: View {
 
     var body: some View {
         NavigationStack {
-            HearthPage(model.session?.shownEnvelope.snapshot.name ?? "Thermostat",
+            // The widget's name, and one "Last check" line, as Android's readings page.
+            HearthPage(widgetDisplayName(custom: WidgetNameStore.name(for: .thermostat), kindDefault: "Thermostat"),
                        subtitle: model.session.map(savedReading)) {
                 if let session = model.session {
                     if let message = recovery(session) {
@@ -42,7 +43,10 @@ struct ThermostatControlsScreen: View {
                 } else {
                     HearthGroup { HearthTextRow(model.explanation ?? "Opening saved readings…") }
                 }
-                Button("Open Settings", action: onSettings).hearthInline()
+                Button("Open Settings", action: onSettings)
+                    .hearthInk()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, HearthMetrics.groupInset)
             }
             .hearthCloseButton(action: onClose)
             .confirmationDialog(model.picker?.title ?? "", isPresented: Binding(
@@ -64,7 +68,7 @@ struct ThermostatControlsScreen: View {
     /// Under the title: when the readings on this page were saved.
     private func savedReading(_ session: ThermostatRouteSession) -> String {
         guard let date = thermostatSavedObservation(session.shownEnvelope.presentation) else { return "No saved reading" }
-        return "Saved reading · \(thermostatObservationText(date))"
+        return readingsLastCheckLine(date)
     }
 
     private func recovery(_ session: ThermostatRouteSession) -> String? {

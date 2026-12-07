@@ -32,6 +32,7 @@ struct HomeView: View {
     @State private var lastContact = HaContactStore.lastContact()
     @State private var pausedSince = HaContactStore.pausedSince()
     @State private var notificationsAllowed = true
+    @State private var haOffline = false
     @ObservedObject private var refreshSignal = RefreshSignal.shared
 
     @Environment(\.colorScheme) private var scheme
@@ -69,9 +70,12 @@ struct HomeView: View {
                 ConnectionsSection(
                     ha: ha,
                     cp: cpStatus,
-                    haSubtitle: haConnectionSubtitle(ha, homeName: homeName, lastContact: lastContact,
-                                                     pausedSince: pausedSince, now: Date()),
+                    haSubtitle: haOffline && ha == .connected
+                        ? haOfflineSubtitle(host: URL(string: config.baseUrl)?.host ?? "", lastContact: lastContact)
+                        : haConnectionSubtitle(ha, homeName: homeName, lastContact: lastContact,
+                                               pausedSince: pausedSince, now: Date()),
                     cpSubtitle: cpConnectionSubtitle(cpStatus, site: cp?.site, plugsFree: cp?.plugsFree),
+                    haOffline: haOffline && ha == .connected,
                     onTap: onRoute
                 )
 
@@ -238,9 +242,16 @@ struct HomeView: View {
     private func loadHomeDetails(now: Date) async {
         let status = haConnectionStatus(config)
         pausedSince = HaContactStore.syncPaused(status, now: now)
-        if status == .connected, let json = try? await HaClient(config).configJson() {
-            // A failed read keeps the name already known; it is not worth an error on Home.
-            HaContactStore.saveHomeName(haLocationName(configJson: json) ?? homeName)
+        if status == .connected {
+            do {
+                let json = try await HaClient(config).configJson()
+                HaContactStore.saveHomeName(haLocationName(configJson: json) ?? homeName)
+                haOffline = false
+            } catch {
+                // Unreachable is said on the row (Offline); any other failure keeps the name known.
+                NSLog("[Home] Home Assistant check failed: \(error)")
+                haOffline = haUnreachable(error)
+            }
         }
         homeName = HaContactStore.homeName()
         lastContact = HaContactStore.lastContact()

@@ -177,6 +177,22 @@ final class HearthCaseRenderTests: XCTestCase {
         }
     }
 
+    /// Home and the Look pages in each case (the settings-style review and Home's Card style row),
+    /// 4 launches a case.
+    private func lookPages(_ cases: [String]) {
+        for demoCase in cases {
+            page(demoCase, "02-home", [], shows: "Home")
+            page(demoCase, "06-addgallery", ["-addGallery"], shows: "Add a widget gallery")
+            page(demoCase, "06-cardstyle", ["-cardStyle"], shows: "Card style (All cards)")
+            page(demoCase, "06-cardstyle-chargepoint", ["-cardStyle", "chargePoint"],
+                 shows: "Card style for the ChargePoint widget")
+        }
+    }
+
+    func testCase12LookPagesA() { lookPages(["chargepointOnly", "haWithoutAlarm", "lockOnly"]) }
+    func testCase12LookPagesB() { lookPages(["offline", "discoveryFailed", "pickerMissing"]) }
+    func testCase12LookPagesC() { lookPages(["pickerOverLimit", "pickers"]) }
+
     func testCase11HomePagesA() { homePages(["chargepointOnly", "haWithoutAlarm", "lockOnly", "offline"]) }
     func testCase11HomePagesB() { homePages(["discoveryFailed", "pickerMissing", "pickerOverLimit", "pickers"]) }
 

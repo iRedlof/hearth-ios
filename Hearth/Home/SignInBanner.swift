@@ -15,7 +15,7 @@ struct SignInBanner: View {
     }
 
     var body: some View {
-        HearthBanner(icon: "lock.fill", title: title, detail: detail, actionTitle: "Sign in", action: onFix, tiled: true)
+        HearthBanner(icon: "lock.fill", title: title, detail: detail, actionTitle: "Sign in", tiled: true, action: onFix)
     }
 }
 

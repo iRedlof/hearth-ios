@@ -61,3 +61,11 @@ public func haSignOutConsequence(pausesCount: Int) -> String? {
     guard pausesCount > 0 else { return nil }
     return "Pauses \(pausesCount) \(pausesCount == 1 ? "widget" : "widgets")"
 }
+
+/// A readings page's one freshness line: "Last check Tue, Oct 20 · 9:41 AM" (no year, no seconds).
+public func readingsLastCheckLine(_ date: Date, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
+    var day = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale, timeZone: timeZone)
+    day = day.weekday(.abbreviated).month(.abbreviated).day()
+    let time = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone)
+    return "Last check \(date.formatted(day)) · \(date.formatted(time))"
+}

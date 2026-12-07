@@ -161,23 +161,23 @@ struct HomeAssistantPage: View {
         } else {
             switch status {
             case .connected:
-                HaStatusHero(tone: .mint, icon: "house.fill", word: status.label,
+                SplitStatusHero(tone: .mint, icon: "house.fill", word: status.label,
                              detail: lastContact.map { homeAgoText(since: $0, now: Date()) },
                              title: homeName ?? HaPageText.product,
                              counts: heroCounts) {
-                    HaHeroKey(title: checking ? "Checking…" : "Check connection", icon: "arrow.clockwise",
+                    HeroPillKey(title: checking ? "Checking…" : "Check connection", icon: "arrow.clockwise",
                               busy: checking) { Task { await checkConnection() } }
                 }
             case .needsSignIn:
-                HaStatusHero(tone: .yellow, icon: "lock.fill", word: status.label,
+                SplitStatusHero(tone: .yellow, icon: "lock.fill", word: status.label,
                              detail: pausedSince.map { "since \(HearthTimeFormatter.shortTime($0))" },
                              title: pausedWidgetCount(haWidgetCount), note: HaPageText.lastReading) {
-                    HaHeroKey(title: "Sign in again", icon: "arrow.right.to.line", prominent: true) { showSignIn = true }
+                    HeroPillKey(title: "Sign in again", icon: "arrow.right.to.line", prominent: true) { showSignIn = true }
                 }
             case .notSetUp:
-                HaStatusHero(tone: .offline, icon: "house.fill", word: status.label, detail: nil,
+                SplitStatusHero(tone: .offline, icon: "house.fill", word: status.label, detail: nil,
                              title: HaPageText.product, note: HaPageText.setUpNote) {
-                    HaHeroKey(title: "Connect", icon: "arrow.right.to.line", prominent: true) { showSignIn = true }
+                    HeroPillKey(title: "Connect", icon: "arrow.right.to.line", prominent: true) { showSignIn = true }
                 }
             }
         }
@@ -187,23 +187,23 @@ struct HomeAssistantPage: View {
     @ViewBuilder
     private func overrideHero(_ presentation: HeroPresentation) -> some View {
         if presentation.tone == .ok {
-            HaStatusHero(tone: .mint, icon: "checkmark.circle.fill", word: presentation.word,
+            SplitStatusHero(tone: .mint, icon: "checkmark.circle.fill", word: presentation.word,
                          detail: HomeRowText.justNow, title: homeName ?? HaPageText.product, counts: heroCounts) {
-                HaHeroKey(title: "Check connection", icon: "arrow.clockwise") { Task { await checkConnection() } }
+                HeroPillKey(title: "Check connection", icon: "arrow.clockwise") { Task { await checkConnection() } }
             }
         } else {
-            HaStatusHero(tone: .offline, icon: "cloud.slash.fill", word: presentation.word,
+            SplitStatusHero(tone: .offline, icon: "cloud.slash.fill", word: presentation.word,
                          detail: lastContact.map { "last updated \(HearthTimeFormatter.shortTime($0))" },
                          title: "Can't reach \(prettyHost(config?.baseUrl ?? ""))", note: HaPageText.offlineNote) {
-                HaHeroKey(title: checking ? "Checking…" : "Try again", icon: "arrow.clockwise", busy: checking) {
+                HeroPillKey(title: checking ? "Checking…" : "Try again", icon: "arrow.clockwise", busy: checking) {
                     Task { await checkConnection() }
                 }
             }
         }
     }
 
-    private var heroCounts: [HaHeroCount] {
-        var counts: [HaHeroCount] = []
+    private var heroCounts: [HeroCount] {
+        var counts: [HeroCount] = []
         if let entityCount { counts.append(.init(value: "\(entityCount)", label: "entities")) }
         counts.append(.init(value: "\(haWidgetCount)", label: haWidgetCount == 1 ? "widget" : "widgets"))
         return counts

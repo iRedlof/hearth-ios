@@ -11,13 +11,18 @@ public struct HearthBanner: View {
     private let action: (() -> Void)?
     /// The icon in an amber tile, like the row icons (the Home sign-in banner, as on Android).
     private let tiled: Bool
+    /// The detail in amber (what is paused). A settings sheet's warning keeps it in the secondary
+    /// grey: amber is for the icon and the fill.
+    private let detailWarn: Bool
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(icon: String, title: String, detail: String? = nil,
-                actionTitle: String? = nil, action: (() -> Void)? = nil, tiled: Bool = false) {
+                actionTitle: String? = nil, detailWarn: Bool = true, tiled: Bool = false,
+                action: (() -> Void)? = nil) {
         self.tiled = tiled
+        self.detailWarn = detailWarn
         self.icon = icon
         self.title = title
         self.detail = detail
@@ -71,7 +76,7 @@ public struct HearthBanner: View {
                 if let detail {
                     Text(detail)
                         .font(HearthFont.subtitle.font)
-                        .foregroundStyle(HearthColor.amber(scheme))
+                        .foregroundStyle(detailWarn ? HearthColor.amber(scheme) : HearthColor.sub(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

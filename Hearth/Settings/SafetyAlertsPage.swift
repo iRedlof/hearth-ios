@@ -62,7 +62,8 @@ struct SafetyAlertsPage: View {
             icon: "bell.slash.fill",
             title: "Notifications are off for Hearth",
             detail: "Safety alerts can't reach you",
-            actionTitle: "Turn on"
+            actionTitle: "Turn on",
+            detailWarn: false
         ) {
             handleNotificationPermission()
         }
@@ -72,7 +73,7 @@ struct SafetyAlertsPage: View {
 
     private var failureDescriptionSection: some View {
         HearthFootnote("Tells you when the garage won't close, a lock won't lock or the alarm won't arm.",
-                       icon: "shield.checkered")
+                       icon: "shield.fill")
     }
 
     private var retryDescriptionSection: some View {

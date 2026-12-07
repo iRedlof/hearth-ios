@@ -23,10 +23,10 @@ struct EveryDaySection: View {
                 subtitle: goodnightSubtitle)
             row(.routines, icon: "sparkle", hue: .purple, title: "Routines", subtitle: routinesSubtitle)
             row(.leaveBy, icon: "figure.walk", hue: .blue, title: "Leave-by",
-                subtitle: leaveByRowSubtitle(enabled: HouseFeaturesStore.leaveByEnabled,
+                subtitle: leaveByRowSubtitle(enabled: HouseFeaturesStore.leaveByEnabled && CalendarAccess.canRead,
                                              minutes: HouseFeaturesStore.leaveByMinutes))
             row(.travelDays, icon: "suitcase.rolling.fill", hue: .green, title: "Travel days",
-                subtitle: travelDaysRowSubtitle(enabled: HouseFeaturesStore.travelEnabled))
+                subtitle: travelDaysRowSubtitle(enabled: HouseFeaturesStore.travelEnabled && CalendarAccess.canRead))
             let safety = safetyAlertsRowSubtitle(enabled: HouseFeaturesStore.safetyEnabled,
                                                  notificationsAllowed: notificationsAllowed)
             row(.safetyAlerts, icon: HearthGlyph.shieldHouse, hue: .red, title: "Safety alerts",

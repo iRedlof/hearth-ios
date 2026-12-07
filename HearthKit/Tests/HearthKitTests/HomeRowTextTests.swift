@@ -77,7 +77,7 @@ struct HomeRowTextTests {
 
     @Test("Card style row: style and size")
     func cardStyle() {
-        #expect(cardStyleRowSummary(.default) == "Status colours · Normal")
+        #expect(cardStyleRowSummary(.default) == "By state · Normal")
         let plum = CardStyle(background: .colour(.plum), textSize: .larger, smallPrint: false)
         #expect(cardStyleRowSummary(plum) == "Plum · Larger · no small print")
     }
@@ -101,5 +101,80 @@ struct HaPageTextTests {
         #expect(haSignOutConsequence(pausesCount: 5) == "Pauses 5 widgets")
         #expect(haSignOutConsequence(pausesCount: 1) == "Pauses 1 widget")
         #expect(haSignOutConsequence(pausesCount: 0) == nil)
+    }
+}
+
+@Suite("Settings words for ChargePoint and the calendar sheets")
+struct CpRowTextTests {
+    @Test("offline Home Assistant row matches the page's Offline hero")
+    func offline() {
+        #expect(haOfflineSubtitle(host: "home.example.com", lastContact: nil) == "Can't reach home.example.com")
+        #expect(haOfflineSubtitle(host: "home.example.com", lastContact: Date(timeIntervalSince1970: 0),
+                                  locale: Locale(identifier: "en_US")).hasPrefix("Can't reach home.example.com · last updated "))
+        #expect(haUnreachable(URLError(.cannotConnectToHost)))
+        #expect(!haUnreachable(HaError("Home Assistant replied 500", code: 500)))
+    }
+
+    @Test("ChargePoint rows")
+    func cpRows() {
+        #expect(cpAlertsRowSubtitle(CpAlertPrefs()) == "1 every charge · 3 while Auto runs")
+        #expect(cpAlertsRowSubtitle(CpAlertPrefs(offer: false, accepted: false, snoozed: false, second: false)) == "All off")
+        #expect(cpPlaceRowSubtitle(name: "Office", address: "100 Example Street, Example city, WA") == "Office · 100 Example Street")
+        #expect(cpPlaceRowSubtitle(name: "Office", address: "") == "Office")
+        #expect(cpSignInLeftText(minutesLeft: 99) == "1 h 39 m")
+        #expect(cpSignInLeftText(minutesLeft: 45) == "45 m")
+        #expect(commuteRowSubtitle(enabled: false) == "Off · join the waitlist yourself")
+        #expect(commuteRowSubtitle(enabled: true).hasPrefix("On · "))
+    }
+
+    @Test("calendar rows stay off and say they will ask until the calendar can be read")
+    func calendarRows() {
+        #expect(calendarRowSubtitle(enabled: true, canRead: false, onDetail: "x", offDetail: "y")
+                == "Off · needs calendar access, asks when you turn it on")
+        #expect(calendarRowSubtitle(enabled: true, canRead: true, onDetail: "20 min before events", offDetail: "y")
+                == "On · 20 min before events")
+        #expect(calendarRowSubtitle(enabled: false, canRead: true, onDetail: "x", offDetail: "checks the house")
+                == "Off · checks the house")
+    }
+}
+
+@Suite("Widget page words")
+struct WidgetPageWordsTests {
+    @Test("picked names fit one line, else 'and N more'")
+    func names() {
+        #expect(pickedNamesSummary([]) == "None")
+        #expect(pickedNamesSummary(["Kitchen", "Porch"]) == "Kitchen, Porch")
+        #expect(pickedNamesSummary(["Garage door", "Main door", "Deck door", "Pantry door"]) == "Garage door, Main door and 2 more")
+        #expect(pickedNamesSummary(["A very long single name that is long"]) == "A very long single name that is long")
+    }
+
+    @Test("Goodnight row on a widget page")
+    func goodnight() {
+        #expect(widgetGoodnightSubtitle(enabled: true, hours: "9 PM–5 AM", keepOn: nil) == "On · 9 PM–5 AM · uses this widget's Home key")
+        #expect(widgetGoodnightSubtitle(enabled: true, hours: "x", keepOn: ["Porch"]) == "On · keeps Porch on at night")
+        #expect(widgetGoodnightSubtitle(enabled: false, hours: "x", keepOn: nil).hasPrefix("Off · "))
+    }
+
+    @Test("equal tire pressures read as one value")
+    func tires() {
+        func car(_ tires: [Int]) -> Car {
+            Car(name: "Stargate", battery: nil, range: nil, unit: "mi", chargeState: nil, plugged: false,
+                chargerKw: nil, fullAt: nil, limit: nil, locked: nil, open: [], tireWarning: false, sentry: false,
+                place: nil, inside: nil, tempUnit: "°F", awake: nil, since: nil, tires: tires, pressureUnit: "psi")
+        }
+        #expect(beaconTireSummary(car([42, 42, 42, 42])) == "42 psi")
+        #expect(beaconTireSummary(car([41, 42, 42, 42])) == "41\u{2013}42 psi")
+    }
+}
+
+@Suite("Readings pages")
+struct ReadingsWordsTests {
+    @Test("one Last check line, no year or seconds")
+    func lastCheck() {
+        let date = Date(timeIntervalSince1970: 1_792_481_460) // 2026-10-20 07:31 UTC
+        let line = readingsLastCheckLine(date, locale: Locale(identifier: "en_US"), timeZone: TimeZone(identifier: "UTC")!)
+        #expect(line.hasPrefix("Last check Tue, Oct 20"))
+        #expect(line.hasSuffix("AM"))
+        #expect(!line.contains("2026"))
     }
 }

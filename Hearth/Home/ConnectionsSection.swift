@@ -9,6 +9,8 @@ struct ConnectionsSection: View {
     private let cp: CpConnectionStatus
     private let haSubtitle: String
     private let cpSubtitle: String
+    /// Home Assistant did not answer the last check: the row says Offline, as the page does.
+    private let haOffline: Bool
     private let onTap: (HomeRoute) -> Void
 
     init(
@@ -16,12 +18,14 @@ struct ConnectionsSection: View {
         cp: CpConnectionStatus,
         haSubtitle: String? = nil,
         cpSubtitle: String? = nil,
+        haOffline: Bool = false,
         onTap: @escaping (HomeRoute) -> Void
     ) {
         self.ha = ha
         self.cp = cp
         self.haSubtitle = haSubtitle ?? haConnectionSubtitle(ha, homeName: nil, lastContact: nil, pausedSince: nil, now: Date())
         self.cpSubtitle = cpSubtitle ?? cpConnectionSubtitle(cp, site: nil, plugsFree: nil)
+        self.haOffline = haOffline
         self.onTap = onTap
     }
 
@@ -36,7 +40,11 @@ struct ConnectionsSection: View {
                     title: "Home Assistant",
                     subtitle: haSubtitle
                 ) {
-                    StatusPill(ha.label, tone: ha.tone)
+                    if haOffline {
+                        StatusPill(haHeroOffline().word, tone: haHeroOffline().tone)
+                    } else {
+                        StatusPill(ha.label, tone: ha.tone)
+                    }
                 }
             }
             .buttonStyle(.plain)

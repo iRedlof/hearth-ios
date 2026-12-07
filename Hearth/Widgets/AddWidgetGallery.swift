@@ -24,7 +24,7 @@ struct AddWidgetGallery: View {
     }
 
     var body: some View {
-        HearthPage("Add a widget") {
+        HearthPage("Add a widget", subtitle: "Pick one to see it and add it to your home screen.") {
             // Top banner when HA not set up
             if config == nil || (config?.baseUrl.isEmpty ?? true) {
                 connectBanner
@@ -61,11 +61,18 @@ struct AddWidgetGallery: View {
 
     // MARK: - Category Section
 
+    /// Two columns of cards, each widget large enough to read (Android's gallery).
     private func categorySection(_ category: AddCategory) -> some View {
-        HearthGroup(category.rawValue) {
-            ForEach(widgetsInCategory(category), id: \.self) { kind in
-                widgetCard(kind)
+        VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
+            HearthSectionLabel(category.rawValue)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: GalleryCard.gap, alignment: .top),
+                                GridItem(.flexible(), spacing: GalleryCard.gap, alignment: .top)],
+                      alignment: .leading, spacing: GalleryCard.gap) {
+                ForEach(widgetsInCategory(category), id: \.self) { kind in
+                    widgetCard(kind)
+                }
             }
+            .padding(.horizontal, HearthMetrics.groupInset)
         }
     }
 
@@ -75,40 +82,42 @@ struct AddWidgetGallery: View {
         Button {
             onPick(kind)
         } label: {
-            HStack(alignment: .top, spacing: 14) {
-                // Mini specimen (small preview)
+            VStack(alignment: .leading, spacing: 6) {
                 if let previewKind = previewKind(for: kind) {
                     miniSpecimen(previewKind)
-                        .frame(width: WidgetThumbnail.slot.width, height: WidgetThumbnail.slot.height)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .frame(width: GalleryCard.preview.width, height: GalleryCard.preview.height)
+                        .clipShape(RoundedRectangle(cornerRadius: GalleryCard.previewRadius, style: .continuous))
                 }
 
-                // Title, description, and status chip in one left-aligned column.
-                // The chip sits BELOW the description so "Needs Home Assistant" /
-                // "Needs ChargePoint" gets the full text-column width (never truncates to
-                // "Needs…") without starving the title/description into per-word wrapping.
-                VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
                     Text(kind.displayName)
-                        .font(HearthFont.rowTitle.font)
+                        .font(HearthFont.rowTitle.font.weight(.medium))
                         .foregroundStyle(HearthColor.ink(scheme))
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Text(description(for: kind))
-                        .font(HearthFont.subtitle.font)
+                        .lineLimit(1)
+                    // The pictures draw sample data, not the person's own.
+                    Text("Example")
+                        .font(HearthFont.caption.font)
                         .foregroundStyle(HearthColor.sub(scheme))
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    chip(for: kind)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(HearthColor.tint(scheme)))
                 }
 
-                Spacer(minLength: 0)
+                Text(description(for: kind))
+                    .font(HearthFont.subtitle.font)
+                    .foregroundStyle(HearthColor.sub(scheme))
+                    .fixedSize(horizontal: false, vertical: true)
+
+                chip(for: kind)
             }
-            .padding(.horizontal, HearthMetrics.rowSidePadding)
-            .padding(.vertical, HearthMetrics.mediumPadding)
-            .frame(minHeight: HearthMetrics.rowMinHeight)
+            .padding(GalleryCard.padding)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(HearthColor.card(scheme))
+            .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.groupRadius, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Mini Specimen
@@ -126,7 +135,8 @@ struct AddWidgetGallery: View {
             CarWidgetPresentation(payload: CarParityInputs.productionPayload("parked"))
                 .widgetThumbnail()
         case .alarm:
-            AlarmBeaconView(AlarmParityInputs.snapshot("disarmed"))
+            // The approved house layout: Garage as a body row, the other doors in the rail's table.
+            AlarmBeaconView(AlarmParityInputs.snapshot("garage_closed"))
                 .widgetThumbnail()
         case .thermostat:
             ThermostatBeaconView(ThermostatParityInputs.payload("auto"))
@@ -154,47 +164,58 @@ struct AddWidgetGallery: View {
 
     // MARK: - Chip
 
+    /// A small chip, caption height: "✓ Added", or what it still needs.
     @ViewBuilder
     private func chip(for kind: HomeWidgetKind) -> some View {
-        let chip = addWidgetChip(kind: kind, config: config ?? .empty, cpSignedIn: cpSignedIn)
-        switch chip {
-        case .added:
-            StatusPill("Added", tone: .ok)
-        case .ready:
-            StatusPill("Ready to set up", tone: .ok)
-        case .needsHA:
-            StatusPill("Needs Home Assistant", tone: .neutral)
-        case .needsCP:
-            StatusPill("Needs ChargePoint", tone: .neutral)
+        switch addWidgetChip(kind: kind, config: config ?? .empty, cpSignedIn: cpSignedIn) {
+        case .added: smallChip("Added", icon: "checkmark", tone: .ok)
+        case .ready: smallChip("Ready to set up", icon: nil, tone: .ok)
+        case .needsHA: smallChip("Needs Home Assistant", icon: nil, tone: .neutral)
+        case .needsCP: smallChip("Needs ChargePoint", icon: nil, tone: .neutral)
         }
+    }
+
+    private func smallChip(_ label: String, icon: String?, tone: StatusTone) -> some View {
+        HStack(spacing: 3) {
+            if let icon {
+                Image(systemName: icon).font(HearthFont.caption.font.weight(.bold)).accessibilityHidden(true)
+            }
+            Text(label).font(HearthFont.caption.font.weight(.medium)).lineLimit(1)
+        }
+        .foregroundStyle(tone.ink(scheme))
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2)
+        .background(Capsule().fill(tone.bg(scheme)))
     }
 
     // MARK: - Helpers
 
+    /// Android's order: Alarm, Thermostat, Lights, Favourites, Quick actions; then the others.
     private func widgetsInCategory(_ category: AddCategory) -> [HomeWidgetKind] {
-        HomeWidgetKind.allCases.filter { addWidgetCategory($0) == category }
+        let order: [HomeWidgetKind] = [.alarm, .thermostat, .lights, .favourites, .quick, .activity, .battery, .car, .chargePoint]
+        return order.filter { addWidgetCategory($0) == category }
     }
 
     private func description(for kind: HomeWidgetKind) -> String {
         switch kind {
         case .car:
-            return "Car status and readings"
+            return "Charge, range, locks"
         case .alarm:
             return "Arm and disarm, front door and garage"
         case .thermostat:
-            return "Control your thermostat"
+            return "Temperature and mode"
         case .quick:
-            return "Quick actions and scripts"
+            return "One-tap scenes like Movie time"
         case .lights:
-            return "Control your lights"
+            return "Only lights that are on"
         case .favourites:
-            return "Favourite scenes and automations"
+            return "Any switch you pick"
         case .activity:
-            return "Recent activity and events"
+            return "What happened at home today"
         case .battery:
-            return "Battery levels for all devices"
+            return "Lowest batteries first"
         case .chargePoint:
-            return "EV charging status and control"
+            return "Work charger waitlist"
         }
     }
 
@@ -307,14 +328,26 @@ private final class InertWidgetPreviewController: UIHostingController<AnyView> {
 /// A widget drawn at its real size and then shrunk as a picture. Scaling alone (the old
 /// `.scaleEffect(0.38)`) left the widget laying itself out inside the 60pt slot first, which
 /// produced the squashed, unreadable thumbnails.
+/// A gallery card: two to a row, the widget drawn as wide as the card.
+private enum GalleryCard {
+    static let gap: CGFloat = 12
+    static let padding: CGFloat = 8
+    static let previewRadius: CGFloat = 12
+    /// The picture's size: half the page less the gap and the card's padding, at the widget's own shape.
+    static var preview: CGSize {
+        let width = (UIScreen.main.bounds.width - 2 * HearthMetrics.groupInset - gap) / 2 - 2 * padding
+        return CGSize(width: width, height: width * WidgetThumbnail.natural.height / WidgetThumbnail.natural.width)
+    }
+}
+
 enum WidgetThumbnail {
-    /// The slot every row reserves. Every widget is medium, so each thumbnail fills it the same way.
-    static let slot = CGSize(width: 96, height: 60)
+    /// The slot a gallery card reserves. Every widget is medium, so each thumbnail fills it the same way.
+    static var slot: CGSize { GalleryCard.preview }
 
     /// The medium Home Screen widget at its largest (a 428pt-wide iPhone or wider).
     static let natural = CGSize(width: 364, height: 170)
 
-    static let scale = min(slot.width / natural.width, slot.height / natural.height)
+    static var scale: CGFloat { min(slot.width / natural.width, slot.height / natural.height) }
 }
 
 private extension View {

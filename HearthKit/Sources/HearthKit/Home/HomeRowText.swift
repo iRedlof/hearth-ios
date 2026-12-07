@@ -139,8 +139,54 @@ public func pausedWidgetCount(_ count: Int) -> String {
 }
 
 /// Card style's row: "<background> · <text size>", with "no small print" when it is off. iOS has
-/// no corner setting, so where Android says "Glass · Round · Normal" iOS says "Status colours · Normal".
+/// no corner setting, so where Android says "Glass · Round · Normal" iOS says "By state · Normal".
 public func cardStyleRowSummary(_ style: CardStyle) -> String {
     let parts = [style.background.label, style.textSize.label, style.smallPrint ? nil : "no small print"]
     return parts.compactMap { $0 }.joined(separator: HomeRowText.separator)
+}
+
+/// Morning commute, state first: "On · weekday mornings, Hearth joins ~30 min from work" /
+/// "Off · join the waitlist yourself".
+public func commuteRowSubtitle(enabled: Bool) -> String {
+    enabled ? "On · weekday mornings, Hearth joins ~30 min from work" : "Off · join the waitlist yourself"
+}
+
+/// The ChargePoint Alerts row: how many are on in each part of a charge, "1 every charge · 3 while Auto runs".
+public func cpAlertsRowSubtitle(_ prefs: CpAlertPrefs) -> String {
+    let everyCharge = [prefs.offer].filter { $0 }.count
+    let whileAuto = [prefs.accepted, prefs.snoozed, prefs.second].filter { $0 }.count
+    if everyCharge + whileAuto == 0 { return "All off" }
+    return "\(everyCharge) every charge · \(whileAuto) while Auto runs"
+}
+
+/// The ChargePoint Place row: the place and its street, so it is recognisable ("Office · 100 Example Street").
+public func cpPlaceRowSubtitle(name: String, address: String) -> String {
+    let street = address.split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+    return street.isEmpty ? name : name + " · " + street
+}
+
+/// "1 h 39 m" / "45 m": how long the ChargePoint sign-in is good for, for the hero.
+public func cpSignInLeftText(minutesLeft: Int) -> String {
+    let minutes = max(0, minutesLeft)
+    return minutes < 60 ? "\(minutes) m" : "\(minutes / 60) h \(minutes % 60) m"
+}
+
+/// A calendar feature's master row (Leave-by, Travel days): off until the calendar can be read,
+/// and saying it will ask, then "<On/Off> · <detail>".
+public func calendarRowSubtitle(enabled: Bool, canRead: Bool, onDetail: String, offDetail: String) -> String {
+    guard canRead else { return "Off · needs calendar access, asks when you turn it on" }
+    return enabled ? "On · " + onDetail : "Off · " + offDetail
+}
+
+/// Home Assistant cannot be reached: the same words as the Home Assistant page's Offline hero,
+/// "Can't reach home.example.com · last updated 7:12 AM".
+public func haOfflineSubtitle(host: String, lastContact: Date?, locale: Locale = .current) -> String {
+    let reach = "Can't reach " + (host.isEmpty ? "Home Assistant" : host)
+    guard let lastContact else { return reach }
+    return reach + HomeRowText.separator + "last updated " + HearthTimeFormatter.shortTime(lastContact, locale: locale)
+}
+
+/// Whether a failed check means Home Assistant could not be reached (not that it refused or failed).
+public func haUnreachable(_ error: Error) -> Bool {
+    error is URLError
 }

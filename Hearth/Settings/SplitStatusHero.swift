@@ -1,16 +1,16 @@
 import SwiftUI
 import HearthKit
 
-/// The Home Assistant page's hero, in the widgets' language (Android's split card): a coloured
+/// A connection page's hero (Home Assistant, ChargePoint), in the widgets' language (Android's split card): a coloured
 /// status rail on the left (small filled glyph top-left, the status word in bold at the foot, one
 /// line under it) and a panel on the right with what it means and its one key.
-struct HaStatusHero<Key: View>: View {
+struct SplitStatusHero<Key: View>: View {
     let tone: BeaconTone
     let icon: String
     let word: String
     let detail: String?
     let title: String
-    var counts: [HaHeroCount] = []
+    var counts: [HeroCount] = []
     var note: String?
     @ViewBuilder let key: () -> Key
 
@@ -98,7 +98,7 @@ struct HaStatusHero<Key: View>: View {
 }
 
 /// One figure in the hero's panel: "1720 / entities".
-struct HaHeroCount: Hashable {
+struct HeroCount: Hashable {
     let value: String
     let label: String
 }
@@ -113,7 +113,7 @@ private enum Metrics {
 
 
 /// The hero's small pill key: grey for a check, light for the one thing to do (Sign in again).
-struct HaHeroKey: View {
+struct HeroPillKey: View {
     let title: String
     let icon: String
     var prominent = false

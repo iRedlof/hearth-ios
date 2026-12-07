@@ -162,37 +162,18 @@ struct GoodnightPage: View {
 
     // MARK: - One Tap Does Section
 
+    /// What the key does, as one light line (it is a fact, not a set of buttons).
     @ViewBuilder
     private var oneTapDoesSection: some View {
-        HearthGroup("One tap on the Home key does") {
-            HStack(alignment: .top, spacing: HearthMetrics.smallPadding) {
-                actionIcon("door.garage.closed", label: "Close garage")
-                actionIcon("lightbulb.slash", label: "Lights off")
-                actionIcon("lock", label: "Lock")
-                actionIcon("shield.checkered", label: "Arm Night")
-            }
-            .padding(.horizontal, HearthMetrics.rowSidePadding)
-            .padding(.vertical, HearthMetrics.groupInset)
+        VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
+            HearthSectionLabel("One tap on the Home key does")
+            HearthInlineFacts([
+                .init("door.garage.closed", "Close garage"),
+                .init("lightbulb.slash.fill", "Lights off"),
+                .init("lock.fill", "Lock"),
+                .init("shield.fill", "Arm Night")
+            ])
         }
-    }
-
-    @ViewBuilder
-    private func actionIcon(_ systemName: String, label: String) -> some View {
-        VStack(spacing: 6) {
-            Image(systemName: systemName)
-                .font(HearthFont.iconMedium.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-                .frame(width: HearthMetrics.iconTile, height: HearthMetrics.iconTile)
-                .background(HearthColor.tint(scheme))
-                .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.iconTileRadius, style: .continuous))
-
-            Text(label)
-                .font(HearthFont.subtitle.font)
-                .foregroundStyle(HearthColor.sub(scheme))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity)
     }
 
     // MARK: - When Group
@@ -221,7 +202,7 @@ struct GoodnightPage: View {
                     showArmModePicker = true
                 } label: {
                     HearthRow(
-                        icon: "shield.checkered",
+                        icon: "shield.fill",
                         hue: .blue,
                         title: "Arm mode",
                         subtitle: armModeSubtitle
@@ -264,8 +245,8 @@ struct GoodnightPage: View {
                     showKeepOnPicker = true
                 } label: {
                     HearthRow(
-                        icon: "lightbulb",
-                        hue: .orange,
+                        icon: "lightbulb.fill",
+                        hue: .amber,
                         title: "Keep on",
                         subtitle: keepOnSubtitle
                     ) {
@@ -292,7 +273,7 @@ struct GoodnightPage: View {
 
     @ViewBuilder
     private var footerText: some View {
-        HearthFootnote("Works from the lock screen. A learned routine that does the same is shown as \"Same as Goodnight key\".")
+        HearthFootnote("Works from the lock screen. A learned routine that does the same is shown as “Same as Goodnight key”.")
     }
 }
 

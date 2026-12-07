@@ -145,10 +145,10 @@ final class HearthRenderTests: XCTestCase {
     func test05ChargePoint() {
         let group = "05 ChargePoint"
         for a in both {
-            page("05-cp", ["-demoChargePoint"], a, group: group, shows: "ChargePoint page, connected", then: { app in
-                // Sign out sits at the bottom, where the scroll capture ended.
-                if Render.tapForAlert(app, "Sign out") {
-                    Render.shot("05-cp-signout-\(a.rawValue)", group: group, reached: "ChargePoint → Sign out",
+            page("05-cp", ["-demoChargePoint"], a, group: group, shows: "ChargePoint page, connected", first: { app in
+                // Sign out is in the Sign-in row's sheet, near the top: before the scroll.
+                if Render.tapExpecting(app, "Sign-in", expect: "Sign out"), Render.tapForAlert(app, "Sign out") {
+                    Render.shot("05-cp-signout-\(a.rawValue)", group: group, reached: "ChargePoint → Sign-in → Sign out",
                                 shows: "Sign out of ChargePoint? alert", source: self.demo)
                     Render.tap(app, "Cancel")
                 } else { Render.gap("05-cp-signout-\(a.rawValue)", group: group, reason: "sign-out alert did not present") }
@@ -183,7 +183,7 @@ final class HearthRenderTests: XCTestCase {
                     }
                 }
                 // Back to the launch's look, so the scroll that follows shows Status and Normal.
-                Render.tap(app, "Status")
+                Render.tap(app, "By state")
                 Render.tap(app, "Normal")
             })
             page("06-cardstyle-colour", ["-cardStyle", "-demoCardStyle", "colour:ocean"], a, group: group,
