@@ -37,7 +37,7 @@ public struct FoundHa: Equatable, Sendable, Identifiable {
         self.baseUrl = baseUrl
     }
 
-    public var id: String { fillAddress?.lowercased() ?? name }
+    public var id: String { (fillAddress ?? anyAddress)?.lowercased() ?? name }
 
     /// From HA's zeroconf TXT record (location_name, version, external_url, internal_url, base_url).
     /// Blank values count as absent; addresses lose their trailing slash.
@@ -53,38 +53,53 @@ public struct FoundHa: Equatable, Sendable, Identifiable {
                        baseUrl: value("base_url")?.trimmedTrailingSlash)
     }
 
-    /// The address to use: one that also works away from home (https), if HA has one; else its
-    /// internal, then base URL. Android's rule, in Android's order.
+    /// The address Hearth signs in with: an https one (external, base, then internal), else none.
+    /// Sign-in and every widget read go over https only, so an http (home Wi-Fi) address is never
+    /// offered: the password and the session would cross the Wi-Fi unprotected.
     public var bestUrl: String? {
-        [externalUrl, baseUrl, internalUrl].compactMap { $0 }.first { $0.lowercased().hasPrefix("https://") }
-            ?? internalUrl ?? baseUrl
+        [externalUrl, baseUrl, internalUrl].compactMap { $0 }.first(where: haIsSecureAddress)
     }
 
-    /// The addresses to offer, each once: the one that works anywhere first, then the home-only one.
+    /// The https addresses to offer, each once: the one that works anywhere first, then a home one.
     public var choices: [HaAddressChoice] {
         var anywhere: [String] = []
         for url in [externalUrl, baseUrl].compactMap({ $0 }) where url != internalUrl && !anywhere.contains(url) {
             anywhere.append(url)
         }
-        return anywhere.map { HaAddressChoice(label: Self.worksAnywhere, address: $0) }
-            + (internalUrl.map { [HaAddressChoice(label: Self.homeWifiOnly, address: $0)] } ?? [])
+        let home = internalUrl.map { [HaAddressChoice(label: Self.homeWifiOnly, address: $0)] } ?? []
+        return (anywhere.map { HaAddressChoice(label: Self.worksAnywhere, address: $0) } + home)
+            .filter { haIsSecureAddress($0.address) }
     }
 
-    /// What goes in the address field: the best URL, or (only an http external one) the first choice.
-    public var fillAddress: String? { bestUrl ?? choices.first?.address }
+    /// What goes in the address field: the https address to sign in with, if it has one.
+    public var fillAddress: String? { bestUrl }
+
+    /// Found, but it only announced http addresses: Hearth can't sign in to it until it has an
+    /// https one (Home Assistant Cloud or its own), so the screen says that instead of offering it.
+    public var homeWifiOnly: Bool { bestUrl == nil && anyAddress != nil }
+
+    /// Any address it announced, secure or not (to tell two servers apart).
+    var anyAddress: String? { externalUrl ?? baseUrl ?? internalUrl }
+}
+
+/// An https address (the only kind Hearth signs in with).
+public func haIsSecureAddress(_ address: String) -> Bool {
+    address.lowercased().hasPrefix("https://")
 }
 
 /// The found servers worth showing, each once: one with no address can't be used, and the same
 /// server answers once per network interface (Wi-Fi, IPv4 and IPv6).
 public func uniqueFoundHa(_ found: [FoundHa]) -> [FoundHa] {
     var seen = Set<String>()
-    return found.filter { !$0.choices.isEmpty && seen.insert($0.id).inserted }
+    return found.filter { $0.anyAddress != nil && seen.insert($0.id).inserted }
 }
 
-/// The address to fill in by itself: only when exactly one server was found and nothing is typed.
+/// The address to fill in by itself: only when exactly one server with an https address was found
+/// and nothing is typed.
 public func haDiscoveryFill(found: [FoundHa], typed: String) -> String? {
-    guard found.count == 1, typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-    return found[0].fillAddress
+    let usable = found.compactMap(\.fillAddress)
+    guard usable.count == 1, typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+    return usable[0]
 }
 
 /// Where a Wi-Fi search for Home Assistant is.
@@ -125,8 +140,15 @@ public enum HaDiscoveryText {
     public static let searchWifi = "Search my Wi-Fi"
 
     public static func found(_ found: [FoundHa]) -> String {
-        found.count == 1 ? "Found \(found[0].name)" : "Found \(found.count) Home Assistants · pick yours"
+        let usable = found.filter { !$0.homeWifiOnly }
+        if usable.count > 1 { return "Found \(usable.count) Home Assistants · tap yours to sign in" }
+        return "Found \(usable.first?.name ?? found.first?.name ?? "Home Assistant")"
     }
+
+    /// A server that announced only http (home Wi-Fi) addresses.
+    public static func homeWifiOnly(_ name: String) -> String { "\(name) has only a home Wi-Fi address" }
+    public static let homeWifiOnlyDetail = "Hearth signs in over https only, so your password is never sent "
+        + "unprotected. Type its https address: Home Assistant shows it under Settings → System → Network."
 }
 
 /// An address without its scheme or trailing slash ("home.example.com:8123").

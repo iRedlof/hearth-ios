@@ -2,8 +2,9 @@ import SwiftUI
 import HearthKit
 
 /// What the Wi-Fi search heard, under an address field (Android's set-up Find step): a quiet
-/// "Looking…" line, the one server found (and its two addresses when it has both), several to pick
-/// from, nothing found, or Local Network not allowed. Picking a row puts its address in the field.
+/// "Looking…" line, the one server found (and its two https addresses when it has both), several to
+/// pick from, one that has only a home Wi-Fi address, nothing found, or Local Network not allowed.
+/// Picking a row hands its address to `onPick` (the Connect screen signs in with it straight away).
 struct HaDiscoveryPanel: View {
     @ObservedObject var search: HaLanSearch
     /// The address field's text, to tick the row it matches.
@@ -21,11 +22,20 @@ struct HaDiscoveryPanel: View {
             case .searching:
                 searchingLine
             case .found(let found):
-                HearthFootnote(HaDiscoveryText.found(found), icon: "checkmark.circle")
-                if found.count == 1 {
-                    choicesGroup(found[0])
-                } else {
-                    serversGroup(found)
+                // Only https addresses are offered (sign-in accepts no other); a server with only a
+                // home Wi-Fi (http) address is named with what to do instead.
+                let usable = found.filter { !$0.homeWifiOnly }
+                if !usable.isEmpty {
+                    HearthFootnote(HaDiscoveryText.found(found), icon: "checkmark.circle")
+                    if usable.count == 1 {
+                        choicesGroup(usable[0])
+                    } else {
+                        serversGroup(usable)
+                    }
+                }
+                ForEach(found.filter(\.homeWifiOnly)) { ha in
+                    HearthFootnote("\(HaDiscoveryText.homeWifiOnly(ha.name)). \(HaDiscoveryText.homeWifiOnlyDetail)",
+                                   icon: "lock.open")
                 }
             case .none:
                 HearthFootnote("\(HaDiscoveryText.notFound). \(HaDiscoveryText.notFoundDetail)", icon: "wifi.slash")

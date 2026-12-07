@@ -24,42 +24,50 @@ struct HaDiscoveryTests {
         #expect(FoundHa.fromTxt(serviceName: "Home", txt: [:]).name == "Home")
     }
 
-    @Test("bestUrl: an https address first (external, base, internal), then internal, then base")
+    @Test("bestUrl: an https address only (external, base, then internal); http is never offered")
     func bestUrl() {
         #expect(both.bestUrl == "https://home.example.com")
         #expect(FoundHa(name: "a", internalUrl: "https://ha.lan", baseUrl: "http://b:8123").bestUrl == "https://ha.lan")
         #expect(FoundHa(name: "a", externalUrl: "http://x", internalUrl: "http://i", baseUrl: "https://b").bestUrl
                 == "https://b")
-        #expect(FoundHa(name: "a", internalUrl: "http://i:8123", baseUrl: "http://b:8123").bestUrl == "http://i:8123")
-        #expect(FoundHa(name: "a", baseUrl: "http://b:8123").bestUrl == "http://b:8123")
-        // Android: an http external address alone is not a best URL…
-        #expect(FoundHa(name: "a", externalUrl: "http://x").bestUrl == nil)
-        // …but it is still offered, so the field still fills.
-        #expect(FoundHa(name: "a", externalUrl: "http://x").fillAddress == "http://x")
+        #expect(FoundHa(name: "a", internalUrl: "http://i:8123", baseUrl: "http://b:8123").bestUrl == nil)
+        #expect(FoundHa(name: "a", externalUrl: "http://x").fillAddress == nil)
         #expect(FoundHa(name: "a").bestUrl == nil)
     }
 
-    @Test("choices: Works anywhere first, then Home Wi-Fi only, each address once")
+    @Test("home Wi-Fi only: found, but only http addresses, so nothing to fill and it says why")
+    func homeWifiOnly() {
+        let local = FoundHa(name: "Cabin", internalUrl: "http://cabin.local:8123")
+        #expect(local.homeWifiOnly)
+        #expect(local.fillAddress == nil)
+        #expect(local.choices.isEmpty)
+        #expect(!both.homeWifiOnly)
+        #expect(!FoundHa(name: "a").homeWifiOnly)
+        #expect(haDiscoveryFill(found: [local], typed: "") == nil)
+        #expect(HaDiscoveryText.homeWifiOnly("Cabin") == "Cabin has only a home Wi-Fi address")
+        #expect(HaDiscoveryText.homeWifiOnlyDetail.contains("https"))
+    }
+
+    @Test("choices: https addresses only, Works anywhere first, each once")
     func choices() {
-        #expect(both.choices == [
-            HaAddressChoice(label: "Works anywhere", address: "https://home.example.com"),
-            HaAddressChoice(label: "Home Wi-Fi only", address: "http://192.168.1.20:8123"),
+        #expect(both.choices == [HaAddressChoice(label: "Works anywhere", address: "https://home.example.com")])
+        #expect(FoundHa(name: "a", externalUrl: "https://e", internalUrl: "https://ha.lan").choices == [
+            HaAddressChoice(label: "Works anywhere", address: "https://e"),
+            HaAddressChoice(label: "Home Wi-Fi only", address: "https://ha.lan"),
         ])
         // base equal to external: once
         #expect(FoundHa(name: "a", externalUrl: "https://e", baseUrl: "https://e").choices.map(\.address) == ["https://e"])
-        // an "anywhere" address that is the internal one is only offered as home-only
-        #expect(FoundHa(name: "a", externalUrl: "http://i", internalUrl: "http://i").choices
-                == [HaAddressChoice(label: "Home Wi-Fi only", address: "http://i")])
-        #expect(FoundHa(name: "a", internalUrl: "http://i").choices.map(\.label) == ["Home Wi-Fi only"])
+        #expect(FoundHa(name: "a", internalUrl: "http://i").choices.isEmpty)
         #expect(FoundHa(name: "a").choices.isEmpty)
     }
 
     @Test("dedupe: the same server on two interfaces is one; one with no address is dropped")
     func dedupe() {
+        // A home-Wi-Fi-only server is kept, so the screen can say why it can't be used.
         let cabin = FoundHa(name: "Cabin", internalUrl: "http://cabin.local:8123")
         let empty = FoundHa(name: "Nothing")
         let upper = FoundHa(name: "Our Home", externalUrl: "HTTPS://HOME.EXAMPLE.COM")
-        #expect(uniqueFoundHa([both, empty, cabin, both, upper]) == [both, cabin])
+        #expect(uniqueFoundHa([both, empty, cabin, both, upper, cabin]) == [both, cabin])
         #expect(uniqueFoundHa([]).isEmpty)
     }
 
@@ -69,7 +77,9 @@ struct HaDiscoveryTests {
         #expect(haDiscoveryFill(found: [both], typed: "") == "https://home.example.com")
         #expect(haDiscoveryFill(found: [both], typed: "  ") == "https://home.example.com")
         #expect(haDiscoveryFill(found: [both], typed: "https://mine") == nil)
-        #expect(haDiscoveryFill(found: [both, cabin], typed: "") == nil)
+        // the home-Wi-Fi-only cabin can't be signed in to, so the one usable server still fills
+        #expect(haDiscoveryFill(found: [both, cabin], typed: "") == "https://home.example.com")
+        #expect(haDiscoveryFill(found: [both, FoundHa(name: "Lake", internalUrl: "https://lake")], typed: "") == nil)
         #expect(haDiscoveryFill(found: [], typed: "") == nil)
     }
 
@@ -88,7 +98,10 @@ struct HaDiscoveryTests {
     func words() {
         let cabin = FoundHa(name: "Cabin", internalUrl: "http://cabin.local:8123")
         #expect(HaDiscoveryText.found([both]) == "Found Our Home")
-        #expect(HaDiscoveryText.found([both, cabin]) == "Found 2 Home Assistants · pick yours")
+        let lake = FoundHa(name: "Lake", internalUrl: "https://lake.example.net")
+        #expect(HaDiscoveryText.found([both, lake]) == "Found 2 Home Assistants · tap yours to sign in")
+        // a home-Wi-Fi-only one isn't counted as a choice
+        #expect(HaDiscoveryText.found([both, cabin]) == "Found Our Home")
         #expect(HaDiscoveryText.deniedDetail.contains("Local Network → Hearth"))
         #expect(haAddressHost("https://home.example.com/") == "home.example.com")
         #expect(haAddressHost("http://192.168.1.20:8123") == "192.168.1.20:8123")

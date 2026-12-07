@@ -24,6 +24,11 @@ enum DemoHouseCase: String, CaseIterable {
     case pickerOverLimit
     /// Modest picks (2 scripts, 2 tiles, 2 doors), for the pages and their picker sheets.
     case pickers
+    /// The first run right after sign-in: an address and a session, nothing picked yet.
+    case justSignedIn
+    /// The first run after the device confirm was skipped: the sure picks saved, the garage (a
+    /// garage and a gate) still to choose.
+    case devicesSkipped
 
     static let argument = "-demoCase"
 
@@ -66,6 +71,14 @@ enum DemoHouseCase: String, CaseIterable {
         case .pickerOverLimit:
             config.scriptIdsJson = DemoHouseCatalog.json(OverLimit.scriptIDs)
             config.favouriteIdsJson = DemoHouseCatalog.json(OverLimit.favouriteIDs)
+        case .justSignedIn:
+            return HaConfig(baseUrl: base.baseUrl, token: base.token, entityId: "", refreshToken: base.refreshToken)
+        case .devicesSkipped:
+            var picked = HaConfig(baseUrl: base.baseUrl, token: base.token, entityId: DemoHouseCatalog.alarmID,
+                                  refreshToken: base.refreshToken, lockId: DemoHouseCatalog.lockID,
+                                  lockName: "Front Door", climateId: DemoHouseCatalog.climateID)
+            picked.sensorsJson = DemoHouseCatalog.json(DemoHouseCatalog.sensorIDs)
+            return picked
         case .pickers:
             config.scriptIdsJson = DemoHouseCatalog.json(Array(DemoHouseCatalog.scriptIDs.prefix(2)))
             config.favouriteIdsJson = DemoHouseCatalog.json(Array(DemoHouseCatalog.favouriteIDs.prefix(2)))
@@ -73,6 +86,12 @@ enum DemoHouseCase: String, CaseIterable {
         }
         return config
     }
+
+    /// The first run hasn't set ChargePoint up yet.
+    var chargePointSignedOut: Bool { self == .justSignedIn || self == .devicesSkipped }
+
+    /// The devices the first run's confirm left for Get started.
+    var devicesToChoose: [HaPickSlot] { self == .devicesSkipped ? [.garage] : [] }
 
     // MARK: - Fake Home Assistant
 
@@ -83,7 +102,7 @@ enum DemoHouseCase: String, CaseIterable {
             return base.filter { ($0["entity_id"] as? String)?.hasPrefix("alarm_control_panel.") != true }
         case .pickerOverLimit:
             return base + OverLimit.extraStates
-        case .chargepointOnly, .offline, .discoveryFailed, .pickerMissing, .pickers:
+        case .chargepointOnly, .offline, .discoveryFailed, .pickerMissing, .pickers, .justSignedIn, .devicesSkipped:
             return base
         }
     }

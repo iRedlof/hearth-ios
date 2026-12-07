@@ -33,9 +33,12 @@ struct HomeView: View {
     @State private var pausedSince = HaContactStore.pausedSince()
     @State private var notificationsAllowed = true
     @State private var haOffline = false
+    /// Whether a Hearth widget is on the Home Screen; nil until iOS says (or when it can't).
+    @State private var widgetPlaced: Bool?
     @ObservedObject private var refreshSignal = RefreshSignal.shared
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -52,13 +55,14 @@ struct HomeView: View {
 
                 if ha == .needsSignIn {
                     signInBanner()
-                } else if showGetStarted(haConnected: ha == .connected, widgetCount: kinds.count) {
-                    GetStartedCard(
-                        haConnected: ha == .connected,
-                        hasWidget: !kinds.isEmpty,
-                        onConnect: { onRoute(.homeAssistant) },
-                        onAddWidget: { onRoute(.addWidget) }
-                    )
+                } else if !startSteps(haConnected: ha == .connected).isEmpty {
+                    GetStartedCard(steps: startSteps(haConnected: ha == .connected)) { step in
+                        switch step {
+                        case .connectHomeAssistant: onRoute(.homeAssistant)
+                        case .chooseDevices: onRoute(.chooseDevices)
+                        case .addWidget: onRoute(.addWidget)
+                        }
+                    }
                 }
 
                 // Your widgets header + strip
@@ -101,6 +105,10 @@ struct HomeView: View {
         }
         .task(id: config) { await load() }
         .onDisappear { thermostat.close() }
+        // Back from the Home Screen (a widget may have just been added): look again.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await loadPlacement() } }
+        }
         .onChange(of: refreshSignal.tick) { Task { await load() } }
         .onChange(of: refreshSignal.thermostatRefresh) {
             if let request = refreshSignal.thermostatRefresh {
@@ -114,6 +122,22 @@ struct HomeView: View {
     }
 
     // MARK: - Helpers
+
+    /// Get started's steps still to do: devices the confirm left, and a widget to place.
+    private func startSteps(haConnected: Bool) -> [GetStartedStep] {
+        getStartedSteps(haConnected: haConnected,
+                        devicesToChoose: haDevicesToChoose(waiting: FirstRunStore.devicesToChoose, config: config),
+                        widgetPlaced: widgetPlaced)
+    }
+
+    private func loadPlacement() async {
+        widgetPlaced = await withCheckedContinuation { continuation in
+            WidgetCenter.shared.getCurrentConfigurations { result in
+                // If iOS cannot say, make no claim either way.
+                continuation.resume(returning: (try? result.get()).map { !$0.isEmpty })
+            }
+        }
+    }
 
     /// The one ChargePoint status all Home surfaces read, from the current stored session.
     private func currentCpStatus() -> CpConnectionStatus {
@@ -224,6 +248,7 @@ struct HomeView: View {
             }
         }
         await loadHomeDetails(now: now)
+        await loadPlacement()
         if loadID == requestID {
             loading = false
             // A background refresh may have set `expired`; keep the signed-in flag honest so the

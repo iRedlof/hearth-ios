@@ -69,6 +69,9 @@ enum DemoHouseCatalog {
         out.append(state(alarmID, "disarmed", ["friendly_name": "Home Alarm", "supported_features": 7,
                                                "code_arm_required": false]))
         out.append(state(lockID, "locked", ["friendly_name": "Front Door"]))
+        // A Work zone at the demo charger's place, for Pick your place's no-typing suggestions.
+        out.append(state("zone.work", "0", ["friendly_name": "Work", "latitude": 47.62, "longitude": -122.34,
+                                            "radius": 100, "passive": false]))
         out.append(state(resumeID, "unknown", ["friendly_name": "Hallway resume"]))
         out.append(state(climateID, "heat", climateAttributes))
         out.append(state("sensor.hallway_temperature", "70",

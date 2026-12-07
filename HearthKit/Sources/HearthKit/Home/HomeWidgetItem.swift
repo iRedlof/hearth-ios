@@ -14,6 +14,8 @@ public enum HomeRoute: Sendable, Equatable {
     case travelDays
     case safetyAlerts
     case goodnight
+    /// The short confirm for devices Home Assistant has several of (Get started's Choose).
+    case chooseDevices
 }
 
 /// A widget item for the iOS Home dashboard "Your widgets" strip.

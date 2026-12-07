@@ -104,10 +104,10 @@ final class HaLanSearch: ObservableObject {
 }
 
 #if DEBUG
-/// `-haDiscoverFixture <state>`: the Wi-Fi search ends in a fixed state instead of browsing, so the
+/// `-haDiscoverFixture searching|one|one-single|two|home-only|none|denied`: the Wi-Fi search ends in a fixed state instead of browsing, so the
 /// sign-in screen and the Web address sheet can be rendered in each state on the simulator.
 enum HaDiscoverFixture: String {
-    case searching, one, oneSingle = "one-single", two, none, denied
+    case searching, one, oneSingle = "one-single", two, homeOnly = "home-only", none, denied
 
     static var current: HaDiscoverFixture? {
         let args = ProcessInfo.processInfo.arguments
@@ -127,6 +127,7 @@ enum HaDiscoverFixture: String {
         case .one: .found([Self.ourHome])
         case .oneSingle: .found([Self.cabin])
         case .two: .found([Self.ourHome, Self.cabin])
+        case .homeOnly: .found([FoundHa(name: "Our Home", internalUrl: "http://192.168.1.20:8123")])
         case .none: .none
         case .denied: .denied
         }
