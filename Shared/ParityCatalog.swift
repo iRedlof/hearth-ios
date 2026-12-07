@@ -201,14 +201,14 @@ struct ParityWidgetSelection: Sendable {
         ]
         return rows.map { id, status, allowance, auto in
             let location = ["signed_out", "no_location"].contains(id) ? nil :
-                CpLocation(name: "Main garage", address: "", deviceIds: Array(1...43).map(Int64.init),
+                CpLocation(name: CpParityData.site, address: "", deviceIds: Array(1...43).map(Int64.init),
                            bounds: cpBounds(lat: 0, lon: 0))
             let deadline = id == "unknown_deadline" ? 0 : Int64(now.addingTimeInterval(id == "expired" ? -1 : 1690).timeIntervalSince1970 * 1000)
             let offer = CpOffer(deviceId: 1, port: 1,
-                charger: id == "offer_no_floor" ? "MG-29" : "MG - 29 P3",
+                charger: id == "offer_no_floor" ? CpParityData.chargerNoFloor : CpParityData.charger,
                 untilMs: deadline, startMs: Int64(now.addingTimeInterval(600).timeIntervalSince1970 * 1000))
             let charging = status == "CHARGING" ? CpCharging(sessionId: 9, powerKw: 6.6, energyKwh: 7.4,
-                minutes: 65, canStop: id != "charging_no_stop", miles: 31, vehicle: "Tesla Model Y", charger: "MG - 29 P3") : nil
+                minutes: 65, canStop: id != "charging_no_stop", miles: 24, vehicle: "Tesla Model Y", charger: CpParityData.charger) : nil
             let floors = zip(["P2", "P3", "P4", "P5", "P6"], [14, 18, 22, 22, 10]).enumerated().map { index, pair in
                 CpFloor(level: pair.0, free: status == nil ? [8, 17, 22, 21, 10][index] : 0, total: pair.1)
             }
@@ -217,13 +217,38 @@ struct ParityWidgetSelection: Sendable {
                 location: location, now: location == nil ? nil : CpNow(free: 78, inUse: 7, offline: 1, stations: 43),
                 waitlist: status.map { .inLine(place: $0 == "WAITING" ? 3 : nil, state: $0, stations: 43, offer: offer, auto: false) } ?? .notQueued,
                 charging: charging, autoOn: auto, floors: floors, snoozesLeft: allowance)
-            let snapshot = cpSnapshot(state, email: "driver@example.com",
-                                      checkedAt: HearthTimeFormatter.shortTime(now), now: now)
+            // Fully signed out keeps no account (signing out forgets it), as on Android.
+            var snapshot = cpSnapshot(state, email: id == "signed_out" ? nil : CpParityData.email,
+                                      checkedAt: CpParityData.checked, now: now)
+            if id == "cant_join" {
+                // As the live card does (CpStoreSnapshot.availabilityWhileSignedOut): the site's
+                // counts stay beside "Sign in" while only joining needs a new sign-in.
+                snapshot.floors = floors.enumerated().map { CpFloor(level: $1.level, free: [8, 17, 22, 21, 10][$0], total: $1.total) }
+                snapshot.plugsFree = "78 of 86 free"
+            }
+            // The live card always has an origin; without one every key draws as unavailable,
+            // which a side-by-side would show as a design difference that is not there.
+            snapshot.origin = CpParityData.origin
             let operation = id == "working_accept" ? CpOperation(command: "accept", startedAt: now)
                 : id == "failed_accept" ? CpOperation(command: "accept", startedAt: now, error: "Offer expired") : nil
             return ("chargepoint-\(id)", AnyView(CpBeaconView(cpApplyingOperation(snapshot, operation, now: now))))
         }
     }
+}
+
+/// The ChargePoint fixture's data, the same as the Android app's debug fixtures
+/// (`app/src/debug/assets/chargepoint-beacon-states.json`), so a side-by-side capture of the two
+/// apps differs only where their designs do.
+enum CpParityData {
+    static let site = "Amazon Day 1"
+    static let email = "iredlof@example.com"
+    static let charger = "SEA41 - 29 P3"
+    static let chargerNoFloor = "SEA41-29"
+    static let checked = "9:41 AM"
+    /// A stand-in for the origin a live card is drawn with. A tap on a fixture's key is refused
+    /// (no store holds this origin), so a fixture still changes nothing.
+    static let origin: CpRenderedOrigin? = CpRenderedOrigin.decode(
+        #"{"context":{"accountGeneration":"00000000-0000-4000-8000-000000000001","selectionRevision":"00000000-0000-4000-8000-000000000002","runID":"00000000-0000-4000-8000-000000000003","modeRevision":"00000000-0000-4000-8000-000000000004","settingsRevision":"00000000-0000-4000-8000-000000000005"},"queueRevision":"00000000-0000-4000-8000-000000000006","assignmentRevision":"00000000-0000-4000-8000-000000000007","actionRevision":"00000000-0000-4000-8000-000000000008"}"#)
 }
 
 /// In debug capture mode WidgetKit itself supplies the rounded container and native size.

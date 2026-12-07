@@ -12,8 +12,8 @@ enum AlarmParityInputs {
         "home_only", "away_only", "no_arm_modes", "code_required", "pending_arm", "failed_arm",
         "pending_door", "failed_door", "interrupted", "auth_failed", "door_bad_entity", "old_cache"
     ] + garageStates.keys.sorted() + ["house_no_garage"]
-    /// Front door + garage: the cover state behind each `alarm-garage_*` id. `garage_closed` is
-    /// disarmed with the front door locked, `garage_open` is armed away, `garage_offline` is last known.
+    /// Front door + garage: the cover state behind each `alarm-garage_*` id. `garage_closed` and
+    /// `garage_open` are disarmed with the front door locked (as Android's fixtures), `garage_offline` is last known.
     /// `garage_failed` is `garage_open` after a Close that was sent but not confirmed.
     /// `failed_arm_deck` and `triggered_house` are a failed Arm home and a trigger with the deck open.
     private static let garageStates = [
@@ -47,7 +47,6 @@ enum AlarmParityInputs {
         let panelState = ["historical_triggered", "triggered_pending_door", "triggered_house"].contains(state) ? "triggered"
             : alarmStates.contains(state) ? state
             : state == "panel_unavailable" ? "unavailable" : state == "panel_unknown" ? "unknown"
-            : state == "garage_open" ? "armed_away"
             : ["offline", "panel_failed", "pending_door", "failed_door", "garage_offline"].contains(state) ? "armed_home" : "disarmed"
         let doorStates = ["unlocked", "open", "jammed", "locking", "unlocking", "opening", "unknown", "unavailable"]
         let doorState = state.hasPrefix("door_") && doorStates.contains(String(state.dropFirst(5)))
