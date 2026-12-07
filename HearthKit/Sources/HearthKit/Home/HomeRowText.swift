@@ -145,15 +145,22 @@ public func cardStyleRowSummary(_ style: CardStyle) -> String {
     return parts.compactMap { $0 }.joined(separator: HomeRowText.separator)
 }
 
-/// Morning commute, state first: "On · weekday mornings, Hearth joins ~30 min from work" /
-/// "Off · join the waitlist yourself".
-public func commuteRowSubtitle(enabled: Bool) -> String {
-    enabled ? "On · weekday mornings, Hearth joins ~30 min from work" : "Off · join the waitlist yourself"
+/// Morning commute, state first, in Android's words (`cpCommuteRowText`): "On · joins for you about
+/// 30 min from Office" / "Off · join the waitlist yourself". The 30 minutes are Home Assistant's
+/// commute sensor's; `place` is the ChargePoint place's name.
+public func commuteRowSubtitle(enabled: Bool, place: String? = nil) -> String {
+    let work = place.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? "work"
+    return enabled ? "On · joins for you about \(COMMUTE_JOIN_MINUTES) min from \(work)" : "Off · join the waitlist yourself"
 }
 
-/// The ChargePoint Alerts row: how many are on in each part of a charge, "1 every charge · 3 while Auto runs".
+/// How far from work Home Assistant's `binary_sensor.commute_charge_now` turns on (its template's ETA).
+public let COMMUTE_JOIN_MINUTES = 30
+/// How far from work `binary_sensor.commute_signin_needed` turns on.
+public let COMMUTE_SIGN_IN_MINUTES = 45
+
+/// The ChargePoint Alerts row: how many are on in each part of a charge, "2 every charge · 3 while Auto runs".
 public func cpAlertsRowSubtitle(_ prefs: CpAlertPrefs) -> String {
-    let everyCharge = [prefs.offer].filter { $0 }.count
+    let everyCharge = [prefs.offer, prefs.move].filter { $0 }.count
     let whileAuto = [prefs.accepted, prefs.snoozed, prefs.second].filter { $0 }.count
     if everyCharge + whileAuto == 0 { return "All off" }
     return "\(everyCharge) every charge · \(whileAuto) while Auto runs"

@@ -117,8 +117,8 @@ struct CpRowTextTests {
 
     @Test("ChargePoint rows")
     func cpRows() {
-        #expect(cpAlertsRowSubtitle(CpAlertPrefs()) == "1 every charge · 3 while Auto runs")
-        #expect(cpAlertsRowSubtitle(CpAlertPrefs(offer: false, accepted: false, snoozed: false, second: false)) == "All off")
+        #expect(cpAlertsRowSubtitle(CpAlertPrefs()) == "2 every charge · 3 while Auto runs")
+        #expect(cpAlertsRowSubtitle(CpAlertPrefs(offer: false, accepted: false, snoozed: false, second: false, move: false)) == "All off")
         #expect(cpPlaceRowSubtitle(name: "Office", address: "100 Example Street, Example city, WA") == "Office · 100 Example Street")
         #expect(cpPlaceRowSubtitle(name: "Office", address: "") == "Office")
         #expect(cpSignInLeftText(minutesLeft: 99) == "1 h 39 m")

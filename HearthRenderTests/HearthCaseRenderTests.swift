@@ -193,6 +193,34 @@ final class HearthCaseRenderTests: XCTestCase {
     func testCase12LookPagesB() { lookPages(["offline", "discoveryFailed", "pickerMissing"]) }
     func testCase12LookPagesC() { lookPages(["pickerOverLimit", "pickers"]) }
 
+    /// The Home Assistant page and the ChargePoint pages alone in each case (the settings-final
+    /// changes: no Devices list, Done charging, Morning commute's When/Workplace, the plug rows).
+    /// 4 launches a case.
+    private func settingsFinalPages(_ cases: [String]) {
+        for demoCase in cases {
+            let unreachable = demoCase == "offline" || demoCase == "discoveryFailed"
+            page(demoCase, "03-ha", ["-demoHomeAssistant"],
+                 shows: unreachable ? "Home Assistant page after Check connection" : "Home Assistant page",
+                 first: unreachable ? { self.checkConnection($0) } : nil)
+            page(demoCase, "05-cp", ["-demoChargePoint"], shows: "ChargePoint page")
+            let all = ["-demoCase", demoCase, "-demoChargePoint"]
+            let app = Render.launch(all, appearance: .dark)
+            if openAlerts(app) {
+                Render.captureScroll(Render.scrollView(app), base: "c-\(demoCase)--05-cp-alerts", appearance: .dark,
+                                     group: group(demoCase), reached: "launch -demoHouse " + all.joined(separator: " ")
+                                        + " → Alerts", shows: "ChargePoint alerts page", source: source(demoCase))
+            } else {
+                Render.gap("c-\(demoCase)--05-cp-alerts", group: group(demoCase), reason: "Alerts row did not open its page")
+            }
+            app.terminate()
+            page(demoCase, "05-cp-morningcommute", ["-morningCommute"], shows: "Morning commute page")
+        }
+    }
+
+    func testCase13SettingsFinalA() { settingsFinalPages(["chargepointOnly", "haWithoutAlarm", "lockOnly"]) }
+    func testCase13SettingsFinalB() { settingsFinalPages(["offline", "discoveryFailed", "pickerMissing"]) }
+    func testCase13SettingsFinalC() { settingsFinalPages(["pickerOverLimit", "pickers"]) }
+
     func testCase11HomePagesA() { homePages(["chargepointOnly", "haWithoutAlarm", "lockOnly", "offline"]) }
     func testCase11HomePagesB() { homePages(["discoveryFailed", "pickerMissing", "pickerOverLimit", "pickers"]) }
 

@@ -55,8 +55,14 @@ struct WidgetPage: View {
                 // Status line
                 statusSection
 
+                // Not-set-up card, then the pickers that set it up: devices are chosen here, on the
+                // widget's own page (Android's way), so they are reachable before it is set up.
+                if !isSetUp {
+                    notSetUpCard
+                }
+
                 // Uses group
-                if isSetUp {
+                if showsUses {
                     usesGroup
                 }
 
@@ -78,11 +84,6 @@ struct WidgetPage: View {
                 // Look group
                 if isSetUp {
                     lookGroup
-                }
-
-                // Not-set-up card
-                if !isSetUp {
-                    notSetUpCard
                 }
 
                 // Remove row (only if set up)
@@ -211,6 +212,10 @@ struct WidgetPage: View {
                 }
                 multiEntityRow("Room sensors", domains: ["sensor", "binary_sensor"], selected: config?.sensorIds ?? []) { ids in
                     try apply { $0.sensorsJson = encodeIds(ids) }
+                }
+                // The thermostat's "resume schedule" button (was in the Home Assistant page's Devices).
+                entityRow("Resume button", domain: "button", allowNone: true, selection: config?.resumeId ?? "") { e in
+                    try apply { $0.resumeId = e.id }
                 }
             }
 
@@ -521,7 +526,9 @@ struct WidgetPage: View {
         let (defaultIcon, defaultHue) = iconAndHue(for: domain)
         let icon = iconOverride ?? defaultIcon
         let hue = hueOverride ?? defaultHue
-        let notFound = !selection.isEmpty && entityNames[selection] == nil
+        // "Not found" only once Home Assistant's list has been read; before that (or offline) the
+        // last-known name, never the raw id.
+        let notFound = !selection.isEmpty && !entityNames.isEmpty && entityNames[selection] == nil
         NavigationLink {
             EntityPickerView(
                 config: config!,
@@ -538,7 +545,8 @@ struct WidgetPage: View {
                 icon: icon,
                 hue: hue,
                 title: title,
-                subtitle: selection.isEmpty ? "Not set" : notFound ? "Not found · Pick another" : (entityNames[selection] ?? selection),
+                subtitle: selection.isEmpty ? "Not set" : notFound ? "Not found · Pick another"
+                    : (entityNames[selection] ?? PickerNameCache.displayName(selection)),
                 subtitleWarn: notFound
             ) {
                 HearthChevron()
@@ -592,6 +600,7 @@ struct WidgetPage: View {
         case "script": return ("bolt.fill", .purple)
         case "switch", "fan", "input_boolean": return ("star.fill", .orange)
         case "cover": return ("door.garage.closed", .blue)
+        case "button": return ("button.programmable", .purple)
         default: return ("circle", .neutral)
         }
     }
@@ -628,6 +637,14 @@ struct WidgetPage: View {
 
     private var displayName: String {
         widgetDisplayName(custom: customName, kindDefault: kind.displayName)
+    }
+
+    /// The Uses group: once set up, and before that whenever Home Assistant is connected and the
+    /// widget has something to pick (its pickers are how it gets set up).
+    private var showsUses: Bool {
+        if isSetUp { return true }
+        guard haSettingsReady(config) else { return false }
+        return [.alarm, .thermostat, .lights, .quick, .favourites].contains(kind)
     }
 
     private var isSetUp: Bool {

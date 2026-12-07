@@ -22,6 +22,9 @@ struct ChargePointPage: View {
     @State private var lastChecked: Date?
     @State private var nameDraft: String = ""
     @State private var nameOrigin: CpSettingsOrigin?
+    /// "Car's plug holds snooze": the switch, and the car it reads (named from Home Assistant).
+    @State private var plugOn = CpPlugStore.enabled(HaConfigStore.load())
+    @State private var carName: String?
     @FocusState private var nameFocused: Bool
 
     let runtime: any SettingsRuntime
@@ -215,6 +218,9 @@ struct ChargePointPage: View {
     /// One read for the hero's facts. A failed read leaves them out; the page still works.
     private func loadLive() async {
         guard cp.session.isSignedIn else { return }
+        if CpPlugStore.carSetUp(HaConfigStore.load()) {
+            carName = await fetchCarReadings(HaConfigStore.load()).currentCar?.name
+        }
         let snapshot = await CpLiveSnapshot.fetch()
         live = snapshot
         if !snapshot.stale { lastChecked = Date() }
@@ -391,12 +397,14 @@ struct ChargePointPage: View {
                 MorningCommutePage()
             } label: {
                 HearthRow(icon: "figure.walk", hue: .blue, title: "Morning commute",
-                          subtitle: commuteRowSubtitle(enabled: CommuteStore.enabled)) {
+                          subtitle: commuteRowSubtitle(enabled: CommuteStore.enabled, place: cp.location?.title)) {
                     HearthChevron()
                 }
                 .padding(.leading, HearthMetrics.childRowIndent)
             }
             .buttonStyle(.plain)
+
+            plugRows
 
             Button {
                 showAcceptOffers = true
@@ -439,6 +447,40 @@ struct ChargePointPage: View {
                 }
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    /// "Car's plug holds snooze" and its "Plug automation", indented under Auto-waitlist (Android's
+    /// rows). The car's charge cable and zone come from Home Assistant's Car reading.
+    @ViewBuilder
+    private var plugRows: some View {
+        let carSetUp = CpPlugStore.carSetUp(HaConfigStore.load())
+        let enabled = cp.auto && cp.session.isSignedIn && carSetUp
+        HearthRow(
+            icon: "powerplug.fill",
+            hue: .green,
+            title: "Car’s plug holds snooze",
+            subtitle: cpPlugRowSubtitle(auto: cp.auto, carSetUp: carSetUp, on: plugOn, carName: carName),
+            subtitleWarn: cp.auto && !carSetUp
+        ) {
+            HearthSwitch(isOn: Binding(
+                get: { plugOn && enabled },
+                set: { on in
+                    CpPlugStore.stored = on
+                    plugOn = CpPlugStore.enabled(HaConfigStore.load())
+                }
+            ))
+        }
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.5)
+        .padding(.leading, HearthMetrics.childRowIndent)
+
+        if enabled && plugOn {
+            // Android copies an automation that pings the phone when the car is plugged in at
+            // Work. iOS has no such wake-up, so the plug is read at each refresh instead.
+            HearthRow(icon: "homekit", hue: .neutral, title: "Plug automation",
+                      subtitle: CP_PLUG_AUTOMATION_IOS)
+                .padding(.leading, HearthMetrics.childRowIndent)
         }
     }
 

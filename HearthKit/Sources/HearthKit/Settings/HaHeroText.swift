@@ -69,3 +69,33 @@ public func readingsLastCheckLine(_ date: Date, locale: Locale = .current, timeZ
     let time = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone)
     return "Last check \(date.formatted(day)) · \(date.formatted(time))"
 }
+
+/// A reading row's notes folded into one dim line (Android's readings pages): "Last known · changed
+/// 10:23 PM". The check time is left out when it is the page's own "Last check" (same minute), so
+/// it is said once; a stamp from another day carries its date. Nil when there is nothing to say.
+public func readingNoteLine(state: String?, unitMissing: Bool = false, checkedAt: Date?, changedAt: Date?,
+                            pageCheck: Date?, failure: String? = nil, now: Date,
+                            locale: Locale = .current, timeZone: TimeZone = .current) -> String? {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = timeZone
+    func stamp(_ date: Date) -> String {
+        let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone))
+        if calendar.isDate(date, inSameDayAs: now) { return time }
+        var day = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale, timeZone: timeZone)
+        day = day.month(.abbreviated).day()
+        return "\(date.formatted(day)), \(time)"
+    }
+    func sameMinute(_ a: Date, _ b: Date?) -> Bool {
+        guard let b else { return false }
+        return calendar.isDate(a, equalTo: b, toGranularity: .minute)
+    }
+    var parts: [String] = []
+    if let state { parts.append(state) }
+    if unitMissing { parts.append("Unit not reported") }
+    if let checkedAt, !sameMinute(checkedAt, pageCheck) { parts.append("checked \(stamp(checkedAt))") }
+    if let changedAt { parts.append("changed \(stamp(changedAt))") }
+    if let failure { parts.append("check failed · \(failure)") }
+    guard !parts.isEmpty else { return nil }
+    let line = parts.joined(separator: " · ")
+    return line.prefix(1).uppercased() + line.dropFirst()
+}

@@ -422,12 +422,13 @@ private struct CarDetailFormatter {
                 unitUnavailable: false, note: nil, date: nil)
         case .estimate:
             guard let date = parseOffsetDateTime(value) else { return unrecognized() }
-            var notes = ["Recorded estimate; this does not confirm current charging."]
-            if date <= now { notes.append("This estimate's time has passed.") }
-            if attribution == .historical { notes.append("This estimate belongs to historical readings.") }
+            // One dim line under the row (label and value on one line, as Android's readings).
+            var notes = ["Estimate, not a live charge"]
+            if date <= now { notes.append("time has passed") }
+            if attribution == .historical { notes.append("from historical readings") }
             return CarDetailedReadingRow(id: field.key, label: field.label,
                 value: dateText(date), rawState: original, availability: .reported,
-                unit: nil, unitUnavailable: false, note: notes.joined(separator: " "), date: date)
+                unit: nil, unitUnavailable: false, note: notes.joined(separator: " · "), date: date)
         }
     }
 

@@ -7,7 +7,9 @@ enum CpLiveSnapshot {
             // A dashboard display date must never freeze admission/lease time across network awaits.
             let now = nowParam ?? Date()
             let runtime = try CpSessionStore.runtime()
-            let snapshot = try await runtime.refresh(runAuto: advanceAuto)
+            // Plug-aware Auto: the car's plug from Home Assistant, read only for an armed hold.
+            let carAtCharger = advanceAuto ? CpPlugStore.carAtCharger(HaConfigStore.load()) : nil
+            let snapshot = try await runtime.refresh(runAuto: advanceAuto, carAtCharger: carAtCharger)
 
             // Morning-commute auto-join hook (fetch sensors if either feature is enabled)
             if CommuteStore.enabled || CommuteStore.checkBeforeLeaveEnabled {
@@ -56,7 +58,8 @@ enum CpLiveSnapshot {
             signedOutOrExpired: signedOutOrExpired,
             lastArmDay: CommuteStore.lastArmDay,
             lastNotifyDay: CommuteStore.lastNotifyDay,
-            today: today
+            today: today,
+            inWindow: commuteInWindow(now, window: CommuteStore.window)
         )
 
         // Act on the result

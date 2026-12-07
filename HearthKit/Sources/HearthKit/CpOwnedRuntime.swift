@@ -17,7 +17,10 @@ public struct CpOwnedRuntime: Sendable {
         self.now = now; self.onAlert = onAlert
     }
 
-    public func refresh(runAuto: Bool = true) async throws -> CpSnapshot {
+    /// `carAtCharger`: plug-aware Auto's car read (Home Assistant's charge cable and zone), asked
+    /// only when an armed run is in a hold, so the car is read only where it can change a snooze.
+    public func refresh(runAuto: Bool = true,
+                        carAtCharger: (@Sendable () async -> Bool)? = nil) async throws -> CpSnapshot {
         let current = try store.snapshot(now: now())
         // A kept cookie is read even after a 401, as Android does: a good map read revives it.
         guard current.session.hasCredential, current.location != nil,
@@ -28,11 +31,18 @@ public struct CpOwnedRuntime: Sendable {
         var readPublished = false
         do {
             let observation = try await fetch(authority: .read(owner), location: current.location)
-            guard let observed = try store.commitObservation(owner: owner, observation: observation, observedAt: now(), now: now()) else {
+            guard let observed = try store.commitObservation(owner: owner, observation: observation, observedAt: now(),
+                                                             now: now(), synchronousAlert: onAlert) else {
                 return try store.snapshot(now: now()).displaySnapshot(now: now())
             }
+            let plugged: Bool
+            if runAuto, let carAtCharger, cpHoldReadsCar(armed: observed.run.armed, phase: observation.identity.phase,
+                                                         untilMs: observation.identity.deadlineMs,
+                                                         now: Int64(now().timeIntervalSince1970 * 1000)) {
+                plugged = await carAtCharger()
+            } else { plugged = false }
             if runAuto, let origin = observed.renderedOrigin,
-               let operation = try store.autoTick(origin: origin, now: now(), synchronousAlert: onAlert) {
+               let operation = try store.autoTick(origin: origin, now: now(), carAtCharger: plugged, synchronousAlert: onAlert) {
                 _ = try await execute(operation)
                 return try await refresh(runAuto: false)
             }

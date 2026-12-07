@@ -21,6 +21,8 @@ public enum CpCommand: Sendable, Equatable {
 public enum CpAlert: Sendable, Equatable {
     case offer, secondOffer, accepted, snoozed   // user-gated (CpAlertPrefs)
     case driveNow, failed, signedOut, done        // operational — always sent
+    case doneCharging                             // every charge, gated by `CpAlertPrefs.move`
+    case pluggedIn                                // plug-aware Auto held off a snooze — always sent
 }
 public enum CpAutoStep: Sendable, Equatable {
     case accept(CpRun)

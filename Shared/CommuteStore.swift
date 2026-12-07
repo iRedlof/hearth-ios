@@ -10,6 +10,9 @@ public enum CommuteStore {
     private static let lastArmDayKey = "commute.lastArmDay"
     private static let lastNotifyDayKey = "commute.lastNotifyDay"
     private static let lastHeardKey = "commute.lastHeard"
+    private static let startMinKey = "commute.startMin"
+    private static let endMinKey = "commute.endMin"
+    private static let daysKey = "commute.days"
 
     private static var defaults: UserDefaults {
         UserDefaults(suiteName: appGroup) ?? .standard
@@ -89,6 +92,30 @@ public enum CommuteStore {
         } else {
             defaults.removeObject(forKey: lastNotifyDayKey)
         }
+    }
+
+    /// Morning commute's When (days and hours Hearth acts in). Absent keys → Android's defaults
+    /// (weekdays, 8:45–10:00); anything that can't work is sanitized back to them.
+    public static var window: CommuteWindow {
+        get { window(defaults: defaults) }
+        set { setWindow(newValue, defaults: defaults) }
+    }
+
+    /// Injectable accessor for testing.
+    public static func window(defaults: UserDefaults) -> CommuteWindow {
+        let fallback = CommuteWindow()
+        let start = defaults.object(forKey: startMinKey) as? Int ?? fallback.startMin
+        let end = defaults.object(forKey: endMinKey) as? Int ?? fallback.endMin
+        let days = (defaults.array(forKey: daysKey) as? [Int]).map(Set.init) ?? fallback.days
+        return commuteSanitize(CommuteWindow(startMin: start, endMin: end, days: days))
+    }
+
+    /// Injectable setter for testing.
+    public static func setWindow(_ value: CommuteWindow, defaults: UserDefaults) {
+        let clean = commuteSanitize(value)
+        defaults.set(clean.startMin, forKey: startMinKey)
+        defaults.set(clean.endMin, forKey: endMinKey)
+        defaults.set(clean.days.sorted(), forKey: daysKey)
     }
 
     /// The timestamp of the last successful sensor fetch, for the detection status row.

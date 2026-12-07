@@ -7,7 +7,6 @@ import HearthKit
 struct HomeAssistantPage: View {
     @State private var config: HaConfig?
     @State private var editScope: String?
-    @State private var entityNames: [String: String] = [:]
     @State private var checking = false
     @State private var heroOverride: HeroPresentation?
     @State private var showSignIn = false
@@ -80,10 +79,6 @@ struct HomeAssistantPage: View {
                     .buttonStyle(.plain)
                 }
 
-                // Devices Group (only when connected)
-                if let config, haSettingsReady(config) {
-                    devicesGroup(config: config)
-                }
             }
             .hearthContentAnimation(value: config?.baseUrl, reduceMotion: reduceMotion)
         }
@@ -249,241 +244,17 @@ struct HomeAssistantPage: View {
         checking = false
     }
 
-    // MARK: - Devices Group
-
-    @ViewBuilder
-    private func devicesGroup(config: HaConfig) -> some View {
-        HearthGroup("Devices") {
-            entityRow(
-                "Alarm panel",
-                domain: "alarm_control_panel",
-                allowNone: true,
-                selection: config.entityId
-            ) { e in
-                try apply { $0.entityId = e.id }
-            }
-
-            entityRow(
-                "Front door",
-                domain: "lock",
-                allowNone: true,
-                selection: config.lockId
-            ) { e in
-                try apply { $0.lockId = e.id; $0.lockName = e.id.isEmpty ? "" : e.name }
-            }
-
-            // The Alarm card's second row. With nothing saved, the one cover in the old Doors
-            // selection shows here as the garage (`garageSelectedID`).
-            entityRow(
-                "Garage door",
-                domain: "cover",
-                allowNone: true,
-                selection: garageSelectedID(config) ?? "",
-                garagesOnly: true
-            ) { e in
-                try apply { $0.garageId = e.id }
-            }
-
-            entityRow(
-                "Thermostat",
-                domain: "climate",
-                allowNone: true,
-                selection: config.climateId
-            ) { e in
-                try apply { $0.climateId = e.id }
-            }
-
-            entityRow(
-                "Resume button",
-                domain: "button",
-                allowNone: true,
-                selection: config.resumeId
-            ) { e in
-                try apply { $0.resumeId = e.id }
-            }
-
-            NavigationLink {
-                MultiEntityPickerView(
-                    config: config,
-                    domains: ["sensor", "binary_sensor"],
-                    title: "Room sensors",
-                    selected: config.sensorIds,
-                    runtime: runtime
-                ) { ids in
-                    try apply { $0.sensorsJson = encodeIds(ids) }
-                }
-            } label: {
-                HearthRow(
-                    icon: "thermometer",
-                    hue: .red,
-                    title: "Room sensors",
-                    subtitle: config.sensorIds.isEmpty ? "None" : "\(config.sensorIds.count) selected"
-) {
-                    HearthChevron()
-                }
-            }
-            .buttonStyle(.plain)
-
-            NavigationLink {
-                MultiEntityPickerView(
-                    config: config,
-                    domains: ["light"],
-                    title: "Always show",
-                    selected: config.lightPins.sorted(),
-                    runtime: runtime
-                ) { ids in
-                    try apply { $0.lightPinsJson = encodeIds(ids) }
-                }
-            } label: {
-                HearthRow(
-                    icon: "lightbulb",
-                    hue: .amber,
-                    title: "Lights",
-                    subtitle: config.lightPins.isEmpty ? "None" : "\(config.lightPins.count) selected"
-) {
-                    HearthChevron()
-                }
-            }
-            .buttonStyle(.plain)
-
-            NavigationLink {
-                MultiEntityPickerView(
-                    config: config,
-                    domains: ["script"],
-                    title: "Scripts",
-                    selected: config.scriptIds,
-                    limit: 6,
-                    runtime: runtime
-                ) { ids in
-                    try apply { $0.scriptIdsJson = encodeIds(ids) }
-                }
-            } label: {
-                HearthRow(
-                    icon: "bolt",
-                    hue: .purple,
-                    title: "Quick",
-                    subtitle: config.scriptIds.isEmpty ? "None" : "\(config.scriptIds.count) selected"
-) {
-                    HearthChevron()
-                }
-            }
-            .buttonStyle(.plain)
-
-            NavigationLink {
-                MultiEntityPickerView(
-                    config: config,
-                    domains: ["switch", "light", "fan", "input_boolean", "script"],
-                    title: "Tiles",
-                    selected: config.favouriteIds,
-                    limit: 12,
-                    runtime: runtime
-                ) { ids in
-                    try apply { $0.favouriteIdsJson = encodeIds(ids) }
-                }
-            } label: {
-                HearthRow(
-                    icon: "star",
-                    hue: .orange,
-                    title: "Favourites",
-                    subtitle: config.favouriteIds.isEmpty ? "None" : "\(config.favouriteIds.count) selected"
-) {
-                    HearthChevron()
-                }
-            }
-            .buttonStyle(.plain)
-
-            NavigationLink {
-                MultiEntityPickerView(
-                    config: config,
-                    domains: ["cover", "binary_sensor", "lock"],
-                    title: "Doors",
-                    selected: config.doorIds,
-                    doorsOnly: true,
-                    runtime: runtime
-                ) { ids in
-                    try apply { $0 = settingDoorSelection($0, doorIdsJson: encodeIds(ids)) }
-                }
-            } label: {
-                HearthRow(
-                    icon: "door.left.hand.open",
-                    hue: .neutral,
-                    title: "Doors",
-                    subtitle: config.doorIds.isEmpty ? "None" : "\(config.doorIds.count) selected"
-) {
-                    HearthChevron()
-                }
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    // MARK: - Entity Row
-
-    @ViewBuilder
-    private func entityRow(
-        _ title: String,
-        domain: String,
-        allowNone: Bool,
-        selection: String,
-        garagesOnly: Bool = false,
-        onPick: @escaping (HaEntity) throws -> Void
-    ) -> some View {
-        let (icon, hue) = iconAndHue(for: domain)
-        NavigationLink {
-            EntityPickerView(
-                config: config!,
-                domain: domain,
-                title: title,
-                allowNone: allowNone,
-                selected: selection,
-                garagesOnly: garagesOnly,
-                runtime: runtime,
-                onPick: onPick
-            )
-        } label: {
-            HearthRow(
-                icon: icon,
-                hue: hue,
-                title: title,
-                // Never the raw id: the name Home Assistant gave, else the last one seen, else one read from the id.
-                subtitle: selection.isEmpty ? "Not set" : (entityNames[selection] ?? PickerNameCache.displayName(selection))
-            ) {
-                HearthChevron()
-            }
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func iconAndHue(for domain: String) -> (String, TileHue) {
-        switch domain {
-        case "alarm_control_panel":
-            return ("shield.checkered", .red)
-        case "lock":
-            return ("lock", .blue)
-        case "climate":
-            return ("thermometer", .orange)
-        case "button":
-            return ("button.programmable", .purple)
-        case "cover":
-            return ("door.garage.closed", .blue)
-        default:
-            return ("circle", .neutral)
-        }
-    }
-
     // MARK: - Helper Functions
 
+    /// The hero's "N entities", and the names the widget pages' pickers show. Devices are chosen
+    /// on each widget's own page (Android's way), so this page has no Devices list.
     private func loadNames() async {
-        guard let config, config.hasAuth, entityNames.isEmpty,
+        guard let config, config.hasAuth, entityCount == nil,
               let discovery = try? await runtime.discoverHa(
                 config: config,
                 scope: editScope,
                 purpose: .names
               ) else { return }
-        entityNames = Dictionary(
-            discovery.entities.map { ($0.id, $0.name) },
-            uniquingKeysWith: { first, _ in first }
-        )
         entityCount = discovery.entities.count
         PickerNameCache.remember(discovery.entities)
         lastContact = HaContactStore.lastContact()
@@ -507,16 +278,6 @@ struct HomeAssistantPage: View {
         onChange(latest)
     }
 
-    private func apply(_ mutate: @escaping (inout HaConfig) -> Void) throws {
-        guard let editScope,
-              let next = try runtime.saveHaEdit(expectedScope: editScope, edit: .fields(mutate)) else {
-            throw HaError("Your account changed. Reopen Settings to continue.")
-        }
-        config = next
-        runtime.refreshWidgets(kinds: [])
-        onChange(next)
-    }
-
     private func signOutHa() {
         do {
             config = try runtime.saveHaEdit(expectedScope: runtime.loadHa()?.scope, edit: .signOut)
@@ -526,12 +287,6 @@ struct HomeAssistantPage: View {
         } catch {
             saveError = friendlyError(error)
         }
-    }
-
-    private func encodeIds(_ ids: [String]) -> String {
-        guard let data = try? JSONSerialization.data(withJSONObject: ids),
-              let s = String(data: data, encoding: .utf8) else { return "[]" }
-        return s
     }
 
     private func prettyHost(_ url: String) -> String {

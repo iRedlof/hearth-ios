@@ -101,6 +101,10 @@ private struct HearthPageChrome: ViewModifier {
             .navigationTitle("")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            // The bar is the page's own paper, so scrolled content never runs under Done / Back
+            // and the keys at the top (a page's ? key) stay readable.
+            .toolbarBackground(HearthColor.page(scheme), for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             #endif
     }
 }
@@ -235,9 +239,10 @@ public struct HearthValueRow: View {
     }
 
     public var body: some View {
-        // Label and value on one line when they fit and there is no note; otherwise stacked.
+        // Label and value on one line when they fit, the note as one dim line under them (Android's
+        // readings); otherwise stacked.
         ViewThatFits(in: .horizontal) {
-            if note == nil {
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: HearthMetrics.smallPadding) {
                     Text(label)
                         .font(HearthFont.rowTitle.font)
@@ -248,11 +253,17 @@ public struct HearthValueRow: View {
                         .foregroundStyle(HearthColor.ink(scheme))
                 }
                 .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, HearthMetrics.rowSidePadding)
-                .padding(.vertical, HearthMetrics.mediumPadding)
-                .accessibilityElement(children: .combine)
+                if let note {
+                    Text(note)
+                        .font(HearthFont.subtitle.font)
+                        .foregroundStyle(HearthColor.mute(scheme))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, HearthMetrics.rowSidePadding)
+            .padding(.vertical, HearthMetrics.mediumPadding)
+            .accessibilityElement(children: .combine)
             stacked
         }
     }

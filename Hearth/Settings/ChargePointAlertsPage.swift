@@ -1,5 +1,6 @@
 import SwiftUI
 import HearthKit
+import UserNotifications
 
 /// ChargePoint Alerts settings page — re-skins existing CP alert toggles into grouped sections.
 /// Reuses SettingsRuntime.performCpEdit with the existing alert edit keys.
@@ -8,6 +9,8 @@ struct ChargePointAlertsPage: View {
     @State private var cp: SettingsCpState
     @State private var editError: String?
     @State private var editID = UUID()
+    /// Whether Hearth may post at all: without it Done charging can't arrive (the card still shows it).
+    @State private var notificationsAllowed = true
 
     let runtime: any SettingsRuntime
 
@@ -31,6 +34,10 @@ struct ChargePointAlertsPage: View {
         .onAppear {
             editID = UUID()
             cp = runtime.loadCp()
+        }
+        .task {
+            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            notificationsAllowed = status != .denied
         }
         .alert("Couldn't update ChargePoint", isPresented: Binding(
             get: { editError != nil },
@@ -56,6 +63,20 @@ struct ChargePointAlertsPage: View {
                 HearthSwitch(isOn: Binding(
                     get: { cp.alerts.offer },
                     set: { perform(.alert(cpAlertEditKey(.yourTurn), $0)) }
+                ))
+            }
+
+            // When the session reaches "done, move your car" (Android's note_move).
+            HearthRow(
+                icon: "battery.100percent.bolt",
+                hue: .orange,
+                title: "Done charging",
+                subtitle: cpDoneChargingSubtitle(notificationsAllowed: notificationsAllowed),
+                subtitleWarn: !notificationsAllowed
+            ) {
+                HearthSwitch(isOn: Binding(
+                    get: { cp.alerts.move },
+                    set: { perform(.alert(cpAlertEditKey(.doneCharging), $0)) }
                 ))
             }
         }
@@ -223,6 +244,8 @@ private final class MockCpAlertsRuntime: SettingsRuntime {
                 cp.alerts.snoozed = on
             } else if key == "second" {
                 cp.alerts.second = on
+            } else if key == "move" {
+                cp.alerts.move = on
             }
             return cp
         default:
