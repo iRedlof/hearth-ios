@@ -6,7 +6,9 @@ import Foundation
 /// this order: the third line goes first (a little smaller where that fits it whole; a missing
 /// door's "Pick another in Settings" may then wrap to two lines at a word; else it is dropped,
 /// while the state and the key stay), then the key narrows (less padding, its label one size
-/// down), and last the name steps down a size, keeping its whole text.
+/// down), then the name steps down a size. A name too long for one line wraps to two at a word,
+/// then gives up the door glyph and steps down again; only if two lines still don't fit does
+/// the last layout end it in "…" (the one allowed, owner 2026-12-06).
 public struct AlarmDoorRowFit: Sendable, Hashable {
     /// The third line ("since 8:36 AM", "Last known · 9:41 AM", "Pick another in Settings") is drawn.
     public let showsDetail: Bool
@@ -18,14 +20,20 @@ public struct AlarmDoorRowFit: Sendable, Hashable {
     public let narrowKey: Bool
     /// The name's size as a share of its normal size.
     public let nameScale: Double
+    /// The door glyph left of the name is drawn.
+    public let showsGlyph: Bool
+    /// The name is drawn on two lines, split at a word (`alarmWrapAtWord`).
+    public let nameWrapped: Bool
 
     public init(showsDetail: Bool, detailScale: Double = 1, detailWrapped: Bool = false,
-                narrowKey: Bool, nameScale: Double) {
+                narrowKey: Bool, nameScale: Double, showsGlyph: Bool = true, nameWrapped: Bool = false) {
         self.showsDetail = showsDetail
         self.detailScale = detailScale
         self.detailWrapped = detailWrapped
         self.narrowKey = narrowKey
         self.nameScale = nameScale
+        self.showsGlyph = showsGlyph
+        self.nameWrapped = nameWrapped
     }
 }
 
@@ -46,7 +54,8 @@ public enum AlarmDoorRowFitMetrics {
     public static let detailShrink = 0.8
     /// The narrow key's label, one size down: `.footnote` (12pt) for `.groupLabel` (13pt).
     public static let narrowKeyLabelScale = 12.0 / 13.0
-    /// The name's sizes, largest first, once the third line and the key have given way.
+    /// The name's sizes, largest first, once the third line and the key have given way; a
+    /// wrapped name tries them again.
     public static let nameScales = [1.0, 12.0 / 13.0, 11.0 / 13.0]
 }
 
@@ -69,15 +78,20 @@ public func alarmDoorRowFits(detail: AlarmDoorRowDetail) -> [AlarmDoorRowFit] {
     case .since: [smaller, dropped]
     case .fix: [smaller, wrapped, dropped]
     }
+    let keepsDetail = detail == .none
     let narrowed = metrics.nameScales.map {
-        AlarmDoorRowFit(showsDetail: detail == .none, narrowKey: true, nameScale: $0)
+        AlarmDoorRowFit(showsDetail: keepsDetail, narrowKey: true, nameScale: $0)
     }
-    return [full] + detailGivesWay + narrowed
+    let wrappedWithGlyph = AlarmDoorRowFit(showsDetail: keepsDetail, narrowKey: true, nameScale: 1, nameWrapped: true)
+    let wrappedName = metrics.nameScales.map {
+        AlarmDoorRowFit(showsDetail: keepsDetail, narrowKey: true, nameScale: $0, showsGlyph: false, nameWrapped: true)
+    }
+    return [full] + detailGivesWay + narrowed + [wrappedWithGlyph] + wrappedName
 }
 
 /// `line` on two lines, split at the space that leaves the longer half shortest
 /// ("Pick another" / "in Settings"); nil for a single word.
-public func alarmDoorDetailWrapped(_ line: String) -> (String, String)? {
+public func alarmWrapAtWord(_ line: String) -> (String, String)? {
     let words = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
     guard words.count > 1 else { return nil }
     let splits = (1..<words.count).map {

@@ -14,8 +14,8 @@ struct AlarmDoorRowFitTests {
         #expect(fits[2] == AlarmDoorRowFit(showsDetail: false, narrowKey: false, nameScale: 1))
         #expect(fits[3] == AlarmDoorRowFit(showsDetail: false, narrowKey: true, nameScale: 1))
         // Every later layout keeps "since" dropped and the key narrow, and only shrinks the name.
-        let later = fits.dropFirst(3)
-        #expect(later.allSatisfy { !$0.showsDetail && $0.narrowKey })
+        let later = fits.dropFirst(3).filter { !$0.nameWrapped }
+        #expect(later.allSatisfy { !$0.showsDetail && $0.narrowKey && !$0.nameWrapped })
         #expect(later.map(\.nameScale) == Metrics.nameScales)
         // "since" never wraps.
         #expect(!fits.contains { $0.detailWrapped })
@@ -44,15 +44,31 @@ struct AlarmDoorRowFitTests {
 
     @Test("Wrapping splits at the word that balances the two lines")
     func wrapsAtWord() {
-        #expect(alarmDoorDetailWrapped("Pick another in Settings")! == ("Pick another", "in Settings"))
-        #expect(alarmDoorDetailWrapped("Settings") == nil)
+        #expect(alarmWrapAtWord("Pick another in Settings")! == ("Pick another", "in Settings"))
+        #expect(alarmWrapAtWord("Main entrance beside the garage")! == ("Main entrance", "beside the garage"))
+        #expect(alarmWrapAtWord("Settings") == nil)
     }
 
-    @Test("The name only ever steps down in size, and never below the caption's size")
+    @Test("A one-line name only steps down in size, never below the caption's size")
     func nameShrinksMonotonically() {
-        let scales = alarmDoorRowFits(detail: .since).map(\.nameScale)
+        let scales = alarmDoorRowFits(detail: .since).filter { !$0.nameWrapped }.map(\.nameScale)
         #expect(zip(scales, scales.dropFirst()).allSatisfy { $0 >= $1 })
         #expect(scales.min()! * 13 >= 11 - 1e-9)
+    }
+
+    @Test("A name too long for one line wraps at a word (since already dropped), then loses the glyph, then steps down")
+    func longNameWraps() {
+        for detail in [AlarmDoorRowDetail.none, .since, .fix] {
+            let fits = alarmDoorRowFits(detail: detail)
+            let firstWrap = fits.firstIndex { $0.nameWrapped }!
+            // Every one-line layout comes first, and the glyph stays on all of them.
+            #expect(fits[..<firstWrap].allSatisfy { !$0.nameWrapped && $0.showsGlyph })
+            #expect(fits[firstWrap] == AlarmDoorRowFit(showsDetail: detail == .none, narrowKey: true,
+                                                       nameScale: 1, nameWrapped: true))
+            let glyphless = fits.dropFirst(firstWrap + 1)
+            #expect(glyphless.allSatisfy { $0.nameWrapped && !$0.showsGlyph && !($0.showsDetail && detail != .none) })
+            #expect(glyphless.map(\.nameScale) == Metrics.nameScales)
+        }
     }
 
     @Test("Without a third line only the key and the name give way")

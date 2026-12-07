@@ -22,9 +22,11 @@ struct AlarmSingleDoorRow<Key: View>: View {
 
     private typealias Metrics = AlarmSingleDoorRowMetrics
 
+    private var fits: [AlarmDoorRowFit] { alarmDoorRowFits(detail: detailKind) }
+
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            ForEach(alarmDoorRowFits(detail: detailKind), id: \.self) { fit in
+            ForEach(fits, id: \.self) { fit in
                 if fit.detailWrapped {
                     // Two lines only where the row is tall enough for them, else none.
                     ViewThatFits(in: .vertical) {
@@ -44,14 +46,14 @@ struct AlarmSingleDoorRow<Key: View>: View {
 
     private func content(_ fit: AlarmDoorRowFit) -> some View {
         HStack(spacing: Metrics.spacing) {
-            // The glyph in the name's own ink, so the two read as one.
-            Image(systemName: icon)
-                .font(HearthFont.cardHeading.font).foregroundStyle(ink)
-                .frame(width: Metrics.iconWidth)
-            VStack(alignment: .leading, spacing: fit.detailWrapped ? 0 : Metrics.lineSpacing) {
-                Text(name)
-                    .font(HearthFont.groupLabel.font(scale: textScale * fit.nameScale).weight(.semibold))
-                    .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(lastResortShrink(fit))
+            if fit.showsGlyph {
+                // The glyph in the name's own ink, so the two read as one.
+                Image(systemName: icon)
+                    .font(HearthFont.cardHeading.font).foregroundStyle(ink)
+                    .frame(width: Metrics.iconWidth)
+            }
+            VStack(alignment: .leading, spacing: fit.detailWrapped || fit.nameWrapped ? 0 : Metrics.lineSpacing) {
+                nameLines(fit)
                 // Green when locked, red when unlocked; "since …" on its own line under it.
                 Text(status)
                     .font(HearthFont.footnote.font(scale: textScale).weight(.semibold))
@@ -63,14 +65,34 @@ struct AlarmSingleDoorRow<Key: View>: View {
         }
         .padding(.horizontal, Metrics.padding)
         // Four lines of text take some of the row's padding, as in the approved two-line picture.
-        .padding(.vertical, fit.detailWrapped ? Metrics.wrappedVerticalPadding : Metrics.padding)
+        .padding(.vertical, fit.detailWrapped || fit.nameWrapped ? Metrics.wrappedVerticalPadding : Metrics.padding)
+    }
+
+    /// The name on one line, or a long one on two split at a word, each its own line so the
+    /// row's choice of layout measures both.
+    @ViewBuilder private func nameLines(_ fit: AlarmDoorRowFit) -> some View {
+        if fit.nameWrapped, let (first, second) = alarmWrapAtWord(name) {
+            VStack(alignment: .leading, spacing: 0) {
+                nameText(first, fit: fit)
+                nameText(second, fit: fit)
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            nameText(name, fit: fit)
+        }
+    }
+
+    private func nameText(_ line: String, fit: AlarmDoorRowFit) -> some View {
+        Text(line)
+            .font(HearthFont.groupLabel.font(scale: textScale * fit.nameScale).weight(.semibold))
+            .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(lastResortShrink(fit))
     }
 
     /// The third line ("since …", or a missing door's "Pick another in Settings"), only drawn
     /// where it fits whole: on one line, or the fix on two split at a word ("Pick another" /
     /// "in Settings"), each its own line so the row's choice of layout measures both.
     @ViewBuilder private func detailLines(_ line: String, fit: AlarmDoorRowFit) -> some View {
-        if fit.detailWrapped, let (first, second) = alarmDoorDetailWrapped(line) {
+        if fit.detailWrapped, let (first, second) = alarmWrapAtWord(line) {
             VStack(alignment: .leading, spacing: 0) {
                 detailText(first, scale: fit.detailScale)
                 detailText(second, scale: fit.detailScale)
@@ -88,9 +110,9 @@ struct AlarmSingleDoorRow<Key: View>: View {
             .lineLimit(1)
     }
 
-    /// Only the smallest layout may shrink its text further, at a text size where nothing else fits.
+    /// Only the last layout may shrink its text further, at a text size where nothing else fits.
     private func lastResortShrink(_ fit: AlarmDoorRowFit) -> CGFloat {
-        fit.nameScale == AlarmDoorRowFitMetrics.nameScales.last ? Metrics.lastResortScale : 1
+        fit == fits.last ? Metrics.lastResortScale : 1
     }
 }
 
