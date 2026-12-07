@@ -132,3 +132,43 @@ struct HaAutoPickTests {
         #expect(proposal.names(of: []) == "None")
     }
 }
+
+@Suite("After sign-in: Your home opens only with something new to pick")
+struct HaOffersPicksTests {
+    private let states = #"""
+    [{"entity_id":"alarm_control_panel.home","state":"disarmed","attributes":{"friendly_name":"Home Alarm"}},
+     {"entity_id":"climate.hall","state":"heat","attributes":{"friendly_name":"Hall"}},
+     {"entity_id":"sensor.hall","state":"70","attributes":{"friendly_name":"Hall","device_class":"temperature","unit_of_measurement":"°F"}}]
+    """#
+    private var fresh: HaConfig { HaConfig(baseUrl: "https://home.example.com", token: "", entityId: "", refreshToken: "r") }
+
+    @Test("a fresh account with devices in Home Assistant: offered")
+    func freshAccount() {
+        #expect(HaAutoPick.hasOpenSlot(fresh))
+        #expect(HaAutoPick.offersPicks(config: fresh, statesJSON: states))
+    }
+
+    @Test("everything already chosen (signing in again): never offered, no network look needed")
+    func allChosen() {
+        var config = fresh
+        config.entityId = "alarm_control_panel.home"; config.lockId = "lock.front"; config.garageId = ""
+        config.climateId = "climate.hall"; config.sensorsJson = #"["sensor.hall"]"#
+        #expect(!HaAutoPick.hasOpenSlot(config))
+        #expect(!HaAutoPick.offersPicks(config: config, statesJSON: states))
+        // no thermostat chosen and none to have: empty room sensors don't count as open
+        var noClimate = config
+        noClimate.climateId = ""; noClimate.sensorsJson = "[]"
+        #expect(HaAutoPick.hasOpenSlot(noClimate))   // the thermostat slot itself is open
+        #expect(!HaAutoPick.offersPicks(config: noClimate, statesJSON: "[]"))
+    }
+
+    @Test("empty slots but Home Assistant has nothing for them: not offered (no 'nothing found' sheet)")
+    func nothingToFill() {
+        var config = fresh
+        config.entityId = "alarm_control_panel.home"
+        #expect(HaAutoPick.hasOpenSlot(config))
+        #expect(!HaAutoPick.offersPicks(config: config,
+            statesJSON: #"[{"entity_id":"alarm_control_panel.home","state":"disarmed","attributes":{}}]"#))
+        #expect(!HaAutoPick.offersPicks(config: fresh, statesJSON: #"{"message":"error"}"#))
+    }
+}

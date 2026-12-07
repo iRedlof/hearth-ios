@@ -39,18 +39,47 @@ public struct FoundHa: Equatable, Sendable, Identifiable {
 
     public var id: String { (fillAddress ?? anyAddress)?.lowercased() ?? name }
 
+    /// The longest address a TXT record may announce; anything longer is dropped.
+    public static let maxAddressLength = 500
+    /// The longest name shown for a server; a longer one is cut.
+    public static let maxNameLength = 60
+
     /// From HA's zeroconf TXT record (location_name, version, external_url, internal_url, base_url).
-    /// Blank values count as absent; addresses lose their trailing slash.
+    /// Anyone on the Wi-Fi can announce one, so every value is untrusted: an address is kept only
+    /// when it is a short http(s) URL with a host and no user:password@; a name loses control
+    /// characters and is cut to `maxNameLength`. Blank values count as absent; addresses lose
+    /// their trailing slash.
     public static func fromTxt(serviceName: String, txt: [String: String]) -> FoundHa {
         func value(_ key: String) -> String? {
             let text = txt[key]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return text.isEmpty ? nil : text
         }
-        return FoundHa(name: value("location_name") ?? serviceName,
-                       version: value("version"),
-                       externalUrl: value("external_url")?.trimmedTrailingSlash,
-                       internalUrl: value("internal_url")?.trimmedTrailingSlash,
-                       baseUrl: value("base_url")?.trimmedTrailingSlash)
+        let name = value("location_name").flatMap(safeName) ?? safeName(serviceName) ?? "Home Assistant"
+        return FoundHa(name: name,
+                       version: value("version").flatMap(safeName),
+                       externalUrl: value("external_url").flatMap(safeAddress),
+                       internalUrl: value("internal_url").flatMap(safeAddress),
+                       baseUrl: value("base_url").flatMap(safeAddress))
+    }
+
+    /// An announced address worth offering, or nil.
+    static func safeAddress(_ raw: String) -> String? {
+        guard raw.count <= maxAddressLength, !raw.contains(where: { $0.isWhitespace }),
+              raw.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }),
+              let parts = URLComponents(string: raw),
+              let scheme = parts.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil else { return nil }
+        return raw.trimmedTrailingSlash
+    }
+
+    /// An announced name without control characters, cut to `maxNameLength`; nil when nothing is left.
+    static func safeName(_ raw: String) -> String? {
+        let scalars = raw.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
+        let text = String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        return text.count > maxNameLength
+            ? String(text.prefix(maxNameLength)).trimmingCharacters(in: .whitespaces) + "…" : text
     }
 
     /// The address Hearth signs in with: an https one (external, base, then internal), else none.

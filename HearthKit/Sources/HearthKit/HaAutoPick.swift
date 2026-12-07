@@ -110,6 +110,22 @@ public enum HaAutoPick {
         return edited
     }
 
+    /// Whether any slot is still empty (so sign-in may have something new to pick). Room sensors
+    /// count only once there is a thermostat to show them.
+    public static func hasOpenSlot(_ config: HaConfig) -> Bool {
+        HaPickSlot.allCases.contains { slot in
+            slot == .roomSensors ? config.climateId.hasPrefix("climate.") && !isFilled(slot, config)
+                : !isFilled(slot, config)
+        }
+    }
+
+    /// Whether "Your home" opens after sign-in: only with an empty slot that Home Assistant has
+    /// something for. Never when everything is already chosen (an existing account signing in
+    /// again), and never just to say nothing was found.
+    public static func offersPicks(config: HaConfig, statesJSON: String) -> Bool {
+        hasOpenSlot(config) && !proposals(config: config, statesJSON: statesJSON).isEmpty
+    }
+
     /// The sure proposals' picks, saved without asking.
     public static func surePicks(_ proposals: [HaPickProposal]) -> [HaPickSlot: [String]] {
         Dictionary(uniqueKeysWithValues: proposals.filter(\.isSure).map { ($0.slot, $0.guess) })

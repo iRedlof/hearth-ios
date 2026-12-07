@@ -493,8 +493,25 @@ struct ContentView: View {
             SignInView(onSignedIn: {
                 config = HaConfigStore.load()
                 // First sign-in: pick the devices Home Assistant makes clear, confirm the rest.
-                if config?.carReady == true { presentedSheet = .devicePicks(UUID()) }
+                Task { await offerDevicePicksIfNeeded() }
             })
+        }
+    }
+
+    /// "Your home" opens only when sign-in left an empty slot Home Assistant has something for
+    /// (`HaAutoPick.offersPicks`): never for an account whose devices are all chosen, and never
+    /// just to say nothing was found. A failed look says nothing; the widget pages still pick.
+    private func offerDevicePicksIfNeeded() async {
+        let runtime = LiveSettingsRuntime.shared
+        guard !inertTabs, let snapshot = runtime.loadHa(), let signedIn = snapshot.config, signedIn.carReady,
+              HaAutoPick.hasOpenSlot(signedIn) else { return }
+        do {
+            let discovery = try await runtime.discoverHa(config: signedIn, scope: snapshot.scope, purpose: .names)
+            guard HaAutoPick.offersPicks(config: signedIn, statesJSON: discovery.statesJSON),
+                  presentedSheet == nil else { return }
+            presentedSheet = .devicePicks(UUID())
+        } catch {
+            NSLog("[FirstRun] device look after sign-in failed: \(friendlyError(error))")
         }
     }
 

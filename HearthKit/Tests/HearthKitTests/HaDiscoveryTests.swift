@@ -18,6 +18,39 @@ struct HaDiscoveryTests {
                               internalUrl: "http://192.168.1.20:8123", baseUrl: nil))
     }
 
+    @Test("untrusted addresses: too long, user:pass@, no host, unparseable or another scheme are dropped")
+    func untrustedAddresses() {
+        func parsed(_ url: String) -> String? {
+            FoundHa.fromTxt(serviceName: "Home", txt: ["external_url": url]).externalUrl
+        }
+        #expect(parsed("https://home.example.com:8123/") == "https://home.example.com:8123")
+        #expect(parsed("http://192.168.1.20:8123") == "http://192.168.1.20:8123")
+        #expect(parsed("https://" + String(repeating: "a", count: 490) + ".com") == nil)   // > 500
+        #expect(parsed("https://admin:secret@home.example.com") == nil)
+        #expect(parsed("https://user@home.example.com") == nil)
+        #expect(parsed("https://") == nil)
+        #expect(parsed("home.example.com") == nil)          // no scheme, no host
+        #expect(parsed("javascript://home.example.com") == nil)
+        #expect(parsed("ftp://home.example.com") == nil)
+        #expect(parsed("https://home example.com") == nil)
+        #expect(parsed("https://home.example.com/\u{0}x") == nil)
+        let all = FoundHa.fromTxt(serviceName: "Home", txt: ["internal_url": "file:///etc", "base_url": "https://u:p@b.com"])
+        #expect(all.internalUrl == nil && all.baseUrl == nil)
+        #expect(uniqueFoundHa([all]).isEmpty)   // nothing usable announced: not listed
+    }
+
+    @Test("untrusted names: control characters stripped, cut to 60, blank falls back")
+    func untrustedNames() {
+        let long = String(repeating: "Lake House ", count: 10)
+        let cut = FoundHa.fromTxt(serviceName: "Home", txt: ["location_name": long]).name
+        #expect(cut.count <= FoundHa.maxNameLength + 1)
+        #expect(cut.hasSuffix("…"))
+        #expect(FoundHa.fromTxt(serviceName: "Home", txt: ["location_name": "Our\u{7}\u{1B}[31m Home\n"]).name
+                == "Our[31m Home")
+        #expect(FoundHa.fromTxt(serviceName: "Home", txt: ["location_name": "\u{0}\u{1}"]).name == "Home")
+        #expect(FoundHa.fromTxt(serviceName: "\u{0}", txt: [:]).name == "Home Assistant")
+    }
+
     @Test("no location_name: the Bonjour service name")
     func serviceNameFallback() {
         #expect(FoundHa.fromTxt(serviceName: "Home", txt: ["location_name": ""]).name == "Home")
