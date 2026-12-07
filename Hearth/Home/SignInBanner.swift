@@ -15,7 +15,7 @@ struct SignInBanner: View {
     }
 
     var body: some View {
-        HearthBanner(icon: "lock.fill", title: title, detail: detail, actionTitle: "Sign in", action: onFix)
+        HearthBanner(icon: "lock.fill", title: title, detail: detail, actionTitle: "Sign in", tiled: true, action: onFix)
     }
 }
 
@@ -24,7 +24,7 @@ struct SignInBanner: View {
 #Preview("Sign-in banner — Light") {
     SignInBanner(
         title: "Home Assistant needs sign-in",
-        detail: "Home alarm, Hallway thermostat, Lights and My car are paused",
+        detail: "Alarm, Thermostat, Lights and Car are paused",
         onFix: {}
     )
     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -35,7 +35,7 @@ struct SignInBanner: View {
 #Preview("Sign-in banner — Dark") {
     SignInBanner(
         title: "Home Assistant needs sign-in",
-        detail: "Home alarm, Hallway thermostat, Lights and My car are paused",
+        detail: "Alarm, Thermostat, Lights and Car are paused",
         onFix: {}
     )
     .frame(maxWidth: .infinity, maxHeight: .infinity)

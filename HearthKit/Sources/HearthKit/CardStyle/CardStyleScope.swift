@@ -40,11 +40,33 @@ public func cardStyleScopeHelper(follows: Bool, name: String) -> String {
         : "Changes below restyle only \(name)."
 }
 
-/// The text under "Background" (`CardStylePage.kt:163`). Every iOS widget is a Beacon card (a rail
-/// and a body), so it no longer names four of them.
-public let cardStyleBackgroundHelper = "The background paints each card’s body. "
-    + "Status gives a dark body; Snow gives a light body. The rail keeps the widget’s state colour; "
-    + "ChargePoint keeps its orange rail."
+/// The line under "Background": what the picked option does, one short line as on Android.
+public func cardStyleBackgroundLine(_ background: CardBackground) -> String {
+    switch background {
+    case .status: "By state: a dark body; the coloured side shows the state."
+    case .colour: "Colour: one of 8 below; Snow is the light one."
+    case .black: "Black: solid black; the coloured side stays coloured."
+    }
+}
+
+/// "Applies to all 6 cards": what an All-cards change reaches.
+public func cardStyleAppliesLine(count: Int) -> String {
+    count == 1 ? "Applies to your 1 card" : "Applies to all \(count) cards"
+}
+
+/// The small-print switch, named after what the cards really show.
+public enum CardSmallPrintText {
+    public static let title = "Show “Checked” time"
+    public static func subtitle(thisCard: Bool) -> String {
+        "Small print on \(thisCard ? "this card" : "every card"), like “Checked 9:41 AM”"
+    }
+}
+
+/// The order the Card style preview offers the widgets, the house first (Android's chips).
+public func cardStylePreviewOrder(_ kinds: [HomeWidgetKind]) -> [HomeWidgetKind] {
+    let order: [HomeWidgetKind] = [.alarm, .thermostat, .lights, .car, .chargePoint, .quick, .favourites, .activity, .battery]
+    return order.filter(kinds.contains)
+}
 
 /// The All-cards preview's ‹ › stepper: wraps around the added widgets, and stays in range when
 /// their number changes.

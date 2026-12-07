@@ -9,12 +9,20 @@ public struct HearthBanner: View {
     private let detail: String?
     private let actionTitle: String?
     private let action: (() -> Void)?
+    /// The icon in an amber tile, like the row icons (the Home sign-in banner, as on Android).
+    private let tiled: Bool
+    /// The detail in amber (what is paused). A settings sheet's warning keeps it in the secondary
+    /// grey: amber is for the icon and the fill.
+    private let detailWarn: Bool
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(icon: String, title: String, detail: String? = nil,
-                actionTitle: String? = nil, action: (() -> Void)? = nil) {
+                actionTitle: String? = nil, detailWarn: Bool = true, tiled: Bool = false,
+                action: (() -> Void)? = nil) {
+        self.tiled = tiled
+        self.detailWarn = detailWarn
         self.icon = icon
         self.title = title
         self.detail = detail
@@ -47,11 +55,17 @@ public struct HearthBanner: View {
 
     private var message: some View {
         HStack(spacing: HearthMetrics.mediumPadding) {
-            Image(systemName: icon)
-                .font(HearthFont.iconMedium.font)
-                .foregroundStyle(HearthColor.amber(scheme))
-                .frame(minWidth: HearthMetrics.iconLarge)
-                .accessibilityHidden(true)
+            Group {
+                if tiled {
+                    IconTile(systemName: icon, hue: .amber)
+                } else {
+                    Image(systemName: icon)
+                        .font(HearthFont.iconMedium.font)
+                        .foregroundStyle(HearthColor.amber(scheme))
+                        .frame(minWidth: HearthMetrics.iconLarge)
+                }
+            }
+            .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -62,7 +76,7 @@ public struct HearthBanner: View {
                 if let detail {
                     Text(detail)
                         .font(HearthFont.subtitle.font)
-                        .foregroundStyle(HearthColor.amber(scheme))
+                        .foregroundStyle(detailWarn ? HearthColor.amber(scheme) : HearthColor.sub(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

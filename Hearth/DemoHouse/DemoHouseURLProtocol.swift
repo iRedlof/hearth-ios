@@ -18,6 +18,10 @@ final class DemoHouseURLProtocol: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.badURL))
             return
         }
+        if let failure = DemoHouseCase.current?.connectionFailure {
+            client?.urlProtocol(self, didFailWithError: failure)
+            return
+        }
         let (status, body) = Self.respond(path: url.path, method: request.httpMethod ?? "GET",
                                            body: Self.bodyString(from: request))
         let headers = ["Content-Type": "application/json"]
@@ -36,6 +40,9 @@ final class DemoHouseURLProtocol: URLProtocol {
     // MARK: - Routing
 
     private static func respond(path: String, method: String, body: String) -> (Int, String) {
+        if DemoHouseCase.current?.failsDiscovery(path: path) == true {
+            return (500, #"{"message":"Internal server error"}"#)
+        }
         if path == "/api/states" { return (200, DemoHouseCatalog.serializeStates()) }
         if path.hasPrefix("/api/states/") {
             let id = String(path.dropFirst("/api/states/".count))
@@ -46,6 +53,7 @@ final class DemoHouseURLProtocol: URLProtocol {
             }
             return (200, json)
         }
+        if path == "/api/config" { return (200, #"{"location_name":"Our Home","unit_system":{"temperature":"°F"}}"#) }
         if path == "/api/template" { return (200, templateResult(for: body)) }
         if path.hasPrefix("/api/services/") { return (200, "[]") }           // changed-states array; nothing re-read needs it
         if path.hasPrefix("/api/logbook/") { return (200, DemoHouseCatalog.logbookResult) }

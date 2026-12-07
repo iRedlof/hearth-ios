@@ -1,10 +1,9 @@
 import SwiftUI
 import HearthKit
 
-/// Header row for the widgets strip with "Your widgets" label and "+ Add" button.
+/// Header row for the widgets strip: "Your widgets" drawn like the page's other section labels,
+/// with the "+ Add" button at its end.
 struct YourWidgetsHeader: View {
-    @Environment(\.colorScheme) private var colorScheme
-
     private let onAdd: () -> Void
 
     init(onAdd: @escaping () -> Void) {
@@ -12,12 +11,8 @@ struct YourWidgetsHeader: View {
     }
 
     var body: some View {
-        HStack {
-            Text("Your widgets")
-                .font(HearthFont.subtitle.font)
-                .foregroundStyle(HearthColor.sub(colorScheme))
-
-            Spacer()
+        HStack(alignment: .lastTextBaseline) {
+            HearthSectionLabel("Your widgets")
 
             Button {
                 onAdd()
@@ -29,8 +24,8 @@ struct YourWidgetsHeader: View {
                 }
             }
             .hearthInkSmall()
+            .padding(.trailing, HearthMetrics.groupInset)
         }
-        .padding(.horizontal, HearthMetrics.groupInset)
     }
 }
 

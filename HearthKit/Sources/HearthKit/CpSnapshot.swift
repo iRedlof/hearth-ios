@@ -72,12 +72,18 @@ public struct CpSnapshot: Sendable, Equatable, Codable {
         self.working = working; self.autoControl = autoControl
     }
 
-    /// Sample previews an offered state (keys + a live countdown visible).
-    public static let sample = CpSnapshot(
-        site: "Main garage", account: "driver", bigAnswer: "You're up", unit: "",
-        sub: "Respond now", plugsFree: nil, autoOn: true, actionLabel: "Open",
-        keys: [CpKey(command: "accept", label: "Accept"), CpKey(command: "snooze", label: "Snooze")],
-        deadline: Date().addingTimeInterval(165), goTo: "MG-29 P3").withAccountName("driver")
+    /// Sample previews an offered state (keys + a live countdown visible), in the approved
+    /// wording: "You're up", the clock "to accept", "By <time>".
+    public static let sample: CpSnapshot = {
+        let deadline = Date().addingTimeInterval(165)
+        return CpSnapshot(
+            site: "Main garage", account: "driver", bigAnswer: "You're up", unit: "to accept",
+            sub: "By \(cpClockString(deadline))", plugsFree: nil, autoOn: true, actionLabel: "Open",
+            keys: [CpKey(command: "accept", label: "Accept"), CpKey(command: "snooze", label: "Snooze")],
+            deadline: deadline, goTo: "MG-29 P3")
+            .withAccountName("driver")
+            .withRailHeadline(cpRailHeadline("ACCEPT_PENDING"))
+    }()
 
     func withRailHeadline(_ word: String?) -> CpSnapshot {
         var copy = self; copy.railHeadline = word; return copy

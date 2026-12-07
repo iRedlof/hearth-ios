@@ -8,7 +8,7 @@ struct HomeFooter: View {
     private var versionText: String {
         let shortVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         let buildVersion = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
-        return hearthVersionString(short: shortVersion, build: buildVersion)
+        return hearthVersionLabel(short: shortVersion, build: buildVersion)
     }
 
     /// TestFlight is where this build's updates arrive; other builds have nothing to check.

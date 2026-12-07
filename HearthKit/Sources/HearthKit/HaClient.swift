@@ -143,6 +143,8 @@ public struct HaClient: Sendable {
     }
 
     public func allStatesJson() async throws -> String { try await request("GET", "/api/states", nil) }
+    /// `GET /api/config`: the home's own settings, `location_name` among them.
+    public func configJson() async throws -> String { try await request("GET", "/api/config", nil) }
     public func stateJson(_ entityId: String, isAuthorized: (@Sendable () -> Bool)? = nil) async throws -> String {
         try await request("GET", "/api/states/\(entityId)", nil, isAuthorized: isAuthorized)
     }
@@ -189,6 +191,7 @@ public struct HaClient: Sendable {
         }
         if code == 404 { throw HaError("Not found: check the entity", code: code) }
         guard (200..<300).contains(code) else { throw HaError("Home Assistant replied \(code)", code: code) }
+        HaContactStore.recordContact(Date())
         return String(data: data, encoding: .utf8) ?? ""
     }
 }

@@ -12,6 +12,9 @@ struct MorningCommutePage: View {
     @State private var lastHeardDate: Date? = nil
     @State private var copiedSensor = false
     @State private var copiedAutomation = false
+    /// When (days and hours) and Workplace (the ChargePoint place, read only), as on Android.
+    @State private var window = CommuteStore.window
+    @State private var workplace: CpLocation? = try? CpSessionStore.context().location
 
     init() {
         _autojoinEnabled = State(initialValue: CommuteStore.enabled)
@@ -24,10 +27,10 @@ struct MorningCommutePage: View {
             // Two toggle rows in one card
             HearthGroup {
                 HearthRow(
-                    icon: "figure.run",
+                    icon: "figure.walk",
                     hue: .blue,
                     title: "Auto-join on my commute",
-                    subtitle: "Weekday mornings, when Home Assistant sees you ~30 min from work, Hearth joins in auto-run"
+                    subtitle: commuteRowSubtitle(enabled: autojoinEnabled, place: workplace?.title)
                 ) {
                     HearthSwitch(isOn: Binding(
                         get: { autojoinEnabled },
@@ -47,9 +50,10 @@ struct MorningCommutePage: View {
                     ))
                 }
 
+                // A part of Auto-join: indented under it, as on Android.
                 HearthRow(
-                    icon: "checkmark.rectangle.portrait",
-                    hue: .purple,
+                    icon: "calendar.badge.clock",
+                    hue: .blue,
                     title: "Check before I leave",
                     subtitle: "At the door, asks you to sign in if Join would run out"
                 ) {
@@ -69,12 +73,16 @@ struct MorningCommutePage: View {
                         }
                     ))
                 }
+                .padding(.leading, HearthMetrics.childRowIndent)
             }
 
             // Notifications denied banner
             if notificationStatus == .denied {
                 notificationsDeniedBanner
             }
+
+            whenGroup
+            workplaceGroup
 
             // Needed for Check before I leave section
             if checkBeforeLeaveEnabled {
@@ -84,6 +92,66 @@ struct MorningCommutePage: View {
         .task {
             await refreshNotificationStatus()
             lastHeardDate = CommuteStore.lastHeard
+        }
+    }
+
+    // MARK: - When
+
+    /// Starts, Ends and Days: Hearth acts only inside this window (Android's When).
+    private var whenGroup: some View {
+        HearthGroup("When") {
+            timeRow("Starts", minutes: window.startMin,
+                    choices: COMMUTE_TIME_CHOICES.filter { $0 < window.endMin }) { window.startMin = $0 }
+            timeRow("Ends", minutes: window.endMin,
+                    choices: COMMUTE_TIME_CHOICES.filter { $0 > window.startMin }) { window.endMin = $0 }
+            NavigationLink {
+                CommuteDaysPage(days: window.days) { window.days = $0; saveWindow() }
+            } label: {
+                HearthRow(icon: "calendar", hue: .blue, title: "Days", subtitle: commuteDaysLabel(window.days)) {
+                    HearthChevron()
+                }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func timeRow(_ title: String, minutes: Int, choices: [Int], pick: @escaping (Int) -> Void) -> some View {
+        Menu {
+            ForEach(choices, id: \.self) { choice in
+                Button {
+                    pick(choice)
+                    saveWindow()
+                } label: {
+                    if choice == minutes { Label(commuteClockText(choice), systemImage: "checkmark") }
+                    else { Text(commuteClockText(choice)) }
+                }
+            }
+        } label: {
+            HearthRow(icon: "clock", hue: .blue, title: title, subtitle: commuteClockText(minutes)) {
+                HearthChevron()
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func saveWindow() {
+        CommuteStore.window = window
+        window = CommuteStore.window
+    }
+
+    // MARK: - Workplace
+
+    /// The charger ChargePoint already has (change it on the ChargePoint page's Place). Drive time
+    /// is Home Assistant's: its commute sensors say when the car is about 30 / 45 min from here.
+    private var workplaceGroup: some View {
+        VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
+            HearthGroup("Workplace") {
+                HearthRow(icon: "mappin.and.ellipse", hue: .orange,
+                          title: workplace?.title ?? "No ChargePoint location yet",
+                          subtitle: workplace.map { $0.fullAddress.isEmpty ? $0.name : $0.fullAddress }
+                              ?? "Pick a location on the ChargePoint page")
+            }
+            HearthFootnote(commuteDriveTimeNote)
         }
     }
 
@@ -238,6 +306,42 @@ struct MorningCommutePage: View {
     private func refreshNotificationStatus() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         notificationStatus = settings.authorizationStatus
+    }
+}
+
+// MARK: - Days
+
+/// Morning commute's Days: the mornings Hearth watches (at least one).
+@MainActor
+private struct CommuteDaysPage: View {
+    @State private var days: Set<Int>
+    let onChange: (Set<Int>) -> Void
+
+    init(days: Set<Int>, onChange: @escaping (Set<Int>) -> Void) {
+        _days = State(initialValue: days)
+        self.onChange = onChange
+    }
+
+    var body: some View {
+        HearthPage("Days", subtitle: "Hearth watches only on these mornings.") {
+            HearthGroup {
+                ForEach(commuteWeekOrder, id: \.self) { day in
+                    HearthRow(icon: "calendar", hue: .blue, title: Calendar.current.weekdaySymbols[day - 1]) {
+                        HearthSwitch(isOn: Binding(
+                            get: { days.contains(day) },
+                            set: { on in
+                                var next = days
+                                if on { next.insert(day) } else { next.remove(day) }
+                                // At least one morning: the last day can't be turned off.
+                                guard !next.isEmpty else { return }
+                                days = next
+                                onChange(next)
+                            }
+                        ))
+                    }
+                }
+            }
+        }
     }
 }
 

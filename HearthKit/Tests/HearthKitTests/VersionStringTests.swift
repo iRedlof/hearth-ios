@@ -1,18 +1,15 @@
 import Testing
 @testable import HearthKit
 
-@Suite("hearthVersionString formatting")
+@Suite("Version footer")
 struct VersionStringTests {
-
-    @Test("normal case: short + build")
-    func normalCaseShortAndBuild() {
-        let result = hearthVersionString(short: "0.1.0", build: "9")
-        #expect(result == "0.1.0 (9)")
+    @Test("reads Hearth <version>, as on Android")
+    func version() {
+        #expect(hearthVersionLabel(short: "1.7.9", build: "42") == "Hearth 1.7.9")
     }
 
-    @Test("empty short: returns just build")
-    func emptyShortReturnsJustBuild() {
-        let result = hearthVersionString(short: "", build: "42")
-        #expect(result == "42")
+    @Test("no version: the build")
+    func buildOnly() {
+        #expect(hearthVersionLabel(short: "", build: "42") == "Hearth 42")
     }
 }

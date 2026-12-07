@@ -57,10 +57,16 @@ enum DemoHouseCatalog {
     /// key, which the readers validate before accepting the reading.
     static func stateObject(for id: String) -> [String: Any]? { allStateObjects.first { $0["entity_id"] as? String == id } }
 
-    /// The full `GET /api/states` array (drives the Home Assistant page entity pickers too).
+    /// The full `GET /api/states` array (drives the Home Assistant page entity pickers too), as
+    /// `-demoCase` alters it.
     static var allStateObjects: [[String: Any]] {
+        let house = houseStateObjects
+        return DemoHouseCase.current.map { $0.states(from: house) } ?? house
+    }
+
+    private static var houseStateObjects: [[String: Any]] {
         var out: [[String: Any]] = []
-        out.append(state(alarmID, "disarmed", ["friendly_name": "Home alarm", "supported_features": 7,
+        out.append(state(alarmID, "disarmed", ["friendly_name": "Home Alarm", "supported_features": 7,
                                                "code_arm_required": false]))
         out.append(state(lockID, "locked", ["friendly_name": "Front Door"]))
         out.append(state(resumeID, "unknown", ["friendly_name": "Hallway resume"]))
@@ -81,11 +87,11 @@ enum DemoHouseCatalog {
                          ["friendly_name": "Living Room blinds", "device_class": "blind", "supported_features": 15]))
         // Doors and a window, for Activity and the Goodnight check.
         out.append(state("binary_sensor.back_door", "off",
-                         ["friendly_name": "Back Door", "device_class": "door"]))
+                         ["friendly_name": "Main door", "device_class": "door"]))
         out.append(state("binary_sensor.patio_door", "off",
-                         ["friendly_name": "Patio Door", "device_class": "door"]))
+                         ["friendly_name": "Deck door", "device_class": "door"]))
         out.append(state("binary_sensor.kitchen_window", "off",
-                         ["friendly_name": "Kitchen Window", "device_class": "window"]))
+                         ["friendly_name": "Kitchen window", "device_class": "window"]))
         // Lights (also served via LIGHTS_TEMPLATE; present in /api/states for the pickers).
         out.append(state("light.kitchen", "on", ["friendly_name": "Kitchen", "brightness": 204]))
         out.append(state("light.living_room", "on", ["friendly_name": "Living Room", "brightness": 150]))
@@ -110,7 +116,7 @@ enum DemoHouseCatalog {
     }
 
     private static var climateAttributes: [String: Any] {
-        ["friendly_name": "Hallway thermostat", "temperature_unit": "°F",
+        ["friendly_name": "Thermo", "temperature_unit": "°F",
          "current_temperature": 70, "current_humidity": 44, "temperature": 72,
          "target_temp_low": NSNull(), "target_temp_high": NSNull(),
          "hvac_action": "heating", "fan_mode": "auto", "fan_modes": ["auto", "on"],

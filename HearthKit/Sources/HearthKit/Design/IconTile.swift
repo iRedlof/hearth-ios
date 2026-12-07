@@ -59,6 +59,24 @@ public enum TileHue: String, CaseIterable {
     }
 }
 
+// MARK: - Composite glyphs
+
+/// Glyphs SF Symbols has no single symbol for: a filled shield with a small symbol cut into it,
+/// Android's Goodnight (moon) and Safety alerts (house) icons. Pass one as a tile's or row's icon.
+public enum HearthGlyph {
+    private static let shieldPrefix = "hearth.shield:"
+    public static let shieldMoon = shieldPrefix + "moon.fill"
+    public static let shieldHouse = shieldPrefix + "house.fill"
+    static let shield = "shield.fill"
+    /// The inner symbol's size, as a share of the tile's glyph size.
+    static let innerScale: CGFloat = 0.5
+
+    /// The symbol inside the shield, when `name` is one of these glyphs.
+    static func shieldInner(_ name: String) -> String? {
+        name.hasPrefix(shieldPrefix) ? String(name.dropFirst(shieldPrefix.count)) : nil
+    }
+}
+
 // MARK: - IconTile
 
 /// A rounded-square icon tile with an SF Symbol, using jewel-tone hues.
@@ -77,13 +95,26 @@ public struct IconTile: View {
         RoundedRectangle(cornerRadius: HearthMetrics.iconTileRadius, style: .continuous)
             .fill(hue.fill(colorScheme))
             .frame(width: HearthMetrics.iconTile, height: HearthMetrics.iconTile)
-            .overlay(
-                // The tile is a fixed size, so its symbol is too: one that grew with Dynamic Type
-                // spilled out of the tile and over the row's text at the largest sizes.
-                Image(systemName: systemName)
+            // The tile is a fixed size, so its symbol is too: one that grew with Dynamic Type
+            // spilled out of the tile and over the row's text at the largest sizes.
+            .overlay(glyph)
+    }
+
+    @ViewBuilder private var glyph: some View {
+        if let inner = HearthGlyph.shieldInner(systemName) {
+            ZStack {
+                Image(systemName: HearthGlyph.shield)
                     .font(HearthFont.iconMedium.font(fixedSize: HearthMetrics.iconMedium))
                     .foregroundStyle(hue.ink(colorScheme))
-            )
+                Image(systemName: inner)
+                    .font(.system(size: HearthMetrics.iconMedium * HearthGlyph.innerScale, weight: .bold))
+                    .foregroundStyle(hue.fill(colorScheme))
+            }
+        } else {
+            Image(systemName: systemName)
+                .font(HearthFont.iconMedium.font(fixedSize: HearthMetrics.iconMedium))
+                .foregroundStyle(hue.ink(colorScheme))
+        }
     }
 }
 

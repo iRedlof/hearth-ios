@@ -18,10 +18,10 @@ enum DemoHouseChargePoint {
             let store = CpStateStore(directory: directory)
             let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
             let run = CpRun(armed: true, startedAt: Int64(Date().timeIntervalSince1970))
-            let location = CpLocation(name: "Rivergate Garage", address: "1 Demo Street",
+            let location = CpLocation(name: "Amazon Day 1", address: "1 Demo Street",
                                       deviceIds: [1, 2, 3, 4, 5], bounds: cpBounds(lat: 47.62, lon: -122.34))
             _ = try store.bootstrap(legacy: CpLegacyState(
-                session: CpSession(token: "demo-cp-cookie", userId: 4242, email: "demo@example.com",
+                session: CpSession(token: "demo-cp-cookie", userId: 4242, email: "iredlof@example.com",
                                    renewedAt: nowMs),
                 location: location,
                 runWire: cpRunToWire(run),
@@ -79,7 +79,7 @@ final class DemoCpTransport: CpOwnedTransport, @unchecked Sendable {
         station["device_id"] = index + 1
         station["lat"] = 47.62 + Double(index) * 0.0001
         station["lon"] = -122.34 - Double(index) * 0.0001
-        station["name1"] = "Rivergate Garage"
+        station["name1"] = "Amazon Day 1"
         station["name2"] = "\(floor) - \(index + 1)"
         station["parking_label"] = floor
         station["address1"] = "1 Demo Street"

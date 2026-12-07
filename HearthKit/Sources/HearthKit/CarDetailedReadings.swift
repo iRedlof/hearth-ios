@@ -422,12 +422,13 @@ private struct CarDetailFormatter {
                 unitUnavailable: false, note: nil, date: nil)
         case .estimate:
             guard let date = parseOffsetDateTime(value) else { return unrecognized() }
-            var notes = ["Recorded estimate; this does not confirm current charging."]
-            if date <= now { notes.append("This estimate's time has passed.") }
-            if attribution == .historical { notes.append("This estimate belongs to historical readings.") }
+            // One dim line under the row (label and value on one line, as Android's readings).
+            var notes = ["Estimate, not a live charge"]
+            if date <= now { notes.append("time has passed") }
+            if attribution == .historical { notes.append("from historical readings") }
             return CarDetailedReadingRow(id: field.key, label: field.label,
                 value: dateText(date), rawState: original, availability: .reported,
-                unit: nil, unitUnavailable: false, note: notes.joined(separator: " "), date: date)
+                unit: nil, unitUnavailable: false, note: notes.joined(separator: " · "), date: date)
         }
     }
 
@@ -454,7 +455,12 @@ private struct CarDetailFormatter {
                 CarDetailField("sensor.time_to_full_charge", "Expected full time", .estimate),
                 CarDetailField("sensor.charge_energy_added", "Energy added", .number)
             ]),
-            SectionDefinition(id: "security", title: "Security and openings", fields: [
+            SectionDefinition(id: "location", title: "Location and status", fields: [
+                CarDetailField("device_tracker.location", "Location", .location),
+                CarDetailField("binary_sensor.status", "Vehicle status", .named(["on": "Awake", "off": "Asleep"])),
+                CarDetailField("sensor.odometer", "Odometer", .number)
+            ]),
+            SectionDefinition(id: "security", title: "Security", fields: [
                 CarDetailField("lock.lock", "Lock", .named([
                     "locked": "Locked", "unlocked": "Unlocked", "open": "Open",
                     "locking": "Locking", "unlocking": "Unlocking", "jammed": "Jammed"])),
@@ -468,12 +474,7 @@ private struct CarDetailFormatter {
                 CarDetailField("cover.charge_port_door", "Charge port", .named(cover)),
                 CarDetailField("switch.sentry_mode", "Sentry", .named(["on": "On", "off": "Off"]))
             ]),
-            SectionDefinition(id: "location", title: "Location and vehicle status", fields: [
-                CarDetailField("device_tracker.location", "Location", .location),
-                CarDetailField("binary_sensor.status", "Vehicle status", .named(["on": "Awake", "off": "Asleep"])),
-                CarDetailField("sensor.odometer", "Odometer", .number)
-            ]),
-            SectionDefinition(id: "conditions", title: "Cabin and outside", fields: [
+            SectionDefinition(id: "conditions", title: "Cabin", fields: [
                 CarDetailField("sensor.inside_temperature", "Cabin temperature", .number),
                 CarDetailField("sensor.outside_temperature", "Outside temperature", .number),
                 CarDetailField("climate.climate", "Climate state", .named([

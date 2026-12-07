@@ -15,7 +15,7 @@ struct CardBackgroundTiles: View {
         static let labelGap: CGFloat = 6
         /// Under every swatch, as on Android.
         static let baseARGB: UInt32 = 0xFF3A3330
-        /// Calm, needs you, urgent: what "Status" means.
+        /// Calm, needs you, urgent: what "By state" means.
         static let statusARGB: [UInt32] = [0xFF1E8C66, 0xFFD9961F, 0xFFE5463D]
         static let blackARGB: UInt32 = 0xFF000000
     }
@@ -27,7 +27,7 @@ struct CardBackgroundTiles: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            tile("Status", .status, selected: current == .status) {
+            tile("By state", .status, selected: current == .status) {
                 LinearGradient(colors: Tile.statusARGB.map(Color.init(argb:)),
                                startPoint: .topLeading, endPoint: .bottomTrailing)
             }
@@ -109,44 +109,5 @@ struct CardColourSwatches: View {
         .buttonStyle(.plain)
         .accessibilityLabel(colour.label)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-/// The All-cards preview's ‹ name › stepper across the added widgets.
-struct CardStylePreviewStepper: View {
-    let name: String
-    let onStep: (Int) -> Void
-    @Environment(\.colorScheme) private var scheme
-
-    private enum Stepper {
-        static let button: CGFloat = 40
-        static let nameWidth: CGFloat = 150
-    }
-
-    var body: some View {
-        HStack(spacing: HearthMetrics.smallPadding) {
-            arrow("chevron.left", label: "Previous widget", step: -1)
-            Text(name)
-                .font(HearthFont.rowTitle.font.weight(.semibold))
-                .foregroundStyle(HearthColor.ink(scheme))
-                .lineLimit(1)
-                .frame(width: Stepper.nameWidth)
-            arrow("chevron.right", label: "Next widget", step: 1)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func arrow(_ symbol: String, label: String, step: Int) -> some View {
-        Button {
-            onStep(step)
-        } label: {
-            Image(systemName: symbol)
-                .font(HearthFont.callout.font.weight(.semibold))
-                .foregroundStyle(HearthColor.ink(scheme))
-                .frame(width: Stepper.button, height: Stepper.button)
-                .background(HearthColor.tint(scheme), in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 }

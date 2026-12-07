@@ -24,23 +24,25 @@ struct TravelDaysPage: View {
                     icon: "calendar",
                     hue: .neutral,
                     title: "Travel days",
-                    subtitle: enabled ? subtitleText : "Off"
+                    subtitle: calendarRowSubtitle(enabled: enabled, canRead: canRead,
+                                                  onDetail: nextTripText, offDetail: "asks at 8 PM before a trip")
                 ) {
+                    // Off until Hearth can read the calendar; turning it on asks first. A trip count
+                    // is only said once the calendar can be read.
                     HearthSwitch(isOn: Binding(
-                        get: { enabled },
+                        get: { enabled && canRead },
                         set: { newValue in
-                            enabled = newValue
-                            HouseFeaturesStore.travelEnabled = newValue
-
-                            // Request calendar permission when enabling (if not determined)
-                            if newValue && calendarStatus == .notDetermined {
+                            if newValue && !canRead {
                                 Task {
                                     let granted = await CalendarAccess().requestAccess()
-                                    calendarStatus = granted ? .authorized : .denied
-                                    if granted {
-                                        await loadNextTrip()
-                                    }
+                                    calendarStatus = CalendarAccess().authorizationStatus()
+                                    enabled = granted
+                                    HouseFeaturesStore.travelEnabled = granted
+                                    if granted { await loadNextTrip() }
                                 }
+                            } else {
+                                enabled = newValue
+                                HouseFeaturesStore.travelEnabled = newValue
                             }
 
                             // Request notification permission when enabling (if not determined)
@@ -55,13 +57,11 @@ struct TravelDaysPage: View {
                 }
             }
 
-            // Calendar permission banner (only when enabled and calendar access needed)
-            if enabled {
-                if calendarStatus == .notDetermined || calendarStatus == .denied {
-                    calendarDeniedBanner
-                } else if calendarStatus == .restricted {
-                    calendarRestrictedBanner
-                }
+            // The banner only once access was refused; before that the row says it will ask.
+            if calendarStatus == .denied {
+                calendarDeniedBanner
+            } else if calendarStatus == .restricted {
+                calendarRestrictedBanner
             }
 
             // Description sections (3 icon bullets)
@@ -79,12 +79,7 @@ struct TravelDaysPage: View {
         }
     }
 
-    // MARK: - Subtitle
-
-    private var subtitleText: String {
-        guard enabled else { return "Off" }
-        return nextTripText
-    }
+    private var canRead: Bool { calendarStatus == .fullAccess }
 
     // MARK: - Calendar Denied Banner
 
@@ -93,7 +88,8 @@ struct TravelDaysPage: View {
             icon: "calendar.badge.exclamationmark",
             title: "Needs calendar access",
             detail: "Hearth reads event times and places",
-            actionTitle: "Allow"
+            actionTitle: "Allow",
+            detailWarn: false
         ) {
             handleCalendarPermission()
         }
@@ -116,15 +112,15 @@ struct TravelDaysPage: View {
     }
 
     private var notificationTimeSection: some View {
-        HearthFootnote("At 8 PM the night before, Hearth offers: arm Away, thermostat low.", icon: "clock")
+        HearthFootnote("At 8 PM the night before, Hearth offers: arm Away, thermostat low.", icon: "suitcase.rolling.fill")
     }
 
     private var confirmationSection: some View {
-        HearthFootnote("Nothing runs until you confirm.", icon: "hand.tap")
+        HearthFootnote("Nothing runs until you confirm.", icon: "checkmark.circle.fill")
     }
 
     private var privacySection: some View {
-        HearthFootnote("Reads your calendar on this phone only. Nothing leaves the device.", icon: "lock.shield")
+        HearthFootnote("Reads your calendar on this phone only. Nothing leaves the device.", icon: "lock.fill")
     }
 
     // MARK: - Helpers

@@ -19,7 +19,7 @@ struct RoutinesPage: View {
             // Toggle row
             HearthGroup {
                 HearthRow(
-                    icon: "arrow.triangle.2.circlepath",
+                    icon: "sparkle",
                     hue: .purple,
                     title: "Learn my routines",
                     subtitle: "Shows a one-tap suggestion on your widget near the usual time"
@@ -75,7 +75,7 @@ struct RoutinesPage: View {
     private var learningStateCard: some View {
         HearthGroup {
             VStack(spacing: 16) {
-                IconTile(systemName: "arrow.triangle.2.circlepath", hue: .purple)
+                IconTile(systemName: "sparkle", hue: .purple)
                     .padding(.top, 8)
 
                 Text("Learning...")
@@ -105,15 +105,21 @@ struct RoutinesPage: View {
     }
 
     private func routineCard(_ routine: RoutineEntry) -> some View {
-        let (surfaceName, surfaceIcon) = surfaceForRoutine(routine)
+        let (surfaceName, _) = surfaceForRoutine(routine)
 
         return HearthGroup {
             VStack(alignment: .leading, spacing: HearthMetrics.groupInset * 0.75) {
-                // Header: big time + X button
-                HStack {
-                    Text(formatTime(routine.medianTime))
-                        .font(HearthFont.iconHero.font)
-                        .foregroundStyle(HearthColor.ink(scheme))
+                // Header: the time in bold, its pattern right under it, and the X button.
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(formatTime(routine.medianTime))
+                            .font(HearthFont.cardHeading.font.weight(.bold))
+                            .foregroundStyle(HearthColor.ink(scheme))
+                        Text(RoutinesViewLogic.dayPatternSubtitle(pattern: routine.dayPattern, occurrenceCount: routine.occurrences.count))
+                            .font(HearthFont.subtitle.font)
+                            .foregroundStyle(HearthColor.sub(scheme))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
                     Spacer()
 
@@ -127,20 +133,15 @@ struct RoutinesPage: View {
                     }
                 }
 
-                // Frequency subtitle
-                Text(RoutinesViewLogic.dayPatternSubtitle(pattern: routine.dayPattern, occurrenceCount: routine.occurrences.count))
-                    .font(HearthFont.subtitle.font)
-                    .foregroundStyle(HearthColor.sub(scheme))
-
                 // Day pills
                 dayPillsRow(routine.dayPattern)
 
                 // Action pills
                 actionPillsRow(routine.entityIDs)
 
-                // Appears on row
+                // Appears on row: it names a widget, so the widget glyph.
                 HStack(spacing: 8) {
-                    Image(systemName: surfaceIcon)
+                    Image(systemName: "paintpalette")
                         .font(HearthFont.iconSmall.font)
                         .foregroundStyle(HearthColor.sub(scheme))
                     Text("Appears on \(surfaceName) around \(formatTime(routine.medianTime))")
@@ -165,10 +166,13 @@ struct RoutinesPage: View {
         }
     }
 
+    /// The week from the locale's first weekday; active days filled in the Routines purple.
     private func dayPillsRow(_ pattern: RoutineEntry.DayPattern) -> some View {
         let activeIndices = RoutinesViewLogic.activeDayIndices(for: pattern)
+        let first = Calendar.current.firstWeekday - 1   // 0 = Sunday, as the indices
         return HStack(spacing: 8) {
-            ForEach(0..<7, id: \.self) { dayIndex in
+            ForEach(0..<7, id: \.self) { offset in
+                let dayIndex = (first + offset) % 7
                 dayPill(dayIndex: dayIndex, isActive: activeIndices.contains(dayIndex))
             }
         }
@@ -177,16 +181,17 @@ struct RoutinesPage: View {
     private func dayPill(dayIndex: Int, isActive: Bool) -> some View {
         let initial = ["S", "M", "T", "W", "T", "F", "S"][dayIndex]
         return Text(initial)
-            .font(HearthFont.pill.font)
-            .foregroundStyle(isActive ? HearthColor.ink(scheme) : HearthColor.sub(scheme))
+            .font(HearthFont.pill.font.weight(.medium))
+            .foregroundStyle(isActive ? TileHue.purple.ink(scheme) : HearthColor.mute(scheme))
             .frame(width: HearthMetrics.buttonHSmall, height: HearthMetrics.buttonHSmall)
-            .background(isActive ? HearthColor.tint(scheme) : Color.clear)
+            .background(isActive ? TileHue.purple.fill(scheme) : Color.clear)
             .clipShape(Circle())
     }
 
     private func actionPillsRow(_ entityIDs: [String]) -> some View {
         let names = entityIDs.map { entityName(from: $0) }
-        return HStack(spacing: 8) {
+        // Each chip on one line; chips that do not fit start the next row.
+        return HearthFlowLayout(spacing: 8) {
             ForEach(Array(names.enumerated()), id: \.offset) { _, name in
                 actionPill(name)
             }
@@ -197,7 +202,9 @@ struct RoutinesPage: View {
         HStack(spacing: 6) {
             iconForAction(name)
             Text(name)
-                .font(HearthFont.pill.font)
+                .font(HearthFont.pill.font.weight(.medium))
+                .lineLimit(1)
+                .fixedSize()
         }
         .foregroundStyle(HearthColor.ink(scheme))
         .padding(.horizontal, HearthMetrics.groupInset * 0.75)

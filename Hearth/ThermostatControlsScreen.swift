@@ -12,7 +12,8 @@ struct ThermostatControlsScreen: View {
 
     var body: some View {
         NavigationStack {
-            HearthPage(model.session?.shownEnvelope.snapshot.name ?? "Thermostat",
+            // The widget's name, and one "Last check" line, as Android's readings page.
+            HearthPage(widgetDisplayName(custom: WidgetNameStore.name(for: .thermostat), kindDefault: "Thermostat"),
                        subtitle: model.session.map(savedReading)) {
                 if let session = model.session {
                     if let message = recovery(session) {
@@ -42,7 +43,10 @@ struct ThermostatControlsScreen: View {
                 } else {
                     HearthGroup { HearthTextRow(model.explanation ?? "Opening saved readings…") }
                 }
-                Button("Open Settings", action: onSettings).hearthInline()
+                Button("Open Settings", action: onSettings)
+                    .hearthInk()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, HearthMetrics.groupInset)
             }
             .hearthCloseButton(action: onClose)
             .confirmationDialog(model.picker?.title ?? "", isPresented: Binding(
@@ -64,7 +68,7 @@ struct ThermostatControlsScreen: View {
     /// Under the title: when the readings on this page were saved.
     private func savedReading(_ session: ThermostatRouteSession) -> String {
         guard let date = thermostatSavedObservation(session.shownEnvelope.presentation) else { return "No saved reading" }
-        return "Saved reading · \(thermostatObservationText(date))"
+        return readingsLastCheckLine(date)
     }
 
     private func recovery(_ session: ThermostatRouteSession) -> String? {
@@ -148,7 +152,7 @@ struct ThermostatControlsScreen: View {
     @ViewBuilder private func readings(_ presentation: ThermostatPresentation) -> some View {
         let otherTargets = thermostatOtherReportedTargets(presentation)
         HearthGroup("Readings", dividerInset: HearthMetrics.rowSidePadding) {
-            facet(presentation.room)
+            facet(presentation.room, pageCheck: thermostatSavedObservation(presentation))
             if let humidity = presentation.humidity {
                 HearthValueRow("Humidity", value: "\(humidity.formatted())%")
             }
@@ -157,7 +161,7 @@ struct ThermostatControlsScreen: View {
                 HearthValueRow("Now", value: (state.action ?? "Not reported").capitalized)
                 if let fan = state.fanMode { HearthValueRow("Fan", value: fan.capitalized) }
             }
-            ForEach(presentation.sensors, id: \.entityID) { facet($0) }
+            ForEach(presentation.sensors, id: \.entityID) { facet($0, pageCheck: thermostatSavedObservation(presentation)) }
         }
         if !otherTargets.isEmpty {
             VStack(spacing: HearthMetrics.labelSpacing) {
@@ -171,16 +175,15 @@ struct ThermostatControlsScreen: View {
             HearthFootnote("Not fetched · \(presentation.unfetchedSensorIDs.joined(separator: ", ")). Only the first three selected sensors are checked.")
         }
     }
-    private func facet(_ reading: ThermostatReadingFacet) -> some View {
-        var notes = [availability(reading.availability)]
-        if reading.reportedUnit == nil { notes.append("Unit not reported") }
-        if let checked = reading.checkedAt { notes.append("Checked · \(thermostatObservationText(checked))") }
-        if let changed = reading.lastChanged { notes.append("Changed · \(thermostatObservationText(changed))") }
-        if let failure = reading.failure {
-            notes.append("Check failed · \(failure.message)")
-            notes.append("Attempt · \(thermostatObservationText(failure.checkedAt))")
-        }
-        return HearthValueRow(reading.name, value: value(reading), note: notes.joined(separator: "\n"))
+    /// Label and value on one line; Last known / checked / changed folded into one dim line, the
+    /// check time left out when it is the page's own "Last check" (Android's readings page).
+    private func facet(_ reading: ThermostatReadingFacet, pageCheck: Date?) -> some View {
+        let note = readingNoteLine(state: availability(reading.availability),
+                                   unitMissing: reading.reportedUnit == nil,
+                                   checkedAt: reading.failure?.checkedAt ?? reading.checkedAt,
+                                   changedAt: reading.lastChanged, pageCheck: pageCheck,
+                                   failure: reading.failure?.message, now: Date())
+        return HearthValueRow(reading.name, value: value(reading), note: note)
     }
     private func value(_ reading: ThermostatReadingFacet) -> String {
         switch reading.value {
@@ -189,9 +192,10 @@ struct ThermostatControlsScreen: View {
         case nil: "—"
         }
     }
-    private func availability(_ availability: ThermostatReadingAvailability) -> String {
+    /// Nothing for a current reading (the page's Last check says when).
+    private func availability(_ availability: ThermostatReadingAvailability) -> String? {
         switch availability {
-        case .current: "Current saved observation"
+        case .current: nil
         case .lastKnown: "Last known"
         case .unavailable: "Unavailable"
         case .noReading: "No reading"

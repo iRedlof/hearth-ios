@@ -1,5 +1,6 @@
 import SwiftUI
 import HearthKit
+import UserNotifications
 
 /// ChargePoint Alerts settings page — re-skins existing CP alert toggles into grouped sections.
 /// Reuses SettingsRuntime.performCpEdit with the existing alert edit keys.
@@ -8,6 +9,8 @@ struct ChargePointAlertsPage: View {
     @State private var cp: SettingsCpState
     @State private var editError: String?
     @State private var editID = UUID()
+    /// Whether Hearth may post at all: without it Done charging can't arrive (the card still shows it).
+    @State private var notificationsAllowed = true
 
     let runtime: any SettingsRuntime
 
@@ -32,6 +35,10 @@ struct ChargePointAlertsPage: View {
             editID = UUID()
             cp = runtime.loadCp()
         }
+        .task {
+            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            notificationsAllowed = status != .denied
+        }
         .alert("Couldn't update ChargePoint", isPresented: Binding(
             get: { editError != nil },
             set: { if !$0 { editError = nil } }
@@ -48,14 +55,28 @@ struct ChargePointAlertsPage: View {
     private var everyChargeGroup: some View {
         HearthGroup("Every charge") {
             HearthRow(
-                icon: "bell",
-                hue: .red,
+                icon: "figure.walk",
+                hue: .orange,
                 title: "Your turn",
-                subtitle: "Arrives faster with Faster offers"
+                subtitle: "A plug is yours · arrives faster with Faster offers"
             ) {
                 HearthSwitch(isOn: Binding(
                     get: { cp.alerts.offer },
                     set: { perform(.alert(cpAlertEditKey(.yourTurn), $0)) }
+                ))
+            }
+
+            // When the session reaches "done, move your car" (Android's note_move).
+            HearthRow(
+                icon: "battery.100percent.bolt",
+                hue: .orange,
+                title: "Done charging",
+                subtitle: cpDoneChargingSubtitle(notificationsAllowed: notificationsAllowed),
+                subtitleWarn: !notificationsAllowed
+            ) {
+                HearthSwitch(isOn: Binding(
+                    get: { cp.alerts.move },
+                    set: { perform(.alert(cpAlertEditKey(.doneCharging), $0)) }
                 ))
             }
         }
@@ -68,10 +89,10 @@ struct ChargePointAlertsPage: View {
         VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
             HearthGroup("While Auto runs") {
                 HearthRow(
-                    icon: "checkmark.circle",
-                    hue: .green,
+                    icon: "checkmark.circle.fill",
+                    hue: .orange,
                     title: "Accepted & held",
-                    subtitle: nil
+                    subtitle: "Hearth took the plug for you"
                 ) {
                     HearthSwitch(isOn: Binding(
                         get: { cp.alerts.accepted },
@@ -82,10 +103,10 @@ struct ChargePointAlertsPage: View {
                 .opacity(whileAutoRunsEnabled(autoOn: cp.auto) ? 1.0 : 0.5)
 
                 HearthRow(
-                    icon: "clock.arrow.circlepath",
+                    icon: "calendar.badge.clock",
                     hue: .orange,
                     title: "Snoozed",
-                    subtitle: nil
+                    subtitle: "Held a little longer"
                 ) {
                     HearthSwitch(isOn: Binding(
                         get: { cp.alerts.snoozed },
@@ -97,9 +118,9 @@ struct ChargePointAlertsPage: View {
 
                 HearthRow(
                     icon: "2.circle",
-                    hue: .purple,
+                    hue: .orange,
                     title: "Second offer",
-                    subtitle: nil
+                    subtitle: "Another plug opens"
                 ) {
                     HearthSwitch(isOn: Binding(
                         get: { cp.alerts.second },
@@ -110,9 +131,9 @@ struct ChargePointAlertsPage: View {
                 .opacity(whileAutoRunsEnabled(autoOn: cp.auto) ? 1.0 : 0.5)
             }
 
-            if !whileAutoRunsEnabled(autoOn: cp.auto) {
-                HearthFootnote("Turn on Auto-waitlist to get these.")
-            }
+            HearthFootnote(whileAutoRunsEnabled(autoOn: cp.auto)
+                           ? "Only when you picked Join & auto-run."
+                           : "Turn on Auto-waitlist to get these.")
         }
     }
 
@@ -121,35 +142,14 @@ struct ChargePointAlertsPage: View {
     @ViewBuilder
     private var alwaysSentGroup: some View {
         VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
-            HearthGroup("Always sent") {
-                HearthRow(
-                    icon: "car",
-                    hue: .blue,
-                    title: "Drive now",
-                    subtitle: nil
-                )
-
-                HearthRow(
-                    icon: "arrow.uturn.left",
-                    hue: .orange,
-                    title: "Move your car",
-                    subtitle: nil
-                )
-
-                HearthRow(
-                    icon: "exclamationmark.triangle",
-                    hue: .amber,
-                    title: "Failed action",
-                    subtitle: nil
-                )
-
-                HearthRow(
-                    icon: "lock",
-                    hue: .neutral,
-                    title: "Signed out",
-                    subtitle: nil
-                )
-            }
+            // Not settings: a light line of what always arrives, so it does not read as tappable.
+            HearthSectionLabel("Always sent")
+            HearthInlineFacts([
+                .init("car.fill", "Drive now"),
+                .init("power", "Move your car"),
+                .init("exclamationmark.triangle.fill", "Failed action"),
+                .init("rectangle.portrait.and.arrow.right", "Signed out")
+            ])
 
             HearthFootnote("Hearth sends at most 2 reminders a charge and 1 commute nudge a day.")
         }
@@ -244,6 +244,8 @@ private final class MockCpAlertsRuntime: SettingsRuntime {
                 cp.alerts.snoozed = on
             } else if key == "second" {
                 cp.alerts.second = on
+            } else if key == "move" {
+                cp.alerts.move = on
             }
             return cp
         default:

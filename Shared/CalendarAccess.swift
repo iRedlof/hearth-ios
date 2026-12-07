@@ -15,6 +15,10 @@ public final class CalendarAccess {
         EKEventStore.authorizationStatus(for: .event)
     }
 
+    /// Whether Hearth can read the calendar now. Leave-by and Travel days are off without it,
+    /// whatever was switched on.
+    public static var canRead: Bool { EKEventStore.authorizationStatus(for: .event) == .fullAccess }
+
     /// Request full access to calendar events (iOS 17+)
     public func requestAccess() async -> Bool {
         do {

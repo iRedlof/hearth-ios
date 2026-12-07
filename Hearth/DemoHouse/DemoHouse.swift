@@ -80,11 +80,14 @@ enum DemoHouse {
     /// The signed-in demo account. With `-demoSessionExpired` the refresh token is dropped, so
     /// `isSignedIn` is false while `carReady` stays true (token present): Home then renders with its
     /// sign-in banner and paused widgets.
+    /// `-demoCase <name>` alters the config (see DemoHouseCase); `chargepointOnly` stores none.
     private static func seedHomeAssistant(sessionExpired: Bool) {
-        var config = DemoHouseCatalog.config
-        if sessionExpired { config.refreshToken = "" }
+        let base = DemoHouseCatalog.config
+        let seeded = DemoHouseCase.current.map { $0.config(from: base) } ?? base
         do { try HaConfigStore.clear() }
         catch { NSLog("[DemoHouse] clearing the stored HaConfig failed: \(error)") }
+        guard var config = seeded else { return }
+        if sessionExpired { config.refreshToken = "" }
         do { try HaConfigStore.save(config) }
         catch { NSLog("[DemoHouse] HaConfig seed failed: \(error)") }
     }

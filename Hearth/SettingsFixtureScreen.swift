@@ -170,6 +170,7 @@ final class FixtureSettingsRuntime: ObservableObject, SettingsRuntime {
             case "accepted": cp.alerts.accepted = on
             case "snoozed": cp.alerts.snoozed = on
             case "second": cp.alerts.second = on
+            case "move": cp.alerts.move = on
             default: throw HaError("Unknown ChargePoint alert")
             }
             detail = "alert \(key): \(on)"
@@ -213,7 +214,7 @@ final class FixtureSettingsRuntime: ObservableObject, SettingsRuntime {
             "Case: \(fixture.rawValue)", "Scope: \(ha.scope)", persistedHaReport,
             "CP signed in: \(cp.session.isSignedIn)", "CP location: \(cp.location?.title ?? "None")",
             "CP Auto: \(cp.auto)",
-            "CP alerts: offer=\(cp.alerts.offer), accepted=\(cp.alerts.accepted), snoozed=\(cp.alerts.snoozed), second=\(cp.alerts.second)"
+            "CP alerts: offer=\(cp.alerts.offer), accepted=\(cp.alerts.accepted), snoozed=\(cp.alerts.snoozed), second=\(cp.alerts.second), move=\(cp.alerts.move)"
         ].joined(separator: "\n")
     }
 

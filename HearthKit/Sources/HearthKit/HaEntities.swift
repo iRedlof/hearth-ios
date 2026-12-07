@@ -5,7 +5,9 @@ import Foundation
 public struct HaEntity: Sendable, Equatable, Identifiable {
     public let id: String      // entity_id, e.g. "alarm_control_panel.home"
     public let name: String    // friendly_name, else the entity_id
-    public init(id: String, name: String) { self.id = id; self.name = name }
+    /// The entity's current state ("off", "closed", "locked"), when the list carried it.
+    public let state: String?
+    public init(id: String, name: String, state: String? = nil) { self.id = id; self.name = name; self.state = state }
 
     /// The domain is the part before the first dot (e.g. "alarm_control_panel").
     public var domain: String { String(id.prefix { $0 != "." }) }
@@ -21,7 +23,7 @@ public func parseEntities(_ statesJson: String) -> [HaEntity] {
         guard let id = obj["entity_id"] as? String, !id.isEmpty else { return nil }
         let friendly = (obj["attributes"] as? [String: Any])?["friendly_name"] as? String
         let name = friendly.flatMap { $0.isEmpty ? nil : $0 } ?? id
-        return HaEntity(id: id, name: name)
+        return HaEntity(id: id, name: name, state: obj["state"] as? String)
     }
 }
 

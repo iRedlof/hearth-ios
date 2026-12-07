@@ -205,7 +205,8 @@ public struct CpStateFailure: Codable, Sendable, Equatable {
 }
 
 public enum CpAlertPreference: String, Codable, Sendable {
-    case offer, accepted, snoozed, second
+    /// `move` is "Done charging" (Android's `note_move`).
+    case offer, accepted, snoozed, second, move
 }
 
 /// Enabling Auto requires the later owned command runtime; this foundation cannot arm it.

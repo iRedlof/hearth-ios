@@ -31,20 +31,24 @@ struct LeaveByPage: View {
                         icon: "figure.walk",
                         hue: .neutral,
                         title: "Leave-by",
-                        subtitle: enabled ? "On" : "Off"
+                        subtitle: calendarRowSubtitle(enabled: enabled, canRead: canRead,
+                                                      onDetail: "\(minutesBefore) min before events",
+                                                      offDetail: "checks the house before events")
                     ) {
+                        // Off until Hearth can read the calendar; turning it on asks first.
                         HearthSwitch(isOn: Binding(
-                            get: { enabled },
+                            get: { enabled && canRead },
                             set: { newValue in
-                                enabled = newValue
-                                HouseFeaturesStore.leaveByEnabled = newValue
-
-                                // Request calendar permission when enabling (if not determined)
-                                if newValue && calendarStatus == .notDetermined {
-                                    Task {
-                                        let granted = await CalendarAccess().requestAccess()
-                                        calendarStatus = granted ? .authorized : .denied
-                                    }
+                                guard newValue, !canRead else {
+                                    enabled = newValue
+                                    HouseFeaturesStore.leaveByEnabled = newValue
+                                    return
+                                }
+                                Task {
+                                    let granted = await CalendarAccess().requestAccess()
+                                    calendarStatus = CalendarAccess().authorizationStatus()
+                                    enabled = granted
+                                    HouseFeaturesStore.leaveByEnabled = granted
                                 }
 
                                 // Request notification permission when enabling (if not determined)
@@ -59,21 +63,19 @@ struct LeaveByPage: View {
                     }
                 }
 
-                // Calendar permission banner (only when enabled and calendar access needed)
-                if enabled {
-                    if calendarStatus == .notDetermined || calendarStatus == .denied {
-                        calendarDeniedBanner
-                    } else if calendarStatus == .restricted {
-                        calendarRestrictedBanner
-                    }
+                // The banner only once access was refused; before that the row says it will ask.
+                if calendarStatus == .denied {
+                    calendarDeniedBanner
+                } else if calendarStatus == .restricted {
+                    calendarRestrictedBanner
                 }
 
                 // Description
-                HearthFootnote("Checks Home alarm, Front door and Hallway thermostat. Asks before it arms, locks or sets Eco; nothing runs until you confirm.",
+                HearthFootnote("Before an event with a place, Hearth checks Home alarm, Front door and Hallway thermostat. It asks before it arms, locks or sets Eco; nothing runs until you confirm.",
                                icon: "figure.walk")
 
                 // Minutes before chips (only when enabled)
-                if enabled {
+                if enabled && canRead {
                     minutesBeforeSection
                 }
 
@@ -95,7 +97,8 @@ struct LeaveByPage: View {
             icon: "calendar.badge.exclamationmark",
             title: "Needs calendar access",
             detail: "Hearth reads event times and places",
-            actionTitle: "Allow"
+            actionTitle: "Allow",
+            detailWarn: false
         ) {
             handleCalendarPermission()
         }
@@ -127,7 +130,8 @@ struct LeaveByPage: View {
                         Text("\(minutes)")
                             .font(HearthFont.button.font)
                             .foregroundStyle(minutesBefore == minutes ? HearthColor.onAccent(scheme) : HearthColor.ink(scheme))
-                            .frame(maxWidth: .infinity, minHeight: HearthMetrics.minTapTarget)
+                            .padding(.horizontal, HearthMetrics.mediumPadding)
+                            .frame(minWidth: HearthMetrics.minTapTarget, minHeight: HearthMetrics.minTapTarget)
                             .background(minutesBefore == minutes ? HearthColor.ink(scheme) : HearthColor.tint(scheme))
                             .clipShape(Capsule())
                     }
@@ -136,10 +140,9 @@ struct LeaveByPage: View {
                     .accessibilityAddTraits(minutesBefore == minutes ? .isSelected : [])
                 }
             }
-            .padding(HearthMetrics.mediumPadding)
-            .background(HearthColor.card(scheme))
-            .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.groupRadius, style: .continuous))
-            .padding(.horizontal, HearthMetrics.groupInset)
+            // Content-width chips, no card (Android).
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, HearthMetrics.labelInset)
 
             HearthFootnote("Dentist 3:00 → check 2:40")
         }
@@ -148,10 +151,12 @@ struct LeaveByPage: View {
     // MARK: - Privacy Section
 
     private var privacySection: some View {
-        HearthFootnote("Reads your calendar on this phone only. Nothing leaves the device.", icon: "lock.shield")
+        HearthFootnote("Reads your calendar on this phone only. Nothing leaves the device.", icon: "lock.fill")
     }
 
     // MARK: - Helpers
+
+    private var canRead: Bool { calendarStatus == .fullAccess }
 
     private func handleCalendarPermission() {
         // .restricted cannot be changed by the user

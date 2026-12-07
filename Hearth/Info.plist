@@ -35,6 +35,12 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_home-assistant._tcp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Hearth looks for your Home Assistant on this Wi-Fi when you tap Search my Wi-Fi.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

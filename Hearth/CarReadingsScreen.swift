@@ -217,10 +217,8 @@ struct CarReadingsScreen: View {
 
     var body: some View {
         NavigationStack {
-            HearthPage("Car readings") {
-                if let detail = model.detail {
-                    summary(detail)
-                }
+            // Titled with the car's name, one "Last check" line under it (Android's page).
+            HearthPage(model.detail?.title ?? "Car readings", subtitle: lastCheckLine) {
                 if model.status != .current {
                     textGroup("Reading availability", availabilityMessage)
                 }
@@ -236,16 +234,6 @@ struct CarReadingsScreen: View {
                     textGroup("Result", feedback)
                 }
                 if let detail = model.detail {
-                    Image("CarPremium")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: .infinity, maxHeight: Layout.carImageHeight)
-                        .padding(.vertical, HearthMetrics.mediumPadding)
-                        .background(HearthColor.card(scheme))
-                        .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.groupRadius, style: .continuous))
-                        .padding(.horizontal, HearthMetrics.groupInset)
-                        .accessibilityHidden(true)
-                    readingSources(detail)
                     readingSections(detail)
                 }
                 if let original = model.openingTicket, original.id != model.session?.shownTicket.id {
@@ -260,9 +248,11 @@ struct CarReadingsScreen: View {
                         .padding(.vertical, HearthMetrics.mediumPadding)
                     }
                 }
-                HearthGroup("Connection") {
-                    control("Home Assistant settings", symbol: "gearshape", hue: .blue, opens: true, action: leaveForSettings)
-                }
+                // This widget's own settings, as the page's one button.
+                Button("Widget settings", action: leaveForSettings)
+                    .hearthInk()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, HearthMetrics.groupInset)
             }
             .hearthCloseButton { model.close(); onClose() }
         }
@@ -277,20 +267,13 @@ struct CarReadingsScreen: View {
         }
     }
 
-    private enum Layout {
-        static let carImageHeight: CGFloat = 160
-    }
-
-    /// The car, what needs attention, and which reading this is.
-    private func summary(_ detail: CarDetailedReadings) -> some View {
-        VStack(spacing: HearthMetrics.labelSpacing) {
-            HearthGroup(dividerInset: HearthMetrics.rowSidePadding) {
-                HearthValueRow(detail.title, value: detail.attention.title,
-                               note: detail.attention.message.flatMap { $0 != detail.error ? $0 : nil })
-            }
-            HearthFootnote(model.openingTicket?.id == model.session?.shownTicket.id
-                ? "The reading this widget opened." : "Refreshed reading. The original widget record is retained below.")
-        }
+    /// When Home Assistant last answered for this reading: the last successful check, else the reading's own time.
+    private var lastCheckLine: String? {
+        guard let detail = model.detail else { return nil }
+        let checked = detail.sourceRows.first { $0.id == "checkedAt" }?.date
+            ?? detail.sourceRows.first { $0.id == "displayedObservedAt" }?.date
+            ?? detail.cohorts.first?.observedAt
+        return checked.map { readingsLastCheckLine($0) }
     }
 
     private func textGroup(_ label: String, _ text: String) -> some View {
@@ -333,16 +316,6 @@ struct CarReadingsScreen: View {
                 rowGroup(cohort.attribution == .historical ? "\(cohort.title) · \(section.title)" : section.title,
                          section.rows)
             }
-        }
-    }
-
-    @ViewBuilder private func readingSources(_ detail: CarDetailedReadings) -> some View {
-        VStack(spacing: HearthMetrics.labelSpacing) {
-            rowGroup("Reading source", detail.sourceRows)
-            HearthFootnote(detail.sourceNote)
-        }
-        ForEach(detail.cohorts) { cohort in
-            rowGroup(cohort.title, cohort.sourceRows)
         }
     }
 
@@ -392,6 +365,7 @@ struct CarReadingsScreen: View {
         readingRow(row).padding(.horizontal, -HearthMetrics.rowSidePadding)
     }
 
+    /// One line when label and value fit, stacked otherwise (`HearthValueRow`).
     private func readingRow(_ row: CarDetailedReadingRow) -> some View {
         HearthValueRow(row.label, value: row.value, note: row.note)
     }

@@ -17,11 +17,14 @@ public struct CpStateStore: Sendable {
         var accepted: Bool
         var snoozed: Bool
         var second: Bool
+        /// "Done charging". Optional so records saved before it existed still decode (as on).
+        var move: Bool?
         init(_ value: CpAlertPrefs) {
             offer = value.offer; accepted = value.accepted; snoozed = value.snoozed; second = value.second
+            move = value.move
         }
         var value: CpAlertPrefs {
-            CpAlertPrefs(offer: offer, accepted: accepted, snoozed: snoozed, second: second)
+            CpAlertPrefs(offer: offer, accepted: accepted, snoozed: snoozed, second: second, move: move ?? true)
         }
     }
 
@@ -54,6 +57,9 @@ public struct CpStateStore: Sendable {
         /// The saved site's plug counts from the public map, read while signed out. Optional so
         /// older records still decode.
         var publicAvailability: CpPublicAvailability?
+        /// The hold deadline (ms) plug-aware Auto already said it would not snooze, so the note is
+        /// posted once a hold. Optional so older records still decode.
+        var plugNotedUntil: Int64?
 
         init(session: CpSession, location: CpLocation?, run: CpRun, alerts: CpAlertPrefs, udid: String) {
             self.session = session; self.location = location; runWire = cpRunToWire(run)
@@ -334,6 +340,7 @@ public struct CpStateStore: Sendable {
                     case .accepted: stored.alerts.accepted = on
                     case .snoozed: stored.alerts.snoozed = on
                     case .second: stored.alerts.second = on
+                    case .move: stored.alerts.move = on
                     }
                     stored.rotate()
                 case .acceptMode(let mode):
@@ -417,7 +424,8 @@ public struct CpStateStore: Sendable {
     }
 
     public func commitObservation(owner: CpReadOwner, observation: CpObservation, observedAt: Date,
-                                  now: Date = .now) throws -> CpStoreSnapshot? {
+                                  now: Date = .now,
+                                  synchronousAlert: (CpAlert, CpStoreSnapshot) -> Void = { _, _ in }) throws -> CpStoreSnapshot? {
         try requireFinite(now); try requireFinite(observedAt)
         return try locked {
             var stored = try read()
@@ -470,6 +478,10 @@ public struct CpStateStore: Sendable {
             stored.reading = CpStoredReading(provider: observation.provider, observedAt: observedAt)
             stored.failure = nil; stored.activeRead = nil
             try write(stored)
+            // Every charge, with or without Auto: the session reached "done, move your car".
+            if cpDoneChargingReached(previousPhase: old?.phase, phase: observation.identity.phase) {
+                synchronousAlert(.doneCharging, stored.snapshot)
+            }
             return stored.snapshot
         }
     }
@@ -722,7 +734,7 @@ public struct CpStateStore: Sendable {
     }
 
     /// The decision and local history publication occur under the same owner as request admission.
-    public func autoTick(origin: CpRenderedOrigin, now: Date = .now,
+    public func autoTick(origin: CpRenderedOrigin, now: Date = .now, carAtCharger: Bool = false,
                          synchronousAlert: (CpAlert, CpStoreSnapshot) -> Void = { _, _ in }) throws -> CpOperationOwner? {
         try requireFinite(now)
         return try locked {
@@ -740,9 +752,14 @@ public struct CpStateStore: Sendable {
                 run = cpAfterManual(run, .accept, true)
             }
             if observation.identity.phase != "ACCEPT_PENDING" { run.offerPushed = false }
-            let step = cpAutoDecide(run, state: observation.identity.phase, untilMs: observation.identity.deadlineMs,
+            let decided = cpAutoDecide(run, state: observation.identity.phase, untilMs: observation.identity.deadlineMs,
                 snoozesLeft: observation.provider.snoozesLeft, charging: observation.identity.sessionID != nil,
                 now: try epochMilliseconds(now), acceptMarginMs: CpAcceptMode(stored: stored.acceptMode).marginMs)
+            // Plug-aware Auto: a car plugged in at Work holds off the snooze (Android #8).
+            let held = cpPlugHold(decided, carAtCharger: carAtCharger, untilMs: observation.identity.deadlineMs,
+                                  notedUntil: stored.plugNotedUntil)
+            stored.plugNotedUntil = held.notedUntil
+            let step = held.step
             var alert: CpAlert?
             switch step {
             case .accept:

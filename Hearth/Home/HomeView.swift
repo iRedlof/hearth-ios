@@ -1,5 +1,6 @@
 import SwiftUI
 import WidgetKit
+import UserNotifications
 import HearthKit
 
 /// Auth state tracking for sign-in toast detection
@@ -15,7 +16,6 @@ struct HomeView: View {
     let config: HaConfig
     var onRoute: (HomeRoute) -> Void
     var onRefresh: (() -> Void)?
-    var onSignOut: (() -> Void)?
 
     @State private var car: CarSnapshot?
     @State private var alarm: AlarmSnapshot?
@@ -27,6 +27,12 @@ struct HomeView: View {
     @State private var toastMessage: String?
     @State private var previousAuthState: AuthState?
     @State private var previousWidgetHealth: [HomeWidgetKind: WidgetHealth] = [:]
+    @StateObject private var preview = CardStylePreviewModel()
+    @State private var homeName = HaContactStore.homeName()
+    @State private var lastContact = HaContactStore.lastContact()
+    @State private var pausedSince = HaContactStore.pausedSince()
+    @State private var notificationsAllowed = true
+    @State private var haOffline = false
     @ObservedObject private var refreshSignal = RefreshSignal.shared
 
     @Environment(\.colorScheme) private var scheme
@@ -36,7 +42,7 @@ struct HomeView: View {
         ZStack(alignment: .bottom) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    HomeHeader(onRefresh: onRefresh, onSignOut: onSignOut)
+                    HomeHeader()
 
                 // First-run Get-started OR Sign-in banner
                 let ha = haConnectionStatus(config)
@@ -57,24 +63,32 @@ struct HomeView: View {
 
                 // Your widgets header + strip
                 YourWidgetsHeader(onAdd: { onRoute(.addWidget) })
-                YourWidgetsStrip(items: builtItems(), onTap: onRoute)
+                YourWidgetsStrip(items: builtItems(), previews: previewData(kinds),
+                                 thermostat: thermostat.entry, onTap: onRoute)
 
                 // Connections section
                 ConnectionsSection(
                     ha: ha,
                     cp: cpStatus,
+                    haSubtitle: haOffline && ha == .connected
+                        ? haOfflineSubtitle(host: URL(string: config.baseUrl)?.host ?? "", lastContact: lastContact)
+                        : haConnectionSubtitle(ha, homeName: homeName, lastContact: lastContact,
+                                               pausedSince: pausedSince, now: Date()),
+                    cpSubtitle: cpConnectionSubtitle(cpStatus, site: cp?.site, plugsFree: cp?.plugsFree),
+                    haOffline: haOffline && ha == .connected,
                     onTap: onRoute
                 )
 
                 // Every day section
-                EveryDaySection(onTap: onRoute)
+                EveryDaySection(haReady: ha != .notSetUp, notificationsAllowed: notificationsAllowed, onTap: onRoute)
 
                 // Look section
-                LookSection(summary: CardStyleStore.global().summary, onTap: onRoute)
+                LookSection(style: CardStyleStore.global(), onTap: onRoute)
 
                     HomeFooter()
                 }
             }
+            .refreshable { await refresh() }
             .background(HearthColor.page(scheme).ignoresSafeArea())
 
             if let message = toastMessage {
@@ -149,15 +163,37 @@ struct HomeView: View {
             readings[.chargePoint] = WidgetReading(health: health, stateLine: stateLine)
         }
 
+        // Signed out: every widget that reads Home Assistant shows its last reading, paused.
+        if haConnectionStatus(config) == .needsSignIn {
+            for kind in haWidgetKinds(kinds) {
+                readings[kind] = WidgetReading(health: .paused, stateLine: HomeRowText.pausedCard)
+            }
+        }
+
         return homeWidgetItems(kinds: kinds, readings: readings)
+    }
+
+    /// The data each mini card's picture draws: Home's own reads for the car, alarm and
+    /// ChargePoint, the preview model's for the rest (the thermostat draws its live entry).
+    private func previewData(_ kinds: [HomeWidgetKind]) -> [HomeWidgetKind: CardStylePreviewData] {
+        var data = preview.data
+        if let car { data[.car] = .car(car) }
+        if let alarm { data[.alarm] = .alarm(alarm) }
+        if let cp { data[.chargePoint] = .chargePoint(cp) }
+        return data.filter { kinds.contains($0.key) }
+    }
+
+    /// A pull on the page: what the old ⋯ Refresh did, then Home's own reads again.
+    private func refresh() async {
+        onRefresh?()
+        await load()
     }
 
     @ViewBuilder
     private func signInBanner() -> some View {
         let haStatus = haConnectionStatus(config)
         if haStatus == .needsSignIn {
-            let affectedWidgets = affectedWidgetNames()
-            let detail = affectedWidgets.isEmpty ? nil : "\(affectedWidgets) are paused"
+            let detail = pausedWidgetsLine(configuredWidgets(config: config, chargePointSignedIn: cpSignedIn))
             SignInBanner(
                 title: "Home Assistant needs sign-in",
                 detail: detail
@@ -167,25 +203,6 @@ struct HomeView: View {
         }
         // CP banner would go here if needed
     }
-
-    private func affectedWidgetNames() -> String {
-        let kinds = configuredWidgets(config: config, chargePointSignedIn: cpSignedIn)
-        let names = kinds.compactMap { kind -> String? in
-            switch kind {
-            case .thermostat: return "Hallway thermostat"
-            case .alarm: return "Home alarm"
-            case .lights: return "Lights"
-            case .car: return "My car"
-            case .chargePoint: return nil
-            case .quick, .favourites, .activity, .battery:
-                return kind.displayName
-            }
-        }
-        guard !names.isEmpty else { return "" }
-        guard names.count > 1 else { return names[0] }
-        return names.dropLast().joined(separator: ", ") + " and " + names.last!
-    }
-
 
     private func load() async {
         thermostat.loadCache()
@@ -206,6 +223,7 @@ struct HomeView: View {
                 }
             }
         }
+        await loadHomeDetails(now: now)
         if loadID == requestID {
             loading = false
             // A background refresh may have set `expired`; keep the signed-in flag honest so the
@@ -217,6 +235,35 @@ struct HomeView: View {
                 previousWidgetHealth = currentWidgetHealth()
             }
         }
+    }
+
+    /// The home's name, when Home Assistant was last heard from, since when sign-in has been needed,
+    /// whether notifications can reach the person, and the other widgets' pictures.
+    private func loadHomeDetails(now: Date) async {
+        let status = haConnectionStatus(config)
+        pausedSince = HaContactStore.syncPaused(status, now: now)
+        if status == .connected {
+            do {
+                let json = try await HaClient(config).configJson()
+                HaContactStore.saveHomeName(haLocationName(configJson: json) ?? homeName)
+                haOffline = false
+            } catch {
+                // Unreachable is said on the row (Offline); any other failure keeps the name known.
+                NSLog("[Home] Home Assistant check failed: \(error)")
+                haOffline = haUnreachable(error)
+            }
+        }
+        homeName = HaContactStore.homeName()
+        lastContact = HaContactStore.lastContact()
+        notificationsAllowed = Self.allowsNotifications(await HouseNotify.authorizationStatus())
+        let kinds = configuredWidgets(config: config, chargePointSignedIn: cpSignedIn)
+        for kind in kinds where ![.car, .alarm, .chargePoint, .thermostat].contains(kind) {
+            await preview.load(kind, config: config)
+        }
+    }
+
+    private static func allowsNotifications(_ status: UNAuthorizationStatus) -> Bool {
+        [.authorized, .provisional, .ephemeral].contains(status)
     }
 
     private func detectSignInTransition(newConfig: HaConfig) {

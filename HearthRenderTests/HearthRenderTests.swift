@@ -66,13 +66,8 @@ final class HearthRenderTests: XCTestCase {
         let group = "02 Home"
         for a in both {
             let app = Render.launch([], appearance: a)
-            // The ⋯ menu and the strip are above the fold: use them before scrolling.
-            if Render.tapExpecting(app, "More actions", expect: "Sign out") {
-                Render.shot("02-home-menu-\(a.rawValue)", group: group, reached: "Home → ⋯ (More actions)",
-                            shows: "Header menu open (Refresh, Sign out)", source: demo)
-                app.tap()   // dismisses the menu
-                Render.settle(0.6)
-            } else { Render.gap("02-home-menu-\(a.rawValue)", group: group, reason: "⋯ menu did not open") }
+            // The strip is above the fold: use it before scrolling. (Home has no ⋯ menu: sign out
+            // is in Home Assistant → Sign-in, and a pull refreshes.)
             // "Your widgets": every added widget, then the Add card at the end of the strip.
             let strip = app.scrollViews.element(boundBy: 1)
             if strip.exists {
@@ -105,7 +100,8 @@ final class HearthRenderTests: XCTestCase {
                             shows: "Web address sheet", source: demo)
                 Render.tap(app, "Cancel")
             } else { Render.gap("03-ha-address-\(a.rawValue)", group: group, reason: "Web address sheet did not present") }
-            if Render.tapExpecting(app, "Sign-in", expect: "About sign-in") {
+            // The sheet's own title is "Sign-in" too, so it is known by its Sign out button.
+            if Render.tapExpecting(app, "Sign-in", expect: "Sign out") {
                 Render.shot("03-ha-signin-\(a.rawValue)", group: group, reached: "Home Assistant → Sign-in",
                             shows: "Sign-in explainer sheet", source: demo)
                 if Render.tapForAlert(app, "Sign out") {
@@ -116,7 +112,7 @@ final class HearthRenderTests: XCTestCase {
                 } else { Render.gap("03-ha-signout-\(a.rawValue)", group: group, reason: "sign-out alert did not present") }
                 // Sign out closes the explainer before it asks. Only close what is still open: the
                 // page's own Done would close the Home Assistant page and leave Home to be captured.
-                if Render.findExact(app, "About sign-in") != nil { Render.tapTopmost(app, "Done") }
+                if Render.findExact(app, "Sign out") != nil { Render.tapTopmost(app, "Done") }
             } else { Render.gap("03-ha-signin-\(a.rawValue)", group: group, reason: "Sign-in explainer did not present") }
             Render.captureScroll(Render.scrollView(app), base: "03-ha", appearance: a, group: group,
                 reached: "launch -demoHouse -demoHomeAssistant", shows: "Home Assistant page, connected", source: demo)
@@ -149,10 +145,10 @@ final class HearthRenderTests: XCTestCase {
     func test05ChargePoint() {
         let group = "05 ChargePoint"
         for a in both {
-            page("05-cp", ["-demoChargePoint"], a, group: group, shows: "ChargePoint page, connected", then: { app in
-                // Sign out sits at the bottom, where the scroll capture ended.
-                if Render.tapForAlert(app, "Sign out") {
-                    Render.shot("05-cp-signout-\(a.rawValue)", group: group, reached: "ChargePoint → Sign out",
+            page("05-cp", ["-demoChargePoint"], a, group: group, shows: "ChargePoint page, connected", first: { app in
+                // Sign out is in the Sign-in row's sheet, near the top: before the scroll.
+                if Render.tapExpecting(app, "Sign-in", expect: "Sign out"), Render.tapForAlert(app, "Sign out") {
+                    Render.shot("05-cp-signout-\(a.rawValue)", group: group, reached: "ChargePoint → Sign-in → Sign out",
                                 shows: "Sign out of ChargePoint? alert", source: self.demo)
                     Render.tap(app, "Cancel")
                 } else { Render.gap("05-cp-signout-\(a.rawValue)", group: group, reason: "sign-out alert did not present") }
@@ -187,7 +183,7 @@ final class HearthRenderTests: XCTestCase {
                     }
                 }
                 // Back to the launch's look, so the scroll that follows shows Status and Normal.
-                Render.tap(app, "Status")
+                Render.tap(app, "By state")
                 Render.tap(app, "Normal")
             })
             page("06-cardstyle-colour", ["-cardStyle", "-demoCardStyle", "colour:ocean"], a, group: group,

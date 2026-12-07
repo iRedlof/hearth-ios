@@ -22,7 +22,8 @@ struct CardStylePage: View {
     init(kind: HomeWidgetKind? = nil, config: HaConfig? = nil, cpSignedIn: Bool = false) {
         self.kind = kind
         self.config = config
-        self.added = config.map { configuredWidgets(config: $0, chargePointSignedIn: cpSignedIn) } ?? []
+        // The house first, so the preview opens on the Alarm as on Android.
+        self.added = cardStylePreviewOrder(config.map { configuredWidgets(config: $0, chargePointSignedIn: cpSignedIn) } ?? [])
         let follows = cardStyleFollowsAll(forKind: kind)
         _follows = State(initialValue: follows)
         _style = State(initialValue: follows ? CardStyleStore.global() : CardStyleStore.effectiveStyle(for: kind))
@@ -33,6 +34,7 @@ struct CardStylePage: View {
             VStack(alignment: .leading, spacing: HearthMetrics.sectionSpacing) {
                 titleSection
                 previewSection
+                if kind == nil, !added.isEmpty { previewChooser }
                 if let kind { scopeSection(kind) }
                 backgroundSection
                 textSizeSection
@@ -55,8 +57,18 @@ struct CardStylePage: View {
 
     // MARK: - Sections
 
+    /// A widget's own page names the widget above the title, as on Android.
     private var titleSection: some View {
-        HearthPageTitle("Card style")
+        VStack(alignment: .leading, spacing: 0) {
+            if let kind {
+                Text(displayName(kind))
+                    .font(HearthFont.subtitle.font)
+                    .foregroundStyle(HearthColor.sub(scheme))
+                    .padding(.horizontal, HearthMetrics.pagePadding)
+                    .padding(.top, HearthMetrics.pageTitleTop)
+            }
+            HearthPageTitle("Card style")
+        }
     }
 
     /// The real widget, as it looks now, over a wallpaper-like backdrop.
@@ -73,14 +85,49 @@ struct CardStylePage: View {
                         .padding(24)
                 }
             }
-            if kind == nil, added.count > 1, let shown {
-                CardStylePreviewStepper(name: widgetDisplayName(custom: WidgetNameStore.name(for: shown),
-                                                                kindDefault: shown.displayName)) { step in
-                    previewIndex = cardStylePreviewIndex(previewIndex, step: step, count: added.count)
+        }
+        .overlay(alignment: .topLeading) { previewBadge }
+        .padding(.horizontal, HearthMetrics.groupInset)
+    }
+
+    /// "Preview": the card above is a picture, not the widget itself.
+    private var previewBadge: some View {
+        Text("Preview")
+            .font(HearthFont.caption.font.weight(.medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(.black.opacity(0.45)))
+            .padding(.leading, 10)
+            .padding(.top, 10)
+            .accessibilityHidden(true)
+    }
+
+    /// "Preview on": every added widget as a chip, then what the page reaches.
+    private var previewChooser: some View {
+        VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
+            HearthSectionLabel("Preview on")
+            HearthFlowLayout(spacing: HearthMetrics.smallPadding) {
+                ForEach(Array(added.enumerated()), id: \.offset) { index, widget in
+                    let picked = widget == shown
+                    Button { previewIndex = index } label: {
+                        Text(displayName(widget))
+                            .font(HearthFont.callout.font.weight(.medium))
+                            .lineLimit(1)
+                            .foregroundStyle(picked ? HearthColor.onAccent(scheme) : HearthColor.ink(scheme))
+                            .padding(.horizontal, HearthMetrics.mediumPadding)
+                            .frame(minHeight: HearthMetrics.buttonHSmall)
+                            .background(Capsule().fill(picked ? HearthColor.ink(scheme) : HearthColor.tint(scheme)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(picked ? .isSelected : [])
                 }
             }
+            .padding(.horizontal, HearthMetrics.labelInset)
+            HearthGroup {
+                HearthRow(icon: "paintpalette.fill", hue: .neutral, title: cardStyleAppliesLine(count: added.count))
+            }
         }
-        .padding(.horizontal, HearthMetrics.groupInset)
     }
 
     /// Whose style this page changes: every card's (All cards), or just this one's.
@@ -106,7 +153,7 @@ struct CardStylePage: View {
                     CardColourSwatches(current: colour) { save(style.with(background: .colour($0))) }
                 }
             }
-            helper(cardStyleBackgroundHelper)
+            helper(cardStyleBackgroundLine(style.background))
         }
     }
 
@@ -124,8 +171,8 @@ struct CardStylePage: View {
 
     private var smallPrintSection: some View {
         HearthGroup {
-            HearthRow(icon: "textformat.size.smaller", hue: .neutral, title: "Small print",
-                      subtitle: "\"Checked 9:41 AM\" and details") {
+            HearthRow(icon: "textformat.size.smaller", hue: .neutral, title: CardSmallPrintText.title,
+                      subtitle: CardSmallPrintText.subtitle(thisCard: kind != nil && !follows)) {
                 HearthSwitch(isOn: Binding(get: { style.smallPrint }, set: { save(style.with(smallPrint: $0)) }))
             }
         }

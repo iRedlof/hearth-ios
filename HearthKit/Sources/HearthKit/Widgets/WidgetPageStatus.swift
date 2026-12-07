@@ -78,3 +78,28 @@ public func cpTileStateLine(bigAnswer: String, unit: String, stale: Bool) -> Str
     let unit = unit.trimmingCharacters(in: .whitespaces)
     return unit.isEmpty ? bigAnswer : "\(bigAnswer) \(unit)"
 }
+
+/// A picker row's summary: the picked names when they fit on one line ("Kitchen, Porch"), else the
+/// first names and "and N more"; "None" when nothing is picked.
+public func pickedNamesSummary(_ names: [String], maxCharacters: Int = 36) -> String {
+    guard !names.isEmpty else { return "None" }
+    let all = names.joined(separator: ", ")
+    if all.count <= maxCharacters { return all }
+    var shown: [String] = []
+    for name in names {
+        let rest = names.count - shown.count - 1
+        let candidate = (shown + [name]).joined(separator: ", ") + (rest > 0 ? " and \(rest) more" : "")
+        if candidate.count > maxCharacters && !shown.isEmpty { break }
+        shown.append(name)
+    }
+    let more = names.count - shown.count
+    return shown.joined(separator: ", ") + (more > 0 ? " and \(more) more" : "")
+}
+
+/// The widget page's Goodnight key row: on/off and what it means for this widget.
+/// Alarm: "On · 9 PM–5 AM · uses this widget's Home key"; Lights: "On · keeps Porch on at night".
+public func widgetGoodnightSubtitle(enabled: Bool, hours: String, keepOn: [String]?) -> String {
+    guard enabled else { return "Off · one tap for the night" }
+    guard let keepOn else { return "On · \(hours) · uses this widget's Home key" }
+    return keepOn.isEmpty ? "On · turns every light off" : "On · keeps \(pickedNamesSummary(keepOn, maxCharacters: 24)) on at night"
+}

@@ -22,6 +22,9 @@ struct WidgetPage: View {
     @State private var placed: Bool?
     @State private var saveError: String?
     @State private var confirmWithBiometric: Bool
+    /// When this page last read the widget's data: the status line's "updated 1 min ago".
+    @State private var loadedAt: Date?
+    @FocusState private var renameFocused: Bool
 
     // The widget's own current data: drawn in the preview, and read for health/freshness
     @StateObject private var preview = CardStylePreviewModel()
@@ -52,8 +55,14 @@ struct WidgetPage: View {
                 // Status line
                 statusSection
 
+                // Not-set-up card, then the pickers that set it up: devices are chosen here, on the
+                // widget's own page (Android's way), so they are reachable before it is set up.
+                if !isSetUp {
+                    notSetUpCard
+                }
+
                 // Uses group
-                if isSetUp {
+                if showsUses {
                     usesGroup
                 }
 
@@ -62,8 +71,8 @@ struct WidgetPage: View {
                     safetyGroup
                 }
 
-                // Shows group (Car only)
-                if kind == .car, isSetUp {
+                // Shows group (Car, Activity, Batteries)
+                if [.car, .activity, .battery].contains(kind), isSetUp {
                     showsGroup
                 }
 
@@ -75,11 +84,6 @@ struct WidgetPage: View {
                 // Look group
                 if isSetUp {
                     lookGroup
-                }
-
-                // Not-set-up card
-                if !isSetUp {
-                    notSetUpCard
                 }
 
                 // Remove row (only if set up)
@@ -138,23 +142,43 @@ struct WidgetPage: View {
     /// The same live picture the Card style page draws: the person's own widget, in this widget's
     /// own Card style (else All cards'). A picture only, so its keys do not act from here.
     private var previewMat: some View {
-        CardStylePreviewCard(kind: kind, data: liveData, thermostat: liveThermostat,
-                             style: CardStyleStore.effectiveStyle(for: kind))
-            .redacted(reason: previewSource == .loading ? .placeholder : [])
-            // Centred at its real size; the card scales itself down on a narrower page.
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 24)
-        .background(HearthColor.widgetPreviewBg(scheme))
-        .clipShape(RoundedRectangle(cornerRadius: HearthMetrics.groupRadius, style: .continuous))
+        // The same wallpaper-like backdrop as Card style, and a "Preview" badge: it is a picture.
+        WallpaperBackdrop {
+            CardStylePreviewCard(kind: kind, data: liveData, thermostat: liveThermostat,
+                                 style: CardStyleStore.effectiveStyle(for: kind))
+                .redacted(reason: previewSource == .loading ? .placeholder : [])
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+        }
+        .overlay(alignment: .topLeading) {
+            Text("Preview")
+                .font(HearthFont.caption.font.weight(.medium))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(.black.opacity(0.45)))
+                .padding(10)
+                .accessibilityHidden(true)
+        }
         .padding(.horizontal, HearthMetrics.groupInset)
     }
 
+    /// One left-aligned line: a green check when the widget is on the home screen (a neutral ring
+    /// when it is not), then where it is and how fresh.
     private var statusSection: some View {
-        Text(widgetPreviewCaption(previewSource, status: statusLine))
-            .font(HearthFont.subtitle.font)
-            .foregroundStyle(isSetUp && health != .ok ? HearthColor.amber(scheme) : HearthColor.sub(scheme))
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, HearthMetrics.pagePadding)
+        let warn = isSetUp && health != .ok
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: warn ? "exclamationmark.circle.fill" : (placed == true ? "checkmark.circle.fill" : "circle.dashed"))
+                .font(HearthFont.footnote.font)
+                .foregroundStyle(warn ? HearthColor.amber(scheme) : (placed == true ? HearthColor.green(scheme) : HearthColor.mute(scheme)))
+                .accessibilityHidden(true)
+            Text(widgetPreviewCaption(previewSource, status: statusLine))
+                .font(HearthFont.subtitle.font)
+                .foregroundStyle(warn ? HearthColor.amber(scheme) : HearthColor.sub(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, HearthMetrics.labelInset)
     }
 
     @ViewBuilder
@@ -162,10 +186,11 @@ struct WidgetPage: View {
         switch kind {
         case .alarm:
             HearthGroup("Uses") {
-                entityRow("Alarm panel", domain: "alarm_control_panel", selection: config?.entityId ?? "") { e in
+                entityRow("Alarm panel", domain: "alarm_control_panel", selection: config?.entityId ?? "", hue: .blue) { e in
                     try apply { $0.entityId = e.id }
                 }
-                entityRow("Front door", domain: "lock", allowNone: true, selection: config?.lockId ?? "") { e in
+                entityRow("Front door lock", domain: "lock", allowNone: true, selection: config?.lockId ?? "",
+                          icon: "door.left.hand.closed") { e in
                     try apply { $0.lockId = e.id; $0.lockName = e.id.isEmpty ? "" : e.name }
                 }
                 entityRow("Garage door", domain: "cover", allowNone: true,
@@ -188,18 +213,28 @@ struct WidgetPage: View {
                 multiEntityRow("Room sensors", domains: ["sensor", "binary_sensor"], selected: config?.sensorIds ?? []) { ids in
                     try apply { $0.sensorsJson = encodeIds(ids) }
                 }
+                // The thermostat's "resume schedule" button (was in the Home Assistant page's Devices).
+                entityRow("Resume button", domain: "button", allowNone: true, selection: config?.resumeId ?? "") { e in
+                    try apply { $0.resumeId = e.id }
+                }
             }
 
         case .car:
             HearthGroup("Uses") {
-                HearthTextRow("Your Tesla is auto-discovered from Home Assistant.")
+                HearthRow(icon: "car.fill", hue: .green, title: "Car",
+                          subtitle: car.map { "\($0.name) · found in Home Assistant" } ?? "Found in Home Assistant") {
+                    foundMark
+                }
             }
 
         case .lights:
-            HearthGroup("Uses") {
-                multiEntityRow("Always show", domains: ["light"], selected: Array(config?.lightPins ?? [])) { ids in
-                    try apply { $0.lightPinsJson = encodeIds(ids) }
+            VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
+                HearthGroup("Uses") {
+                    multiEntityRow("Always show", domains: ["light"], selected: Array(config?.lightPins ?? [])) { ids in
+                        try apply { $0.lightPinsJson = encodeIds(ids) }
+                    }
                 }
+                HearthFootnote("Lights that are on appear by themselves. These show even when off.")
             }
 
         case .quick:
@@ -217,16 +252,33 @@ struct WidgetPage: View {
                 }
             }
 
-        case .activity, .battery:
+        case .activity:
+            // Nothing to pick: Activity reads the house's own changes (alarm, front door, doors).
             HearthGroup("Uses") {
-                multiEntityRow("Sensors", domains: ["sensor", "binary_sensor"], selected: config?.sensorIds ?? []) { ids in
-                    try apply { $0.sensorsJson = encodeIds(ids) }
+                HearthRow(icon: "clock.arrow.circlepath", hue: .green, title: "Events",
+                          subtitle: activityCount.map { "\($0) in the last day · from Home Assistant" } ?? "From Home Assistant") {
+                    foundMark
+                }
+            }
+
+        case .battery:
+            // Nothing to pick: Batteries finds every battery Home Assistant reports.
+            HearthGroup("Uses") {
+                HearthRow(icon: "battery.100percent", hue: .green, title: "Batteries",
+                          subtitle: batteryCount.map { "\($0) found in Home Assistant" } ?? "Found in Home Assistant") {
+                    foundMark
                 }
             }
 
         case .chargePoint:
             HearthGroup("Uses") {
-                HearthTextRow("Your ChargePoint account is used for all charging stations.")
+                Button { onRoute(.chargePoint) } label: {
+                    HearthRow(icon: "c.circle.fill", hue: .orange, title: "ChargePoint account",
+                              subtitle: [cp?.site.nilIfBlank, "waitlist & alerts"].compactMap { $0 }.joined(separator: " · ")) {
+                        HearthChevron()
+                    }
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -238,7 +290,7 @@ struct WidgetPage: View {
                 confirmWithBiometric.toggle()
                 try? apply { $0.confirmWith = confirmWithBiometric ? CONFIRM_BIOMETRIC : CONFIRM_DIALOG }
             } label: {
-                HearthRow(icon: "faceid", hue: .green, title: "Disarm & unlock", subtitle: "Hearth asks first") {
+                HearthRow(icon: "faceid", hue: .blue, title: "Disarm & unlock", subtitle: "Hearth asks first") {
                     HearthSwitch(isOn: $confirmWithBiometric)
                 }
             }
@@ -246,31 +298,39 @@ struct WidgetPage: View {
         }
     }
 
+    /// What the widget shows, as a light line of icon + label, then what to know about it.
     private var showsGroup: some View {
-        HearthGroup("Shows") {
-            groupNote {
-                ForEach(Self.carShows, id: \.self) { labels in
-                    HStack(spacing: HearthMetrics.smallPadding) {
-                        ForEach(labels, id: \.self) { label in
-                            Text(label)
-                                .font(HearthFont.pill.font)
-                                .foregroundStyle(HearthColor.ink(scheme))
-                                .padding(.horizontal, HearthMetrics.mediumPadding)
-                                .frame(minHeight: HearthMetrics.chipH)
-                                .background(HearthColor.tint(scheme))
-                                .clipShape(Capsule())
-                        }
-                    }
-                }
-                Text("Tap the widget to open the Tesla app.")
-                    .font(HearthFont.subtitle.font)
-                    .foregroundStyle(HearthColor.sub(scheme))
-            }
+        VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
+            HearthSectionLabel("Shows")
+            HearthInlineFacts(Self.shows[kind] ?? [])
+            if let note = Self.showsNote[kind] { HearthFootnote(note) }
         }
     }
 
-    /// What the Car widget shows, a row of chips each.
-    private static let carShows = [["Charge", "Range", "Locks"], ["Doors", "Cabin", "Tyres"]]
+    private static let shows: [HomeWidgetKind: [HearthInlineFacts.Fact]] = [
+        .car: [.init("bolt.fill", "Charge"), .init("gauge.medium", "Range"), .init("lock.fill", "Locks"),
+               .init("door.left.hand.closed", "Doors"), .init("thermometer.medium", "Cabin"), .init("tirepressure", "Tires")],
+        .activity: [.init("shield.fill", "Alarm"), .init("door.left.hand.closed", "Front door"),
+                    .init("door.left.hand.open", "Doors"), .init("car.fill", "Car")],
+        .battery: [.init("sensor.fill", "Sensors"), .init("lock.fill", "Locks"), .init("keyboard", "Keypads"),
+                   .init("video.fill", "Cameras")]
+    ]
+
+    private static let showsNote: [HomeWidgetKind: String] = [
+        .car: "Tap the widget to open the Tesla app.",
+        .activity: "Real changes only, from the last day.",
+        .battery: "Replaceable batteries only, lowest first. Low at \(BATTERY_LOW)%."
+    ]
+
+    /// "found in Home Assistant ✓": a source Hearth found by itself, nothing to pick.
+    private var foundMark: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .foregroundStyle(HearthColor.green(scheme))
+            .accessibilityLabel("Found")
+    }
+
+    private var activityCount: Int? { loaded?.activity.map { $0.items.count } }
+    private var batteryCount: Int? { loaded?.battery.map { $0.summary.rows.count } }
 
     /// Words or chips in a group where its neighbours have rows: as wide as the group, inset
     /// like a `HearthRow`, so "Uses" and "Shows" line up with "Look" and the rest of the page.
@@ -287,9 +347,10 @@ struct WidgetPage: View {
                 onRoute(.goodnight)
             } label: {
                 HearthRow(
-                    icon: "moon.fill",
+                    icon: HearthGlyph.shieldMoon,
                     hue: .purple,
-                    title: "Goodnight key"
+                    title: "Goodnight key",
+                    subtitle: goodnightSubtitle
                 ) {
                     HearthChevron()
                 }
@@ -298,13 +359,24 @@ struct WidgetPage: View {
         }
     }
 
+    private var goodnightSubtitle: String {
+        let goodnight = GoodnightStore.load()
+        let today = Date()
+        let calendar = Calendar.current
+        let start = calendar.date(bySettingHour: goodnight.startHour, minute: 0, second: 0, of: today) ?? today
+        let end = calendar.date(bySettingHour: goodnight.endHour, minute: 0, second: 0, of: today) ?? today
+        let keepOn = kind == .lights ? goodnight.keepOnLights.map { entityNames[$0] ?? PickerNameCache.displayName($0) } : nil
+        return widgetGoodnightSubtitle(enabled: goodnight.enabled,
+                                       hours: HearthTimeFormatter.hourRange(from: start, to: end), keepOn: keepOn)
+    }
+
     private var lookGroup: some View {
         HearthGroup("Look") {
             Button {
                 onRoute(.cardStyle(kind))
             } label: {
                 HearthRow(
-                    icon: "paintbrush.fill",
+                    icon: "paintpalette.fill",
                     hue: .neutral,
                     title: "Card style",
                     subtitle: cardStyleEntrySubtitle(own: CardStyleStore.override(for: kind))
@@ -322,10 +394,17 @@ struct WidgetPage: View {
 
     /// An app cannot place a widget; it can say truthfully that this one is not placed and how to do it.
     private var addSection: some View {
-        Button("Add to home screen") {
-            showAdd = true
+        placementRow("Add to home screen", icon: "plus.circle") { showAdd = true }
+    }
+
+    /// Add / Remove: a full-width row in its own group, the same control in either state.
+    private func placementRow(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        HearthGroup {
+            Button(action: action) {
+                HearthRow(icon: icon, hue: .neutral, title: title) { HearthChevron() }
+            }
+            .buttonStyle(.plain)
         }
-        .hearthInline()
     }
 
     private var addSheet: some View {
@@ -356,10 +435,7 @@ struct WidgetPage: View {
     }
 
     private var removeSection: some View {
-        Button("Remove from home screen") {
-            showRemove = true
-        }
-        .hearthDestructive()
+        placementRow("Remove from home screen", icon: "minus.circle") { showRemove = true }
     }
 
     // MARK: - Sheets
@@ -375,40 +451,63 @@ struct WidgetPage: View {
                     .font(HearthFont.rowTitle.font)
                     .foregroundStyle(HearthColor.ink(scheme))
                     .accessibilityLabel("Widget name")
+                    .focused($renameFocused)
                     .padding(.horizontal, HearthMetrics.rowSidePadding)
                     .frame(minHeight: HearthMetrics.rowMinHeight)
                 }
 
-                HearthFootnote("Shown on Hearth home and in Card style. Starts as the device's name.")
+                HearthFootnote("Shown on Hearth home and in Card style. Starts as the widget's type.")
             }
             .hearthCloseButton("Cancel") {
                 customName = WidgetNameStore.name(for: kind)
                 showRename = false
             }
-            .hearthSaveButton {
+            .hearthSaveButton(prominent: true) {
                 let trimmed = customName?.trimmingCharacters(in: .whitespaces)
                 WidgetNameStore.setName(trimmed?.isEmpty == false ? trimmed : nil, for: kind)
                 customName = WidgetNameStore.name(for: kind)
                 showRename = false
             }
+            // The field is what the sheet is for: focused, keyboard up.
+            .onAppear { renameFocused = true }
         }
         .presentationDetents([.medium])
     }
 
+    /// How to remove it: a large illustration beside two numbered steps, straight on the sheet.
     private var removeSheet: some View {
         NavigationStack {
-            HearthPage("Remove from home screen") {
-                HearthGroup {
-                    HearthRow(icon: "hand.tap", hue: .neutral,
-                              title: "Long-press the widget on your home screen",
-                              subtitle: "Then tap Remove Widget")
+            HearthPage("Remove \(displayName)") {
+                HStack(alignment: .top, spacing: HearthMetrics.groupInset) {
+                    RoundedRectangle(cornerRadius: HearthMetrics.groupRadius, style: .continuous)
+                        .fill(HearthColor.tint(scheme))
+                        .frame(width: RemoveSheetMetrics.tile, height: RemoveSheetMetrics.tile)
+                        .overlay(Image(systemName: "hand.tap").font(.system(size: RemoveSheetMetrics.glyph))
+                            .foregroundStyle(HearthColor.ink(scheme)))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: HearthMetrics.smallPadding) {
+                        removeStep(1, "Long-press the widget on your home screen")
+                        removeStep(2, "Tap Remove Widget")
+                    }
                 }
+                .padding(.horizontal, HearthMetrics.pagePadding)
 
-                HearthFootnote("Your settings stay saved if you add it back later.")
+                HearthFootnote("iOS only lets you remove widgets yourself. Your settings stay saved if you add it back later.")
             }
             .hearthCloseButton { showRemove = false }
         }
         .presentationDetents([.medium])
+    }
+
+    private func removeStep(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: HearthMetrics.smallPadding) {
+            Text("\(number)")
+                .font(HearthFont.rowTitle.font.weight(.semibold))
+            Text(text)
+                .font(HearthFont.rowTitle.font)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(HearthColor.ink(scheme))
     }
 
     // MARK: - Entity Rows
@@ -420,10 +519,16 @@ struct WidgetPage: View {
         allowNone: Bool = false,
         selection: String,
         garagesOnly: Bool = false,
+        hue hueOverride: TileHue? = nil,
+        icon iconOverride: String? = nil,
         onPick: @escaping (HaEntity) throws -> Void
     ) -> some View {
-        let (icon, hue) = iconAndHue(for: domain)
-        let notFound = !selection.isEmpty && entityNames[selection] == nil
+        let (defaultIcon, defaultHue) = iconAndHue(for: domain)
+        let icon = iconOverride ?? defaultIcon
+        let hue = hueOverride ?? defaultHue
+        // "Not found" only once Home Assistant's list has been read; before that (or offline) the
+        // last-known name, never the raw id.
+        let notFound = !selection.isEmpty && !entityNames.isEmpty && entityNames[selection] == nil
         NavigationLink {
             EntityPickerView(
                 config: config!,
@@ -440,7 +545,8 @@ struct WidgetPage: View {
                 icon: icon,
                 hue: hue,
                 title: title,
-                subtitle: selection.isEmpty ? "Not set" : notFound ? "Not found · Pick another" : (entityNames[selection] ?? selection),
+                subtitle: selection.isEmpty ? "Not set" : notFound ? "Not found · Pick another"
+                    : (entityNames[selection] ?? PickerNameCache.displayName(selection)),
                 subtitleWarn: notFound
             ) {
                 HearthChevron()
@@ -458,7 +564,7 @@ struct WidgetPage: View {
         doorsOnly: Bool = false,
         onPick: @escaping ([String]) throws -> Void
     ) -> some View {
-        let (icon, hue) = doorsOnly ? ("door.left.hand.open", TileHue.neutral) : iconAndHue(for: domains.first ?? "")
+        let (icon, hue) = doorsOnly ? ("door.left.hand.open", TileHue.blue) : iconAndHue(for: domains.first ?? "")
         NavigationLink {
             MultiEntityPickerView(
                 config: config!,
@@ -475,7 +581,8 @@ struct WidgetPage: View {
                 icon: icon,
                 hue: hue,
                 title: title,
-                subtitle: selected.isEmpty ? "None" : "\(selected.count) selected"
+                // The picked names when they fit, never a bare count.
+                subtitle: pickedNamesSummary(selected.map { entityNames[$0] ?? PickerNameCache.displayName($0) })
             ) {
                 HearthChevron()
             }
@@ -485,14 +592,15 @@ struct WidgetPage: View {
 
     private func iconAndHue(for domain: String) -> (String, TileHue) {
         switch domain {
-        case "alarm_control_panel": return ("shield.checkered", .red)
-        case "lock": return ("lock", .blue)
-        case "climate": return ("thermometer", .orange)
-        case "sensor", "binary_sensor": return ("sensor", .neutral)
-        case "light": return ("lightbulb", .amber)
-        case "script": return ("bolt", .purple)
-        case "switch", "fan", "input_boolean": return ("switch.2", .orange)
+        case "alarm_control_panel": return ("shield.fill", .blue)
+        case "lock": return ("lock.fill", .blue)
+        case "climate": return ("thermometer.medium", .amber)
+        case "sensor", "binary_sensor": return ("sensor.fill", .neutral)
+        case "light": return ("lightbulb.fill", .amber)
+        case "script": return ("bolt.fill", .purple)
+        case "switch", "fan", "input_boolean": return ("star.fill", .orange)
         case "cover": return ("door.garage.closed", .blue)
+        case "button": return ("button.programmable", .purple)
         default: return ("circle", .neutral)
         }
     }
@@ -531,6 +639,14 @@ struct WidgetPage: View {
         widgetDisplayName(custom: customName, kindDefault: kind.displayName)
     }
 
+    /// The Uses group: once set up, and before that whenever Home Assistant is connected and the
+    /// widget has something to pick (its pickers are how it gets set up).
+    private var showsUses: Bool {
+        if isSetUp { return true }
+        guard haSettingsReady(config) else { return false }
+        return [.alarm, .thermostat, .lights, .quick, .favourites].contains(kind)
+    }
+
     private var isSetUp: Bool {
         guard let config else { return false }
         switch kind {
@@ -540,7 +656,8 @@ struct WidgetPage: View {
         case .lights: return !config.lightPins.isEmpty
         case .quick: return !config.scriptIds.isEmpty
         case .favourites: return !config.favouriteIds.isEmpty
-        case .activity, .battery: return !config.sensorIds.isEmpty
+        // Nothing to pick: they read what Home Assistant already has.
+        case .activity, .battery: return config.carReady
         case .chargePoint: return (try? CpSessionStore.context().session.isSignedIn) == true
         }
     }
@@ -587,29 +704,10 @@ struct WidgetPage: View {
                          service: kind == .chargePoint ? "ChargePoint" : "Home Assistant", placed: placed)
     }
 
+    /// "1 min ago": when this page last read the widget's data (Android's relative time).
     private var freshness: String? {
-        guard isSetUp else { return nil }
-
-        // Derive freshness from live snapshots' checkedAt
-        switch kind {
-        case .car:
-            return car?.checkedAt.isEmpty == false ? car?.checkedAt : nil
-        case .alarm:
-            return alarm?.checkedAt != "—" ? alarm?.checkedAt : nil
-        case .thermostat:
-            if let entry = thermostat.entry, let checkedAt = entry.presentation.room.checkedAt {
-                return formatCheckedAt(checkedAt)
-            }
-        case .chargePoint:
-            return cp?.checkedAt.isEmpty == false ? cp?.checkedAt : nil
-        default:
-            break
-        }
-        return nil
-    }
-
-    private func formatCheckedAt(_ date: Date) -> String {
-        HearthTimeFormatter.shortTime(date)
+        guard isSetUp, let loadedAt else { return nil }
+        return homeAgoText(since: loadedAt, now: Date())
     }
 
     private var requiredSteps: Int {
@@ -620,7 +718,7 @@ struct WidgetPage: View {
         case .lights: 1  // Always show
         case .quick: 1  // Scripts
         case .favourites: 1  // Tiles
-        case .activity, .battery: 1  // Sensors
+        case .activity, .battery: 1  // Home Assistant
         case .chargePoint: 1  // Sign in
         }
     }
@@ -643,7 +741,7 @@ struct WidgetPage: View {
         case .lights: "Choose which lights to always show."
         case .quick: "Choose up to 6 scripts for quick actions."
         case .favourites: "Choose up to 12 tiles for favourites."
-        case .activity, .battery: "Choose which sensors to monitor."
+        case .activity, .battery: "Connect Home Assistant to get started."
         case .chargePoint: "Sign in to ChargePoint to get started."
         }
     }
@@ -690,6 +788,7 @@ struct WidgetPage: View {
         } else {
             await preview.reload(kind, config: config)
         }
+        loadedAt = Date()
     }
 
     private func encodeIds(_ ids: [String]) -> String {
@@ -729,4 +828,14 @@ struct WidgetPage: View {
             onChange: { _ in }
         )
     }
+}
+
+/// The Remove sheet's illustration.
+private enum RemoveSheetMetrics {
+    static let tile: CGFloat = 88
+    static let glyph: CGFloat = 38
+}
+
+private extension String {
+    var nilIfBlank: String? { trimmingCharacters(in: .whitespaces).isEmpty ? nil : self }
 }

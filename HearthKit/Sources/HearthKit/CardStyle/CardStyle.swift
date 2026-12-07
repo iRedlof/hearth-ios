@@ -49,7 +49,7 @@ public enum CardBackground: Sendable, Equatable {
     /// The name the summary uses (`CardBackground.label()` in `CardStylePage.kt`).
     public var label: String {
         switch self {
-        case .status: "Status colours"
+        case .status: "By state"
         case .colour(let colour): colour.label
         case .black: "Black"
         }

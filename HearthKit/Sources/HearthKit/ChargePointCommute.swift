@@ -30,6 +30,7 @@ public enum CommuteAction: Sendable, Equatable {
  - Parameter lastArmDay: Day stamp (yyyymmdd) of last `.armAuto` action, for once-per-morning debounce.
  - Parameter lastNotifyDay: Day stamp (yyyymmdd) of last `.notifySignIn` action, for once-per-morning debounce.
  - Parameter today: Current day stamp (yyyymmdd), from `@Dependency(\.date)` in `TimeZone.current`.
+ - Parameter inWindow: Now is inside Morning commute's When (`commuteInWindow`); outside it, nothing.
  - Returns: The action to take (armAuto, notifySignIn, or none).
 
  Two independent toggles:
@@ -47,8 +48,11 @@ public func commuteDecide(
     signedOutOrExpired: Bool,
     lastArmDay: CommuteDay?,
     lastNotifyDay: CommuteDay?,
-    today: CommuteDay
+    today: CommuteDay,
+    inWindow: Bool = true
 ) -> CommuteAction {
+    // Morning commute's When: outside the chosen mornings and hours Hearth does nothing.
+    guard inWindow else { return .none }
     // Check-before-leave: notify branch (only when that feature is enabled)
     if checkBeforeLeaveEnabled && signedOutOrExpired && signinNeeded && lastNotifyDay != today {
         return .notifySignIn
