@@ -66,7 +66,9 @@ The owner wants an always-on **brain** at home that:
 
 **Session lifetime test (running now)**
 - Signed in once at 22:21. Then a read-only account-host + map-host read every 10 min for 6 h.
-- Results go into this doc before approval.
+- **Result:** 36 of 36 checks passed on both hosts over 6 h (22:21 → 04:22), on that single sign-in, with cookies
+  rolling on each reply. A session kept in use lasted past 2 hours, including on the account host. An idle session
+  wasn't tested.
 - Android's notes: the account host (join/leave/profile) drops `coulomb_sess` hours before the map host does, even while
   the cookie rolls (`Max-Age=7200` on every reply).
 
