@@ -55,6 +55,35 @@ import FoundationNetworking
         }
     }
 
+    /// A failed snapshot read updates the verdict as the probe would have for the same answer
+    /// (the fetch path reads the snapshot instead of probing first).
+    @Test(arguments: [
+        (ProbeScenario.reply(404), HaBrainProbe.notInstalled),
+        (.reply(403), .notAllowed),
+        (.reply(503), .unreachable),
+        (.reply(502), .unreachable),
+        (.reply(401), .signedOut),
+        (.renewalRejected(400), .signedOut),
+        (.renewalRejected(403), .signedOut),
+        (.renewalRejected(500), .noAnswer),
+        (.renewalUnreachable, .noAnswer),
+        (.reply(500), .noAnswer),
+        (.reply(400), .noAnswer),
+        (.reply(409), .noAnswer),
+        (.reply(429), .noAnswer),
+        (.transport(.timedOut), .noAnswer),
+        (.cancelled, .noAnswer),
+    ])
+    func snapshotFailureReadsAsTheProbe(scenario: ProbeScenario, expected: HaBrainProbe) async throws {
+        let replies = BrainReplies(scenario.replies)
+        do {
+            _ = try await scenario.client(replies).brainSnapshotJson()
+            Issue.record("expected a failure")
+        } catch {
+            #expect(HaClient.brainProbe(for: error) == expected)
+        }
+    }
+
     @Test func probeSendsTheBearer() async throws {
         let replies = BrainReplies([.status(200, "{}")])
         _ = await client(replies).brainProbe()

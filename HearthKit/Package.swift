@@ -27,7 +27,9 @@ let package = Package(
                 "HearthKit",
                 .product(name: "HearthCore", package: "HearthCore"),
                 .product(name: "HearthCoreTestSupport", package: "HearthCore"),
-            ]
+            ],
+            // The brain's phone-view wire samples (Phase 2 Task 6b's goldens join them).
+            resources: [.copy("Fixtures")]
         ),
     ]
 )

@@ -87,6 +87,22 @@ extension HaClient {
         return HaBrainPath.signInRefusalCodes.contains(ha.code)
     }
 
+    /// What a `brainSnapshotJson()` failure says about the brain, exactly as `brainProbe()` would
+    /// have read the same answer, so a fetch can update the brain-mode verdict without a second
+    /// call. The brain's own statuses are told from a refused Home Assistant sign-in by their line
+    /// (both can carry 400 or 403).
+    public static func brainProbe(for error: Error) -> HaBrainProbe {
+        if let ha = error as? HaError, brainFailure(ha.code) == ha {
+            switch ha.code {
+            case 403: return .notAllowed
+            case 404: return .notInstalled
+            case 502, 503: return .unreachable
+            default: return .noAnswer
+            }
+        }
+        return isSignInRefusal(error) ? .signedOut : .noAnswer
+    }
+
     /// The brain's snapshot JSON (the dashboard's `BrainSnapshot`, with the iPhone's `phone` view),
     /// undecoded. Throws `HaBrainText` lines for 403/404/503/5xx and the Home Assistant sign-in
     /// prompt for a 401 or a failed token renewal.

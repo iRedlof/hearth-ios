@@ -8,12 +8,46 @@ enum CpLiveSnapshot {
     }
 
     /// `fetch`, also saying whether the shared ChargePoint store could not be opened or read
-    /// (the card then shows `CpSessionStore.unavailableSnapshot`).
-    static func fetchReporting(now nowParam: Date? = nil,
-                               advanceAuto: Bool = false) async -> (snapshot: CpSnapshot, storeFailed: Bool) {
-        let result = await read(now: nowParam, advanceAuto: advanceAuto)
+    /// (the card then shows `CpSessionStore.unavailableSnapshot`), and, in brain mode, what the
+    /// brain read carried (`brain`; nil on today's path).
+    ///
+    /// In brain mode Hearth Brain is the only source: no ChargePoint call, no sign-in, no Auto, no
+    /// Morning commute arm. A silent brain says so on the card, never falling back to the phone.
+    static func fetchReporting(now nowParam: Date? = nil, advanceAuto: Bool = false)
+        async -> (snapshot: CpSnapshot, storeFailed: Bool, brain: CpBrainReadResult?) {
+        let result = await CpReadRoute.run(brainMode: CpBrainModeCache.runsChargePoint, brain: {
+            await CpBrainViewCache.read().map { brain in
+                (snapshot: brain.display ?? CpBrainNotice.unreachable(from: nil), storeFailed: false,
+                 brain: Optional(brain))
+            }
+        }, phone: { leftBrainMode in
+            await phoneRead(now: nowParam, advanceAuto: advanceAuto, probeBrain: !leftBrainMode && verdictDue)
+        })
         await CpLiveActivityController.syncFromStore()
         return result
+    }
+
+    /// Today's path. Outside brain mode the verdict is refreshed beside it (never ahead of it, so
+    /// a slow or absent Home Assistant never delays ChargePoint); the next fetch follows the answer.
+    private static func phoneRead(now: Date?, advanceAuto: Bool, probeBrain: Bool)
+        async -> (snapshot: CpSnapshot, storeFailed: Bool, brain: CpBrainReadResult?) {
+        async let verdict: CpBrainVerdict? = probeBrain ? CpBrainModeCache.refresh() : nil
+        let (snapshot, storeFailed) = await read(now: now, advanceAuto: advanceAuto)
+        _ = await verdict
+        return (snapshot, storeFailed, nil)
+    }
+
+    /// Outside brain mode a fetch also asks whether Hearth Brain has arrived, at most once per idle
+    /// reload interval (foreground and Settings ask every time), and never in the DEBUG harnesses,
+    /// whose Home Assistant is made up.
+    private static var verdictDue: Bool {
+        #if DEBUG
+        if CpSessionStore.fixtureActive || CpSessionStore.demoTransportProvider != nil || CpSessionStore.demoAccountsStored {
+            return false
+        }
+        #endif
+        guard let checkedAt = CpBrainModeCache.current()?.checkedAt else { return true }
+        return Date().timeIntervalSince(checkedAt) >= CP_RELOAD_IDLE_SECONDS
     }
 
     private static func read(now nowParam: Date?, advanceAuto: Bool) async -> (snapshot: CpSnapshot, storeFailed: Bool) {

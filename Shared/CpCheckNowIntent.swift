@@ -14,6 +14,9 @@ import os
 /// refresh: with Auto off it reads and reports. Its refresh also updates the Live Activity; as a
 /// LiveActivityIntent it runs in the app's process, which may start one when it finds the person
 /// in line with Auto on.
+///
+/// While Hearth Brain runs ChargePoint it reads the brain instead (which runs Auto itself), and
+/// never ChargePoint.
 struct CpCheckNowIntent: LiveActivityIntent {
     static var title: LocalizedStringResource { "Check ChargePoint now" }
     static var description: IntentDescription? {
@@ -23,14 +26,16 @@ struct CpCheckNowIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let startedAt = Date()
-        let autoStepBefore = Self.storedSnapshot()?.lastAutoAction
-        let (snapshot, storeFailed) = await CpLiveSnapshot.fetchReporting(advanceAuto: true)
+        // In brain mode the phone's own store is not read: Hearth Brain answers, and runs Auto.
+        let autoStepBefore = CpBrainModeCache.runsChargePoint ? nil : Self.storedSnapshot()?.lastAutoAction
+        let (snapshot, storeFailed, brain) = await CpLiveSnapshot.fetchReporting(advanceAuto: true)
         WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.chargepoint")
         // Every run leaves one line on ChargePoint → Diagnostics, so an automation that never
         // fires can be told from one that fires and finds nothing to do. AppIntents does not say
         // what started the run (automation, Siri, the app), so the record does not either.
-        CpLiveDiagnostics.recordCheckNow(Self.run(startedAt: startedAt, autoStepBefore: autoStepBefore,
-                                                  storeFailed: storeFailed))
+        let record = brain.map { CpCheckNowRun.make(at: startedAt, state: $0.state, autoStep: nil, failure: $0.failure) }
+            ?? Self.run(startedAt: startedAt, autoStepBefore: autoStepBefore, storeFailed: storeFailed)
+        CpLiveDiagnostics.recordCheckNow(record)
         let summary = cpCheckNowSummary(snapshot)
         return .result(value: summary, dialog: IntentDialog(stringLiteral: summary))
     }

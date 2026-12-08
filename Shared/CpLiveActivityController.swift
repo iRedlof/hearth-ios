@@ -74,12 +74,20 @@ enum CpLiveActivityController {
         }
     }
 
+    /// In brain mode the activity follows Hearth Brain's last answer, never the phone's own store.
     private static func readStore(now: Date) throws -> CpLiveRead {
+        if CpBrainModeCache.runsChargePoint { return try readBrainView() }
         let snapshot = try CpSessionStore.repository().store.snapshot(now: now)
         return CpLiveRead(state: try snapshot.viewState,
                           origin: CpSessionStore.encodedActionOrigin(snapshot.renderedOrigin),
                           accountName: try snapshot.displaySnapshot(now: now).accountName,
                           checkedAt: snapshot.reading?.observedAt)
+    }
+
+    private static func readBrainView() throws -> CpLiveRead {
+        guard let record = CpBrainViewCache.current(), let state = record.state else { throw CpBrainViewMissing() }
+        return CpLiveRead(state: state, origin: CpSessionStore.encodedActionOrigin(record.display.origin),
+                          accountName: record.display.accountName, checkedAt: record.observedAt ?? record.brainNow)
     }
 
     /// Sends `content`, then reads the store once more: if the other process committed a newer read
@@ -239,6 +247,11 @@ enum CpLiveOfferAlerts {
     static func flushAsNotification() {
         if let pending = take() { CpNotify.post(title: pending.title, body: pending.body, id: pending.id) }
     }
+}
+
+/// Brain mode with no brain view to follow yet (or one with no state, such as "update Hearth").
+private struct CpBrainViewMissing: LocalizedError {
+    var errorDescription: String? { "no Hearth Brain view" }
 }
 
 /// One stored ChargePoint read, as the activity needs it.
