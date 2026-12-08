@@ -197,6 +197,42 @@ import Testing
         #expect(after.logs.lines.contains { $0.contains("signin.json") && $0.contains("could not be flushed") })
     }
 
+    // MARK: - Writes in call order (Codex, PR #84)
+
+    /// A watch-only off that suspends while it sets a newer brain's file aside must not resume
+    /// and write its off over a watch-only on asked for during that suspension: the newest
+    /// request wins, on disk and in memory.
+    @Test func watchOnlyOnDuringASuspendedOffWins() async throws {
+        let h = try await RuntimeHarness.make()
+        defer { h.cleanup() }
+        try Data(#"{"version":2,"watchOnly":false}"#.utf8).write(to: h.file("settings.json"))
+        await h.runtime.tick() // a newer file: the first save sets it aside
+        let runtime = h.runtime
+        let hold = HookGate()
+        await runtime.setSettingsAsideHook { await hold.pass() }
+
+        let off = Task { try await runtime.setWatchOnly(false) }
+        #expect(await eventually { hold.reached })
+        let onDone = DoneFlag()
+        let on = Task {
+            defer { onDone.set() }
+            return try await runtime.setWatchOnly(true)
+        }
+        // On is either queued behind the suspended off, or (without ordering) already done.
+        #expect(await eventually { await runtime.keptFilesWaiting == 1 || onDone.isSet })
+        #expect(await runtime.settings.watchOnly, "watch-only on is in force at once, even while queued")
+        hold.release()
+        #expect(try await off.value == .superseded, "the overtaken off writes nothing")
+        #expect(try await on.value == .saved)
+
+        #expect(await runtime.settings.watchOnly, "memory: the newer on")
+        let disk = try JSONDecoder().decode(BrainSettings.self, from: Data(contentsOf: h.file("settings.json")))
+        #expect(disk.watchOnly, "disk: the newer on")
+        let after = try await h.restarted()
+        await after.runtime.tick()
+        #expect(await after.runtime.settings.watchOnly)
+    }
+
     // MARK: - A move aside over an earlier aside, with a failing flush (round 3)
 
     /// An earlier aside is replaced without its own flush; the one flush after the rename covers
@@ -459,4 +495,42 @@ final class SyncCount: @unchecked Sendable {
     private var calls = 0
     var count: Int { lock.withLock { calls } }
     var sync: OwnerOnlyFile.DirectorySync { { [self] _ in lock.withLock { calls += 1 }; return 0 } }
+}
+
+/// A hook that holds its caller until `release()`, and says when it was reached.
+final class HookGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var wasReached = false
+    private var released = false
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    var reached: Bool { lock.withLock { wasReached } }
+
+    func pass() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let go = lock.withLock { () -> Bool in
+                wasReached = true
+                if released { return true }
+                waiter = continuation
+                return false
+            }
+            if go { continuation.resume() }
+        }
+    }
+
+    func release() {
+        let waiting = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+            released = true
+            defer { waiter = nil }
+            return waiter
+        }
+        waiting?.resume()
+    }
+}
+
+final class DoneFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+    var isSet: Bool { lock.withLock { done } }
+    func set() { lock.withLock { done = true } }
 }

@@ -13,12 +13,21 @@ public struct BrainStarting: Error, Equatable, Sendable, CustomStringConvertible
 // - A newer brain's file, or one that cannot be read, is left in place; this boot uses the safe
 //   defaults. A newer one is kept as `<name>.newer` before this brain first saves over it.
 // Each is logged and recorded once per boot.
+//
+// Every change to either file (and the boot load) runs through `keptFilesExclusively`, one at a
+// time in call order, and reads the state it changes inside that order: a change that suspends
+// (setting a newer brain's file aside, a log line) is never overtaken by a later one, so the
+// newest watch-only request always wins, in memory and on disk.
 extension BrainRuntime {
     // MARK: - Boot
 
     /// Loads both files at boot. A watch-only on asked for before boot holds from the moment the
     /// files are adopted, and is written before anything can suspend.
     func loadSettingsAndRun(at now: Date) async {
+        await keptFilesExclusively { await loadSettingsAndRunInOrder(at: now) }
+    }
+
+    private func loadSettingsAndRunInOrder(at now: Date) async {
         let settingsLoad = RuntimeFiles.loadKept(BrainSettings.self, from: paths.settings, what: "a settings file")
         let runLoad = RuntimeFiles.loadKept(RunRecord.self, from: paths.run, what: "a run file")
         let watchOnlyAsked = pendingWatchOnlyOn
@@ -120,11 +129,18 @@ extension BrainRuntime {
 
     // MARK: - Settings
 
-    /// Saves `new`, then adopts it. Refused before boot (`BrainStarting`), so the saved file is
+    /// Replaces the whole settings with `new` (a value the caller built before its turn, so it
+    /// can carry a stale watch-only): for setting up a known state, not for the owner's
+    /// requests, which go through `updateSettings` and `setWatchOnly`. Saves, then adopts it.
+    /// Refused before boot (`BrainStarting`), so the saved file is
     /// never overwritten from the in-memory defaults. A save that fails is thrown and not adopted,
     /// with one exception that keeps the brain safe: watch-only on takes effect at once anyway
     /// (`forceWatchOnlyOn`). Never the other way round.
     func saveSettings(_ new: BrainSettings) async throws {
+        try await keptFilesExclusively { try await saveSettingsInOrder(new) }
+    }
+
+    private func saveSettingsInOrder(_ new: BrainSettings) async throws {
         guard keptFilesLoaded else { throw BrainStarting() }
         if case .failed(let error, _) = await persistSettings(new) { throw error }
     }
@@ -137,6 +153,11 @@ extension BrainRuntime {
     /// Refused before boot (`BrainStarting`); a failed save is thrown and not adopted, as in
     /// `saveSettings`. Returns the settings before and after.
     func updateSettings(_ change: (BrainSettings) -> BrainSettings) async throws
+        -> (old: BrainSettings, new: BrainSettings) {
+        try await keptFilesExclusively { try await updateSettingsInOrder(change) }
+    }
+
+    private func updateSettingsInOrder(_ change: (BrainSettings) -> BrainSettings) async throws
         -> (old: BrainSettings, new: BrainSettings) {
         guard keptFilesLoaded else { throw BrainStarting() }
         // A newer brain's file is set aside first (that may suspend; it logs its own failure),
@@ -157,12 +178,29 @@ extension BrainRuntime {
     /// - Off: like `saveSettings`.
     ///
     /// Returns how it was kept (`WatchOnlyApplied`).
+    ///
+    /// The newest request always wins: on is in force in memory at once (before its turn to
+    /// write), and an off that a newer request overtook while it waited writes nothing
+    /// (`.superseded`). So an on is never undone by an older off, in memory or on disk.
     @discardableResult
     func setWatchOnly(_ on: Bool) async throws -> WatchOnlyApplied {
+        watchOnlyRequests += 1
+        let request = watchOnlyRequests
+        if on, keptFilesLoaded { settings.watchOnly = true }
+        return try await keptFilesExclusively { try await setWatchOnlyInOrder(on, request: request) }
+    }
+
+    private func setWatchOnlyInOrder(_ on: Bool, request: Int) async throws -> WatchOnlyApplied {
         guard keptFilesLoaded else {
             guard on else { throw BrainStarting() }
             pendingWatchOnlyOn = true
             return .whenStarted
+        }
+        if !on {
+            // A newer brain's file is set aside first (that may suspend), then the newest request
+            // is checked, so nothing can overtake this off between the check and the write.
+            try await keepNewerSettings()
+            if request != watchOnlyRequests { return .superseded }
         }
         var new = settings
         new.watchOnly = on
@@ -254,6 +292,10 @@ extension BrainRuntime {
     /// refused when it would read back as damaged. A write whose only failure is the directory
     /// flush after it is on disk, so the run is adopted (with a warning).
     func saveRun(_ new: RunRecord) async throws {
+        try await keptFilesExclusively { try await saveRunInOrder(new) }
+    }
+
+    private func saveRunInOrder(_ new: RunRecord) async throws {
         guard keptFilesLoaded else { throw BrainStarting() }
         if let reason = new.problem { throw RunRecordInvalid(reason: reason) }
         let report: OwnerOnlyFile.WriteReport
@@ -280,6 +322,10 @@ extension BrainRuntime {
     /// restart cannot resume the run; the removal's error is thrown either way. A removal whose
     /// only failure is the directory flush after it is a warning (`landed`).
     func endRun() async throws {
+        try await keptFilesExclusively { try await endRunInOrder() }
+    }
+
+    private func endRunInOrder() async throws {
         guard keptFilesLoaded else { throw BrainStarting() }
         runRecord = nil
         do {
