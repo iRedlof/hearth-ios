@@ -7,6 +7,7 @@ import HearthKit
 /// same views the activity uses, on a magenta key pinned to the top-left for cropping.
 /// Phases: in_line offer held snoozed charging done. Surfaces: lockscreen island-compact
 /// island-expanded island-minimal. `-cpLiveStart <phase>` also starts a real activity.
+/// `-cpLiveAutoOff` draws the person in line without Auto (a plain Join).
 struct CpLiveActivityFixtureScreen: View {
     let fixture: CpLiveFixture
     @State private var drawnFor = Date()
@@ -153,11 +154,12 @@ struct CpLiveFixture {
                             untilMs: Int64(now.addingTimeInterval(1687).timeIntervalSince1970 * 1000))
         let charging = phase == .charging ? CpCharging(sessionId: 9, powerKw: 6.6, energyKwh: 7.4, minutes: 65,
             canStop: true, miles: 24, vehicle: "Tesla Model Y", charger: CpParityData.charger) : nil
+        let autoOn = phase != .charging && !ProcessInfo.processInfo.arguments.contains("-cpLiveAutoOff")
         let state = CpState(signedOut: false, account: cpAccount(hasSession: true, expired: false),
             location: CpLocation(name: CpParityData.site, address: "", deviceIds: [1],
                                  bounds: cpBounds(lat: 0, lon: 0)),
-            now: nil, waitlist: .inLine(place: 3, state: status, stations: 43, offer: offer, auto: true),
-            charging: charging, autoOn: phase != .charging, snoozesLeft: phase == .snoozed ? 0 : 1)
+            now: nil, waitlist: .inLine(place: 3, state: status, stations: 43, offer: offer, auto: autoOn),
+            charging: charging, autoOn: autoOn, snoozesLeft: phase == .snoozed ? 0 : 1)
         // Read two minutes before the drawing, as a refresh would have.
         let checkedAt = now.addingTimeInterval(-120)
         return cpLiveContent(state, checkedAt: checkedAt)

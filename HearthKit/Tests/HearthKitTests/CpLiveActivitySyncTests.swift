@@ -162,6 +162,60 @@ final class CpLiveActivitySyncTests: XCTestCase {
         let none = cpDiagnosticsText(CpDiagnosticsInput(tokenPresent: false, userIDPresent: false, expired: false,
             minutesLeft: nil, lastAttempt: nil, appVersion: "1", build: "2"))
         XCTAssertTrue(none.contains("Live Activity from widget: none recorded"))
+        XCTAssertTrue(none.contains("Live Activity start: none recorded"))
+    }
+
+    // MARK: Start attempts (Diagnostics)
+
+    func testEachStartOutcomeReadsAsOneSecretFreeLine() {
+        let time = HearthTimeFormatter.shortTime(now)
+        XCTAssertEqual(CpLiveStartRecord(outcome: .started, at: now, phase: .inLine, autoOn: false).text,
+                       "started (in_line, Auto off) at \(time)")
+        XCTAssertEqual(CpLiveStartRecord(outcome: .alreadyShowing, at: now, phase: .offer, autoOn: true).text,
+                       "already showing (offer, Auto on) at \(time)")
+        XCTAssertEqual(CpLiveStartRecord(outcome: .activitiesOff, at: now, phase: .inLine, autoOn: false).text,
+                       "Live Activities off for Hearth at \(time)")
+        XCTAssertEqual(CpLiveStartRecord(outcome: .failed, at: now, phase: .held, autoOn: false,
+                                         error: "The operation couldn’t be completed.\n(ActivityKit.ActivityAuthorizationError error 3.)").text,
+                       "failed (held, Auto off) at \(time): The operation couldn’t be completed. (ActivityKit.ActivityAuthorizationError error 3.)")
+        XCTAssertEqual(CpLiveStartRecord(outcome: .failed, at: now).text, "failed at \(time): unknown error")
+        let text = cpDiagnosticsText(CpDiagnosticsInput(tokenPresent: false, userIDPresent: false, expired: false,
+            minutesLeft: nil, lastAttempt: nil,
+            liveActivityStart: CpLiveStartRecord(outcome: .activitiesOff, at: now),
+            appVersion: "1", build: "2"))
+        XCTAssertTrue(text.contains("Live Activity start: Live Activities off for Hearth at \(time)"))
+    }
+
+    func testAStartRecordSurvivesTheAppGroupRoundTrip() throws {
+        let record = CpLiveStartRecord(outcome: .failed, at: now, phase: .offer, autoOn: false, error: "denied")
+        XCTAssertEqual(try JSONDecoder().decode(CpLiveStartRecord.self, from: JSONEncoder().encode(record)), record)
+    }
+
+    func testALongErrorIsCutToOneShortLine() {
+        let long = String(repeating: "word ", count: 100)
+        let text = cpLiveStartErrorText(long)
+        XCTAssertEqual(text.count, CP_LIVE_START_ERROR_MAX_CHARACTERS)
+        XCTAssertTrue(text.hasSuffix("…"))
+        XCTAssertFalse(text.contains("\n"))
+        XCTAssertEqual(cpLiveStartErrorText("  \n "), "unknown error")
+    }
+
+    func testInLineWithAnActivityShowingRecordsAlreadyShowing() throws {
+        let waiting = try XCTUnwrap(cpLiveContent(state("WAITING", auto: false)))
+        XCTAssertEqual(cpLiveAlreadyShowingRecord(state("WAITING", auto: false), current: waiting, canStart: true, at: now),
+                       CpLiveStartRecord(outcome: .alreadyShowing, at: now, phase: .inLine, autoOn: false))
+        XCTAssertNil(cpLiveAlreadyShowingRecord(state("WAITING"), current: nil, canStart: true, at: now))
+        XCTAssertNil(cpLiveAlreadyShowingRecord(state("WAITING"), current: waiting, canStart: false, at: now))
+        XCTAssertNil(cpLiveAlreadyShowingRecord(state(nil), current: waiting, canStart: true, at: now))
+    }
+
+    // MARK: Background refresh while signed in
+
+    func testABackgroundRefreshIsWantedWhileSignedInWithASite() {
+        XCTAssertTrue(cpBackgroundRefreshWanted(armed: false, activityShowing: false, watchingWaitlist: true))
+        XCTAssertTrue(cpBackgroundRefreshWanted(armed: true, activityShowing: false, watchingWaitlist: false))
+        XCTAssertTrue(cpBackgroundRefreshWanted(armed: false, activityShowing: true, watchingWaitlist: false))
+        XCTAssertFalse(cpBackgroundRefreshWanted(armed: false, activityShowing: false, watchingWaitlist: false))
     }
 }
 

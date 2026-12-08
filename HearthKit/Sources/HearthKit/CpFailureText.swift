@@ -250,6 +250,8 @@ public struct CpDiagnosticsInput: Sendable, Equatable {
     public let hoursSinceRenewal: Int?
     /// The widget extension's last Live Activity update attempt. Nil if none recorded.
     public let liveActivityFromWidget: CpLiveExtensionRecord?
+    /// The app's last attempt to start the Live Activity. Nil if none recorded.
+    public let liveActivityStart: CpLiveStartRecord?
     public let appVersion: String
     public let build: String
 
@@ -258,12 +260,14 @@ public struct CpDiagnosticsInput: Sendable, Equatable {
                 lastAutoAction: CpActionRecord? = nil,
                 lastUnauthorized: CpUnauthorizedRecord? = nil, hoursSinceRenewal: Int? = nil,
                 liveActivityFromWidget: CpLiveExtensionRecord? = nil,
+                liveActivityStart: CpLiveStartRecord? = nil,
                 appVersion: String, build: String) {
         self.tokenPresent = tokenPresent; self.userIDPresent = userIDPresent; self.expired = expired
         self.minutesLeft = minutesLeft; self.lastAttempt = lastAttempt; self.lastAction = lastAction
         self.lastAutoAction = lastAutoAction
         self.lastUnauthorized = lastUnauthorized; self.hoursSinceRenewal = hoursSinceRenewal
         self.liveActivityFromWidget = liveActivityFromWidget
+        self.liveActivityStart = liveActivityStart
         self.appVersion = appVersion; self.build = build
     }
 }
@@ -332,6 +336,7 @@ public func cpDiagnosticsText(_ input: CpDiagnosticsInput) -> String {
     } else {
         lines.append("Last Auto step: none recorded")
     }
+    lines.append("Live Activity start: \(input.liveActivityStart?.text ?? "none recorded")")
     lines.append("Live Activity from widget: \(input.liveActivityFromWidget?.text ?? "none recorded")")
     lines.append("App version: \(input.appVersion) (\(input.build))")
     return lines.joined(separator: "\n")

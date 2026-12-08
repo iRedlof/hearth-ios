@@ -23,8 +23,9 @@ enum CpBackgroundRefresh {
         CpLiveActivityController.afterAppSync = { schedule() }
     }
 
-    /// Schedules the next wake while Auto is armed or a Live Activity is showing; cancels the
-    /// request when neither is. While an activity shows, the wake is asked for a minute from now
+    /// Schedules the next wake while Auto is armed, a Live Activity is showing, or ChargePoint is
+    /// signed in with a saved site (so a join made in ChargePoint's own app starts the activity
+    /// without opening Hearth); cancels the request when none is. While an activity shows, the wake is asked for a minute from now
     /// (`cpBackgroundRefreshEarliest`), so iOS can run the app to update it as soon as it permits.
     /// Submitting again replaces the pending request.
     static func schedule(now: Date = .now) {
@@ -35,7 +36,8 @@ enum CpBackgroundRefresh {
             return
         }
         let activityShowing = CpLiveActivityController.isShowing
-        guard snapshot.run.armed || activityShowing else {
+        guard cpBackgroundRefreshWanted(armed: snapshot.run.armed, activityShowing: activityShowing,
+                                        watchingWaitlist: snapshot.watchesWaitlist) else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
             return
         }

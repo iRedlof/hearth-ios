@@ -7,8 +7,11 @@ import os
 /// decisions are `cpLiveDecide` / `cpOfferAlertRoute` (HearthKit, tested); this carries them out.
 ///
 /// Called after every refresh path: the app's own (Home, the ChargePoint page, Join with Auto,
-/// coming to the foreground), the BGAppRefresh task, the "Check ChargePoint now" Shortcuts intent
-/// and the keys, all through `CpLiveSnapshot.fetch` or `CpWidgetOperation`. The widget extension
+/// Morning commute, coming to the foreground), the BGAppRefresh task, the "Check ChargePoint now"
+/// Shortcuts intent and the keys (the widget's Join and Auto keys run in the app's process as
+/// LiveActivityIntents), all through `CpLiveSnapshot.fetch` or `CpWidgetOperation`. The app starts
+/// the activity whenever it finds the person in a waitlist, Auto on or off, so a join made in
+/// ChargePoint's own app starts it at Hearth's next refresh. The widget extension
 /// refreshes through `CpLiveSnapshot.fetch` too, and may only update the activity
 /// (`cpLiveUpdateOnly`), so the widget and the activity show one state.
 ///
@@ -108,6 +111,9 @@ enum CpLiveActivityController {
         }
         let action = cpLiveDecide(read.state, origin: read.origin, current: live?.content.state,
                                   canStart: true, offerAlert: pending != nil, checkedAt: read.checkedAt)
+        if let showing = cpLiveAlreadyShowingRecord(read.state, current: live?.content.state, canStart: true, at: Date()) {
+            CpLiveDiagnostics.recordStart(showing)
+        }
         if let pending, cpOfferAlertFallsBack(action) { CpNotify.post(title: pending.title, body: pending.body, id: pending.id) }
         switch action {
         case .none:
@@ -118,7 +124,7 @@ enum CpLiveActivityController {
             for old in Activity<CpLiveActivityAttributes>.activities where old.activityState == .ended {
                 await old.end(nil, dismissalPolicy: .immediate)
             }
-            start(content, accountName: read.accountName)
+            CpLiveDiagnostics.recordStart(start(content, accountName: read.accountName))
         case .update(let content, let alert):
             let config = alert ? pending.map {
                 AlertConfiguration(title: "\($0.title)", body: "\($0.body)", sound: .default)
@@ -155,23 +161,37 @@ enum CpLiveActivityController {
                                                        sentPhase: content.phase, shownPhase: shown))
     }
 
-    /// Requests a new activity. With Live Activities turned off for Hearth nothing starts; the
-    /// widget and the notifications still carry the waitlist.
+    /// Requests a new activity and returns what happened, for Diagnostics. With Live Activities
+    /// turned off for Hearth nothing starts; the widget and the notifications still carry the
+    /// waitlist, and the ChargePoint page says how to turn them on.
     @discardableResult
-    static func start(_ content: CpLiveContent, accountName: String?) -> Bool {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-            log.info("Live Activities are off for Hearth; not starting")
-            return false
+    static func start(_ content: CpLiveContent, accountName: String?) -> CpLiveStartRecord {
+        let attempt = { (outcome: CpLiveStartRecord.Outcome, error: String?) in
+            CpLiveStartRecord(outcome: outcome, at: Date(), phase: content.phase, autoOn: content.autoOn, error: error)
+        }
+        guard activitiesEnabled else {
+            log.notice("Live Activities are off for Hearth; not starting")
+            return attempt(.activitiesOff, nil)
         }
         do {
             _ = try Activity.request(attributes: CpLiveActivityAttributes(accountName: accountName),
                                      content: ActivityContent(state: content, staleDate: content.staleDate),
                                      pushType: nil)
-            return true
+            log.notice("Started the ChargePoint Live Activity (\(content.phase.rawValue, privacy: .public), Auto \(content.autoOn ? "on" : "off", privacy: .public))")
+            return attempt(.started, nil)
         } catch {
             log.error("Couldn't start the ChargePoint Live Activity: \(error.localizedDescription, privacy: .public)")
-            return false
+            return attempt(.failed, error.localizedDescription)
         }
+    }
+
+    /// Whether Live Activities are on for Hearth (Settings → Hearth → Live Activities).
+    /// `-cpLiveActivitiesOff` (DEBUG) reads as off, for the ChargePoint page's note.
+    static var activitiesEnabled: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-cpLiveActivitiesOff") { return false }
+        #endif
+        return ActivityAuthorizationInfo().areActivitiesEnabled
     }
 
     #if DEBUG
@@ -230,19 +250,29 @@ private struct CpLiveRead {
     let checkedAt: Date?
 }
 
-/// The widget extension's last Live Activity attempt, in the App Group for the app's Diagnostics.
+/// The widget extension's last Live Activity attempt, and the app's last start attempt, in the
+/// App Group for the app's Diagnostics.
 enum CpLiveDiagnostics {
     private static let key = "cp.liveActivity.extensionRecord"
+    private static let startKey = "cp.liveActivity.startRecord"
     private static var defaults: UserDefaults { UserDefaults(suiteName: HaConfigStore.appGroup) ?? .standard }
 
-    static func record(_ record: CpLiveExtensionRecord) {
+    static func record(_ record: CpLiveExtensionRecord) { save(record, forKey: key) }
+
+    static func load() -> CpLiveExtensionRecord? { decode(forKey: key) }
+
+    static func recordStart(_ record: CpLiveStartRecord) { save(record, forKey: startKey) }
+
+    static func loadStart() -> CpLiveStartRecord? { decode(forKey: startKey) }
+
+    private static func save<T: Encodable>(_ record: T, forKey key: String) {
         do { defaults.set(try JSONEncoder().encode(record), forKey: key) }
         catch { Logger(subsystem: "com.rohit.hearth", category: "cp-live-activity")
-            .error("Extension record not saved: \(error.localizedDescription, privacy: .public)") }
+            .error("Live Activity record \(key, privacy: .public) not saved: \(error.localizedDescription, privacy: .public)") }
     }
 
-    static func load() -> CpLiveExtensionRecord? {
+    private static func decode<T: Decodable>(forKey key: String) -> T? {
         guard let data = defaults.data(forKey: key) else { return nil }
-        return try? JSONDecoder().decode(CpLiveExtensionRecord.self, from: data)   // unreadable: none recorded
+        return try? JSONDecoder().decode(T.self, from: data)   // unreadable: none recorded
     }
 }

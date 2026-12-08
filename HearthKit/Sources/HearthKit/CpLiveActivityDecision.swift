@@ -15,9 +15,12 @@ public enum CpLiveAction: Equatable, Sendable {
     case end(final: CpLiveContent?)
 }
 
-/// Start an activity: in the waitlist with Auto on.
+/// Start an activity: in a ChargePoint waitlist (waiting, an offer, a hold, snoozed), however
+/// the person got there (Join, Join + Auto, Morning commute, or ChargePoint's own app), Auto on or
+/// off. With Auto off the content says so (the Auto pill reads off) and an offer's keys are the
+/// person's to tap.
 public func cpLiveShouldStart(_ state: CpState) -> Bool {
-    guard state.autoOn, case .inLine = state.waitlist else { return false }
+    guard case .inLine = state.waitlist else { return false }
     return cpLiveContent(state) != nil
 }
 
@@ -80,6 +83,18 @@ public func cpLiveFollowUp(written: CpLiveContent, fresh state: CpState, origin:
 
 /// How soon a background refresh is asked for while an activity is showing: as soon as iOS allows.
 public let CP_LIVE_BACKGROUND_REFRESH_SECONDS: TimeInterval = 60
+
+/// Whether the app asks iOS for a background refresh at all: while Auto is armed, while an
+/// activity shows, or while signed in with a saved site, so a join made in ChargePoint's own app
+/// is found (and its activity started) without opening Hearth.
+public func cpBackgroundRefreshWanted(armed: Bool, activityShowing: Bool, watchingWaitlist: Bool) -> Bool {
+    armed || activityShowing || watchingWaitlist
+}
+
+public extension CpStoreSnapshot {
+    /// Signed in with a saved site: a waitlist can appear at any refresh.
+    var watchesWaitlist: Bool { session.isSignedIn && location != nil }
+}
 
 /// The earliest date for the next BGAppRefresh: auto-run's own time, or, while an activity is on
 /// screen, no later than a minute from now, so the app runs and brings it up to date as soon as
@@ -155,3 +170,67 @@ public struct CpLiveExtensionRecord: Codable, Sendable, Equatable {
         }
     }
 }
+
+// MARK: - The app's start attempts (Diagnostics)
+
+/// The app's last attempt to start the activity, kept for the ChargePoint Diagnostics block so a
+/// device shows why none is on the Lock Screen. Secret-free: an outcome, a phase, a time, and
+/// ActivityKit's error text (`cpLiveStartErrorText`), never a token, origin or account.
+public struct CpLiveStartRecord: Codable, Sendable, Equatable {
+    public enum Outcome: String, Codable, Sendable {
+        /// ActivityKit accepted the request.
+        case started
+        /// In line, and an activity already shows: it is updated, not doubled.
+        case alreadyShowing
+        /// Live Activities are turned off for Hearth (`areActivitiesEnabled` is false).
+        case activitiesOff
+        /// ActivityKit refused the request (`error` says why).
+        case failed
+    }
+    public let outcome: Outcome
+    public let at: Date
+    public let phase: CpLivePhase?
+    public let autoOn: Bool?
+    public let error: String?
+
+    public init(outcome: Outcome, at: Date, phase: CpLivePhase? = nil, autoOn: Bool? = nil, error: String? = nil) {
+        self.outcome = outcome; self.at = at; self.phase = phase; self.autoOn = autoOn
+        self.error = error.map(cpLiveStartErrorText)
+    }
+
+    /// One line for Diagnostics ("started (in_line, Auto off) at 9:41 AM").
+    public var text: String {
+        let time = HearthTimeFormatter.shortTime(at)
+        let what = phase.map { p in " (\(p.rawValue)\(autoOn.map { $0 ? ", Auto on" : ", Auto off" } ?? ""))" } ?? ""
+        switch outcome {
+        case .started: return "started\(what) at \(time)"
+        case .alreadyShowing: return "already showing\(what) at \(time)"
+        case .activitiesOff: return "Live Activities off for Hearth at \(time)"
+        case .failed: return "failed\(what) at \(time): \(error ?? "unknown error")"
+        }
+    }
+}
+
+/// The longest error text Diagnostics keeps.
+public let CP_LIVE_START_ERROR_MAX_CHARACTERS = 160
+
+/// ActivityKit's error as one short line: whitespace folded, cut to
+/// `CP_LIVE_START_ERROR_MAX_CHARACTERS`. ActivityKit's errors name a reason, never Hearth's data.
+public func cpLiveStartErrorText(_ description: String) -> String {
+    let line = description.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    guard line.count > CP_LIVE_START_ERROR_MAX_CHARACTERS else { return line.isEmpty ? "unknown error" : line }
+    return String(line.prefix(CP_LIVE_START_ERROR_MAX_CHARACTERS - 1)) + "…"
+}
+
+/// The record for a sync that found the person in line with an activity already showing; nil when
+/// the sync is not a start attempt (not in line, or a process that may not start one).
+public func cpLiveAlreadyShowingRecord(_ state: CpState, current: CpLiveContent?, canStart: Bool,
+                                       at: Date) -> CpLiveStartRecord? {
+    guard canStart, let current, cpLiveShouldStart(state) else { return nil }
+    return CpLiveStartRecord(outcome: .alreadyShowing, at: at, phase: current.phase, autoOn: state.autoOn)
+}
+
+// MARK: - Live Activities turned off (the ChargePoint page)
+
+/// The ChargePoint page's note under Waitlist when Live Activities are off for Hearth.
+public let cpLiveActivitiesOffNote = "Live Activities are off for Hearth · Settings → Hearth → Live Activities"
