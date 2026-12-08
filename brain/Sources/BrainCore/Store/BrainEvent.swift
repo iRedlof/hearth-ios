@@ -10,6 +10,9 @@ public enum BrainEvent: Sendable, Codable, Equatable {
     case logout(host: CpHost, sessionAge: TimeInterval)
     /// One ChargePoint call: its name, HTTP code (nil when no reply) and duration.
     case call(host: CpHost, name: String, code: Int?, ms: Int)
+    /// One ChargePoint call refused by DataDome (a 403 whose body names datadome). Counted as a
+    /// call and as "blocked", never as a logout.
+    case callBlocked(host: CpHost, name: String, ms: Int)
     case requestReceived(id: UUID, source: String, command: String)
     case requestStep(id: UUID, label: String, detail: String?, tone: String)
     case requestFinished(id: UUID, outcome: String, note: String)

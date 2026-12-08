@@ -1,0 +1,66 @@
+import Foundation
+
+/// Why the event store refused a call. Values are already redacted.
+public enum EventStoreError: Error, Equatable, Sendable {
+    case invalidSource(String)
+    case invalidCommand(String)
+    case invalidTone(String)
+    case invalidOutcome(String)
+    case invalidFilter(String)
+    case invalidLimit(Int)
+    /// The database file could not be created.
+    case cannotCreateFile(path: String)
+    /// SQLite would not switch the database to WAL; carries the journal mode it reported.
+    case walUnavailable(String)
+    /// A stored request id is not a UUID (the database was edited outside the brain).
+    case corruptRequestID(String)
+}
+
+/// The words the store accepts, mirroring ha-dashboard's `brainTypes.ts` unions.
+enum StoreVocabulary {
+    static let sources: Set<String> = ["iphone", "dashboard", "auto"]
+    static let tones: Set<String> = ["plain", "ok", "warn", "fail"]
+    /// How a request can end (`RequestOutcome`).
+    static let outcomes: Set<String> = ["finished", "failed", "dropped"]
+    /// A request's state before it ends.
+    static let received = "received"
+    static let started = "started"
+    static let inFlight: Set<String> = [received, started]
+    static let dropped = "dropped"
+    /// The note on a request that was still in flight when the brain stopped (exact copy).
+    static let restartNote = "Brain restarted"
+    /// `requests(filter:)` values; nil and "all" mean every request.
+    static let all = "all"
+    static let filters: Set<String> = outcomes.union([all])
+
+    /// Plain-words titles per `CommandKind`, matching ha-dashboard's `COMMAND_COPY`.
+    static let titles: [String: String] = [
+        "join": "Join",
+        "leave": "Leave",
+        "accept": "Accept",
+        "snooze": "Snooze 60 min",
+        "still": "Still here",
+        "done": "Done",
+        "rejoin": "Rejoin",
+        "autoOn": "Auto on",
+        "autoOff": "Auto off",
+        "signIn": "Sign in now",
+        "watchOnlyOn": "Watch-only on",
+        "watchOnlyOff": "Watch-only off",
+    ]
+
+    /// Throws when an event carries a word the dashboard would not understand.
+    static func validate(_ event: BrainEvent) throws {
+        switch event {
+        case let .requestReceived(_, source, command):
+            guard sources.contains(source) else { throw EventStoreError.invalidSource(source) }
+            guard titles[command] != nil else { throw EventStoreError.invalidCommand(command) }
+        case let .requestStep(_, _, _, tone):
+            guard tones.contains(tone) else { throw EventStoreError.invalidTone(tone) }
+        case let .requestFinished(_, outcome, _):
+            guard outcomes.contains(outcome) else { throw EventStoreError.invalidOutcome(outcome) }
+        case .login, .logout, .call, .callBlocked, .error:
+            return
+        }
+    }
+}

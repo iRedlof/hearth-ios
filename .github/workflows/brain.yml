@@ -6,7 +6,8 @@ name: Hearth Brain
 # It must keep building and passing its tests on Linux, so any change to it, to HearthKit (which
 # could pull UI code back into it) or to brain/ runs these jobs. `brain-test` runs the brain/
 # package tests (BrainCore), including the loopback proof that the sign-in transport never
-# follows a redirect on Linux Foundation.
+# follows a redirect on Linux Foundation, and the SQLite event store. SQLite.swift is built with
+# its SwiftToolchainCSQLite trait (SQLite compiled from source), so no libsqlite3-dev is needed.
 
 on:
   pull_request:
