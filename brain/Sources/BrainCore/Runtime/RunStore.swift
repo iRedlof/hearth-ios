@@ -125,3 +125,37 @@ public struct RunRecord: Codable, Sendable, Equatable {
 public struct RunRecordInvalid: Error, Equatable, Sendable {
     public let reason: String
 }
+
+/// The offer the owner sent an accept or snooze for while the brain had no run, in
+/// `/data/owner-answer.json` (0600; no secret): a run started before `until` counts it as
+/// answered, across a restart too. Dropped once a run has it, or once `until` has passed.
+public struct OwnerAnswer: Codable, Sendable, Equatable {
+    static let currentVersion = 1
+
+    public let answered: [AnsweredOffer]
+    /// The offer's deadline plus the late-accept grace (`CP_ACCEPT_LATE_GRACE_MS`).
+    public let until: Date
+
+    public init(answered: [AnsweredOffer], until: Date) {
+        self.answered = answered
+        self.until = until
+    }
+
+    private enum CodingKeys: String, CodingKey { case version, answered, until }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        try KeptFileVersion.check(c.decode(Int.self, forKey: .version), current: Self.currentVersion)
+        answered = try c.decode([AnsweredOffer].self, forKey: .answered)
+        until = try c.decode(Date.self, forKey: .until)
+        guard answered.count <= AnsweredOffer.limit, answered.allSatisfy({ AnsweredOffer.actions.contains($0.action) })
+        else { throw KeptFileError(description: "bad answered offers") }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(Self.currentVersion, forKey: .version)
+        try c.encode(answered, forKey: .answered)
+        try c.encode(until, forKey: .until)
+    }
+}

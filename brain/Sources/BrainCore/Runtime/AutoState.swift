@@ -7,6 +7,8 @@ enum RunPolicy {
     static let idleLimit: TimeInterval = 12 * 3600
     /// Auto steps for one offer that ended with nothing sent before Auto stops trying it.
     static let unsentLimit = 3
+    /// How long the owner's answer with no run is kept when the offer named no deadline.
+    static let ownerAnswerWithoutDeadline: TimeInterval = 2 * 3600
 }
 
 /// The words of Auto's commands and of its own requests (dashboard copy).
@@ -64,9 +66,6 @@ struct AutoState: Sendable {
     /// The snoozes left for one held offer, read once per offer (nil: the read failed; it is not
     /// repeated for that offer).
     var snoozes: ForTarget<Int?>?
-    /// The offer the owner last sent an accept or snooze for (both actions; nothing when none).
-    /// Kept across runs, so a run started later counts it as answered too. Memory only.
-    var ownerAnswered: [AnsweredOffer] = []
     /// Owner commands received and not yet run: Auto takes no step while any waits.
     var ownerPending: Set<UUID> = []
     /// Why Auto last took no step (logged when it changes, not at every reading).

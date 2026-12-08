@@ -60,7 +60,15 @@ extension BrainRuntime {
             let action = if case .accept = step { "accept" } else { "snooze" }
             if runRecord?.hasAnswered(action, identity) == true {
                 await noteSkip("this offer was already answered (\(action))")
-                await tellOwnersTurn(run, started: started, identity)
+                if case .snooze = step {
+                    // A hold Auto may not snooze: decided as with no snooze left (drive now, once).
+                    let fallback = cpAutoDecide(run, state: identity.phase, untilMs: identity.deadlineMs, snoozesLeft: 0,
+                                                charging: false, now: epochMs(now))
+                    if case .alert(let alert, let updated) = fallback,
+                       await keepRun(started: started, { _ in updated }) { await autoAlert(alert, identity) }
+                } else {
+                    await tellOwnersTurn(run, started: started, identity)
+                }
                 return
             }
             await act(step, run: run, started: started, on: identity)
@@ -71,8 +79,11 @@ extension BrainRuntime {
             if await keepRun(started: started, { [run] _ in run }) { await autoAlert(.done, identity) }
         case .wakeAt(let ms):
             if let schedule { self.schedule = schedule.withNextMap(min(schedule.nextMap, Self.date(ms: ms))) }
-            // The offer is announced once, when the accept is first scheduled (iPhone parity).
-            if identity.phase == "ACCEPT_PENDING", !run.offerPushed {
+            // The offer is announced once, when the accept is first scheduled (iPhone parity); one
+            // Auto may not accept is announced as the owner's turn instead.
+            if identity.phase == "ACCEPT_PENDING", !run.offerPushed, runRecord?.hasAnswered("accept", identity) == true {
+                await tellOwnersTurn(run, started: started, identity)
+            } else if identity.phase == "ACCEPT_PENDING", !run.offerPushed {
                 run.offerPushed = true
                 if await keepRun(started: started, { [run] _ in run }) {
                     await autoAlert(run.snoozeUsed ? .secondOffer : .offer, identity)

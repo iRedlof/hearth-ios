@@ -43,17 +43,19 @@ extension BrainRuntime {
         }
     }
 
-    /// A manual accept or snooze that was sent: the offer its preflight showed is answered, for
-    /// both of Auto's actions (Auto never accepts an offer the owner snoozed, nor snoozes one they
-    /// accepted), in the run and, for a run started later, at brain level (`ownerAnswered`). The
-    /// run folds it in when it was confirmed, and a re-read that still shows the phase it answered
-    /// parks the run there (`acted` when confirmed; `uncertain` or `noRetry` when not).
+    /// A manual accept or snooze that was sent: the offer its preflight showed is answered. An
+    /// accept answers Auto's accept only (Auto may still snooze the hold that follows); a snooze
+    /// answers both (Auto never accepts an offer the owner snoozed). Kept in the run, or with no
+    /// run in owner-answer.json for a run started later (`keepOwnerAnswer`). The run folds it in
+    /// when it was confirmed, and a re-read that still shows the phase it answered parks the run
+    /// there (`acted` when confirmed; `uncertain` or `noRetry` when not).
     private func recordManualAnswer(_ command: BrainCommand, _ outcome: RequestOutcome) async {
-        let answered = actionPreflight.map { offer in
-            AnsweredOffer.actions.sorted().map { AnsweredOffer(action: $0, identity: offer) }
-        } ?? []
-        if !answered.isEmpty { auto.ownerAnswered = answered }
-        guard let record = runRecord else { return }
+        let actions = command.kind == .accept ? ["accept"] : ["accept", "snooze"]
+        let answered = actionPreflight.map { offer in actions.map { AnsweredOffer(action: $0, identity: offer) } } ?? []
+        guard let record = runRecord else {
+            if let offer = actionPreflight { await keepOwnerAnswer(answered, deadlineMs: offer.deadlineMs) }
+            return
+        }
         let phases: Set<String> = command.kind == .accept ? ["ACCEPT_PENDING"] : CP_HELD.union(["ACCEPT_PENDING"])
         let still = auto.lastIdentity.flatMap { phases.contains($0.phase) ? $0 : nil }
         let confirmed = outcome.wire == "finished"
@@ -172,9 +174,6 @@ extension BrainRuntime {
     /// run never belongs to a site it was not joined at; ruling R24). The device is the source:
     /// commands carry no device id yet, and never a push token.
     private func saveNewRun(_ run: CpRun, source: BrainRequestSource, at now: Date, location: CpLocation?) async -> Bool {
-        // What the owner answered before the run counts in it too.
-        let record = RunRecord(run: run, startedAt: now, source: source.rawValue, device: source.rawValue,
-                               answered: auto.ownerAnswered)
         var moved = false
         do {
             let started = try await updateRun { current in
@@ -183,7 +182,9 @@ extension BrainRuntime {
                     moved = true
                     return nil
                 }
-                return record
+                // What the owner answered before the run counts in it too.
+                return RunRecord(run: run, startedAt: now, source: source.rawValue, device: source.rawValue,
+                                 answered: ownerAnswerInForce(at: now))
             }
             guard started != nil else {
                 await log.warning(moved ? "No run started: the saved location changed while joining"
@@ -195,9 +196,50 @@ extension BrainRuntime {
             return false
         }
         auto.resetRun(verified: now)
+        await dropOwnerAnswer()
         await log.info("Run started from \(source.rawValue); Auto \(run.armed ? "on" : "off")")
         planRunReads(readAt: now)
         return true
+    }
+
+    // MARK: - The owner's answer with no run
+
+    /// Keeps the owner's answer in owner-answer.json, in the write order, until the offer's
+    /// deadline plus the late-accept grace. A failed write is logged: Auto may then answer that
+    /// offer in a run started later (the iPhone keeps no such record at all).
+    private func keepOwnerAnswer(_ answered: [AnsweredOffer], deadlineMs: Int64?) async {
+        let now = clock.now()
+        let until = deadlineMs.map { Self.date(ms: $0) } ?? now + RunPolicy.ownerAnswerWithoutDeadline
+        let kept = OwnerAnswer(answered: answered, until: until + TimeInterval(CP_ACCEPT_LATE_GRACE_MS) / 1000)
+        do {
+            try await keptFilesExclusively {
+                try await landed("owner-answer.json") {
+                    try config.keptFiles.write(try JSONEncoder().encode(kept), paths.ownerAnswer, config.directorySync)
+                }
+            }
+        } catch {
+            await log.error("The owner's answer could not be kept (\(error)); a run started later may not know it")
+        }
+    }
+
+    /// The owner's kept answer while it is in force (read inside the caller's write turn).
+    private func ownerAnswerInForce(at now: Date) -> [AnsweredOffer] {
+        guard case .loaded(let kept) = RuntimeFiles.loadKept(OwnerAnswer.self, from: paths.ownerAnswer,
+                                                             what: "an owner answer file"),
+              now <= kept.until else { return [] }
+        return kept.answered
+    }
+
+    /// Drops owner-answer.json once a run has it (or it has expired); in the write order.
+    private func dropOwnerAnswer() async {
+        do {
+            try await keptFilesExclusively {
+                try await landed("owner-answer.json") { try config.keptFiles.remove(paths.ownerAnswer, config.directorySync) }
+            }
+        } catch {
+            // Harmless: it expires at the offer's deadline, and only ever blocks Auto for that offer.
+            await log.warning("owner-answer.json could not be removed (\(error))")
+        }
     }
 
     /// Ends the run (`endRun`: it is over in memory at once, whatever the file removal does).

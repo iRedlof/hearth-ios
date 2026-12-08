@@ -179,6 +179,81 @@ import Testing
         #expect(h.stub.count(.snooze) == 1)
     }
 
+    /// "In the last 2 minutes": an offer Auto may not answer again is never announced as
+    /// "I'll accept"; the owner is told it is their turn, and nothing is sent at the deadline.
+    @Test func lastTwoMinutesNeverPromisesAnAcceptItWillRefuse() async throws {
+        let h = try await RuntimeHarness.auto(acceptMode: .lastTwoMinutes)
+        defer { h.cleanup() }
+        h.stub.setDefault(.accept, .offline(.timedOut))
+        let offer = StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)
+        h.stub.setDefault(.userStatus, .http(200, body: offer))
+        #expect(try await h.command(.accept).outcome == "failed") // the owner's, unconfirmed
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        await h.runFor(31)
+        h.stub.setDefault(.userStatus, .http(200, body: offer))
+
+        await h.runFor(900)
+
+        #expect(h.stub.count(.accept) == 1, "only the owner's")
+        #expect(!h.logs.lines.contains { $0.contains("Auto alert: Your turn: I'll accept") }, "no false promise")
+        #expect(h.logs.lines.filter { $0.contains("Auto alert: Your turn — accept in the app") }.count == 1)
+    }
+
+    /// The owner's accept does not stop Auto snoozing the hold that follows it.
+    @Test func anOwnerAcceptLeavesTheHoldsSnoozeToAuto() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        let start = h.clock.now()
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: start, secondsLeft: 900)))
+        #expect(try await h.command(.accept).outcome == "finished")
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.held(now: start, secondsLeft: 600)))
+
+        await h.runFor(600)
+
+        #expect(h.stub.count(.snooze) == 1, "snoozed two minutes before the hold's deadline")
+    }
+
+    /// A hold the owner already snoozed (unconfirmed) is not snoozed again; with no snooze Auto
+    /// may send, the owner is told to drive now, once.
+    @Test func anOwnerSnoozedHoldGetsTheDriveNowAlertOnce() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        h.stub.setDefault(.snooze, .offline(.timedOut))
+        let held = StubAutoBodies.held(now: h.clock.now(), secondsLeft: 100)
+        h.stub.setDefault(.userStatus, .http(200, body: held))
+        #expect(try await h.command(.snooze, minutes: 30).outcome == "failed")
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        await h.runFor(31)
+        h.stub.setDefault(.userStatus, .http(200, body: held))
+
+        await h.runFor(60)
+
+        #expect(h.stub.count(.snooze) == 1, "only the owner's")
+        #expect(h.logs.lines.filter { $0.contains("Auto alert:") && $0.contains("Drive now") }.count == 1)
+    }
+
+    /// The owner's answer before a run survives a restart: Auto turned on after it still does not
+    /// answer that offer again. The kept file goes once the run has it.
+    @Test func anOwnerAnswerBeforeTheRunSurvivesARestart() async throws {
+        let first = try await RuntimeHarness.auto(run: false)
+        defer { first.cleanup() }
+        first.stub.setDefault(.accept, .offline(.timedOut))
+        first.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: first.clock.now(), secondsLeft: 900)))
+        await first.runFor(301)
+        #expect(try await first.command(.accept).outcome == "failed")
+        let kept = first.file("owner-answer.json")
+        #expect(try permissions(of: kept.path) == 0o600)
+
+        let h = try await first.restarted()
+        h.stub.setDefault(.accept, .http(200, body: StubActionBodies.acknowledged))
+        await h.runtime.tick()
+        #expect(try await h.command(.autoOn).outcome == "finished")
+        await h.runFor(120)
+
+        #expect(h.stub.count(.accept) == 1, "only the owner's, before the restart")
+        #expect(!FileManager.default.fileExists(atPath: kept.path), "copied into the run, then dropped")
+    }
+
     // MARK: - Safety minors
 
     /// M5: a step refused because watch-only came on never counts toward giving up on the offer.
