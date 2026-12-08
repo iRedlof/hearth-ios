@@ -4,6 +4,8 @@ import FoundationNetworking
 #endif
 
 /// What `GET /api/hearth_brain/snapshot` says about the Hearth Brain integration (spec §5.4).
+/// Only an answer Home Assistant itself delivered says anything about a brain; no answer is
+/// `.noAnswer`, so a LAN-only Home Assistant off-network never looks like brain mode.
 public enum HaBrainProbe: Sendable, Equatable {
     /// 200: the integration is installed, this user is allowlisted and the brain answered.
     case present
@@ -11,8 +13,14 @@ public enum HaBrainProbe: Sendable, Equatable {
     case notInstalled
     /// 403: installed, but this Home Assistant user is not on its allowlist.
     case notAllowed
-    /// 503, 502, any other status, or no answer (network, sign-in): installed or not, nobody to ask.
+    /// 503 or 502 from the integration: brain mode, but the brain is not answering.
     case unreachable
+    /// Home Assistant refused the sign-in (a 401, or the token renewal was refused): the existing
+    /// Home Assistant sign-in prompt, never a ChargePoint one.
+    case signedOut
+    /// Nothing usable came back (a network failure, a timeout, a cancelled call, or a status the
+    /// integration never sends): nothing is known, so the caller keeps what it knew before.
+    case noAnswer
 }
 
 /// The brain's answer to `POST /api/hearth_brain/command`.
@@ -47,24 +55,36 @@ enum HaBrainPath {
     static let source = "iphone"
     /// The longest brain reason passed on in `.refused` (the brain's are one short sentence).
     static let maxReasonLength = 200
+    /// `HaError` codes that mean Home Assistant refused the sign-in (see `isSignInRefusal`).
+    static let signInRefusalCodes: Set<Int> = [400, 401, 403]
 }
 
 extension HaClient {
-    /// Whether this Home Assistant has a Hearth Brain this user may use. Never throws: anything
-    /// that is not a clear 200, 403 or 404 is `.unreachable`.
+    /// Whether this Home Assistant has a Hearth Brain this user may use (`HaBrainProbe`). Never throws.
     public func brainProbe() async -> HaBrainProbe {
-        // A network failure, a cancelled call or a refused sign-in all mean "nobody to ask right
-        // now". The verdict stays fail-safe (no on-device fallback); `brainSnapshotJson` surfaces
-        // the actual reason, including the Home Assistant sign-in prompt.
-        guard let reply = try? await send("GET", HaBrainPath.snapshot, nil) else { return .unreachable }
-        switch reply.1 {
+        let code: Int
+        do {
+            code = try await send("GET", HaBrainPath.snapshot, nil).1
+        } catch {
+            return Self.isSignInRefusal(error) ? .signedOut : .noAnswer
+        }
+        switch code {
         case 200..<300:
             HaContactStore.recordContact(Date())
             return .present
         case 403: return .notAllowed
         case 404: return .notInstalled
-        default: return .unreachable
+        case 502, 503: return .unreachable
+        default: return .noAnswer
         }
+    }
+
+    /// A refused Home Assistant sign-in: `send`'s 401, or `HaAuth` renewal refused by the token
+    /// endpoint (400 revoked refresh token, 401/403 rejected or inactive user). A token endpoint
+    /// that is down (5xx) or unreachable is no answer, not a sign-out.
+    static func isSignInRefusal(_ error: Error) -> Bool {
+        guard let ha = error as? HaError else { return false }
+        return HaBrainPath.signInRefusalCodes.contains(ha.code)
     }
 
     /// The brain's snapshot JSON (the dashboard's `BrainSnapshot`, with the iPhone's `phone` view),

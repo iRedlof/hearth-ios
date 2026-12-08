@@ -19,27 +19,54 @@ import FoundationNetworking
 
     // MARK: probe
 
+    /// Only an answer Home Assistant delivered decides the verdict: 503/502 from the integration
+    /// is "brain mode, but down"; a refused Home Assistant sign-in is `.signedOut`; anything else
+    /// (no answer, a cancelled call, an unexpected status) is `.noAnswer`, never brain mode.
     @Test(arguments: [
-        (200, HaBrainProbe.present),
-        (404, .notInstalled),
-        (403, .notAllowed),
-        (503, .unreachable),
-        (502, .unreachable),
-        (500, .unreachable),
+        (ProbeScenario.reply(200), HaBrainProbe.present),
+        (.reply(404), .notInstalled),
+        (.reply(403), .notAllowed),
+        (.reply(503), .unreachable),
+        (.reply(502), .unreachable),
+        (.reply(401), .signedOut),
+        (.renewalRejected(400), .signedOut),
+        (.renewalRejected(403), .signedOut),
+        (.renewalRejected(500), .noAnswer),
+        (.renewalUnreachable, .noAnswer),
+        (.reply(500), .noAnswer),
+        (.reply(400), .noAnswer),
+        (.reply(409), .noAnswer),
+        (.reply(429), .noAnswer),
+        (.transport(.timedOut), .noAnswer),
+        (.transport(.cannotConnectToHost), .noAnswer),
+        (.transport(.notConnectedToInternet), .noAnswer),
+        (.cancelled, .noAnswer),
     ])
-    func probeMapsEachStatus(status: Int, expected: HaBrainProbe) async throws {
-        let replies = BrainReplies([.status(status, #"{"error":"x"}"#)])
-        let probe = await client(replies).brainProbe()
+    func probeMapsEachStatus(scenario: ProbeScenario, expected: HaBrainProbe) async throws {
+        let replies = BrainReplies(scenario.replies)
+        let probe = await scenario.client(replies).brainProbe()
         #expect(probe == expected)
         let sent = await replies.sent
-        #expect(sent.map(\.httpMethod) == ["GET"])
-        #expect(sent.first?.url?.absoluteString == "https://home.invalid/api/hearth_brain/snapshot")
-        #expect(sent.first?.value(forHTTPHeaderField: "Authorization") == "Bearer \(Self.bearer)")
+        if scenario.reachesTransport {
+            #expect(sent.map(\.httpMethod) == ["GET"])
+            #expect(sent.first?.url?.absoluteString == "https://home.invalid/api/hearth_brain/snapshot")
+        } else {
+            #expect(sent.isEmpty, "no request without a bearer")
+        }
     }
 
-    @Test func probeTreatsANetworkFailureAsUnreachable() async {
+    @Test func probeSendsTheBearer() async throws {
+        let replies = BrainReplies([.status(200, "{}")])
+        _ = await client(replies).brainProbe()
+        #expect(await replies.sent.first?.value(forHTTPHeaderField: "Authorization") == "Bearer \(Self.bearer)")
+    }
+
+    @Test func probeNetworkFailureIsNoAnswerNotBrainMode() async {
+        // A LAN-only Home Assistant off-network: nothing answered, so nothing is known about a brain.
         let replies = BrainReplies([.failure(URLError(.timedOut))])
-        #expect(await client(replies).brainProbe() == .unreachable)
+        let probe = await client(replies).brainProbe()
+        #expect(probe == .noAnswer)
+        #expect(probe != .unreachable)
     }
 
     // MARK: snapshot
@@ -199,6 +226,56 @@ import FoundationNetworking
 
 // MARK: - Fixtures
 
+enum ProbeScenario: Sendable, CustomTestStringConvertible {
+    case reply(Int)
+    case transport(URLError.Code)
+    case renewalRejected(Int)
+    case renewalUnreachable
+    case cancelled
+
+    var testDescription: String {
+        switch self {
+        case .reply(let code): "HA answers \(code)"
+        case .transport(let code): "no answer (\(code.rawValue))"
+        case .renewalRejected(let code): "token renewal refused \(code)"
+        case .renewalUnreachable: "token renewal unreachable"
+        case .cancelled: "cancelled"
+        }
+    }
+
+    var replies: [BrainReplies.Reply] {
+        switch self {
+        case .reply(let code): [.status(code, #"{"error":"x"}"#)]
+        case .transport(let code): [.failure(URLError(code))]
+        case .cancelled: [.failure(CancellationError())]
+        case .renewalRejected, .renewalUnreachable: []
+        }
+    }
+
+    var reachesTransport: Bool {
+        switch self {
+        case .reply, .transport, .cancelled: true
+        case .renewalRejected, .renewalUnreachable: false
+        }
+    }
+
+    func client(_ replies: BrainReplies) -> HaClient {
+        let config = HaConfig(baseUrl: "https://home.invalid/", token: "", entityId: "", refreshToken: "inert-refresh")
+        let transport: @Sendable (URLRequest) async throws -> (Data, URLResponse) = { try await replies.next($0) }
+        switch self {
+        case .renewalRejected(let code):
+            let message = code == 400 ? "Signed out: sign in again" : "Sign-in failed (\(code))"
+            let auth = HaAuth(renew: { _, _ in throw HaError(message, code: code) }, nowMilliseconds: { 0 })
+            return HaClient(config, auth: auth, transport: transport)
+        case .renewalUnreachable:
+            let auth = HaAuth(renew: { _, _ in throw URLError(.cannotConnectToHost) }, nowMilliseconds: { 0 })
+            return HaClient(config, auth: auth, transport: transport)
+        case .reply, .transport, .cancelled:
+            return HaClient(config, tokenProvider: { "inert-bearer-7f3a" }, transport: transport)
+        }
+    }
+}
+
 private enum BrainCall: CaseIterable {
     case snapshot, command
     func run(_ client: HaClient) async throws {
@@ -218,7 +295,7 @@ private func thrownAny(_ body: () async throws -> Void) async -> Error? {
     do { try await body(); return nil } catch { return error }
 }
 
-private actor BrainReplies {
+actor BrainReplies {
     enum Reply { case status(Int, String), failure(Error) }
     private var queue: [Reply]
     private(set) var sent: [URLRequest] = []
