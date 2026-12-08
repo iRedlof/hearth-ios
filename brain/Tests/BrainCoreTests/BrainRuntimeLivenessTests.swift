@@ -21,6 +21,8 @@ import Testing
         #expect(h.stub.count(.login) == 2)
         #expect(h.stub.count(.userStatus) == 12)
         #expect(await h.runtime.snapshot().health == .signedIn)
+        // One event, one logout (ruling R14): the account host's, not a second map logout.
+        #expect(try scalarStrings("SELECT host FROM events WHERE kind = 'logout'", path: h.dbPath) == ["account"])
     }
 
     @Test func mapReplyThatClearsTheSessionSignsInAgain() async throws {
@@ -35,6 +37,7 @@ import Testing
         #expect(h.stub.count(.userStatus) == 12)
         let last = try #require(h.stub.requests(.userStatus).last)
         #expect(last.cookie?.contains("coulomb_sess=\(StubChargePoint.coulomb(2))") == true)
+        #expect(try scalarStrings("SELECT host FROM events WHERE kind = 'logout'", path: h.dbPath) == ["map"])
     }
 
     /// A map host that refuses even a brand-new session: the retry's 401 is recorded but starts

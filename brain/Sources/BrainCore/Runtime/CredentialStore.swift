@@ -85,6 +85,7 @@ public actor CredentialStore {
     private func write(_ value: StoredCredentials) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
+        // A refused directory fsync is not an error here; the runtime reports it once for /data.
         try OwnerOnlyFile.write(try encoder.encode(value), to: path)
         cached = value
     }

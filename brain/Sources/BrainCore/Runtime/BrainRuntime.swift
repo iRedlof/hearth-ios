@@ -18,6 +18,8 @@ public struct BrainRuntimeConfig: Sendable {
     /// When watch-only began (`DeviceIdentity.createdAt` in production); nil: the first boot of
     /// this process.
     public let watchOnlySince: Date?
+    /// The directory fsync behind every /data write (a seam for tests).
+    var directorySync: OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync
 
     public init(
         dataDirectory: URL = URL(fileURLWithPath: "/data", isDirectory: true),
@@ -80,6 +82,7 @@ public actor BrainRuntime {
     var waitingForClockLoggedAt: Date?
     /// New sessions the map host refused in a row (the map read backs off while it does).
     var freshSessionRefusals = 0
+    var directorySyncSkipLogged = false
 
     private var gateBusy = false
     private var gateWaiters: [CheckedContinuation<Void, Never>] = []

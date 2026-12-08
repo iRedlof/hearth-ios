@@ -41,7 +41,7 @@ extension BrainRuntime {
     /// Writes signin.json; reports a failure (logged and recorded) as false.
     func persist(_ state: SignInState) async -> Bool {
         do {
-            try RuntimeFiles.save(state, to: paths.signIn)
+            await note(try RuntimeFiles.save(state, to: paths.signIn, directorySync: config.directorySync))
             return true
         } catch {
             await log.error("Could not save the sign-in state: \(error)")
@@ -157,11 +157,20 @@ extension BrainRuntime {
         await secrets.pin(next.secretValues)
         session = next
         do {
-            try RuntimeFiles.save(next, to: paths.session)
+            await note(try RuntimeFiles.save(next, to: paths.session, directorySync: config.directorySync))
         } catch {
             await log.error("Could not save the session: \(error)")
             await record(.error("Session could not be saved"), at: clock.now())
         }
+    }
+
+    /// Logs, once per process, that the /data filesystem does not fsync directories (the files
+    /// are written; only the rename's durability across a power cut is not guaranteed).
+    func note(_ report: OwnerOnlyFile.WriteReport) async {
+        guard let code = report.directorySyncSkipped, !directorySyncSkipLogged else { return }
+        directorySyncSkipLogged = true
+        await log.warning("The data directory does not support directory fsync (errno \(code)); "
+            + "files are still replaced atomically")
     }
 
     /// The plain-words outcome of a sign-in, for the log and request notes. No secret.

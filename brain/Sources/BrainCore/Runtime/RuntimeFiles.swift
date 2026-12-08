@@ -1,11 +1,18 @@
 import Foundation
 
-/// The kept ChargePoint session (`/data/session.json`, 0600): the user id, the cookie jar and
-/// the sign-in's `sessionId` / `ssoSessionId`, never the password. The session token is the
-/// jar's `coulomb_sess` (python-chargepoint, like the brain, sets `coulomb_sess` to the sign-in
-/// reply's `sessionId` when the reply sets none). `userId` is nil until the first successful
-/// sign-in; the jar can hold a DataDome clearance before that. `signInIds` are kept only so they
-/// stay pinned in the secret registry for as long as the session lives.
+/// The kept ChargePoint session. `/data/session.json` (0600) holds the user id and the cookie
+/// jar only: never the password, and never the sign-in's `sessionId` / `ssoSessionId` (fewer
+/// secrets at rest). The session token is the jar's `coulomb_sess` (python-chargepoint, like the
+/// brain, sets `coulomb_sess` to the sign-in reply's `sessionId` when the reply sets none).
+/// `userId` is nil until the first successful sign-in; the jar can hold a DataDome clearance
+/// before that.
+///
+/// `signInIds` live in memory only, so they stay pinned in the secret registry while this
+/// process holds the session. After a restart only the jar values are pinned again: the ids
+/// are then not known literally, which is safe because no event or log line is built from them,
+/// and the redactor's key-based rules (`"sessionId":`, `"ssoSessionId":`) still mask them in any
+/// reply text by name. When the reply set no `coulomb_sess`, the `sessionId` is the jar's token
+/// and stays pinned anyway.
 struct SessionState: Codable, Equatable, Sendable {
     let userId: Int64?
     let jar: CpCookieJar
@@ -19,12 +26,22 @@ struct SessionState: Codable, Equatable, Sendable {
         self.signInIds = signInIds
     }
 
-    /// Also reads a session file written before `signInIds` existed.
+    private enum CodingKeys: String, CodingKey { case userId, jar }
+
+    /// The sign-in ids are never read from disk (a file written by fix round 1 may hold them;
+    /// they are ignored and gone at the next save).
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         userId = try c.decodeIfPresent(Int64.self, forKey: .userId)
         jar = try c.decode(CpCookieJar.self, forKey: .jar)
-        signInIds = try c.decodeIfPresent([String].self, forKey: .signInIds) ?? []
+        signInIds = []
+    }
+
+    /// Writes the user id and the jar only.
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(userId, forKey: .userId)
+        try c.encode(jar, forKey: .jar)
     }
 
     /// The session token, when there is a usable one: present, a plain cookie value (so it can
@@ -138,8 +155,9 @@ enum RuntimeFiles {
         }
     }
 
-    static func save(_ state: SignInState, to url: URL) throws {
-        try OwnerOnlyFile.write(try JSONEncoder().encode(state), to: url)
+    static func save(_ state: SignInState, to url: URL,
+                     directorySync: @escaping OwnerOnlyFile.DirectorySync) throws -> OwnerOnlyFile.WriteReport {
+        try OwnerOnlyFile.write(try JSONEncoder().encode(state), to: url, directorySync: directorySync)
     }
 
     /// The saved session, `.empty` when there is none. A damaged file is reported, then treated
@@ -153,7 +171,8 @@ enum RuntimeFiles {
         }
     }
 
-    static func save(_ session: SessionState, to url: URL) throws {
-        try OwnerOnlyFile.write(try JSONEncoder().encode(session), to: url)
+    static func save(_ session: SessionState, to url: URL,
+                     directorySync: @escaping OwnerOnlyFile.DirectorySync) throws -> OwnerOnlyFile.WriteReport {
+        try OwnerOnlyFile.write(try JSONEncoder().encode(session), to: url, directorySync: directorySync)
     }
 }

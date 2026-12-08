@@ -68,11 +68,21 @@ extension BrainRuntime {
 
     /// The machine says signed in, credentials are saved, but there is no usable session token
     /// (a reply cleared `coulomb_sess`, or the session file was lost): nothing would ever read or
-    /// sign in again, so treat it as a map lapse. Not during a hold.
+    /// sign in again. Not during a hold.
+    /// - When the account host has already lapsed (its 401 is what cleared the token), the
+    ///   machine has recorded that logout: `accountCallDue` signs in without a second one (ruling
+    ///   R14). With no token every account-host call is blocked, so one is due now.
+    /// - Otherwise the session is gone for every host: a map lapse (one `logout`, host map).
     func reviveLostSession() async {
         guard let state = signInState, state.holdUntil == nil, state.machine.health == .signedIn,
               !session.isLive, saved != nil else { return }
         await log.warning("Signed in, but the session token is gone; signing in again")
+        let now = clock.now()
+        let action = await drive(at: now) { $0.machine.accountCallDue(at: now) }
+        guard action == .none else {
+            await perform(action)
+            return
+        }
         _ = await lapse(.map)
     }
 

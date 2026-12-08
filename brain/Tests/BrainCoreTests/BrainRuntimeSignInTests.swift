@@ -27,6 +27,18 @@ import Testing
         #expect(h.logs.lines.contains { $0.contains("Clock synchronized") && $0.contains(ClockSyncRule.kernel.rawValue) })
     }
 
+    /// A /data filesystem without directory fsync: the runtime keeps working and says so once.
+    @Test func directorySyncRefusalIsLoggedOnce() async throws {
+        let h = try await RuntimeHarness.make(directorySync: { _ in EINVAL })
+        defer { h.cleanup() }
+
+        await h.runFor(30 * 60)
+
+        #expect(h.stub.count(.login) == 1)
+        #expect(try permissions(of: h.file("signin.json").path) == 0o600)
+        #expect(h.logs.lines.filter { $0.contains("directory fsync") }.count == 1)
+    }
+
     @Test func signInNowSaysWhyItDidNotStart() async throws {
         let h = try await RuntimeHarness.make()
         defer { h.cleanup() }

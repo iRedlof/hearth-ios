@@ -26,6 +26,7 @@ extension BrainRuntime {
         guard await lapse(.map), !Task.isCancelled else { return }
         let retry = await read(.userStatus)
         guard retry == .unauthorized else { return await observe(retry) }
+        // Ruling R15: back off rather than "sign in at once"; the lockout anti-goal outranks it.
         freshSessionRefusals += 1
         let period = ReadPolicy.mapBackoff(refusals: freshSessionRefusals)
         self.schedule = self.schedule?.afterMap(at: clock.now(), period: period)

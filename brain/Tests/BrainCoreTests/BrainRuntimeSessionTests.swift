@@ -183,6 +183,27 @@ import Testing
         }
     }
 
+    /// Fewer secrets at rest: session.json keeps the cookie jar and the user id, never the
+    /// sign-in's `sessionId` or `ssoSessionId`.
+    @Test func sessionFileHoldsNoSignInIds() async throws {
+        let h = try await RuntimeHarness.make()
+        defer { h.cleanup() }
+        await h.runtime.tick()
+        await h.runtime.signInNow(requestId: UUID())
+
+        let text = String(decoding: try Data(contentsOf: h.file("session.json")), as: UTF8.self)
+        #expect(text.contains(StubChargePoint.coulomb(2)))
+        for id in [StubChargePoint.session(1), StubChargePoint.ssoSession(1),
+                   StubChargePoint.session(2), StubChargePoint.ssoSession(2)] {
+            #expect(!text.contains(id), "\(id)")
+        }
+        // After a restart the jar values are pinned again.
+        let after = try await h.restarted()
+        h.clock.advance(300)
+        await after.runtime.tick()
+        #expect(await after.secrets.all().contains(StubChargePoint.coulomb(2)))
+    }
+
     @Test func productionRuntimeIsBuiltWithoutATransport() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("brain-prod-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

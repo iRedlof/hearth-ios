@@ -77,6 +77,33 @@ import Testing
         #expect(try permissions(of: url.path) == 0o600)
     }
 
+    /// Some filesystems refuse fsync on a directory (EINVAL, ENOTSUP): the file is written and
+    /// that is reported, not thrown. Any other error stays fatal.
+    @Test(arguments: [EINVAL, ENOTSUP])
+    func directorySyncRefusalIsNotFatal(code: Int32) throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("brain-dsync-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("state.json")
+
+        let report = try OwnerOnlyFile.write(Data("kept".utf8), to: url, directorySync: { _ in code })
+
+        #expect(report.directorySyncSkipped == code)
+        #expect(try OwnerOnlyFile.read(url) == Data("kept".utf8))
+    }
+
+    @Test func directorySyncFailureIsFatal() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("brain-dsync-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("state.json")
+
+        #expect(throws: BrainFileError.self) {
+            try OwnerOnlyFile.write(Data("x".utf8), to: url, directorySync: { _ in EIO })
+        }
+        #expect(try OwnerOnlyFile.write(Data("y".utf8), to: url).directorySyncSkipped == nil)
+    }
+
     @Test func deviceIdentityIsMadeOnce() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("brain-device-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
