@@ -97,6 +97,8 @@ struct HearthApp: App {
         if args.contains("-cpPage") { return .cpConnected }
         if args.contains("-cpPageNotSetUp") { return .cpNotSetUp }
         if args.contains("-cpAlerts") { return .cpAlerts }
+        // `-cpPageBrain <on|rejected|unreachable|notAllowed>`: the page while Hearth Brain runs ChargePoint.
+        if let i = args.firstIndex(of: "-cpPageBrain"), i + 1 < args.count { return .cpBrain(args[i + 1]) }
         return nil
     }
     #endif
@@ -740,6 +742,7 @@ private enum HomePreviewCase {
 
 private enum Phase3PageCase {
     case haConnected, haNeedsSignIn, cpConnected, cpNotSetUp, cpAlerts
+    case cpBrain(String)
 }
 
 /// DEBUG-only fixture for rendering HomeView states without signing in.
@@ -788,6 +791,8 @@ private struct Phase3PageFixture: View {
                 ChargePointPage(initialRoute: nil, runtime: MockPhase3RuntimeNotSetUp())
             case .cpAlerts:
                 ChargePointAlertsPage(runtime: MockPhase3Runtime())
+            case .cpBrain(let state):
+                ChargePointPage(initialRoute: nil, runtime: MockPhase3BrainRuntime(state: state))
             }
         }
     }
@@ -854,6 +859,36 @@ private final class MockPhase3Runtime: SettingsRuntime {
     }
 
     func refreshWidgets(kinds: Set<String>) {}
+}
+
+/// The ChargePoint page in brain mode: no phone sign-in, and a fixed brain status (`-cpPageBrain`).
+@MainActor
+private final class MockPhase3BrainRuntime: SettingsRuntime {
+    private let status: CpBrainStatus?
+
+    init(state: String) {
+        let now = Date()
+        let mode: CpBrainMode = state == "unreachable" ? .unreachable : state == "notAllowed" ? .notAllowed : .on
+        let signIn: CpBrainSignInRead = state == "rejected" ? .health(.rejected) : .health(.signedIn)
+        status = CpBrainStatus(verdict: CpBrainVerdict(scope: "mock-scope", mode: mode, checkedAt: now),
+                               signIn: mode == .on ? signIn : .unread,
+                               lastSync: mode == .on ? now.addingTimeInterval(-4 * 60) : nil,
+                               haBaseUrl: "https://home.example.com")
+    }
+
+    func loadHa() -> HaStoreSnapshot? { nil }
+    func saveHaEdit(expectedScope: String?, edit: SettingsHaEdit) throws -> HaConfig? { nil }
+    func discoverHa(config: HaConfig, scope: String?, purpose: SettingsDiscoveryPurpose) async throws -> SettingsDiscovery {
+        throw HaError("Mock discovery")
+    }
+    func loadCp() -> SettingsCpState {
+        SettingsCpState(session: CpSession(), location: nil, auto: false, alerts: CpAlertPrefs())
+    }
+    func performCpEdit(_ edit: SettingsCpEdit, expected: CpSettingsOrigin?) async throws -> SettingsCpState { loadCp() }
+    func openSetupRoute(_ route: SettingsSetupRoute) -> SettingsSetupDestination { .fixture }
+    func refreshWidgets(kinds: Set<String>) {}
+    func brainStatus() -> CpBrainStatus? { status }
+    func readBrainStatus() async -> CpBrainStatus? { status }
 }
 
 @MainActor

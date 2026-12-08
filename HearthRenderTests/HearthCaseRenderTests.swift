@@ -234,4 +234,19 @@ final class HearthCaseRenderTests: XCTestCase {
                              shows: "Home Assistant page, session expired", source: "demo house (refresh token dropped)")
         app.terminate()
     }
+
+    /// Plan Phase 3a Task 5: the ChargePoint page while Hearth Brain runs ChargePoint
+    /// (`-cpPageBrain <state>`, mock runtime), light and dark: 8 launches.
+    func testBrainModeChargePointPage() {
+        for state in ["on", "rejected", "unreachable", "notAllowed"] {
+            for appearance in [Render.Appearance.light, .dark] {
+                let args = ["-cpPageBrain", state]
+                let app = Render.launch(args, appearance: appearance, demoHouse: false)
+                Render.captureScroll(Render.scrollView(app), base: "cp-brain--\(state)", appearance: appearance,
+                                     group: "21 Hearth Brain", reached: "launch " + args.joined(separator: " "),
+                                     shows: "ChargePoint page, Hearth Brain \(state)", source: "fixture (mock runtime)")
+                app.terminate()
+            }
+        }
+    }
 }

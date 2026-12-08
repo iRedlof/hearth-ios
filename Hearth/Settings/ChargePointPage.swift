@@ -29,7 +29,10 @@ struct ChargePointPage: View {
     /// Live Activities turned off for Hearth: the note under Waitlist. Read again on coming back
     /// from Settings.
     @State private var liveActivitiesOff = !CpLiveActivityController.activitiesEnabled
+    /// Hearth Brain runs ChargePoint for this home: the page shows where it runs, never a sign-in.
+    @State private var brain: CpBrainStatus?
     @FocusState private var nameFocused: Bool
+    @Environment(\.openURL) private var openURL
 
     let runtime: any SettingsRuntime
     let initialRoute: CpSetupRoute?
@@ -45,22 +48,19 @@ struct ChargePointPage: View {
         self.onRoute = onRoute
         let initial = runtime.loadCp()
         _cp = State(initialValue: initial)
+        _brain = State(initialValue: runtime.brainStatus())
     }
 
     var body: some View {
         HearthPage("ChargePoint") {
-            hero
-
-            if !cp.session.isSignedIn {
-                // Not set up / needs sign in
-                setupCard
-                HearthFootnote("Waitlist and alerts appear after setup.")
-            } else {
-                // Connected. Sign out is in the Sign-in row's sheet; diagnostics behind the ? key.
-                accountGroup
-                waitlistGroup
-                if liveActivitiesOff { liveActivitiesOffNote }
+            if let brain {
+                // Hearth Brain runs ChargePoint: no sign-in, no on-device Auto on this phone.
+                brainHero(brain)
+                brainGroup(brain)
                 widgetGroup
+            } else {
+                hero
+                phoneContent
             }
         }
         .toolbar {
@@ -73,7 +73,10 @@ struct ChargePointPage: View {
         }
         .task { await loadLive() }
         // Separate from the load so the existing path never waits on the brain probe.
-        .task { await runtime.refreshBrainMode() }
+        .task {
+            await runtime.refreshBrainMode()
+            brain = await runtime.readBrainStatus()
+        }
         .sheet(isPresented: $showHelp) {
             CpHelpSheet(diagnostics: cpDiagnosticsText(diagnosticsInput))
         }
@@ -96,6 +99,7 @@ struct ChargePointPage: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             cp = runtime.loadCp()
             liveActivitiesOff = !CpLiveActivityController.activitiesEnabled
+            Task { brain = await runtime.readBrainStatus() }
         }
         .onAppear {
             editID = UUID()
@@ -110,8 +114,8 @@ struct ChargePointPage: View {
             if ProcessInfo.processInfo.arguments.contains("-cpShowPlace") { showLocation = true }
             #endif
 
-            // Auto-show sheet based on initialRoute
-            if let route = initialRoute {
+            // Auto-show sheet based on initialRoute (never a ChargePoint sign-in in brain mode)
+            if let route = initialRoute, brain == nil {
                 switch route {
                 case .signin:
                     showSignIn = true
@@ -181,6 +185,72 @@ struct ChargePointPage: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(editError ?? "")
+        }
+    }
+
+    /// The page without Hearth Brain: today's sign-in, waitlist and widget sections.
+    @ViewBuilder
+    private var phoneContent: some View {
+        if !cp.session.isSignedIn {
+            // Not set up / needs sign in
+            setupCard
+            HearthFootnote("Waitlist and alerts appear after setup.")
+        } else {
+            // Connected. Sign out is in the Sign-in row's sheet; diagnostics behind the ? key.
+            accountGroup
+            waitlistGroup
+            if liveActivitiesOff { liveActivitiesOffNote }
+            widgetGroup
+        }
+    }
+
+    // MARK: - Hearth Brain
+
+    /// The orange split card in brain mode: the brain's state on the rail, what it does (or what
+    /// is wrong) on the panel.
+    private func brainHero(_ brain: CpBrainStatus) -> some View {
+        SplitStatusHero(tone: .orange, icon: "c.circle.fill", word: brain.pill, detail: "Hearth Brain",
+                        title: "ChargePoint",
+                        note: brain.healthWarn ? brain.health : CpBrainSettingsText.heroNote) { EmptyView() }
+    }
+
+    /// Replaces the Sign-in row: where ChargePoint runs and its health, the last sync, and the
+    /// Hearth Brain page (where its sign-in and place are changed).
+    private func brainGroup(_ brain: CpBrainStatus) -> some View {
+        HearthGroup("Account") {
+            HearthRow(icon: "server.rack", hue: .purple, title: brain.runsOnTitle, subtitle: brain.health,
+                      subtitleWarn: brain.healthWarn) { EmptyView() }
+            HearthRow(icon: "arrow.triangle.2.circlepath", hue: .neutral, title: CpBrainSettingsText.lastSyncTitle,
+                      subtitle: brain.lastSyncText(now: Date())) { EmptyView() }
+            if let page = brain.brainPage {
+                Button { openURL(page) } label: {
+                    HearthRow(icon: "safari", hue: .blue, title: brain.brainPageTitle,
+                              subtitle: brain.brainPageSubtitle) { HearthChevron() }
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens in Safari")
+            }
+            if brain.verdict.mode == .unreachable {
+                // The way out while the brain is silent (spec §5.5): ChargePoint's own app.
+                Button { openChargePointApp() } label: {
+                    HearthRow(icon: "c.circle.fill", hue: .orange, title: CpBrainSettingsText.openChargePoint,
+                              subtitle: CpBrainSettingsText.openChargePointSubtitle) { HearthChevron() }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func openChargePointApp() {
+        guard let url = URL(string: "\(cpAppScheme)://"), let targets = cpExternalOpenTargets(for: url) else { return }
+        openFirst(targets)
+    }
+
+    /// The ChargePoint app when it is installed, else its App Store page.
+    private func openFirst(_ targets: [URL]) {
+        guard let target = targets.first else { return }
+        UIApplication.shared.open(target) { opened in
+            if !opened { openFirst(Array(targets.dropFirst())) }
         }
     }
 

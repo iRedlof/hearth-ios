@@ -25,6 +25,30 @@ enum CpBrainModeCache {
     /// True only while a cached verdict says Hearth Brain owns ChargePoint for this home.
     static var runsChargePoint: Bool { current()?.runsChargePoint ?? false }
 
+    /// Settings' brain status from the cached verdict alone (no network); nil outside brain mode.
+    /// A brain that answered the last probe was last heard from then.
+    static func status() -> CpBrainStatus? {
+        guard let context = HaConfigStore.context(), let config = context.config else { return nil }
+        let verdict = store?.current(scope: context.scope)
+        let heard = verdict.flatMap { $0.mode == .on && !$0.haSignInNeeded ? $0.checkedAt : nil }
+        return CpBrainStatus(verdict: verdict, signIn: .unread, lastSync: heard, haBaseUrl: config.baseUrl)
+    }
+
+    /// The same, after one snapshot read for the brain's own ChargePoint sign-in. Only a brain
+    /// that answered is asked; a failed read keeps the cached status.
+    static func readStatus() async -> CpBrainStatus? {
+        guard let cached = status(), cached.verdict.mode == .on, !cached.verdict.haSignInNeeded,
+              let config = HaConfigStore.context()?.config else { return status() }
+        do {
+            let json = try await HaClient(config).brainSnapshotJson()
+            return CpBrainStatus(verdict: cached.verdict, signIn: CpBrainSnapshotRead(json: json).signIn,
+                                 lastSync: Date(), haBaseUrl: config.baseUrl)
+        } catch {
+            logger.error("brain snapshot read failed: \(error.localizedDescription, privacy: .private)")
+            return cached
+        }
+    }
+
     /// Probes Home Assistant and records the result. Concurrent callers in one process share one probe.
     @discardableResult
     static func refresh() async -> CpBrainVerdict? {

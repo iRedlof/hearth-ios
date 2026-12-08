@@ -35,6 +35,8 @@ struct HomeView: View {
     @State private var haOffline = false
     /// Whether a Hearth widget is on the Home Screen; nil until iOS says (or when it can't).
     @State private var widgetPlaced: Bool?
+    /// Non-nil while Hearth Brain runs ChargePoint (the cached verdict); the Connections row says so.
+    @State private var cpBrain = CpBrainModeCache.status()
     @ObservedObject private var refreshSignal = RefreshSignal.shared
 
     @Environment(\.colorScheme) private var scheme
@@ -80,6 +82,7 @@ struct HomeView: View {
                                                pausedSince: pausedSince, now: Date()),
                     cpSubtitle: cpConnectionSubtitle(cpStatus, site: cp?.site, plugsFree: cp?.plugsFree),
                     haOffline: haOffline && ha == .connected,
+                    cpBrain: cpBrain,
                     onTap: onRoute
                 )
 
@@ -251,6 +254,7 @@ struct HomeView: View {
         await loadPlacement()
         if loadID == requestID {
             loading = false
+            cpBrain = CpBrainModeCache.status()
             // A background refresh may have set `expired`; keep the signed-in flag honest so the
             // Connections row and the widget configuration match what the widget now shows.
             cpSignedIn = (try? CpSessionStore.context().session.isSignedIn) == true

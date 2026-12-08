@@ -90,10 +90,17 @@ protocol SettingsRuntime: AnyObject {
     /// Re-asks Home Assistant whether Hearth Brain runs ChargePoint (Settings open). Fixtures keep
     /// the default, which touches nothing.
     func refreshBrainMode() async
+    /// While Hearth Brain runs ChargePoint, what Settings shows of it, from the cached verdict
+    /// alone; nil outside brain mode. Fixtures keep the default (nil), so their pages are unchanged.
+    func brainStatus() -> CpBrainStatus?
+    /// The same, after one read of the brain's snapshot for its own ChargePoint sign-in.
+    func readBrainStatus() async -> CpBrainStatus?
 }
 
 extension SettingsRuntime {
     func refreshBrainMode() async {}
+    func brainStatus() -> CpBrainStatus? { nil }
+    func readBrainStatus() async -> CpBrainStatus? { nil }
 }
 
 /// A fixture installs a recorder here before its Settings tree exists. Live adapter entry points
@@ -227,6 +234,13 @@ final class LiveSettingsRuntime: SettingsRuntime {
     func refreshBrainMode() async {
         SettingsEffectAudit.reached("transport")
         await CpBrainModeCache.refresh()
+    }
+
+    func brainStatus() -> CpBrainStatus? { CpBrainModeCache.status() }
+
+    func readBrainStatus() async -> CpBrainStatus? {
+        SettingsEffectAudit.reached("transport")
+        return await CpBrainModeCache.readStatus()
     }
 
     func refreshWidgets(kinds: Set<String>) {
