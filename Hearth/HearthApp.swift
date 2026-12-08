@@ -1,3 +1,4 @@
+import UIKit
 import SwiftUI
 import WidgetKit
 import HearthKit
@@ -174,6 +175,11 @@ struct ContentView: View {
             presentCarReadings(request)
         }
         .onOpenURL { url in
+            // "Open app" on a ChargePoint widget or Live Activity: hand it on to ChargePoint.
+            if let targets = cpExternalOpenTargets(for: url) {
+                openFirst(targets)
+                return
+            }
             if let destination = thermostatDestination(from: url) {
                 presentThermostat(destination)
                 return
@@ -875,3 +881,12 @@ private final class MockPhase3RuntimeNotSetUp: SettingsRuntime {
     func refreshWidgets(kinds: Set<String>) {}
 }
 #endif
+
+/// Opens the first link another app accepts: ChargePoint's app, else its App Store page.
+@MainActor
+private func openFirst(_ urls: [URL]) {
+    guard let url = urls.first else { return }
+    UIApplication.shared.open(url, options: [:]) { opened in
+        if !opened { Task { @MainActor in openFirst(Array(urls.dropFirst())) } }
+    }
+}
