@@ -4,12 +4,19 @@ import HearthKit
 enum CpLiveSnapshot {
     /// Every ChargePoint refresh ends by bringing the Live Activity in line with what it read.
     static func fetch(now nowParam: Date? = nil, advanceAuto: Bool = false) async -> CpSnapshot {
-        let snapshot = await read(now: nowParam, advanceAuto: advanceAuto)
-        await CpLiveActivityController.syncFromStore()
-        return snapshot
+        await fetchReporting(now: nowParam, advanceAuto: advanceAuto).snapshot
     }
 
-    private static func read(now nowParam: Date?, advanceAuto: Bool) async -> CpSnapshot {
+    /// `fetch`, also saying whether the shared ChargePoint store could not be opened or read
+    /// (the card then shows `CpSessionStore.unavailableSnapshot`).
+    static func fetchReporting(now nowParam: Date? = nil,
+                               advanceAuto: Bool = false) async -> (snapshot: CpSnapshot, storeFailed: Bool) {
+        let result = await read(now: nowParam, advanceAuto: advanceAuto)
+        await CpLiveActivityController.syncFromStore()
+        return result
+    }
+
+    private static func read(now nowParam: Date?, advanceAuto: Bool) async -> (snapshot: CpSnapshot, storeFailed: Bool) {
         do {
             // A dashboard display date must never freeze admission/lease time across network awaits.
             let now = nowParam ?? Date()
@@ -23,9 +30,9 @@ enum CpLiveSnapshot {
                 await checkCommute(runtime: runtime, now: now)
             }
 
-            return snapshot
+            return (snapshot, false)
         } catch {
-            return CpSessionStore.unavailableSnapshot
+            return (CpSessionStore.unavailableSnapshot, true)
         }
     }
 

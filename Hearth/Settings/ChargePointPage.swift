@@ -564,6 +564,7 @@ struct ChargePointPage: View {
             hoursSinceRenewal: cpHoursSinceRenewal(renewedAtMs: session.renewedAt, now: Date()),
             liveActivityFromWidget: CpLiveDiagnostics.load(),
             liveActivityStart: CpLiveDiagnostics.loadStart(),
+            checkNowRuns: CpLiveDiagnostics.loadCheckNowRuns(),
             appVersion: info?["CFBundleShortVersionString"] as? String ?? "—",
             build: info?["CFBundleVersion"] as? String ?? "—"
         )

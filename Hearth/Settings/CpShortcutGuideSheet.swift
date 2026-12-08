@@ -10,12 +10,18 @@ struct CpShortcutGuideSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
 
-    static let steps = [
-        "Open Shortcuts, tap Automation, then tap +.",
-        "Choose Message. Set Message Contains to “ChargePoint”, or pick ChargePoint as the Sender.",
-        "Choose Run Immediately, then tap Next.",
-        "Add Hearth’s “Check ChargePoint now”, then tap Done.",
-    ]
+    /// With Hearth's shared shortcut the last step picks it; without, Hearth's own action.
+    static func steps(sharedShortcut: Bool) -> [String] {
+        [
+            "Open Shortcuts, tap Automation, then tap +.",
+            "Choose Message. Set Message Contains to a word that’s always in ChargePoint’s offer text, like “ChargePoint” or “You’re up”.",
+            "Choose Run Immediately, then tap Next.",
+            sharedShortcut ? "Pick “Hearth – ChargePoint offer” (or Hearth’s “Check ChargePoint now”), then tap Done."
+                           : "Add Hearth’s “Check ChargePoint now”, then tap Done.",
+        ]
+    }
+    static let steps = steps(sharedShortcut: false)
+    private let shareURL = cpShortcutShareURL()
 
     /// The Shortcuts app's own URL scheme.
     private static let shortcutsURL = URL(string: "shortcuts://")!
@@ -24,8 +30,16 @@ struct CpShortcutGuideSheet: View {
         NavigationStack {
             HearthPage("Catch offers in seconds",
                        subtitle: "When ChargePoint texts you, your iPhone runs Hearth’s check right away") {
+                if let shareURL {
+                    Button("Add the shortcut") { UIApplication.shared.open(shareURL) }
+                        .hearthInk()
+                        .padding(.horizontal, HearthMetrics.groupInset)
+                    HearthFootnote("Adds “Hearth – ChargePoint offer” to your Shortcuts. Then do the steps below once to run it when ChargePoint texts you.",
+                                   icon: "plus.circle.fill")
+                        .padding(.horizontal, HearthMetrics.groupInset)
+                }
                 HearthGroup("Set it up once", dividerInset: HearthMetrics.rowSidePadding) {
-                    ForEach(Array(Self.steps.enumerated()), id: \.offset) { index, step in
+                    ForEach(Array(Self.steps(sharedShortcut: shareURL != nil).enumerated()), id: \.offset) { index, step in
                         CpGuideStepRow(number: index + 1, text: step)
                     }
                 }
@@ -39,6 +53,8 @@ struct CpShortcutGuideSheet: View {
                                    icon: "iphone")
                     HearthFootnote("It works when the text arrives: Hearth checks ChargePoint then and does only what Auto-waitlist would. It can’t act before the text comes.",
                                    icon: "clock.fill")
+                    HearthFootnote("To check it worked: Hearth → ChargePoint → Diagnostics shows each run.",
+                                   icon: "checkmark.circle.fill")
                 }
             }
             .hearthCloseButton { dismiss() }

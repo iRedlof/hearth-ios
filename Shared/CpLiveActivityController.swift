@@ -250,11 +250,12 @@ private struct CpLiveRead {
     let checkedAt: Date?
 }
 
-/// The widget extension's last Live Activity attempt, and the app's last start attempt, in the
-/// App Group for the app's Diagnostics.
+/// The widget extension's last Live Activity attempt, the app's last start attempt, and the last
+/// "Check ChargePoint now" runs, in the App Group for the app's Diagnostics.
 enum CpLiveDiagnostics {
     private static let key = "cp.liveActivity.extensionRecord"
     private static let startKey = "cp.liveActivity.startRecord"
+    private static let checkNowKey = "cp.checkNow.runs"
     private static var defaults: UserDefaults { UserDefaults(suiteName: HaConfigStore.appGroup) ?? .standard }
 
     static func record(_ record: CpLiveExtensionRecord) { save(record, forKey: key) }
@@ -264,6 +265,13 @@ enum CpLiveDiagnostics {
     static func recordStart(_ record: CpLiveStartRecord) { save(record, forKey: startKey) }
 
     static func loadStart() -> CpLiveStartRecord? { decode(forKey: startKey) }
+
+    /// Adds one run: newest first, the last `CP_CHECK_NOW_RUNS_KEPT` kept.
+    static func recordCheckNow(_ run: CpCheckNowRun) {
+        save(cpCheckNowRuns(adding: run, to: loadCheckNowRuns()), forKey: checkNowKey)
+    }
+
+    static func loadCheckNowRuns() -> [CpCheckNowRun] { decode(forKey: checkNowKey) ?? [] }
 
     private static func save<T: Encodable>(_ record: T, forKey key: String) {
         do { defaults.set(try JSONEncoder().encode(record), forKey: key) }
