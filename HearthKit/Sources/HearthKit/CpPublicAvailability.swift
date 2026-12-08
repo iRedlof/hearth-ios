@@ -20,6 +20,16 @@ public struct CpPublicAvailability: Codable, Sendable, Equatable {
     public var now: CpNow { CpNow(free: free, inUse: inUse, offline: offline, stations: stations) }
 }
 
+/// What the store did with a public-map read's counts (`CpStateStore.recordPublicAvailability`).
+public enum CpPublicAvailabilityWrite: String, Sendable, Equatable {
+    /// Kept: these are the counts the signed-out card may show.
+    case kept
+    /// Refused: the site was changed (or forgotten) while they were being read.
+    case siteChanged
+    /// Refused: the store keeps this site's counts from a read asked later (an older reply landed last).
+    case newerKept
+}
+
 /// The station-map read with no session at all: no cookie, no session token, no account. It names
 /// only the saved site's map area, which is what ChargePoint's public map is asked for anyway.
 public func cpPublicStationsRequest(_ bounds: CpBounds) throws -> URLRequest {

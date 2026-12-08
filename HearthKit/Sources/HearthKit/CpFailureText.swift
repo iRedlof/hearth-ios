@@ -140,7 +140,6 @@ public enum CpLog {
         #endif
     }
 
-    /// The daily session renewal is best-effort (Android logs and carries on); say why it failed.
     /// Signed out, the public station-map read is best-effort; say why it failed.
     public static func publicReadFailed(reason: String) {
         #if canImport(os)
@@ -148,6 +147,16 @@ public enum CpLog {
         #endif
     }
 
+    /// A public station-map reply the store did not keep: the site changed meanwhile, or the app and
+    /// the widget read at once and a read asked later already landed (`CpPublicAvailabilityWrite`).
+    /// The reason is an enum raw value and the duration a number of seconds; no id, no secret.
+    public static func publicReadNotKept(reason: String, askedSeconds: TimeInterval) {
+        #if canImport(os)
+        logger.debug("CP public map reply not kept reason=\(reason, privacy: .public) asked=\(askedSeconds, format: .fixed(precision: 1), privacy: .public)s")
+        #endif
+    }
+
+    /// The daily session renewal is best-effort (Android logs and carries on); say why it failed.
     public static func renewFailed(reason: String) {
         #if canImport(os)
         logger.log("CP renew failed reason=\(reason, privacy: .public)")
