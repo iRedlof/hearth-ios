@@ -10,6 +10,10 @@ let dataDirectory = URL(fileURLWithPath: "/data", isDirectory: true)
 let environment = ProcessInfo.processInfo.environment
 let registry = SecretRegistry()
 
+// Before anything else touches /data: a crash between a write and its rename leaves a temporary
+// file behind, and a credentials one holds the password. Logged once the log exists.
+let sweep = Result { try BrainDataDirectory.sweepTemporaries(in: dataDirectory) }
+
 /// Logs `error` (redacted) and exits 1: the Supervisor shows the add-on as stopped, and its
 /// watchdog restarts it.
 func fail(_ message: String, _ log: BrainLog) async -> Never {
@@ -36,20 +40,31 @@ await registry.add(credentials: [secret.value])
 await log.info("Hearth Brain \(BrainVersion.current) starting (watch-only); time zone \(options.timeZone.identifier), "
     + "retention \(options.retentionDays) days")
 for warning in optionWarnings { await log.warning(warning) }
+switch sweep {
+case .success(let removed): await log.info("Removed \(removed) left-over temporary file(s) from /data")
+case .failure(let error): await log.error("Could not remove left-over temporary files from /data: \(error)")
+}
 switch secret.origin {
 case .created: await log.info("Created the shared secret")
 case .reused: break
 case .replacedDamaged: await log.warning("The shared secret file was damaged; created a new one")
 }
 
+// A damaged device.json or brain.sqlite is never replaced on its own (a new udid is a new
+// device to ChargePoint; the history is the owner's): the brain refuses to start, and the one
+// line names the file and the fix (DOCS.md "Recovery").
 let identity: DeviceIdentity
-let store: EventStore
 do {
     identity = try DeviceIdentity.loadOrCreate(path: dataDirectory.appendingPathComponent("device.json"))
+} catch {
+    await fail(BrainDataDirectory.cannotOpenLine(file: "device.json", error: error), log)
+}
+let store: EventStore
+do {
     store = try await EventStore(path: dataDirectory.appendingPathComponent("brain.sqlite").path,
                                  timeZone: options.timeZone, secrets: { await registry.all() })
 } catch {
-    await fail("The brain could not open its files under /data: \(error)", log)
+    await fail(BrainDataDirectory.cannotOpenLine(file: "brain.sqlite", error: error), log)
 }
 
 let runtime = BrainRuntime.production(

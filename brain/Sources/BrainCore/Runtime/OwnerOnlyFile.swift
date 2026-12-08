@@ -22,6 +22,8 @@ public enum BrainFileError: Error, Equatable, Sendable {
 /// leaves either the old file or the new one, never half of one.
 enum OwnerOnlyFile {
     static let mode: mode_t = 0o600
+    /// A write's temporary file is `<target>.tmp-<UUID>` (swept at boot: `BrainDataDirectory`).
+    static let temporaryMarker = ".tmp-"
 
     /// Flushes an open directory: returns 0, or the `errno` it failed with. A seam for tests.
     typealias DirectorySync = @Sendable (Int32) -> Int32
@@ -36,7 +38,7 @@ enum OwnerOnlyFile {
     @discardableResult
     static func write(_ data: Data, to url: URL, directorySync: DirectorySync = systemDirectorySync) throws -> WriteReport {
         let target = url.path
-        let temporary = target + ".tmp-\(UUID().uuidString)"
+        let temporary = target + temporaryMarker + UUID().uuidString
         let fd = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode)
         guard fd >= 0 else { throw BrainFileError.cannotWrite(path: target, errno: errno) }
         var failure: Error?
