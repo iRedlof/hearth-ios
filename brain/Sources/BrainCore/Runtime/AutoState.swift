@@ -21,6 +21,8 @@ enum AutoNotes {
     static let notRead = "The brain hasn't read ChargePoint yet; try again shortly"
     static let notInLine = "Not in line at the saved location: join first"
     static let staleReading = "The last reading is too old; try again shortly"
+    /// An offer Auto may not answer again: the owner's turn.
+    static let ownersTurn = "Your turn — accept in the app"
     /// The park reasons (`cpRecordAutoFailure`) Auto leaves on the run for one offer.
     static let inFlight = "Auto step in flight · the next reading decides"
     static let acted = "Auto acted on this offer"
@@ -62,6 +64,9 @@ struct AutoState: Sendable {
     /// The snoozes left for one held offer, read once per offer (nil: the read failed; it is not
     /// repeated for that offer).
     var snoozes: ForTarget<Int?>?
+    /// The offer the owner last sent an accept or snooze for (both actions; nothing when none).
+    /// Kept across runs, so a run started later counts it as answered too. Memory only.
+    var ownerAnswered: [AnsweredOffer] = []
     /// Owner commands received and not yet run: Auto takes no step while any waits.
     var ownerPending: Set<UUID> = []
     /// Why Auto last took no step (logged when it changes, not at every reading).

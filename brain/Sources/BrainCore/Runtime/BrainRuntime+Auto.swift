@@ -60,6 +60,7 @@ extension BrainRuntime {
             let action = if case .accept = step { "accept" } else { "snooze" }
             if runRecord?.hasAnswered(action, identity) == true {
                 await noteSkip("this offer was already answered (\(action))")
+                await tellOwnersTurn(run, started: started, identity)
                 return
             }
             await act(step, run: run, started: started, on: identity)
@@ -219,6 +220,19 @@ extension BrainRuntime {
     }
 
     // MARK: - Alerts
+
+    /// An offer Auto may not answer (it may be one already answered) is still the owner's turn:
+    /// they are told once per offer, with the engine's one-shot guard (`offerPushed`, as
+    /// `cpOfferHeadsUp`), when the offer alerts are on.
+    private func tellOwnersTurn(_ run: CpRun, started: Date, _ identity: CpObservedIdentity) async {
+        guard identity.phase == "ACCEPT_PENDING", !run.offerPushed else { return }
+        var pushed = run
+        pushed.offerPushed = true
+        guard await keepRun(started: started, { [pushed] _ in pushed }) else { return }
+        guard cpAlertAllowed(run.snoozeUsed ? .secondOffer : .offer, prefs: settings.alerts.cpPrefs) else { return }
+        actionAlert = AutoNotes.ownersTurn
+        await log.info("Auto alert: \(AutoNotes.ownersTurn)")
+    }
 
     /// Tells the owner what Auto did or wants, in the iPhone's words (`cpAlertContent`), when the
     /// alert preferences allow it. Phase 2 has no push: it is the snapshot's alert, and logged.

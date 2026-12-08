@@ -43,13 +43,17 @@ extension BrainRuntime {
         }
     }
 
-    /// A manual accept or snooze that was sent: the offer its preflight showed is answered, the
+    /// A manual accept or snooze that was sent: the offer its preflight showed is answered, for
+    /// both of Auto's actions (Auto never accepts an offer the owner snoozed, nor snoozes one they
+    /// accepted), in the run and, for a run started later, at brain level (`ownerAnswered`). The
     /// run folds it in when it was confirmed, and a re-read that still shows the phase it answered
     /// parks the run there (`acted` when confirmed; `uncertain` or `noRetry` when not).
     private func recordManualAnswer(_ command: BrainCommand, _ outcome: RequestOutcome) async {
+        let answered = actionPreflight.map { offer in
+            AnsweredOffer.actions.sorted().map { AnsweredOffer(action: $0, identity: offer) }
+        } ?? []
+        if !answered.isEmpty { auto.ownerAnswered = answered }
         guard let record = runRecord else { return }
-        let action = command.kind == .accept ? "accept" : "snooze"
-        let answered = actionPreflight.map { AnsweredOffer(action: action, identity: $0) }
         let phases: Set<String> = command.kind == .accept ? ["ACCEPT_PENDING"] : CP_HELD.union(["ACCEPT_PENDING"])
         let still = auto.lastIdentity.flatMap { phases.contains($0.phase) ? $0 : nil }
         let confirmed = outcome.wire == "finished"
@@ -62,8 +66,7 @@ extension BrainRuntime {
         _ = await keepRecord(started: record.startedAt) { current in
             var run = confirmed ? cpAfterManual(current.run, manual, true) : current.run
             if let still { run = cpRecordAutoFailure(run, still.phase, still.deadlineMs, reason) }
-            let next = current.with(run: run)
-            return answered.map(next.answering) ?? next
+            return answered.reduce(current.with(run: run)) { $0.answering($1) }
         }
     }
 
@@ -169,7 +172,9 @@ extension BrainRuntime {
     /// run never belongs to a site it was not joined at; ruling R24). The device is the source:
     /// commands carry no device id yet, and never a push token.
     private func saveNewRun(_ run: CpRun, source: BrainRequestSource, at now: Date, location: CpLocation?) async -> Bool {
-        let record = RunRecord(run: run, startedAt: now, source: source.rawValue, device: source.rawValue)
+        // What the owner answered before the run counts in it too.
+        let record = RunRecord(run: run, startedAt: now, source: source.rawValue, device: source.rawValue,
+                               answered: auto.ownerAnswered)
         var moved = false
         do {
             let started = try await updateRun { current in

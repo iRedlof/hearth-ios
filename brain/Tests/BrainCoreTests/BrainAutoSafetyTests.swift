@@ -126,6 +126,59 @@ import Testing
         #expect(alert.contains("Drive now"), "the iPhone's answer with no snoozes known: \(alert)")
     }
 
+    /// An offer Auto may not answer again (it may be one already answered) is still the owner's
+    /// turn: they are told once, and nothing is sent.
+    @Test func anOfferAutoMayNotAnswerAgainTellsTheOwnerOnce() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)))
+        await h.runFor(40)
+        #expect(h.stub.count(.accept) == 1)
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        await h.runFor(31)
+
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offerWithoutWindow))
+        await h.runFor(120)
+
+        #expect(h.stub.count(.accept) == 1, "nothing sent")
+        #expect(await h.runtime.snapshot().alert == "Your turn — accept in the app")
+        #expect(h.logs.lines.filter { $0.contains("Auto alert: Your turn — accept in the app") }.count == 1, "once")
+    }
+
+    /// The owner's answer with no run yet still counts once Auto is turned on.
+    @Test func anOwnerAnswerBeforeTheRunBlocksAuto() async throws {
+        let h = try await RuntimeHarness.auto(run: false)
+        defer { h.cleanup() }
+        h.stub.setDefault(.accept, .offline(.timedOut))
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)))
+        await h.runFor(301)
+        #expect(try await h.command(.accept).outcome == "failed")
+        h.stub.setDefault(.accept, .http(200, body: StubActionBodies.acknowledged))
+
+        let on = try await h.command(.autoOn)
+        #expect(on.outcome == "finished")
+        await h.runFor(120)
+        #expect(h.stub.count(.accept) == 1, "Auto never re-sends what the owner sent")
+    }
+
+    /// An offer the owner snoozed is never accepted by Auto (and one they accepted never snoozed).
+    @Test func anOwnerSnoozeBlocksAutoAccept() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        h.stub.setDefault(.snooze, .offline(.timedOut))
+        let offer = StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)
+        h.stub.setDefault(.userStatus, .http(200, body: offer))
+        #expect(try await h.command(.snooze, minutes: 15).outcome == "failed")
+
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        await h.runFor(31)
+        h.stub.setDefault(.userStatus, .http(200, body: offer))
+        await h.runFor(120)
+
+        #expect(h.stub.count(.accept) == 0)
+        #expect(h.stub.count(.snooze) == 1)
+    }
+
     // MARK: - Safety minors
 
     /// M5: a step refused because watch-only came on never counts toward giving up on the offer.
