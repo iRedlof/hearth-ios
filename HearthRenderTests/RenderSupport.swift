@@ -218,6 +218,18 @@ import XCTest
         return app.staticTexts.matching(pageTitle).firstMatch.exists || app.navigationBars[title].exists
     }
 
+    /// Wait up to `timeout` for the screen titled `title`, so a capture never records whatever else
+    /// is up under that screen's name.
+    @discardableResult
+    static func waitForScreen(_ app: XCUIApplication, title: String, timeout: TimeInterval = 4) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if showsScreen(app, title: title) { settle(0.8); return true }
+            settle(0.3)
+        }
+        return false
+    }
+
     /// Tap `label`, then wait for the screen titled `title` (a pushed page or a presented sheet).
     /// A row and the page it opens often share a name, so the title itself is looked for.
     @discardableResult
@@ -225,12 +237,7 @@ import XCTest
                                    timeout: TimeInterval = 4) -> Bool {
         guard let element = find(app, label), element.isHittable else { return false }
         element.tap()
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if showsScreen(app, title: title) { settle(0.8); return true }
-            settle(0.3)
-        }
-        return false
+        return waitForScreen(app, title: title, timeout: timeout)
     }
 
     /// Tap the last button labelled `label`: the one on the topmost sheet, when the page under it has
