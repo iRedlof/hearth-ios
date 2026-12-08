@@ -51,23 +51,8 @@
       "text" : "Signed in · Join & charging expire ~2h after sign-in"
     },
     "autoOn" : false,
-    "availability" : {
-      "free" : 1,
-      "inUse" : 1,
-      "offline" : 0,
-      "stations" : 2
-    },
     "floors" : [
-      {
-        "free" : 1,
-        "level" : "P1",
-        "total" : 1
-      },
-      {
-        "free" : 0,
-        "level" : "P2",
-        "total" : 1
-      }
+
     ],
     "location" : {
       "address" : "1 Main St",

@@ -83,8 +83,8 @@ public actor BrainRuntime {
     /// The single sign-in timer, always `machine.nextSignInAt` (carry-forward item 9).
     var signInTimer: Date?
     var spot: SeenSpot?
-    /// The phone view's evidence (ruling R22); nil until a map read has been mapped.
-    var phone: PhoneEvidence?
+    /// The phone view's evidence and held-back side reads (ruling R22).
+    var phone = PhoneTrack()
     /// The owner's settings (settings.json). The defaults, so watch-only, until boot loads them.
     var settings = BrainSettings()
     /// The run the brain owns (run.json); nil: no run.

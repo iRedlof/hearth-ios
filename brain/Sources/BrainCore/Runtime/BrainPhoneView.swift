@@ -6,17 +6,21 @@ import HearthCore
 // snapshot's `phone`. One mapping, so the brain and the phone can never disagree.
 //
 // The replies are mapped by `cpOwnedObservation`, exactly as the iPhone's owned read maps its own
-// (`CpOwnedRuntime.fetch`); the state is assembled as `CpStoreSnapshot.viewState` assembles it and
-// drawn by `cpSnapshot`, with `displaySnapshot`'s Auto rule (a chosen Auto stays visible).
+// (`CpOwnedRuntime.fetch`); the state is `cpViewState` (what `CpStoreSnapshot.viewState` calls),
+// drawn by `cpSnapshot` with `cpApplyReadingOverlays` (what `displaySnapshot` calls: an aged place,
+// an elapsed offer, keys cleared while nothing is actionable) and `displaySnapshot`'s Auto rule.
+//
+// Any change to the wire of `CpProviderReading`, `CpState` or `CpSnapshot` bumps
+// `BrainPhoneView.version`, and the fixtures in brain/Tests/BrainCoreTests/Fixtures/phone/ are
+// written again (HearthCore's `BrainPhoneFixtureTests` decodes them).
 
 /// The last map read's replies, mapped. Kept in memory only.
 struct PhoneReading: Sendable, Equatable {
-    let provider: CpProviderReading
-    /// Which entry the reading is (what the acting preflight compares a target with).
-    let identity: CpObservedIdentity
-    /// `cpHasActionableQueue`: a live entry naming a charger.
-    let actionable: Bool
+    /// The reading, and which entry it is (what the acting preflight compares a target with).
+    let observation: CpObservation
     let observedAt: Date
+
+    var kept: CpStoredReading { CpStoredReading(observation.provider, observedAt: observedAt) }
 }
 
 /// What the brain keeps for the phone view: the last mapped reading, and whether a later map
@@ -26,6 +30,24 @@ struct PhoneEvidence: Sendable, Equatable {
     let stale: Bool
 
     func markedStale() -> PhoneEvidence { PhoneEvidence(reading: reading, stale: true) }
+}
+
+/// The phone view's memory in the runtime: the evidence, and the side reads held back.
+struct PhoneTrack: Sendable, Equatable {
+    /// A side-read host that answered 401, and the session it refused (by when that session
+    /// began): its side read is skipped until another sign-in is adopted.
+    struct Refusal: Sendable, Equatable { let sessionStart: Date? }
+
+    var evidence: PhoneEvidence?
+    var refused: [CpHost: Refusal] = [:]
+    /// The public stations read was blocked (DataDome): the next one is skipped.
+    var stationsBlocked = false
+
+    func markedStale() -> PhoneTrack {
+        var copy = self
+        copy.evidence = evidence?.markedStale()
+        return copy
+    }
 }
 
 /// The snapshot's `phone`: `{version, state, display, observedAt}`.
@@ -43,6 +65,18 @@ public struct BrainPhoneView: Sendable, Equatable {
 enum BrainPhone {
     /// The phases whose snoozes left are read (the iPhone's allowance read).
     static let allowancePhases: Set<String> = ["ACCEPT_PENDING", "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN"]
+    /// The phases whose card shows no floors (an assigned charger; `cpSnapshot`'s list), where
+    /// the plug counts are not read.
+    static let floorlessPhases: Set<String> = ["ACCEPT_PENDING", "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN",
+                                               "CHARGING_FAULT", "DIB_PLUG_OUT", "PENDING_PLUG_OUT",
+                                               "OVER_STAYED", "BLOCKED", "CHARGING"]
+
+    /// Whether the card drawn from this reading can show the site's floors and plug counts.
+    static func showsFloors(_ initial: CpObservation) -> Bool {
+        guard initial.provider.charging == nil else { return false }
+        if case let .inLine(_, state, _, _, _) = initial.provider.waitlist { return !floorlessPhases.contains(state) }
+        return true
+    }
 
     /// The extra replies a map read gathers for the view, beside `user_status`.
     struct Replies: Sendable {
@@ -78,95 +112,44 @@ enum BrainPhone {
             chargingSessionID: replies.charging?.sessionId, chargingJson: replies.charging?.json)
         let observation = try cpOwnedObservation(statusJson: statusJson, inlineJson: replies.inline,
                                                  details: details, availability: available, floors: floors)
-        return PhoneReading(provider: observation.provider, identity: observation.identity,
-                            actionable: cpHasActionableQueue(observation), observedAt: now)
+        return PhoneReading(observation: observation, observedAt: now)
     }
 
     /// The entry the owner is shown, as an acting command names it (`CommandTarget`): built from
-    /// the same identity the preflight compares (`CommandTarget.matches`). Nil when nothing is
-    /// actionable: not in line, no live entry naming a charger, or no part a target can name
-    /// (more station ids than a command may carry, and no offered charger).
+    /// the same identity the preflight compares (`CommandTarget.matches`), with the charger, port
+    /// and offer start always named (null when ChargePoint names none). Nil when nothing is
+    /// actionable: not in line, or no live entry naming a charger. More station ids than a
+    /// command may carry are not named (null).
     static func target(_ reading: PhoneReading) -> CommandTarget? {
-        let identity = reading.identity
-        guard reading.actionable, identity.queued else { return nil }
+        let identity = reading.observation.identity
+        guard identity.queued, cpHasActionableQueue(reading.observation) else { return nil }
         let ids = Array(Set(identity.stationIDs)).sorted()
-        let stationIds = ids.count <= CommandTarget.maxStations ? ids : nil
-        guard stationIds != nil || identity.deviceID != nil else { return nil }
-        return CommandTarget(phase: identity.phase, stationIds: stationIds, deviceId: identity.deviceID)
+        return CommandTarget(phase: identity.phase, stationIds: ids.count <= CommandTarget.maxStations ? ids : nil,
+                             deviceId: TargetPart(identity.deviceID), port: TargetPart(identity.port),
+                             startMs: TargetPart(identity.startMs))
     }
 
-    /// The state as `CpStoreSnapshot.viewState` builds it from a kept reading. The brain's
-    /// session is its password sign-in: live, or signed out.
-    static func state(_ reading: PhoneReading, signedIn: Bool, location: CpLocation?, autoOn: Bool) -> CpState {
-        let provider = reading.provider
-        return CpState(signedOut: !signedIn, account: cpAccount(hasSession: signedIn, expired: false),
-                       location: location, now: provider.availability, waitlist: provider.waitlist,
-                       charging: provider.charging, autoOn: autoOn, floors: provider.floors,
-                       snoozesLeft: provider.snoozesLeft)
-    }
-
-    /// The phone view at `now`. `email` names the account (only its local part is shown).
+    /// The phone view at `now`, drawn as `displaySnapshot` draws the app's card. The brain's
+    /// session is its password sign-in: live, or signed out. `email` names the account (only its
+    /// local part is shown).
     static func view(_ evidence: PhoneEvidence, signedIn: Bool, email: String?, location: CpLocation?,
                      autoOn: Bool, now: Date) -> BrainPhoneView {
         let reading = evidence.reading
-        let state = state(reading, signedIn: signedIn, location: location, autoOn: autoOn)
+        let state = cpViewState(reading: reading.observation.provider, signedIn: signedIn, hasCredential: signedIn,
+                                expired: false, joinExpired: false, location: location, autoOn: autoOn)
         var display = cpSnapshot(state, email: email, checkedAt: HearthTimeFormatter.shortTime(reading.observedAt),
                                  now: now)
+        if signedIn {
+            display = cpApplyReadingOverlays(display, reading: reading.kept, failure: nil,
+                providerActionable: cpReadingActionable(reading.observation, hasLocation: location != nil),
+                operationPending: false, autoArmed: autoOn, signedIn: signedIn, now: now)
+            display.stale = display.stale || evidence.stale
+        }
         // `displaySnapshot`: a chosen Auto stays visible and pausable whatever the reading says.
         if autoOn {
             display.autoOn = true
             display.autoControl = .stop
         }
-        display.stale = evidence.stale
         return BrainPhoneView(state: state, display: display, observedAt: reading.observedAt)
-    }
-}
-
-extension BrainRuntime {
-    /// The entry an acting command may name now; nil until a map read has been mapped, and
-    /// while nothing is actionable.
-    func currentTarget() -> CommandTarget? {
-        phone.flatMap { BrainPhone.target($0.reading) }
-    }
-
-    /// The phone view now; nil until a map read has been mapped.
-    func phoneView(at now: Date) -> BrainPhoneView? {
-        phone.map {
-            BrainPhone.view($0, signedIn: session.isLive, email: saved?.email, location: settings.location,
-                            autoOn: runRecord?.run.armed ?? false, now: now)
-        }
-    }
-
-    /// The reads the phone view needs beside `user_status` and the place in line, made after a
-    /// map read answered: the snoozes left while a charger is offered or held, the session's
-    /// numbers while charging, and the plug counts at the saved location while a run is active.
-    /// Then the replies are mapped; a map that fails keeps the last view, marked stale.
-    func observePhone(statusJson: String, inline: String?) async {
-        guard let initial = try? cpOwnedObservation(statusJson: statusJson) else {
-            // `try?`: the reason is not needed (its text could quote the body); it is logged plainly.
-            await log.warning("phone view: ChargePoint's reply did not map; the last view is kept")
-            phone = phone?.markedStale()
-            return
-        }
-        var replies = BrainPhone.Replies(inline: inline)
-        if let token = BrainPhone.allowanceToken(initial), CpActionCall.isPathSafe(token),
-           case .ok(_, let body) = await read(.snoozeDetail(offerToken: token)) {
-            replies.allowance = (token, body)
-        }
-        if let id = initial.identity.sessionID, case .ok(_, let body) = await read(.chargingDetail(sessionId: id)) {
-            replies.charging = (id, body)
-        }
-        let location = settings.location
-        if runRecord != nil, let location {
-            replies.stations = await readPublicStations(location.bounds)
-        }
-        do {
-            let reading = try BrainPhone.reading(statusJson: statusJson, replies: replies, location: location,
-                                                 at: clock.now())
-            phone = PhoneEvidence(reading: reading, stale: false)
-        } catch {
-            await log.warning("phone view: ChargePoint's replies did not map (\(type(of: error))); the last view is kept")
-            phone = phone?.markedStale()
-        }
     }
 }

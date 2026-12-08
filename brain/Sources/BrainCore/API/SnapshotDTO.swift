@@ -89,17 +89,31 @@ struct SnapshotJSON: Encodable {
 }
 
 /// The current actionable entry, in the shape `POST /v1/command`'s `target` takes:
-/// `{"phase", "stationIds": [ids] | null, "deviceId": id | null}`.
+/// `{"phase", "stationIds": [ids] | null, "deviceId": id | null, "port": n | null,
+/// "startMs": ms | null}`. A null `stationIds` is not checked (too many to name); a null
+/// `deviceId`, `port` or `startMs` means ChargePoint names none, and must still name none.
 struct TargetJSON: Encodable {
     let target: CommandTarget
 
-    private enum CodingKeys: String, CodingKey { case phase, stationIds, deviceId }
+    private enum CodingKeys: String, CodingKey { case phase, stationIds, deviceId, port, startMs }
 
     func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(target.phase, forKey: .phase)
         try c.encodeExplicitly(target.stationIds, forKey: .stationIds)
-        try c.encodeExplicitly(target.deviceId, forKey: .deviceId)
+        try encode(target.deviceId, forKey: .deviceId, in: &c)
+        try encode(target.port, forKey: .port, in: &c)
+        try encode(target.startMs, forKey: .startMs, in: &c)
+    }
+
+    /// An unchecked part is left out; an absent one is an explicit null.
+    private func encode<Value: Encodable>(_ part: TargetPart<Value>, forKey key: CodingKeys,
+                                          in c: inout KeyedEncodingContainer<CodingKeys>) throws {
+        switch part {
+        case .unchecked: break
+        case .absent: try c.encodeNil(forKey: key)
+        case .value(let value): try c.encode(value, forKey: key)
+        }
     }
 }
 

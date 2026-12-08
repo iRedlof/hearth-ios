@@ -172,7 +172,7 @@ extension BrainRuntime {
     /// line is read too (ruling R13), once per map read.
     func observe(_ outcome: CpReadOutcome) async {
         guard case .ok(_, let body) = outcome else {
-            phone = phone?.markedStale()
+            phone = phone.markedStale()
             return
         }
         freshSessionRefusals = 0

@@ -1,0 +1,100 @@
+{
+  "display" : {
+    "account" : "person",
+    "accountName" : "person",
+    "actionLabel" : "Open",
+    "autoControl" : "disabled",
+    "autoOn" : false,
+    "bigAnswer" : "4.5",
+    "checkedAt" : "9:05 AM",
+    "floors" : [
+
+    ],
+    "freeDetail" : [
+
+    ],
+    "goToLabel" : "Go to level",
+    "goToLabelIsStatus" : false,
+    "keys" : [
+      {
+        "command" : "stop",
+        "label" : "Stop"
+      }
+    ],
+    "railHeadline" : "Charging",
+    "railNotes" : [
+      "Charging",
+      "Kia EV6"
+    ],
+    "showOpen" : false,
+    "site" : "MG1",
+    "stale" : false,
+    "stats" : [
+      {
+        "label" : "Est. distance",
+        "value" : "15 mi"
+      },
+      {
+        "label" : "Time elapsed",
+        "value" : "41m 00s"
+      },
+      {
+        "label" : "Charger",
+        "value" : "MG-29 · P3"
+      }
+    ],
+    "sub" : "6.6 kW now",
+    "subIsDeadline" : false,
+    "tone" : "orange",
+    "unit" : "kWh added",
+    "working" : false
+  },
+  "observedAt" : "2026-12-08T09:05:00-08:00",
+  "state" : {
+    "account" : {
+      "needsReauth" : false,
+      "signedIn" : true,
+      "text" : "Signed in · Join & charging expire ~2h after sign-in"
+    },
+    "autoOn" : false,
+    "charging" : {
+      "canStop" : true,
+      "charger" : "MG - 29 P3",
+      "energyKwh" : 4.5,
+      "miles" : 15.5,
+      "minutes" : 41,
+      "powerKw" : 6.6,
+      "seconds" : 2460,
+      "sessionId" : 5550001,
+      "vehicle" : "Kia EV6"
+    },
+    "floors" : [
+
+    ],
+    "location" : {
+      "address" : "1 Main St",
+      "bounds" : {
+        "neLat" : 37.4016,
+        "neLon" : -122.0306,
+        "swLat" : 37.400600000000004,
+        "swLon" : -122.0316
+      },
+      "city" : "Sunnyvale",
+      "deviceIds" : [
+        101,
+        102
+      ],
+      "label" : "",
+      "name" : "MG1",
+      "state" : "California"
+    },
+    "signedOut" : false,
+    "waitlist" : {
+      "auto" : false,
+      "kind" : "inLine",
+      "state" : "CHARGING",
+      "stations" : 0
+    }
+  },
+  "version" : 1
+}
