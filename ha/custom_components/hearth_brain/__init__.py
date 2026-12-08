@@ -1,0 +1,44 @@
+"""Hearth Brain: the companion integration of the Hearth Brain add-on (spec §5.4).
+
+- Found through the add-on's Supervisor discovery (config_flow.py).
+- Owns the `hearth_brain` entities, from one coordinator polling the add-on's snapshot.
+- Serves the allowlisted views `/api/hearth_brain/{snapshot,requests,command,credentials}`,
+  which forward to the add-on with its shared secret (views.py).
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
+
+from . import redact  # noqa: F401  (installs the redacting log filter first)
+from .const import DOMAIN
+from .coordinator import HearthBrainConfigEntry, HearthBrainCoordinator
+from .views import async_register_views
+
+PLATFORMS: Final = [Platform.BINARY_SENSOR, Platform.SENSOR]
+
+CONFIG_SCHEMA: Final = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Registers the views once, so they answer even while the entry waits to retry."""
+    async_register_views(hass)
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: HearthBrainConfigEntry) -> bool:
+    coordinator = HearthBrainCoordinator(hass, entry)
+    # Raises ConfigEntryNotReady while the add-on is down; a rediscovery reloads the entry.
+    await coordinator.async_config_entry_first_refresh()
+    entry.runtime_data = coordinator
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: HearthBrainConfigEntry) -> bool:
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

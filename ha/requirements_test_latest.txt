@@ -1,0 +1,7 @@
+# Test and lint pins for the newest Home Assistant release. `pytest-homeassistant` is Home
+# Assistant's own test package (it replaced pytest-homeassistant-custom-component in 2026.11)
+# and pins homeassistant to the same version. Bump this with each Home Assistant release.
+pytest-homeassistant==2026.12.1
+ruff==0.17.6
+mypy==2.4.1
+pytest-cov==7.1.0

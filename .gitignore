@@ -10,3 +10,13 @@ build/
 
 # SDD scratch workspace (local only)
 .superpowers/
+
+# Python (ha/ integration tests)
+ha/.venv*/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+# ha/ pins live in requirements_test*.txt; `uv run` there writes an empty lock.
+ha/uv.lock

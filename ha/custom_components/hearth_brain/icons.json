@@ -1,0 +1,23 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "signed_in": { "default": "mdi:account-check", "state": { "off": "mdi:account-off" } }
+    },
+    "sensor": {
+      "waitlist": { "default": "mdi:ev-station" },
+      "session_age": { "default": "mdi:timer-outline" },
+      "logins_today": { "default": "mdi:login" },
+      "failed_logins_today": { "default": "mdi:account-alert" },
+      "logouts_today": { "default": "mdi:logout" },
+      "requests_today": { "default": "mdi:format-list-bulleted" },
+      "finished_today": { "default": "mdi:check-circle-outline" },
+      "failed_today": { "default": "mdi:alert-circle-outline" },
+      "dropped_today": { "default": "mdi:close-circle-outline" },
+      "calls_today": { "default": "mdi:swap-horizontal" },
+      "refused_today": { "default": "mdi:cancel" },
+      "blocked_today": { "default": "mdi:shield-alert-outline" },
+      "errors_today": { "default": "mdi:alert-outline" },
+      "health": { "default": "mdi:heart-pulse" }
+    }
+  }
+}

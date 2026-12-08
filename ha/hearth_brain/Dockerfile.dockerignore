@@ -3,3 +3,6 @@
 **/.build
 **/.swiftpm
 **/.DS_Store
+# The ha/ integration test environments (local only).
+**/.venv*
+**/__pycache__

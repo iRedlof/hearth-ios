@@ -1,0 +1,317 @@
+"""Entities from the snapshot coordinator, and what happens when the add-on goes away."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from aiohttp import ClientConnectionError
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.auth.models import User
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
+
+from custom_components.hearth_brain.const import DOMAIN, ISSUE_SECRET_MISMATCH
+
+from .helpers import (
+    SECRET,
+    SNAPSHOT_URL,
+    AiohttpClientMocker,
+    MockConfigEntry,
+    assert_never_logged,
+    async_fire_time_changed,
+    make_entry,
+    setup_entry,
+    snapshot,
+)
+
+EXPECTED_STATES = {
+    "binary_sensor.hearth_brain_signed_in": STATE_ON,
+    "sensor.hearth_brain_waitlist": "#2 in line",
+    "sensor.hearth_brain_session_age": "30",
+    "sensor.hearth_brain_logins_today": "2",
+    "sensor.hearth_brain_failed_logins_today": "1",
+    "sensor.hearth_brain_logouts_today": "1",
+    "sensor.hearth_brain_requests_today": "5",
+    "sensor.hearth_brain_finished_today": "3",
+    "sensor.hearth_brain_failed_today": "1",
+    "sensor.hearth_brain_dropped_today": "1",
+    "sensor.hearth_brain_calls_today": "40",
+    "sensor.hearth_brain_refused_today": "2",
+    "sensor.hearth_brain_blocked_today": "0",
+    "sensor.hearth_brain_errors_today": "3",
+    "sensor.hearth_brain_health": "signedIn",
+}
+VIEWS = [
+    ("get", "/api/hearth_brain/snapshot"),
+    ("get", "/api/hearth_brain/requests"),
+    ("post", "/api/hearth_brain/command"),
+    ("post", "/api/hearth_brain/credentials"),
+    ("delete", "/api/hearth_brain/credentials"),
+]
+POLL = timedelta(seconds=15)
+
+
+async def set_up(
+    hass: HomeAssistant, user: User, mock: AiohttpClientMocker, **overrides: Any
+) -> MockConfigEntry:
+    mock.get(SNAPSHOT_URL, json=snapshot(**overrides))
+    entry = make_entry([user.id])
+    await setup_entry(hass, entry)
+    return entry
+
+
+async def poll(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, mock: AiohttpClientMocker, **response: Any
+) -> None:
+    """The next 15 s poll answers `response`."""
+    mock.clear_requests()
+    mock.get(SNAPSHOT_URL, **response)
+    freezer.tick(POLL)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+
+async def test_entities_have_the_planned_ids_names_and_states(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    entry = await set_up(hass, hass_admin_user, aioclient_mock)
+
+    for entity_id, state in EXPECTED_STATES.items():
+        current = hass.states.get(entity_id)
+        assert current is not None, entity_id
+        assert current.state == state, entity_id
+        assert str(current.attributes["friendly_name"]).startswith("Hearth Brain "), entity_id
+        registered = entity_registry.async_get(entity_id)
+        assert registered is not None
+        assert registered.unique_id.startswith(f"{entry.entry_id}_")
+        assert registered.config_entry_id == entry.entry_id
+    entries = er.async_entries_for_config_entry(entity_registry, entry.entry_id)
+    assert len(entries) == len(EXPECTED_STATES)
+    assert len({e.unique_id for e in entries}) == len(EXPECTED_STATES)
+
+    age = hass.states.get("sensor.hearth_brain_session_age")
+    assert age is not None
+    assert age.attributes["unit_of_measurement"] == "min"
+
+
+async def test_attributes_stay_small(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """No request log, sessions or marks in any attribute (the recorder would bloat)."""
+    await set_up(hass, hass_admin_user, aioclient_mock, alert="Sign-in rejected")
+
+    for entity_id in EXPECTED_STATES:
+        state = hass.states.get(entity_id)
+        assert state is not None
+        for value in state.attributes.values():
+            assert not isinstance(value, list | dict), (entity_id, value)
+    health = hass.states.get("sensor.hearth_brain_health")
+    assert health is not None
+    assert health.attributes["alert"] == "Sign-in rejected"
+
+
+@pytest.mark.parametrize(
+    ("spot", "expected"),
+    [
+        (None, "Not in line"),
+        ({"position": 1, "building": "MG", "chargers": 2, "joinedAt": "x"}, "#1 in line"),
+        ({"position": None, "building": "MG", "chargers": 2, "joinedAt": "x"}, "In line"),
+    ],
+)
+async def test_waitlist_state(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    spot: dict[str, Any] | None,
+    expected: str,
+) -> None:
+    await set_up(hass, hass_admin_user, aioclient_mock, spot=spot)
+
+    state = hass.states.get("sensor.hearth_brain_waitlist")
+    assert state is not None
+    assert state.state == expected
+
+
+async def test_signed_out_brain(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await set_up(
+        hass,
+        hass_admin_user,
+        aioclient_mock,
+        health="rejected",
+        sessionStart=None,
+        alert="Sign-in rejected — update the password",
+    )
+
+    signed_in = hass.states.get("binary_sensor.hearth_brain_signed_in")
+    age = hass.states.get("sensor.hearth_brain_session_age")
+    health = hass.states.get("sensor.hearth_brain_health")
+    assert signed_in is not None
+    assert age is not None
+    assert health is not None
+    assert signed_in.state == STATE_OFF
+    assert age.state == STATE_UNKNOWN
+    assert health.state == "rejected"
+    assert health.attributes["alert"] == "Sign-in rejected — update the password"
+
+
+async def test_health_is_unknown_before_the_brain_has_booted(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await set_up(hass, hass_admin_user, aioclient_mock, health=None, clockSynced=False)
+
+    health = hass.states.get("sensor.hearth_brain_health")
+    signed_in = hass.states.get("binary_sensor.hearth_brain_signed_in")
+    assert health is not None
+    assert signed_in is not None
+    assert health.state == STATE_UNKNOWN
+    assert health.attributes["clock_synced"] is False
+    assert signed_in.state == STATE_UNKNOWN
+
+
+async def test_a_malformed_figure_is_unknown_not_a_crash(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await set_up(hass, hass_admin_user, aioclient_mock, calls={"calls": "many"}, totals=None)
+
+    calls = hass.states.get("sensor.hearth_brain_calls_today")
+    requests = hass.states.get("sensor.hearth_brain_requests_today")
+    assert calls is not None
+    assert requests is not None
+    assert calls.state == STATE_UNKNOWN
+    assert requests.state == STATE_UNKNOWN
+
+
+async def test_addon_down_makes_entities_unavailable(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    hass_client: Any,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Review focus 5: never a stale "Signed in"; every view answers 503."""
+    await set_up(hass, hass_admin_user, aioclient_mock)
+    assert hass.states.get("binary_sensor.hearth_brain_signed_in").state == STATE_ON  # type: ignore[union-attr]
+
+    await poll(hass, freezer, aioclient_mock, exc=ClientConnectionError())
+    for method, path in VIEWS:
+        aioclient_mock.request(
+            method,
+            f"http://a0d7b954-hearth-brain:8099/v1/{path.split('/')[-1]}",
+            exc=ClientConnectionError(),
+        )
+
+    for entity_id in EXPECTED_STATES:
+        state = hass.states.get(entity_id)
+        assert state is not None
+        assert state.state == STATE_UNAVAILABLE, entity_id
+
+    client = await hass_client()
+    for method, path in VIEWS:
+        response = await getattr(client, method)(path, json={"command": "signIn"})
+        assert response.status == 503, path
+        assert await response.json() == {"error": "brain unreachable"}
+
+    # Back up: the entities recover on the next poll.
+    await poll(hass, freezer, aioclient_mock, json=snapshot())
+    for entity_id, expected in EXPECTED_STATES.items():
+        state = hass.states.get(entity_id)
+        assert state is not None
+        assert state.state == expected, entity_id
+    assert_never_logged(caplog, SECRET)
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"exc": TimeoutError()},
+        {"status": 500, "json": {"error": "boom"}},
+        {"status": 200, "text": "not json"},
+        {"status": 200, "json": ["not", "an", "object"]},
+    ],
+)
+async def test_any_failed_poll_makes_entities_unavailable(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    response: dict[str, Any],
+) -> None:
+    await set_up(hass, hass_admin_user, aioclient_mock)
+
+    await poll(hass, freezer, aioclient_mock, **response)
+
+    state = hass.states.get("sensor.hearth_brain_health")
+    assert state is not None
+    assert state.state == STATE_UNAVAILABLE
+
+
+async def test_coordinator_401_raises_a_repair_and_recovers(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await set_up(hass, hass_admin_user, aioclient_mock)
+    issues = ir.async_get(hass)
+
+    await poll(hass, freezer, aioclient_mock, status=401)
+    await poll(hass, freezer, aioclient_mock, status=401)
+
+    assert hass.states.get("sensor.hearth_brain_health").state == STATE_UNAVAILABLE  # type: ignore[union-attr]
+    issue = issues.async_get_issue(DOMAIN, ISSUE_SECRET_MISMATCH)
+    assert issue is not None
+    assert issue.severity is ir.IssueSeverity.ERROR
+    assert (
+        len([r for r in caplog.records if "add-on refused the shared secret" in r.getMessage()])
+        == 1
+    )
+
+    await poll(hass, freezer, aioclient_mock, json=snapshot())
+    assert hass.states.get("sensor.hearth_brain_health").state == "signedIn"  # type: ignore[union-attr]
+    assert issues.async_get_issue(DOMAIN, ISSUE_SECRET_MISMATCH) is None
+    assert_never_logged(caplog, SECRET)
+
+
+async def test_setup_retries_while_the_addon_is_down(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    aioclient_mock.get(SNAPSHOT_URL, exc=ClientConnectionError())
+    entry = make_entry([hass_admin_user.id])
+
+    await setup_entry(hass, entry)
+
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert_never_logged(caplog, SECRET)
+
+
+async def test_unload_and_reload(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    entry = await set_up(hass, hass_admin_user, aioclient_mock)
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.NOT_LOADED
+    state = hass.states.get("sensor.hearth_brain_health")
+    assert state is not None
+    assert state.state == STATE_UNAVAILABLE
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.states.get("sensor.hearth_brain_health").state == "signedIn"  # type: ignore[union-attr]
