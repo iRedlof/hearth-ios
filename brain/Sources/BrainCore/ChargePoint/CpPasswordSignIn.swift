@@ -25,7 +25,8 @@ extension CpCredentials: CustomStringConvertible, CustomDebugStringConvertible, 
 /// The outcome of one password sign-in.
 /// - `signedIn`: the reply's `sessionId`, `user.userId` and the kept cookies (`CpCookieJar`).
 /// - `rejected`: the login call answered 4xx: the credentials are refused, so stop retrying.
-/// - `blocked`: a 403 whose body names DataDome (a bot-check page instead of a sign-in).
+/// - `blocked`: a 403 whose body names DataDome or its captcha host (a bot-check page instead of a
+///   sign-in). Headers and cookies alone never make a login 403 `blocked`.
 /// - `failed`: no usable answer (network error, 5xx, redirect, unreadable reply). Retry later.
 /// The session and cookie values never appear in `description`, `debugDescription` or `dump`.
 public enum CpSignInResult: Sendable, Equatable {
@@ -120,7 +121,7 @@ private func cpSignInResult(data: Data, response: HTTPURLResponse, loginURL: URL
         return .signedIn(session: session, userId: userId, cookies: jar.cookies)
     case 300..<400:
         return .failed(reason: "ChargePoint redirected the sign-in (HTTP \(status)); not followed")
-    case 403 where cpIsDataDomeBlock(data: data, response: response):
+    case 403 where cpBodyNamesDataDome(data):
         return .blocked
     case 408:
         return .failed(reason: "timed out")
@@ -142,12 +143,20 @@ func cpIsCookieValue(_ value: String) -> Bool {
     }
 }
 
-/// Whether a 403 is DataDome's bot check rather than a refusal of the credentials: the body names
-/// DataDome or its captcha host, or the reply carries an `X-DataDome` header or sets the `datadome` cookie.
-/// The reader loop applies the same rule to read replies.
-func cpIsDataDomeBlock(data: Data, response: HTTPURLResponse) -> Bool {
+/// Whether a LOGIN 403 is DataDome's bot check rather than a refusal of the credentials: only the
+/// body decides (it names DataDome or its captcha host). ChargePoint sends `X-DataDome` and sets the
+/// `datadome` cookie on ordinary replies too, so those would turn a wrong-password 403 into a
+/// "block" the ladder retries forever (final review CRITICAL 1).
+func cpBodyNamesDataDome(_ data: Data) -> Bool {
     let body = String(decoding: data, as: UTF8.self).lowercased()
-    if body.contains("datadome") || body.contains("captcha-delivery.com") { return true }
+    return body.contains("datadome") || body.contains("captcha-delivery.com")
+}
+
+/// Whether a READ 403 is DataDome's bot check: the body names DataDome or its captcha host, or the
+/// reply carries an `X-DataDome` header or sets the `datadome` cookie. A read 403 never touches the
+/// password, so the wider rule is safe there; the login call uses `cpBodyNamesDataDome` only.
+func cpIsDataDomeBlock(data: Data, response: HTTPURLResponse) -> Bool {
+    if cpBodyNamesDataDome(data) { return true }
     let headerNames = response.allHeaderFields.keys.compactMap { ($0 as? String)?.lowercased() }
     if headerNames.contains("x-datadome") { return true }
     var jar = CpCookieJar()

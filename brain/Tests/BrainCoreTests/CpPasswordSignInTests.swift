@@ -77,17 +77,40 @@ private let loginURL = URL(string: "https://account.chargepoint.com/account/v2/d
         #expect(result == .blocked)
     }
 
+    /// ChargePoint sends `X-DataDome` and sets `datadome` on ordinary replies (the 200 sign-in sets it
+    /// too), so on the login call only the body decides: a wrong-password 403 that carries them is a
+    /// refusal, never a block the ladder would retry (final review CRITICAL 1).
     @Test(arguments: ["X-DataDome", "x-datadome", "X-DATADOME"])
-    func signIn403WithDataDomeHeaderIsBlocked(header: String) async {
-        let fake = FakeTransport.replying(403, body: "", headers: [header: "protected"])
+    func signIn403WithDataDomeHeaderAndCookieButPlainBodyIsRejected(header: String) async {
+        let fake = FakeTransport.replying(403, body: #"{"error":"invalid credentials"}"#, headers: [
+            header: "protected", "Set-Cookie": "datadome=fake-dd; Max-Age=31536000; Path=/"])
+        let result = await cpPasswordSignIn(fakeCreds, udid: fakeUdid, transport: fake.transport)
+        #expect(result == .rejected(httpCode: 403))
+    }
+
+    @Test func signIn403SettingOnlyTheDataDomeCookieIsRejected() async {
+        let fake = FakeTransport.replying(403, body: "{}", headers: ["Set-Cookie": "datadome=fake-dd; Max-Age=31536000; Path=/"])
+        let result = await cpPasswordSignIn(fakeCreds, udid: fakeUdid, transport: fake.transport)
+        #expect(result == .rejected(httpCode: 403))
+    }
+
+    @Test func signIn403BodyNamingDataDomeWithHeadersIsBlocked() async {
+        let fake = FakeTransport.replying(403, body: "<html>Please enable JS and disable any ad blocker. DataDome</html>",
+                                          headers: ["X-DataDome": "protected",
+                                                    "Set-Cookie": "datadome=fake-dd; Max-Age=31536000; Path=/"])
         let result = await cpPasswordSignIn(fakeCreds, udid: fakeUdid, transport: fake.transport)
         #expect(result == .blocked)
     }
 
-    @Test func signIn403SettingTheDataDomeCookieIsBlocked() async {
-        let fake = FakeTransport.replying(403, body: "{}", headers: ["Set-Cookie": "datadome=fake-dd; Max-Age=31536000; Path=/"])
-        let result = await cpPasswordSignIn(fakeCreds, udid: fakeUdid, transport: fake.transport)
-        #expect(result == .blocked)
+    /// The read path keeps the wider rule: a header or cookie alone marks a read 403 as blocked.
+    @Test func read403WithOnlyTheDataDomeHeaderStaysBlocked() throws {
+        let url = try #require(URL(string: "https://mc.chargepoint.com/map-prod/v2"))
+        let header = try #require(HTTPURLResponse(url: url, statusCode: 403, httpVersion: "HTTP/1.1",
+                                                  headerFields: ["X-DataDome": "protected"]))
+        let cookie = try #require(HTTPURLResponse(url: url, statusCode: 403, httpVersion: "HTTP/1.1",
+                                                  headerFields: ["Set-Cookie": "datadome=fake-dd; Path=/"]))
+        #expect(CpReadOutcome.classify(reply: (Data("{}".utf8), header), error: nil) == .blocked)
+        #expect(CpReadOutcome.classify(reply: (Data("{}".utf8), cookie), error: nil) == .blocked)
     }
 
     @Test func rateLimitedIsRetryableNotRejected() async {
