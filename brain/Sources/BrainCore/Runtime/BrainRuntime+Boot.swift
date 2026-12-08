@@ -110,7 +110,7 @@ extension BrainRuntime {
 
     // MARK: - Files
 
-    func loadCredentials(at now: Date) async -> CpCredentials? {
+    private func loadCredentials(at now: Date) async -> CpCredentials? {
         do {
             return try await credentials.load()
         } catch {

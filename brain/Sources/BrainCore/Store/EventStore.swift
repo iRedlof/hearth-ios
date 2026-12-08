@@ -50,18 +50,24 @@ public actor EventStore {
     /// Validates, redacts and records one event, in call order. Nothing is written when it
     /// throws.
     public func append(_ e: BrainEvent, at: Date) async throws {
+        try await append([e], at: at)
+    }
+
+    /// Validates, redacts and records `events` together: one transaction, so either all of them
+    /// are written or none is.
+    private func append(_ events: [BrainEvent], at: Date) async throws {
         do {
-            try StoreVocabulary.validate(e)
+            try events.forEach(StoreVocabulary.validate)
         } catch let error as EventStoreError {
             throw error.scrubbed(by: rules)
         }
-        let ticket = queue.enqueue(e, at: at)
+        let ticket = queue.enqueue(events, at: at)
         let current = await secrets()
         if current != rules.source { rules = RedactionRules(secrets: current) }
         // Secrets fetched after this append was called also cover every event queued before it.
         for entry in queue.takeThrough(ticket) {
             do {
-                try writer.write(entry.event.redacted(by: rules), at: entry.at)
+                try writer.write(entry.events.map { $0.redacted(by: rules) }, at: entry.at)
             } catch {
                 queue.record(error, for: entry.ticket)
             }
@@ -78,17 +84,11 @@ public actor EventStore {
     public func receive(id: UUID, source: String, command: String, label: String, at: Date) async throws -> Bool {
         let received = BrainEvent.requestReceived(id: id, source: source, command: command)
         let step = BrainEvent.requestStep(id: id, label: label, detail: nil, tone: "plain")
-        do {
-            try StoreVocabulary.validate(received)
-            try StoreVocabulary.validate(step)
-        } catch let error as EventStoreError {
-            throw error.scrubbed(by: rules)
-        }
         guard !accepting.contains(id), try !reader.requestExists(id) else { return false }
         accepting.insert(id)
         defer { accepting.remove(id) }
-        try await append(received, at: at)
-        try await append(step, at: at)
+        // One transaction: a failure leaves no "running" row that a retry would take for a duplicate.
+        try await append([received, step], at: at)
         return true
     }
 

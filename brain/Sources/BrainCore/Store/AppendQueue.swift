@@ -7,9 +7,10 @@ import Foundation
 /// can never land before the `requestReceived` called ahead of it (nor a logout before its
 /// login). A write error is kept for the append that owns the event and thrown to that caller.
 struct AppendQueue {
+    /// One append: its events are written together, in one transaction.
     struct Entry {
         let ticket: Int
-        let event: BrainEvent
+        let events: [BrainEvent]
         let at: Date
     }
 
@@ -17,10 +18,10 @@ struct AppendQueue {
     private var nextTicket = 0
     private var failures: [Int: any Error] = [:]
 
-    mutating func enqueue(_ event: BrainEvent, at: Date) -> Int {
+    mutating func enqueue(_ events: [BrainEvent], at: Date) -> Int {
         let ticket = nextTicket
         nextTicket += 1
-        entries.append(Entry(ticket: ticket, event: event, at: at))
+        entries.append(Entry(ticket: ticket, events: events, at: at))
         return ticket
     }
 

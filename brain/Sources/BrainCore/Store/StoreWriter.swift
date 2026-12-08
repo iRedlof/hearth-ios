@@ -18,19 +18,28 @@ struct StoreWriter {
     }()
 
     func write(_ event: BrainEvent, at: Date) throws {
-        let payload = String(decoding: try Self.encoder.encode(event), as: UTF8.self)
+        try write([event], at: at)
+    }
+
+    /// Writes `events` in one transaction: all of them, or (when one fails) none.
+    func write(_ events: [BrainEvent], at: Date) throws {
         try db.transaction {
-            try db.run(EventsTable.table.insert(
-                EventsTable.at <- at.unixMs,
-                EventsTable.day <- days.key(for: at),
-                EventsTable.kind <- event.kind,
-                EventsTable.ok <- Self.loginOK(event),
-                EventsTable.host <- event.host?.rawValue,
-                EventsTable.requestID <- event.requestID?.uuidString,
-                EventsTable.payload <- payload
-            ))
-            try project(event, at: at)
+            for event in events { try insert(event, at: at) }
         }
+    }
+
+    private func insert(_ event: BrainEvent, at: Date) throws {
+        let payload = String(decoding: try Self.encoder.encode(event), as: UTF8.self)
+        try db.run(EventsTable.table.insert(
+            EventsTable.at <- at.unixMs,
+            EventsTable.day <- days.key(for: at),
+            EventsTable.kind <- event.kind,
+            EventsTable.ok <- Self.loginOK(event),
+            EventsTable.host <- event.host?.rawValue,
+            EventsTable.requestID <- event.requestID?.uuidString,
+            EventsTable.payload <- payload
+        ))
+        try project(event, at: at)
     }
 
     private static func loginOK(_ event: BrainEvent) -> Bool? {

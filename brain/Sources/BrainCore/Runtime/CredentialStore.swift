@@ -63,6 +63,12 @@ public actor CredentialStore {
         try write(StoredCredentials(revision: UUID().uuidString, credentials: nil))
     }
 
+    /// Drops the in-memory copy, so the next read goes to the file (tests use it to simulate a
+    /// file damaged behind the brain's back).
+    func invalidateCache() {
+        cached = nil
+    }
+
     // MARK: - File
 
     private func stored() throws -> StoredCredentials {

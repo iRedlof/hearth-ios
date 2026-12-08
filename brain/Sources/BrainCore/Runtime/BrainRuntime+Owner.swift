@@ -15,6 +15,9 @@ public enum BrainRequestSource: String, Sendable, CaseIterable {
 
 // The owner's entries: "Sign in now", saving and forgetting the credentials.
 extension BrainRuntime {
+    /// The alert while credentials saved by the owner cannot be read back.
+    public static let unreadableCredentialsAlert = "Couldn't read the saved ChargePoint details — enter them again"
+
     /// The owner's "Sign in now", logged as a `signIn` request: received → the sign-in call →
     /// finished (or failed, with the reason). `acceptSignIn` then `runSignIn`; a request id the
     /// store already has is not run again.
@@ -70,11 +73,30 @@ extension BrainRuntime {
     /// Hands credentials saved since the last step to the machine (under the gate, from `step`):
     /// `reconcile` sees the new revision and signs in. Before boot the boot itself loads them;
     /// during a hold the end of the hold reconciles.
+    ///
+    /// When they cannot be read back, nothing is forgotten: the machine keeps its state (and the
+    /// session it has), the owner is told once (`unreadableCredentialsAlert`, an error event),
+    /// and the next step tries again.
     func applySavedCredentialsIfChanged() async {
         guard credentialsChanged else { return }
-        credentialsChanged = false
         let now = clock.now()
-        saved = await loadCredentials(at: now)
+        let loaded: CpCredentials?
+        do {
+            loaded = try await credentials.load()
+        } catch {
+            guard !credentialsUnreadable else { return }
+            credentialsUnreadable = true
+            await log.error("The saved credentials could not be read back (\(error)); keeping the current sign-in")
+            await raise(Self.unreadableCredentialsAlert)
+            return
+        }
+        credentialsChanged = false
+        if credentialsUnreadable {
+            credentialsUnreadable = false
+            if lastAlert == Self.unreadableCredentialsAlert { lastAlert = nil }
+            await log.info("The saved credentials can be read again")
+        }
+        saved = loaded
         guard signInState != nil, signInState?.holdUntil == nil else { return }
         await reconcile(at: now)
     }

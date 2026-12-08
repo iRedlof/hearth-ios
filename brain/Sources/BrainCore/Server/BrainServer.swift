@@ -144,6 +144,10 @@ public struct BrainServer: Sendable {
         }
         var configuration = ServiceGroupConfiguration(services: services, logger: logger)
         configuration.maximumGracefulShutdownDuration = settings.shutdownGrace
+        // When cancelled work is still running after `cancellationGrace`, ServiceLifecycle ends the
+        // process with a `fatalError` ("Cancellation took longer than allowed"), about 9 s after the
+        // SIGTERM. Accepted: the Supervisor would SIGKILL at 10 s anyway, and every /data write is
+        // atomic (rename) and the store is WAL, so a crash there leaves every file consistent.
         configuration.maximumCancellationDuration = settings.cancellationGrace
         return configuration
     }

@@ -89,10 +89,15 @@ public actor BrainRuntime {
     var directorySyncSkipLogged = false
     /// Credentials were saved since the last step (`saveCredentials`); the next step applies them.
     var credentialsChanged = false
+    /// The credentials saved since could not be read back (reported once, retried every step).
+    var credentialsUnreadable = false
 
     private var gateBusy = false
     private var gateWaiters: [CheckedContinuation<Void, Never>] = []
     private var nap: Task<Void, Error>?
+    /// A `wakeEarly()` that came while no nap was running (during a tick): the next sleep is
+    /// skipped, so the wake is never lost.
+    private var wakePending = false
     private var looping = false
 
     /// `store` must have been opened with `secrets` as its secret source (`{ await secrets.all() }`),
@@ -192,6 +197,11 @@ public actor BrainRuntime {
 
     /// Sleeps until `wake`, or until `wakeEarly()`. Throws when the task is cancelled.
     private func sleep(until wake: Date) async throws {
+        if wakePending {
+            wakePending = false
+            try Task.checkCancellation()
+            return
+        }
         let clock = self.clock
         let sleeper = Task { try await clock.sleep(until: wake) }
         nap = sleeper
@@ -207,8 +217,13 @@ public actor BrainRuntime {
     }
 
     /// Cuts the loop's sleep short so it re-plans at once (after the owner changed something).
+    /// Called during a tick (no nap yet), it makes the next sleep return at once instead.
     func wakeEarly() {
-        nap?.cancel()
+        if let nap {
+            nap.cancel()
+        } else {
+            wakePending = true
+        }
     }
 
     // MARK: - One at a time
