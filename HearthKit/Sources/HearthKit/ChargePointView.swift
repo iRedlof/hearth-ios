@@ -158,6 +158,20 @@ public func cpCountdownInterval(until deadline: Date, now: Date = Date()) -> Clo
 /// "app" can only mean that one, and it is short enough to share a row on one line
 /// ("Open ChargePoint" wrapped beside "Leave").
 public let cpOpenAppKeyLabel = "Open app"
+
+/// ChargePoint's own app, which every "Open app" key opens (`chargepoint://`).
+public let cpAppScheme = "chargepoint"
+/// ChargePoint's App Store page, opened when the app isn't installed.
+public let cpAppStoreURL = URL(string: "https://apps.apple.com/app/id356866743")!
+
+/// Where Hearth sends a link it was opened with, in order of preference, when the link belongs to
+/// another app. A widget or Live Activity link always launches Hearth first (WidgetKit can't open
+/// another app itself), so Hearth hands `chargepoint://…` on to ChargePoint, else its App Store page.
+/// nil: the link is Hearth's own.
+public func cpExternalOpenTargets(for url: URL) -> [URL]? {
+    guard url.scheme?.lowercased() == cpAppScheme else { return nil }
+    return [url, cpAppStoreURL]
+}
 /// What VoiceOver says for that key: off the card, the app has to be named.
 public let cpOpenAppKeySpokenLabel = "Open the ChargePoint app"
 /// The longest label that fits half the key row on one line at the standard text size
