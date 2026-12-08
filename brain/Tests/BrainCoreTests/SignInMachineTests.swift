@@ -284,6 +284,22 @@ private func persisted(_ machine: SignInMachine) throws -> SignInMachine {
         #expect(machine.lapse(host: .map, at: t0 + 3700) == .signInAt(t0 + 620 + 3600))
     }
 
+    @Test func capHoldsWhenTheClockStepsBack() {
+        var machine = SignInMachine(hasCredentials: true)
+        _ = machine.result(signedIn, attempt: started(machine.signInNow(at: t0)), at: t0)
+        for minute in [10, 20, 30, 40] {
+            let at = t0 + Double(minute * 60)
+            _ = machine.result(signedIn, attempt: started(machine.lapse(host: .map, at: at)), at: at)
+        }
+
+        // The clock steps back 2 h (say, a boot before NTP sync): the five sign-ins still count.
+        let back = t0 + 2400 - 7200
+        #expect(machine.lapse(host: .map, at: back) == .signInAt(t0 + 3600))
+        #expect(machine.health == .capped)
+        #expect(machine.signInNow(at: back + 60) == .signInAt(t0 + 3600))
+        #expect(machine.resume(at: back + 120) == .signInAt(t0 + 3600))
+    }
+
     // MARK: Scheduling contract
 
     @Test func noneKeepsTheWaitingSignInAndItsTimerStillWorks() {
@@ -324,6 +340,33 @@ private func persisted(_ machine: SignInMachine) throws -> SignInMachine {
         _ = started(machine.signInNow(at: t0))
         #expect(machine.lapse(host: .map, at: t0 + 59) == .none)
         #expect(isSignInNow(machine.lapse(host: .map, at: t0 + 60)))
+    }
+
+    @Test func aClockStepBackLosesTheRunningAttempt() {
+        var machine = SignInMachine(hasCredentials: true)
+        let first = started(machine.signInNow(at: t0))
+
+        // The clock steps back 1 h while the sign-in runs: it can no longer time out, so it is lost.
+        let second = started(machine.signInNow(at: t0 - 3600))
+        #expect(second != first)
+        #expect(machine.result(signedIn, attempt: first, at: t0 - 3599) == .discardResult)
+    }
+
+    @Test func resumeDrivesASignInAfterALostRetry() {
+        var machine = SignInMachine(hasCredentials: true)
+        let a1 = started(machine.signInNow(at: t0))
+        _ = machine.result(timedOut, attempt: a1, at: t0)
+        _ = started(machine.scheduledSignInDue(at: t0 + 20))
+        // The retry's result is lost; a stray timer finds it lost and nothing waits.
+        #expect(machine.scheduledSignInDue(at: t0 + 100) == .none)
+        #expect(machine.health == .retrying)
+
+        #expect(isSignInNow(machine.resume(at: t0 + 200)))
+    }
+
+    @Test func resumeWhileSignedInDoesNothing() {
+        var machine = signedInMachine(at: t0)
+        #expect(machine.resume(at: t0 + 60) == .none)
     }
 
     @Test func signInNowOverridesAWaitingRetry() {

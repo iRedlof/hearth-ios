@@ -22,17 +22,20 @@ public struct SignInAttemptID: RawRepresentable, Hashable, Sendable, Codable {
 /// The runtime keeps **one** sign-in timer and never signs in on it directly: when it fires, the
 /// runtime calls `scheduledSignInDue(at:)` and does what that returns. So a timer that is early,
 /// late or no longer wanted is harmless.
+/// Only `signInAt` and `alertAndSignInAt` change the timer. Every other case keeps it as it is
+/// (a kept timer that is no longer wanted gets `.none` from `scheduledSignInDue(at:)`).
 /// - `signInNow(attempt:)`: start one password sign-in now; report it with
-///   `result(_:attempt:at:)` using this attempt id.
+///   `result(_:attempt:at:)` using this attempt id. Keeps the timer.
 /// - `signInAt(date)`: set the timer to `date`, replacing any earlier one.
 /// - `alertAndSignInAt(text, date)`: tell the owner `text` now (time-sensitive push), and set the
 ///   timer to `date`, replacing any earlier one.
-/// - `alert(text)`: tell the owner `text` now. No sign-in follows.
+/// - `alert(text)`: tell the owner `text` now. No sign-in follows. Keeps the timer.
 /// - `signInWhenAccountNeeded`: the account host lapsed; call `accountCallDue(at:)` before the
-///   next call that needs the account host.
+///   next call that needs the account host. Keeps the timer.
 /// - `discardResult`: the result belonged to an attempt that is no longer wanted (superseded,
-///   timed out or its credentials forgotten). Drop its session and cookies; change nothing else.
-/// - `none`: nothing new. Keep the timer you have, if any.
+///   timed out, lost to a clock step or its credentials forgotten). Drop its session and cookies;
+///   change nothing else. Keeps the timer.
+/// - `none`: nothing new. Keeps the timer.
 public enum SignInAction: Equatable, Sendable {
     case signInNow(attempt: SignInAttemptID)
     case signInAt(Date)
@@ -84,6 +87,10 @@ public enum SignInPolicy {
 ///   them into the event store after each call.
 /// - After a restart (and on first boot), call `resume(at:)`.
 /// - Act on every `SignInAction` as documented there.
+/// - Call `credentialsChanged(at:)` only when the stored credentials actually changed, never on
+///   every boot or options reload: it restarts the ladder and starts a sign-in.
+/// - Never replace a corrupt or unreadable state file with a fresh `SignInMachine` that loses the
+///   attempt history: the hourly cap depends on it.
 ///
 /// It never holds a secret. A `.signedIn` result's session and cookies belong to the runtime;
 /// the machine only notes when the session began.
@@ -168,7 +175,7 @@ public struct SignInMachine: Sendable, Codable, Equatable {
 
     /// After a restart or on first boot. A sign-in that was running when the brain stopped
     /// counts as a failure (it was counted when it started); a waiting one is re-armed or started;
-    /// a machine that never signed in signs in.
+    /// a machine that is not signed in, with nothing running or waiting, signs in.
     public mutating func resume(at: Date) -> SignInAction {
         if running != nil {
             running = nil
@@ -176,7 +183,9 @@ public struct SignInMachine: Sendable, Codable, Equatable {
             return canSignIn ? scheduleRetry(at: at, health: .retrying) : .none
         }
         if nextSignInAt != nil { return scheduledSignInDue(at: at) }
-        return health == .signingIn ? startSignIn(at: at) : .none
+        // Not signed in and nothing running or waiting (first boot, or a retry whose result was
+        // lost): sign in, cap permitting.
+        return canSignIn && health != .signedIn ? startSignIn(at: at) : .none
     }
 
     /// The result of the sign-in started as `attempt`. A result for any other attempt changes
@@ -251,9 +260,11 @@ public struct SignInMachine: Sendable, Codable, Equatable {
         sessionStartedAt.map { max(0, at.timeIntervalSince($0)) } ?? 0
     }
 
-    /// A sign-in with no result within `attemptTimeout` is lost; it stays counted toward the cap.
+    /// A sign-in with no result within `attemptTimeout`, or one that started "after" `at` (the
+    /// clock stepped back, so it could never time out), is lost. It stays counted toward the cap.
     private mutating func forgetLostAttempt(at: Date) {
-        if let current = running, at >= current.startedAt + SignInPolicy.attemptTimeout { running = nil }
+        guard let current = running else { return }
+        if at >= current.startedAt + SignInPolicy.attemptTimeout || at < current.startedAt { running = nil }
     }
 
     /// Starts a sign-in now, or makes it wait until the hourly cap allows one.
@@ -300,9 +311,10 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     }
 
     /// When the cap is reached at `at`: the time the oldest counted sign-in leaves the rolling
-    /// hour. Nil when a sign-in at `at` is allowed.
+    /// hour. Nil when a sign-in at `at` is allowed. There is no upper bound: after the clock steps
+    /// back, sign-ins stamped "in the future" still count until they age out.
     private func capRelease(at: Date) -> Date? {
-        let inWindow = attempts.filter { $0 > at - SignInPolicy.capWindow && $0 <= at }.sorted()
+        let inWindow = attempts.filter { $0 > at - SignInPolicy.capWindow }.sorted()
         guard inWindow.count >= SignInPolicy.hourlyCap else { return nil }
         return inWindow[inWindow.count - SignInPolicy.hourlyCap] + SignInPolicy.capWindow
     }
