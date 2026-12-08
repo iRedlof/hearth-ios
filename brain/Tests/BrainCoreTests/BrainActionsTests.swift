@@ -458,7 +458,8 @@ import Testing
         defer { h.cleanup() }
         h.stub.setDefault(.userStatus, .http(200, body: StubBodies.acceptPending))
         let before = h.stub.requests.count
-        for kind in BrainCommandKind.allCases where kind.action == nil && kind != .signIn {
+        for kind in BrainCommandKind.allCases where kind.action == nil && kind != .signIn
+            && !BrainCommandKind.auto.contains(kind) {
             let row = try await run(h, kind)
             #expect(row.outcome == "failed")
         }

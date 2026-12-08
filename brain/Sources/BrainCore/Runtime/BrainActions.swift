@@ -33,17 +33,23 @@ extension BrainRuntime {
     /// before the API answers 202. Returns false when the store already has this id: the caller
     /// must not run it again.
     public func acceptCommand(_ command: BrainCommand) async throws -> Bool {
-        try await store.receive(id: command.requestId, source: command.source.rawValue,
-                                command: command.kind.rawValue, label: "Received from \(command.source.title)",
-                                at: clock.now())
+        let fresh = try await store.receive(id: command.requestId, source: command.source.rawValue,
+                                            command: command.kind.rawValue,
+                                            label: "Received from \(command.source.title)", at: clock.now())
+        if fresh { ownerCommandReceived(command) }
+        return fresh
     }
 
-    /// Runs an accepted command under the gate and finishes its row.
+    /// Runs an accepted command under the gate and finishes its row: an acting command through
+    /// `perform`, then what it means for the run (`followCommand`); `autoOn` / `autoOff` through
+    /// `setAuto`. Auto takes no step while an owner command waits (`AutoState.ownerPending`).
     public func runCommand(_ command: BrainCommand) async {
         await exclusively {
-            let outcome = await perform(command)
+            let outcome = BrainCommandKind.auto.contains(command.kind) ? await setAuto(command) : await perform(command)
             await finishRequest(command.requestId, outcome)
             await tellOutcome(command, outcome)
+            await followCommand(command, outcome)
+            ownerCommandDone(command)
         }
         wakeEarly()
     }
@@ -272,13 +278,15 @@ extension BrainRuntime {
     /// above all). A map 401 here is a lapse like any other.
     private func reReadAfterAction() async {
         guard session.isLive, !Task.isCancelled else { return }
+        let readAt = clock.now()
         let outcome = await read(.userStatus)
-        schedule = schedule?.afterMap(at: clock.now())
+        schedule = schedule?.afterMap(at: readAt)
         if outcome == .unauthorized {
             _ = await lapse(.map)
             return
         }
         await observe(outcome)
+        planRunReads(after: outcome, readAt: readAt)
     }
 
     /// One ChargePoint call made for `actionRequest`, as its step: "map host · user status · 200 ·

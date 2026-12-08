@@ -267,6 +267,8 @@ import Testing
         #expect(await h.runtime.runRecord == record)
         #expect(!h.logs.lines.contains { $0.contains("not started") })
         #expect(h.logs.lines.contains { $0.contains("run.json") && $0.contains("could not be flushed") })
+        // No reading yet: the first one judges a restored run (Task 5 ends one ChargePoint does not show).
+        h.stub.setDefault(.userStatus, .offline(.notConnectedToInternet))
         let after = try await h.restarted()
         await after.runtime.tick()
         #expect(await after.runtime.runRecord == record)

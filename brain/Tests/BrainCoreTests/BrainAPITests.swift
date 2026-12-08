@@ -83,6 +83,8 @@ import Testing
         #expect(Set(step.keys) == DashboardSnapshot.stepKeys)
         #expect(step["detail"] is NSNull, "a missing optional is an explicit null")
         #expect(json["runDevice"] is NSNull)
+        // What this brain supports, so a client enables Auto only when the brain has it.
+        #expect(json["capabilities"] as? [String: Bool] == ["auto": true])
     }
 
     @Test func snapshotBeforeBootHasExplicitNulls() async throws {
@@ -123,19 +125,20 @@ import Testing
     }
 
     /// Before boot the brain is watch-only: every acting command is 409 watch-only and Auto is
-    /// 409 not-yet, whatever else the body holds; nothing is recorded or sent.
+    /// 503 brain starting, whatever else the body holds; nothing is recorded or sent.
     @Test func actingCommandsBeforeBootAre409WatchOnly() async throws {
         let h = try await APIHarness.make()
         defer { h.cleanup() }
         let refusals = ["join": "watch-only", "leave": "watch-only", "accept": "watch-only",
                         "snooze": "watch-only", "still": "watch-only", "done": "watch-only",
-                        "rejoin": "watch-only", "autoOn": "not-yet", "autoOff": "not-yet"]
+                        "rejoin": "watch-only", "autoOn": "brain starting", "autoOff": "brain starting"]
         try await h.test { client in
             for (command, error) in refusals {
                 let body = jsonBody(["command": command, "source": "dashboard", "requestId": UUID().uuidString])
                 try await client.execute(uri: "/v1/command", method: .post, headers: authorized(),
                                          body: body) { response in
-                    #expect(response.status == .conflict, "\(command)")
+                    #expect(response.status == (error == "brain starting" ? .serviceUnavailable : .conflict),
+                            "\(command)")
                     #expect(response.text == #"{"error":"\#(error)"}"#, "\(command)")
                 }
             }

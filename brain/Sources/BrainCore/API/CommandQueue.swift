@@ -26,7 +26,7 @@ public enum BrainCommandKind: String, Sendable, CaseIterable {
     /// The commands that answer what the owner was shown, so they may name it (`CommandTarget`).
     public static let targeted: Set<BrainCommandKind> = [.accept, .snooze, .rejoin, .still, .done]
 
-    /// Auto's commands: not run until Auto exists (Phase 2 Task 5).
+    /// Auto's commands: they arm or disarm the run, and call no ChargePoint endpoint.
     public static let auto: Set<BrainCommandKind> = [.autoOn, .autoOff]
 
     /// The owner's watch-only switch.

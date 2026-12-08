@@ -20,6 +20,8 @@ public struct BrainRuntimeConfig: Sendable {
     /// When watch-only began (`DeviceIdentity.createdAt` in production); nil: the first boot of
     /// this process.
     public let watchOnlySince: Date?
+    /// The map read's cadence while a run is active (the add-on's read-rate options).
+    public let runCadence: RunCadence
     /// The directory fsync behind every /data write (a seam for tests).
     var directorySync: OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync
     /// The file operations behind settings.json and run.json (a seam for tests).
@@ -32,7 +34,8 @@ public struct BrainRuntimeConfig: Sendable {
         clockSync: any BrainClockSync = SystemClockSync(),
         logSink: @escaping BrainLog.Sink = BrainLog.standardOutput,
         logLevel: BrainLog.Level = .info,
-        watchOnlySince: Date? = nil
+        watchOnlySince: Date? = nil,
+        runCadence: RunCadence = RunCadence()
     ) {
         self.dataDirectory = dataDirectory
         self.timeZone = timeZone
@@ -41,6 +44,7 @@ public struct BrainRuntimeConfig: Sendable {
         self.logSink = logSink
         self.logLevel = logLevel
         self.watchOnlySince = watchOnlySince
+        self.runCadence = runCadence
     }
 }
 
@@ -50,10 +54,11 @@ public struct BrainRuntimeConfig: Sendable {
 ///   `SignInMachine`, rolls the cookie jar from every reply and keeps it in `session.json`.
 /// - Reads the map host's `user_status` every 5 min and the account host's profile every 30
 ///   min (spec §5.3, no run), records every call, and shows a waitlist joined elsewhere as
-///   "seen, not owned".
+///   "seen, not owned". During a run the map read follows the run's cadence (`RunCadence`).
 /// - **Acts only when asked and never while watch-only is on**: join, leave, accept, snooze,
-///   unsnooze, still and done are sent only by `perform(_:)` for one owner command
-///   (`BrainActions.swift`), and only when `actsAllowed`.
+///   unsnooze, still and done are sent only by `perform(_:)`, for one owner command
+///   (`BrainActions.swift`) or one step of Auto, which the owner turned on for the run
+///   (`BrainRuntime+Auto.swift`), and only when `actsAllowed`.
 /// - Prunes event detail daily at 03:00 local time.
 ///
 /// Every ChargePoint call goes through the injected `transport`: production must pass
@@ -135,6 +140,8 @@ public actor BrainRuntime {
     /// How the owner's last action ended, in plain words; the snapshot shows it when no other
     /// alert stands.
     var actionAlert: String?
+    /// What Auto and the run keep in memory between readings (`BrainRuntime+Auto.swift`).
+    var auto = AutoState()
 
     private var gateBusy = false
     private var gateWaiters: [CheckedContinuation<Void, Never>] = []
@@ -216,6 +223,7 @@ public actor BrainRuntime {
         if !Task.isCancelled { await fireTimerIfDue() }
         if !Task.isCancelled { await readMapIfDue() }
         if !Task.isCancelled { await reviveLostSession() }
+        if !Task.isCancelled { await advanceRun() }
         if !Task.isCancelled { await readAccountIfDue() }
         if !Task.isCancelled { await reviveLostSession() }
         if !Task.isCancelled { await pruneIfDue() }
@@ -231,6 +239,8 @@ public actor BrainRuntime {
             due.append(schedule.nextPrune)
             if session.isLive { due += [schedule.nextMap, schedule.nextAccount] }
         }
+        // A reading Auto has not seen yet (the re-read after its own step) is taken at once.
+        if auto.pending != nil { due.append(now) }
         if let hold = signInState?.holdUntil {
             due.append(hold)
         } else if let timer = signInTimer {
