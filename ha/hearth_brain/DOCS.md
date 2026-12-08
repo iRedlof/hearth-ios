@@ -122,7 +122,8 @@ If `settings.json` is damaged, the brain keeps it as `settings.json.corrupt`, sa
 the **Log** tab, and goes on watch-only with the default settings until you save them again.
 If `run.json` is damaged, it is kept as `run.json.corrupt` and there is no run (Auto is off).
 A file the brain can't read, or one written by a newer version of the add-on, is left where it
-is; the brain is then watch-only with no run until the file is saved again.
+is; the brain is then watch-only with no run until the file is saved again. Before it saves
+over a newer version's file, it keeps that file as `settings.json.newer` (or `run.json.newer`).
 If turning watch-only on can't be saved (a full disk), the old `settings.json` is set aside as
 `settings.json.unsaved`, so the brain is still watch-only after a restart.
 

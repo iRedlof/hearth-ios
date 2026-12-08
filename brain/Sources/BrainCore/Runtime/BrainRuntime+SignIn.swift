@@ -167,6 +167,18 @@ extension BrainRuntime {
 
     /// Logs, once per process, that the /data filesystem does not fsync directories (the files
     /// are written; only the rename's durability across a power cut is not guaranteed).
+    /// Runs a rename or removal under /data. One whose only failure is the directory flush after
+    /// it has happened: that is a warning (it may not survive a power cut), not a failure. Any
+    /// other error is thrown.
+    func landed(_ name: String, _ change: () throws -> OwnerOnlyFile.WriteReport) async throws {
+        do {
+            await note(try change())
+        } catch BrainFileError.notFlushed(_, let code) {
+            await log.warning("\(name) is changed, but the data directory could not be flushed (errno \(code)); "
+                + "the change may not survive a power cut")
+        }
+    }
+
     func note(_ report: OwnerOnlyFile.WriteReport) async {
         guard let code = report.directorySyncSkipped, !directorySyncSkipLogged else { return }
         directorySyncSkipLogged = true

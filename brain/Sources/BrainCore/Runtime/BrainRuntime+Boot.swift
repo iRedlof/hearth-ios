@@ -160,7 +160,9 @@ extension BrainRuntime {
             return state
         case .damaged(let reason):
             do {
-                try OwnerOnlyFile.moveAside(paths.signIn, to: paths.signInAside)
+                try await landed("signin.json") {
+                    try OwnerOnlyFile.moveAside(paths.signIn, to: paths.signInAside, directorySync: config.directorySync)
+                }
             } catch {
                 await log.error("Could not keep the damaged sign-in state aside: \(error)")
             }

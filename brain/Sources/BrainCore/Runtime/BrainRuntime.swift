@@ -90,6 +90,12 @@ public actor BrainRuntime {
     var keptFilesLoaded = false
     /// Watch-only on was asked for before boot: applied right after the files are loaded.
     var pendingWatchOnlyOn = false
+    /// Boot found a newer brain's settings.json / run.json: the first save keeps it as `.newer`.
+    var settingsNewerOnDisk = false
+    var runNewerOnDisk = false
+    /// Test seam: awaited at boot right after settings.json and run.json are adopted, before
+    /// anything else can suspend (where an acting command could first see them).
+    var keptFilesLoadedHook: (@Sendable () async -> Void)?
     /// What the owner was last told. A sign-in alert ends with its cause (`clearSignInAlert`).
     var lastAlert: String?
     var bootedAt: Date?

@@ -11,6 +11,9 @@ public enum BrainFileError: Error, Equatable, Sendable {
     case cannotWrite(path: String, errno: Int32)
     case cannotRead(path: String, reason: String)
     case cannotRemove(path: String, reason: String)
+    /// The write, rename or removal is in place, but the directory flush after it failed
+    /// (`path` is the directory): the change may not survive a power cut.
+    case notFlushed(path: String, errno: Int32)
 }
 
 /// Files that hold secrets or the brain's state (credentials.json, session.json, signin.json,
@@ -67,16 +70,16 @@ enum OwnerOnlyFile {
 
     /// Flushes the directory entry, so the rename itself survives a power cut. Returns the
     /// `errno` when the filesystem does not support it (`unsupportedDirectorySync`); any other
-    /// failure is thrown (the new contents are in place, but not known to be durable).
+    /// failure is thrown as `notFlushed` (the change is in place, but not known to be durable).
     private static func syncDirectory(of url: URL, sync: DirectorySync) throws -> Int32? {
         let directory = url.deletingLastPathComponent().path
         let fd = open(directory, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-        guard fd >= 0 else { throw BrainFileError.cannotWrite(path: directory, errno: errno) }
+        guard fd >= 0 else { throw BrainFileError.notFlushed(path: directory, errno: errno) }
         let failure = sync(fd)
         close(fd)
         if failure == 0 { return nil }
         if unsupportedDirectorySync.contains(failure) { return failure }
-        throw BrainFileError.cannotWrite(path: directory, errno: failure)
+        throw BrainFileError.notFlushed(path: directory, errno: failure)
     }
 
     /// The file's contents, or nil when it does not exist. A file left looser than 0600 (by an

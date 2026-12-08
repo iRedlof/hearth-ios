@@ -63,9 +63,3 @@ public struct RunRecord: Codable, Sendable, Equatable {
 public struct RunRecordInvalid: Error, Equatable, Sendable {
     public let reason: String
 }
-
-/// Settings and the run are not loaded until the brain boots (after the clock is synchronized):
-/// a change before then would overwrite the saved files from the in-memory defaults.
-public struct BrainStarting: Error, Equatable, Sendable, CustomStringConvertible {
-    public var description: String { "The brain is starting; try again shortly" }
-}

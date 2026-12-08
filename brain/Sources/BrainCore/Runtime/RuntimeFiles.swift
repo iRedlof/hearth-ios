@@ -124,10 +124,14 @@ struct RuntimePaths: Sendable {
     /// Where settings.json goes when watch-only on could not be saved over it (no file reads as
     /// the defaults: watch-only).
     let settingsUnsaved: URL
+    /// Where a newer brain's settings.json is kept before this brain first saves over it.
+    let settingsNewer: URL
     let run: URL
     let runAside: URL
     /// Where an ended run's file goes when it cannot be removed (never read back).
     let runEnded: URL
+    /// Where a newer brain's run.json is kept before this brain first saves over it.
+    let runNewer: URL
 
     init(directory: URL) {
         session = directory.appendingPathComponent("session.json")
@@ -136,9 +140,11 @@ struct RuntimePaths: Sendable {
         settings = directory.appendingPathComponent("settings.json")
         settingsAside = directory.appendingPathComponent("settings.json.corrupt")
         settingsUnsaved = directory.appendingPathComponent("settings.json.unsaved")
+        settingsNewer = directory.appendingPathComponent("settings.json.newer")
         run = directory.appendingPathComponent("run.json")
         runAside = directory.appendingPathComponent("run.json.corrupt")
         runEnded = directory.appendingPathComponent("run.json.ended")
+        runNewer = directory.appendingPathComponent("run.json.newer")
     }
 }
 

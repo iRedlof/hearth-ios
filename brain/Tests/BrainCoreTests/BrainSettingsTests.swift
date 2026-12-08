@@ -234,6 +234,9 @@ import Testing
         on.watchOnly = true
         await #expect(throws: BrainFileError.self) { try await h.runtime.saveSettings(on) }
         #expect(await h.runtime.settings.watchOnly, "watch-only on applies even when it cannot be saved")
+        // The unreadable thing in its place was set aside (a restart could not trust it); block again.
+        #expect(FileManager.default.fileExists(atPath: h.file("settings.json.unsaved").path))
+        try FileManager.default.createDirectory(at: h.file("settings.json"), withIntermediateDirectories: false)
 
         var offAgain = on
         offAgain.watchOnly = false

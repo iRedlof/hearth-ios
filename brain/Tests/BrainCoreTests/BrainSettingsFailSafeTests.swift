@@ -29,7 +29,7 @@ import Testing
                 let report = try system.write(data, url, sync)
                 if writeLandsThenFails.contains(url.lastPathComponent) {
                     // The rename landed; the directory flush then failed.
-                    throw BrainFileError.cannotWrite(path: url.deletingLastPathComponent().path, errno: EIO)
+                    throw BrainFileError.notFlushed(path: url.deletingLastPathComponent().path, errno: EIO)
                 }
                 return report
             },
@@ -63,6 +63,7 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: h.file("settings.json").path))
         #expect(FileManager.default.fileExists(atPath: h.file("settings.json.unsaved").path))
         #expect(h.logs.lines.contains { $0.contains("set aside as settings.json.unsaved") })
+        #expect(!h.logs.lines.contains { $0.contains("not applied now") }, "watch-only on is applied now")
 
         let after = try await h.restarted()
         await after.runtime.tick()
@@ -113,6 +114,87 @@ import Testing
         let line = try #require(h.logs.lines.first { $0.contains("may not have been saved") })
         #expect(line.contains("may only apply after a restart"))
         #expect(try h.events(kind: "error").contains { $0.contains("Settings may not have been saved") })
+    }
+
+    /// The file on disk turned unreadable, or a newer brain's, after boot: a restart may read it
+    /// as watch-only off (once readable, or by the newer brain), so it is set aside too.
+    @Test(arguments: ["unreadable", "newer"])
+    func watchOnlyOnThatCannotBeSavedSetsAsideAnUntrustedFile(disk: String) async throws {
+        let h = try await RuntimeHarness.make(keptFiles: Self.faults(write: ["settings.json"]))
+        defer { h.cleanup() }
+        try Self.write(Self.off, to: h.file("settings.json"))
+        await h.runtime.tick()
+        try FileManager.default.removeItem(at: h.file("settings.json"))
+        if disk == "unreadable" {
+            try FileManager.default.createDirectory(at: h.file("settings.json"), withIntermediateDirectories: false)
+        } else {
+            try Data(#"{"version":2,"watchOnly":false}"#.utf8).write(to: h.file("settings.json"))
+        }
+
+        try await h.runtime.setWatchOnly(true)
+        #expect(!FileManager.default.fileExists(atPath: h.file("settings.json").path))
+        #expect(FileManager.default.fileExists(atPath: h.file("settings.json.unsaved").path))
+    }
+
+    /// Any failed save that keeps watch-only on checks the disk, not only `setWatchOnly(true)`:
+    /// memory can be on (the defaults, after an unreadable file) while the disk says off.
+    @Test func anyFailedSaveWithWatchOnlyOnChecksTheDisk() async throws {
+        let h = try await RuntimeHarness.make(keptFiles: Self.faults(write: ["settings.json"]))
+        defer { h.cleanup() }
+        await h.runtime.tick()
+        try Self.write(Self.off, to: h.file("settings.json")) // memory: the defaults (on)
+        var change = BrainSettings()
+        change.acceptMode = .lastTwoMinutes
+
+        await #expect(throws: BrainFileError.self) { try await h.runtime.saveSettings(change) }
+        #expect(await h.runtime.settings.watchOnly)
+        #expect(FileManager.default.fileExists(atPath: h.file("settings.json.unsaved").path))
+        let after = try await h.restarted()
+        await after.runtime.tick()
+        #expect(await after.runtime.settings.watchOnly)
+    }
+
+    // MARK: - A downgrade keeps the newer file (MINOR 6)
+
+    @Test func theFirstSaveAfterADowngradeKeepsTheNewerFile() async throws {
+        let h = try await RuntimeHarness.make()
+        defer { h.cleanup() }
+        let newer = Data(#"{"version":2,"watchOnly":false}"#.utf8)
+        try newer.write(to: h.file("settings.json"))
+        await h.runtime.tick()
+
+        try await h.runtime.saveSettings(Self.off)
+        try await h.runtime.saveSettings(BrainSettings())
+        #expect(try Data(contentsOf: h.file("settings.json.newer")) == newer, "the newer file is kept")
+        #expect(h.logs.lines.filter { $0.contains("is kept as settings.json.newer") }.count == 1, "logged once")
+        let after = try await h.restarted()
+        await after.runtime.tick()
+        #expect(await after.runtime.settings == BrainSettings())
+    }
+
+    // MARK: - A flush that fails after the rename or removal (MINOR 4)
+
+    /// The rename or unlink already happened; only the directory flush failed. That is a
+    /// warning, not "could not".
+    @Test func aFailedFlushAfterAMoveOrRemovalIsOnlyAWarning() async throws {
+        let flush = FlushFault()
+        let h = try await RuntimeHarness.make(directorySync: flush.sync)
+        defer { h.cleanup() }
+        await h.runtime.tick()
+        #expect(FileManager.default.fileExists(atPath: h.file("session.json").path))
+
+        flush.failing = true
+        try await h.runtime.forgetCredentials()
+        #expect(!FileManager.default.fileExists(atPath: h.file("session.json").path))
+        #expect(!h.logs.lines.contains { $0.contains("Could not remove the saved session") })
+        #expect(h.logs.lines.contains { $0.contains("session.json") && $0.contains("could not be flushed") })
+
+        try Data("{not json".utf8).write(to: h.file("signin.json"))
+        let after = try await h.restarted(directorySync: flush.sync)
+        await after.runtime.tick()
+        #expect(FileManager.default.fileExists(atPath: h.file("signin.json.corrupt").path))
+        #expect(!after.logs.lines.contains { $0.contains("Could not keep the damaged sign-in state aside") })
+        #expect(after.logs.lines.contains { $0.contains("signin.json") && $0.contains("could not be flushed") })
     }
 
     // MARK: - An ended run stays ended (IMPORTANT 2)
@@ -257,6 +339,43 @@ import Testing
         await after.runtime.tick()
         #expect(await after.runtime.settings == expected, "saved, not only in memory")
     }
+
+    /// The first moment boot can suspend after adopting the files (where an acting command could
+    /// run) already has the watch-only on that was asked for, and already has it on disk.
+    @Test func watchOnlyOnBeforeBootHoldsFromTheFirstSuspension() async throws {
+        let h = try await RuntimeHarness.make(synced: false)
+        defer { h.cleanup() }
+        try Self.write(Self.off, to: h.file("settings.json"))
+        let runtime = h.runtime
+        let file = h.file("settings.json")
+        let seen = SeenWatchOnly()
+        await runtime.setKeptFilesLoadedHook {
+            let onDisk = (try? JSONDecoder().decode(BrainSettings.self, from: Data(contentsOf: file)))?.watchOnly
+            seen.add(memory: await runtime.settings.watchOnly, disk: onDisk)
+        }
+        try await runtime.setWatchOnly(true)
+
+        h.sync.isSynced = true
+        await runtime.tick()
+        #expect(seen.values == [SeenWatchOnly.Value(memory: true, disk: true)])
+    }
+}
+
+/// A directory flush that fails (EIO) while `failing` is set.
+final class FlushFault: @unchecked Sendable {
+    private let lock = NSLock()
+    private var on = false
+    var failing: Bool { get { lock.withLock { on } } set { lock.withLock { on = newValue } } }
+    var sync: OwnerOnlyFile.DirectorySync { { [self] fd in failing ? EIO : (fsync(fd) == 0 ? 0 : errno) } }
+}
+
+/// What the boot seam saw.
+final class SeenWatchOnly: @unchecked Sendable {
+    struct Value: Equatable { let memory: Bool; let disk: Bool? }
+    private let lock = NSLock()
+    private var kept: [Value] = []
+    var values: [Value] { lock.withLock { kept } }
+    func add(memory: Bool, disk: Bool?) { lock.withLock { kept.append(Value(memory: memory, disk: disk)) } }
 }
 
 /// Counts directory flushes (always succeeding).

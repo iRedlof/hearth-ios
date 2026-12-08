@@ -145,7 +145,9 @@ extension BrainRuntime {
         session = .empty
         clearSignInAlert()
         do {
-            try OwnerOnlyFile.remove(paths.session)
+            try await landed("session.json") {
+                try OwnerOnlyFile.remove(paths.session, directorySync: config.directorySync)
+            }
         } catch {
             await log.error("Could not remove the saved session: \(error)")
             await record(.error("Saved session could not be removed"), at: clock.now())

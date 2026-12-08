@@ -115,11 +115,11 @@ struct RuntimeHarness {
 
     /// The brain restarted: a new process (fresh registry, store, credential store and runtime)
     /// on the same files, the same stub and the same clock.
-    func restarted() async throws -> RuntimeHarness {
+    func restarted(directorySync: OwnerOnlyFile.DirectorySync? = nil) async throws -> RuntimeHarness {
         let secrets = SecretRegistry()
         let credentials = CredentialStore(path: file("credentials.json"), secrets: secrets)
         return try await Self.open(dir: dir, stub: stub, clock: clock, sync: sync, secrets: secrets,
-                                   credentials: credentials)
+                                   credentials: credentials, directorySync: directorySync)
     }
 
     /// Drives the runtime the way `run()` does, from now until `seconds` later (exclusive):
