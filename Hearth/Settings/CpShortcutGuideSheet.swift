@@ -14,7 +14,7 @@ struct CpShortcutGuideSheet: View {
     static func steps(sharedShortcut: Bool) -> [String] {
         [
             "Open Shortcuts, tap Automation, then tap +.",
-            "Choose Message. Set Message Contains to “ChargePoint”, or pick ChargePoint as the Sender.",
+            "Choose Message. Set Message Contains to a word that’s always in ChargePoint’s offer text, like “ChargePoint” or “You’re up”.",
             "Choose Run Immediately, then tap Next.",
             sharedShortcut ? "Pick “Hearth – ChargePoint offer” (or Hearth’s “Check ChargePoint now”), then tap Done."
                            : "Add Hearth’s “Check ChargePoint now”, then tap Done.",
@@ -53,6 +53,8 @@ struct CpShortcutGuideSheet: View {
                                    icon: "iphone")
                     HearthFootnote("It works when the text arrives: Hearth checks ChargePoint then and does only what Auto-waitlist would. It can’t act before the text comes.",
                                    icon: "clock.fill")
+                    HearthFootnote("To check it worked: Hearth → ChargePoint → Diagnostics shows each run.",
+                                   icon: "checkmark.circle.fill")
                 }
             }
             .hearthCloseButton { dismiss() }

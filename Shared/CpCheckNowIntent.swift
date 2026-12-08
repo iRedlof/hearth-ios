@@ -1,6 +1,7 @@
 import AppIntents
 import WidgetKit
 import HearthKit
+import os
 
 /// "Check ChargePoint now": reads ChargePoint this moment and lets Auto-waitlist take its step,
 /// then redraws the widget. Unlike the widget's own controls it is offered to Siri and the
@@ -21,9 +22,42 @@ struct CpCheckNowIntent: LiveActivityIntent {
     static var openAppWhenRun: Bool { false }
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        let snapshot = await CpLiveSnapshot.fetch(advanceAuto: true)
+        let startedAt = Date()
+        let autoStepBefore = Self.storedSnapshot()?.lastAutoAction
+        let (snapshot, storeFailed) = await CpLiveSnapshot.fetchReporting(advanceAuto: true)
         WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.chargepoint")
+        // Every run leaves one line on ChargePoint → Diagnostics, so an automation that never
+        // fires can be told from one that fires and finds nothing to do. AppIntents does not say
+        // what started the run (automation, Siri, the app), so the record does not either.
+        CpLiveDiagnostics.recordCheckNow(Self.run(startedAt: startedAt, autoStepBefore: autoStepBefore,
+                                                  storeFailed: storeFailed))
         let summary = cpCheckNowSummary(snapshot)
         return .result(value: summary, dialog: IntentDialog(stringLiteral: summary))
     }
+
+    /// What this run did, from the store as the run left it. Only fixed, secret-free texts reach
+    /// the record: the read failure's reason and Auto's outcome words.
+    private static func run(startedAt: Date, autoStepBefore: CpActionRecord?, storeFailed: Bool) -> CpCheckNowRun {
+        let after = storedSnapshot()
+        let state = after.flatMap { snapshot in
+            do { return try snapshot.viewState } catch {
+                log.error("Check now: no ChargePoint state: \(error.localizedDescription, privacy: .public)")
+                return nil
+            }
+        }
+        let autoStep = after?.lastAutoAction.flatMap { $0 == autoStepBefore ? nil : $0 }
+        let readFailure = after?.failure.flatMap { $0.attemptedAt >= startedAt ? $0.message : nil }
+        let failure = storeFailed ? storeUnavailable : readFailure
+        return CpCheckNowRun.make(at: startedAt, state: state, autoStep: autoStep, failure: failure)
+    }
+
+    private static func storedSnapshot() -> CpStoreSnapshot? {
+        do { return try CpSessionStore.repository().store.snapshot(now: Date()) } catch {
+            log.error("Check now: ChargePoint store unreadable: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
+    private static let storeUnavailable = "shared storage unavailable"
+    private static let log = Logger(subsystem: "com.rohit.hearth", category: "cp-check-now")
 }
