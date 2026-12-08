@@ -5,11 +5,23 @@ Assistant, so your phone doesn't have to.
 
 ## What it does
 
-For now it only **watches**. It signs in to ChargePoint as you, reads where you are on the
-waitlist and how your charging is going, and keeps a history of what happened.
+It signs in to ChargePoint as you, reads where you are on the waitlist and how your charging is
+going, and keeps a history of everything it does.
 
-It never acts for you. It doesn't join or leave the waitlist, accept a spot, snooze, or stop a
-charge. Do all of that in the ChargePoint app, as you do today.
+**Watch-only is on by default.** It stays on after you install or update the add-on. While it's
+on, the brain only reads: it doesn't join or leave the waitlist, accept a spot or snooze. Do those
+in the ChargePoint app, as you do today.
+
+If you turn **watch-only off** (on the Hearth Brain page, while the brain is signed in), the brain
+may then, when you ask it to:
+- join or leave the waitlist;
+- accept or snooze an offer;
+- rejoin after a snooze;
+- answer ChargePoint's "still here?" and "done?" questions.
+
+Before each action it re-checks your waitlist, and it never sends the same action twice. It
+doesn't stop a charge. Auto (accepting or snoozing for you) isn't available in this version. Turn
+watch-only back on at any time to stop it acting.
 
 It has no web page of its own and opens no port on your network. Home Assistant talks to it
 inside Home Assistant, and you see it on the **Hearth Brain** page of your Hearth dashboard.
