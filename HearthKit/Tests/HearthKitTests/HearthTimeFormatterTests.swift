@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import HearthKit
+@testable import HearthCore
 
 @Suite("HearthTimeFormatter")
 struct HearthTimeFormatterTests {

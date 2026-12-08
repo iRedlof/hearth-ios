@@ -1,0 +1,18 @@
+// swift-tools-version:6.0
+import PackageDescription
+
+// Foundation-only core shared by the iPhone app (through HearthKit) and the Linux
+// Hearth Brain server: the ChargePoint client, parsers, engine and session policy,
+// plus the Home Assistant REST client. No UI framework may be imported here, so
+// this package builds and tests on Linux (`swift test --package-path HearthCore`).
+let package = Package(
+    name: "HearthCore",
+    platforms: [.iOS(.v17), .macOS(.v14)],
+    products: [
+        .library(name: "HearthCore", targets: ["HearthCore"]),
+    ],
+    targets: [
+        .target(name: "HearthCore"),
+        .testTarget(name: "HearthCoreTests", dependencies: ["HearthCore"]),
+    ]
+)

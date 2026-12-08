@@ -55,6 +55,9 @@ jobs:
       - name: Generated project matches tracked config
         run: git diff --exit-code
 
+      - name: HearthCore unit tests (macOS)
+        run: cd HearthCore && swift test
+
       - name: HearthKit unit tests (macOS)
         run: cd HearthKit && swift test
 

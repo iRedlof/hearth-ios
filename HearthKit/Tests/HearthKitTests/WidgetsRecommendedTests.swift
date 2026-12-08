@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import HearthKit
+@testable import HearthCore
 
 /// The converged (Recommended) widget design: ChargePoint's words, the two-panel widgets' rails,
 /// rows and tiles, and the tight truncation.

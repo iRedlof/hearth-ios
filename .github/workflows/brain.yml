@@ -1,0 +1,42 @@
+name: Hearth Brain
+
+# Linux gate for the code the Hearth Brain server shares with the iPhone. HearthCore is the
+# Foundation-only package (ChargePoint client, parsers, engine and session policy, Home Assistant
+# client) that HearthKit re-exports and `brain/` links by path (`.package(path: "../HearthCore")`).
+# It must keep building and passing its tests on Linux, so any change to it, to HearthKit (which
+# could pull UI code back into it) or to brain/ runs this job.
+
+on:
+  pull_request:
+    paths:
+      - "HearthCore/**"
+      - "HearthKit/**"
+      - "brain/**"
+      - ".github/workflows/brain.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brain-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  hearthcore-linux:
+    name: HearthCore tests (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.4-noble
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+
+      - name: Swift toolchain
+        run: swift --version
+
+      - name: HearthCore unit tests
+        run: swift test --package-path HearthCore --filter HearthCoreTests

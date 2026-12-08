@@ -1,6 +1,9 @@
 import Foundation
 import XCTest
 @testable import HearthKit
+@testable import HearthCore
+
+// A copy of HearthCoreTests/CpStateStoreTestSupport.swift (test targets cannot share sources).
 
 enum CpStoreFixture {
     static let now = Date(timeIntervalSince1970: 1_000)
