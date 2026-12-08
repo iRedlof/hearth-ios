@@ -66,6 +66,10 @@ struct AutoState: Sendable {
     /// The snoozes left for one held offer, read once per offer (nil: the read failed; it is not
     /// repeated for that offer).
     var snoozes: ForTarget<Int?>?
+    /// The owner's answer with no run, as last kept (owner-answer.json): this process's newest,
+    /// used before the file. And whether its last write failed.
+    var ownerAnswer: OwnerAnswer?
+    var ownerAnswerWriteFailed = false
     /// Owner commands received and not yet run: Auto takes no step while any waits.
     var ownerPending: Set<UUID> = []
     /// Why Auto last took no step (logged when it changes, not at every reading).

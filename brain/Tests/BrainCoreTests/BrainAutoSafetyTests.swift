@@ -254,6 +254,71 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: kept.path), "copied into the run, then dropped")
     }
 
+    // MARK: - owner-answer.json fails closed
+
+    /// The owner's unconfirmed accept with no run, then Auto on: whatever happened to the kept
+    /// file, Auto never accepts that offer again.
+    private func ownerAcceptThenAutoOn(keptFiles: KeptFileOps? = nil,
+                                       spoil: ((RuntimeHarness) throws -> Void)? = nil) async throws -> Int {
+        let first = try await RuntimeHarness.auto(run: false, keptFiles: keptFiles)
+        defer { first.cleanup() }
+        first.stub.setDefault(.accept, .offline(.timedOut))
+        first.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: first.clock.now(), secondsLeft: 900)))
+        await first.runFor(301)
+        #expect(try await first.command(.accept).outcome == "failed")
+        var h = first
+        if let spoil {
+            try spoil(first)
+            h = try await first.restarted()
+            await h.runtime.tick()
+        }
+        h.stub.setDefault(.accept, .http(200, body: StubActionBodies.acknowledged))
+        #expect(try await h.command(.autoOn).outcome == "finished")
+        await h.runFor(120)
+        return h.stub.count(.accept)
+    }
+
+    @Test func anOwnerAnswerWhoseWriteFailedStillBlocksAuto() async throws {
+        let accepts = try await ownerAcceptThenAutoOn(keptFiles: FailOnce.ops(failing: "owner-answer.json"))
+        #expect(accepts == 1, "only the owner's")
+    }
+
+    @Test func aDamagedOwnerAnswerFileFailsClosed() async throws {
+        let accepts = try await ownerAcceptThenAutoOn { h in
+            try Data("not json".utf8).write(to: h.file("owner-answer.json"))
+        }
+        #expect(accepts == 1, "only the owner's")
+    }
+
+    @Test func anUnreadableOwnerAnswerFileFailsClosed() async throws {
+        let accepts = try await ownerAcceptThenAutoOn { h in
+            try FileManager.default.removeItem(at: h.file("owner-answer.json"))
+            try FileManager.default.createDirectory(at: h.file("owner-answer.json"), withIntermediateDirectories: false)
+        }
+        #expect(accepts == 1, "only the owner's")
+    }
+
+    @Test func anExpiredOwnerAnswerIsDroppedAtBoot() async throws {
+        let first = try await RuntimeHarness.auto(run: false)
+        defer { first.cleanup() }
+        let expired = OwnerAnswer(answered: [], until: first.clock.now() - 1)
+        try JSONEncoder().encode(expired).write(to: first.file("owner-answer.json"))
+        let h = try await first.restarted()
+        await h.runtime.tick()
+        #expect(!FileManager.default.fileExists(atPath: h.file("owner-answer.json").path))
+    }
+
+    /// A copied answer that names no start matches the same charger and port only until it expires.
+    @Test func aStartlessCopiedAnswerMatchesOnlyUntilItExpires() throws {
+        let identity = try cpOwnedObservation(statusJson: StubAutoBodies.offerWithoutWindow).identity
+        let answer = AnsweredOffer(action: "accept", identity: identity, until: t0)
+        #expect(answer.matches("accept", identity, at: t0))
+        #expect(!answer.matches("accept", identity, at: t0 + 1))
+        let started = try cpOwnedObservation(statusJson: StubAutoBodies.offer(now: t0, secondsLeft: 600)).identity
+        #expect(AnsweredOffer(action: "accept", identity: started, until: t0).matches("accept", started, at: t0 + 1),
+                "an answer with its start is the very offer: no expiry needed")
+    }
+
     // MARK: - Safety minors
 
     /// M5: a step refused because watch-only came on never counts toward giving up on the offer.
@@ -330,4 +395,27 @@ import Testing
         #expect(await h.runtime.runRecord?.device == "dashboard")
         #expect(await h.runtime.snapshot().runDevice == "dashboard")
     }
+}
+
+/// A kept-file write that fails once for one file name, then works.
+enum FailOnce {
+    static func ops(failing name: String) -> KeptFileOps {
+        let failed = LockedFlag()
+        let system = KeptFileOps.system
+        return KeptFileOps(
+            write: { data, url, sync in
+                if url.lastPathComponent == name, failed.setOnce() {
+                    throw BrainFileError.cannotWrite(path: url.path, errno: ENOSPC)
+                }
+                return try system.write(data, url, sync)
+            },
+            remove: system.remove, moveAside: system.moveAside)
+    }
+}
+
+final class LockedFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var set = false
+    /// True the first time only.
+    func setOnce() -> Bool { lock.withLock { defer { set = true }; return !set } }
 }

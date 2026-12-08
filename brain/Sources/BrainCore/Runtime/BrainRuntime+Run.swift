@@ -204,34 +204,59 @@ extension BrainRuntime {
 
     // MARK: - The owner's answer with no run
 
-    /// Keeps the owner's answer in owner-answer.json, in the write order, until the offer's
-    /// deadline plus the late-accept grace. A failed write is logged: Auto may then answer that
-    /// offer in a run started later (the iPhone keeps no such record at all).
+    /// Keeps the owner's answer in memory and in owner-answer.json, in the write order, until the
+    /// offer's deadline plus the late-accept grace. It fails closed: a failed write is remembered,
+    /// and a run started then counts the offer showing as answered (`ownerAnswerInForce`).
     private func keepOwnerAnswer(_ answered: [AnsweredOffer], deadlineMs: Int64?) async {
         let now = clock.now()
-        let until = deadlineMs.map { Self.date(ms: $0) } ?? now + RunPolicy.ownerAnswerWithoutDeadline
-        let kept = OwnerAnswer(answered: answered, until: until + TimeInterval(CP_ACCEPT_LATE_GRACE_MS) / 1000)
+        let until = Self.ownerAnswerUntil(deadlineMs: deadlineMs, at: now)
+        let kept = OwnerAnswer(answered: answered.map { AnsweredOffer(action: $0.action, offer: $0, until: until) },
+                               until: until)
+        auto.ownerAnswer = kept
         do {
             try await keptFilesExclusively {
                 try await landed("owner-answer.json") {
                     try config.keptFiles.write(try JSONEncoder().encode(kept), paths.ownerAnswer, config.directorySync)
                 }
             }
+            auto.ownerAnswerWriteFailed = false
         } catch {
-            await log.error("The owner's answer could not be kept (\(error)); a run started later may not know it")
+            auto.ownerAnswerWriteFailed = true
+            await log.error("The owner's answer could not be kept (\(error)); it holds in memory until a restart")
         }
     }
 
-    /// The owner's kept answer while it is in force (read inside the caller's write turn).
-    private func ownerAnswerInForce(at now: Date) -> [AnsweredOffer] {
-        guard case .loaded(let kept) = RuntimeFiles.loadKept(OwnerAnswer.self, from: paths.ownerAnswer,
-                                                             what: "an owner answer file"),
-              now <= kept.until else { return [] }
-        return kept.answered
+    private static func ownerAnswerUntil(deadlineMs: Int64?, at now: Date) -> Date {
+        let until = deadlineMs.map { date(ms: $0) } ?? now + RunPolicy.ownerAnswerWithoutDeadline
+        return until + TimeInterval(CP_ACCEPT_LATE_GRACE_MS) / 1000
     }
 
-    /// Drops owner-answer.json once a run has it (or it has expired); in the write order.
+    /// The owner's answer in force for a run starting now (read inside its write turn): the copy
+    /// in memory (this process's newest), else the file. Fails closed: when the file is there but
+    /// does not load cleanly, or the last write failed with nothing in memory, the offer showing
+    /// now (an offer or a hold) counts as answered for both actions.
+    private func ownerAnswerInForce(at now: Date) -> [AnsweredOffer] {
+        var disk: OwnerAnswer?
+        var untrusted = false
+        switch RuntimeFiles.loadKept(OwnerAnswer.self, from: paths.ownerAnswer, what: "an owner answer file") {
+        case .missing: break
+        case .loaded(let kept): disk = kept
+        case .damaged, .unreadable, .newer: untrusted = true
+        }
+        let kept = auto.ownerAnswer ?? disk
+        var answered = kept.map { now <= $0.until ? $0.answered : [] } ?? []
+        let unknown = untrusted || (auto.ownerAnswerWriteFailed && auto.ownerAnswer == nil)
+        if unknown, let shown = auto.lastIdentity, shown.phase == "ACCEPT_PENDING" || CP_HELD.contains(shown.phase) {
+            let until = Self.ownerAnswerUntil(deadlineMs: shown.deadlineMs, at: now)
+            answered += AnsweredOffer.actions.sorted().map { AnsweredOffer(action: $0, identity: shown, until: until) }
+        }
+        return answered
+    }
+
+    /// Drops the owner's answer once a run has it (memory and file; in the write order).
     private func dropOwnerAnswer() async {
+        auto.ownerAnswer = nil
+        auto.ownerAnswerWriteFailed = false
         do {
             try await keptFilesExclusively {
                 try await landed("owner-answer.json") { try config.keptFiles.remove(paths.ownerAnswer, config.directorySync) }
@@ -239,6 +264,19 @@ extension BrainRuntime {
         } catch {
             // Harmless: it expires at the offer's deadline, and only ever blocks Auto for that offer.
             await log.warning("owner-answer.json could not be removed (\(error))")
+        }
+    }
+
+    /// At boot (inside the write order): an owner answer that has expired is removed. One that does
+    /// not load is left, so a run started later fails closed on it.
+    func removeExpiredOwnerAnswer(at now: Date) async {
+        guard case .loaded(let kept) = RuntimeFiles.loadKept(OwnerAnswer.self, from: paths.ownerAnswer,
+                                                             what: "an owner answer file"),
+              now > kept.until else { return }
+        do {
+            try await landed("owner-answer.json") { try config.keptFiles.remove(paths.ownerAnswer, config.directorySync) }
+        } catch {
+            await log.warning("The expired owner-answer.json could not be removed (\(error))")
         }
     }
 

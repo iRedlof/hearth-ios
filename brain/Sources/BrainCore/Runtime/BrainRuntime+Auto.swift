@@ -58,7 +58,7 @@ extension BrainRuntime {
         case .accept, .snooze:
             if changed, !(await keepRun(started: started, { [run] _ in run })) { return }
             let action = if case .accept = step { "accept" } else { "snooze" }
-            if runRecord?.hasAnswered(action, identity) == true {
+            if runRecord?.hasAnswered(action, identity, at: now) == true {
                 await noteSkip("this offer was already answered (\(action))")
                 if case .snooze = step {
                     // A hold Auto may not snooze: decided as with no snooze left (drive now, once).
@@ -81,7 +81,7 @@ extension BrainRuntime {
             if let schedule { self.schedule = schedule.withNextMap(min(schedule.nextMap, Self.date(ms: ms))) }
             // The offer is announced once, when the accept is first scheduled (iPhone parity); one
             // Auto may not accept is announced as the owner's turn instead.
-            if identity.phase == "ACCEPT_PENDING", !run.offerPushed, runRecord?.hasAnswered("accept", identity) == true {
+            if identity.phase == "ACCEPT_PENDING", !run.offerPushed, runRecord?.hasAnswered("accept", identity, at: now) == true {
                 await tellOwnersTurn(run, started: started, identity)
             } else if identity.phase == "ACCEPT_PENDING", !run.offerPushed {
                 run.offerPushed = true

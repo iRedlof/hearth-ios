@@ -48,6 +48,7 @@ extension BrainRuntime {
         }
 
         await keptFilesLoadedHook?()
+        await removeExpiredOwnerAnswer(at: now)
         await report(settingsLoad, file: paths.settings, aside: paths.settingsAside, at: now,
                      fallback: "the brain is watch-only with the default settings")
         await report(runLoad, file: paths.run, aside: paths.runAside, at: now,

@@ -11,21 +11,36 @@ public struct AnsweredOffer: Codable, Sendable, Equatable {
     public let deviceId: Int64?
     public let port: Int?
     public let startMs: Int64?
+    /// When an answer that names no start stops matching (an owner answer copied into a run, or
+    /// the offer showing when that answer could not be read); nil: for the whole run.
+    public let until: Date?
 
     static let actions: Set<String> = ["accept", "snooze"]
     /// At most this many are kept (the oldest go first).
     static let limit = 32
 
-    public init(action: String, identity: CpObservedIdentity) {
+    public init(action: String, identity: CpObservedIdentity, until: Date? = nil) {
         self.action = action
         deviceId = identity.deviceID
         port = identity.port
         startMs = identity.startMs
+        self.until = until
+    }
+
+    /// `offer` with its own expiry.
+    init(action: String, offer: AnsweredOffer, until: Date?) {
+        self.action = action
+        deviceId = offer.deviceId
+        port = offer.port
+        startMs = offer.startMs
+        self.until = until
     }
 
     /// Whether `identity` may be this offer: every part both know is the same. A part either one
-    /// lacks (an offer shown without its window, say) cannot tell them apart, so it matches.
-    public func matches(_ action: String, _ identity: CpObservedIdentity) -> Bool {
+    /// lacks (an offer shown without its window, say) cannot tell them apart, so it matches; an
+    /// answer that names no start matches only until its `until` (at `now`, when given).
+    public func matches(_ action: String, _ identity: CpObservedIdentity, at now: Date? = nil) -> Bool {
+        if startMs == nil, let until, let now, now > until { return false }
         func same<T: Equatable>(_ a: T?, _ b: T?) -> Bool { a == nil || b == nil || a == b }
         return action == self.action && same(deviceId, identity.deviceID) && same(port, identity.port)
             && same(startMs, identity.startMs)
@@ -76,8 +91,8 @@ public struct RunRecord: Codable, Sendable, Equatable {
     }
 
     /// Whether `action` was already sent for an offer that may be `identity`.
-    func hasAnswered(_ action: String, _ identity: CpObservedIdentity) -> Bool {
-        answered.contains { $0.matches(action, identity) }
+    func hasAnswered(_ action: String, _ identity: CpObservedIdentity, at now: Date? = nil) -> Bool {
+        answered.contains { $0.matches(action, identity, at: now) }
     }
 
     /// The engine's run.
