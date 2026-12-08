@@ -87,6 +87,13 @@ protocol SettingsRuntime: AnyObject {
     func performCpEdit(_ edit: SettingsCpEdit, expected: CpSettingsOrigin?) async throws -> SettingsCpState
     func openSetupRoute(_ route: SettingsSetupRoute) -> SettingsSetupDestination
     func refreshWidgets(kinds: Set<String>)
+    /// Re-asks Home Assistant whether Hearth Brain runs ChargePoint (Settings open). Fixtures keep
+    /// the default, which touches nothing.
+    func refreshBrainMode() async
+}
+
+extension SettingsRuntime {
+    func refreshBrainMode() async {}
 }
 
 /// A fixture installs a recorder here before its Settings tree exists. Live adapter entry points
@@ -215,6 +222,11 @@ final class LiveSettingsRuntime: SettingsRuntime {
         SettingsEffectAudit.reached("URL")
         SettingsEffectAudit.reached(route == .cpLocation ? "transport" : "auth")
         return .live
+    }
+
+    func refreshBrainMode() async {
+        SettingsEffectAudit.reached("transport")
+        await CpBrainModeCache.refresh()
     }
 
     func refreshWidgets(kinds: Set<String>) {

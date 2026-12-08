@@ -72,6 +72,8 @@ struct ChargePointPage: View {
             }
         }
         .task { await loadLive() }
+        // Separate from the load so the existing path never waits on the brain probe.
+        .task { await runtime.refreshBrainMode() }
         .sheet(isPresented: $showHelp) {
             CpHelpSheet(diagnostics: cpDiagnosticsText(diagnosticsInput))
         }
