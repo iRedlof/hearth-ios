@@ -122,18 +122,21 @@ import Testing
         #expect(snapshot.totals.week == .init(requests: 2, finished: 1, failed: 1, dropped: 0))
     }
 
-    @Test func nonSignInCommandIs409WatchOnly() async throws {
+    /// Before boot the brain is watch-only: every acting command is 409 watch-only and Auto is
+    /// 409 not-yet, whatever else the body holds; nothing is recorded or sent.
+    @Test func actingCommandsBeforeBootAre409WatchOnly() async throws {
         let h = try await APIHarness.make()
         defer { h.cleanup() }
-        let others = ["join", "leave", "accept", "snooze", "still", "done", "rejoin", "autoOn", "autoOff",
-                      "watchOnlyOn", "watchOnlyOff"]
+        let refusals = ["join": "watch-only", "leave": "watch-only", "accept": "watch-only",
+                        "snooze": "watch-only", "still": "watch-only", "done": "watch-only",
+                        "rejoin": "watch-only", "autoOn": "not-yet", "autoOff": "not-yet"]
         try await h.test { client in
-            for command in others {
+            for (command, error) in refusals {
                 let body = jsonBody(["command": command, "source": "dashboard", "requestId": UUID().uuidString])
                 try await client.execute(uri: "/v1/command", method: .post, headers: authorized(),
                                          body: body) { response in
                     #expect(response.status == .conflict, "\(command)")
-                    #expect(response.text == #"{"error":"watch-only"}"#)
+                    #expect(response.text == #"{"error":"\#(error)"}"#, "\(command)")
                 }
             }
             try await client.execute(uri: "/v1/command", method: .post, headers: authorized(),

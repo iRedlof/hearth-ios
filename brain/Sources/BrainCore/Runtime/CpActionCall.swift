@@ -99,6 +99,8 @@ enum ActionNotes {
     static let checkFailed = "Couldn't check ChargePoint first; nothing was sent"
     static let signInFailed = "ChargePoint signed the brain out and it couldn't sign in again; nothing was sent"
     static let uncertain = CP_ACTION_UNCERTAIN
+    /// The target the owner was shown is not what ChargePoint shows now.
+    static let offerChanged = "The offer changed — check again"
 
     /// When the preflight read does not permit the action.
     static func notOpen(_ action: CpOwnedAction) -> String {

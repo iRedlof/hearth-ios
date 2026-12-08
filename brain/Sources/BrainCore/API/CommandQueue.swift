@@ -22,6 +22,43 @@ public enum BrainCommandKind: String, Sendable, CaseIterable {
 
     /// The commands that act on ChargePoint (every one is refused while watch-only is on).
     public static let acting: [BrainCommandKind] = allCases.filter { $0.action != nil }
+
+    /// The commands that answer what the owner was shown, so they may name it (`CommandTarget`).
+    public static let targeted: Set<BrainCommandKind> = [.accept, .snooze, .rejoin, .still, .done]
+
+    /// Auto's commands: not run until Auto exists (Phase 2 Task 5).
+    public static let auto: Set<BrainCommandKind> = [.autoOn, .autoOff]
+
+    /// The owner's watch-only switch.
+    public static let watchOnly: Set<BrainCommandKind> = [.watchOnlyOn, .watchOnlyOff]
+}
+
+/// What the dashboard or the iPhone showed when the owner pressed accept, snooze, rejoin, still
+/// or done: the waitlist phase and its chargers (the iPhone's `sameTargetKey`, without the parts
+/// a client is not shown). An action is sent only while ChargePoint still shows it.
+public struct CommandTarget: Sendable, Equatable {
+    /// At most this many station ids are accepted.
+    public static let maxStations = 50
+
+    public let phase: String
+    /// Sorted and unique; nil when not given.
+    public let stationIds: [Int64]?
+    public let deviceId: Int64?
+
+    public init(phase: String, stationIds: [Int64]? = nil, deviceId: Int64? = nil) {
+        self.phase = phase
+        self.stationIds = stationIds.map { Array(Set($0)).sorted() }
+        self.deviceId = deviceId
+    }
+
+    /// Whether `identity` (the preflight read) is still what the owner was shown: the same phase,
+    /// and the same chargers for each part the target names.
+    public func matches(_ identity: CpObservedIdentity) -> Bool {
+        guard phase == identity.phase else { return false }
+        if let stationIds, stationIds != Array(Set(identity.stationIDs)).sorted() { return false }
+        if let deviceId, deviceId != identity.deviceID { return false }
+        return true
+    }
 }
 
 /// One accepted owner command.
@@ -34,18 +71,22 @@ public struct BrainCommand: Sendable, Equatable {
     public let kind: BrainCommandKind
     /// `snooze` only: 15, 30 or 60.
     public let minutes: Int?
+    /// What the owner was shown (`BrainCommandKind.targeted` only); nil from an older client.
+    public let target: CommandTarget?
 
-    public init(requestId: UUID, source: BrainRequestSource, kind: BrainCommandKind, minutes: Int? = nil) {
+    public init(requestId: UUID, source: BrainRequestSource, kind: BrainCommandKind, minutes: Int? = nil,
+                target: CommandTarget? = nil) {
         self.requestId = requestId
         self.source = source
         self.kind = kind
         self.minutes = minutes
+        self.target = target
     }
 }
 
 /// Hands commands the API accepted (202) to the runtime, one at a time, in order.
 ///
-/// Every command is already recorded in the event store (`BrainRuntime.acceptSignIn`) before it
+/// Every command is already recorded in the event store (`BrainRuntime.acceptCommand`) before it
 /// is queued, so a queued command shows as running, survives as `dropped` across a restart, and
 /// a replayed id is refused by the store, not by this queue's memory.
 ///
@@ -90,10 +131,10 @@ public actor CommandQueue {
         for await command in stream {
             guard !Task.isCancelled else { break }
             release()
-            if command.kind == .signIn {
-                await runtime.runSignIn(requestId: command.requestId)
-            } else {
-                await runtime.runCommand(command)
+            switch command.kind {
+            case .signIn: await runtime.runSignIn(requestId: command.requestId)
+            case .watchOnlyOn, .watchOnlyOff: await runtime.runWatchOnly(command)
+            default: await runtime.runCommand(command)
             }
         }
     }

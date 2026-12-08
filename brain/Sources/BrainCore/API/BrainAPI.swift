@@ -13,8 +13,12 @@ public enum BrainAPIPolicy {
     public static let requestFilters: Set<String> = ["all", "failed", "dropped"]
     /// The only route without the bearer.
     public static let healthPath = "/v1/health"
-    /// The only command phase 1 runs; every other known command is refused as watch-only.
-    public static let signInCommand = StoreVocabulary.signIn
+    /// The 409 refusals of `POST /v1/command`.
+    public static let watchOnly = "watch-only"
+    public static let noLocation = "no-location"
+    public static let notSignedIn = "not-signed-in"
+    /// Auto's commands, until Auto exists.
+    public static let notYet = "not-yet"
     /// Where a command may come from (an "auto" request is the brain's own, never the API's).
     public static let commandSources: Set<BrainRequestSource> = [.iphone, .dashboard]
     /// Any failed public stations read: no HTTP code or ChargePoint text is passed on.
@@ -28,10 +32,21 @@ public enum BrainAPIPolicy {
 ///
 /// - `GET /v1/snapshot`: the dashboard's `BrainSnapshot` (`SnapshotJSON`).
 /// - `GET /v1/requests?filter=all|failed|dropped&limit=1..500`: `{"requests": [BrainRequest]}`.
-/// - `POST /v1/command`: only `signIn` is run (202 `{"requestId"}`, recorded in the store before
-///   the reply; an id the store already has is 202 again and never run twice); any other known
-///   command is 409 `{"error":"watch-only"}`; anything else is 400. Request ids are lowercase on
-///   the wire and accepted in any case.
+/// - `POST /v1/command` `{"command", "source", "requestId", "minutes"?, "target"?}` takes a
+///   postable command (`StoreVocabulary.postable`; any other word is 400). Each one run answers
+///   202 `{"requestId"}` once its request row is in the store; an id the store already has is 202
+///   again and never run twice. Request ids are lowercase on the wire and accepted in any case.
+///   - `signIn` and the acting commands (join, leave, accept, snooze, rejoin, still, done) are
+///     queued and run one at a time. While watch-only is on (or not yet known, before boot) an
+///     acting command is 409 `{"error":"watch-only"}`; `join` with no saved location is 409
+///     `{"error":"no-location"}`. `snooze` needs `minutes` 15, 30 or 60, and no other command
+///     takes it (else 400). accept, snooze, rejoin, still and done may name the `target` the
+///     owner was shown, `{phase, stationIds?, deviceId?}` (at most 50 whole-number ids, else
+///     400): when ChargePoint shows something else, nothing is sent.
+///   - `watchOnlyOn` / `watchOnlyOff` are applied at once, before the reply. Off needs the brain
+///     booted (else 503 `{"error":"brain starting"}`) and signed in with saved credentials
+///     (else 409 `{"error":"not-signed-in"}`); on before boot is remembered.
+///   - `autoOn` / `autoOff` are 409 `{"error":"not-yet"}` until Auto exists.
 /// - `POST /v1/credentials` saves the ChargePoint email and password and answers 204 at once; the
 ///   runtime's loop then signs in with them. `DELETE /v1/credentials` forgets them (204). Each is
 ///   logged as a `saveCredentials` / `forgetCredentials` request row. Neither ever echoes or logs
@@ -128,33 +143,79 @@ public struct BrainAPI: Sendable {
         case .failure(let refused): return await refusal(refused.status, refused.message)
         case .success(let input): parsed = input
         }
-        guard parsed.command == BrainAPIPolicy.signInCommand else {
-            await log.info("Refused \(parsed.command) from the API: the brain is watch-only")
-            return await refusal(.conflict, "watch-only")
+        let kind = parsed.kind
+        if BrainCommandKind.auto.contains(kind) {
+            await log.info("Refused \(kind.rawValue) from the API: Auto isn't available yet")
+            return await refusal(.conflict, BrainAPIPolicy.notYet)
         }
-        guard let source = parsed.source, let requestId = parsed.requestId else {
+        if kind.action != nil, await !runtime.actsAllowed {
+            await log.info("Refused \(kind.rawValue) from the API: the brain is watch-only")
+            return await refusal(.conflict, BrainAPIPolicy.watchOnly)
+        }
+        guard let command = parsed.command else {
             return await refusal(.badRequest, parsed.problem ?? "Invalid command")
         }
+        if BrainCommandKind.watchOnly.contains(kind) { return await watchOnly(command) }
+        if kind == .join, await runtime.settings.location == nil {
+            await log.info("Refused join \(wire(command.requestId)): no location is saved")
+            return await refusal(.conflict, BrainAPIPolicy.noLocation)
+        }
+        return await receiveAndQueue(command)
+    }
+
+    /// The durable receive before the 202 (the request row is in the store first), then the queue.
+    /// An id the store already has is 202 again with the same id, and never run twice.
+    private func receiveAndQueue(_ command: BrainCommand) async -> Response {
+        let name = "\(command.kind.rawValue) \(wire(command.requestId))"
         guard await commands.reserve() else {
-            await log.warning("Refused signIn \(wire(requestId)): too many commands waiting")
+            await log.warning("Refused \(name): too many commands waiting")
             return await refusal(.tooManyRequests, "Too many commands waiting; try again shortly")
         }
         let fresh: Bool
         do {
-            fresh = try await runtime.acceptSignIn(requestId: requestId, source: source)
+            fresh = try await runtime.acceptCommand(command)
         } catch {
             await commands.release()
-            await log.error("Could not record signIn \(wire(requestId)): \(error)")
+            await log.error("Could not record \(name): \(error)")
             return await refusal(.internalServerError, "The request could not be recorded")
         }
         if fresh {
-            await commands.enqueue(BrainCommand(requestId: requestId, source: source, kind: .signIn))
-            await log.info("Accepted signIn \(wire(requestId)) from \(source.rawValue)")
+            await commands.enqueue(command)
+            await log.info("Accepted \(name) from \(command.source.rawValue)")
         } else {
             await commands.release()
-            await log.info("signIn \(wire(requestId)) was already received; not run again")
+            await log.info("\(name) was already received; not run again")
         }
-        return await json(.accepted, AcceptedJSON(requestId: requestId))
+        return await json(.accepted, AcceptedJSON(requestId: command.requestId))
+    }
+
+    /// `watchOnlyOn` / `watchOnlyOff`: received durably, then applied at once (not behind queued
+    /// actions), so the request row is finished by the 202.
+    private func watchOnly(_ command: BrainCommand) async -> Response {
+        let name = "\(command.kind.rawValue) \(wire(command.requestId))"
+        switch await runtime.watchOnlyRefusal(command.kind == .watchOnlyOn) {
+        case .starting?:
+            await log.info("Refused \(name): the brain is starting")
+            return await refusal(.serviceUnavailable, BrainAPIPolicy.brainStarting)
+        case .notSignedIn?:
+            await log.info("Refused \(name): the brain is not signed in to ChargePoint")
+            return await refusal(.conflict, BrainAPIPolicy.notSignedIn)
+        case nil:
+            break
+        }
+        let fresh: Bool
+        do {
+            fresh = try await runtime.acceptCommand(command)
+        } catch {
+            await log.error("Could not record \(name): \(error)")
+            return await refusal(.internalServerError, "The request could not be recorded")
+        }
+        if fresh {
+            await runtime.runWatchOnly(command)
+        } else {
+            await log.info("\(name) was already received; not run again")
+        }
+        return await json(.accepted, AcceptedJSON(requestId: command.requestId))
     }
 
     private func saveCredentials(_ request: Request) async -> Response {

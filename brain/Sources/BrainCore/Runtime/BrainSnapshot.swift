@@ -82,7 +82,8 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     public let signInHeldUntil: Date?
     /// False until the system clock is NTP-synchronized (no ChargePoint call is made before).
     public let clockSynced: Bool
-    /// The last alert the sign-in manager raised (phase 1 has no push).
+    /// The last alert the brain raised (phase 1 has no push), else how the owner's last action
+    /// ended ("Joined MG1", "Couldn't accept — check the ChargePoint app").
     public let alert: String?
     /// Set when the event store could not be read; the store's figures are then zero.
     public let storeProblem: String?
@@ -135,7 +136,7 @@ extension BrainRuntime {
             calls: figures.calls, requests: figures.requests,
             health: machine?.health, nextSignInAt: machine?.nextSignInAt,
             signInHeldUntil: signInState?.holdUntil, clockSynced: signInState != nil,
-            alert: visibleAlert(health: machine?.health), storeProblem: problem,
+            alert: visibleAlert(health: machine?.health) ?? actionAlert, storeProblem: problem,
             settings: settings, run: .from(runRecord, spot: spot))
     }
 }

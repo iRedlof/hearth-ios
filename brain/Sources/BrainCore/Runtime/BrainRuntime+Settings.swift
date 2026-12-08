@@ -155,24 +155,39 @@ extension BrainRuntime {
     /// - On: always takes effect at once, before boot too (it then holds from the moment the
     ///   files are loaded). Throws only when a restart might read watch-only off.
     /// - Off: like `saveSettings`.
-    func setWatchOnly(_ on: Bool) async throws {
+    ///
+    /// Returns how it was kept (`WatchOnlyApplied`).
+    @discardableResult
+    func setWatchOnly(_ on: Bool) async throws -> WatchOnlyApplied {
         guard keptFilesLoaded else {
             guard on else { throw BrainStarting() }
             pendingWatchOnlyOn = true
-            return
+            return .whenStarted
         }
         var new = settings
         new.watchOnly = on
-        if case .failed(let error, let restartIsWatchOnly) = await persistSettings(new),
-           !(on && restartIsWatchOnly) {
-            throw error
+        guard case .failed(let error, let restart) = await persistSettings(new) else { return .saved }
+        guard on else { throw error }
+        switch restart {
+        case .mayReadOff: throw error
+        case .keepsSettings: return .saved
+        case .defaults: return .notSavedRestartHasDefaults
         }
+    }
+
+    /// What a restart reads after a save that failed with watch-only on in memory.
+    enum RestartRead: Sendable {
+        /// The saved file may still say watch-only off.
+        case mayReadOff
+        /// The file on disk is watch-only already; its other settings stay.
+        case keepsSettings
+        /// No usable file: watch-only with the default settings.
+        case defaults
     }
 
     private enum SettingsSave {
         case saved
-        /// `restartIsWatchOnly`: a restart reads watch-only on whatever the file holds.
-        case failed(any Error, restartIsWatchOnly: Bool)
+        case failed(any Error, restart: RestartRead)
 
         var isSaved: Bool { if case .saved = self { return true }; return false }
     }
@@ -194,8 +209,7 @@ extension BrainRuntime {
                 + (forced ? "watch-only is on now, and the rest of the change may only apply after a restart"
                           : "the change is not applied now, and may only apply after a restart"))
             await record(.error("Settings may not have been saved"), at: clock.now())
-            let restartIsWatchOnly = forced ? await forceWatchOnlyOn() : false
-            return .failed(error, restartIsWatchOnly: restartIsWatchOnly)
+            return .failed(error, restart: forced ? await forceWatchOnlyOn() : .mayReadOff)
         }
         settings = new
         await note(report)
@@ -205,17 +219,17 @@ extension BrainRuntime {
     /// Watch-only is on in memory, but the save failed: makes a restart read watch-only on too.
     /// A settings.json that says watch-only off, or one that could say so later (unreadable now,
     /// or a newer brain's), is moved aside to settings.json.unsaved (a rename needs no free
-    /// space): no file reads as the defaults. Returns whether a restart is watch-only.
-    private func forceWatchOnlyOn() async -> Bool {
+    /// space): no file reads as the defaults. Returns what a restart reads.
+    private func forceWatchOnlyOn() async -> RestartRead {
         switch RuntimeFiles.loadKept(BrainSettings.self, from: paths.settings, what: "a settings file") {
         case .loaded(let disk) where disk.watchOnly:
             await log.warning("Watch-only is on now; settings.json already reads as watch-only after a restart")
-            return true
+            return .keepsSettings
         case .missing, .damaged:
             // Both read as the defaults at the next boot: watch-only on.
             await log.warning("Watch-only is on now; settings.json reads as the default settings after a restart, "
                 + "so watch-only too")
-            return true
+            return .defaults
         case .loaded, .newer, .unreadable:
             break
         }
@@ -225,12 +239,12 @@ extension BrainRuntime {
             }
             await log.warning("Watch-only is on now; the old settings.json (which may say watch-only off) is set "
                 + "aside as settings.json.unsaved, so a restart is watch-only with the default settings")
-            return true
+            return .defaults
         } catch {
             await log.error("Watch-only is on now, but the old settings.json could not be set aside "
                 + "(\(error)): a restart may read watch-only off")
             await record(.error("Watch-only is on, but a restart may read it off"), at: clock.now())
-            return false
+            return .mayReadOff
         }
     }
 

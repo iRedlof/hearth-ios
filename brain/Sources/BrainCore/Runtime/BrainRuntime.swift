@@ -130,6 +130,11 @@ public actor BrainRuntime {
     var actionRequest: UUID?
     /// Test seam: awaited right before an action call's last watch-only check and its send.
     var actionSendHook: (@Sendable () async -> Void)?
+    /// Whether the running action's own call left the brain (it may have reached ChargePoint).
+    var actionCallSent = false
+    /// How the owner's last action ended, in plain words; the snapshot shows it when no other
+    /// alert stands.
+    var actionAlert: String?
 
     private var gateBusy = false
     private var gateWaiters: [CheckedContinuation<Void, Never>] = []

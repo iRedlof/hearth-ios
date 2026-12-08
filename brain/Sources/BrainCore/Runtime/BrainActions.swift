@@ -43,6 +43,7 @@ extension BrainRuntime {
         await exclusively {
             let outcome = await perform(command)
             await finishRequest(command.requestId, outcome)
+            await tellOutcome(command, outcome)
         }
         wakeEarly()
     }
@@ -71,7 +72,12 @@ extension BrainRuntime {
         }
         if action == .join, settings.location == nil { return .failed(ActionNotes.noLocation) }
         guard session.isLive else { return .failed(ActionNotes.notSignedIn) }
+        if BrainCommandKind.targeted.contains(command.kind), command.target == nil {
+            await log.info("\(command.kind.rawValue) \(command.requestId.uuidString.lowercased()) names no target "
+                + "(an older client): the offer is not checked against what the owner was shown")
+        }
         actionRequest = command.requestId
+        actionCallSent = false
         defer { actionRequest = nil }
         return await attempt(action, command: command, snoozeSeconds: snoozeSeconds)
     }
@@ -100,6 +106,10 @@ extension BrainRuntime {
                 signedInAgain = true
                 continue
             case .read(let read): observation = read
+            }
+            // What the owner was shown must still be what ChargePoint shows (iPhone parity).
+            if let target = command.target, !target.matches(observation.identity) {
+                return .failed(ActionNotes.offerChanged)
             }
             // The iPhone's gate: a live entry naming a charger, then the phase rules.
             guard cpHasActionableQueue(observation) else { return .failed(ActionNotes.noLiveEntry) }
@@ -235,6 +245,7 @@ extension BrainRuntime {
             failure = error
         }
         let ms = cpElapsedMs(since: started)
+        if tap.started { actionCallSent = true }
         let reply = tap.reply
         if let reply { await absorbCookies(from: reply.response) }
         let code = reply?.response.statusCode
