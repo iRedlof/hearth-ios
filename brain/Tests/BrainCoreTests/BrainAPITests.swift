@@ -196,6 +196,7 @@ import Testing
             #expect(!everything.contains { $0.contains(secret) }, "never echoed or logged")
         }
         #expect(bodies.first?.contains(#""health":"signedIn""#) == true)
+        #expect(bodies[1].contains(#""command":"saveCredentials""#), "the save is a request row on the wire")
 
         try await h.test { client in
             try await client.execute(uri: "/v1/credentials", method: .delete, headers: authorized()) { response in
@@ -203,6 +204,8 @@ import Testing
             }
         }
         #expect(try await h.runtime.credentials.load() == nil)
+        let rows = try await h.runtime.store.requests(filter: nil, limit: 10)
+        #expect(rows.first?.command == "forgetCredentials")
     }
 
     @Test func requestsFilterFailed() async throws {

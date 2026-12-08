@@ -5,7 +5,11 @@
 """Draws the Hearth Brain add-on icon: an EV charging station in Hearth's palette.
 
 The icon is drawn from shapes only (no fonts, no external assets) at 4x and scaled down, so the
-edges are smooth. It writes ha/hearth_brain/icon.png (256 x 256, RGBA).
+edges are smooth. It writes, all RGBA:
+
+- ha/hearth_brain/icon.png (256 x 256): the add-on's icon in the Add-on Store;
+- ha/custom_components/hearth_brain/brand/icon.png (256 x 256) and icon@2x.png (512 x 512): the
+  integration's icon, which Home Assistant serves from a custom integration's brand/ folder.
 
     uv run ha/hearth_brain/tools/make_icon.py
 
@@ -28,7 +32,14 @@ PAGE_LIGHT = (0xF5, 0xF3, 0xEF, 0xFF)  # HearthColor.pageLight: the station
 GREEN_DARK = (0x7F, 0xD3, 0xA0, 0xFF)  # HearthColor.greenDark: the bolt and the screen glow
 WIDGET_PEACH = (0xFF, 0xD4, 0xB3, 0xFF)  # HearthColor.widgetPreviewBgLight: the cable
 
-OUTPUT = Path(__file__).resolve().parent.parent / "icon.png"
+HA_DIR = Path(__file__).resolve().parent.parent.parent
+BRAND = HA_DIR / "custom_components" / "hearth_brain" / "brand"
+# Each file and the size it is scaled to.
+OUTPUTS = (
+    (HA_DIR / "hearth_brain" / "icon.png", SIZE),
+    (BRAND / "icon.png", SIZE),
+    (BRAND / "icon@2x.png", SIZE * 2),
+)
 
 
 def px(value: float) -> int:
@@ -75,8 +86,10 @@ def main() -> None:
     draw_tile(d)
     draw_station(d)
     draw_cable(d)
-    image.resize((SIZE, SIZE), Image.Resampling.LANCZOS).save(OUTPUT, optimize=True)
-    print(f"Wrote {OUTPUT} ({SIZE}x{SIZE})")
+    for path, size in OUTPUTS:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        image.resize((size, size), Image.Resampling.LANCZOS).save(path, optimize=True)
+        print(f"Wrote {path} ({size}x{size})")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import struct
 from pathlib import Path
 
 from custom_components.hearth_brain.const import ADDON_SLUG, HEALTH_STATES
@@ -11,6 +12,16 @@ from custom_components.hearth_brain.const import ADDON_SLUG, HEALTH_STATES
 HA_DIR = Path(__file__).parent.parent
 COMPONENT = HA_DIR / "custom_components" / "hearth_brain"
 REPO = HA_DIR.parent
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def png_size(path: Path) -> tuple[int, int]:
+    """Width and height from a PNG's IHDR chunk (the first chunk, right after the signature)."""
+    head = path.read_bytes()[:24]
+    assert head[:8] == PNG_SIGNATURE, f"{path.name} is not a PNG"
+    assert head[12:16] == b"IHDR"
+    width, height = struct.unpack(">II", head[16:24])
+    return width, height
 
 
 def test_manifest_has_the_planned_keys() -> None:
@@ -69,3 +80,11 @@ def test_the_confirm_step_shows_the_add_on_slug() -> None:
     confirm = config["step"]["hassio_confirm"]
     assert "from the {name} add-on ({slug})" in confirm["description"]
     assert "{slug}" in confirm["title"]
+
+
+def test_brand_icon_ships_with_the_integration() -> None:
+    """Home Assistant 2026.10 serves a custom integration's brand/ folder (loader has_branding)."""
+    brand = COMPONENT / "brand"
+
+    assert png_size(brand / "icon.png") == (256, 256)
+    assert png_size(brand / "icon@2x.png") == (512, 512)

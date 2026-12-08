@@ -29,8 +29,9 @@ public enum BrainAPIPolicy {
 ///   command is 409 `{"error":"watch-only"}`; anything else is 400. Request ids are lowercase on
 ///   the wire and accepted in any case.
 /// - `POST /v1/credentials` saves the ChargePoint email and password and answers 204 at once; the
-///   runtime's loop then signs in with them. `DELETE /v1/credentials` forgets them (204). Neither
-///   ever echoes or logs a value.
+///   runtime's loop then signs in with them. `DELETE /v1/credentials` forgets them (204). Each is
+///   logged as a `saveCredentials` / `forgetCredentials` request row. Neither ever echoes or logs
+///   a value.
 /// - `GET /v1/health`: `{"ok":true,"version":...}`.
 ///
 /// Reads go through the `EventStore` actor and the runtime; the API opens no database
