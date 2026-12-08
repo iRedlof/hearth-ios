@@ -6,6 +6,9 @@ import HearthKit
 struct HearthWidgetBundle: WidgetBundle {
     init() {
         HearthFontRegistration.registerIfNeeded()
+        #if DEBUG
+        CpLiveActivityController.probeFromExtension()
+        #endif
     }
 
     var body: some Widget {

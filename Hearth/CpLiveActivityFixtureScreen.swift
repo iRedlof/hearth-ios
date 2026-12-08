@@ -23,7 +23,9 @@ struct CpLiveActivityFixtureScreen: View {
             if let phase = CpLiveFixture.launchStartPhase() {
                 // `-cpLiveKeepOthers` adds a second activity, so iOS shows both as minimal.
                 if !ProcessInfo.processInfo.arguments.contains("-cpLiveKeepOthers") { await CpLiveActivityController.endAll() }
-                CpLiveActivityController.start(CpLiveFixture.content(phase, now: drawnFor), accountName: CpLiveFixture.account)
+                var content = CpLiveFixture.content(phase, now: drawnFor)
+                if ProcessInfo.processInfo.arguments.contains("-cpLiveProbeExtension") { content.site = CpLiveActivityController.probeSite }
+                CpLiveActivityController.start(content, accountName: CpLiveFixture.account)
             }
         }
     }

@@ -13,6 +13,7 @@ struct ChargePointPage: View {
     @State private var showLocation = false
     @State private var showSignInAgain = false
     @State private var showFasterOffers = false
+    @State private var showShortcutGuide = false
     @State private var showAcceptOffers = false
     @State private var showSignOutConfirm = false
     @State private var showHelp = false
@@ -98,6 +99,7 @@ struct ChargePointPage: View {
             // Render harness: open the Faster Offers sheet at launch so the walker can capture it.
             // Inert without the launch argument.
             if ProcessInfo.processInfo.arguments.contains("-cpShowFasterOffers") { showFasterOffers = true }
+            if ProcessInfo.processInfo.arguments.contains("-cpShowShortcutGuide") { showShortcutGuide = true }
             if ProcessInfo.processInfo.arguments.contains("-cpShowPlace") { showLocation = true }
             #endif
 
@@ -143,6 +145,9 @@ struct ChargePointPage: View {
         }
         .sheet(isPresented: $showFasterOffers) {
             FasterOffersSheet()
+        }
+        .sheet(isPresented: $showShortcutGuide) {
+            CpShortcutGuideSheet()
         }
         .sheet(isPresented: $showAcceptOffers) {
             AcceptOffersSheet(
@@ -440,6 +445,21 @@ struct ChargePointPage: View {
                 ) {
                     HearthChevron()
                 }
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                showShortcutGuide = true
+            } label: {
+                HearthRow(
+                    icon: "message.fill",
+                    hue: .green,
+                    title: "Catch offers in seconds",
+                    subtitle: "Run Hearth’s check when ChargePoint texts you"
+                ) {
+                    HearthChevron()
+                }
+                .padding(.leading, HearthMetrics.childRowIndent)
             }
             .buttonStyle(.plain)
 

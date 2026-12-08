@@ -47,12 +47,14 @@ final class CpLiveActivityContentTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(cpLiveContent(state("ACCEPT_PENDING", snoozes: nil))).noteLine, "Check snoozes")
     }
 
-    func testAHoldOpensChargePoint() throws {
+    func testAHoldOpensChargePointBesideSnoozeAsTheWidgetDoes() throws {
         let c = try XCTUnwrap(cpLiveContent(state("PENDING_PLUG_IN")))
         XCTAssertEqual(c.phase, .held)
         XCTAssertEqual(c.word, "On hold")
         XCTAssertEqual(c.unitLine, "to plug in")
-        XCTAssertEqual(c.keys.map(\.label), ["Open app"])
+        XCTAssertEqual(c.keys.map(\.label), ["Open app", "Snooze"])
+        let spent = try XCTUnwrap(cpLiveContent(state("PENDING_PLUG_IN", snoozes: 0)))
+        XCTAssertEqual(spent.keys.map(\.command), ["open", "leave"])
     }
 
     func testSnoozedCountsBackToTheLine() throws {
@@ -76,12 +78,11 @@ final class CpLiveActivityContentTests: XCTestCase {
         XCTAssertEqual(c.unitLine, "place in line")
         XCTAssertFalse(c.isTimed)
         XCTAssertEqual(c.compactTrailing, "#3")
-        XCTAssertEqual(c.bodyHero, "Auto on")
-        XCTAssertEqual(c.bodyDetail, "Answers when you're up")
-        XCTAssertFalse(c.bodyHeroIsQuiet)
-        let off = try XCTUnwrap(cpLiveContent(state("WAITING", auto: false)))
-        XCTAssertEqual(off.bodyHero, "Auto off")
-        XCTAssertTrue(off.bodyHeroIsQuiet)
+        // The body counts the chargers, as the widget's "43 chargers".
+        XCTAssertEqual(c.goToLabel, "Waiting for a charger")
+        XCTAssertEqual(c.bodyHero, "43")
+        XCTAssertEqual(c.bodyDetail, "chargers")
+        XCTAssertEqual(c.chargersLine, "43 chargers")
     }
 
     func testChargingShowsTheEnergy() throws {
@@ -110,28 +111,6 @@ final class CpLiveActivityContentTests: XCTestCase {
         XCTAssertEqual(cpLivePhase(status: "OVER_STAYED", charging: false), .done)
         XCTAssertEqual(cpLivePhase(status: "UNKNOWN", charging: false), .inLine)
         XCTAssertEqual(cpLivePhase(status: "WAITING", charging: true), .charging)
-    }
-
-    func testItStartsOnlyInLineWithAuto() {
-        XCTAssertTrue(cpLiveShouldStart(state("WAITING")))
-        XCTAssertFalse(cpLiveShouldStart(state("WAITING", auto: false)))
-        XCTAssertFalse(cpLiveShouldStart(state(nil)))
-        XCTAssertFalse(cpLiveShouldStart(state("WAITING", signedOut: true)))
-    }
-
-    func testItEndsOnLeavingOrSigningOut() {
-        XCTAssertTrue(cpLiveShouldEnd(state(nil)))
-        XCTAssertTrue(cpLiveShouldEnd(state("WAITING", signedOut: true)))
-        XCTAssertFalse(cpLiveShouldEnd(state("ACCEPT_PENDING")))
-    }
-
-    func testOnlyAnArrivingOfferAlerts() throws {
-        let waiting = try XCTUnwrap(cpLiveContent(state("WAITING")))
-        let offer = try XCTUnwrap(cpLiveContent(state("ACCEPT_PENDING")))
-        XCTAssertTrue(offer.alerts(after: waiting))
-        XCTAssertTrue(offer.alerts(after: nil))
-        XCTAssertFalse(offer.alerts(after: offer))
-        XCTAssertFalse(waiting.alerts(after: offer))
     }
 
     func testThePayloadStaysUnderActivityKitsLimit() throws {

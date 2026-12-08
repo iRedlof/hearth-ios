@@ -120,8 +120,7 @@ struct CpLiveLockScreenView: View {
                 // The level is the body's hero: as large as the room above the keys allows.
                 ViewThatFits(in: .vertical) {
                     ForEach(Self.heroSizes, id: \.self) { size in
-                        CpBeaconView.clockLine(hero, size: size)
-                            .foregroundStyle(content.bodyHeroIsQuiet ? surfaceInk.opacity(PanelMetrics.secondaryOpacity) : fill)
+                        CpBeaconView.clockLine(hero, size: size).foregroundStyle(fill)
                             .lineLimit(1).fixedSize()
                     }
                 }

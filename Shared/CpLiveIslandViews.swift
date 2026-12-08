@@ -143,19 +143,14 @@ struct CpLiveExpandedTrailing: View {
     let content: CpLiveContent
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
-            Text(content.phase == .inLine ? "Auto" : content.goToLabel)
+            Text(content.phase == .inLine ? "Chargers" : content.goToLabel)
                 .font(.system(size: 13, weight: content.goToLabelIsStatus ? .heavy : .medium))
                 .foregroundStyle(content.goToLabelIsStatus ? Color(argb: beaconLook(.default).heat) : CpLiveIsland.soft)
                 .lineLimit(1).minimumScaleFactor(0.8)
-            Group {
-                if content.phase == .inLine {
-                    Text(content.autoOn ? "On" : "Off").font(.system(size: CpLiveExpandedLeading.heroSize, weight: .heavy))
-                } else if let hero = content.bodyHero {
-                    CpBeaconView.clockLine(hero, size: CpLiveExpandedLeading.heroSize)
-                }
+            if let hero = content.bodyHero {
+                CpBeaconView.clockLine(hero, size: CpLiveExpandedLeading.heroSize)
+                    .foregroundStyle(CpLiveIsland.orange).lineLimit(1).minimumScaleFactor(0.7)
             }
-            .foregroundStyle(content.bodyHeroIsQuiet ? CpLiveIsland.soft : CpLiveIsland.orange)
-            .lineLimit(1).minimumScaleFactor(0.7)
         }
         .padding(.trailing, 4)
     }
@@ -166,7 +161,7 @@ struct CpLiveExpandedBottom: View {
     let content: CpLiveContent
 
     private var lead: String {
-        if content.phase == .inLine { return content.bodyDetail ?? "" }
+        if content.phase == .inLine { return content.goToLabel }
         let note = content.phase == .snoozed ? content.noteLine : nil
         return [content.unitLine, content.railByLine, note].compactMap { $0 }.joined(separator: " · ")
     }

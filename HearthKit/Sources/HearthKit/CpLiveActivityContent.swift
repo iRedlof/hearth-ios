@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - ChargePoint Live Activity: what it shows (mock, not shipped)
+// MARK: - ChargePoint Live Activity: what it shows
 //
 // A Live Activity is a display and an action surface on the Lock Screen and in the Dynamic Island.
 // It gives the app no extra background time. Its content is this small value, sent to the system
@@ -25,6 +25,8 @@ public struct CpLiveContent: Codable, Sendable, Hashable {
     /// ChargePoint's state word ("You're up", "On hold", "Snoozed", "Charging", "In line", "Complete").
     public var word: String
     public var place: Int?
+    /// The chargers the waitlist covers ("43 chargers"), shown while in line.
+    public var chargers: Int?
     public var deadline: Date?
     /// The parking level ("P3") and the charger's short name ("SEA41-29").
     public var level: String?
@@ -38,10 +40,10 @@ public struct CpLiveContent: Codable, Sendable, Hashable {
     /// Empty: the keys draw but do nothing (a fixture, or an origin too large to carry).
     public var origin: String
 
-    public init(phase: CpLivePhase, word: String, place: Int? = nil, deadline: Date? = nil,
+    public init(phase: CpLivePhase, word: String, place: Int? = nil, chargers: Int? = nil, deadline: Date? = nil,
                 level: String? = nil, charger: String? = nil, site: String, snoozesLeft: Int? = nil,
                 kwh: Double? = nil, autoOn: Bool, origin: String = "") {
-        self.phase = phase; self.word = word; self.place = place; self.deadline = deadline
+        self.phase = phase; self.word = word; self.place = place; self.chargers = chargers; self.deadline = deadline
         self.level = level; self.charger = charger; self.site = site; self.snoozesLeft = snoozesLeft
         self.kwh = kwh; self.autoOn = autoOn; self.origin = origin
     }
@@ -118,30 +120,32 @@ public extension CpLiveContent {
     /// The body's hero: the level ("P3"), else the charger; snoozed, the time it ends ("10:13 AM").
     var bodyHero: String? {
         switch phase {
-        case .inLine: return autoOn ? "Auto on" : "Auto off"
+        case .inLine: return chargers.map(String.init)
         case .snoozed: return deadline.map(cpClockString)
         default: return level ?? charger
         }
     }
 
-    /// The line under the body's hero: the charger under its level; in line, what Auto will do.
+    /// The line under the body's hero: the charger under its level; in line, "chargers" under the
+    /// count (the widget's "43 chargers").
     var bodyDetail: String? {
-        if phase == .inLine { return autoOn ? "Answers when you're up" : "Alerts you when you're up" }
+        if phase == .inLine { return chargers.map { $0 == 1 ? "charger" : "chargers" } }
         guard phase != .snoozed, level != nil else { return nil }
         return charger
     }
 
-    /// The body's hero is drawn quiet: Auto is off.
-    var bodyHeroIsQuiet: Bool { phase == .inLine && !autoOn }
+    /// The charger count as one phrase ("43 chargers"), for the island.
+    var chargersLine: String? { chargers.map { "\($0) charger\($0 == 1 ? "" : "s")" } }
 
-    /// The keys, as the widget's (`cpManualKeys`), limited to what a glance should offer.
+    /// The keys, as the widget's (`cpManualKeys`): an offer Accept, a hold Open app, each beside
+    /// Snooze, or Leave when no snooze is left.
     var keys: [CpLiveKey] {
+        let second = (snoozesLeft ?? 0) > 0 ? CpLiveKey(command: "snooze", label: "Snooze")
+                                            : CpLiveKey(command: "leave", label: "Leave")
         switch phase {
-        case .offer:
-            return [CpLiveKey(command: "accept", label: "Accept"),
-                    (snoozesLeft ?? 0) > 0 ? CpLiveKey(command: "snooze", label: "Snooze")
-                                           : CpLiveKey(command: "leave", label: "Leave")]
-        case .held, .done: return [CpLiveKey(command: "open", label: cpOpenAppKeyLabel)]
+        case .offer: return [CpLiveKey(command: "accept", label: "Accept"), second]
+        case .held: return [CpLiveKey(command: "open", label: cpOpenAppKeyLabel), second]
+        case .done: return [CpLiveKey(command: "open", label: cpOpenAppKeyLabel)]
         case .inLine, .snoozed, .charging: return []
         }
     }
@@ -159,11 +163,6 @@ public extension CpLiveContent {
     var spokenSummary: String {
         [word, place.map { "Place \($0) in line" }, byLine, level.map { "Level \($0)" }, charger, site]
             .compactMap { $0 }.joined(separator: ". ")
-    }
-
-    /// True when this update should light the screen and sound: only when an offer arrives.
-    func alerts(after previous: CpLiveContent?) -> Bool {
-        phase == .offer && previous?.phase != .offer
     }
 
     /// When the content goes stale if the app is not heard from: the time to act by.
@@ -188,11 +187,14 @@ public func cpLiveContent(_ state: CpState, origin: String = "") -> CpLiveConten
         status = "CHARGING"; place = nil; offer = nil
     }
     let phase = cpLivePhase(status: status, charging: state.charging != nil)
+    var stations: Int?
+    if case let .inLine(_, _, count, _, _) = state.waitlist, count > 0 { stations = count }
     let chargerName = state.charging?.charger ?? offer?.charger
     var content = CpLiveContent(
         phase: phase,
         word: cpRailHeadline(status) ?? (phase == .charging ? "Charging" : "In line"),
         place: phase == .inLine ? place : nil,
+        chargers: phase == .inLine ? stations : nil,
         deadline: cpDeadline(state),
         level: chargerName.flatMap(cpLevelOf),
         charger: chargerName.map(cpChargerShort).flatMap { $0.isEmpty ? nil : $0 },
@@ -224,12 +226,3 @@ public let CP_LIVE_RING_WINDOW_SECONDS: TimeInterval = 30 * 60
 
 /// ActivityKit ends an activity after 8 hours; Hearth starts a new one at the next refresh.
 public let CP_LIVE_ACTIVITY_MAX_SECONDS: TimeInterval = 8 * 60 * 60
-
-/// Start an activity: in line (or about to charge) with Auto on.
-public func cpLiveShouldStart(_ state: CpState) -> Bool {
-    guard state.autoOn, case .inLine = state.waitlist else { return false }
-    return cpLiveContent(state) != nil
-}
-
-/// End the activity: left the line, signed out, or the session is over.
-public func cpLiveShouldEnd(_ state: CpState) -> Bool { cpLiveContent(state) == nil }

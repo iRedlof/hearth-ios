@@ -12,6 +12,7 @@ import HearthKit
             return
         }
         _ = try? await CpSessionStore.runtime().perform(origin: origin, action: action)
+        await CpLiveActivityController.syncFromStore()
         reload()
     }
 
@@ -21,6 +22,7 @@ import HearthKit
            let mode = result.activatedMode {
             _ = try? CpSessionStore.repository().store.withChosenMode(expected: mode) { CpSessionStore.requestOwnedNotificationPermission() }
         }
+        await CpLiveActivityController.syncFromStore()
         reload()
     }
 

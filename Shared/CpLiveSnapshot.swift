@@ -2,7 +2,14 @@ import Foundation
 import HearthKit
 
 enum CpLiveSnapshot {
+    /// Every ChargePoint refresh ends by bringing the Live Activity in line with what it read.
     static func fetch(now nowParam: Date? = nil, advanceAuto: Bool = false) async -> CpSnapshot {
+        let snapshot = await read(now: nowParam, advanceAuto: advanceAuto)
+        await CpLiveActivityController.syncFromStore()
+        return snapshot
+    }
+
+    private static func read(now nowParam: Date?, advanceAuto: Bool) async -> CpSnapshot {
         do {
             // A dashboard display date must never freeze admission/lease time across network awaits.
             let now = nowParam ?? Date()

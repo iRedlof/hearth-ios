@@ -147,12 +147,17 @@ enum CpSessionStore {
         #endif
         let repository = try repository()
         return CpOwnedRuntime(store: repository.store, directory: repository.directory, now: now) { alert, snapshot in
-            guard cpAlertAllowed(alert, prefs: snapshot.alerts) else { return }
             let display = try? snapshot.displaySnapshot(now: now())
             let who = display?.goTo ?? "your charger"
             let by = display?.deadline.map { HearthTimeFormatter.shortTime($0) } ?? "the deadline"
             let content = cpAlertContent(alert, who: who, by: by)
-            CpNotify.post(title: content.title, body: content.body, id: content.id)
+            // An offer is announced once: on the Live Activity when one is showing, else as a notification.
+            switch cpOfferAlertRoute(alert, allowed: cpAlertAllowed(alert, prefs: snapshot.alerts),
+                                     activityCanAlert: CpLiveActivityController.activityCanAlert) {
+            case .none: break
+            case .activity: CpLiveOfferAlerts.put(content)
+            case .notification: CpNotify.post(title: content.title, body: content.body, id: content.id)
+            }
         }
     }
 

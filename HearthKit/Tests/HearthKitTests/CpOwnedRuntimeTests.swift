@@ -85,6 +85,34 @@ final class CpOwnedRuntimeTests: XCTestCase {
         XCTAssertTrue(try store.snapshot(now: instant).run.armed)
     }
 
+    // MARK: "Check ChargePoint now" (the Shortcuts trigger) does only what Auto would
+
+    /// The intent runs `refresh(runAuto: true)` on a locked phone. With Auto off it only reads,
+    /// even with an offer waiting: no Accept, no Snooze, and Auto stays off.
+    func testCheckNowWithAutoOffNeverAnswersAnOffer() async throws {
+        let (store, directory) = try configured(armed: false)
+        let transport = CpRuntimeTransport()
+        transport.status = CpRuntimeTransport.offer
+        transport.allowance = 1
+        let instant = CpStoreFixture.now
+        let runtime = CpOwnedRuntime(store: store, directory: directory, transport: transport, now: { instant })
+        _ = try await runtime.refresh(runAuto: true)
+        XCTAssertEqual(transport.mutations, 0)
+        XCTAssertFalse(try store.snapshot(now: instant).run.armed)
+    }
+
+    /// With Auto on it takes at most the one step Auto takes at any refresh.
+    func testCheckNowWithAutoOnTakesAtMostAutosOneStep() async throws {
+        let (store, directory) = try configured(armed: true)
+        let transport = CpRuntimeTransport()
+        transport.status = CpRuntimeTransport.offer
+        transport.allowance = 1
+        let instant = CpStoreFixture.now
+        let runtime = CpOwnedRuntime(store: store, directory: directory, transport: transport, now: { instant })
+        _ = try await runtime.refresh(runAuto: true)
+        XCTAssertLessThanOrEqual(transport.mutations, 1, "one Auto step per check, as at any refresh")
+    }
+
     func testResumeRequiresQueuedObservationAndPreservesSpentSnoozeHistory() async throws {
         let (store, directory) = try configured()
         let transport = CpRuntimeTransport()

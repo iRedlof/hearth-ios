@@ -182,6 +182,8 @@ final class LiveSettingsRuntime: SettingsRuntime {
                     CpSessionStore.requestOwnedNotificationPermission()
                 }
             }
+            // Join with Auto starts the Live Activity; turning Auto off updates it.
+            await CpLiveActivityController.syncFromStore()
             // Retain the existing app RefreshSignal and CP timeline behavior.
             SettingsEffectAudit.reached("timelines")
             SettingsEffectAudit.reached("appUpdater")
