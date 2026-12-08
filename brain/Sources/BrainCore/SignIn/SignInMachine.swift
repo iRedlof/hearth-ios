@@ -72,6 +72,8 @@ public enum SignInPolicy {
     /// A sign-in without a result after this long is treated as lost (the login call's own
     /// timeout is 20 s), so a lost result can never wedge the machine.
     public static let attemptTimeout: TimeInterval = 60
+    /// A backward clock step smaller than this (NTP slew, jitter) does not lose a running sign-in.
+    public static let clockStepTolerance: TimeInterval = 5
     public static let failingAlert = "ChargePoint sign-in is failing — use the ChargePoint app"
     public static let rejectedAlert = "Sign-in rejected — update the password"
     public static let cappedNote = "Sign-in paused — 5 sign-ins in the last hour"
@@ -91,6 +93,9 @@ public enum SignInPolicy {
 ///   every boot or options reload: it restarts the ladder and starts a sign-in.
 /// - Never replace a corrupt or unreadable state file with a fresh `SignInMachine` that loses the
 ///   attempt history: the hourly cap depends on it.
+/// - The machine runs on the wall clock only. On a device without a real-time clock that boots
+///   before NTP, a clock step can briefly allow up to 2x the cap, so wait for a sane clock
+///   (year 2026 or later) before the first sign-in after boot.
 ///
 /// It never holds a secret. A `.signedIn` result's session and cookies belong to the runtime;
 /// the machine only notes when the session began.
@@ -138,7 +143,7 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     /// when there are no usable credentials (rejected, or none saved) or when a sign-in is
     /// already running or waiting.
     public mutating func lapse(host: CpHost, at: Date) -> SignInAction {
-        forgetLostAttempt(at: at)
+        normalize(at: at)
         guard canSignIn, running == nil, nextSignInAt == nil else { return .none }
         if host == .account && health == .signedIn {
             if !accountLapsed { pending.append(.logout(host: host, sessionAge: sessionAge(at: at))) }
@@ -155,7 +160,7 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     /// Returns `.none` when rejected, without credentials, capped, or while a sign-in is running
     /// or waiting.
     public mutating func accountCallDue(at: Date) -> SignInAction {
-        forgetLostAttempt(at: at)
+        normalize(at: at)
         guard accountLapsed, health == .signedIn, running == nil, nextSignInAt == nil else { return .none }
         return startSignIn(at: at)
     }
@@ -163,7 +168,7 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     /// The runtime's sign-in timer fired. Starts the waiting sign-in (counted at `at`, its real
     /// start) when it is due and the cap allows; otherwise re-arms or does nothing.
     public mutating func scheduledSignInDue(at: Date) -> SignInAction {
-        forgetLostAttempt(at: at)
+        normalize(at: at)
         guard canSignIn, running == nil, let due = nextSignInAt else { return .none }
         if at < due { return .signInAt(due) }
         if let release = capRelease(at: at) {
@@ -177,6 +182,7 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     /// counts as a failure (it was counted when it started); a waiting one is re-armed or started;
     /// a machine that is not signed in, with nothing running or waiting, signs in.
     public mutating func resume(at: Date) -> SignInAction {
+        normalize(at: at, forgetLost: false)
         if running != nil {
             running = nil
             pending.append(.login(ok: false, reason: SignInPolicy.interruptedReason))
@@ -191,6 +197,7 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     /// The result of the sign-in started as `attempt`. A result for any other attempt changes
     /// nothing and returns `.discardResult`.
     public mutating func result(_ r: CpSignInResult, attempt: SignInAttemptID, at: Date) -> SignInAction {
+        normalize(at: at, forgetLost: false)
         guard let current = running, current.id == attempt else { return .discardResult }
         running = nil
         switch r {
@@ -223,7 +230,7 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     /// it returns `.signInAt` the time the oldest sign-in leaves the hour. Returns `.none` when no
     /// credentials are saved or a sign-in is already running.
     public mutating func signInNow(at: Date) -> SignInAction {
-        forgetLostAttempt(at: at)
+        normalize(at: at)
         guard health != .noCredentials, running == nil else { return .none }
         nextSignInAt = nil
         failuresInARow = 0
@@ -233,6 +240,7 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     /// New credentials were saved: clear a rejection and sign in with them (cap permitting). A
     /// sign-in still running with the old credentials is superseded; its result is discarded.
     public mutating func credentialsChanged(at: Date) -> SignInAction {
+        normalize(at: at, forgetLost: false)
         running = nil
         nextSignInAt = nil
         failuresInARow = 0
@@ -243,6 +251,7 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     /// The owner pressed "Forget": stop signing in until new credentials arrive. A running
     /// sign-in's result is discarded.
     public mutating func credentialsForgotten(at: Date) -> SignInAction {
+        normalize(at: at, forgetLost: false)
         running = nil
         nextSignInAt = nil
         failuresInARow = 0
@@ -260,11 +269,25 @@ public struct SignInMachine: Sendable, Codable, Equatable {
         sessionStartedAt.map { max(0, at.timeIntervalSince($0)) } ?? 0
     }
 
-    /// A sign-in with no result within `attemptTimeout`, or one that started "after" `at` (the
-    /// clock stepped back, so it could never time out), is lost. It stays counted toward the cap.
-    private mutating func forgetLostAttempt(at: Date) {
-        guard let current = running else { return }
-        if at >= current.startedAt + SignInPolicy.attemptTimeout || at < current.startedAt { running = nil }
+    /// Runs first in every entry, so no stored time can wedge the machine after a clock step.
+    /// - A running sign-in is lost after `attemptTimeout`, or when it started more than
+    ///   `clockStepTolerance` "after" `at` (the clock stepped back). `forgetLost` is false where
+    ///   the entry decides about `running` itself (`result`, `resume`, credentials changes).
+    /// - Every stored time later than `at` is pulled back to `at`: sign-in starts (so they age out
+    ///   within one `capWindow` of the corrected clock, yet still count for that hour), a kept
+    ///   running start (so it can still time out), and the session start (so ages stay sane).
+    /// - A waiting sign-in is never more than `capWindow` away (no ladder step or cap wait is
+    ///   longer), so one scheduled on a clock that ran ahead comes back within an hour.
+    private mutating func normalize(at: Date, forgetLost: Bool = true) {
+        if forgetLost, let current = running,
+           at >= current.startedAt + SignInPolicy.attemptTimeout
+            || at < current.startedAt - SignInPolicy.clockStepTolerance {
+            running = nil
+        }
+        if let current = running, current.startedAt > at { running = Running(id: current.id, startedAt: at) }
+        attempts = attempts.map { min($0, at) }
+        if let due = nextSignInAt { nextSignInAt = min(due, at + SignInPolicy.capWindow) }
+        if let start = sessionStartedAt { sessionStartedAt = min(start, at) }
     }
 
     /// Starts a sign-in now, or makes it wait until the hourly cap allows one.
@@ -311,8 +334,8 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     }
 
     /// When the cap is reached at `at`: the time the oldest counted sign-in leaves the rolling
-    /// hour. Nil when a sign-in at `at` is allowed. There is no upper bound: after the clock steps
-    /// back, sign-ins stamped "in the future" still count until they age out.
+    /// hour. Nil when a sign-in at `at` is allowed. `normalize` has already pulled any sign-in
+    /// stamped "in the future" back to `at`, so after a clock step they all still count.
     private func capRelease(at: Date) -> Date? {
         let inWindow = attempts.filter { $0 > at - SignInPolicy.capWindow }.sorted()
         guard inWindow.count >= SignInPolicy.hourlyCap else { return nil }

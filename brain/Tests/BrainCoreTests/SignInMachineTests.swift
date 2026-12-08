@@ -292,12 +292,59 @@ private func persisted(_ machine: SignInMachine) throws -> SignInMachine {
             _ = machine.result(signedIn, attempt: started(machine.lapse(host: .map, at: at)), at: at)
         }
 
-        // The clock steps back 2 h (say, a boot before NTP sync): the five sign-ins still count.
+        // The clock steps back 2 h (say, a boot before NTP sync): the five sign-ins are re-stamped
+        // at the step and still count for a full hour of the new clock.
         let back = t0 + 2400 - 7200
-        #expect(machine.lapse(host: .map, at: back) == .signInAt(t0 + 3600))
+        #expect(machine.lapse(host: .map, at: back) == .signInAt(back + 3600))
         #expect(machine.health == .capped)
-        #expect(machine.signInNow(at: back + 60) == .signInAt(t0 + 3600))
-        #expect(machine.resume(at: back + 120) == .signInAt(t0 + 3600))
+        #expect(machine.signInNow(at: back + 60) == .signInAt(back + 3600))
+        #expect(machine.resume(at: back + 120) == .signInAt(back + 3600))
+    }
+
+    /// Five failed sign-ins while the clock is a year ahead, then capped "until a year from now".
+    private func cappedAYearAhead() -> (machine: SignInMachine, ahead: Date) {
+        let ahead = t0 + 365 * 86400
+        var machine = SignInMachine(hasCredentials: true)
+        var action = machine.signInNow(at: ahead)
+        var now = ahead
+        while let attempt = action.attempt {
+            let next = machine.result(.failed(reason: "ChargePoint unreachable (URLError -1202)"), attempt: attempt, at: now)
+            guard machine.health != .capped, let due = next.scheduledFor else { break }
+            now = due
+            action = machine.scheduledSignInDue(at: due)
+        }
+        #expect(machine.health == .capped)
+        #expect(machine.nextSignInAt == ahead + 3600)
+        return (machine, ahead)
+    }
+
+    @Test func aForwardClockJumpCannotWedgeTheOwnersSignIn() {
+        var (machine, ahead) = cappedAYearAhead()
+
+        // NTP corrects the clock back to t0+1500: the cap frees up within an hour of real time.
+        let corrected = t0 + 1500
+        let action = machine.signInNow(at: corrected)
+        #expect(action == .signInAt(corrected + 3600))
+        #expect(action != .signInAt(ahead + 3600))
+    }
+
+    @Test func aForwardClockJumpCannotWedgeTheWaitingRetry() {
+        var (machine, _) = cappedAYearAhead()
+        let corrected = t0 + 1500
+
+        #expect(machine.resume(at: corrected) == .signInAt(corrected + 3600))
+        #expect(machine.nextSignInAt == corrected + 3600)
+        #expect(isSignInNow(machine.scheduledSignInDue(at: corrected + 3600)))
+    }
+
+    @Test func sessionAgeAfterAForwardJumpCountsFromTheCorrection() {
+        var machine = signedInMachine(at: t0 + 365 * 86400)
+
+        #expect(machine.lapse(host: .account, at: t0) == .signInWhenAccountNeeded)
+        _ = isSignInNow(machine.lapse(host: .map, at: t0 + 600))
+        #expect(machine.drainPending() == [
+            .logout(host: .account, sessionAge: 0), .logout(host: .map, sessionAge: 600),
+        ])
     }
 
     // MARK: Scheduling contract
@@ -350,6 +397,26 @@ private func persisted(_ machine: SignInMachine) throws -> SignInMachine {
         let second = started(machine.signInNow(at: t0 - 3600))
         #expect(second != first)
         #expect(machine.result(signedIn, attempt: first, at: t0 - 3599) == .discardResult)
+    }
+
+    @Test func aTinyClockStepKeepsTheRunningAttempt() {
+        var machine = SignInMachine(hasCredentials: true)
+        let attempt = started(machine.signInNow(at: t0))
+
+        // A few milliseconds (or seconds) back is jitter, not a lost sign-in: no duplicate.
+        #expect(machine.lapse(host: .map, at: t0 - 0.004) == .none)
+        #expect(machine.signInNow(at: t0 - 4) == .none)
+        #expect(machine.result(signedIn, attempt: attempt, at: t0 - 3) == .none)
+        #expect(machine.health == .signedIn)
+    }
+
+    @Test func aTinyClockStepStillLetsTheAttemptTimeOut() {
+        var machine = SignInMachine(hasCredentials: true)
+        _ = started(machine.signInNow(at: t0))
+        #expect(machine.lapse(host: .map, at: t0 - 4) == .none)
+
+        // The running start is pulled back to t0-4, so the 60 s timeout counts on the new clock.
+        #expect(isSignInNow(machine.signInNow(at: t0 + 56.5)))
     }
 
     @Test func resumeDrivesASignInAfterALostRetry() {
