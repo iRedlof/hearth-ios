@@ -134,16 +134,22 @@ final class HearthRenderTests: XCTestCase {
 
     /// Waits up to `timeout` for the Home Assistant page to be the screen on top: its own title is
     /// up (Home's is "Hearth") and none of the sheets or the alert this batch opens over it is still
-    /// showing (a dismissal may still be animating).
+    /// showing. Checked again after `waitForScreen`'s settle: a page caught mid-dismissal is gone
+    /// by then, and Home must not be captured under its name.
     private func homeAssistantPageIsUp(_ app: XCUIApplication, timeout: TimeInterval = 4) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            let covered = Render.showsScreen(app, title: "Web address") || Render.showsScreen(app, title: "Sign-in")
-                || app.alerts.firstMatch.exists
-            if !covered, Render.waitForScreen(app, title: "Home Assistant", timeout: 0.5) { return true }
+            if homeAssistantPageOnTop(app), Render.waitForScreen(app, title: "Home Assistant", timeout: 0.5),
+               homeAssistantPageOnTop(app) { return true }
             Render.settle(0.3)
         }
         return false
+    }
+
+    private func homeAssistantPageOnTop(_ app: XCUIApplication) -> Bool {
+        Render.showsScreen(app, title: "Home Assistant")
+            && !Render.showsScreen(app, title: "Web address") && !Render.showsScreen(app, title: "Sign-in")
+            && !app.alerts.firstMatch.exists
     }
 
     // MARK: 04 — Entity pickers (8 launches, light)
