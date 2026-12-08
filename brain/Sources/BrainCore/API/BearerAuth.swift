@@ -39,18 +39,27 @@ public struct BearerAuth: Sendable {
     }
 }
 
-/// Refuses any request without the bearer before it reaches a route.
-struct BearerMiddleware<Context: RequestContext>: RouterMiddleware {
-    let auth: BearerAuth
+/// Puts the bearer in front of the whole router: every request, whatever its method or path
+/// (HEAD, a trailing slash, a path no route matches), needs the bearer, except exactly
+/// `openPath` (`/v1/health`, any query). Unmatched paths are 401 without it, so nothing about
+/// the routes is learned without the secret.
+public struct BearerResponder<Wrapped: HTTPResponder>: HTTPResponder {
+    public typealias Context = Wrapped.Context
 
-    func handle(_ request: Request, context: Context,
-                next: (Request, Context) async throws -> Response) async throws -> Response {
+    let wrapped: Wrapped
+    let auth: BearerAuth
+    let openPath: String
+
+    public func respond(to request: Request, context: Context) async throws -> Response {
+        if request.method == .get, request.uri.path == openPath {
+            return try await wrapped.respond(to: request, context: context)
+        }
         let values = request.headers[values: .authorization]
         guard values.count == 1, auth.accepts(values.first) else {
             var headers = HTTPFields()
             headers[.wwwAuthenticate] = "Bearer"
             return Response(status: .unauthorized, headers: headers)
         }
-        return try await next(request, context)
+        return try await wrapped.respond(to: request, context: context)
     }
 }

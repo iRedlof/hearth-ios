@@ -18,15 +18,22 @@ public struct BrainServerSettings: Sendable {
     public let host: String
     /// 0 lets the system pick a free port (tests).
     public let port: Int
-    /// How long a SIGTERM waits for in-flight work before cancelling it (the Supervisor kills the
-    /// add-on 10 s after its SIGTERM).
+    /// How long a SIGTERM waits for in-flight work before cancelling it, and how long the
+    /// cancelled work then gets before the group gives up on it. Together under the 10 s the
+    /// Supervisor waits after its SIGTERM before it kills the add-on.
     public let shutdownGrace: Duration
+    public let cancellationGrace: Duration
+    /// A connection with no request for this long is closed.
+    public let idleTimeout: Duration
 
     public init(host: String = BrainServerSettings.addOnHost, port: Int = BrainServerSettings.addOnPort,
-                shutdownGrace: Duration = .seconds(8)) {
+                shutdownGrace: Duration = .seconds(8), cancellationGrace: Duration = .seconds(1),
+                idleTimeout: Duration = .seconds(30)) {
         self.host = host
         self.port = port
         self.shutdownGrace = shutdownGrace
+        self.cancellationGrace = cancellationGrace
+        self.idleTimeout = idleTimeout
     }
 }
 
@@ -44,13 +51,14 @@ public struct UnixShutdownSignal: ShutdownSignal {
     }
 }
 
-/// The whole brain as one ServiceLifecycle group: the log relay, the runtime's loop, the
-/// command queue, the HTTP server and Supervisor discovery.
+/// The whole brain as one ServiceLifecycle group (the runtime's loop, the command queue, the
+/// HTTP server and Supervisor discovery), with the log relay running beside it.
 ///
 /// On the shutdown signal the group stops gracefully in reverse order: discovery stops retrying,
 /// the server stops accepting and finishes its in-flight requests, the command being run is
-/// cancelled, then the runtime's loop (`run()` returns promptly on cancellation), and last the
-/// relay drains its lines. Every task is a child of the group, so none is left running; the WAL
+/// cancelled, then the runtime's loop (`run()` returns promptly on cancellation). Work still
+/// running after `shutdownGrace` is cancelled, with `cancellationGrace` to end. The relay is then
+/// finished and drains its lines. Every task is a child of the group, so none is left running; the WAL
 /// is checkpointed and `run()` returns 0 (carry-forward item 4). It returns 1 when a service
 /// failed or the group ended without being asked to.
 public struct BrainServer: Sendable {
@@ -84,7 +92,21 @@ public struct BrainServer: Sendable {
     public func run() async -> Int32 {
         let relay = LogRelay()
         let logger = relay.logger(label: "server", level: log.minimumLevel)
-        let group = ServiceGroup(configuration: groupConfiguration(relay: relay, logger: logger))
+        // The relay runs beside the service group, never inside it, so the group's cancellation
+        // cannot cut it short: it is finished once the group is done and drains every line.
+        return await withTaskGroup(of: Void.self) { outer in
+            outer.addTask { [log] in await relay.run(into: log) }
+            let code = await runGroup(ServiceGroup(configuration: groupConfiguration(logger: logger)))
+            relay.finish()
+            await outer.waitForAll()
+            await checkpoint()
+            await log.info("Hearth Brain stopped")
+            return code
+        }
+    }
+
+    /// Runs the group until the signal's graceful shutdown (0) or a failure (1).
+    private func runGroup(_ group: ServiceGroup) async -> Int32 {
         let requested = StopRequest()
         return await withTaskGroup(of: Void.self) { tasks in
             tasks.addTask { [signal, log] in
@@ -106,16 +128,12 @@ public struct BrainServer: Sendable {
                 code = 1
             }
             tasks.cancelAll()
-            relay.finish()
-            await checkpoint()
-            await log.info("Hearth Brain stopped")
             return code
         }
     }
 
-    private func groupConfiguration(relay: LogRelay, logger: Logger) -> ServiceGroupConfiguration {
+    private func groupConfiguration(logger: Logger) -> ServiceGroupConfiguration {
         var services: [ServiceGroupConfiguration.ServiceConfiguration] = [
-            .init(service: RelayService(relay: relay, log: log)),
             .init(service: TaskService { [runtime] in await runtime.run() }),
             .init(service: TaskService { [commands, runtime] in await commands.run(on: runtime) }),
             .init(service: application(logger: logger)),
@@ -126,6 +144,7 @@ public struct BrainServer: Sendable {
         }
         var configuration = ServiceGroupConfiguration(services: services, logger: logger)
         configuration.maximumGracefulShutdownDuration = settings.shutdownGrace
+        configuration.maximumCancellationDuration = settings.cancellationGrace
         return configuration
     }
 
@@ -133,8 +152,11 @@ public struct BrainServer: Sendable {
         let log = log
         let onListening = onListening
         let host = settings.host
+        let idleMilliseconds = Int64(settings.idleTimeout.components.seconds * 1000
+            + settings.idleTimeout.components.attoseconds / 1_000_000_000_000_000)
         return Application(
-            router: api.router(),
+            responder: api.responder(),
+            server: .http1(configuration: .init(idleTimeout: .milliseconds(idleMilliseconds))),
             configuration: ApplicationConfiguration(address: .hostname(host, port: settings.port), serverName: nil),
             onServerRunning: { channel in
                 let port = channel.localAddress?.port ?? 0
@@ -176,19 +198,5 @@ private struct TaskService: Service {
 
     func run() async throws {
         await cancelWhenGracefulShutdown { await body() }
-    }
-}
-
-/// The log relay, finished (and drained) when the group shuts it down, last.
-private struct RelayService: Service {
-    let relay: LogRelay
-    let log: BrainLog
-
-    func run() async throws {
-        await withGracefulShutdownHandler {
-            await relay.run(into: log)
-        } onGracefulShutdown: {
-            relay.finish()
-        }
     }
 }

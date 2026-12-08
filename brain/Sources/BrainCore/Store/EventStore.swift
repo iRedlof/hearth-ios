@@ -23,6 +23,8 @@ public actor EventStore {
     /// The rules compiled for the last list `secrets` returned.
     private var rules: RedactionRules
     private var queue = AppendQueue()
+    /// Request ids `receive` is recording right now.
+    private var accepting: Set<UUID> = []
 
     /// How long a write waits for another connection's lock before failing.
     private static let busyTimeoutSeconds = 5.0
@@ -65,6 +67,29 @@ public actor EventStore {
             }
         }
         if let failure = queue.takeFailure(for: ticket) { throw failure }
+    }
+
+    /// Records an owner request as received, with its first step, unless the store already has
+    /// this id (in flight, or long over). Returns whether it was new. The store is the source of
+    /// truth for duplicates, so a client's retry, a replay after a restart or two racing posts of
+    /// one id are all accepted once. The check and the claim happen with no suspension between
+    /// them, and `accepting` covers the appends' own suspension, so two calls for one id cannot
+    /// both see it as new.
+    public func receive(id: UUID, source: String, command: String, label: String, at: Date) async throws -> Bool {
+        let received = BrainEvent.requestReceived(id: id, source: source, command: command)
+        let step = BrainEvent.requestStep(id: id, label: label, detail: nil, tone: "plain")
+        do {
+            try StoreVocabulary.validate(received)
+            try StoreVocabulary.validate(step)
+        } catch let error as EventStoreError {
+            throw error.scrubbed(by: rules)
+        }
+        guard !accepting.contains(id), try !reader.requestExists(id) else { return false }
+        accepting.insert(id)
+        defer { accepting.remove(id) }
+        try await append(received, at: at)
+        try await append(step, at: at)
+        return true
     }
 
     /// Requests newest first. `filter`: nil or "all", or `finished | failed | dropped`.

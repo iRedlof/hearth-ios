@@ -8,6 +8,11 @@ struct StoreReader {
 
     // MARK: - Requests
 
+    /// Whether the store has a request with this id (whatever its outcome).
+    func requestExists(_ id: UUID) throws -> Bool {
+        try db.pluck(RequestsTable.table.filter(RequestsTable.id == id.uuidString)) != nil
+    }
+
     /// Newest first. `filter` is nil, "all", or an outcome (`finished | failed | dropped`).
     func requests(filter: String?, limit: Int) throws -> [RequestRow] {
         let newest = RequestsTable.table.order(RequestsTable.at.desc, RequestsTable.id).limit(limit)

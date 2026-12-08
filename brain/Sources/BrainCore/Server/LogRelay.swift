@@ -6,8 +6,9 @@ import Logging
 /// the add-on Log tab in the same format.
 ///
 /// swift-log handlers are synchronous and `BrainLog` is not (it reads the registry), so lines
-/// are queued (the newest `capacity` kept) and written by `run(into:)`, which the server runs as
-/// its first service, so it is the last to stop and drains what the others logged.
+/// are queued (the newest `capacity` kept) and written by `run(into:)`, which the server runs
+/// beside its service group and finishes (never cancels) once the group is done, so every queued
+/// line is written.
 final class LogRelay: Sendable {
     struct Line: Sendable {
         let level: BrainLog.Level

@@ -65,8 +65,10 @@ import Testing
 
         // Exactly these keys, nested objects included; every date carries the HA zone's offset.
         let json = try #require(try JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
+        #expect(DashboardSnapshot.dashboardKeys.isSubset(of: Set(json.keys)), "no dashboard key missing or renamed")
         #expect(Set(json.keys) == DashboardSnapshot.keys)
         #expect(json["now"] as? String == "2026-12-08T09:00:00-08:00")
+        #expect(json["alert"] is NSNull && json["storeProblem"] is NSNull && json["signInHeldUntil"] is NSNull)
         let spot = try #require(json["spot"] as? [String: Any])
         #expect(Set(spot.keys) == DashboardSnapshot.spotKeys)
         let totals = try #require(json["totals"] as? [String: [String: Any]])
@@ -94,7 +96,8 @@ import Testing
         }
         let object = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
         #expect(Set(object.keys) == DashboardSnapshot.keys)
-        for key in ["health", "spot", "sessionStart", "runDevice"] {
+        for key in ["health", "spot", "sessionStart", "runDevice", "alert", "nextSignInAt", "signInHeldUntil",
+                    "storeProblem"] {
             #expect(object[key] is NSNull, "\(key) is an explicit null before boot")
         }
         #expect(object["clockSynced"] as? Bool == false)
@@ -149,11 +152,10 @@ import Testing
         let id = UUID()
         try await h.test { client in
             try await client.execute(uri: "/v1/command", method: .post, headers: authorized(),
-                                     body: jsonBody(["command": "signIn", "source": "iphone",
-                                                     "requestId": id.uuidString.lowercased()])) { response in
+                                     body: signInBody(id.uuidString, source: "iphone")) { response in
                 #expect(response.status == .accepted)
                 let echoed = try response.jsonObject()["requestId"] as? String
-                #expect(echoed == id.uuidString)
+                #expect(echoed == id.uuidString.lowercased(), "request ids are lowercase on the wire")
             }
         }
         let consumer = Task { await h.commands.run(on: h.runtime.runtime) }
@@ -177,6 +179,7 @@ import Testing
                 #expect(response.status == .noContent)
                 #expect(response.body.readableBytes == 0)
             }
+            await h.runtime.runtime.tick() // the loop signs in with the new credentials
             await h.runtime.runtime.signInNow(requestId: UUID(), source: .dashboard)
             var seen: [String] = []
             for uri in ["/v1/snapshot", "/v1/requests", "/v1/requests?filter=failed"] {
@@ -216,7 +219,7 @@ import Testing
                 #expect(response.status == .ok)
                 let rows = try #require(try response.jsonObject()["requests"] as? [[String: Any]])
                 #expect(rows.count == 1)
-                #expect(rows.first?["id"] as? String == failed.uuidString)
+                #expect(rows.first?["id"] as? String == failed.uuidString.lowercased())
                 #expect(rows.first?["outcome"] as? String == "failed")
                 #expect(Set(rows.first?.keys.map { $0 } ?? []) == DashboardSnapshot.requestKeys)
             }

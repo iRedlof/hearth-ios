@@ -33,23 +33,23 @@ import Testing
         }
     }
 
-    @Test func repeatedRequestIdIsAcceptedOnce() async throws {
-        let h = try await APIHarness.make(commandCapacity: 1)
+    @Test func guardedPathsNeedTheBearerWhateverTheShape() async throws {
+        let h = try await APIHarness.make()
         defer { h.cleanup() }
-        let id = UUID().uuidString
-        let body = jsonBody(["command": "signIn", "source": "dashboard", "requestId": id])
+        let twice: HTTPFields = [.authorization: "Bearer \(apiSecret)", .authorization: "Bearer \(apiSecret)"]
         try await h.test { client in
-            for _ in 0..<2 {
-                try await client.execute(uri: "/v1/command", method: .post, headers: authorized(), body: body) {
-                    #expect($0.status == .accepted, "a retry of the same request is accepted again")
+            try await client.execute(uri: "/v1/snapshot", method: .get, headers: twice) {
+                #expect($0.status == .unauthorized, "two Authorization fields")
+            }
+            for (uri, method) in [("/v1/snapshot", HTTPRequest.Method.head), ("/v1/snapshot/", .get),
+                                  ("/v1/requests/", .get), ("/v1/nothing-here", .get), ("/v1/health/x", .get),
+                                  ("/", .get)] {
+                try await client.execute(uri: uri, method: method) { response in
+                    #expect(response.status == .unauthorized, "\(method) \(uri)")
+                    #expect(response.body.readableBytes == 0)
                 }
             }
-            // The queue holds one; a new request while it is full is refused, not dropped silently.
-            try await client.execute(uri: "/v1/command", method: .post, headers: authorized(),
-                                     body: jsonBody(["command": "signIn", "source": "dashboard",
-                                                     "requestId": UUID().uuidString])) { response in
-                #expect(response.status == .tooManyRequests)
-            }
+            try await client.execute(uri: "/v1/health?probe=1", method: .get) { #expect($0.status == .ok) }
         }
     }
 

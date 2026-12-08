@@ -24,8 +24,8 @@ let package = Package(
         // The internal JSON API (Task 6). ServiceLifecycle is Hummingbird's own lifecycle
         // package, named directly for the service group and the SIGTERM/SIGINT sequence.
         .package(url: "https://github.com/hummingbird-project/hummingbird.git", .upToNextMinor(from: "2.29.0")),
-        .package(url: "https://github.com/swift-server/swift-service-lifecycle.git", from: "2.6.0"),
-        .package(url: "https://github.com/apple/swift-log.git", from: "1.17.0"),
+        .package(url: "https://github.com/swift-server/swift-service-lifecycle.git", .upToNextMinor(from: "2.13.0")),
+        .package(url: "https://github.com/apple/swift-log.git", .upToNextMinor(from: "1.17.2")),
     ],
     targets: [
         // The kernel clock-error read behind the NTP gate (Swift's Glibc module has no sys/timex.h).

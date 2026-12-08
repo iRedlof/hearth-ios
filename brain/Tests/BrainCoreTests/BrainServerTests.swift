@@ -2,6 +2,11 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Darwin)
+import Darwin
+#endif
 import Testing
 @testable import BrainCore
 
@@ -106,6 +111,36 @@ import Testing
         // Everything the store holds is readable and consistent after the stop.
         #expect(try await h.store.requests(filter: nil, limit: 5).count == 1)
         #expect(!(h.logs.lines + logs.lines).joined().contains(apiSecret))
+    }
+
+    @Test func idleConnectionsAreClosed() async throws {
+        let h = try await RuntimeHarness.make(synced: false)
+        defer { h.cleanup() }
+        let signal = ManualSignal()
+        let port = Port()
+        let server = BrainServer(
+            runtime: h.runtime, store: h.store, secret: apiSecret,
+            log: BrainLog(secrets: h.secrets, clock: h.clock, sink: { _ in }), timeZone: losAngeles,
+            settings: BrainServerSettings(host: "127.0.0.1", port: 0, idleTimeout: .seconds(1)), discovery: nil,
+            signal: signal, onListening: { port.set($0) })
+        let running = Task { await server.run() }
+        #expect(await eventually { port.value != nil })
+        let fd = try LoopbackHTTPServer.connectIdle(port: UInt16(try #require(port.value)))
+        defer { LoopbackHTTPServer.closeIdle(fd) }
+        let started = Date()
+        var poller = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        let ready = poll(&poller, 1, 5_000) // the server's close makes the socket readable (EOF)
+        var byte: UInt8 = 0
+        #expect(ready == 1 && read(fd, &byte, 1) == 0, "the idle connection was closed by the server")
+        #expect(Date().timeIntervalSince(started) < 4)
+        signal.fire()
+        #expect(try await withTimeout(seconds: 10) { await running.value } == 0)
+    }
+
+    @Test func shutdownFitsTheSupervisorsTenSeconds() {
+        let settings = BrainServerSettings()
+        #expect(settings.shutdownGrace + settings.cancellationGrace < .seconds(10))
+        #expect(settings.idleTimeout == .seconds(30))
     }
 
     @Test func signalBeforeTheServerStartsStillExitsZero() async throws {

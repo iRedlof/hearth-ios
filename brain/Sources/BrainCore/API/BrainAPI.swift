@@ -11,8 +11,10 @@ public enum BrainAPIPolicy {
     public static let defaultRequestsLimit = ReadPolicy.snapshotRequests
     /// `GET /v1/requests?filter=` values (the dashboard's log filters).
     public static let requestFilters: Set<String> = ["all", "failed", "dropped"]
+    /// The only route without the bearer.
+    public static let healthPath = "/v1/health"
     /// The only command phase 1 runs; every other known command is refused as watch-only.
-    public static let signInCommand = "signIn"
+    public static let signInCommand = StoreVocabulary.signIn
     /// Where a command may come from (an "auto" request is the brain's own, never the API's).
     public static let commandSources: Set<BrainRequestSource> = [.iphone, .dashboard]
 }
@@ -22,10 +24,13 @@ public enum BrainAPIPolicy {
 ///
 /// - `GET /v1/snapshot`: the dashboard's `BrainSnapshot` (`SnapshotJSON`).
 /// - `GET /v1/requests?filter=all|failed|dropped&limit=1..500`: `{"requests": [BrainRequest]}`.
-/// - `POST /v1/command`: only `signIn` is run (202 `{"requestId"}`); any other known command is
-///   409 `{"error":"watch-only"}`; anything else is 400.
-/// - `POST /v1/credentials` saves the ChargePoint email and password (204), which signs in;
-///   `DELETE /v1/credentials` forgets them (204). Neither ever echoes or logs a value.
+/// - `POST /v1/command`: only `signIn` is run (202 `{"requestId"}`, recorded in the store before
+///   the reply; an id the store already has is 202 again and never run twice); any other known
+///   command is 409 `{"error":"watch-only"}`; anything else is 400. Request ids are lowercase on
+///   the wire and accepted in any case.
+/// - `POST /v1/credentials` saves the ChargePoint email and password and answers 204 at once; the
+///   runtime's loop then signs in with them. `DELETE /v1/credentials` forgets them (204). Neither
+///   ever echoes or logs a value.
 /// - `GET /v1/health`: `{"ok":true,"version":...}`.
 ///
 /// Reads go through the `EventStore` actor and the runtime; the API opens no database
@@ -49,17 +54,22 @@ public struct BrainAPI: Sendable {
         self.timeZone = timeZone
     }
 
-    public func router() -> Router<BasicRequestContext> {
+    /// The routes behind the bearer: what the server (and the tests) serve.
+    public func responder() -> BearerResponder<RouterResponder<BasicRequestContext>> {
+        BearerResponder(wrapped: router().buildResponder(), auth: auth, openPath: BrainAPIPolicy.healthPath)
+    }
+
+    /// The bare routes, without the bearer; only `responder()` may be served.
+    func router() -> Router<BasicRequestContext> {
         let router = Router()
         router.get("/v1/health") { _, _ in
             await self.json(.ok, HealthJSON(ok: true, version: BrainVersion.current))
         }
-        let guarded = router.group("/v1").add(middleware: BearerMiddleware(auth: auth))
-        guarded.get("snapshot") { _, _ in await self.snapshot() }
-        guarded.get("requests") { request, _ in await self.requests(request) }
-        guarded.post("command") { request, _ in await self.command(request) }
-        guarded.post("credentials") { request, _ in await self.saveCredentials(request) }
-        guarded.delete("credentials") { _, _ in await self.forgetCredentials() }
+        router.get("/v1/snapshot") { _, _ in await self.snapshot() }
+        router.get("/v1/requests") { request, _ in await self.requests(request) }
+        router.post("/v1/command") { request, _ in await self.command(request) }
+        router.post("/v1/credentials") { request, _ in await self.saveCredentials(request) }
+        router.delete("/v1/credentials") { _, _ in await self.forgetCredentials() }
         return router
     }
 
@@ -106,14 +116,24 @@ public struct BrainAPI: Sendable {
         guard let source = parsed.source, let requestId = parsed.requestId else {
             return await refusal(.badRequest, parsed.problem ?? "Invalid command")
         }
-        switch await commands.submit(BrainCommand(requestId: requestId, source: source)) {
-        case .accepted:
-            await log.info("Accepted signIn \(requestId.uuidString) from \(source.rawValue)")
-        case .duplicate:
-            await log.info("signIn \(requestId.uuidString) was already accepted; not run again")
-        case .full:
-            await log.warning("Refused signIn \(requestId.uuidString): too many commands waiting")
+        guard await commands.reserve() else {
+            await log.warning("Refused signIn \(wire(requestId)): too many commands waiting")
             return await refusal(.tooManyRequests, "Too many commands waiting; try again shortly")
+        }
+        let fresh: Bool
+        do {
+            fresh = try await runtime.acceptSignIn(requestId: requestId, source: source)
+        } catch {
+            await commands.release()
+            await log.error("Could not record signIn \(wire(requestId)): \(error)")
+            return await refusal(.internalServerError, "The request could not be recorded")
+        }
+        if fresh {
+            await commands.enqueue(BrainCommand(requestId: requestId, source: source))
+            await log.info("Accepted signIn \(wire(requestId)) from \(source.rawValue)")
+        } else {
+            await commands.release()
+            await log.info("signIn \(wire(requestId)) was already received; not run again")
         }
         return await json(.accepted, AcceptedJSON(requestId: requestId))
     }
@@ -146,6 +166,9 @@ public struct BrainAPI: Sendable {
     }
 
     // MARK: - Replies
+
+    /// A request id as it appears on the wire: lowercase (input of any case is accepted).
+    private func wire(_ id: UUID) -> String { id.uuidString.lowercased() }
 
     private func json(_ status: HTTPResponse.Status, _ value: some Encodable) async -> Response {
         var headers = HTTPFields()

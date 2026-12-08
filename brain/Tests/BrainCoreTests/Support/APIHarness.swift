@@ -16,9 +16,15 @@ struct APIHarness {
     let api: BrainAPI
     let logs: LogCapture
 
-    static func make(saved: CpCredentials? = StubAccount.credentials, commandCapacity: Int = 8) async throws -> APIHarness {
-        let runtime = try await RuntimeHarness.make(saved: saved)
+    static func make(saved: CpCredentials? = StubAccount.credentials, commandCapacity: Int = 8,
+                     stub: StubChargePoint = StubChargePoint()) async throws -> APIHarness {
+        let runtime = try await RuntimeHarness.make(saved: saved, stub: stub)
         await runtime.secrets.add(credentials: [apiSecret])
+        return over(runtime, commandCapacity: commandCapacity)
+    }
+
+    /// A second API (a fresh command queue, as after a restart of the API layer) over `runtime`.
+    static func over(_ runtime: RuntimeHarness, commandCapacity: Int = 8) -> APIHarness {
         let logs = LogCapture()
         let commands = CommandQueue(capacity: commandCapacity)
         let api = BrainAPI(
@@ -29,7 +35,7 @@ struct APIHarness {
 
     /// Runs `body` against the API's router (no socket).
     func test<T: Sendable>(_ body: @Sendable (any TestClientProtocol) async throws -> T) async throws -> T {
-        try await Application(router: api.router()).test(.router) { client in try await body(client) }
+        try await Application(responder: api.responder()).test(.router) { client in try await body(client) }
     }
 
     /// Every log line, the runtime's and the API's.
@@ -44,6 +50,11 @@ func authorized(_ secret: String = apiSecret) -> HTTPFields {
     fields[.authorization] = "Bearer \(secret)"
     fields[.contentType] = "application/json"
     return fields
+}
+
+/// A `signIn` command body.
+func signInBody(_ id: String, source: String = "dashboard") -> ByteBuffer {
+    jsonBody(["command": "signIn", "source": source, "requestId": id])
 }
 
 func jsonBody(_ object: [String: Any]) -> ByteBuffer {
@@ -172,10 +183,19 @@ struct DashboardSnapshot: Decodable {
     let health: String?
     let watchOnly: Bool
     let clockSynced: Bool
+    // Ruling R17: the owner-facing alert and the sign-in timing, beyond brainTypes.ts.
+    let alert: String?
+    let nextSignInAt: Date?
+    let signInHeldUntil: Date?
+    let storeProblem: String?
 
-    /// The exact keys of each object, for the "nothing more, nothing less" checks.
-    static let keys: Set<String> = ["now", "spot", "sessionStart", "watchOnlySince", "runDevice", "totals",
-                                    "signIn", "calls", "requests", "health", "watchOnly", "clockSynced"]
+    /// The exact keys of each object, for the "nothing more, nothing less" checks: every
+    /// brainTypes.ts key (`dashboardKeys`) plus the brain's own (`extraKeys`, ruling R17).
+    static let dashboardKeys: Set<String> = ["now", "spot", "sessionStart", "watchOnlySince", "runDevice",
+                                             "totals", "signIn", "calls", "requests"]
+    static let extraKeys: Set<String> = ["health", "watchOnly", "clockSynced", "alert", "nextSignInAt",
+                                         "signInHeldUntil", "storeProblem"]
+    static var keys: Set<String> { dashboardKeys.union(extraKeys) }
     static let spotKeys: Set<String> = ["position", "building", "chargers", "joinedAt"]
     static let totalsKeys: Set<String> = ["requests", "finished", "failed", "dropped"]
     static let signInKeys: Set<String> = ["loginsToday", "failedLoginsToday", "logoutsToday", "longestEndedMin",

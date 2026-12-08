@@ -21,6 +21,7 @@ extension BrainRuntime {
 
     private func boot(at now: Date) async {
         bootedAt = now
+        credentialsChanged = false // the boot reads the saved credentials itself
         schedule = .boot(at: now, days: days)
         saved = await loadCredentials(at: now)
         let revision = await credentialsRevision(at: now)
@@ -109,7 +110,7 @@ extension BrainRuntime {
 
     // MARK: - Files
 
-    private func loadCredentials(at now: Date) async -> CpCredentials? {
+    func loadCredentials(at now: Date) async -> CpCredentials? {
         do {
             return try await credentials.load()
         } catch {

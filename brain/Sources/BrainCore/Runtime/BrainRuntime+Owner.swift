@@ -16,14 +16,33 @@ public enum BrainRequestSource: String, Sendable, CaseIterable {
 // The owner's entries: "Sign in now", saving and forgetting the credentials.
 extension BrainRuntime {
     /// The owner's "Sign in now", logged as a `signIn` request: received → the sign-in call →
-    /// finished (or failed, with the reason). The machine's `signInNow` is used here and only
-    /// here (carry-forward item 6); it is still held to the hourly cap.
+    /// finished (or failed, with the reason). `acceptSignIn` then `runSignIn`; a request id the
+    /// store already has is not run again.
     public func signInNow(requestId: UUID, source: BrainRequestSource = .dashboard) async {
+        do {
+            guard try await acceptSignIn(requestId: requestId, source: source) else {
+                await log.info("Request \(requestId.uuidString.lowercased()) was already received; not run again")
+                return
+            }
+        } catch {
+            await log.error("Could not record the sign-in request: \(error)")
+            return
+        }
+        await runSignIn(requestId: requestId)
+    }
+
+    /// Records a "Sign in now" as received, with its "Received from ..." step, through the event
+    /// store, so it is durable (and shown as running) before the API answers 202. Returns false
+    /// when the store already has this id: the caller must not run it again.
+    public func acceptSignIn(requestId: UUID, source: BrainRequestSource) async throws -> Bool {
+        try await store.receive(id: requestId, source: source.rawValue, command: StoreVocabulary.signIn,
+                                label: "Received from \(source.title)", at: clock.now())
+    }
+
+    /// Runs an accepted "Sign in now" and finishes its row. The machine's `signInNow` is used
+    /// here and only here (carry-forward item 6); it is still held to the hourly cap.
+    public func runSignIn(requestId: UUID) async {
         await exclusively {
-            let received = clock.now()
-            await record(.requestReceived(id: requestId, source: source.rawValue, command: "signIn"), at: received)
-            await record(.requestStep(id: requestId, label: "Received from \(source.title)", detail: nil,
-                                      tone: "plain"), at: received)
             let (ok, note) = await runSignInNow(requestId: requestId)
             let now = clock.now()
             await record(.requestStep(id: requestId, label: ok ? "Finished" : "Failed", detail: note,
@@ -33,28 +52,31 @@ extension BrainRuntime {
         wakeEarly()
     }
 
-    /// Saves the owner's credentials. Only credentials that differ from the saved ones reach
-    /// the machine (`credentialsChanged`, carry-forward item 7), which signs in with them.
-    /// Throws `CredentialStoreError` for empty or oversized values, or when the file cannot be
-    /// written.
+    /// Saves the owner's credentials and returns as soon as they are on disk. Only credentials
+    /// that differ from the saved ones reach the machine (`credentialsChanged`, carry-forward item
+    /// 7): the loop's next step, woken at once, picks them up and signs in, so the caller never
+    /// waits for ChargePoint. Throws `CredentialStoreError` for empty or oversized values, or when
+    /// the file cannot be written.
     public func saveCredentials(_ c: CpCredentials) async throws {
-        try await exclusively {
-            guard try await credentials.save(c) else {
-                await log.info("Credentials saved again unchanged; nothing to do")
-                return
-            }
-            saved = try await credentials.load()
-            await log.info("New credentials saved")
-            // Before boot or during a hold, the next `reconcile` sees the new revision.
-            guard signInState != nil, signInState?.holdUntil == nil else { return }
-            let now = clock.now()
-            let revision = await credentialsRevision(at: now)
-            await perform(await drive(at: now) { state in
-                state.credentialsRevision = revision
-                return state.machine.credentialsChanged(at: now)
-            })
+        guard try await credentials.save(c) else {
+            await log.info("Credentials saved again unchanged; nothing to do")
+            return
         }
+        await log.info("New credentials saved; signing in with them")
+        credentialsChanged = true
         wakeEarly()
+    }
+
+    /// Hands credentials saved since the last step to the machine (under the gate, from `step`):
+    /// `reconcile` sees the new revision and signs in. Before boot the boot itself loads them;
+    /// during a hold the end of the hold reconciles.
+    func applySavedCredentialsIfChanged() async {
+        guard credentialsChanged else { return }
+        credentialsChanged = false
+        let now = clock.now()
+        saved = await loadCredentials(at: now)
+        guard signInState != nil, signInState?.holdUntil == nil else { return }
+        await reconcile(at: now)
     }
 
     /// The owner's "Forget": removes the email and password from disk, drops the session, and

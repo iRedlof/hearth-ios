@@ -87,6 +87,8 @@ public actor BrainRuntime {
     /// New sessions the map host refused in a row (the map read backs off while it does).
     var freshSessionRefusals = 0
     var directorySyncSkipLogged = false
+    /// Credentials were saved since the last step (`saveCredentials`); the next step applies them.
+    var credentialsChanged = false
 
     private var gateBusy = false
     private var gateWaiters: [CheckedContinuation<Void, Never>] = []
@@ -154,6 +156,7 @@ public actor BrainRuntime {
     private func step() async -> Date {
         let now = clock.now()
         guard await bootIfReady(at: now) else { return now + ClockSyncPolicy.recheck }
+        await applySavedCredentialsIfChanged()
         schedule = schedule?.normalized(at: now, days: days)
         // Each job checks the clock itself (calls take time); a cancelled task starts no more.
         // A session token lost while signed in (a reply cleared `coulomb_sess`) is revived

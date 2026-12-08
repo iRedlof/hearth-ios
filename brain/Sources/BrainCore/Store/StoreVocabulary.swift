@@ -45,6 +45,8 @@ enum StoreVocabulary {
     static let dropped = "dropped"
     /// The note on a request that was still in flight when the brain stopped (exact copy).
     static let restartNote = "Brain restarted"
+    /// The one command phase 1 runs ("Sign in now").
+    static let signIn = "signIn"
     /// `requests(filter:)` values; nil and "all" mean every request.
     static let all = "all"
     static let filters: Set<String> = outcomes.union([all])

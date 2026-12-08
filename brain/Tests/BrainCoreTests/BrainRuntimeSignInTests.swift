@@ -103,10 +103,14 @@ import Testing
         await h.runtime.tick()
 
         try await h.runtime.saveCredentials(StubAccount.credentials)
+        await h.runtime.tick()
         #expect(h.stub.count(.login) == 1)
 
+        // Saving returns at once; the loop's next step signs in with the new credentials.
         let changed = CpCredentials(email: StubAccount.email, password: "fake-password-new-81d2")
         try await h.runtime.saveCredentials(changed)
+        #expect(h.stub.count(.login) == 1)
+        await h.runtime.tick()
         #expect(h.stub.count(.login) == 2)
         #expect(try loginPassword(h.stub.requests(.login).last) == "fake-password-new-81d2")
 

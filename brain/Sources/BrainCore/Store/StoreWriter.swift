@@ -6,7 +6,7 @@ import SQLite
 ///
 /// Projections are idempotent: a repeated `requestReceived` or a second `requestFinished` for one
 /// request changes nothing, so totals never count a request twice. A step or finish for a request
-/// the store never saw is kept in `events` only.
+/// the store never saw, or one already over, is kept in `events` only.
 struct StoreWriter {
     let db: Connection
     let days: LocalDays
@@ -90,9 +90,13 @@ struct StoreWriter {
         if db.changes > 0 { try bump([.requests], day: day) }
     }
 
+    /// A step for a request that is over (or unknown) is kept in `events` only: a replayed id can
+    /// never add to a finished request's timeline.
     private func step(id: UUID, label: String, detail: String?, tone: String, at: Date) throws {
         let request = RequestsTable.table.filter(RequestsTable.id == id.uuidString)
-        guard try db.pluck(request) != nil else { return }
+        guard try db.pluck(request.filter(StoreVocabulary.inFlight.contains(RequestsTable.outcome))) != nil else {
+            return
+        }
         try db.run(StepsTable.table.insert(
             StepsTable.requestID <- id.uuidString,
             StepsTable.at <- at.unixMs,

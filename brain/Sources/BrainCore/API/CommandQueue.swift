@@ -13,53 +13,52 @@ public struct BrainCommand: Sendable, Equatable {
 
 /// Hands commands the API accepted (202) to the runtime, one at a time, in order.
 ///
-/// - Bounded: when `capacity` commands are already waiting, a new one is refused (`full`), so
-///   the caller answers 429 instead of dropping it silently.
-/// - Idempotent: a request id accepted before (a client's retry) is accepted again without
-///   running twice.
-/// - Exactly one consumer, `run(on:)`, which the server runs as a service and cancels at shutdown.
+/// Every command is already recorded in the event store (`BrainRuntime.acceptSignIn`) before it
+/// is queued, so a queued command shows as running, survives as `dropped` across a restart, and
+/// a replayed id is refused by the store, not by this queue's memory.
+///
+/// Bounded: the API reserves a slot before it records the command (`reserve`), so when
+/// `capacity` commands are waiting a new one is refused (429) with nothing recorded. A reserved
+/// slot is either filled (`enqueue`) or given back (`release`).
+/// Exactly one consumer, `run(on:)`, which the server runs as a service and cancels at shutdown.
 public actor CommandQueue {
-    public enum Submission: Sendable, Equatable {
-        case accepted, duplicate, full
-    }
-
-    /// How many request ids are remembered for the duplicate check.
-    static let rememberedIds = 256
-
     private let stream: AsyncStream<BrainCommand>
     private let continuation: AsyncStream<BrainCommand>.Continuation
     private let capacity: Int
-    private var waiting = 0
-    private var seen: [UUID] = []
+    /// Reserved or queued, not yet taken by the consumer.
+    private var held = 0
 
     public init(capacity: Int = 8) {
-        let capacity = max(1, capacity)
         (stream, continuation) = AsyncStream.makeStream(of: BrainCommand.self, bufferingPolicy: .unbounded)
-        self.capacity = capacity
+        self.capacity = max(1, capacity)
     }
 
-    public func submit(_ command: BrainCommand) -> Submission {
-        if seen.contains(command.requestId) { return .duplicate }
-        guard waiting < capacity else { return .full }
-        waiting += 1
-        seen = Array((seen + [command.requestId]).suffix(Self.rememberedIds))
+    /// Claims a slot; false when the queue is full.
+    public func reserve() -> Bool {
+        guard held < capacity else { return false }
+        held += 1
+        return true
+    }
+
+    /// Gives back a reserved slot (the command was a duplicate, or could not be recorded).
+    public func release() {
+        held = max(0, held - 1)
+    }
+
+    /// Queues a recorded command into the slot reserved for it.
+    public func enqueue(_ command: BrainCommand) {
         continuation.yield(command)
-        return .accepted
     }
 
     /// Runs each command on `runtime` until the task is cancelled. A command in flight at
     /// cancellation is cancelled with it (its ChargePoint call ends as a transport error); ones
-    /// still waiting are never started, so they never reach the store (the client's 15 s
-    /// acknowledgement timeout covers them).
+    /// still waiting stay `received` in the store and become `dropped` ("Brain restarted") at
+    /// the next boot.
     public func run(on runtime: BrainRuntime) async {
         for await command in stream {
             guard !Task.isCancelled else { break }
-            taken()
-            await runtime.signInNow(requestId: command.requestId, source: command.source)
+            release()
+            await runtime.runSignIn(requestId: command.requestId)
         }
-    }
-
-    private func taken() {
-        waiting = max(0, waiting - 1)
     }
 }
