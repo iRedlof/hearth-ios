@@ -197,6 +197,81 @@ import Testing
         #expect(after.logs.lines.contains { $0.contains("signin.json") && $0.contains("could not be flushed") })
     }
 
+    // MARK: - A move aside over an earlier aside, with a failing flush (round 3)
+
+    /// An earlier aside is replaced without its own flush; the one flush after the rename covers
+    /// both. So `notFlushed` can only mean the rename happened: the source is gone.
+    @Test func moveAsideOverAnEarlierAsideRenamesBeforeItFlushes() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("aside-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("settings.json")
+        let aside = dir.appendingPathComponent("settings.json.unsaved")
+        try Data("old aside".utf8).write(to: aside)
+        try Data("source".utf8).write(to: file)
+        let syncs = SyncCount()
+
+        #expect(throws: BrainFileError.notFlushed(path: dir.path, errno: EIO)) {
+            try OwnerOnlyFile.moveAside(file, to: aside, directorySync: { _ in EIO })
+        }
+        #expect(!FileManager.default.fileExists(atPath: file.path), "the rename happened")
+        #expect(try Data(contentsOf: aside) == Data("source".utf8))
+
+        try Data("again".utf8).write(to: file)
+        try OwnerOnlyFile.moveAside(file, to: aside, directorySync: syncs.sync)
+        #expect(syncs.count == 1, "one flush covers the removal and the rename")
+    }
+
+    @Test func watchOnlyOnSetAsideOverAnEarlierUnsavedFileHoldsAfterARestart() async throws {
+        let flush = FlushFault()
+        let h = try await RuntimeHarness.make(directorySync: flush.sync,
+                                              keptFiles: Self.faults(write: ["settings.json"]))
+        defer { h.cleanup() }
+        try Self.write(Self.off, to: h.file("settings.json"))
+        try Data("an earlier one".utf8).write(to: h.file("settings.json.unsaved"))
+        await h.runtime.tick()
+
+        flush.failing = true
+        try await h.runtime.setWatchOnly(true)
+        #expect(!FileManager.default.fileExists(atPath: h.file("settings.json").path))
+        let after = try await h.restarted()
+        await after.runtime.tick()
+        #expect(await after.runtime.settings.watchOnly, "a restart never reads watch-only off")
+    }
+
+    @Test func anEndedRunSetAsideOverAnEarlierEndedFileStaysEnded() async throws {
+        let flush = FlushFault()
+        let h = try await RuntimeHarness.make(directorySync: flush.sync, keptFiles: Self.faults(remove: ["run.json"]))
+        defer { h.cleanup() }
+        try Data("an earlier one".utf8).write(to: h.file("run.json.ended"))
+        await h.runtime.tick()
+        try await h.runtime.saveRun(RunRecord(run: BrainSettingsTests.run, startedAt: t0, source: "auto", device: nil))
+
+        flush.failing = true
+        await #expect(throws: BrainFileError.self) { try await h.runtime.endRun() }
+        #expect(!FileManager.default.fileExists(atPath: h.file("run.json").path))
+        let after = try await h.restarted()
+        await after.runtime.tick()
+        #expect(await after.runtime.runRecord == nil, "the ended run is not resumed")
+    }
+
+    /// The run's write landed and only the flush after it failed: the run is on disk, so it is
+    /// started (adopted), with a warning, not reported as "not started".
+    @Test func aRunWhoseFlushFailedIsStarted() async throws {
+        let h = try await RuntimeHarness.make(keptFiles: Self.faults(writeLandsThenFails: ["run.json"]))
+        defer { h.cleanup() }
+        await h.runtime.tick()
+        let record = RunRecord(run: BrainSettingsTests.run, startedAt: t0, source: "auto", device: nil)
+
+        try await h.runtime.saveRun(record)
+        #expect(await h.runtime.runRecord == record)
+        #expect(!h.logs.lines.contains { $0.contains("not started") })
+        #expect(h.logs.lines.contains { $0.contains("run.json") && $0.contains("could not be flushed") })
+        let after = try await h.restarted()
+        await after.runtime.tick()
+        #expect(await after.runtime.runRecord == record)
+    }
+
     // MARK: - An ended run stays ended (IMPORTANT 2)
 
     @Test func anEndedRunThatCannotBeRemovedNeverComesBack() async throws {

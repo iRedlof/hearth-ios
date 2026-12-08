@@ -99,26 +99,35 @@ enum OwnerOnlyFile {
     /// write's rename does). A missing file is not an error.
     @discardableResult
     static func remove(_ url: URL, directorySync: DirectorySync = systemDirectorySync) throws -> WriteReport {
+        guard try removeUnflushed(url) else { return WriteReport(directorySyncSkipped: nil) }
+        return WriteReport(directorySyncSkipped: try syncDirectory(of: url, sync: directorySync))
+    }
+
+    /// Moves a file aside (replacing an earlier copy), keeping it owner-only, then flushes the
+    /// directory. A rename needs no free space. The earlier copy is removed without a flush of
+    /// its own: the one flush after the rename covers both (same directory), so `notFlushed`
+    /// from here always means the rename has happened.
+    @discardableResult
+    static func moveAside(_ url: URL, to aside: URL, directorySync: DirectorySync = systemDirectorySync) throws
+        -> WriteReport {
+        try removeUnflushed(aside)
+        guard rename(url.path, aside.path) == 0 else {
+            throw BrainFileError.cannotWrite(path: aside.path, errno: errno)
+        }
+        return WriteReport(directorySyncSkipped: try syncDirectory(of: url, sync: directorySync))
+    }
+
+    /// Removes the file (or directory) if it is there; returns whether it was. Not flushed.
+    @discardableResult
+    private static func removeUnflushed(_ url: URL) throws -> Bool {
         let files = FileManager.default
-        guard files.fileExists(atPath: url.path) else { return WriteReport(directorySyncSkipped: nil) }
+        guard files.fileExists(atPath: url.path) else { return false }
         do {
             try files.removeItem(at: url)
         } catch {
             throw BrainFileError.cannotRemove(path: url.path, reason: "\(type(of: error))")
         }
-        return WriteReport(directorySyncSkipped: try syncDirectory(of: url, sync: directorySync))
-    }
-
-    /// Moves a file aside (replacing an earlier copy), keeping it owner-only, then flushes the
-    /// directory. A rename needs no free space.
-    @discardableResult
-    static func moveAside(_ url: URL, to aside: URL, directorySync: DirectorySync = systemDirectorySync) throws
-        -> WriteReport {
-        try remove(aside, directorySync: directorySync)
-        guard rename(url.path, aside.path) == 0 else {
-            throw BrainFileError.cannotWrite(path: aside.path, errno: errno)
-        }
-        return WriteReport(directorySyncSkipped: try syncDirectory(of: url, sync: directorySync))
+        return true
     }
 
     private static func writeAll(_ data: Data, to fd: Int32, path: String) throws {

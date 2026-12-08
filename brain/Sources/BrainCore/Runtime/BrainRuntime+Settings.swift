@@ -141,7 +141,7 @@ extension BrainRuntime {
         }
     }
 
-    enum SettingsSave {
+    private enum SettingsSave {
         case saved
         /// `restartIsWatchOnly`: a restart reads watch-only on whatever the file holds.
         case failed(any Error, restartIsWatchOnly: Bool)
@@ -152,7 +152,7 @@ extension BrainRuntime {
     /// The file is written and the value adopted with no suspension between them, so two saves
     /// can never leave memory and disk disagreeing. The write itself comes before the first
     /// suspension too (the boot relies on it), unless a newer brain's file is set aside first.
-    func persistSettings(_ new: BrainSettings) async -> SettingsSave {
+    private func persistSettings(_ new: BrainSettings) async -> SettingsSave {
         let report: OwnerOnlyFile.WriteReport
         do {
             try await keepNewerSettings()
@@ -209,7 +209,8 @@ extension BrainRuntime {
     // MARK: - The run
 
     /// Saves the run, then adopts it (with no suspension between). Refused before boot, and
-    /// refused when it would read back as damaged.
+    /// refused when it would read back as damaged. A write whose only failure is the directory
+    /// flush after it is on disk, so the run is adopted (with a warning).
     func saveRun(_ new: RunRecord) async throws {
         guard keptFilesLoaded else { throw BrainStarting() }
         if let reason = new.problem { throw RunRecordInvalid(reason: reason) }
@@ -217,6 +218,12 @@ extension BrainRuntime {
         do {
             try await keepNewerRun()
             report = try config.keptFiles.write(try JSONEncoder().encode(new), paths.run, config.directorySync)
+        } catch BrainFileError.notFlushed(_, let code) {
+            // The write landed; only the flush after it failed. The run is on disk: it is started.
+            runRecord = new
+            await log.warning("run.json is saved, but the data directory could not be flushed (errno \(code)); "
+                + "the run may not survive a power cut")
+            return
         } catch {
             await log.error("The run may not have been saved (\(error)); it is not started now")
             await record(.error("Run may not have been saved"), at: clock.now())
