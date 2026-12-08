@@ -115,17 +115,17 @@ final class CpActionRequestParityTests: XCTestCase {
         XCTAssertEqual(request.method, "POST")
         XCTAssertEqual(request.url, "https://na.chargepoint.com/backend.php/community/acceptV2")
         XCTAssertTrue(request.body.isEmpty)
-        XCTAssertEqual(request.headers["Content-Type"], "application/x-www-form-urlencoded")
+        XCTAssertEqual(request.header("Content-Type"), "application/x-www-form-urlencoded")
         assertAuthHeaders(request)
     }
 
     private func assertAuthHeaders(_ request: CpRecordedRequest) {
         let token = CpStoreFixture.session.token
-        XCTAssertEqual(request.headers["Cookie"], "coulomb_sess=\(token)")
-        XCTAssertEqual(request.headers["cp-session-token"], token)
-        XCTAssertEqual(request.headers["cp-session-type"], "CP_SESSION_TOKEN")
-        XCTAssertEqual(request.headers["cp-region"], "NA-US")
-        XCTAssertEqual(request.headers["Accept"], "application/json")
+        XCTAssertEqual(request.header("Cookie"), "coulomb_sess=\(token)")
+        XCTAssertEqual(request.header("cp-session-token"), token)
+        XCTAssertEqual(request.header("cp-session-type"), "CP_SESSION_TOKEN")
+        XCTAssertEqual(request.header("cp-region"), "NA-US")
+        XCTAssertEqual(request.header("Accept"), "application/json")
     }
 }
 
@@ -133,7 +133,12 @@ struct CpRecordedRequest: Sendable {
     let method: String
     let url: String
     let body: String
+    /// Keyed by lowercased name. HTTP header names are case-insensitive, and
+    /// swift-corelibs-foundation's `setValue(_:forHTTPHeaderField:)` stores `field.capitalized`
+    /// (`cp-region` comes back as `Cp-Region` in `allHTTPHeaderFields`), so lookups go through `header(_:)`.
     let headers: [String: String]
+
+    func header(_ name: String) -> String? { headers[name.lowercased()] }
 }
 
 private final class CpRecordingTransport: CpOwnedTransport, @unchecked Sendable {
@@ -172,7 +177,8 @@ private final class CpRecordingTransport: CpOwnedTransport, @unchecked Sendable 
                 recorded.append(CpRecordedRequest(method: request.httpMethod ?? "",
                     url: request.url!.absoluteString,
                     body: request.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? "",
-                    headers: request.allHTTPHeaderFields ?? [:]))
+                    headers: Dictionary((request.allHTTPHeaderFields ?? [:]).map { ($0.key.lowercased(), $0.value) },
+                                     uniquingKeysWith: { first, _ in first })))
             }
         }
         return CpRecordingPrepared(url: request.url!, body: body) { [self] in

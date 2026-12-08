@@ -45,7 +45,9 @@ final class CpStateStoreProcessTests: XCTestCase {
                           before.context.settingsRevision)
     }
 
-    #if os(macOS)
+    // Needs `Process` to launch a second test process: macOS and Linux (the Brain server's
+    // platform) have it, iOS does not.
+    #if os(macOS) || os(Linux)
     /// Launch the package's selected XCTest in a separate process, not through MainActor.
     func testAnotherProcessWaitsForThePermanentStateSidecarBeforeEditing() throws {
         let directory = try CpStoreFixture.directory(self)
