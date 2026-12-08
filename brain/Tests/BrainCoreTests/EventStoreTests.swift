@@ -370,7 +370,7 @@ import Testing
         for suffix in ["", "-wal", "-shm"] {
             let path = dir.dbPath + suffix
             if !FileManager.default.fileExists(atPath: path) {
-                FileManager.default.createFile(atPath: path, contents: nil)
+                #expect(FileManager.default.createFile(atPath: path, contents: nil))
             }
             try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
         }
