@@ -202,8 +202,7 @@ public struct CpOwnedRuntime: Sendable {
             }
             let response = try await http.send(authority: .operation(owner), purpose: .mutation(operation.action), now: now)
             mutationReplied = true
-            switch cpClassifyActionReply(operation.action, status: response.status, body: Data(response.body.utf8),
-                                         sentBeforeFailure: true) {
+            switch cpClassifyActionReply(operation.action, status: response.status, body: Data(response.body.utf8)) {
             case .confirmed: break
             case .refused(let message):
                 _ = try store.commitOutcome(owner: owner, outcome: .refused(message), now: now(), synchronousAlert: onAlert)
@@ -235,9 +234,10 @@ public struct CpOwnedRuntime: Sendable {
             if let operation, operation.owner == owner, operation.stage == .admitted {
                 // 403 is a refusal. A 401 that left the operation admitted is Join's: the account
                 // host wants a new sign-in, and nothing was joined (Android's can't-join).
-                // The request was admitted, so it was sent; a thrown error never confirms.
+                // Admitted means the transport was started, so the request may have reached
+                // ChargePoint (the default delivery); a thrown error never confirms.
                 let reply = mutationReplied ? nil : cpClassifyActionReply(operation.action,
-                    status: (error as? HaError)?.code, body: nil, sentBeforeFailure: true)
+                    status: (error as? HaError)?.code, body: nil)
                 if case .refused(let message) = reply {
                     _ = try store.commitOutcome(owner: owner, outcome: .refused(message), now: now(), synchronousAlert: onAlert)
                 } else {

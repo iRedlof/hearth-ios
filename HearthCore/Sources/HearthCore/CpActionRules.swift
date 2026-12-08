@@ -46,9 +46,28 @@ public enum CpActionReply: Sendable, Equatable {
     case uncertain(String)
 }
 
+/// Whether a mutation that got no reply may have reached ChargePoint. The default is the safe
+/// answer: an unknown outcome is never taken for "nothing happened".
+public enum CpActionDelivery: Sendable, Equatable {
+    /// The request may have left (the transport was started): no reply means uncertain.
+    case mayHaveReached
+    /// The request provably never left: it could not be built, or the gate refused it before the
+    /// transport was started. Nothing reached ChargePoint, so no reply is a refusal.
+    case neverLeft
+}
+
+/// The text for an HTTP status ChargePoint answered outside 2xx: the owned transport's error
+/// message, and the refusal note for a 401 or 403. One wording for the iPhone and the brain.
+public func cpReplyStatusMessage(_ status: Int) -> String {
+    status == 403 ? CP_REFUSED : "ChargePoint replied \(status)"
+}
+
 /// Classifies the reply to a single mutation request.
-/// - `status` / `body`: the HTTP reply, or nil when none arrived (a transport failure).
-/// - `sentBeforeFailure`: with no reply, whether the request may have reached ChargePoint.
+/// - `status` / `body`: the HTTP reply, or nil when none arrived (a transport failure). A reply
+///   means the request left, so `delivery` matters only when `status` is nil.
+/// - `delivery`: pass `.neverLeft` only when the request provably never left (it could not be
+///   built, or the gate refused it before the transport started). The default, `.mayHaveReached`,
+///   is the safe answer.
 ///
 /// A 401 or 403 is a refusal; any other non-2xx, or no reply after sending, is uncertain.
 /// Accept, snooze and unsnooze need a JSON-boolean `result` and, when present, a JSON-boolean
@@ -56,14 +75,12 @@ public enum CpActionReply: Sendable, Equatable {
 /// malformed is uncertain. Every other action is confirmed by a 2xx (stop's acknowledgement is
 /// followed up by its caller).
 public func cpClassifyActionReply(_ action: CpOwnedAction, status: Int?, body: Data?,
-                                  sentBeforeFailure: Bool) -> CpActionReply {
+                                  delivery: CpActionDelivery = .mayHaveReached) -> CpActionReply {
     guard let status else {
-        return sentBeforeFailure ? .uncertain(CP_ACTION_UNCERTAIN) : .refused(CP_ACTION_NOT_SENT)
+        return delivery == .neverLeft ? .refused(CP_ACTION_NOT_SENT) : .uncertain(CP_ACTION_UNCERTAIN)
     }
     guard (200..<300).contains(status) else {
-        if cpActionRefusalStatuses.contains(status) {
-            return .refused(status == 403 ? CP_REFUSED : "ChargePoint replied \(status)")
-        }
+        if cpActionRefusalStatuses.contains(status) { return .refused(cpReplyStatusMessage(status)) }
         return .uncertain(CP_ACTION_UNCERTAIN)
     }
     guard [.accept, .snooze, .unsnooze].contains(action) else { return .confirmed }

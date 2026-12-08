@@ -110,7 +110,7 @@ struct CpActionReplyTests {
         for action in [CpOwnedAction.accept, .snooze, .unsnooze] {
             for json in ["{\"result\":true}", "{\"result\":true,\"response\":{\"success\":true}}",
                          "{\"result\":true,\"response\":{}}"] {
-                #expect(cpClassifyActionReply(action, status: 200, body: body(json), sentBeforeFailure: true) == .confirmed)
+                #expect(cpClassifyActionReply(action, status: 200, body: body(json)) == .confirmed)
             }
         }
     }
@@ -120,7 +120,7 @@ struct CpActionReplyTests {
         for action in [CpOwnedAction.accept, .snooze, .unsnooze] {
             for json in ["{\"result\":false}", "{\"result\":true,\"response\":{\"success\":false}}",
                          "{\"result\":false,\"response\":{\"success\":true}}"] {
-                #expect(cpClassifyActionReply(action, status: 200, body: body(json), sentBeforeFailure: true)
+                #expect(cpClassifyActionReply(action, status: 200, body: body(json))
                         == .refused(CP_REFUSED))
             }
         }
@@ -138,26 +138,26 @@ struct CpActionReplyTests {
             "{\"result\":true,\"response\":false}"
         ]
         for json in malformed {
-            #expect(cpClassifyActionReply(.accept, status: 200, body: body(json), sentBeforeFailure: true)
+            #expect(cpClassifyActionReply(.accept, status: 200, body: body(json))
                     == .uncertain(CP_ACTION_UNCERTAIN), "\(json)")
         }
-        #expect(cpClassifyActionReply(.snooze, status: 200, body: nil, sentBeforeFailure: true)
+        #expect(cpClassifyActionReply(.snooze, status: 200, body: nil)
                 == .uncertain(CP_ACTION_UNCERTAIN))
     }
 
     @Test("Join, leave, still and done are confirmed by any 2xx, whatever the body")
     func twoHundredConfirmsPlainActions() {
         for action in [CpOwnedAction.join, .leave, .still, .done] {
-            #expect(cpClassifyActionReply(action, status: 200, body: body("{}"), sentBeforeFailure: true) == .confirmed)
-            #expect(cpClassifyActionReply(action, status: 204, body: nil, sentBeforeFailure: true) == .confirmed)
+            #expect(cpClassifyActionReply(action, status: 200, body: body("{}")) == .confirmed)
+            #expect(cpClassifyActionReply(action, status: 204, body: nil) == .confirmed)
         }
     }
 
     @Test("A 401 or 403 reply is a refusal, with the iPhone's wording")
     func authStatusesRefuse() {
         for action in CpOwnedAction.allCases {
-            #expect(cpClassifyActionReply(action, status: 403, body: nil, sentBeforeFailure: true) == .refused(CP_REFUSED))
-            #expect(cpClassifyActionReply(action, status: 401, body: nil, sentBeforeFailure: true)
+            #expect(cpClassifyActionReply(action, status: 403, body: nil) == .refused(CP_REFUSED))
+            #expect(cpClassifyActionReply(action, status: 401, body: nil)
                     == .refused("ChargePoint replied 401"))
         }
     }
@@ -165,9 +165,9 @@ struct CpActionReplyTests {
     @Test("Any other non-2xx reply is uncertain")
     func otherStatusesAreUncertain() {
         for status in [302, 400, 404, 429, 500, 503] {
-            #expect(cpClassifyActionReply(.accept, status: status, body: nil, sentBeforeFailure: true)
+            #expect(cpClassifyActionReply(.accept, status: status, body: nil)
                     == .uncertain(CP_ACTION_UNCERTAIN))
-            #expect(cpClassifyActionReply(.join, status: status, body: body("{\"result\":true}"), sentBeforeFailure: true)
+            #expect(cpClassifyActionReply(.join, status: status, body: body("{\"result\":true}"))
                     == .uncertain(CP_ACTION_UNCERTAIN))
         }
     }
@@ -175,10 +175,29 @@ struct CpActionReplyTests {
     @Test("No reply after sending is uncertain; no reply because nothing was sent is a refusal")
     func failureWithoutReply() {
         for action in CpOwnedAction.allCases {
-            #expect(cpClassifyActionReply(action, status: nil, body: nil, sentBeforeFailure: true)
+            #expect(cpClassifyActionReply(action, status: nil, body: nil)
                     == .uncertain(CP_ACTION_UNCERTAIN))
-            #expect(cpClassifyActionReply(action, status: nil, body: nil, sentBeforeFailure: false)
+            #expect(cpClassifyActionReply(action, status: nil, body: nil, delivery: .mayHaveReached)
+                    == .uncertain(CP_ACTION_UNCERTAIN))
+            #expect(cpClassifyActionReply(action, status: nil, body: nil, delivery: .neverLeft)
                     == .refused(CP_ACTION_NOT_SENT))
+        }
+    }
+
+    @Test("A reply means the request left: never-left is ignored once a status is known")
+    func replyOverridesNeverLeft() {
+        #expect(cpClassifyActionReply(.accept, status: 500, body: nil, delivery: .neverLeft)
+                == .uncertain(CP_ACTION_UNCERTAIN))
+        #expect(cpClassifyActionReply(.join, status: 200, body: nil, delivery: .neverLeft) == .confirmed)
+    }
+
+    @Test("Refusal wording is the one HTTP status text the owned transport throws")
+    func refusalWordingIsShared() {
+        #expect(cpReplyStatusMessage(403) == CP_REFUSED)
+        #expect(cpReplyStatusMessage(401) == "ChargePoint replied 401")
+        #expect(cpReplyStatusMessage(500) == "ChargePoint replied 500")
+        for status in [401, 403] {
+            #expect(cpClassifyActionReply(.join, status: status, body: nil) == .refused(cpReplyStatusMessage(status)))
         }
     }
 }
