@@ -101,9 +101,16 @@ struct CpLiveLockScreenView: View {
 
     private var surface: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(content.site)
-                .font(HearthFont.cardHeading.font.weight(.semibold)).foregroundStyle(surfaceInk)
-                .lineLimit(1).minimumScaleFactor(0.8)
+            // The widget's header: the site, and the "Checked" stamp at its right.
+            HStack(alignment: .top, spacing: PanelMetrics.headerSpacing) {
+                Text(content.site)
+                    .font(HearthFont.cardHeading.font.weight(.semibold)).foregroundStyle(surfaceInk)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let checked = content.checkedTime {
+                    CpLiveCheckedStamp(time: checked, ink: surfaceInk.opacity(PanelMetrics.secondaryOpacity))
+                }
+            }
             middle
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .padding(.vertical, 2)
@@ -150,6 +157,34 @@ struct CpLiveLockScreenView: View {
     private static let wordSize = PanelRailFit.choices[3].wordSize
     private static let clockSize: CGFloat = 24
     private static let heroSizes: [CGFloat] = [52, 46, 40, 34, 28]
+}
+
+/// The widget's "Checked" stamp (`BeaconFreshness`): when ChargePoint was last read, in small
+/// print, without the reload ring (the activity is redrawn by the next read, not by a tap).
+struct CpLiveCheckedStamp: View {
+    let time: String
+    let ink: Color
+    /// The widget stacks "Checked" over the time; the island has room for one line.
+    var oneLine = false
+
+    var body: some View {
+        Group {
+            if oneLine {
+                Text("Checked \(time)")
+            } else {
+                VStack(alignment: .trailing, spacing: PanelMetrics.stampLineOverlap) {
+                    Text("Checked")
+                    Text(time)
+                }
+            }
+        }
+        .font(HearthFont.caption.font)
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+        .foregroundStyle(ink)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Checked \(time)")
+    }
 }
 
 /// The widget's Auto pill, as a label (the activity does not switch Auto).

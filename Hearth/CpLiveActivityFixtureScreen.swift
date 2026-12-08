@@ -158,7 +158,10 @@ struct CpLiveFixture {
                                  bounds: cpBounds(lat: 0, lon: 0)),
             now: nil, waitlist: .inLine(place: 3, state: status, stations: 43, offer: offer, auto: true),
             charging: charging, autoOn: phase != .charging, snoozesLeft: phase == .snoozed ? 0 : 1)
-        return cpLiveContent(state) ?? CpLiveContent(phase: phase, word: "", site: CpParityData.site, autoOn: false)
+        // Read two minutes before the drawing, as a refresh would have.
+        let checkedAt = now.addingTimeInterval(-120)
+        return cpLiveContent(state, checkedAt: checkedAt)
+            ?? CpLiveContent(phase: phase, word: "", site: CpParityData.site, autoOn: false, checkedAt: checkedAt)
     }
 }
 #endif
