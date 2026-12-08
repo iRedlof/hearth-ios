@@ -179,20 +179,30 @@ The owner wants an always-on **brain** at home that:
 
 ### 5.4 Phone ↔ brain channel
 
-- **Phone → brain**: Hearth fires an HA event `hearth_brain_command` with its existing HA sign-in (`POST /api/events/…`).
-  - The add-on listens on HA's WebSocket API through the Supervisor token (`homeassistant_api: true`).
-  - No new port, address or credential.
-  - Works away from home wherever Hearth already reaches HA.
-  - HA lets only **admin** users fire events (`@require_admin` on `APIEventView.post`, checked in HA core).
-    - The brain also keeps an **allowlist of HA user ids** (from the event's `context.user_id`), managed on the
-      dashboard. It defaults to the user who set the brain up.
-    - Commands from anyone else are logged as `rejected`.
+**Revised 2026-12-07** (builder's call, replacing "fire an HA event"). Events are stored in HA's database, which is
+wrong for a password, and need an admin user. Instead the brain ships with a small companion HA integration,
+`hearth_brain`. This is the standard add-on + integration pattern, as Music Assistant and Z-Wave JS use.
+
+- **The integration**
+  - Found automatically through Supervisor discovery.
+  - Owns the HA entities (real entities with unique ids that survive restarts).
+  - Serves authenticated HA views at `/api/hearth_brain/{snapshot,requests,command,credentials}`. These accept any HA
+    user's token (OAuth or long-lived) and pass only **allowlisted HA users** through.
+  - The allowlist starts with the user who set it up (the owner, per §9) and is edited in the integration's options.
+- **Add-on API**: internal only (HA's private add-on network, never a host port), behind a shared secret handed over
+  through discovery.
+- **Phone and dashboard → brain**: Hearth and ha-dashboard call those views with the HA sign-in they already have. Works
+  away from home wherever Hearth already reaches HA.
+- **Password entry**: posts to `/api/hearth_brain/credentials`, which forwards it straight to the add-on. It's never an
+  event, a state or a log line.
+
 - **Brain → phone**
   1. **APNs pushes**, to the initiating device only:
      - Live Activity update pushes (with the activity push token);
      - a push-to-start, so the Live Activity appears even if the app is closed;
      - time-sensitive alerts (offer, accepted, snoozed, drive now, sign-in failing, run ended).
-  2. **HA state entity** `sensor.hearth_brain`, which the add-on writes:
+  2. **HA entities** `sensor.hearth_brain_*`, from the `hearth_brain` integration:
+     - written by the integration; small attributes only (the full log comes from `/api/hearth_brain/requests`).
      - state plus attributes: run state, place, deadline, last request id and outcome, sign-in health.
      - Hearth reads it in the foreground and the widget reads it on refresh, so the app and the widget agree with the
        Live Activity.
@@ -219,9 +229,9 @@ The owner wants an always-on **brain** at home that:
 
 - It is a new page in `ha-dashboard`, with the same shell, navigation, tokens and components as the owner's
   other pages.
-- Live data comes from the brain's HA entities through the app's existing HA websocket. The request log and its
-  timelines come from the add-on's API, reached through HA Ingress (admin-only).
-- Buttons fire the same `hearth_brain_command` event as the phone.
+- Live data comes from `/api/hearth_brain/snapshot` (refreshed whenever a `sensor.hearth_brain_*` entity changes on the
+  app's existing HA websocket). The request log and its timelines come from `/api/hearth_brain/requests`.
+- Buttons post to the same `/api/hearth_brain/command` view as the phone.
 - A real render with fixture data goes to the owner for sign-off before it's built.
 
 Rough content:
