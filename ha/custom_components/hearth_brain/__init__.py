@@ -2,8 +2,11 @@
 
 - Found through the add-on's Supervisor discovery (config_flow.py).
 - Owns the `hearth_brain` entities, from one coordinator polling the add-on's snapshot.
-- Serves the allowlisted views `/api/hearth_brain/{snapshot,requests,command,credentials}`,
-  which forward to the add-on with its shared secret (views.py).
+- Serves the allowlisted views
+  `/api/hearth_brain/{snapshot,requests,command,credentials,locations,settings}`, which forward
+  to the add-on with its shared secret (views.py).
+- Shows the brain's alert as a persistent notification, and optionally sends it with the
+  notify service chosen in the options (alerts.py, ruling P4).
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
 from . import redact  # noqa: F401  (installs the redacting log filter first)
+from .alerts import AlertNotifier
 from .const import DOMAIN
 from .coordinator import HearthBrainConfigEntry, HearthBrainCoordinator
 from .views import async_register_views
@@ -37,6 +41,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthBrainConfigEntry) 
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    AlertNotifier(hass, entry, coordinator).async_start()
     return True
 
 
