@@ -1,0 +1,24 @@
+#!/bin/sh
+# The add-on entrypoint. Docker's init (config.yaml leaves `init` at its default, true) is PID 1
+# and forwards the Supervisor's SIGTERM to this process, which `exec`s into the brain, so the
+# brain receives the signal itself.
+#
+# The Supervisor mounts /data owned by root. The brain must not run as root, so this script runs
+# as root only to hand /data to the hearth user, then drops to hearth for good: no supplementary
+# groups, no capabilities (inheritable, ambient or bounding) and no_new_privs.
+#
+# chown -R does not follow symbolic links (-P is chown's default for -R) and -h changes a link
+# itself, never its target, so a link planted in /data cannot hand a system file to hearth.
+set -eu
+
+DATA=/data
+BRAIN=/usr/local/bin/HearthBrain
+
+umask 077
+mkdir -p "$DATA"
+chown -R -P -h hearth:hearth "$DATA"
+chmod 0700 "$DATA"
+
+exec setpriv --reuid=hearth --regid=hearth --clear-groups \
+    --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs \
+    -- "$BRAIN" "$@"

@@ -1,0 +1,40 @@
+# Hearth Brain: the Home Assistant add-on that watches the owner's ChargePoint waitlist
+# (watch-only in phase 1). Keys: https://developers.home-assistant.io/docs/add-ons/configuration
+#
+# Two keys are left at their defaults on purpose and are not written out, because the add-on
+# linter (frenck/action-app-linter) refuses an option set to its default value:
+# - `boot` is `auto`: the brain starts with Home Assistant.
+# - `init` is `true`: Docker's init (tini) is PID 1 and forwards the Supervisor's SIGTERM to the
+#   brain, which drains within about 9 s, inside the Supervisor's 10 s stop timeout.
+name: "Hearth Brain"
+version: "0.1.0"
+slug: hearth_brain
+description: "Watches your ChargePoint waitlist for the Hearth app (watch-only)."
+url: "https://github.com/iRedlof/hearth-ios"
+arch:
+  - amd64
+image: "ghcr.io/iredlof/hearth-brain-{arch}"
+startup: services
+discovery:
+  - hearth_brain
+hassio_api: true
+options:
+  time_zone: "America/Los_Angeles"
+  retention_days: 90
+  log_level: info
+schema:
+  time_zone: "match(^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$)"
+  retention_days: "int(1,3650)"
+  log_level: "list(debug|info|warning|error)"
+# The ChargePoint password and session, the shared secret and the event database stay out of
+# backups. signin.json (the sign-in attempt history behind the 5-per-hour lockout guard) and
+# device.json (the brain's stable device id) are kept in, so a restore cannot reset the guard
+# or make ChargePoint see a new device.
+backup_exclude:
+  - "credentials.json"
+  - "credentials.json.tmp-*"
+  - "session.json"
+  - "session.json.tmp-*"
+  - "secret"
+  - "secret.tmp-*"
+  - "brain.sqlite*"

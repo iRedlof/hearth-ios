@@ -1,13 +1,21 @@
 name: Hearth Brain
 
-# Linux gate for the code the Hearth Brain server shares with the iPhone. HearthCore is the
-# Foundation-only package (ChargePoint client, parsers, engine and session policy, Home Assistant
-# client) that HearthKit re-exports and `brain/` links by path (`.package(path: "../HearthCore")`).
-# It must keep building and passing its tests on Linux, so any change to it, to HearthKit (which
-# could pull UI code back into it) or to brain/ runs these jobs. `brain-test` runs the brain/
-# package tests (BrainCore), including the loopback proof that the sign-in transport never
-# follows a redirect on Linux Foundation, and the SQLite event store. SQLite.swift is built with
-# its SwiftToolchainCSQLite trait (SQLite compiled from source), so no libsqlite3-dev is needed.
+# Linux gate for the code the Hearth Brain server shares with the iPhone, and the add-on image.
+#
+# HearthCore is the Foundation-only package (ChargePoint client, parsers, engine and session
+# policy, Home Assistant client) that HearthKit re-exports and `brain/` links by path
+# (`.package(path: "../HearthCore")`). It must keep building and passing its tests on Linux, so
+# any change to it, to HearthKit (which could pull UI code back into it) or to brain/ runs these
+# jobs. `brain-test` runs the brain/ package tests (BrainCore), including the loopback proof that
+# the sign-in transport never follows a redirect on Linux Foundation, and the SQLite event store.
+# SQLite.swift is built with its SwiftToolchainCSQLite trait (SQLite compiled from source), so no
+# libsqlite3-dev is needed.
+#
+# The add-on (ha/hearth_brain): `addon-lint` checks config.yaml the way the Supervisor reads it.
+# `brain-image` builds the image on every run (never pushing) and smoke-tests it: health on 8099
+# within 20 s with no Supervisor and no network, 0600 files under /data, and a clean exit within
+# 10 s of SIGTERM. `brain-image-publish` pushes ghcr.io/iredlof/hearth-brain-amd64:<version>
+# only from main, only when config.yaml's version changed, and only after every other job passed.
 
 on:
   pull_request:
@@ -15,6 +23,16 @@ on:
       - "HearthCore/**"
       - "HearthKit/**"
       - "brain/**"
+      - "ha/**"
+      - ".github/workflows/brain.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "HearthCore/**"
+      - "HearthKit/**"
+      - "brain/**"
+      - "ha/**"
       - ".github/workflows/brain.yml"
 
 permissions:
@@ -22,11 +40,18 @@ permissions:
 
 concurrency:
   group: brain-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a run on main: it may be half-way through publishing an image.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
     shell: bash
+
+env:
+  IMAGE: ghcr.io/iredlof/hearth-brain-amd64
+  ADDON_DIR: ha/hearth_brain
+  # Pull-request runs write their own cache scope; main never reads a pull request's cache.
+  CACHE_SCOPE: hearth-brain-amd64
 
 jobs:
   hearthcore-linux:
@@ -58,3 +83,146 @@ jobs:
 
       - name: Brain unit tests
         run: swift test --package-path brain
+
+  addon-lint:
+    name: Add-on config lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+
+      - name: Home Assistant add-on linter
+        uses: frenck/action-app-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
+        with:
+          path: "./ha/hearth_brain"
+
+      - name: Add-on version matches BrainVersion.current
+        run: |
+          addon=$(sed -n 's/^version: "\(.*\)"$/\1/p' "$ADDON_DIR/config.yaml")
+          brain=$(sed -n 's/^ *public static let current = "\(.*\)"$/\1/p' brain/Sources/BrainCore/BrainVersion.swift)
+          echo "config.yaml ${addon:-<none>}, BrainVersion.current ${brain:-<none>}"
+          [[ -n "$addon" && "$addon" == "$brain" ]] || { echo "::error::The add-on and brain versions differ"; exit 1; }
+
+      - name: Icon is a 256x256 PNG
+        run: |
+          file "$ADDON_DIR/icon.png"
+          file "$ADDON_DIR/icon.png" | grep -q 'PNG image data, 256 x 256'
+
+      - name: Shell scripts
+        run: shellcheck "$ADDON_DIR/tools/smoke-test.sh" "$ADDON_DIR/rootfs/usr/local/bin/hearth-brain-start"
+
+  brain-image:
+    name: Add-on image (build and smoke test)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+
+      - name: Version, and whether this run publishes it
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          read_version() { sed -n 's/^version: "\(.*\)"$/\1/p'; }
+          version=$(read_version <"$ADDON_DIR/config.yaml")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::config.yaml has no x.y.z version"; exit 1; }
+          publish=false
+          if [[ "$EVENT" == "push" && "$REF" == "refs/heads/main" ]]; then
+            previous=""
+            if [[ -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]] && git fetch --no-tags --depth=1 origin "$BEFORE"; then
+              previous=$(git show "$BEFORE:$ADDON_DIR/config.yaml" 2>/dev/null | read_version || true)
+            fi
+            [[ "$previous" == "$version" ]] || publish=true
+            echo "Previous version ${previous:-<none>}, now $version"
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "publish=$publish" >>"$GITHUB_OUTPUT"
+          echo "Version $version; publish: $publish"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the image (no push)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ha/hearth_brain/Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            BUILD_VERSION=${{ steps.version.outputs.version }}
+            BUILD_ARCH=amd64
+          tags: hearth-brain:ci
+          load: true
+          push: false
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=${{ env.CACHE_SCOPE }}
+          cache-to: type=gha,mode=max,scope=${{ env.CACHE_SCOPE }}
+
+      - name: Image size
+        run: |
+          docker image inspect hearth-brain:ci --format 'Image size: {{.Size}} bytes'
+          docker image ls hearth-brain:ci
+
+      - name: Smoke test
+        run: ha/hearth_brain/tools/smoke-test.sh hearth-brain:ci
+
+  brain-image-publish:
+    name: Add-on image (publish)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.brain-image.outputs.publish == 'true'
+    needs: [hearthcore-linux, brain-test, addon-lint, brain-image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.brain-image.outputs.version }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Refuse to overwrite a published version
+        run: |
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "::error::$IMAGE:$VERSION is already published; bump version in config.yaml"
+            exit 1
+          fi
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build and push
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ha/hearth_brain/Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            BUILD_VERSION=${{ env.VERSION }}
+            BUILD_ARCH=amd64
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+          push: true
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=${{ env.CACHE_SCOPE }}
+
+      - name: Smoke test the published image
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          echo "Published $IMAGE:$VERSION ($DIGEST)"
+          docker pull "$IMAGE@$DIGEST"
+          ha/hearth_brain/tools/smoke-test.sh "$IMAGE@$DIGEST"

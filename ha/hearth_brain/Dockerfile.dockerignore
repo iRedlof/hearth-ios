@@ -1,0 +1,5 @@
+# BuildKit reads this file for ha/hearth_brain/Dockerfile (the context is the repository root).
+# Only HearthCore/, brain/ and the entrypoint script are copied; local build output never is.
+**/.build
+**/.swiftpm
+**/.DS_Store
