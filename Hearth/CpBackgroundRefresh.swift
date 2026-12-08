@@ -19,9 +19,14 @@ enum CpBackgroundRefresh {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
             handle(task)
         }
+        // After every Live Activity sync in the app: ask again, as early as allowed while it shows.
+        CpLiveActivityController.afterAppSync = { schedule() }
     }
 
-    /// Schedules the next wake while Auto is armed; cancels the request when it is not.
+    /// Schedules the next wake while Auto is armed or a Live Activity is showing; cancels the
+    /// request when neither is. While an activity shows, the wake is asked for a minute from now
+    /// (`cpBackgroundRefreshEarliest`), so iOS can run the app to update it as soon as it permits.
+    /// Submitting again replaces the pending request.
     static func schedule(now: Date = .now) {
         let snapshot: CpStoreSnapshot
         do { snapshot = try CpSessionStore.repository().store.snapshot(now: now) }
@@ -29,12 +34,14 @@ enum CpBackgroundRefresh {
             logger.error("No stored ChargePoint state to schedule from: \(error.localizedDescription, privacy: .public)")
             return
         }
-        guard snapshot.run.armed else {
+        let activityShowing = CpLiveActivityController.isShowing
+        guard snapshot.run.armed || activityShowing else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
             return
         }
         let request = BGAppRefreshTaskRequest(identifier: identifier)
-        request.earliestBeginDate = snapshot.nextReload(now: now)
+        request.earliestBeginDate = cpBackgroundRefreshEarliest(nextReload: snapshot.nextReload(now: now),
+                                                                activityShowing: activityShowing, now: now)
         do { try BGTaskScheduler.shared.submit(request) }
         catch { logger.error("Background refresh not scheduled: \(error.localizedDescription, privacy: .public)") }
     }

@@ -6,10 +6,11 @@ import os
 /// Starts, updates and ends the ChargePoint Live Activity after a ChargePoint refresh. The
 /// decisions are `cpLiveDecide` / `cpOfferAlertRoute` (HearthKit, tested); this carries them out.
 ///
-/// Called after every refresh path: the app's own (Home, the ChargePoint page, Join with Auto),
-/// the BGAppRefresh task, the "Check ChargePoint now" Shortcuts intent and the keys, all through
-/// `CpLiveSnapshot.fetch` or `CpWidgetOperation`. The widget extension also refreshes through
-/// `CpLiveSnapshot.fetch`; whether it may change the activity is `extensionUpdates`.
+/// Called after every refresh path: the app's own (Home, the ChargePoint page, Join with Auto,
+/// coming to the foreground), the BGAppRefresh task, the "Check ChargePoint now" Shortcuts intent
+/// and the keys, all through `CpLiveSnapshot.fetch` or `CpWidgetOperation`. The widget extension
+/// refreshes through `CpLiveSnapshot.fetch` too, and may only update the activity
+/// (`cpLiveUpdateOnly`), so the widget and the activity show one state.
 ///
 /// Not on the main actor: ActivityKit's `Activity` is not Sendable, so it stays in the caller's task.
 enum CpLiveActivityController {
@@ -18,22 +19,22 @@ enum CpLiveActivityController {
     /// The widget extension (it draws the activity; the app owns it).
     static var inExtension: Bool { Bundle.main.bundleURL.pathExtension == "appex" }
 
-    /// Whether the widget extension's timeline refresh may update or end the activity: no.
-    /// Checked in the iOS 27 Simulator (2026-12-07, DEBUG `-cpLiveProbeExtension`): 2.6 s after
-    /// the app's activity was created, the extension's `Activity.activities` was empty, so it has
-    /// nothing to update. Its refresh leaves the activity to the next app-process refresh, and an
-    /// offer it finds is announced by Hearth's notification instead.
-    static let extensionUpdates = false
+    /// Set by the app at launch (`CpBackgroundRefresh.register`): run after each app-process sync,
+    /// so the next background refresh is asked for as soon as iOS allows while an activity shows.
+    nonisolated(unsafe) static var afterAppSync: (@Sendable () -> Void)?
 
-    /// This process may change the activity that is showing.
-    static var canUpdateHere: Bool { !inExtension || extensionUpdates }
-
+    /// The activity on screen. Past its stale date (the deadline) it is still the one showing:
+    /// it is updated, never doubled by a second start.
     private static var showing: Activity<CpLiveActivityAttributes>? {
-        Activity<CpLiveActivityAttributes>.activities.first { $0.activityState == .active }
+        Activity<CpLiveActivityAttributes>.activities.first { [.active, .stale].contains($0.activityState) }
     }
 
+    static var isShowing: Bool { enabledHere && showing != nil }
+
     /// True when an offer alert should ride on the activity's update instead of a notification.
-    static var activityCanAlert: Bool { enabledHere && canUpdateHere && showing != nil }
+    /// Only the app: the extension's update path is not proven on a device, so its offers stay
+    /// Hearth's notification.
+    static var activityCanAlert: Bool { enabledHere && !inExtension && showing != nil }
 
     /// Off in the DEBUG harnesses, whose made-up accounts must never put a card on the Lock Screen.
     private static var enabledHere: Bool {
@@ -47,37 +48,52 @@ enum CpLiveActivityController {
 
     /// Reads the stored ChargePoint state and brings the activity in line with it.
     static func syncFromStore(now: Date = .now) async {
-        guard enabledHere, canUpdateHere else {
+        guard enabledHere else {
             CpLiveOfferAlerts.flushAsNotification()
             return
         }
         do {
             let snapshot = try CpSessionStore.repository().store.snapshot(now: now)
-            let state = try snapshot.viewState
-            let accountName = try snapshot.displaySnapshot(now: now).accountName
-            await sync(state, origin: CpSessionStore.encodedActionOrigin(snapshot.renderedOrigin), accountName: accountName)
+            let read = CpLiveRead(state: try snapshot.viewState,
+                                  origin: CpSessionStore.encodedActionOrigin(snapshot.renderedOrigin),
+                                  accountName: try snapshot.displaySnapshot(now: now).accountName,
+                                  checkedAt: snapshot.reading?.observedAt)
+            if inExtension {
+                await updateFromExtension(read, now: now)
+                CpLiveOfferAlerts.flushAsNotification()
+            } else {
+                await sync(read)
+                afterAppSync?()
+            }
         } catch {
             log.error("Live Activity not synced, no ChargePoint state: \(error.localizedDescription, privacy: .public)")
+            if inExtension { CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .noState, at: now, activitiesSeen: 0)) }
             CpLiveOfferAlerts.flushAsNotification()
         }
     }
 
-    static func sync(_ state: CpState, origin: String, accountName: String?) async {
+    /// The app's path: start, update or end, with the offer alert when one rides on it.
+    private static func sync(_ read: CpLiveRead) async {
         let pending = CpLiveOfferAlerts.take()
         var live = showing
         // A different account is a different activity: the old one goes at once.
-        if let current = live, current.attributes.accountName != accountName {
+        if let current = live, current.attributes.accountName != read.accountName {
             await current.end(nil, dismissalPolicy: .immediate)
             live = nil
         }
-        let action = cpLiveDecide(state, origin: origin, current: live?.content.state,
-                                  canStart: !inExtension, offerAlert: pending != nil)
+        let action = cpLiveDecide(read.state, origin: read.origin, current: live?.content.state,
+                                  canStart: true, offerAlert: pending != nil, checkedAt: read.checkedAt)
         if let pending, cpOfferAlertFallsBack(action) { CpNotify.post(title: pending.title, body: pending.body, id: pending.id) }
         switch action {
         case .none:
             break
         case .start(let content):
-            start(content, accountName: accountName)
+            // An activity ActivityKit ended (the 8-hour cap) can linger on the Lock Screen with
+            // its old reading; the new one replaces it rather than standing beside it.
+            for old in Activity<CpLiveActivityAttributes>.activities where old.activityState == .ended {
+                await old.end(nil, dismissalPolicy: .immediate)
+            }
+            start(content, accountName: read.accountName)
         case .update(let content, let alert):
             let config = alert ? pending.map {
                 AlertConfiguration(title: "\($0.title)", body: "\($0.body)", sound: .default)
@@ -87,6 +103,31 @@ enum CpLiveActivityController {
             await live?.end(final.map { ActivityContent(state: $0, staleDate: nil) },
                             dismissalPolicy: final == nil ? .immediate : .default)
         }
+    }
+
+    /// The widget extension's path, after its timeline read: update the app's activity to the same
+    /// read the widget draws, never start or end one, and record what happened for Diagnostics.
+    private static func updateFromExtension(_ read: CpLiveRead, now: Date) async {
+        let all = Activity<CpLiveActivityAttributes>.activities
+        guard let live = showing else {
+            log.notice("Extension sees no active activity (\(all.count, privacy: .public) in all)")
+            CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .noActivity, at: now, activitiesSeen: all.count))
+            return
+        }
+        // A different account: the app ends that one; the extension leaves it alone.
+        let current = live.attributes.accountName == read.accountName ? live.content.state : nil
+        let action = current == nil ? .none : cpLiveUpdateOnly(
+            cpLiveDecide(read.state, origin: read.origin, current: current, canStart: false,
+                         offerAlert: false, checkedAt: read.checkedAt))
+        guard case .update(let content, _) = action else {
+            CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .unchanged, at: now, activitiesSeen: all.count))
+            return
+        }
+        await live.update(ActivityContent(state: content, staleDate: content.staleDate))
+        let shown = live.content.state.phase
+        log.notice("Extension updated the activity to \(content.phase.rawValue, privacy: .public), shows \(shown.rawValue, privacy: .public)")
+        CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .updated, at: now, activitiesSeen: all.count,
+                                                       sentPhase: content.phase, shownPhase: shown))
     }
 
     /// Requests a new activity. With Live Activities turned off for Hearth nothing starts; the
@@ -110,7 +151,7 @@ enum CpLiveActivityController {
 
     #if DEBUG
     /// The site of the activity `-cpLiveProbeExtension` starts, to check whether the widget
-    /// extension may update it.
+    /// extension can update it (the Simulator's could not see it, 2026-12-07).
     static let probeSite = "Extension probe"
 
     /// Run from the widget extension as it starts: try to update the probe activity, and log
@@ -152,5 +193,31 @@ enum CpLiveOfferAlerts {
 
     static func flushAsNotification() {
         if let pending = take() { CpNotify.post(title: pending.title, body: pending.body, id: pending.id) }
+    }
+}
+
+/// One stored ChargePoint read, as the activity needs it.
+private struct CpLiveRead {
+    let state: CpState
+    let origin: String
+    let accountName: String?
+    /// The stored reading's time: the "Checked" stamp, and the order of updates.
+    let checkedAt: Date?
+}
+
+/// The widget extension's last Live Activity attempt, in the App Group for the app's Diagnostics.
+enum CpLiveDiagnostics {
+    private static let key = "cp.liveActivity.extensionRecord"
+    private static var defaults: UserDefaults { UserDefaults(suiteName: HaConfigStore.appGroup) ?? .standard }
+
+    static func record(_ record: CpLiveExtensionRecord) {
+        do { defaults.set(try JSONEncoder().encode(record), forKey: key) }
+        catch { Logger(subsystem: "com.rohit.hearth", category: "cp-live-activity")
+            .error("Extension record not saved: \(error.localizedDescription, privacy: .public)") }
+    }
+
+    static func load() -> CpLiveExtensionRecord? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(CpLiveExtensionRecord.self, from: data)   // unreadable: none recorded
     }
 }

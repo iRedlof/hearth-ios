@@ -30,9 +30,13 @@ public func cpLiveShouldEnd(_ state: CpState) -> Bool { cpLiveContent(state) == 
 /// - `canStart`: this process may request one (the app, or a LiveActivityIntent run).
 /// - `offerAlert`: the Auto run behind this refresh routed its offer alert to the activity
 ///   (`cpOfferAlertRoute`).
+/// - `checkedAt`: when the state was read (the stored reading's time). A read older than the one
+///   the activity shows changes nothing, so the app and the widget extension, which both update
+///   it, never put an older state back over a newer one.
 public func cpLiveDecide(_ state: CpState, origin: String, current: CpLiveContent?,
-                         canStart: Bool, offerAlert: Bool) -> CpLiveAction {
-    guard let content = cpLiveContent(state, origin: origin) else {
+                         canStart: Bool, offerAlert: Bool, checkedAt: Date? = nil) -> CpLiveAction {
+    if cpLiveReadIsOlder(checkedAt, than: current) { return .none }
+    guard let content = cpLiveContent(state, origin: origin, checkedAt: checkedAt) else {
         guard let current else { return .none }
         // Done and gone: the Complete card stays a while. Leaving or signing out removes it now.
         let keepsFinal = !state.signedOut && current.phase == .done
@@ -44,6 +48,27 @@ public func cpLiveDecide(_ state: CpState, origin: String, current: CpLiveConten
     let alert = offerAlert && content.phase == .offer
     if content == current && !alert { return .none }
     return .update(content, alert: alert)
+}
+
+/// The widget extension's share of `cpLiveDecide`: it may only update the activity the app
+/// started, and never alerts (an offer it finds is Hearth's notification). Starting and ending
+/// stay with the app.
+public func cpLiveUpdateOnly(_ action: CpLiveAction) -> CpLiveAction {
+    guard case .update(let content, _) = action else { return .none }
+    return .update(content, alert: false)
+}
+
+// MARK: - Asking iOS to run the app again
+
+/// How soon a background refresh is asked for while an activity is showing: as soon as iOS allows.
+public let CP_LIVE_BACKGROUND_REFRESH_SECONDS: TimeInterval = 60
+
+/// The earliest date for the next BGAppRefresh: auto-run's own time, or, while an activity is on
+/// screen, no later than a minute from now, so the app runs and brings it up to date as soon as
+/// iOS permits.
+public func cpBackgroundRefreshEarliest(nextReload: Date, activityShowing: Bool, now: Date) -> Date {
+    guard activityShowing else { return nextReload }
+    return min(nextReload, now.addingTimeInterval(CP_LIVE_BACKGROUND_REFRESH_SECONDS))
 }
 
 // MARK: - One alert for an offer
@@ -65,4 +90,50 @@ public func cpOfferAlertRoute(_ alert: CpAlert, allowed: Bool, activityCanAlert:
 public func cpOfferAlertFallsBack(_ action: CpLiveAction) -> Bool {
     if case .update(_, alert: true) = action { return false }
     return true
+}
+
+// MARK: - What the widget extension did (Diagnostics)
+
+/// The widget extension's last attempt to bring the activity in line with its read, kept for the
+/// ChargePoint Diagnostics block so a real iPhone shows whether the extension can update it (the
+/// Simulator's extension saw no activities). Secret-free: an outcome, a phase, a count, a time.
+public struct CpLiveExtensionRecord: Codable, Sendable, Equatable {
+    public enum Outcome: String, Codable, Sendable {
+        /// It sent an update.
+        case updated
+        /// It saw the activity, and it already showed this read (or a newer one).
+        case unchanged
+        /// `Activity.activities` had no active Hearth activity.
+        case noActivity
+        /// The stored state could not be read, so nothing was compared.
+        case noState
+    }
+    public let outcome: Outcome
+    public let at: Date
+    /// How many Hearth activities the extension could see (any state).
+    public let activitiesSeen: Int
+    /// The phase it sent, and the phase the activity reported straight after (`updated` only).
+    public let sentPhase: CpLivePhase?
+    public let shownPhase: CpLivePhase?
+
+    public init(outcome: Outcome, at: Date, activitiesSeen: Int,
+                sentPhase: CpLivePhase? = nil, shownPhase: CpLivePhase? = nil) {
+        self.outcome = outcome; self.at = at; self.activitiesSeen = activitiesSeen
+        self.sentPhase = sentPhase; self.shownPhase = shownPhase
+    }
+
+    /// One line for Diagnostics ("updated to held at 9:41 AM (sees 1)").
+    public var text: String {
+        let time = HearthTimeFormatter.shortTime(at)
+        let seen = "sees \(activitiesSeen)"
+        switch outcome {
+        case .updated:
+            let sent = sentPhase?.rawValue ?? "?"
+            let shown = shownPhase.map { $0 == sentPhase ? "" : ", shows \($0.rawValue)" } ?? ""
+            return "updated to \(sent) at \(time) (\(seen)\(shown))"
+        case .unchanged: return "up to date at \(time) (\(seen))"
+        case .noActivity: return "no activity at \(time) (\(seen))"
+        case .noState: return "no ChargePoint state at \(time)"
+        }
+    }
 }

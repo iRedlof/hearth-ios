@@ -546,6 +546,7 @@ struct ChargePointPage: View {
             lastAutoAction: cp.lastAutoAction,
             lastUnauthorized: cp.lastUnauthorized,
             hoursSinceRenewal: cpHoursSinceRenewal(renewedAtMs: session.renewedAt, now: Date()),
+            liveActivityFromWidget: CpLiveDiagnostics.load(),
             appVersion: info?["CFBundleShortVersionString"] as? String ?? "—",
             build: info?["CFBundleVersion"] as? String ?? "—"
         )

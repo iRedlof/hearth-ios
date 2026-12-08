@@ -143,6 +143,10 @@ struct CpLiveExpandedTrailing: View {
     let content: CpLiveContent
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
+            // The widget's "Checked" stamp, top right as on the card.
+            if let checked = content.checkedTime {
+                CpLiveCheckedStamp(time: checked, ink: CpLiveIsland.soft, oneLine: true)
+            }
             Text(content.phase == .inLine ? "Chargers" : content.goToLabel)
                 .font(.system(size: 13, weight: content.goToLabelIsStatus ? .heavy : .medium))
                 .foregroundStyle(content.goToLabelIsStatus ? Color(argb: beaconLook(.default).heat) : CpLiveIsland.soft)

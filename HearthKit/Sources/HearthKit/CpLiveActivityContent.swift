@@ -39,13 +39,17 @@ public struct CpLiveContent: Codable, Sendable, Hashable {
     /// The encoded rendered origin the keys send, so a tap is checked against what was shown.
     /// Empty: the keys draw but do nothing (a fixture, or an origin too large to carry).
     public var origin: String
+    /// When ChargePoint was last read for this content (the stored reading's time, the widget's
+    /// "Checked"). It orders updates: an older read never replaces a newer one. nil: no reading
+    /// (and content sent before this field existed decodes as nil).
+    public var checkedAt: Date?
 
     public init(phase: CpLivePhase, word: String, place: Int? = nil, chargers: Int? = nil, deadline: Date? = nil,
                 level: String? = nil, charger: String? = nil, site: String, snoozesLeft: Int? = nil,
-                kwh: Double? = nil, autoOn: Bool, origin: String = "") {
+                kwh: Double? = nil, autoOn: Bool, origin: String = "", checkedAt: Date? = nil) {
         self.phase = phase; self.word = word; self.place = place; self.chargers = chargers; self.deadline = deadline
         self.level = level; self.charger = charger; self.site = site; self.snoozesLeft = snoozesLeft
-        self.kwh = kwh; self.autoOn = autoOn; self.origin = origin
+        self.kwh = kwh; self.autoOn = autoOn; self.origin = origin; self.checkedAt = checkedAt
     }
 
     /// ActivityKit's limit for the whole content payload.
@@ -167,6 +171,17 @@ public extension CpLiveContent {
 
     /// When the content goes stale if the app is not heard from: the time to act by.
     var staleDate: Date? { isTimed ? deadline : nil }
+
+    /// The time printed after "Checked" ("9:41 AM"), formatted where it is drawn, as the widget's
+    /// stamp is. nil: no reading, so no stamp (never "Checked —").
+    var checkedTime: String? { checkedAt.map(cpClockString) }
+}
+
+/// True when a read made at `checkedAt` is older than the one `current` shows: it must not replace
+/// it. Unknown on either side is not older (content from before the stamp, or no reading yet).
+public func cpLiveReadIsOlder(_ checkedAt: Date?, than current: CpLiveContent?) -> Bool {
+    guard let checkedAt, let shown = current?.checkedAt else { return false }
+    return checkedAt < shown
 }
 
 
@@ -174,8 +189,9 @@ public extension CpLiveContent {
 
 /// The activity's content for a core state, or nil when there is nothing to show (not in line,
 /// not charging, signed out, no site). `origin` is the encoded rendered origin; it is dropped
-/// when it would take the payload past its budget, which leaves the keys inert.
-public func cpLiveContent(_ state: CpState, origin: String = "") -> CpLiveContent? {
+/// when it would take the payload past its budget, which leaves the keys inert. `checkedAt` is
+/// the stored reading's time (`CpStoreSnapshot.reading?.observedAt`).
+public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date? = nil) -> CpLiveContent? {
     guard !state.signedOut, !state.account.needsReauth, let location = state.location else { return nil }
     let status: String
     let place: Int?
@@ -202,7 +218,8 @@ public func cpLiveContent(_ state: CpState, origin: String = "") -> CpLiveConten
         snoozesLeft: state.snoozesLeft,
         kwh: state.charging?.energyKwh,
         autoOn: state.autoOn,
-        origin: origin)
+        origin: origin,
+        checkedAt: checkedAt)
     if content.encodedSize > CpLiveContent.payloadBudgetBytes { content.origin = "" }
     return content
 }

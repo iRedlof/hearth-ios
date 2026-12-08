@@ -212,6 +212,9 @@ struct ContentView: View {
             // Leaving the app: ask iOS to bring ChargePoint back at auto-run's next action time.
             if newPhase == .background { CpBackgroundRefresh.schedule() }
             guard newPhase == .active else { return }
+            // First: the Live Activity from the freshest stored state, so opening Hearth fixes a
+            // stale one at once (the widget extension may have read since the app last ran).
+            Task { await CpLiveActivityController.syncFromStore() }
             HouseScheduler.refreshScheduleIfNeeded()
         }
         #if DEBUG
@@ -222,6 +225,7 @@ struct ContentView: View {
         #endif
         .onAppear {
             if !inertTabs {
+                Task { await CpLiveActivityController.syncFromStore() }
                 HouseScheduler.refreshScheduleIfNeeded()
             }
         }
