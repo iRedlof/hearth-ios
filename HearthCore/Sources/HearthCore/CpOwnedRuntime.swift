@@ -202,30 +202,13 @@ public struct CpOwnedRuntime: Sendable {
             }
             let response = try await http.send(authority: .operation(owner), purpose: .mutation(operation.action), now: now)
             mutationReplied = true
-            if [.accept, .snooze, .unsnooze].contains(operation.action) {
-                guard let object = try JSONSerialization.jsonObject(with: Data(response.body.utf8)) as? [String: Any],
-                      object["error"] == nil, object["error_message"] == nil,
-                      let result = object["result"] as? NSNumber, result.isJSONBoolean else {
-                    throw CpObservationError.malformed
-                }
-                var refused = !result.boolValue
-                if let rawResponse = object["response"] {
-                    guard let details = rawResponse as? [String: Any],
-                          details["error"] == nil, details["error_message"] == nil else {
-                        throw CpObservationError.malformed
-                    }
-                    if let rawSuccess = details["success"] {
-                        guard let success = rawSuccess as? NSNumber,
-                              success.isJSONBoolean else {
-                            throw CpObservationError.malformed
-                        }
-                        refused = refused || !success.boolValue
-                    }
-                }
-                if refused {
-                    _ = try store.commitOutcome(owner: owner, outcome: .refused(CP_REFUSED), now: now(), synchronousAlert: onAlert)
-                    return false
-                }
+            switch cpClassifyActionReply(operation.action, status: response.status, body: Data(response.body.utf8),
+                                         sentBeforeFailure: true) {
+            case .confirmed: break
+            case .refused(let message):
+                _ = try store.commitOutcome(owner: owner, outcome: .refused(message), now: now(), synchronousAlert: onAlert)
+                return false
+            case .uncertain: throw CpObservationError.malformed
             }
             if operation.action == .stop {
                 guard let object = try JSONSerialization.jsonObject(with: Data(response.body.utf8)) as? [String: Any],
@@ -249,11 +232,14 @@ public struct CpOwnedRuntime: Sendable {
             return try store.commitOutcome(owner: owner, outcome: .success, now: now(), synchronousAlert: onAlert) != nil
         } catch {
             let operation = try store.snapshot(now: now()).operation
-            if operation?.owner == owner, operation?.stage == .admitted {
+            if let operation, operation.owner == owner, operation.stage == .admitted {
                 // 403 is a refusal. A 401 that left the operation admitted is Join's: the account
                 // host wants a new sign-in, and nothing was joined (Android's can't-join).
-                if !mutationReplied, let status = error as? HaError, Self.refusalStatuses.contains(status.code) {
-                    _ = try store.commitOutcome(owner: owner, outcome: .refused(status.message), now: now(), synchronousAlert: onAlert)
+                // The request was admitted, so it was sent; a thrown error never confirms.
+                let reply = mutationReplied ? nil : cpClassifyActionReply(operation.action,
+                    status: (error as? HaError)?.code, body: nil, sentBeforeFailure: true)
+                if case .refused(let message) = reply {
+                    _ = try store.commitOutcome(owner: owner, outcome: .refused(message), now: now(), synchronousAlert: onAlert)
                 } else {
                     _ = try store.commitOutcome(owner: owner, outcome: .uncertain, now: now(), synchronousAlert: onAlert)
                 }
@@ -263,8 +249,6 @@ public struct CpOwnedRuntime: Sendable {
             return false
         }
     }
-
-    private static let refusalStatuses: Set<Int> = [401, 403]
 
     /// Turn an opaque `.malformed` from a user-status parse into a self-identifying `CpParseError`
     /// that names the request, host and HTTP status (which was a 2xx), plus a structural reason.
