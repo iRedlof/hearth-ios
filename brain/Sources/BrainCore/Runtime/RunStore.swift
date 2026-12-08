@@ -1,6 +1,37 @@
 import Foundation
 import HearthCore
 
+/// One offer an accept or snooze was sent for during the run (confirmed or not), by the parts of
+/// the offer that do not change between readings: its charger, port and start (never the token,
+/// which ChargePoint issues anew at every read). Auto never sends the same action for a matching
+/// offer again, whatever phases come between (`matches`).
+public struct AnsweredOffer: Codable, Sendable, Equatable {
+    /// `accept` or `snooze`.
+    public let action: String
+    public let deviceId: Int64?
+    public let port: Int?
+    public let startMs: Int64?
+
+    static let actions: Set<String> = ["accept", "snooze"]
+    /// At most this many are kept (the oldest go first).
+    static let limit = 32
+
+    public init(action: String, identity: CpObservedIdentity) {
+        self.action = action
+        deviceId = identity.deviceID
+        port = identity.port
+        startMs = identity.startMs
+    }
+
+    /// Whether `identity` may be this offer: every part both know is the same. A part either one
+    /// lacks (an offer shown without its window, say) cannot tell them apart, so it matches.
+    public func matches(_ action: String, _ identity: CpObservedIdentity) -> Bool {
+        func same<T: Equatable>(_ a: T?, _ b: T?) -> Bool { a == nil || b == nil || a == b }
+        return action == self.action && same(deviceId, identity.deviceID) && same(port, identity.port)
+            && same(startMs, identity.startMs)
+    }
+}
+
 /// The run the brain owns, in `/data/run.json` (0600, kept in backups): the shared engine's
 /// `CpRun` in its wire form (`cpRunToWire`, as the iPhone keeps it), plus who started it.
 /// No file means no run. A damaged, unreadable or newer file also means no run, so Auto is off
@@ -16,12 +47,37 @@ public struct RunRecord: Codable, Sendable, Equatable {
     public let source: String
     /// The initiating device (the snapshot's `runDevice`); nil when not known.
     public let device: String?
+    /// The offers this run already sent an accept or snooze for (`AnsweredOffer`), oldest first.
+    public let answered: [AnsweredOffer]
 
-    public init(run: CpRun, startedAt: Date, source: String, device: String?) {
+    public init(run: CpRun, startedAt: Date, source: String, device: String?, answered: [AnsweredOffer] = []) {
         runWire = cpRunToWire(run)
         self.startedAt = startedAt
         self.source = source
         self.device = device
+        self.answered = Array(answered.suffix(AnsweredOffer.limit))
+    }
+
+    /// The same run with `run` as its engine run.
+    func with(run: CpRun) -> RunRecord {
+        RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered)
+    }
+
+    /// The same run with `offer` answered too.
+    func answering(_ offer: AnsweredOffer) -> RunRecord {
+        RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered + [offer])
+    }
+
+    /// The same run without the newest `offer` (a step that, after all, sent nothing).
+    func unanswering(_ offer: AnsweredOffer) -> RunRecord {
+        var kept = answered
+        if let index = kept.lastIndex(of: offer) { kept.remove(at: index) }
+        return RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: kept)
+    }
+
+    /// Whether `action` was already sent for an offer that may be `identity`.
+    func hasAnswered(_ action: String, _ identity: CpObservedIdentity) -> Bool {
+        answered.contains { $0.matches(action, identity) }
     }
 
     /// The engine's run.
@@ -34,10 +90,13 @@ public struct RunRecord: Codable, Sendable, Equatable {
         if cpRunToWire(cpRunFromWire(runWire)) != runWire { return "not a run" }
         if !StoreVocabulary.sources.contains(source) { return "unknown source" }
         if let device, device.isEmpty { return "empty device" }
+        if answered.count > AnsweredOffer.limit || answered.contains(where: { !AnsweredOffer.actions.contains($0.action) }) {
+            return "bad answered offers"
+        }
         return nil
     }
 
-    private enum CodingKeys: String, CodingKey { case version, runWire, startedAt, source, device }
+    private enum CodingKeys: String, CodingKey { case version, runWire, startedAt, source, device, answered }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -46,6 +105,8 @@ public struct RunRecord: Codable, Sendable, Equatable {
         startedAt = try c.decode(Date.self, forKey: .startedAt)
         source = try c.decode(String.self, forKey: .source)
         device = try c.decodeIfPresent(String.self, forKey: .device)
+        // A file from before answered offers were kept has none.
+        answered = try c.decodeIfPresent([AnsweredOffer].self, forKey: .answered) ?? []
         if let problem { throw KeptFileError(description: problem) }
     }
 
@@ -56,6 +117,7 @@ public struct RunRecord: Codable, Sendable, Equatable {
         try c.encode(startedAt, forKey: .startedAt)
         try c.encode(source, forKey: .source)
         try c.encodeExplicitly(device, forKey: .device)
+        try c.encode(answered, forKey: .answered)
     }
 }
 

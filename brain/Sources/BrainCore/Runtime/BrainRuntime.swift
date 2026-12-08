@@ -146,6 +146,8 @@ public actor BrainRuntime {
     var actionSendHook: (@Sendable () async -> Void)?
     /// Whether the running action's own call left the brain (it may have reached ChargePoint).
     var actionCallSent = false
+    /// The offer the running action's last preflight showed (what its call answered).
+    var actionPreflight: CpObservedIdentity?
     /// How the owner's last action ended, in plain words; the snapshot shows it when no other
     /// alert stands.
     var actionAlert: String?

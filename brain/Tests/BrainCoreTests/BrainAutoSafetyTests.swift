@@ -1,0 +1,205 @@
+import Foundation
+import HearthCore
+import Testing
+@testable import BrainCore
+
+/// The safety paths of Auto and the run from the Task 5 strict review (I1 to I5 and the safety
+/// minors): each is a way the brain could answer one offer twice, act on a stale run, or stall.
+@Suite struct BrainAutoSafetyTests {
+    // MARK: - I1: only the offer decided on
+
+    /// The decision reading shows offer A, the preflight offer B (same charger, another start):
+    /// nothing is sent for A, and B, once decided on, is accepted once.
+    @Test func autoSendsOnlyToTheOfferItDecidedOn() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        let offerA = StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 600)
+        let offerB = StubAutoBodies.offer(now: h.clock.now() + 7, secondsLeft: 600)
+        h.stub.setDefault(.userStatus, .http(200, body: offerB))
+        h.stub.script(.userStatus, [.http(200, body: offerA), .http(200, body: offerB)])
+
+        await h.runFor(300)
+
+        #expect(h.stub.count(.accept) == 1, "B accepted once, never A and never B twice")
+        let rows = try await h.autoRows()
+        #expect(rows.first?.outcome == "failed", "the step for A sent nothing")
+        #expect(rows.first?.note == "The offer changed — check again")
+        #expect(rows.filter { $0.outcome == "finished" }.count == 1)
+    }
+
+    // MARK: - I2: a flicker does not clear an answered offer
+
+    @Test func anOfferBackAfterAnotherPhaseIsNotAnsweredAgain() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        h.stub.setDefault(.accept, .offline(.timedOut))
+        let offer = StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)
+        h.stub.setDefault(.userStatus, .http(200, body: offer))
+        await h.runFor(40)
+        #expect(h.stub.count(.accept) == 1)
+
+        for between in [StubAutoBodies.unknownPhase, StubActionBodies.waiting, StubAutoBodies.pending] {
+            h.stub.setDefault(.userStatus, .http(200, body: between))
+            await h.runFor(31)
+            h.stub.setDefault(.userStatus, .http(200, body: offer))
+            await h.runFor(31)
+        }
+        #expect(h.stub.count(.accept) == 1, "an uncertain accept is never retried automatically")
+    }
+
+    @Test func anOfferShownWithoutItsWindowIsNotAnsweredAgain() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)))
+        await h.runFor(40)
+        #expect(h.stub.count(.accept) == 1)
+
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offerWithoutWindow))
+        await h.runFor(120)
+        #expect(h.stub.count(.accept) == 1, "the same charger and port with no window may be the same offer")
+    }
+
+    // MARK: - I3: the owner's unconfirmed accept
+
+    @Test func anUnconfirmedManualAcceptIsNotRepeatedByAuto() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        h.stub.setDefault(.accept, .offline(.timedOut))
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)))
+
+        let manual = try await h.command(.accept)
+        #expect(manual.outcome == "failed")
+        h.stub.setDefault(.accept, .http(200, body: StubActionBodies.acknowledged))
+        await h.runFor(120)
+
+        #expect(h.stub.count(.accept) == 1, "Auto never re-sends what the owner sent")
+        #expect(try await h.autoRows().isEmpty)
+    }
+
+    // MARK: - I4: stale restored runs
+
+    @Test func anUnknownPhaseNeitherBearsOutNorEndsARestoredRun() async throws {
+        let first = try await RuntimeHarness.auto()
+        defer { first.cleanup() }
+        first.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.unknownPhase))
+
+        let h = try await first.restarted()
+        await h.runFor(60)
+        #expect(await h.runtime.runRecord != nil, "an unknown phase does not end it")
+
+        h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        await h.runFor(31)
+        #expect(await h.runtime.runRecord == nil, "nor bear it out: the next real reading ends it")
+    }
+
+    @Test func aJoinReplacesARestoredRunNotYetBorneOut() async throws {
+        let first = try await RuntimeHarness.auto()
+        defer { first.cleanup() }
+        let restored = try #require(await first.runtime.runRecord)
+        first.stub.setDefault(.userStatus, .http(500, body: "{}")) // no reading bears it out
+
+        let h = try await first.restarted()
+        await h.runFor(60)
+        h.clock.advance(1)
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle), .http(200, body: StubActionBodies.waiting)])
+        let join = try await h.command(.join)
+
+        #expect(join.outcome == "finished")
+        let record = try #require(await h.runtime.runRecord)
+        #expect(record.startedAt != restored.startedAt, "a fresh run")
+        #expect(record.run.armed == false, "with Auto off, not the restored run's")
+    }
+
+    // MARK: - I5: an unread snooze allowance
+
+    @Test func aFailedSnoozeDetailReadStillDecides() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        h.stub.setDefault(.snoozeDetail, .http(500, body: "{}"))
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.held(now: h.clock.now(), secondsLeft: 900)))
+
+        await h.runFor(300)
+
+        #expect(h.stub.count(.snoozeDetail) == 1, "read once for the hold, not at every reading")
+        #expect(h.stub.count(.snooze) == 0)
+        let alert = try #require(await h.runtime.snapshot().alert)
+        #expect(alert.contains("Drive now"), "the iPhone's answer with no snoozes known: \(alert)")
+    }
+
+    // MARK: - Safety minors
+
+    /// M5: a step refused because watch-only came on never counts toward giving up on the offer.
+    @Test func watchOnlyRefusalsDoNotCountTowardTheLimit() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        let runtime = h.runtime
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)))
+        await runtime.setActionSendHook { _ = try? await runtime.setWatchOnly(true) }
+        for _ in 0..<4 {
+            try await runtime.setWatchOnly(false)
+            await h.runFor(31)
+        }
+        #expect(h.stub.count(.accept) == 0)
+
+        await runtime.setActionSendHook(nil)
+        try await runtime.setWatchOnly(false)
+        await h.runFor(31)
+        #expect(h.stub.count(.accept) == 1)
+    }
+
+    /// M8: Auto off then on keeps the park of an unconfirmed send.
+    @Test func autoOnKeepsTheParkOfAnUnconfirmedSend() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        h.stub.setDefault(.accept, .offline(.timedOut))
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)))
+        await h.runFor(40)
+        let parked = try #require(await h.runtime.runRecord?.run)
+        #expect(!parked.failedState.isEmpty)
+
+        _ = try await h.command(.autoOff)
+        _ = try await h.command(.autoOn)
+        #expect(await h.runtime.runRecord?.run.failedReason == parked.failedReason, "kept by Auto on")
+        h.stub.setDefault(.accept, .http(200, body: StubActionBodies.acknowledged))
+        await h.runFor(120)
+        #expect(h.stub.count(.accept) == 1)
+    }
+
+    /// M2: a location changed while the join was in flight starts no run for it.
+    @Test func aLocationChangedDuringAJoinStartsNoRun() async throws {
+        let h = try await RuntimeHarness.auto(run: false)
+        defer { h.cleanup() }
+        let runtime = h.runtime
+        let other = CpLocation(name: "Elsewhere", address: "2 Side St", deviceIds: [99_000_001],
+                               bounds: CpBounds(swLat: 38.0, swLon: -121.1, neLat: 38.1, neLon: -121.0),
+                               city: "Davis", state: "CA", label: "Other")
+        await runtime.setActionSendHook {
+            _ = try? await runtime.updateSettings { var s = $0; s.location = other; return s }
+        }
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+
+        let join = try await h.command(.join)
+
+        #expect(join.outcome == "finished")
+        #expect(await runtime.runRecord == nil, "the run would belong to a site it was not joined at")
+    }
+
+    /// M1: Auto on with no run needs a recent reading to say "in line".
+    @Test func autoOnRefusesAnOldReading() async throws {
+        let h = try await RuntimeHarness.auto(run: false)
+        defer { h.cleanup() }
+        await h.runFor(301) // a reading in line at +300
+        h.clock.advance(400) // no reading since
+        let row = try await h.command(.autoOn)
+        #expect(row.outcome == "failed")
+        #expect(await h.runtime.runRecord == nil)
+    }
+
+    /// M7: a new run records the device it came from (the source; never a push token).
+    @Test func aNewRunRecordsItsSourceDevice() async throws {
+        let h = try await RuntimeHarness.auto(auto: false)
+        defer { h.cleanup() }
+        #expect(await h.runtime.runRecord?.device == "dashboard")
+        #expect(await h.runtime.snapshot().runDevice == "dashboard")
+    }
+}

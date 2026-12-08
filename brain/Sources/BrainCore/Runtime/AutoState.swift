@@ -1,0 +1,80 @@
+import Foundation
+import HearthCore
+
+/// Fixed values of the brain's run (spec §5.3).
+enum RunPolicy {
+    /// A run with no waitlist this long ends.
+    static let idleLimit: TimeInterval = 12 * 3600
+    /// Auto steps for one offer that ended with nothing sent before Auto stops trying it.
+    static let unsentLimit = 3
+}
+
+/// The words of Auto's commands and of its own requests (dashboard copy).
+enum AutoNotes {
+    static let on = "Auto is on"
+    static let onWatchOnly = "Auto is on; watch-only is on, so Auto won't act until it's off"
+    static let off = "Auto is off"
+    static let alreadyOff = "Auto is already off"
+    static let offEnded = "Auto is off; the run ended"
+    static let offNotSaved = "Auto is off now, but a restart may turn it back on; check the add-on log"
+    static let notSaved = "Auto couldn't be saved; nothing changed"
+    static let notRead = "The brain hasn't read ChargePoint yet; try again shortly"
+    static let notInLine = "Not in line at the saved location: join first"
+    static let staleReading = "The last reading is too old; try again shortly"
+    /// The park reasons (`cpRecordAutoFailure`) Auto leaves on the run for one offer.
+    static let inFlight = "Auto step in flight · the next reading decides"
+    static let acted = "Auto acted on this offer"
+    /// Sent, but ChargePoint did not confirm: kept across Auto on, like `acted`.
+    static let uncertain = "Not confirmed · No automatic retry"
+    /// The iPhone's (`CpStateStore.parkAutomaticFailure`): Auto on clears it.
+    static let noRetry = "No automatic retry · Use a current manual action"
+    /// The parks Auto on keeps: the offer was, or may have been, answered.
+    static let keptByResume: Set<String> = [inFlight, acted, uncertain]
+}
+
+/// What Auto and the run keep in memory between readings. A restart loses it on purpose: what
+/// must survive is in run.json (the engine's `CpRun`), and a restored run is checked against its
+/// first reading (`verifiedRun`).
+struct AutoState: Sendable {
+    /// One offer (its `sameTargetKey`) and a count or value kept for it.
+    struct ForTarget<Value: Sendable & Equatable>: Sendable, Equatable {
+        let target: CpObservedIdentity
+        var value: Value
+    }
+
+    /// The newest map reading Auto has not seen yet.
+    var pending: CpObservation?
+    /// The identity in the last map reading (the cadence, autoOn and autoOff use it), and when.
+    var lastIdentity: CpObservedIdentity?
+    var lastIdentityAt: Date?
+    /// When the place in line was last read during a run.
+    var placeInLineReadAt: Date?
+    /// The run (by its start) that a reading in this process showed is still ChargePoint's.
+    var verifiedRun: Date?
+    /// Since when the run has had no waitlist.
+    var idleSince: Date?
+    /// Whether the run was seen charging (it ends when charging has finished).
+    var sawCharging = false
+    /// The offer the run is parked on (the iPhone's `autoFailureTarget`), when known.
+    var parkedTarget: CpObservedIdentity?
+    /// Auto steps for one offer that ended with nothing sent.
+    var unsent: ForTarget<Int>?
+    /// The snoozes left for one held offer, read once per offer (nil: the read failed; it is not
+    /// repeated for that offer).
+    var snoozes: ForTarget<Int?>?
+    /// Owner commands received and not yet run: Auto takes no step while any waits.
+    var ownerPending: Set<UUID> = []
+    /// Why Auto last took no step (logged when it changes, not at every reading).
+    var lastSkip: String?
+
+    /// A new or ended run starts from nothing.
+    mutating func resetRun(verified: Date?) {
+        verifiedRun = verified
+        idleSince = nil
+        sawCharging = false
+        parkedTarget = nil
+        unsent = nil
+        snoozes = nil
+        lastSkip = nil
+    }
+}

@@ -28,6 +28,18 @@ enum StubAutoBodies {
             + #""stations":[{"deviceId":99000001,"name":"XX XX-1 P1"}]}}}"#
     }
 
+    /// The offer `offer` makes (charger 16235001, port 1) shown without its window (no start, no
+    /// duration), as ChargePoint sometimes sends it.
+    static let offerWithoutWindow = #"{"user_status":{"waitlist":{"state":{"state":"ACCEPT_PENDING","#
+        + #""deviceId":16235001,"portNo":1,"token":"T0K3N"},"stations":\#(stations)}}}"#
+
+    /// In line, in a phase this build does not know (read as `UNKNOWN`).
+    static let unknownPhase = #"{"user_status":{"waitlist":{"state":{"state":"SOMETHING_NEW"},"#
+        + #""stations":\#(stations)}}}"#
+
+    /// In line, `PENDING`.
+    static let pending = #"{"user_status":{"waitlist":{"state":{"state":"PENDING"},"stations":\#(stations)}}}"#
+
     /// Charging, with no waitlist.
     static let charging = #"{"user_status":{"charging":{"state":"in_use","sessionId":987654}}}"#
 

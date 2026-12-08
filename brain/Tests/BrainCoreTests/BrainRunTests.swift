@@ -119,6 +119,27 @@ import Testing
         #expect(h.logs.lines.contains { $0.contains("Run ended: the restored run no longer matches ChargePoint") })
     }
 
+    /// run.json keeps the answered offers; a file from before them reads as none.
+    @Test func answeredOffersRoundTrip() throws {
+        let identity = try cpOwnedObservation(statusJson: StubAutoBodies.offer(now: t0, secondsLeft: 600)).identity
+        let offer = AnsweredOffer(action: "accept", identity: identity)
+        let record = RunRecord(run: CpRun(startedAt: 5), startedAt: t0, source: "dashboard", device: "dashboard",
+                               answered: [offer])
+        let back = try JSONDecoder().decode(RunRecord.self, from: JSONEncoder().encode(record))
+        #expect(back == record)
+        #expect(back.hasAnswered("accept", identity))
+        #expect(!back.hasAnswered("snooze", identity))
+        let old = #"{"version":1,"runWire":"1|0|0|5|0|||","startedAt":0,"source":"auto"}"#
+        #expect(try JSONDecoder().decode(RunRecord.self, from: Data(old.utf8)).answered.isEmpty)
+        let bad = #"{"version":1,"runWire":"1|0|0|5|0|||","startedAt":0,"source":"auto","answered":[{"action":"join"}]}"#
+        #expect(throws: (any Error).self) { try JSONDecoder().decode(RunRecord.self, from: Data(bad.utf8)) }
+        // Another start is another offer; a missing start cannot be told apart.
+        let later = try cpOwnedObservation(statusJson: StubAutoBodies.offer(now: t0 + 60, secondsLeft: 600)).identity
+        #expect(!offer.matches("accept", later))
+        let noWindow = try cpOwnedObservation(statusJson: StubAutoBodies.offerWithoutWindow).identity
+        #expect(offer.matches("accept", noWindow))
+    }
+
     // MARK: - Cadence
 
     @Test func cadenceTightensNearDeadline() async throws {

@@ -1,77 +1,6 @@
 import Foundation
 import HearthCore
 
-/// Fixed values of the brain's run (spec §5.3).
-enum RunPolicy {
-    /// A run with no waitlist this long ends.
-    static let idleLimit: TimeInterval = 12 * 3600
-    /// Auto steps for one offer that ended with nothing sent before Auto stops trying it.
-    static let unsentLimit = 3
-}
-
-/// The words of Auto's commands and of its own requests (dashboard copy).
-enum AutoNotes {
-    static let on = "Auto is on"
-    static let onWatchOnly = "Auto is on; watch-only is on, so Auto won't act until it's off"
-    static let off = "Auto is off"
-    static let alreadyOff = "Auto is already off"
-    static let offEnded = "Auto is off; the run ended"
-    static let offNotSaved = "Auto is off now, but a restart may turn it back on; check the add-on log"
-    static let notSaved = "Auto couldn't be saved; nothing changed"
-    static let notRead = "The brain hasn't read ChargePoint yet; try again shortly"
-    static let notInLine = "Not in line at the saved location: join first"
-    /// The park reasons (`cpRecordAutoFailure`) Auto leaves on the run for one offer.
-    static let inFlight = "Auto step in flight · the next reading decides"
-    static let acted = "Auto acted on this offer"
-    /// The iPhone's (`CpStateStore.parkAutomaticFailure`).
-    static let noRetry = "No automatic retry · Use a current manual action"
-}
-
-/// What Auto and the run keep in memory between readings. A restart loses it on purpose: what
-/// must survive is in run.json (the engine's `CpRun`), and a restored run is checked against its
-/// first reading (`verifiedRun`).
-struct AutoState: Sendable {
-    /// One offer (its `sameTargetKey`) and a count or value kept for it.
-    struct ForTarget<Value: Sendable & Equatable>: Sendable, Equatable {
-        let target: CpObservedIdentity
-        var value: Value
-    }
-
-    /// The newest map reading Auto has not seen yet.
-    var pending: CpObservation?
-    /// The identity in the last map reading (the cadence, autoOn and autoOff use it).
-    var lastIdentity: CpObservedIdentity?
-    /// When the place in line was last read during a run.
-    var placeInLineReadAt: Date?
-    /// The run (by its start) that a reading in this process showed is still ChargePoint's.
-    var verifiedRun: Date?
-    /// Since when the run has had no waitlist.
-    var idleSince: Date?
-    /// Whether the run was seen charging (it ends when charging has finished).
-    var sawCharging = false
-    /// The offer the run is parked on (the iPhone's `autoFailureTarget`), when known.
-    var parkedTarget: CpObservedIdentity?
-    /// Auto steps for one offer that ended with nothing sent.
-    var unsent: ForTarget<Int>?
-    /// The snoozes left for one held offer, read once per offer.
-    var snoozes: ForTarget<Int?>?
-    /// Owner commands received and not yet run: Auto takes no step while any waits.
-    var ownerPending: Set<UUID> = []
-    /// Why Auto last took no step (logged when it changes, not at every reading).
-    var lastSkip: String?
-
-    /// A new or ended run starts from nothing.
-    mutating func resetRun(verified: Date?) {
-        verifiedRun = verified
-        idleSince = nil
-        sawCharging = false
-        parkedTarget = nil
-        unsent = nil
-        snoozes = nil
-        lastSkip = nil
-    }
-}
-
 // The run the brain owns (spec §5.3): it starts on `join`, or on `autoOn` while in line, and ends
 // on Leave, Done, Auto off with no place in line, charging finished, or 12 h with no waitlist.
 // A run restored at boot that the first reading does not bear out is ended (it may come from an
@@ -93,45 +22,61 @@ extension BrainRuntime {
         command.source != .auto && (command.kind.action != nil || BrainCommandKind.auto.contains(command.kind))
     }
 
-    /// What an owner's finished command means for the run: Join starts it, Leave and Done end it,
-    /// and the others fold into it as on the iPhone (`cpAfterManual`: a snooze spends Auto's).
-    func followCommand(_ command: BrainCommand, _ outcome: RequestOutcome) async {
-        guard command.kind.action != nil, case .finished = outcome else { return }
+    /// What an owner's command means for the run: a finished Join starts it, a finished Leave or
+    /// Done ends it, and the others fold into it as on the iPhone (`cpAfterManual`: a snooze spends
+    /// Auto's). An accept or snooze that was sent is an answered offer whatever its outcome, so
+    /// Auto never answers that offer again (`recordManualAnswer`). `location`: the one saved
+    /// when the command started.
+    func followCommand(_ command: BrainCommand, _ outcome: RequestOutcome, location: CpLocation?) async {
+        guard command.kind.action != nil else { return }
+        if [.accept, .snooze].contains(command.kind), actionCallSent {
+            await recordManualAnswer(command, outcome)
+        }
+        guard case .finished = outcome else { return }
         switch command.kind {
-        case .join: await startRun(source: command.source)
+        case .join: await startRun(source: command.source, location: location)
         case .leave: await finishRun("left the waitlist")
         case .done: await finishRun("told ChargePoint you're done")
-        case .snooze: await foldManual(.snooze((command.minutes ?? CP_AUTO_SNOOZE_SECONDS / 60) * 60))
-        case .accept: await foldManual(.accept)
         case .rejoin: await foldManual(.unsnooze)
         case .still: await foldManual(.still)
         default: break
         }
     }
 
-    /// After a confirmed manual accept or snooze, a re-read that still shows the phase it answered
-    /// parks the run on that offer, so Auto never answers the same offer a second time.
+    /// A manual accept or snooze that was sent: the offer its preflight showed is answered, the
+    /// run folds it in when it was confirmed, and a re-read that still shows the phase it answered
+    /// parks the run there (`acted` when confirmed; `uncertain` or `noRetry` when not).
+    private func recordManualAnswer(_ command: BrainCommand, _ outcome: RequestOutcome) async {
+        guard let record = runRecord else { return }
+        let action = command.kind == .accept ? "accept" : "snooze"
+        let answered = actionPreflight.map { AnsweredOffer(action: action, identity: $0) }
+        let phases: Set<String> = command.kind == .accept ? ["ACCEPT_PENDING"] : CP_HELD.union(["ACCEPT_PENDING"])
+        let still = auto.lastIdentity.flatMap { phases.contains($0.phase) ? $0 : nil }
+        let confirmed = outcome.wire == "finished"
+        let reason = confirmed ? AutoNotes.acted
+            : outcome.note == ActionNotes.uncertain ? AutoNotes.uncertain : AutoNotes.noRetry
+        let manual: CpCommand = command.kind == .accept ? .accept
+            : .snooze((command.minutes ?? CP_AUTO_SNOOZE_SECONDS / 60) * 60)
+        auto.unsent = nil
+        auto.parkedTarget = still?.sameTargetKey
+        _ = await keepRecord(started: record.startedAt) { current in
+            var run = confirmed ? cpAfterManual(current.run, manual, true) : current.run
+            if let still { run = cpRecordAutoFailure(run, still.phase, still.deadlineMs, reason) }
+            let next = current.with(run: run)
+            return answered.map(next.answering) ?? next
+        }
+    }
+
     private func foldManual(_ command: CpCommand) async {
         guard let record = runRecord else { return }
         auto.parkedTarget = nil
         auto.unsent = nil
-        let answered: Set<String> = switch command {
-        case .accept: ["ACCEPT_PENDING"]
-        case .snooze: CP_HELD.union(["ACCEPT_PENDING"])
-        default: []
-        }
-        let still = auto.lastIdentity.flatMap { answered.contains($0.phase) ? $0 : nil }
-        if let still { auto.parkedTarget = still.sameTargetKey }
-        _ = await keepRun(started: record.startedAt) { current in
-            let folded = cpAfterManual(current, command, true)
-            guard let still else { return folded }
-            return cpRecordAutoFailure(folded, still.phase, still.deadlineMs, AutoNotes.acted)
-        }
+        _ = await keepRun(started: record.startedAt) { cpAfterManual($0, command, true) }
     }
 
     // MARK: - Auto on / off
 
-    /// `autoOn` arms the run (`cpResumeRun`), starting one when the last reading shows a place in
+    /// `autoOn` arms the run (`cpResumeRun`), starting one when a recent reading shows a place in
     /// line at the saved location; `autoOff` disarms it (`cpPauseRun`) and ends it when there is
     /// no place in line. Neither calls ChargePoint. Watch-only does not stop either: while it is
     /// on, Auto takes no step.
@@ -156,20 +101,27 @@ extension BrainRuntime {
             return .finished(note)
         }
         guard let location = settings.location else { return .failed(ActionNotes.noLocation) }
-        guard let identity = auto.lastIdentity else { return .failed(AutoNotes.notRead) }
+        guard let identity = auto.lastIdentity, let readAt = auto.lastIdentityAt else {
+            return .failed(AutoNotes.notRead)
+        }
+        // With no run the map is read every 5 min: an older reading cannot say "in line" now.
+        guard now >= readAt, now.timeIntervalSince(readAt) <= ReadPolicy.mapEvery else {
+            return .failed(AutoNotes.staleReading)
+        }
         guard identity.queued, Self.withinLocation(identity, location) else { return .failed(AutoNotes.notInLine) }
-        guard await saveNewRun(cpResumeRun(CpRun(), nil, epochMs(now)), source: source, at: now) else {
+        guard await saveNewRun(cpResumeRun(CpRun(), nil, epochMs(now)), source: source, at: now, location: location)
+        else {
             return .failed(AutoNotes.notSaved)
         }
         return .finished(note)
     }
 
     /// `cpResumeRun`, which clears a parked failure (the owner recovers it by turning Auto on), but
-    /// keeps a park on an offer that was answered or may have been (`acted`, `inFlight`): turning
-    /// Auto on never makes it answer that offer again.
+    /// keeps a park on an offer that was answered or may have been (`AutoNotes.keptByResume`).
+    /// The run's answered offers are kept either way.
     static func resumed(_ run: CpRun, at nowMs: Int64) -> CpRun {
         let armed = cpResumeRun(run, nil, nowMs)
-        guard [AutoNotes.acted, AutoNotes.inFlight].contains(run.failedReason) else { return armed }
+        guard AutoNotes.keptByResume.contains(run.failedReason) else { return armed }
         return cpRecordAutoFailure(armed, run.failedState, run.failedUntil, run.failedReason)
     }
 
@@ -180,34 +132,57 @@ extension BrainRuntime {
             return .finished(AutoNotes.offEnded)
         }
         guard await keepRun(started: record.startedAt, cpPauseRun) else {
-            // Off holds in memory even so (for this run only): nothing acts for it until a restart.
-            if let current = runRecord, current.startedAt == record.startedAt {
-                runRecord = RunRecord(run: cpPauseRun(current.run), startedAt: current.startedAt,
-                                      source: current.source, device: current.device)
-            }
+            await holdAutoOffInMemory(started: record.startedAt)
             return .finished(AutoNotes.offNotSaved)
         }
         return .finished(AutoNotes.off)
     }
 
-    // MARK: - Start and end
-
-    /// A finished Join starts a run (Auto off until `autoOn`). A run already kept goes on.
-    private func startRun(source: BrainRequestSource) async {
-        let now = clock.now()
-        guard runRecord == nil else {
-            auto.idleSince = nil
-            return
+    /// The off could not be saved: it holds in memory even so (nothing acts for the run until a
+    /// restart). In the write order, and only for the same run, so it never brings back a run
+    /// that ended meanwhile.
+    private func holdAutoOffInMemory(started: Date) async {
+        await keptFilesExclusively {
+            guard let current = runRecord, current.startedAt == started else { return }
+            runRecord = current.with(run: cpPauseRun(current.run))
         }
-        _ = await saveNewRun(CpRun(startedAt: epochMs(now)), source: source, at: now)
     }
 
-    /// Starts a run, only when there is none at its turn in the write order.
-    private func saveNewRun(_ run: CpRun, source: BrainRequestSource, at now: Date) async -> Bool {
-        let record = RunRecord(run: run, startedAt: now, source: source.rawValue, device: nil)
+    // MARK: - Start and end
+
+    /// A finished Join starts a run (Auto off until `autoOn`). A run already kept, and borne out
+    /// by a reading, goes on; a restored one not yet borne out is ended, and a new one starts.
+    private func startRun(source: BrainRequestSource, location: CpLocation?) async {
+        let now = clock.now()
+        if let record = runRecord {
+            guard auto.verifiedRun != record.startedAt else {
+                auto.idleSince = nil
+                return
+            }
+            await finishRun("a new join replaced the restored run")
+        }
+        _ = await saveNewRun(CpRun(startedAt: epochMs(now)), source: source, at: now, location: location)
+    }
+
+    /// Starts a run, only when at its turn in the write order there is none and `location` is
+    /// still the saved one (a location changed while a join was in flight starts no run, so the
+    /// run never belongs to a site it was not joined at; ruling R24). The device is the source:
+    /// commands carry no device id yet, and never a push token.
+    private func saveNewRun(_ run: CpRun, source: BrainRequestSource, at now: Date, location: CpLocation?) async -> Bool {
+        let record = RunRecord(run: run, startedAt: now, source: source.rawValue, device: source.rawValue)
+        var moved = false
         do {
-            guard try await updateRun({ $0 == nil ? record : nil }) != nil else {
-                await log.info("A run was already kept; it goes on")
+            let started = try await updateRun { current in
+                guard current == nil else { return nil }
+                guard settings.location == location, location != nil else {
+                    moved = true
+                    return nil
+                }
+                return record
+            }
+            guard started != nil else {
+                await log.warning(moved ? "No run started: the saved location changed while joining"
+                                        : "A run was already kept; it goes on")
                 return false
             }
         } catch {
@@ -233,11 +208,17 @@ extension BrainRuntime {
         await log.info("Run ended: \(why)")
     }
 
-    /// Saves `change` applied to the run in force at its turn in the write order, and only while
-    /// that is still the run that started at `started`: a change built before a suspension never
-    /// brings back a run that ended (or was replaced) meanwhile. Returns false when that run is
-    /// gone or the save failed; true when saved or nothing changed.
+    /// Saves `change` applied to the engine run in force at its turn in the write order (see
+    /// `keepRecord`).
     func keepRun(started: Date, _ change: (CpRun) -> CpRun) async -> Bool {
+        await keepRecord(started: started) { $0.with(run: change($0.run)) }
+    }
+
+    /// Saves `change` applied to the run record in force at its turn in the write order, and only
+    /// while that is still the run that started at `started`: a change built before a suspension
+    /// never brings back a run that ended (or was replaced) meanwhile. Returns false when that run
+    /// is gone or the save failed; true when saved or nothing changed.
+    func keepRecord(started: Date, _ change: (RunRecord) -> RunRecord) async -> Bool {
         var unchanged = false
         var gone = false
         do {
@@ -246,12 +227,12 @@ extension BrainRuntime {
                     gone = true
                     return nil
                 }
-                let next = change(current.run)
-                guard next != current.run else {
+                let next = change(current)
+                guard next != current else {
                     unchanged = true
                     return nil
                 }
-                return RunRecord(run: next, startedAt: current.startedAt, source: current.source, device: current.device)
+                return next
             }
             if gone { await log.info("Not saved: the run it was for has ended") }
             return saved != nil || unchanged
@@ -264,12 +245,14 @@ extension BrainRuntime {
     // MARK: - The run's end rules, at each reading
 
     /// Why the run is over at this reading, or nil. A restored run must first be borne out: a
-    /// waitlist at the saved location, or charging.
+    /// waitlist at the saved location, or charging (until then Auto takes no step for it).
     func runOver(_ record: RunRecord, _ identity: CpObservedIdentity, at now: Date) -> String? {
         let charging = Self.charging(identity)
         let waitlist = Self.hasWaitlist(identity)
         if auto.verifiedRun != record.startedAt {
-            let bornOut = charging || identity.phase == "UNKNOWN"
+            // A phase this build does not know says nothing either way: wait for a real reading.
+            if identity.phase == "UNKNOWN", !charging { return nil }
+            let bornOut = charging
                 || (waitlist && settings.location.map { Self.withinLocation(identity, $0) } == true)
             guard bornOut else { return "the restored run no longer matches ChargePoint" }
             auto.resetRun(verified: record.startedAt)

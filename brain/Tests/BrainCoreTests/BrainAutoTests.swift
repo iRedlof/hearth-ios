@@ -164,7 +164,7 @@ import Testing
         let row = try #require(try await h.autoRows().first)
         #expect(row.outcome == "failed")
         #expect(row.note == CP_ACTION_UNCERTAIN)
-        #expect(await h.runtime.runRecord?.run.failedReason == AutoNotes.noRetry)
+        #expect(await h.runtime.runRecord?.run.failedReason == AutoNotes.uncertain)
         #expect(await h.runtime.snapshot().alert == "Couldn’t accept — check the ChargePoint app")
 
         // A new offer is a new chance.
@@ -267,9 +267,10 @@ import Testing
 
     // MARK: - Property
 
-    /// Whatever ChargePoint answers, whenever the brain restarts and whatever watch-only does,
-    /// Auto never sends two accepts for one offer (a 401 is a refusal: nothing happened, so its
-    /// one retry on a new session is not a second accept).
+    /// Whatever ChargePoint answers, whenever the brain restarts, whatever watch-only does, whether
+    /// the offer comes back after another phase or without its window, and whatever the owner
+    /// sends meanwhile, one offer never gets two accepts (a 401 is a refusal: nothing happened, so
+    /// its one retry on a new session is not a second accept).
     @Test(arguments: 0..<12 as Range<UInt64>) func neverTwoAcceptsForOneOffer(seed: UInt64) async throws {
         var rng = SplitMix64(seed: seed)
         let first = try await RuntimeHarness.auto()
@@ -277,22 +278,24 @@ import Testing
         let tally = AcceptTally()
         first.stub.onRequest { kind in if kind == .accept { tally.sent() } }
         var h = first
+        var offer = ""
         let replies: [(StubChargePoint.Reply, Bool)] = [
             (.http(200, body: StubActionBodies.acknowledged), true), (.http(200, body: StubActionBodies.declined), true),
             (.http(500, body: "{}"), true), (.offline(.timedOut), true), (.http(401, body: "{}"), false),
         ]
         // An offer to start with, so every seed accepts at least once.
-        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 600)))
+        offer = StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 600)
+        h.stub.setDefault(.userStatus, .http(200, body: offer))
         await h.runFor(40)
         #expect(tally.worst == 1)
-        for _ in 0..<40 {
-            switch rng.next() % 10 {
+        for _ in 0..<60 {
+            switch rng.next() % 13 {
             case 0...3:
                 await h.runFor(TimeInterval(1 + rng.next() % 40))
             case 4:
                 tally.newOffer()
-                let body = StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 200 + Int(rng.next() % 700))
-                h.stub.setDefault(.userStatus, .http(200, body: body))
+                offer = StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 200 + Int(rng.next() % 700))
+                h.stub.setDefault(.userStatus, .http(200, body: offer))
             case 5:
                 let body = StubAutoBodies.held(now: h.clock.now(), secondsLeft: 200 + Int(rng.next() % 700))
                 h.stub.setDefault(.userStatus, .http(200, body: body))
@@ -303,6 +306,19 @@ import Testing
             case 7:
                 h = try await h.restarted()
                 await h.runtime.tick() // booted, so watch-only can be turned off below
+            case 8:
+                // Another phase for a while, then the same offer again.
+                let between = [StubAutoBodies.unknownPhase, StubActionBodies.waiting, StubAutoBodies.pending]
+                h.stub.setDefault(.userStatus, .http(200, body: between[Int(rng.next() % 3)]))
+                await h.runFor(TimeInterval(5 + rng.next() % 40))
+                h.stub.setDefault(.userStatus, .http(200, body: offer))
+            case 9:
+                // The same offer without its window (same charger and port, no start).
+                h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offerWithoutWindow))
+            case 10:
+                // The owner accepts, but only an offer nothing was sent for yet (else it would be
+                // the owner's own second accept, which is theirs to make).
+                if tally.current == 0, await h.runtime.keptFilesLoaded { _ = try await h.command(.accept) }
             default:
                 _ = try await h.runtime.setWatchOnly(rng.next() % 3 == 0)
             }
@@ -325,4 +341,5 @@ private final class AcceptTally: @unchecked Sendable {
     func sent() { lock.withLock { if counts { perOffer[offer, default: 0] += 1 } } }
     var worst: Int { lock.withLock { perOffer.values.max() ?? 0 } }
     var offers: Int { lock.withLock { perOffer.count } }
+    var current: Int { lock.withLock { perOffer[offer] ?? 0 } }
 }

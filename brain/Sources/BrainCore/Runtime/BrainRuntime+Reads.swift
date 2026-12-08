@@ -197,6 +197,7 @@ extension BrainRuntime {
         // next reading); its reason is not needed and its text could quote the body.
         let observation = try? cpOwnedObservation(statusJson: body)
         auto.lastIdentity = observation?.identity
+        auto.lastIdentityAt = now
         auto.pending = observation
     }
 
