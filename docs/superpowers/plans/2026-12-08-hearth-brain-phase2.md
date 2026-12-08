@@ -278,6 +278,35 @@ and watch-only stays the default until the owner turns it off.
   must pass).
 - [ ] Commit `feat(brain): acting commands at the API`.
 
+### Task 6b: The phone view (inserted by ruling R22, for Phase 3a)
+
+**Why:** Phase 3a's iPhone app and widgets stop reading ChargePoint and draw from the brain. The brain's snapshot lacks
+the waitlist state word, the offer's charger and deadline, plug counts and floors, the charging numbers, Auto on,
+snoozes left and the account name. Rather than re-mapping on the phone, the brain builds the SAME HearthCore view
+models the phone renders, using the same code, and sends them. One mapping, so the brain and the phone can never
+disagree.
+
+**Files:**
+- Create: `brain/Sources/BrainCore/Runtime/BrainPhoneView.swift`
+- Modify: `BrainSnapshot.swift`, `SnapshotDTO.swift`; the reads in `+Reads.swift` gain the snooze-detail read in held
+  phases (Task 5), a public-stations read for plug counts at the saved location every 5 min while a run is active,
+  and the charging read if the iPhone has one in HearthCore (otherwise `charging` stays nil, which is ledgered)
+- Test: `brain/Tests/BrainCoreTests/BrainPhoneViewTests.swift`
+
+**Interfaces:**
+- Produces:
+  - snapshot key `phone` with `{state: CpState wire, display: CpSnapshot}`. `CpSnapshot` is already `Codable` in
+    HearthCore. `CpState` gets a `Codable` conformance in HearthCore if it lacks one, with iOS behaviour unchanged.
+  - `phone` is null until the first read.
+  - `phone.version` = 1 so the app can refuse an unknown shape.
+
+- [ ] TDD:
+  - for each stub phase (NOT_QUEUED, WAITING #3, ACCEPT_PENDING with charger and deadline, PENDING_PLUG_IN, PASS,
+    CHARGING_FAULT), the JSON decodes on the iPhone side into `CpState`/`CpSnapshot` equal to what the iPhone's own
+    path would build from the same replies (golden comparison through HearthCore);
+  - no secrets.
+- [ ] Commit `feat(brain): phone view built with the iPhone's own mapping`.
+
 ### Task 7: The HA integration
 
 **Files:**
