@@ -108,12 +108,19 @@ Hearth Brain integration's settings, and Home Assistant backups include those. K
 backups as private as your Home Assistant. The brain makes a new key when it starts without
 one, and sends it to Home Assistant, so a restored old key is replaced.
 
-Two small files **are** kept in backups, on purpose:
+A few small files **are** kept in backups, on purpose:
 
 - `signin.json` remembers when the brain last tried to sign in. With it, restoring a backup
   doesn't simply forget the 5-tries-an-hour limit.
 - `device.json` holds the brain's device ID. With it, ChargePoint keeps seeing the same device
   after a restore, not a new one.
+- `settings.json` holds your settings: watch-only, the location, the accept mode and the
+  alerts.
+- `run.json` holds the run the brain is managing, if there is one.
+
+If `settings.json` is damaged, the brain keeps it as `settings.json.corrupt`, says so once in
+the **Log** tab, and goes on watch-only with the default settings until you save them again.
+If `run.json` is damaged, it is kept as `run.json.corrupt` and there is no run (Auto is off).
 
 A restored `signin.json` is only as recent as its backup: sign-ins made after that backup are
 not in it, so for up to an hour the brain can under-count them. **After a restore, wait an hour

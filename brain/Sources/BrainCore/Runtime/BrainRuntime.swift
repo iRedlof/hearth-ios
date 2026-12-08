@@ -80,6 +80,10 @@ public actor BrainRuntime {
     /// The single sign-in timer, always `machine.nextSignInAt` (carry-forward item 9).
     var signInTimer: Date?
     var spot: SeenSpot?
+    /// The owner's settings (settings.json). The defaults, so watch-only, until boot loads them.
+    var settings = BrainSettings()
+    /// The run the brain owns (run.json); nil: no run.
+    var runRecord: RunRecord?
     /// What the owner was last told. A sign-in alert ends with its cause (`clearSignInAlert`).
     var lastAlert: String?
     var bootedAt: Date?
@@ -154,7 +158,7 @@ public actor BrainRuntime {
         }
         looping = true
         defer { looping = false }
-        await log.info("Hearth Brain \(BrainVersion.current) started (watch-only)")
+        await log.info("Hearth Brain \(BrainVersion.current) started")
         while !Task.isCancelled {
             let wake = await tick()
             do {

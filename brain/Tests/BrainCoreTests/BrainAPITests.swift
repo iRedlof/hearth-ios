@@ -97,10 +97,12 @@ import Testing
         let object = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
         #expect(Set(object.keys) == DashboardSnapshot.keys)
         for key in ["health", "spot", "sessionStart", "runDevice", "alert", "nextSignInAt", "signInHeldUntil",
-                    "storeProblem"] {
+                    "storeProblem", "location"] {
             #expect(object[key] is NSNull, "\(key) is an explicit null before boot")
         }
         #expect(object["clockSynced"] as? Bool == false)
+        #expect(object["watchOnly"] as? Bool == true, "before boot the brain is watch-only")
+        #expect((object["run"] as? [String: Any])?["active"] as? Bool == false)
         #expect((object["signIn"] as? [String: Any])?["lastSignIn"] is NSNull)
     }
 

@@ -26,11 +26,13 @@ extension BrainRuntime {
         saved = await loadCredentials(at: now)
         let revision = await credentialsRevision(at: now)
         await loadSession(at: now)
+        await loadSettingsAndRun(at: now)
         let state = await loadSignInState(at: now, revision: revision)
         signInState = state
         signInTimer = state.machine.nextSignInAt
         await log.info("Booted: sign-in \(state.machine.health.rawValue), "
-            + "credentials \(saved == nil ? "not saved" : "saved"), session \(session.isLive ? "kept" : "none")")
+            + "credentials \(saved == nil ? "not saved" : "saved"), session \(session.isLive ? "kept" : "none"), "
+            + "watch-only \(settings.watchOnly ? "on" : "off"), run \(runRecord == nil ? "none" : "active")")
         if state.holdUntil == nil { await reconcile(at: now) }
     }
 

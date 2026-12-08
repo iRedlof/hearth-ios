@@ -38,7 +38,7 @@ do {
 }
 await registry.add(credentials: [secret.value])
 
-await log.info("Hearth Brain \(BrainVersion.current) starting (watch-only); time zone \(options.timeZone.identifier), "
+await log.info("Hearth Brain \(BrainVersion.current) starting; time zone \(options.timeZone.identifier), "
     + "retention \(options.retentionDays) days")
 for warning in optionWarnings { await log.warning(warning) }
 switch sweep {

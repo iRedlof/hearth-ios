@@ -119,12 +119,28 @@ struct RuntimePaths: Sendable {
     let session: URL
     let signIn: URL
     let signInAside: URL
+    let settings: URL
+    let settingsAside: URL
+    let run: URL
+    let runAside: URL
 
     init(directory: URL) {
         session = directory.appendingPathComponent("session.json")
         signIn = directory.appendingPathComponent("signin.json")
         signInAside = directory.appendingPathComponent("signin.json.corrupt")
+        settings = directory.appendingPathComponent("settings.json")
+        settingsAside = directory.appendingPathComponent("settings.json.corrupt")
+        run = directory.appendingPathComponent("run.json")
+        runAside = directory.appendingPathComponent("run.json.corrupt")
     }
+}
+
+/// What reading a kept file (settings.json, run.json) found.
+enum KeptFileLoad<Value: Equatable>: Equatable {
+    case missing
+    case loaded(Value)
+    /// The file exists but cannot be used; `reason` names why (no contents).
+    case damaged(reason: String)
 }
 
 /// What reading the sign-in state found.
@@ -174,5 +190,31 @@ enum RuntimeFiles {
     static func save(_ session: SessionState, to url: URL,
                      directorySync: @escaping OwnerOnlyFile.DirectorySync) throws -> OwnerOnlyFile.WriteReport {
         try OwnerOnlyFile.write(try JSONEncoder().encode(session), to: url, directorySync: directorySync)
+    }
+
+    /// A kept file: missing, loaded, or damaged (unreadable, not JSON, or refused by the type's
+    /// decoder). `what` names the file's kind in the reason.
+    static func loadKept<Value: Decodable & Equatable>(_ type: Value.Type, from url: URL,
+                                                        what: String) -> KeptFileLoad<Value> {
+        let data: Data?
+        do {
+            data = try OwnerOnlyFile.read(url)
+        } catch {
+            return .damaged(reason: "unreadable")
+        }
+        guard let data else { return .missing }
+        do {
+            return .loaded(try JSONDecoder().decode(Value.self, from: data))
+        } catch let refused as KeptFileError {
+            return .damaged(reason: refused.description)
+        } catch {
+            return .damaged(reason: "not \(what)")
+        }
+    }
+
+    static func save<Value: Encodable>(kept value: Value, to url: URL,
+                                       directorySync: @escaping OwnerOnlyFile.DirectorySync) throws
+        -> OwnerOnlyFile.WriteReport {
+        try OwnerOnlyFile.write(try JSONEncoder().encode(value), to: url, directorySync: directorySync)
     }
 }
