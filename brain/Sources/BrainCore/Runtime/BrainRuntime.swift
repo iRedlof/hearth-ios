@@ -80,17 +80,24 @@ public actor BrainRuntime {
     /// The single sign-in timer, always `machine.nextSignInAt` (carry-forward item 9).
     var signInTimer: Date?
     var spot: SeenSpot?
+    /// What the owner was last told. A sign-in alert ends with its cause (`clearSignInAlert`).
     var lastAlert: String?
     var bootedAt: Date?
     /// When the "waiting for the clock" warning was last logged (it repeats hourly).
     var waitingForClockLoggedAt: Date?
     /// New sessions the map host refused in a row (the map read backs off while it does).
     var freshSessionRefusals = 0
+    /// New sessions the account host refused in a row, and until when the account-host reads
+    /// (place in line, profile) are skipped and ask for no sign-in because of it.
+    var accountFreshRefusals = 0
+    var accountBackoffUntil: Date?
     var directorySyncSkipLogged = false
     /// Credentials were saved since the last step (`saveCredentials`); the next step applies them.
     var credentialsChanged = false
     /// The credentials saved since could not be read back (reported once, retried every step).
     var credentialsUnreadable = false
+    /// Test seam: runs right after the loop reads saved credentials back (a save can land then).
+    var credentialsReadHook: (@Sendable () async -> Void)?
 
     private var gateBusy = false
     private var gateWaiters: [CheckedContinuation<Void, Never>] = []
@@ -265,5 +272,21 @@ public actor BrainRuntime {
         lastAlert = text
         await log.warning("Alert: \(text)")
         await record(.error(text), at: clock.now())
+    }
+
+    /// The alerts the sign-in machine raises; each is about the password sign-in only.
+    static let signInAlerts: Set<String> = [SignInPolicy.failingAlert, SignInPolicy.rejectedAlert]
+
+    /// Drops a sign-in alert whose cause has ended (a sign-in succeeded, new credentials were
+    /// saved, or they were forgotten). Any other alert is kept.
+    func clearSignInAlert() {
+        if let lastAlert, Self.signInAlerts.contains(lastAlert) { self.lastAlert = nil }
+    }
+
+    /// The alert the snapshot shows: a sign-in alert never stands beside a healthy sign-in (or
+    /// beside no saved password, where there is nothing left to sign in with).
+    func visibleAlert(health: SignInHealth?) -> String? {
+        guard let lastAlert, Self.signInAlerts.contains(lastAlert) else { return lastAlert }
+        return health == .signedIn || health == .noCredentials ? nil : lastAlert
     }
 }

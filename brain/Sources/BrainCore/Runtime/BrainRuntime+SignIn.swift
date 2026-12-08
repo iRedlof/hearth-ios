@@ -107,6 +107,7 @@ extension BrainRuntime {
             : .call(host: .login, name: "sign in", code: reply?.response.statusCode, ms: ms), at: now)
         let next = await drive(at: now) { $0.machine.result(result, attempt: attempt, at: now) }
         let adopted = await adoptSignIn(result, ids: signInIds, unless: next == .discardResult)
+        if adopted { clearSignInAlert() }
         await log.info(Self.describe(result, adopted: adopted, ms: ms))
         await perform(next)
         return SignInReport(result: result, code: reply?.response.statusCode, ms: ms, adopted: adopted)

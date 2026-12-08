@@ -37,10 +37,17 @@ public actor CredentialStore {
 
     /// The saved credentials, or nil when none are saved.
     public func load() async throws -> CpCredentials? {
+        try await loadRevisioned().credentials
+    }
+
+    /// The saved credentials with the revision they were saved under, read together: a save
+    /// that lands during the (suspending) registration cannot pair one save's credentials with
+    /// another's revision.
+    func loadRevisioned() async throws -> (credentials: CpCredentials?, revision: String) {
         let current = try stored()
-        guard let credentials = current.credentials else { return nil }
+        guard let credentials = current.credentials else { return (nil, current.revision) }
         await secrets.add(credentials: [credentials.email, credentials.password])
-        return credentials
+        return (credentials, current.revision)
     }
 
     /// Saves `c` (email trimmed). Returns whether they differ from what was saved; unchanged

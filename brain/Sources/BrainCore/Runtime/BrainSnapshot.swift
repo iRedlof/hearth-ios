@@ -109,7 +109,7 @@ extension BrainRuntime {
             calls: figures.calls, requests: figures.requests,
             health: machine?.health, nextSignInAt: machine?.nextSignInAt,
             signInHeldUntil: signInState?.holdUntil, clockSynced: signInState != nil,
-            alert: lastAlert, storeProblem: problem)
+            alert: visibleAlert(health: machine?.health), storeProblem: problem)
     }
 }
 

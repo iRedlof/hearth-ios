@@ -66,6 +66,7 @@ extension BrainRuntime {
             return
         }
         await log.info("New credentials saved; signing in with them")
+        clearSignInAlert()
         credentialsChanged = true
         wakeEarly()
     }
@@ -79,26 +80,35 @@ extension BrainRuntime {
     /// and the next step tries again.
     func applySavedCredentialsIfChanged() async {
         guard credentialsChanged else { return }
+        // Cleared before the read, so a save that lands during it sets it again and is applied
+        // by the next step (final review MINOR 3); a failed read sets it back to retry.
+        credentialsChanged = false
         let now = clock.now()
-        let loaded: CpCredentials?
+        let loaded: (credentials: CpCredentials?, revision: String)
         do {
-            loaded = try await credentials.load()
+            loaded = try await credentials.loadRevisioned()
+            await credentialsReadHook?()
         } catch {
+            credentialsChanged = true
             guard !credentialsUnreadable else { return }
             credentialsUnreadable = true
             await log.error("The saved credentials could not be read back (\(error)); keeping the current sign-in")
             await raise(Self.unreadableCredentialsAlert)
             return
         }
-        credentialsChanged = false
         if credentialsUnreadable {
             credentialsUnreadable = false
             if lastAlert == Self.unreadableCredentialsAlert { lastAlert = nil }
             await log.info("The saved credentials can be read again")
         }
-        saved = loaded
+        saved = loaded.credentials
         guard signInState != nil, signInState?.holdUntil == nil else { return }
-        await reconcile(at: now)
+        await reconcile(at: now, revision: loaded.revision)
+    }
+
+    /// Test seam (see `credentialsReadHook`).
+    func setCredentialsReadHook(_ hook: (@Sendable () async -> Void)?) {
+        credentialsReadHook = hook
     }
 
     /// The owner's "Forget": removes the email and password from disk, drops the session, and
@@ -108,6 +118,7 @@ extension BrainRuntime {
             try await credentials.forget()
             saved = nil
             session = .empty
+            clearSignInAlert()
             do {
                 try OwnerOnlyFile.remove(paths.session)
             } catch {

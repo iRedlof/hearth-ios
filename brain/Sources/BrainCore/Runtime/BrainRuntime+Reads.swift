@@ -35,18 +35,13 @@ extension BrainRuntime {
         await record(.error(note), at: clock.now())
     }
 
-    /// Account host profile, every 30 min. An account-host call is due, so the machine hears
-    /// `accountCallDue` first: after an account-host 401 that is when it signs in again
-    /// (spec §5.2), and the read then goes out on the new session.
+    /// Account host profile, every 30 min, through `accountRead` (it signs in first after an
+    /// account-host 401, spec §5.2, and backs off while the host refuses new sessions).
     func readAccountIfDue() async {
         let now = clock.now()
         guard let schedule, schedule.accountDue(at: now), session.isLive else { return }
         self.schedule = schedule.afterAccount(at: now)
-        if signInState?.holdUntil == nil {
-            await perform(await drive(at: now) { $0.machine.accountCallDue(at: now) })
-        }
-        guard session.isLive, !Task.isCancelled else { return }
-        if await read(.profile) == .unauthorized { _ = await lapse(.account) }
+        _ = await accountRead(.profile)
     }
 
     /// Event detail older than `retentionDays` goes once a day at 03:00 local time
@@ -65,24 +60,63 @@ extension BrainRuntime {
         }
     }
 
-    /// The place-in-line read, an account-host call like any other: `accountCallDue` first,
-    /// and its 401 is an account lapse. Returns the reply body, or nil when there is none.
+    /// The place-in-line read, an account-host call like any other (`accountRead`). Returns the
+    /// reply body, or nil when there is none.
     private func readPlaceInLine() async -> String? {
+        guard case .ok(_, let body) = await accountRead(.placeInLine) else { return nil }
+        return body
+    }
+
+    /// One account-host read. The machine hears `accountCallDue` first: after an account-host
+    /// 401 that is when it signs in again, and the read goes out on the new session. Its 401 is
+    /// an account lapse.
+    ///
+    /// Ruling R15 for the account host (final review MINOR 4): a 401 on a session younger than
+    /// `ReadPolicy.freshSession` means the host refuses even a new sign-in, so the account reads
+    /// are skipped (no read, no sign-in) for 10, 20, 40, then 60 min, until one succeeds. Returns
+    /// nil when no read was made.
+    private func accountRead(_ read: CpRead) async -> CpReadOutcome? {
         guard session.isLive, !Task.isCancelled else { return nil }
+        if let until = accountBackoffUntil {
+            // Pulled in to at most one back-off limit ahead, so a clock stepped back never stalls it.
+            let now = clock.now()
+            accountBackoffUntil = min(until, now + ReadPolicy.mapBackoffLimit)
+            if now < until { return nil }
+        }
         if signInState?.holdUntil == nil {
             let now = clock.now()
             await perform(await drive(at: now) { $0.machine.accountCallDue(at: now) })
         }
         guard session.isLive, !Task.isCancelled else { return nil }
-        switch await read(.placeInLine) {
-        case .ok(_, let body):
-            return body
+        let outcome = await self.read(read)
+        switch outcome {
+        case .ok:
+            accountFreshRefusals = 0
+            accountBackoffUntil = nil
         case .unauthorized:
+            let fresh = sessionIsFresh(at: clock.now())
             _ = await lapse(.account)
-            return nil
+            if fresh { await backOffAccountReads(after: read) }
         case .blocked, .refused, .unreachable, .cancelled:
-            return nil
+            break
         }
+        return outcome
+    }
+
+    /// Whether the current session began less than `ReadPolicy.freshSession` ago.
+    private func sessionIsFresh(at now: Date) -> Bool {
+        guard let started = signInState?.machine.sessionStartedAt else { return false }
+        return now.timeIntervalSince(started) < ReadPolicy.freshSession
+    }
+
+    private func backOffAccountReads(after read: CpRead) async {
+        accountFreshRefusals += 1
+        let period = ReadPolicy.mapBackoff(refusals: accountFreshRefusals)
+        let now = clock.now()
+        accountBackoffUntil = now + period
+        let note = "account host · \(read.name): refused a new session; next account read in \(Int(period / 60)) min"
+        await log.warning(note)
+        await record(.error(note), at: now)
     }
 
     // MARK: - One read

@@ -35,6 +35,32 @@ import Testing
         #expect(h.clock.now() == t0)
     }
 
+    /// A save that lands while the loop reads the previous one back is not lost (final review
+    /// MINOR 3): the next step signs in with it.
+    @Test func credentialsSavedDuringTheReadBackAreNotLost() async throws {
+        let h = try await RuntimeHarness.make()
+        defer { h.cleanup() }
+        await h.runtime.tick() // boot: signed in with the first credentials
+        let second = CpCredentials(email: StubAccount.email, password: Self.newPassword)
+        let third = CpCredentials(email: StubAccount.email, password: "fake-password-third-9d4c")
+        let runtime = h.runtime
+        let once = Flag()
+        await h.runtime.setCredentialsReadHook {
+            guard !once.isSet else { return }
+            once.set()
+            #expect((try? await runtime.saveCredentials(third)) != nil)
+        }
+
+        try await h.runtime.saveCredentials(second)
+        await h.runtime.tick() // reads `second` back; `third` is saved during that read
+        #expect(h.stub.count(.login) == 2)
+        #expect(try loginPassword(h.stub.requests(.login).last) == Self.newPassword)
+
+        await h.runtime.tick()
+        #expect(h.stub.count(.login) == 3, "the newer save is applied by the next step")
+        #expect(try loginPassword(h.stub.requests(.login).last) == "fake-password-third-9d4c")
+    }
+
     @Test func unreadableCredentialsAfterASaveKeepTheMachine() async throws {
         let h = try await RuntimeHarness.make()
         defer { h.cleanup() }

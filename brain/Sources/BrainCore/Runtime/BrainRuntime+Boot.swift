@@ -41,9 +41,12 @@ extension BrainRuntime {
     /// - otherwise `resume`, the boot entry (carry-forward item 6).
     /// A machine that believes it is signed in without a usable saved session then signs in
     /// again (`reviveLostSession`).
-    func reconcile(at now: Date) async {
+    /// `revision`, when given, is the one `saved` was read with (read together, so a later
+    /// save cannot be mistaken for the one already applied).
+    func reconcile(at now: Date, revision known: String? = nil) async {
         guard let state = signInState else { return }
-        let revision = await credentialsRevision(at: now)
+        let revision: String
+        if let known { revision = known } else { revision = await credentialsRevision(at: now) }
         let health = state.machine.health
         let action: SignInAction
         if saved == nil, health != .noCredentials {
