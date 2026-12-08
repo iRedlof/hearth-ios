@@ -99,6 +99,9 @@ public actor BrainRuntime {
     var runNewerOnDisk = false
     /// Test seam: awaited at boot right after settings.json and run.json are adopted, before
     /// anything else can suspend (where an acting command could first see them).
+    /// It runs while the settings/run file order (`keptFilesExclusively`, not re-entrant) is
+    /// held: it must not call a file-changing method inline (that waits forever); start one in
+    /// a task instead.
     var keptFilesLoadedHook: (@Sendable () async -> Void)?
     /// What the owner was last told. A sign-in alert ends with its cause (`clearSignInAlert`).
     var lastAlert: String?
@@ -127,6 +130,9 @@ public actor BrainRuntime {
     var stationsCallHook: (@Sendable () async -> Void)?
     /// Test seam: awaited right after a newer brain's settings.json is set aside (a suspension
     /// inside a settings save, before its write).
+    /// It runs while the settings/run file order (`keptFilesExclusively`, not re-entrant) is
+    /// held: it must not call a file-changing method inline (that waits forever); start one in
+    /// a task instead.
     var settingsAsideHook: (@Sendable () async -> Void)?
     /// The owner request an action is running for (under the gate): every ChargePoint call made
     /// meanwhile, the sign-ins included, is a step of it (`recordCallStep`).
