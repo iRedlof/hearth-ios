@@ -50,6 +50,9 @@ enum StoreVocabulary {
     /// The owner saved, or forgot, the ChargePoint credentials. Their rows never carry either value.
     static let saveCredentials = "saveCredentials"
     static let forgetCredentials = "forgetCredentials"
+    /// The owner changed the location, accept mode or alerts (`PUT /v1/settings`; never watch-only,
+    /// which is a command).
+    static let saveSettings = "saveSettings"
     /// `requests(filter:)` values; nil and "all" mean every request.
     static let all = "all"
     static let filters: Set<String> = outcomes.union([all])
@@ -70,11 +73,12 @@ enum StoreVocabulary {
         "watchOnlyOff": "Watch-only off",
         "saveCredentials": "Saved ChargePoint sign-in",
         "forgetCredentials": "Forgot ChargePoint sign-in",
+        "saveSettings": "Saved settings",
     ]
 
-    /// Words only the brain logs (the owner's credential entries have their own routes); they
-    /// are never commands.
-    static let loggedOnly: Set<String> = [saveCredentials, forgetCredentials]
+    /// Words only the brain logs (the owner's credential and settings entries have their own
+    /// routes); they are never commands.
+    static let loggedOnly: Set<String> = [saveCredentials, forgetCredentials, saveSettings]
     /// The words `POST /v1/command` knows: every logged word except `loggedOnly`.
     static let postable: Set<String> = Set(titles.keys).subtracting(loggedOnly)
 

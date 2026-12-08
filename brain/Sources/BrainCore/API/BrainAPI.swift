@@ -4,7 +4,7 @@ import Hummingbird
 
 /// Limits of the internal API.
 public enum BrainAPIPolicy {
-    /// The largest request body accepted (credentials and commands); larger is 413.
+    /// The largest request body accepted (credentials, commands and settings); larger is 413.
     public static let maxBodyBytes = 4096
     /// `GET /v1/requests?limit=`: the accepted range and the default.
     public static let requestsLimit = 1...500
@@ -17,6 +17,10 @@ public enum BrainAPIPolicy {
     public static let signInCommand = StoreVocabulary.signIn
     /// Where a command may come from (an "auto" request is the brain's own, never the API's).
     public static let commandSources: Set<BrainRequestSource> = [.iphone, .dashboard]
+    /// Any failed public stations read: no HTTP code or ChargePoint text is passed on.
+    public static let chargePointUnavailable = "chargepoint unavailable"
+    /// A settings change before boot has loaded the saved settings.
+    public static let brainStarting = "brain starting"
 }
 
 /// The brain's internal JSON API (spec §5.4), reached only by the `hearth_brain` integration over
@@ -32,6 +36,17 @@ public enum BrainAPIPolicy {
 ///   runtime's loop then signs in with them. `DELETE /v1/credentials` forgets them (204). Each is
 ///   logged as a `saveCredentials` / `forgetCredentials` request row. Neither ever echoes or logs
 ///   a value.
+/// - `GET /v1/locations?lat=&lon=`: the ChargePoint sites near a point, from the public station
+///   map with no session (ruling P3): `{"locations":[{id, name, address, chargers, deviceIds,
+///   bounds}]}`, `[]` in an empty area. `lat` -90...90 and `lon` -180...180, plain decimals, else
+///   400; any ChargePoint failure is 502 `{"error":"chargepoint unavailable"}`; one search at a
+///   time and at most `LocationPolicy.maxSearches` a minute, else 429. The call is a map-host
+///   call event.
+/// - `PUT /v1/settings` with any of `{location, acceptMode, alerts}` answers 200 with the
+///   settings now in force. `location` is null (none) or `{"id"}` of a site offered by a search
+///   in the last hour (else 409 `{"error":"unknown-location"}`). A body naming `watchOnly` is 400:
+///   that is changed only by its logged commands. Before boot, 503 `{"error":"brain starting"}`.
+///   Each change is a `saveSettings` request row.
 /// - `GET /v1/health`: `{"ok":true,"version":...}`.
 ///
 /// Reads go through the `EventStore` actor and the runtime; the API opens no database
@@ -71,6 +86,8 @@ public struct BrainAPI: Sendable {
         router.post("/v1/command") { request, _ in await self.command(request) }
         router.post("/v1/credentials") { request, _ in await self.saveCredentials(request) }
         router.delete("/v1/credentials") { _, _ in await self.forgetCredentials() }
+        router.get("/v1/locations") { request, _ in await self.locations(request) }
+        router.put("/v1/settings") { request, _ in await self.changeSettings(request) }
         return router
     }
 
@@ -163,6 +180,43 @@ public struct BrainAPI: Sendable {
         } catch {
             await log.error("The credentials could not be forgotten: \(error)")
             return await refusal(.internalServerError, "The credentials could not be removed")
+        }
+    }
+
+    private func locations(_ request: Request) async -> Response {
+        let point: (lat: Double, lon: Double)
+        switch APIInput.coordinates(request.uri.queryParameters) {
+        case .failure(let refused): return await refusal(refused.status, refused.message)
+        case .success(let value): point = value
+        }
+        switch await runtime.discoverLocations(lat: point.lat, lon: point.lon) {
+        case .found(let offers):
+            return await json(.ok, LocationsJSON(locations: offers.map(OfferedLocationJSON.init)))
+        case .unavailable:
+            return await refusal(.badGateway, BrainAPIPolicy.chargePointUnavailable)
+        case .busy:
+            return await refusal(.tooManyRequests, "A search is already running; try again shortly")
+        case .tooMany:
+            return await refusal(.tooManyRequests, "Too many searches; try again in a minute")
+        }
+    }
+
+    private func changeSettings(_ request: Request) async -> Response {
+        let change: SettingsChange
+        switch await APIInput.settingsChange(from: request) {
+        case .failure(let refused): return await refusal(refused.status, refused.message)
+        case .success(let value): change = value
+        }
+        do {
+            let settings = try await runtime.changeSettings(change)
+            return await json(.ok, SettingsJSON(settings: settings))
+        } catch is BrainStarting {
+            return await refusal(.serviceUnavailable, BrainAPIPolicy.brainStarting)
+        } catch SettingsChangeError.unknownLocation {
+            return await refusal(.conflict, "unknown-location")
+        } catch {
+            await log.error("The settings from the API could not be saved: \(error)")
+            return await refusal(.internalServerError, BrainRuntime.settingsNotSavedNote)
         }
     }
 

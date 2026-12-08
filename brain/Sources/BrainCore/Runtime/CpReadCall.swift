@@ -71,13 +71,16 @@ enum CpReadOutcome: Equatable, Sendable {
     }
 
     /// The event the store keeps for this read; nil when nothing is recorded.
-    func event(_ read: CpRead, ms: Int) -> BrainEvent? {
+    func event(_ read: CpRead, ms: Int) -> BrainEvent? { event(host: read.host, name: read.name, ms: ms) }
+
+    /// The same for a call that is not a periodic read (the public stations search).
+    func event(host: CpHost, name: String, ms: Int) -> BrainEvent? {
         switch self {
-        case .ok(let code, _): .call(host: read.host, name: read.name, code: code, ms: ms)
-        case .unauthorized: .call(host: read.host, name: read.name, code: 401, ms: ms)
-        case .blocked: .callBlocked(host: read.host, name: read.name, ms: ms)
-        case .refused(let code): .call(host: read.host, name: read.name, code: code, ms: ms)
-        case .unreachable: .call(host: read.host, name: read.name, code: nil, ms: ms)
+        case .ok(let code, _): .call(host: host, name: name, code: code, ms: ms)
+        case .unauthorized: .call(host: host, name: name, code: 401, ms: ms)
+        case .blocked: .callBlocked(host: host, name: name, ms: ms)
+        case .refused(let code): .call(host: host, name: name, code: code, ms: ms)
+        case .unreachable: .call(host: host, name: name, code: nil, ms: ms)
         case .cancelled: nil
         }
     }

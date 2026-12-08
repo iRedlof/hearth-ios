@@ -114,6 +114,13 @@ public actor BrainRuntime {
     var credentialsUnreadable = false
     /// Test seam: runs right after the loop reads saved credentials back (a save can land then).
     var credentialsReadHook: (@Sendable () async -> Void)?
+    /// The locations the last searches offered (`GET /v1/locations`); only these can be saved.
+    /// Kept in memory only: a restart forgets them, and the owner searches again.
+    var offeredLocations = OfferedLocations()
+    /// The location searches running and recent (one at a time, a few a minute).
+    var searches = SearchLimiter()
+    /// Test seam: awaited right before the public stations call is sent.
+    var stationsCallHook: (@Sendable () async -> Void)?
 
     private var gateBusy = false
     private var gateWaiters: [CheckedContinuation<Void, Never>] = []

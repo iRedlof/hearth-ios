@@ -165,9 +165,9 @@ extension BrainRuntime {
     // MARK: - Owner entries that run at once
 
     /// Records an owner entry that makes no ChargePoint call (saving or forgetting the
-    /// credentials) as received, with its "Received from ..." step. Returns nil when the store
+    /// credentials, a settings change) as received, with its "Received from ..." step. Returns nil when the store
     /// refused it: the entry still runs (the owner's credentials matter more than its row).
-    private func receiveEntry(_ command: String, source: BrainRequestSource) async -> UUID? {
+    func receiveEntry(_ command: String, source: BrainRequestSource) async -> UUID? {
         let requestId = UUID()
         do {
             _ = try await store.receive(id: requestId, source: source.rawValue, command: command,
@@ -180,7 +180,7 @@ extension BrainRuntime {
     }
 
     /// Ends an entry's row with one step (`label`) and its note; nothing when it was never recorded.
-    private func finishEntry(_ requestId: UUID?, ok: Bool, label: String, note: String) async {
+    func finishEntry(_ requestId: UUID?, ok: Bool, label: String, note: String) async {
         guard let requestId else { return }
         let now = clock.now()
         await record(.requestStep(id: requestId, label: label, detail: nil, tone: ok ? "ok" : "fail"), at: now)

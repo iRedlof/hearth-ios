@@ -1,0 +1,200 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import HearthCore
+
+/// What a location search found.
+public enum LocationSearch: Sendable, Equatable {
+    /// The sites near the point, the biggest first (none in an empty area).
+    case found([OfferedLocation])
+    /// ChargePoint did not answer with a station list.
+    case unavailable
+    /// Another search is running.
+    case busy
+    /// `LocationPolicy.maxSearches` searches in the last minute.
+    case tooMany
+}
+
+/// A settings change from `PUT /v1/settings`: any of the location, the accept mode and the
+/// alerts. Never watch-only: that is a logged command.
+struct SettingsChange: Sendable, Equatable {
+    enum Location: Sendable, Equatable {
+        case clear
+        /// A site a search offered, by its id.
+        case offered(id: String)
+    }
+
+    let location: Location?
+    let acceptMode: CpAcceptMode?
+    let alerts: AlertsChange?
+}
+
+/// The alerts a change names, each on or off; the others are left as they are.
+struct AlertsChange: Sendable, Equatable {
+    /// Every alert, in the order notes list them.
+    static let names: [(name: String, path: WritableKeyPath<BrainAlertPrefs, Bool> & Sendable)] = [
+        ("offer", \.offer), ("accepted", \.accepted), ("snoozed", \.snoozed), ("second", \.second), ("move", \.move),
+    ]
+
+    let values: [String: Bool]
+
+    func applied(to prefs: BrainAlertPrefs) -> BrainAlertPrefs {
+        Self.names.reduce(prefs) { result, alert in
+            guard let on = values[alert.name] else { return result }
+            var next = result
+            next[keyPath: alert.path] = on
+            return next
+        }
+    }
+}
+
+/// Why a settings change was refused before anything was saved.
+enum SettingsChangeError: Error, Equatable {
+    /// The id names no site a search offered within the last hour (or since the brain started).
+    case unknownLocation
+}
+
+// Location discovery (ruling P3: from ChargePoint's public station map, with no session) and the
+// owner's settings changes.
+extension BrainRuntime {
+    static let unknownLocationNote = "That location is no longer offered; search again"
+    static let settingsNotSavedNote = "The settings could not be saved"
+
+    // MARK: - Discovery
+
+    /// The ChargePoint sites near a point (`cpBounds(lat:lon:)`), from the public station map: no
+    /// session, no cookie, no sign-in. The call is recorded as a map-host call event. Each site
+    /// offered is remembered for `LocationPolicy.offerLifetime`, so it can be saved by its id.
+    /// `lat` and `lon` must already be valid (the API checks them); they are never logged.
+    public func discoverLocations(lat: Double, lon: Double) async -> LocationSearch {
+        switch searches.admitting(at: clock.now()) {
+        case .failure(.busy):
+            await log.info("Refused a location search: another one is running")
+            return .busy
+        case .failure(.tooMany):
+            await log.warning("Refused a location search: \(LocationPolicy.maxSearches) in the last minute")
+            return .tooMany
+        case .success(let admitted):
+            searches = admitted
+        }
+        defer { searches = searches.finished() }
+        guard let stations = await readPublicStations(cpBounds(lat: lat, lon: lon)) else { return .unavailable }
+        let sites = cpLocations(stations)
+        let usable = sites.filter { LocationPolicy.problem($0) == nil }
+        if usable.count < sites.count {
+            await log.warning("Location search: \(sites.count - usable.count) of \(sites.count) sites not offered "
+                + "(wider than a search, or too many chargers)")
+        }
+        let offers = usable.prefix(LocationPolicy.maxLocations).map(OfferedLocation.init)
+        offeredLocations = offeredLocations.remembering(offers, at: clock.now())
+        await log.info("Location search offered \(offers.count) sites")
+        return .found(offers)
+    }
+
+    /// Test seam (see `stationsCallHook`).
+    func setStationsCallHook(_ hook: (@Sendable () async -> Void)?) {
+        stationsCallHook = hook
+    }
+
+    /// One public stations call through the brain's transport (never a cookie: the request sets
+    /// none and the transport keeps none). Nil unless ChargePoint answered with a station list;
+    /// a 401 here is not a lapse (there is no session to lapse), and the reply's cookies are not
+    /// kept.
+    private func readPublicStations(_ bounds: CpBounds) async -> [CpStation]? {
+        let what = "map host · \(LocationPolicy.callName)"
+        let request: URLRequest
+        do {
+            request = try cpPublicStationsRequest(bounds)
+        } catch {
+            await log.error("\(what): the request could not be built (\(type(of: error)))")
+            return nil
+        }
+        await stationsCallHook?()
+        let started = ContinuousClock.now
+        var reply: (data: Data, response: HTTPURLResponse)?
+        var failure: Error?
+        do {
+            reply = try await transport(request)
+        } catch {
+            failure = error
+        }
+        let ms = cpElapsedMs(since: started)
+        let outcome = CpReadOutcome.classify(reply: reply, error: failure)
+        if let event = outcome.event(host: .map, name: LocationPolicy.callName, ms: ms) {
+            await record(event, at: clock.now())
+        }
+        let body: String
+        switch outcome {
+        case .ok(_, let text): body = text
+        case .unauthorized: await log.warning("\(what): ChargePoint replied 401"); return nil
+        case .blocked: await log.warning("\(what): blocked by DataDome"); return nil
+        case .refused(let code): await log.warning("\(what): ChargePoint replied \(code)"); return nil
+        case .unreachable(let reason): await log.warning("\(what): ChargePoint \(reason)"); return nil
+        case .cancelled: return nil
+        }
+        do {
+            return try cpOwnedStations(body)
+        } catch {
+            await log.warning("\(what): the reply is not a station list")
+            return nil
+        }
+    }
+
+    // MARK: - Settings changes
+
+    /// Applies the owner's change and saves it, logged as a `saveSettings` request (received →
+    /// Saved, or Failed with the reason). Watch-only is never changed here, whatever `change`
+    /// holds. Returns the settings now in force.
+    /// - Throws `BrainStarting` before boot, `SettingsChangeError.unknownLocation` for an id no
+    ///   recent search offered, and the file error when the save failed.
+    func changeSettings(_ change: SettingsChange, source: BrainRequestSource = .dashboard) async throws
+        -> BrainSettings {
+        let requestId = await receiveEntry(StoreVocabulary.saveSettings, source: source)
+        guard keptFilesLoaded else {
+            await finishEntry(requestId, ok: false, label: "Failed", note: BrainStarting().description)
+            throw BrainStarting()
+        }
+        let location: CpLocation?
+        switch change.location {
+        case nil, .clear:
+            location = nil
+        case .offered(let id):
+            guard let offered = offeredLocations.location(id: id, at: clock.now()),
+                  LocationPolicy.problem(offered) == nil else {
+                await finishEntry(requestId, ok: false, label: "Failed", note: Self.unknownLocationNote)
+                throw SettingsChangeError.unknownLocation
+            }
+            location = offered
+        }
+        let saved: (old: BrainSettings, new: BrainSettings)
+        do {
+            saved = try await updateSettings { current in
+                var next = current
+                if change.location != nil { next.location = location }
+                if let mode = change.acceptMode { next.acceptMode = mode }
+                if let alerts = change.alerts { next.alerts = alerts.applied(to: current.alerts) }
+                return next
+            }
+        } catch {
+            let note = error is BrainStarting ? BrainStarting().description : Self.settingsNotSavedNote
+            await finishEntry(requestId, ok: false, label: "Failed", note: note)
+            throw error
+        }
+        let note = Self.settingsNote(old: saved.old, new: saved.new)
+        await log.info("Settings from \(source.title): \(note)")
+        await finishEntry(requestId, ok: true, label: "Saved", note: note)
+        return saved.new
+    }
+
+    /// "Saved: location MG1, accept mode Right away, alerts offer off", naming only what changed.
+    static func settingsNote(old: BrainSettings, new: BrainSettings) -> String {
+        var parts: [String] = []
+        if old.location != new.location { parts.append(new.location.map { "location \($0.title)" } ?? "no location") }
+        if old.acceptMode != new.acceptMode { parts.append("accept mode \(new.acceptMode.title)") }
+        let alerts = AlertsChange.names.filter { old.alerts[keyPath: $0.path] != new.alerts[keyPath: $0.path] }
+            .map { "\($0.name) \(new.alerts[keyPath: $0.path] ? "on" : "off")" }
+        if !alerts.isEmpty { parts.append("alerts " + alerts.joined(separator: ", ")) }
+        return parts.isEmpty ? "Saved; nothing changed" : "Saved: " + parts.joined(separator: ", ")
+    }
+}

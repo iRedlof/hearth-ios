@@ -123,6 +123,25 @@ extension BrainRuntime {
         if case .failed(let error, _) = await persistSettings(new) { throw error }
     }
 
+    /// The owner's settings change (`PUT /v1/settings`): `change` is applied to the settings in
+    /// force at the moment of the write, never to a copy taken before a suspension, and
+    /// watch-only is always kept as it is (it changes only through `setWatchOnly`). Nothing is
+    /// written when nothing changes. Refused before boot (`BrainStarting`); a failed save is
+    /// thrown and not adopted, as in `saveSettings`. Returns the settings before and after.
+    func updateSettings(_ change: (BrainSettings) -> BrainSettings) async throws
+        -> (old: BrainSettings, new: BrainSettings) {
+        guard keptFilesLoaded else { throw BrainStarting() }
+        // A newer brain's file is set aside first (that may suspend; it logs its own failure),
+        // so `persistSettings` below writes before any suspension.
+        try await keepNewerSettings()
+        let old = settings
+        var new = change(old)
+        new.watchOnly = old.watchOnly
+        guard new != old else { return (old, old) }
+        if case .failed(let error, _) = await persistSettings(new) { throw error }
+        return (old, new)
+    }
+
     /// Turns watch-only on or off (the owner's logged commands).
     /// - On: always takes effect at once, before boot too (it then holds from the moment the
     ///   files are loaded). Throws only when a restart might read watch-only off.

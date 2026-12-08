@@ -75,7 +75,7 @@ enum APIInput {
     }
 
     /// The body as a JSON object, at most `maxBodyBytes`.
-    private static func jsonObject(_ request: Request) async -> Result<[String: Any], InputRefusal> {
+    static func jsonObject(_ request: Request) async -> Result<[String: Any], InputRefusal> {
         let buffer: ByteBuffer
         do {
             buffer = try await request.body.collect(upTo: BrainAPIPolicy.maxBodyBytes)
