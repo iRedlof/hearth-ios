@@ -236,11 +236,12 @@ import Testing
 
 /// What the transport adds on the wire, and compressed replies.
 @Suite(.serialized, .timeLimit(.minutes(1))) struct CpNoRedirectTransportWireTests {
-    private static func request(_ port: UInt16, userAgent: String? = nil) -> URLRequest {
+    private static func request(_ port: UInt16, userAgent: String? = nil, language: String? = nil) -> URLRequest {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v2")!)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let userAgent { request.setValue(userAgent, forHTTPHeaderField: "User-Agent") }
+        if let language { request.setValue(language, forHTTPHeaderField: "Accept-Language") }
         request.httpBody = Data("{}".utf8)
         return request
     }
@@ -259,18 +260,21 @@ import Testing
         let head = try #require(server.heads.only)
         #expect(Self.headerLines(head, "User-Agent") == [CpSignIn.userAgent])
         #expect(Self.headerLines(head, "Accept-Encoding") == ["deflate, gzip"])
+        #expect(Self.headerLines(head, "Accept-Language") == ["en-US,en;q=0.9"])
         #expect(Self.headerLines(head, "Accept") == ["application/json"])
     }
 
-    @Test func aCallersOwnUserAgentIsKept() async throws {
+    @Test func aCallersOwnUserAgentAndLanguageAreKept() async throws {
         let server = try LoopbackHTTPServer { _, _ in .init(status: 200, body: "{}") }
         defer { server.stop() }
 
         _ = try await withCpHTTP { http in
-            try await cpNoRedirectTransport(http)(Self.request(server.port, userAgent: "caller/1.0"))
+            try await cpNoRedirectTransport(http)(Self.request(server.port, userAgent: "caller/1.0", language: "fr-CA"))
         }
 
-        #expect(Self.headerLines(try #require(server.heads.only), "User-Agent") == ["caller/1.0"])
+        let head = try #require(server.heads.only)
+        #expect(Self.headerLines(head, "User-Agent") == ["caller/1.0"])
+        #expect(Self.headerLines(head, "Accept-Language") == ["fr-CA"])
     }
 
     @Test func aGzipReplyIsDecompressed() async throws {
@@ -283,6 +287,9 @@ import Testing
 
         #expect(response.statusCode == 200)
         #expect(String(decoding: data, as: UTF8.self) == #"{"hello":"hearth"}"#)
+        // The body handed back is the inflated one: no header still describes the compressed bytes.
+        #expect(response.value(forHTTPHeaderField: "Content-Encoding") == nil)
+        #expect(response.value(forHTTPHeaderField: "Content-Length") == nil)
     }
 
     @Test func aGzipReplyThatInflatesOverTheCapIsRefused() async throws {

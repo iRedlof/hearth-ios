@@ -45,6 +45,7 @@ import Testing
         let head = try #require(server.heads.first)
         #expect(head.hasPrefix("POST /discovery HTTP/1.1"))
         #expect(!head.contains(CpSignIn.userAgent), "the Supervisor is not sent ChargePoint's headers")
+        #expect(!head.lowercased().contains("accept-language:"), "nor ChargePoint's Accept-Language")
         #expect(head.lowercased().contains("authorization: bearer \(Self.token)"))
         #expect(head.lowercased().contains("content-type: application/json"))
         let body = try #require(server.bodies.first)

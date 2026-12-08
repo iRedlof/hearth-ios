@@ -16,16 +16,19 @@ public enum CpNoRedirect {
     public static let maxReplyBytes = 1_048_576
     /// Connecting (TCP and TLS) must finish within this many seconds.
     static let connectTimeout: TimeInterval = 10
-    /// The connection may sit this many seconds without a byte arriving (an idle timer: every byte
-    /// resets it, so only `resourceTimeout` bounds a trickling reply). As long as the longest
-    /// `URLRequest.timeoutInterval` the brain sets (the sign-in's 20 s), which the client, shared
-    /// by every call, cannot apply per request.
+    /// The connection may sit this many seconds without a byte arriving: an idle timer, reset by
+    /// every byte, so only `resourceTimeout` bounds a trickling reply. One value for every call
+    /// (AsyncHTTPClient sets it per client); `URLRequest.timeoutInterval` is not used.
     static let idleReadTimeout: TimeInterval = 20
-    /// Added to a ChargePoint request that does not set them. HearthCore's `CpClient` sets no
-    /// User-Agent; with none, every poll would reach DataDome looking like a bot, so it carries the
-    /// ChargePoint app's (as the sign-in does). `Accept-Encoding: deflate, gzip` is added by the
-    /// client itself, which inflates the reply (see `CpHTTPClient`).
-    static let defaultHeaders: [(name: String, value: String)] = [("User-Agent", CpSignIn.userAgent)]
+    /// Added to a ChargePoint request that does not set them. HearthCore's `CpClient` sets neither;
+    /// without them every poll would reach DataDome looking like a bot, so it carries the
+    /// ChargePoint app's User-Agent (as the sign-in does) and a US-English Accept-Language.
+    /// `Accept-Encoding: deflate, gzip` is added by the client itself, which inflates the reply
+    /// (see `CpHTTPClient`).
+    static let defaultHeaders: [(name: String, value: String)] = [
+        ("User-Agent", CpSignIn.userAgent),
+        ("Accept-Language", "en-US,en;q=0.9"),
+    ]
 }
 
 public enum CpNoRedirectTransportError: Error, Sendable, Equatable {
@@ -50,10 +53,10 @@ public enum CpNoRedirectTransportError: Error, Sendable, Equatable {
 /// - A failed connection is reported at once (`retryConnectionEstablishment = false`); the brain's
 ///   own schedule and sign-in ladder are the only retry policy.
 ///
-/// The add-on makes one in `main.swift` for ChargePoint and Supervisor discovery; `BrainServer.run()`
-/// shuts it down once its service group has ended, so after every part that uses it has stopped. Tests make their own and
-/// shut it down (`shutdown()` is required before the last reference goes: debug builds trap
-/// otherwise).
+/// The add-on makes one in `main.swift` for ChargePoint and Supervisor discovery;
+/// `BrainServer.run()` shuts it down once its service group has ended, so after every part that
+/// uses it has stopped. Tests make their own and shut it down (`shutdown()` is required before the
+/// last reference goes: debug builds trap otherwise).
 public final class CpHTTPClient: Sendable {
     let client: HTTPClient
 
@@ -89,8 +92,10 @@ public final class CpHTTPClient: Sendable {
 /// - Cancelling the calling task cancels the request inside AsyncHTTPClient, which fails it
 ///   promptly; the call then throws `CancellationError`. Everything is structured (a task group,
 ///   no unstructured task), so nothing of the call outlives it.
-/// - The reply is an `HTTPURLResponse` for the request's own URL, with every header; repeated
-///   headers (several `Set-Cookie`) are folded into one comma-joined value, as Foundation does.
+/// - The reply is an `HTTPURLResponse` for the URL AsyncHTTPClient answered (its history), else
+///   the request's, with every header; repeated headers (several `Set-Cookie`) are folded into one
+///   comma-joined value, as Foundation does. An inflated reply drops `Content-Encoding` and the
+///   compressed `Content-Length` (`cpURLResponse`).
 public func cpNoRedirectTransport(_ http: CpHTTPClient,
                                   deadline: TimeInterval = CpNoRedirect.resourceTimeout) -> CpClient.Transport {
     brainHTTPTransport(http, deadline: deadline, defaultHeaders: CpNoRedirect.defaultHeaders)

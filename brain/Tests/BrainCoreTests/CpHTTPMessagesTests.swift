@@ -55,6 +55,28 @@ import Testing
         #expect(response.value(forHTTPHeaderField: "Location") == "https://elsewhere.invalid/")
     }
 
+    @Test func anInflatedReplyDropsTheCompressedBodysHeaders() throws {
+        let headers = HTTPHeaders([("Content-Encoding", "gzip"), ("Content-Length", "36"),
+                                   ("Content-Type", "application/json")])
+
+        let response = try cpURLResponse(Self.reply(headers: headers), requestURL: Self.login)
+
+        #expect(response.value(forHTTPHeaderField: "Content-Encoding") == nil)
+        #expect(response.value(forHTTPHeaderField: "Content-Length") == nil)
+        #expect(response.value(forHTTPHeaderField: "Content-Type") == "application/json")
+    }
+
+    @Test(arguments: ["", "br", "identity"])
+    func aReplyThatWasNotInflatedKeepsItsHeaders(encoding: String) throws {
+        var headers = HTTPHeaders([("Content-Length", "36")])
+        if !encoding.isEmpty { headers.add(name: "Content-Encoding", value: encoding) }
+
+        let response = try cpURLResponse(Self.reply(headers: headers), requestURL: Self.login)
+
+        #expect(response.value(forHTTPHeaderField: "Content-Length") == "36")
+        #expect(response.value(forHTTPHeaderField: "Content-Encoding") == (encoding.isEmpty ? nil : encoding))
+    }
+
     @Test func aReplyWithoutHistoryIsTheRequestURLs() throws {
         #expect(try cpURLResponse(Self.reply(from: nil), requestURL: Self.login).url == Self.login)
     }

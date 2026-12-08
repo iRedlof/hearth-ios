@@ -41,11 +41,14 @@ func cpClientRequest(_ request: URLRequest,
 /// in its history; `requestURL` only when it kept none), so `cpPasswordSignIn`'s "reply came from
 /// another address" backstop checks what really answered. Every header is kept; a name that
 /// repeats (several `Set-Cookie`) keeps its first spelling and its values joined by ", " in
-/// arrival order, which is how Foundation folds them and how `CpCookieJar` reads them.
+/// arrival order, which is how Foundation folds them and how `CpCookieJar` reads them. When the
+/// client inflated the body, `Content-Encoding` and the compressed `Content-Length` are dropped,
+/// since they describe bytes the caller never sees.
 func cpURLResponse(_ response: HTTPClientResponse, requestURL: URL) throws -> HTTPURLResponse {
+    let dropped = cpWasInflated(response.headers) ? cpInflatedBodyHeaders : []
     var fields: [String: String] = [:]
     var spelling: [String: String] = [:]
-    for (name, value) in response.headers {
+    for (name, value) in response.headers where !dropped.contains(name.lowercased()) {
         let key = name.lowercased()
         if let first = spelling[key] {
             fields[first] = fields[first].map { "\($0), \(value)" } ?? value
@@ -60,4 +63,14 @@ func cpURLResponse(_ response: HTTPClientResponse, requestURL: URL) throws -> HT
         throw URLError(.badServerResponse)
     }
     return reply
+}
+
+/// Headers that describe a compressed body, not the inflated one handed back.
+private let cpInflatedBodyHeaders: Set<String> = ["content-encoding", "content-length"]
+
+/// Whether the client's decompressor inflated this reply: the same test NIOHTTPCompression makes
+/// (the first `Content-Encoding` token, lower-cased, is `gzip` or `deflate`).
+func cpWasInflated(_ headers: HTTPHeaders) -> Bool {
+    guard let encoding = headers[canonicalForm: "Content-Encoding"].first?.lowercased() else { return false }
+    return encoding == "gzip" || encoding == "deflate"
 }
