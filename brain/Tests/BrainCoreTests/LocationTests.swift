@@ -589,7 +589,7 @@ import Testing
         await runtime.setSettingsAsideHook {
             // Settings and run writes run one at a time, in call order: the run waits.
             started.task = Task { try await Self.startRun(h) }
-            _ = await eventually { await runtime.keptFilesWaiting == 1 }
+            #expect(await eventually { await runtime.keptFilesWaiting == 1 })
             #expect(await runtime.runRecord == nil, "no run while the save runs")
         }
         _ = try await runtime.changeSettings(SettingsChange(location: .offered(id: id), acceptMode: nil, alerts: nil))

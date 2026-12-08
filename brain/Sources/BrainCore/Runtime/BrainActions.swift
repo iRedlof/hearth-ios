@@ -79,6 +79,8 @@ extension BrainRuntime {
             snoozeSeconds = minutes * 60
         }
         if action == .join, settings.location == nil { return .failed(ActionNotes.noLocation) }
+        // New credentials not yet applied: the session is the old details' account.
+        guard !credentialsChanged else { return .failed(ActionNotes.newCredentials) }
         guard session.isLive else { return .failed(ActionNotes.notSignedIn) }
         if BrainCommandKind.targeted.contains(command.kind), command.target == nil {
             await log.info("\(command.kind.rawValue) \(command.requestId.uuidString.lowercased()) names no target "
@@ -129,8 +131,9 @@ extension BrainRuntime {
             }
             await actionSendHook?()
             // The last check, with no suspension before the send: watch-only may have been
-            // turned on, or the session lost, while the preflight ran.
+            // turned on, new credentials saved, or the session lost, while the preflight ran.
             guard actsAllowed else { return await refuseWatchOnly(command) }
+            guard !credentialsChanged else { return .failed(ActionNotes.newCredentials) }
             guard session.isLive, !Task.isCancelled else { return .failed(ActionNotes.notSignedIn) }
             let (verdict, code) = await sendAction(call)
             if code == 401 {

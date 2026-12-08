@@ -233,6 +233,60 @@ import Testing
         #expect(await after.runtime.settings.watchOnly)
     }
 
+    /// Boots on `Self.off` and holds the file order inside the boot load (its hook), so later
+    /// watch-only requests queue. Returns the boot task and the held hook.
+    private static func bootHoldingTheOrder(_ h: RuntimeHarness) async throws -> (Task<Date, Never>, HookGate) {
+        try write(off, to: h.file("settings.json"))
+        let hold = HookGate()
+        await h.runtime.setKeptFilesLoadedHook { await hold.pass() }
+        let runtime = h.runtime
+        let boot = Task { await runtime.tick() }
+        #expect(await eventually { hold.reached })
+        #expect(await runtime.settings.watchOnly == false, "memory starts off")
+        return (boot, hold)
+    }
+
+    /// Watch-only on is in force in memory while it still waits for its turn to write.
+    @Test func watchOnlyOnIsInForceWhileItWaits() async throws {
+        let h = try await RuntimeHarness.make()
+        defer { h.cleanup() }
+        let (boot, hold) = try await Self.bootHoldingTheOrder(h)
+        let runtime = h.runtime
+
+        let on = Task { try await runtime.setWatchOnly(true) }
+        #expect(await eventually { await runtime.keptFilesWaiting == 1 })
+        #expect(await runtime.settings.watchOnly, "on before its turn to write")
+        hold.release()
+        _ = await boot.value
+        #expect(try await on.value == .saved)
+        let disk = try JSONDecoder().decode(BrainSettings.self, from: Data(contentsOf: h.file("settings.json")))
+        #expect(disk.watchOnly)
+    }
+
+    /// The newest request wins the other way too: an off asked for after an on.
+    @Test func aNewerOffAfterAnOnWins() async throws {
+        let h = try await RuntimeHarness.make()
+        defer { h.cleanup() }
+        let (boot, hold) = try await Self.bootHoldingTheOrder(h)
+        let runtime = h.runtime
+
+        let on = Task { try await runtime.setWatchOnly(true) }
+        #expect(await eventually { await runtime.keptFilesWaiting == 1 })
+        let off = Task { try await runtime.setWatchOnly(false) }
+        #expect(await eventually { await runtime.keptFilesWaiting == 2 })
+        hold.release()
+        _ = await boot.value
+        #expect(try await on.value == .saved)
+        #expect(try await off.value == .saved, "the newer off is not superseded")
+
+        #expect(await runtime.settings.watchOnly == false)
+        let disk = try JSONDecoder().decode(BrainSettings.self, from: Data(contentsOf: h.file("settings.json")))
+        #expect(disk.watchOnly == false)
+        let after = try await h.restarted()
+        await after.runtime.tick()
+        #expect(await after.runtime.settings.watchOnly == false)
+    }
+
     // MARK: - A move aside over an earlier aside, with a failing flush (round 3)
 
     /// An earlier aside is replaced without its own flush; the one flush after the rename covers

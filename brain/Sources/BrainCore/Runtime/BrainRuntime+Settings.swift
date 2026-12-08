@@ -196,12 +196,17 @@ extension BrainRuntime {
             pendingWatchOnlyOn = true
             return .whenStarted
         }
-        if !on {
-            // A newer brain's file is set aside first (that may suspend), then the newest request
-            // is checked, so nothing can overtake this off between the check and the write.
+        // A newer brain's file is set aside first (that may suspend), as `updateSettings` does.
+        // An on still goes on when that fails: `persistSettings` retries it, and its failed save
+        // keeps watch-only on in force (`forceWatchOnlyOn`).
+        do {
             try await keepNewerSettings()
-            if request != watchOnlyRequests { return .superseded }
+        } catch {
+            guard on else { throw error }
         }
+        // No suspension from here to `persistSettings`' write: the request check, the copy and
+        // the write happen in one go inside this turn, so no other change can land in between.
+        if !on, request != watchOnlyRequests { return .superseded }
         var new = settings
         new.watchOnly = on
         guard case .failed(let error, let restart) = await persistSettings(new) else { return .saved }
