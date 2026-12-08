@@ -92,6 +92,12 @@ public actor EventStore {
         return true
     }
 
+    /// Whether the store already has request `id` (in flight, being received, or long over). A
+    /// look only: `receive` stays the one place that claims an id.
+    public func hasRequest(_ id: UUID) throws -> Bool {
+        try accepting.contains(id) || reader.requestExists(id)
+    }
+
     /// Requests newest first. `filter`: nil or "all", or `finished | failed | dropped`.
     public func requests(filter: String?, limit: Int) throws -> [RequestRow] {
         if let filter, !StoreVocabulary.filters.contains(filter) {

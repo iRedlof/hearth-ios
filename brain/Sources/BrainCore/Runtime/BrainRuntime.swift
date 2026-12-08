@@ -22,6 +22,8 @@ public struct BrainRuntimeConfig: Sendable {
     public let watchOnlySince: Date?
     /// The directory fsync behind every /data write (a seam for tests).
     var directorySync: OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync
+    /// The file operations behind settings.json and run.json (a seam for tests).
+    var keptFiles = KeptFileOps.system
 
     public init(
         dataDirectory: URL = URL(fileURLWithPath: "/data", isDirectory: true),
@@ -42,15 +44,16 @@ public struct BrainRuntimeConfig: Sendable {
     }
 }
 
-/// The brain's watch-only reader loop (phase 1).
+/// The brain's reader loop, and the executor of the owner's ChargePoint actions.
 ///
 /// - Keeps the ChargePoint session alive: signs in with the saved password through
 ///   `SignInMachine`, rolls the cookie jar from every reply and keeps it in `session.json`.
 /// - Reads the map host's `user_status` every 5 min and the account host's profile every 30
 ///   min (spec §5.3, no run), records every call, and shows a waitlist joined elsewhere as
 ///   "seen, not owned".
-/// - **Never acts**: it calls no join, leave, accept, snooze, unsnooze, still or done. The only
-///   ChargePoint endpoints it can reach are the password login, `user_status` and `profile`.
+/// - **Acts only when asked and never while watch-only is on**: join, leave, accept, snooze,
+///   unsnooze, still and done are sent only by `perform(_:)` for one owner command
+///   (`BrainActions.swift`), and only when `actsAllowed`.
 /// - Prunes event detail daily at 03:00 local time.
 ///
 /// Every ChargePoint call goes through the injected `transport`: production must pass
@@ -80,6 +83,26 @@ public actor BrainRuntime {
     /// The single sign-in timer, always `machine.nextSignInAt` (carry-forward item 9).
     var signInTimer: Date?
     var spot: SeenSpot?
+    /// The owner's settings (settings.json). The defaults, so watch-only, until boot loads them.
+    var settings = BrainSettings()
+    /// The run the brain owns (run.json); nil: no run.
+    var runRecord: RunRecord?
+    /// Whether boot has loaded settings.json and run.json; until then they are not changed.
+    var keptFilesLoaded = false
+    /// Watch-only on was asked for before boot: applied right after the files are loaded.
+    var pendingWatchOnlyOn = false
+    /// How many watch-only requests have been made: an off that a newer one overtook while it
+    /// waited for its turn writes nothing (`setWatchOnly`).
+    var watchOnlyRequests = 0
+    /// Boot found a newer brain's settings.json / run.json: the first save keeps it as `.newer`.
+    var settingsNewerOnDisk = false
+    var runNewerOnDisk = false
+    /// Test seam: awaited at boot right after settings.json and run.json are adopted, before
+    /// anything else can suspend (where an acting command could first see them).
+    /// It runs while the settings/run file order (`keptFilesExclusively`, not re-entrant) is
+    /// held: it must not call a file-changing method inline (that waits forever); start one in
+    /// a task instead.
+    var keptFilesLoadedHook: (@Sendable () async -> Void)?
     /// What the owner was last told. A sign-in alert ends with its cause (`clearSignInAlert`).
     var lastAlert: String?
     var bootedAt: Date?
@@ -98,9 +121,34 @@ public actor BrainRuntime {
     var credentialsUnreadable = false
     /// Test seam: runs right after the loop reads saved credentials back (a save can land then).
     var credentialsReadHook: (@Sendable () async -> Void)?
+    /// The locations the last searches offered (`GET /v1/locations`); only these can be saved.
+    /// Kept in memory only: a restart forgets them, and the owner searches again.
+    var offeredLocations = OfferedLocations()
+    /// The location searches running and recent (one at a time, a few a minute).
+    var searches = SearchLimiter()
+    /// Test seam: awaited right before the public stations call is sent.
+    var stationsCallHook: (@Sendable () async -> Void)?
+    /// Test seam: awaited right after a newer brain's settings.json is set aside (a suspension
+    /// inside a settings save, before its write).
+    /// It runs while the settings/run file order (`keptFilesExclusively`, not re-entrant) is
+    /// held: it must not call a file-changing method inline (that waits forever); start one in
+    /// a task instead.
+    var settingsAsideHook: (@Sendable () async -> Void)?
+    /// The owner request an action is running for (under the gate): every ChargePoint call made
+    /// meanwhile, the sign-ins included, is a step of it (`recordCallStep`).
+    var actionRequest: UUID?
+    /// Test seam: awaited right before an action call's last watch-only check and its send.
+    var actionSendHook: (@Sendable () async -> Void)?
+    /// Whether the running action's own call left the brain (it may have reached ChargePoint).
+    var actionCallSent = false
+    /// How the owner's last action ended, in plain words; the snapshot shows it when no other
+    /// alert stands.
+    var actionAlert: String?
 
-    private var gateBusy = false
-    private var gateWaiters: [CheckedContinuation<Void, Never>] = []
+    private var gate = FIFOGate()
+    /// Every settings.json / run.json change, one at a time in call order
+    /// (`keptFilesExclusively`).
+    private var keptFilesGate = FIFOGate()
     private var nap: Task<Void, Error>?
     /// A `wakeEarly()` that came while no nap was running (during a tick): the next sleep is
     /// skipped, so the wake is never lost.
@@ -125,12 +173,13 @@ public actor BrainRuntime {
         days = LocalDays(timeZone: config.timeZone)
     }
 
-    /// The runtime as the add-on runs it: the wall clock, and `cpNoRedirectTransport` for every
-    /// ChargePoint call (carry-forward item 1), so production cannot be wired to a transport that
-    /// follows redirects. Tests use the injectable `init`.
+    /// The runtime as the add-on runs it: the wall clock, and `cpNoRedirectTransport` over the
+    /// process's one `http` client for every ChargePoint call (carry-forward item 1), so production
+    /// cannot be wired to a transport that follows redirects. Tests use the injectable `init`.
     public static func production(store: EventStore, credentials: CredentialStore, udid: String,
-                                  secrets: SecretRegistry, config: BrainRuntimeConfig = BrainRuntimeConfig()) -> BrainRuntime {
-        BrainRuntime(store: store, credentials: credentials, transport: cpNoRedirectTransport, clock: WallClock(),
+                                  secrets: SecretRegistry, http: CpHTTPClient,
+                                  config: BrainRuntimeConfig = BrainRuntimeConfig()) -> BrainRuntime {
+        BrainRuntime(store: store, credentials: credentials, transport: cpNoRedirectTransport(http), clock: WallClock(),
                      udid: udid, secrets: secrets, config: config)
     }
 
@@ -153,7 +202,7 @@ public actor BrainRuntime {
         }
         looping = true
         defer { looping = false }
-        await log.info("Hearth Brain \(BrainVersion.current) started (watch-only)")
+        await log.info("Hearth Brain \(BrainVersion.current) started")
         while !Task.isCancelled {
             let wake = await tick()
             do {
@@ -237,23 +286,24 @@ public actor BrainRuntime {
 
     /// Runs `body` with no other `exclusively` body running, in call order.
     func exclusively<T: Sendable>(_ body: () async throws -> T) async rethrows -> T {
-        if gateBusy {
-            await withCheckedContinuation { gateWaiters.append($0) }
-        } else {
-            gateBusy = true
-        }
-        defer { leaveGate() }
+        if !gate.claim() { await withCheckedContinuation { gate.wait($0) } }
+        defer { gate.leave() }
         return try await body()
     }
 
-    /// Hands the gate to the next waiter (it stays busy) or frees it.
-    private func leaveGate() {
-        if gateWaiters.isEmpty {
-            gateBusy = false
-        } else {
-            gateWaiters.removeFirst().resume()
-        }
+    /// Runs `body` with no other settings.json / run.json change running, in call order. Each
+    /// change reads the state it changes inside its body, so a change that suspends (a file set
+    /// aside, a log line) can never be overtaken by a later one and then write a stale value
+    /// over it. Separate from `exclusively`, so a step under that gate can still save. Never
+    /// nested.
+    func keptFilesExclusively<T: Sendable>(_ body: () async throws -> T) async rethrows -> T {
+        if !keptFilesGate.claim() { await withCheckedContinuation { keptFilesGate.wait($0) } }
+        defer { keptFilesGate.leave() }
+        return try await body()
     }
+
+    /// Changes waiting for `keptFilesExclusively` (a test seam).
+    var keptFilesWaiting: Int { keptFilesGate.waiting }
 
     // MARK: - Recording
 
@@ -288,5 +338,33 @@ public actor BrainRuntime {
     func visibleAlert(health: SignInHealth?) -> String? {
         guard let lastAlert, Self.signInAlerts.contains(lastAlert) else { return lastAlert }
         return health == .signedIn || health == .noCredentials ? nil : lastAlert
+    }
+}
+
+/// A first-in, first-out gate for an actor's async bodies: one holds it at a time; the others
+/// wait in call order. Not thread-safe by itself: the owning actor isolates it.
+struct FIFOGate {
+    private var busy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    var waiting: Int { waiters.count }
+
+    /// Takes the gate when it is free; false: the caller must `wait`.
+    mutating func claim() -> Bool {
+        guard !busy else { return false }
+        busy = true
+        return true
+    }
+
+    /// Queues a caller; it holds the gate when resumed.
+    mutating func wait(_ waiter: CheckedContinuation<Void, Never>) { waiters.append(waiter) }
+
+    /// Hands the gate to the next waiter (it stays busy) or frees it.
+    mutating func leave() {
+        if waiters.isEmpty {
+            busy = false
+        } else {
+            waiters.removeFirst().resume()
+        }
     }
 }

@@ -7,6 +7,7 @@ import Glibc
 #elseif canImport(Darwin)
 import Darwin
 #endif
+import AsyncHTTPClient
 import Testing
 @testable import BrainCore
 
@@ -74,15 +75,17 @@ import Testing
         defer { supervisor.stop() }
         let logs = LogCapture()
         let log = BrainLog(secrets: h.secrets, clock: h.clock, sink: logs.sink)
+        let http = CpHTTPClient()
         let discovery = SupervisorDiscovery(
             endpoint: URL(string: "http://127.0.0.1:\(supervisor.port)/discovery")!, token: "fake-token",
-            payload: .init(host: "brain", port: 8099, secret: apiSecret), log: log)
+            payload: .init(host: "brain", port: 8099, secret: apiSecret), log: log,
+            transport: SupervisorDiscovery.transport(over: http))
         let signal = ManualSignal()
         let port = Port()
         let server = BrainServer(
             runtime: h.runtime, store: h.store, secret: apiSecret, log: log, timeZone: losAngeles,
-            settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: discovery, signal: signal,
-            onListening: { port.set($0) })
+            settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: discovery, http: http,
+            signal: signal, onListening: { port.set($0) })
 
         let running = Task { await server.run() }
         #expect(await eventually { port.value != nil })
@@ -113,6 +116,38 @@ import Testing
         #expect(!(h.logs.lines + logs.lines).joined().contains(apiSecret))
     }
 
+    @Test func aStopShutsTheChargePointHTTPClientDownAfterTheRuntimeLoop() async throws {
+        let h = try await RuntimeHarness.make()
+        defer { h.cleanup() }
+        let http = CpHTTPClient()
+        let signal = ManualSignal()
+        let port = Port()
+        // One capture for the runtime's lines and the server's, in the order they were logged.
+        let server = BrainServer(
+            runtime: h.runtime, store: h.store, secret: apiSecret,
+            log: BrainLog(secrets: h.secrets, clock: h.clock, sink: h.logs.sink), timeZone: losAngeles,
+            settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: nil, http: http,
+            signal: signal, onListening: { port.set($0) })
+        let running = Task { await server.run() }
+        #expect(await eventually { port.value != nil })
+        #expect(await eventually { h.clock.sleeperCount == 1 }, "the runtime loop is running")
+
+        signal.fire()
+        #expect(try await withTimeout(seconds: 10) { await running.value } == 0)
+
+        let lines = h.logs.lines
+        let loopStopped = try #require(lines.firstIndex { $0.contains("Hearth Brain loop stopped") })
+        let clientDown = try #require(lines.firstIndex { $0.contains("ChargePoint HTTP client shut down") })
+        #expect(loopStopped < clientDown, "the client outlives every ChargePoint caller")
+        // A second shutdown is refused only when the stop already shut the client down.
+        do {
+            try await http.shutdown()
+            Issue.record("the stop left the ChargePoint HTTP client running")
+        } catch {
+            #expect(error as? HTTPClientError == .alreadyShutdown)
+        }
+    }
+
     @Test func idleConnectionsAreClosed() async throws {
         let h = try await RuntimeHarness.make(synced: false)
         defer { h.cleanup() }
@@ -122,7 +157,7 @@ import Testing
             runtime: h.runtime, store: h.store, secret: apiSecret,
             log: BrainLog(secrets: h.secrets, clock: h.clock, sink: { _ in }), timeZone: losAngeles,
             settings: BrainServerSettings(host: "127.0.0.1", port: 0, idleTimeout: .seconds(1)), discovery: nil,
-            signal: signal, onListening: { port.set($0) })
+            http: CpHTTPClient(), signal: signal, onListening: { port.set($0) })
         let running = Task { await server.run() }
         #expect(await eventually { port.value != nil })
         let fd = try LoopbackHTTPServer.connectIdle(port: UInt16(try #require(port.value)))
@@ -151,7 +186,8 @@ import Testing
         let server = BrainServer(
             runtime: h.runtime, store: h.store, secret: apiSecret,
             log: BrainLog(secrets: h.secrets, clock: h.clock, sink: { _ in }), timeZone: losAngeles,
-            settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: nil, signal: signal)
+            settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: nil, http: CpHTTPClient(),
+            signal: signal)
         let code = try await withTimeout(seconds: 10) { await server.run() }
         #expect(code == 0)
         #expect(h.clock.sleeperCount == 0)

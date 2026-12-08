@@ -33,6 +33,25 @@ final class CpOwnedHTTPTests: XCTestCase {
         XCTAssertEqual(try store.snapshot(now: instant).session.token, "rolled")
     }
 
+    /// A non-2xx reply throws the shared status wording, so the runtime's refusal note for a 401 or
+    /// 403 is the same text `cpClassifyActionReply` gives the brain.
+    func testNon2xxReplyThrowsTheSharedStatusWording() async throws {
+        for status in [401, 403, 503] {
+            let (store, directory) = try configured()
+            let instant = CpStoreFixture.now
+            let owner = try XCTUnwrap(store.beginRead(expected: store.snapshot(now: instant).context, now: instant))
+            do {
+                _ = try await CpOwnedHTTP(store: store, directory: directory, transport: CpHTTPProbe(status: status))
+                    .send(authority: .read(owner), purpose: .status, now: { instant })
+                XCTFail("A \(status) reply must throw")
+            } catch let error as HaError {
+                XCTAssertEqual(error.code, status)
+                XCTAssertEqual(error.message, cpReplyStatusMessage(status))
+            }
+        }
+        XCTAssertEqual(cpReplyStatusMessage(403), CP_REFUSED)
+    }
+
     func testStaleReadDoesNotPrepareOrStartRequest() async throws {
         let (store, directory) = try configured()
         let instant = CpStoreFixture.now
@@ -116,9 +135,10 @@ private final class CpHTTPProbe: CpOwnedTransport, CpPreparedRequest, @unchecked
     private var url: URL?
     private let check: @Sendable (URLRequest) throws -> Void
     private let beforeResponse: @Sendable () throws -> Void
+    private let status: Int
     init(_ check: @escaping @Sendable (URLRequest) throws -> Void = { _ in },
-         beforeResponse: @escaping @Sendable () throws -> Void = {}) {
-        self.check = check; self.beforeResponse = beforeResponse
+         beforeResponse: @escaping @Sendable () throws -> Void = {}, status: Int = 200) {
+        self.check = check; self.beforeResponse = beforeResponse; self.status = status
     }
     var starts: Int { lock.withLock { _starts } }
     var prepares: Int { lock.withLock { _prepares } }
@@ -133,7 +153,7 @@ private final class CpHTTPProbe: CpOwnedTransport, CpPreparedRequest, @unchecked
     func response() async throws -> (Data, HTTPURLResponse) {
         try beforeResponse()
         let target = lock.withLock { url! }
-        return (Data("{}".utf8), HTTPURLResponse(url: target, statusCode: 200, httpVersion: nil,
+        return (Data("{}".utf8), HTTPURLResponse(url: target, statusCode: status, httpVersion: nil,
             headerFields: ["Set-Cookie": "coulomb_sess=rolled; Path=/"])!)
     }
 }

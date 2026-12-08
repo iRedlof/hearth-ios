@@ -12,8 +12,11 @@ import FoundationNetworking
 /// - Cancellation (the add-on stopping) ends the retries.
 /// - Neither the token nor the secret is ever logged; both are in the `SecretRegistry` before
 ///   this runs, so even an error text that echoed them would be redacted.
+/// - Sent over the process's shared AsyncHTTPClient client (`transport(over:)`), never URLSession:
+///   the add-on's stop cancels discovery first, and a cancelled FoundationNetworking task can crash
+///   the process on Linux (ruling R20).
 public struct SupervisorDiscovery: Sendable {
-    public typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
+    public typealias Transport = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
     public typealias Sleep = @Sendable (Duration) async throws -> Void
 
     /// The discovery message's body.
@@ -39,8 +42,9 @@ public struct SupervisorDiscovery: Sendable {
     public static let longestBackoff: Duration = .seconds(60)
     static let requestTimeout: TimeInterval = 10
 
-    public static let urlSessionTransport: Transport = { request in
-        try await URLSession.shared.data(for: request)
+    /// The real transport: `http` with no redirects followed, and no ChargePoint headers added.
+    public static func transport(over http: CpHTTPClient) -> Transport {
+        brainHTTPTransport(http, deadline: requestTimeout)
     }
 
     public static let taskSleep: Sleep = { duration in try await Task.sleep(for: duration) }
@@ -53,7 +57,7 @@ public struct SupervisorDiscovery: Sendable {
     private let sleep: Sleep
 
     public init(endpoint: URL = SupervisorDiscovery.defaultEndpoint, token: String, payload: Payload, log: BrainLog,
-                transport: @escaping Transport = SupervisorDiscovery.urlSessionTransport,
+                transport: @escaping Transport,
                 sleep: @escaping Sleep = SupervisorDiscovery.taskSleep) {
         self.endpoint = endpoint
         self.token = token
@@ -65,9 +69,11 @@ public struct SupervisorDiscovery: Sendable {
 
     /// The add-on's discovery, or nil outside the Supervisor (no `SUPERVISOR_TOKEN`).
     public static func fromEnvironment(_ environment: [String: String], host: String, secret: String,
-                                       port: Int = BrainServerSettings.addOnPort, log: BrainLog) -> SupervisorDiscovery? {
+                                       port: Int = BrainServerSettings.addOnPort, http: CpHTTPClient,
+                                       log: BrainLog) -> SupervisorDiscovery? {
         guard let token = environment[tokenVariable], !token.isEmpty else { return nil }
-        return SupervisorDiscovery(token: token, payload: Payload(host: host, port: port, secret: secret), log: log)
+        return SupervisorDiscovery(token: token, payload: Payload(host: host, port: port, secret: secret), log: log,
+                                   transport: transport(over: http))
     }
 
     /// The wait before retry `attempt` (1-based): 1 s, doubling, at most `longestBackoff`.
@@ -126,7 +132,7 @@ public struct SupervisorDiscovery: Sendable {
         }
         do {
             let (_, response) = try await transport(request)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let status = response.statusCode
             if (200..<300).contains(status) { return .published }
             if status >= 500 || Self.retryableStatuses.contains(status) { return .notReady("HTTP \(status)") }
             return .refused("HTTP \(status)")

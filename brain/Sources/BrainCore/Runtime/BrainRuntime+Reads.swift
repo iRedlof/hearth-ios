@@ -144,6 +144,7 @@ extension BrainRuntime {
         let outcome = CpReadOutcome.classify(reply: reply, error: failure)
         let now = clock.now()
         if let event = outcome.event(read, ms: ms) { await record(event, at: now) }
+        if let code = outcome.stepCode { await recordCallStep(host: read.host, name: read.name, code: code, ms: ms) }
         await report(outcome, of: read, ms: ms, at: now)
         return outcome
     }
@@ -169,7 +170,7 @@ extension BrainRuntime {
     /// Updates the waitlist the map read shows. In phase 1 a place in line is only ever "seen,
     /// not owned": shown and logged, never acted on. While in line, the account host's place in
     /// line is read too (ruling R13), once per map read.
-    private func observe(_ outcome: CpReadOutcome) async {
+    func observe(_ outcome: CpReadOutcome) async {
         guard case .ok(_, let body) = outcome else { return }
         freshSessionRefusals = 0
         var inline: String?

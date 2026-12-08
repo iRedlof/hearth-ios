@@ -521,7 +521,7 @@ public struct CpStateStore: Sendable {
             // the last-second re-read is compared without it (see `sameTargetKey`).
             guard operation.target.sameTargetKey == observation.identity.sameTargetKey,
                   operation.action == .stop || selectedQueue(stored, observation: observation),
-                  permits(operation.action, observation: observation, now: now) else {
+                  cpPermits(operation.action, observation: observation, now: now) else {
                 stored.journal!.operation = nil; stored.journal!.actionable = false
                 stored.journal!.feedback = operation.target.sessionID != observation.identity.sessionID ? .sessionChanged : .offerChanged
                 try write(stored)
@@ -858,7 +858,7 @@ public struct CpStateStore: Sendable {
             }
         }
         guard action == .stop || selectedQueue(stored, observation: observation),
-              permits(action, observation: observation, now: now) else {
+              cpPermits(action, observation: observation, now: now) else {
             recordClaimDrop(&stored, origin: origin, action: action, cause: cause, now: now); return .rejected(.detailsChanged)
         }
         let owner = CpOperationOwner(operationID: UUID().uuidString, claimRevision: UUID().uuidString,
@@ -903,7 +903,7 @@ public struct CpStateStore: Sendable {
         guard journal.actionable else { return "Nothing to act on" }
         guard let observation = journal.observation else { return "No reading yet" }
         if action != .stop, !selectedQueue(stored, observation: observation) { return "No live waitlist entry" }
-        if !permits(action, observation: observation, now: now) { return "Offer not ready" }
+        if !cpPermits(action, observation: observation, now: now) { return "Offer not ready" }
         return "Details changed"
     }
 
@@ -965,32 +965,6 @@ public struct CpStateStore: Sendable {
             operation.target.phase, operation.target.deadlineMs, "No automatic retry · Use a current manual action"))
     }
 
-    private func permits(_ action: CpOwnedAction, observation: CpObservation, now: Date) -> Bool {
-        let identity = observation.identity
-        if action == .stop { return identity.sessionID != nil && observation.provider.charging?.canStop == true }
-        guard identity.queueKnown else { return false }
-        switch action {
-        case .join: return identity.phase == "NOT_QUEUED" && identity.sessionID == nil
-        case .resume: return identity.queued && identity.sessionID == nil && identity.phase != "CHARGING"
-        case .legacy: return false
-        case .leave: return identity.queued && identity.sessionID == nil
-        case .unsnooze: return identity.phase == "PASS" && identity.sessionID == nil
-        case .stop: return false // Handled independently of queue readiness above.
-        case .still, .done:
-            return ["CHARGING_FAULT", "DIB_PLUG_OUT"].contains(identity.phase) && identity.token != nil &&
-                identity.deadlineMs.map { Double($0) > now.timeIntervalSince1970 * 1000 } == true
-        case .accept, .snooze:
-            // Require only what the acceptV2 / snoozeV2 requests actually use: the session cookie
-            // and the right offer phase. Those requests carry no device id, port, offer token or
-            // deadline (CpOwnedHTTP.cpOwnedRequest), and Android's cpDispatch demands none either.
-            // Demanding them here is what silently dropped a real ACCEPT_PENDING whose reply did not
-            // echo portNo/duration in the state block. The display still hides an elapsed offer.
-            if action == .accept { return identity.phase == "ACCEPT_PENDING" }
-            return ["ACCEPT_PENDING", "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN"].contains(identity.phase) &&
-                (observation.provider.snoozesLeft ?? 0) > 0
-        }
-    }
-
     /// The stricter rule for automatic steps: the queue must be the saved location's own.
     private func withinSavedLocation(_ stored: Stored, observation: CpObservation) -> Bool {
         guard let location = stored.location else { return false }
@@ -1004,20 +978,8 @@ public struct CpStateStore: Sendable {
 
     private func selectedQueue(_ stored: Stored, observation: CpObservation) -> Bool {
         guard stored.location != nil else { return false }
-        let identity = observation.identity
-        // Join targets the saved location's own stations, so an idle card is "selected" only when the
-        // read names no foreign queue to join into.
-        if identity.phase == "NOT_QUEUED" { return identity.stationIDs.isEmpty }
-        // OWNERSHIP MODEL CHANGE (match Android): a ChargePoint account holds exactly one live
-        // waitlist entry at a time, so the current `user_status` IS the single thing to act on —
-        // whoever created it (this iPhone, the Android app, or ChargePoint's own app). Android gates
-        // Accept/Leave/Snooze/Rejoin only on signed-in + a saved location and never on the saved
-        // station set (ChargePointRepository.cpDispatch), so an entry joined elsewhere whose stations
-        // are not in this phone's saved location stays fully actionable. The old subset/membership
-        // test was what stripped the keys for such entries and silently refused every tap. We still
-        // require the entry to name a real charger (a station or an offered device) so the
-        // account-wide snooze countdown DTO (PASS with no stations and no device) stays non-actionable.
-        return !identity.stationIDs.isEmpty || identity.deviceID != nil
+        // The rule itself is shared with the brain (`cpHasActionableQueue`, ruling P5).
+        return cpHasActionableQueue(observation)
     }
 
     private func credential(_ stored: Stored, authority: CpRequestAuthority, purpose: CpRequestPurpose,

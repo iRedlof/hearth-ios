@@ -20,7 +20,7 @@ from homeassistant.helpers.typing import StateType
 from .const import HEALTH_STATES
 from .coordinator import HearthBrainConfigEntry, HearthBrainCoordinator
 from .entity import HearthBrainEntity
-from .snapshot import count_at, session_age_minutes, text_at, value_at, waitlist_text
+from .snapshot import count_at, flag_at, session_age_minutes, text_at, value_at, waitlist_text
 
 # The coordinator does the polling; entities never update on their own.
 PARALLEL_UPDATES = 0
@@ -44,12 +44,26 @@ def _counter(key: str, *path: str) -> HearthBrainSensorDescription:
     )
 
 
+def _run_attributes(snapshot: Mapping[str, Any]) -> dict[str, StateType]:
+    """The run's scalars, only from a brain whose snapshot has `run` (Phase 2 and later)."""
+    if not isinstance(value_at(snapshot, "run"), Mapping):
+        return {}
+    return {
+        "run_active": flag_at(snapshot, "run", "active"),
+        "run_state": text_at(snapshot, "run", "state"),
+        "run_deadline": text_at(snapshot, "run", "deadline"),
+        "run_source": text_at(snapshot, "run", "source"),
+        "run_auto": flag_at(snapshot, "run", "auto"),
+    }
+
+
 def _waitlist_attributes(snapshot: Mapping[str, Any]) -> dict[str, StateType]:
     return {
         "position": count_at(snapshot, "spot", "position"),
         "building": text_at(snapshot, "spot", "building"),
         "chargers": count_at(snapshot, "spot", "chargers"),
         "joined_at": text_at(snapshot, "spot", "joinedAt"),
+        **_run_attributes(snapshot),
     }
 
 
@@ -59,10 +73,9 @@ def _health(snapshot: Mapping[str, Any]) -> str | None:
 
 
 def _health_attributes(snapshot: Mapping[str, Any]) -> dict[str, StateType]:
-    clock_synced = value_at(snapshot, "clockSynced")
     return {
         "alert": text_at(snapshot, "alert"),
-        "clock_synced": clock_synced if isinstance(clock_synced, bool) else None,
+        "clock_synced": flag_at(snapshot, "clockSynced"),
         "next_sign_in_at": text_at(snapshot, "nextSignInAt"),
         "sign_in_held_until": text_at(snapshot, "signInHeldUntil"),
         "store_problem": text_at(snapshot, "storeProblem"),

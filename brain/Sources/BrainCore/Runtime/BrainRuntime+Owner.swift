@@ -60,19 +60,33 @@ extension BrainRuntime {
     /// 7): the loop's next step, woken at once, picks them up and signs in, so the caller never
     /// waits for ChargePoint. Throws `CredentialStoreError` for empty or oversized values, or when
     /// the file cannot be written.
-    public func saveCredentials(_ c: CpCredentials) async throws {
-        guard try await credentials.save(c) else {
+    ///
+    /// Logged as a `saveCredentials` request (received → Saved, or Failed with the reason); the
+    /// row never carries the email or password.
+    public func saveCredentials(_ c: CpCredentials, source: BrainRequestSource = .dashboard) async throws {
+        let requestId = await receiveEntry(StoreVocabulary.saveCredentials, source: source)
+        let changed: Bool
+        do {
+            changed = try await credentials.save(c)
+        } catch {
+            await finishEntry(requestId, ok: false, label: "Failed", note: Self.saveRefusal(error))
+            throw error
+        }
+        guard changed else {
             await log.info("Credentials saved again unchanged; nothing to do")
+            await finishEntry(requestId, ok: true, label: "Saved", note: "Saved; nothing changed")
             return
         }
         await log.info("New credentials saved; signing in with them")
         clearSignInAlert()
         credentialsChanged = true
+        await finishEntry(requestId, ok: true, label: "Saved", note: "Saved; signing in")
         wakeEarly()
     }
 
     /// Hands credentials saved since the last step to the machine (under the gate, from `step`):
-    /// `reconcile` sees the new revision and signs in. Before boot the boot itself loads them;
+    /// the old session ends (`dropSessionOfOldCredentials`), then `reconcile` sees the new
+    /// revision and signs in. Until this runs, no action is sent (`perform`). Before boot the boot itself loads them;
     /// during a hold the end of the hold reconciles.
     ///
     /// When they cannot be read back, nothing is forgotten: the machine keeps its state (and the
@@ -102,8 +116,25 @@ extension BrainRuntime {
             await log.info("The saved credentials can be read again")
         }
         saved = loaded.credentials
+        // The kept session is the old details' account: it ends before anything else can use it,
+        // during a hold too (the end of the hold signs in with the new ones).
+        await dropSessionOfOldCredentials()
         guard signInState != nil, signInState?.holdUntil == nil else { return }
         await reconcile(at: now, revision: loaded.revision)
+    }
+
+    /// Ends the kept session, which belongs to credentials that are no longer the saved ones, and
+    /// saves that to session.json (so a restart cannot revive it either). Only the bot cookie
+    /// (`datadome`, not tied to an account) is kept; the account's cookies and ids go.
+    func dropSessionOfOldCredentials() async {
+        guard session != .empty else { return }
+        let dataDome = session.jar.cookies["datadome"]
+        let jar = dataDome.map { CpCookieJar().merging(["datadome": $0]) } ?? CpCookieJar()
+        let wasLive = session.isLive
+        await adopt(SessionState(userId: nil, jar: jar, signInIds: []))
+        if wasLive {
+            await log.info("The ChargePoint session of the earlier details is ended; signing in with the new ones")
+        }
     }
 
     /// Test seam (see `credentialsReadHook`).
@@ -112,29 +143,73 @@ extension BrainRuntime {
     }
 
     /// The owner's "Forget": removes the email and password from disk, drops the session, and
-    /// stops signing in until new credentials are saved.
-    public func forgetCredentials() async throws {
-        try await exclusively {
-            try await credentials.forget()
-            saved = nil
-            session = .empty
-            clearSignInAlert()
-            do {
-                try OwnerOnlyFile.remove(paths.session)
-            } catch {
-                await log.error("Could not remove the saved session: \(error)")
-                await record(.error("Saved session could not be removed"), at: clock.now())
-            }
-            await log.info("Credentials forgotten; signing in stops")
-            guard signInState != nil, signInState?.holdUntil == nil else { return }
-            let now = clock.now()
-            let revision = await credentialsRevision(at: now)
-            await perform(await drive(at: now) { state in
-                state.credentialsRevision = revision
-                return state.machine.credentialsForgotten(at: now)
-            })
+    /// stops signing in until new credentials are saved. Logged as a `forgetCredentials` request
+    /// (received → Forgotten, or Failed).
+    public func forgetCredentials(source: BrainRequestSource = .dashboard) async throws {
+        let requestId = await receiveEntry(StoreVocabulary.forgetCredentials, source: source)
+        do {
+            try await exclusively { try await forgetUnderGate() }
+        } catch {
+            await finishEntry(requestId, ok: false, label: "Failed", note: "The credentials could not be removed")
+            throw error
         }
+        await finishEntry(requestId, ok: true, label: "Forgotten", note: "Forgotten; signing in stops")
         wakeEarly()
+    }
+
+    private func forgetUnderGate() async throws {
+        try await credentials.forget()
+        saved = nil
+        session = .empty
+        clearSignInAlert()
+        do {
+            try await landed("session.json") {
+                try OwnerOnlyFile.remove(paths.session, directorySync: config.directorySync)
+            }
+        } catch {
+            await log.error("Could not remove the saved session: \(error)")
+            await record(.error("Saved session could not be removed"), at: clock.now())
+        }
+        await log.info("Credentials forgotten; signing in stops")
+        guard signInState != nil, signInState?.holdUntil == nil else { return }
+        let now = clock.now()
+        let revision = await credentialsRevision(at: now)
+        await perform(await drive(at: now) { state in
+            state.credentialsRevision = revision
+            return state.machine.credentialsForgotten(at: now)
+        })
+    }
+
+    // MARK: - Owner entries that run at once
+
+    /// Records an owner entry that makes no ChargePoint call (saving or forgetting the
+    /// credentials, a settings change) as received, with its "Received from ..." step. Returns nil when the store
+    /// refused it: the entry still runs (the owner's credentials matter more than its row).
+    func receiveEntry(_ command: String, source: BrainRequestSource) async -> UUID? {
+        let requestId = UUID()
+        do {
+            _ = try await store.receive(id: requestId, source: source.rawValue, command: command,
+                                        label: "Received from \(source.title)", at: clock.now())
+            return requestId
+        } catch {
+            await log.error("Could not record the \(command) request: \(error)")
+            return nil
+        }
+    }
+
+    /// Ends an entry's row with one step (`label`) and its note; nothing when it was never recorded.
+    func finishEntry(_ requestId: UUID?, ok: Bool, label: String, note: String) async {
+        guard let requestId else { return }
+        let now = clock.now()
+        await record(.requestStep(id: requestId, label: label, detail: nil, tone: ok ? "ok" : "fail"), at: now)
+        await record(.requestFinished(id: requestId, outcome: ok ? "finished" : "failed", note: note), at: now)
+    }
+
+    /// The note on a refused save: the store's own reason for invalid values (it never quotes
+    /// them), a plain line otherwise.
+    private static func saveRefusal(_ error: any Error) -> String {
+        if case CredentialStoreError.invalid(let reason) = error { return reason }
+        return "The credentials could not be saved"
     }
 
     /// Steps the request through the machine. Returns whether it ended signed in, and its note.

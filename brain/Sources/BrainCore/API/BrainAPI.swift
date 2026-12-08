@@ -4,7 +4,7 @@ import Hummingbird
 
 /// Limits of the internal API.
 public enum BrainAPIPolicy {
-    /// The largest request body accepted (credentials and commands); larger is 413.
+    /// The largest request body accepted (credentials, commands and settings); larger is 413.
     public static let maxBodyBytes = 4096
     /// `GET /v1/requests?limit=`: the accepted range and the default.
     public static let requestsLimit = 1...500
@@ -13,10 +13,18 @@ public enum BrainAPIPolicy {
     public static let requestFilters: Set<String> = ["all", "failed", "dropped"]
     /// The only route without the bearer.
     public static let healthPath = "/v1/health"
-    /// The only command phase 1 runs; every other known command is refused as watch-only.
-    public static let signInCommand = StoreVocabulary.signIn
+    /// The 409 refusals of `POST /v1/command`.
+    public static let watchOnly = "watch-only"
+    public static let noLocation = "no-location"
+    public static let notSignedIn = "not-signed-in"
+    /// Auto's commands, until Auto exists.
+    public static let notYet = "not-yet"
     /// Where a command may come from (an "auto" request is the brain's own, never the API's).
     public static let commandSources: Set<BrainRequestSource> = [.iphone, .dashboard]
+    /// Any failed public stations read: no HTTP code or ChargePoint text is passed on.
+    public static let chargePointUnavailable = "chargepoint unavailable"
+    /// A settings change before boot has loaded the saved settings.
+    public static let brainStarting = "brain starting"
 }
 
 /// The brain's internal JSON API (spec §5.4), reached only by the `hearth_brain` integration over
@@ -24,13 +32,38 @@ public enum BrainAPIPolicy {
 ///
 /// - `GET /v1/snapshot`: the dashboard's `BrainSnapshot` (`SnapshotJSON`).
 /// - `GET /v1/requests?filter=all|failed|dropped&limit=1..500`: `{"requests": [BrainRequest]}`.
-/// - `POST /v1/command`: only `signIn` is run (202 `{"requestId"}`, recorded in the store before
-///   the reply; an id the store already has is 202 again and never run twice); any other known
-///   command is 409 `{"error":"watch-only"}`; anything else is 400. Request ids are lowercase on
-///   the wire and accepted in any case.
+/// - `POST /v1/command` `{"command", "source", "requestId", "minutes"?, "target"?}` takes a
+///   postable command (`StoreVocabulary.postable`; any other word is 400). Each one run answers
+///   202 `{"requestId"}` once its request row is in the store; an id the store already has is 202
+///   again and never run twice, checked before the 409/429/503 gates (a retry after a lost 202).
+///   Request ids are lowercase on the wire and accepted in any case.
+///   - `signIn` and the acting commands (join, leave, accept, snooze, rejoin, still, done) are
+///     queued and run one at a time. While watch-only is on (or not yet known, before boot) an
+///     acting command is 409 `{"error":"watch-only"}`; `join` with no saved location is 409
+///     `{"error":"no-location"}`. `snooze` needs `minutes` 15, 30 or 60, and no other command
+///     takes it (else 400). accept, snooze, rejoin, still and done may name the `target` the
+///     owner was shown, `{phase, stationIds?, deviceId?}` (at most 50 whole-number ids, else
+///     400): when ChargePoint shows something else, nothing is sent.
+///   - `watchOnlyOn` / `watchOnlyOff` are applied at once, before the reply. Off needs the brain
+///     booted (else 503 `{"error":"brain starting"}`) and signed in with saved credentials
+///     (else 409 `{"error":"not-signed-in"}`); on before boot is remembered.
+///   - `autoOn` / `autoOff` are 409 `{"error":"not-yet"}` until Auto exists.
 /// - `POST /v1/credentials` saves the ChargePoint email and password and answers 204 at once; the
-///   runtime's loop then signs in with them. `DELETE /v1/credentials` forgets them (204). Neither
-///   ever echoes or logs a value.
+///   runtime's loop then signs in with them. `DELETE /v1/credentials` forgets them (204). Each is
+///   logged as a `saveCredentials` / `forgetCredentials` request row. Neither ever echoes or logs
+///   a value.
+/// - `GET /v1/locations?lat=&lon=`: the ChargePoint sites near a point, from the public station
+///   map with no session (ruling P3): `{"locations":[{id, name, address, chargers, deviceIds,
+///   bounds}]}`, `[]` in an empty area. `lat` -90...90 and `lon` -180...180, plain decimals, else
+///   400; any ChargePoint failure is 502 `{"error":"chargepoint unavailable"}`; one search at a
+///   time and at most `LocationPolicy.maxSearches` a minute, else 429. The call is a map-host
+///   call event.
+/// - `PUT /v1/settings` with any of `{location, acceptMode, alerts}` answers 200 with the
+///   settings now in force. `location` is null (none) or `{"id"}` of a site offered by a search
+///   in the last hour (else 409 `{"error":"unknown-location"}`); during a run the location may
+///   not change or be cleared (409 `{"error":"run-active"}`). A body naming `watchOnly` is 400:
+///   that is changed only by its logged commands. Before boot, 503 `{"error":"brain starting"}`.
+///   Each change, and each refused body, is a `saveSettings` request row.
 /// - `GET /v1/health`: `{"ok":true,"version":...}`.
 ///
 /// Reads go through the `EventStore` actor and the runtime; the API opens no database
@@ -70,6 +103,8 @@ public struct BrainAPI: Sendable {
         router.post("/v1/command") { request, _ in await self.command(request) }
         router.post("/v1/credentials") { request, _ in await self.saveCredentials(request) }
         router.delete("/v1/credentials") { _, _ in await self.forgetCredentials() }
+        router.get("/v1/locations") { request, _ in await self.locations(request) }
+        router.put("/v1/settings") { request, _ in await self.changeSettings(request) }
         return router
     }
 
@@ -109,33 +144,98 @@ public struct BrainAPI: Sendable {
         case .failure(let refused): return await refusal(refused.status, refused.message)
         case .success(let input): parsed = input
         }
-        guard parsed.command == BrainAPIPolicy.signInCommand else {
-            await log.info("Refused \(parsed.command) from the API: the brain is watch-only")
-            return await refusal(.conflict, "watch-only")
+        let kind = parsed.kind
+        if BrainCommandKind.auto.contains(kind) {
+            await log.info("Refused \(kind.rawValue) from the API: Auto isn't available yet")
+            return await refusal(.conflict, BrainAPIPolicy.notYet)
         }
-        guard let source = parsed.source, let requestId = parsed.requestId else {
+        // A retry of an id already received (its 202 was lost) is 202 again before any gate that
+        // may have closed since: a full queue, watch-only turned on, the brain restarting.
+        if let command = parsed.command, await alreadyReceived(command) {
+            return await json(.accepted, AcceptedJSON(requestId: command.requestId))
+        }
+        if kind.action != nil, await !runtime.actsAllowed {
+            await log.info("Refused \(kind.rawValue) from the API: the brain is watch-only")
+            return await refusal(.conflict, BrainAPIPolicy.watchOnly)
+        }
+        guard let command = parsed.command else {
             return await refusal(.badRequest, parsed.problem ?? "Invalid command")
         }
+        if BrainCommandKind.watchOnly.contains(kind) { return await watchOnly(command) }
+        if kind == .join, await runtime.settings.location == nil {
+            await log.info("Refused join \(wire(command.requestId)): no location is saved")
+            return await refusal(.conflict, BrainAPIPolicy.noLocation)
+        }
+        return await receiveAndQueue(command)
+    }
+
+    /// Whether the store already has this command's id. A failed look is not a duplicate: the
+    /// receive below decides (it refuses a duplicate itself).
+    private func alreadyReceived(_ command: BrainCommand) async -> Bool {
+        let name = "\(command.kind.rawValue) \(wire(command.requestId))"
+        do {
+            guard try await store.hasRequest(command.requestId) else { return false }
+        } catch {
+            await log.error("Could not look up \(name): \(error)")
+            return false
+        }
+        await log.info("\(name) was already received; not run again")
+        return true
+    }
+
+    /// The durable receive before the 202 (the request row is in the store first), then the queue.
+    /// An id the store already has is 202 again with the same id, and never run twice.
+    private func receiveAndQueue(_ command: BrainCommand) async -> Response {
+        let name = "\(command.kind.rawValue) \(wire(command.requestId))"
         guard await commands.reserve() else {
-            await log.warning("Refused signIn \(wire(requestId)): too many commands waiting")
+            await log.warning("Refused \(name): too many commands waiting")
             return await refusal(.tooManyRequests, "Too many commands waiting; try again shortly")
         }
         let fresh: Bool
         do {
-            fresh = try await runtime.acceptSignIn(requestId: requestId, source: source)
+            fresh = try await runtime.acceptCommand(command)
         } catch {
             await commands.release()
-            await log.error("Could not record signIn \(wire(requestId)): \(error)")
+            await log.error("Could not record \(name): \(error)")
             return await refusal(.internalServerError, "The request could not be recorded")
         }
         if fresh {
-            await commands.enqueue(BrainCommand(requestId: requestId, source: source))
-            await log.info("Accepted signIn \(wire(requestId)) from \(source.rawValue)")
+            await commands.enqueue(command)
+            await log.info("Accepted \(name) from \(command.source.rawValue)")
         } else {
             await commands.release()
-            await log.info("signIn \(wire(requestId)) was already received; not run again")
+            await log.info("\(name) was already received; not run again")
         }
-        return await json(.accepted, AcceptedJSON(requestId: requestId))
+        return await json(.accepted, AcceptedJSON(requestId: command.requestId))
+    }
+
+    /// `watchOnlyOn` / `watchOnlyOff`: received durably, then applied at once (not behind queued
+    /// actions), so the request row is finished by the 202.
+    private func watchOnly(_ command: BrainCommand) async -> Response {
+        let name = "\(command.kind.rawValue) \(wire(command.requestId))"
+        switch await runtime.watchOnlyRefusal(command.kind == .watchOnlyOn) {
+        case .starting?:
+            await log.info("Refused \(name): the brain is starting")
+            return await refusal(.serviceUnavailable, BrainAPIPolicy.brainStarting)
+        case .notSignedIn?:
+            await log.info("Refused \(name): the brain is not signed in to ChargePoint")
+            return await refusal(.conflict, BrainAPIPolicy.notSignedIn)
+        case nil:
+            break
+        }
+        let fresh: Bool
+        do {
+            fresh = try await runtime.acceptCommand(command)
+        } catch {
+            await log.error("Could not record \(name): \(error)")
+            return await refusal(.internalServerError, "The request could not be recorded")
+        }
+        if fresh {
+            await runtime.runWatchOnly(command)
+        } else {
+            await log.info("\(name) was already received; not run again")
+        }
+        return await json(.accepted, AcceptedJSON(requestId: command.requestId))
     }
 
     private func saveCredentials(_ request: Request) async -> Response {
@@ -162,6 +262,48 @@ public struct BrainAPI: Sendable {
         } catch {
             await log.error("The credentials could not be forgotten: \(error)")
             return await refusal(.internalServerError, "The credentials could not be removed")
+        }
+    }
+
+    private func locations(_ request: Request) async -> Response {
+        let point: (lat: Double, lon: Double)
+        switch APIInput.coordinates(request.uri.queryParameters) {
+        case .failure(let refused): return await refusal(refused.status, refused.message)
+        case .success(let value): point = value
+        }
+        switch await runtime.discoverLocations(lat: point.lat, lon: point.lon) {
+        case .found(let offers):
+            return await json(.ok, LocationsJSON(locations: offers.map(OfferedLocationJSON.init)))
+        case .unavailable:
+            return await refusal(.badGateway, BrainAPIPolicy.chargePointUnavailable)
+        case .busy:
+            return await refusal(.tooManyRequests, "A search is already running; try again shortly")
+        case .tooMany:
+            return await refusal(.tooManyRequests, "Too many searches; try again in a minute")
+        }
+    }
+
+    private func changeSettings(_ request: Request) async -> Response {
+        let change: SettingsChange
+        switch await APIInput.settingsChange(from: request) {
+        case .failure(let refused):
+            // Logged for the audit trail; the note is the brain's rule, never the body.
+            await runtime.recordRefusedSettings(note: refused.note ?? refused.message)
+            return await refusal(refused.status, refused.message)
+        case .success(let value): change = value
+        }
+        do {
+            let settings = try await runtime.changeSettings(change)
+            return await json(.ok, SettingsJSON(settings: settings))
+        } catch is BrainStarting {
+            return await refusal(.serviceUnavailable, BrainAPIPolicy.brainStarting)
+        } catch SettingsChangeError.unknownLocation {
+            return await refusal(.conflict, "unknown-location")
+        } catch SettingsChangeError.runActive {
+            return await refusal(.conflict, "run-active")
+        } catch {
+            await log.error("The settings from the API could not be saved: \(error)")
+            return await refusal(.internalServerError, BrainRuntime.settingsNotSavedNote)
         }
     }
 

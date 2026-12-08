@@ -5,11 +5,23 @@ Assistant, so your phone doesn't have to.
 
 ## What it does
 
-For now it only **watches**. It signs in to ChargePoint as you, reads where you are on the
-waitlist and how your charging is going, and keeps a history of what happened.
+It signs in to ChargePoint as you, reads where you are on the waitlist and how your charging is
+going, and keeps a history of everything it does.
 
-It never acts for you. It doesn't join or leave the waitlist, accept a spot, snooze, or stop a
-charge. Do all of that in the ChargePoint app, as you do today.
+**Watch-only is on by default.** It stays on after you install or update the add-on. While it's
+on, the brain only reads: it doesn't join or leave the waitlist, accept a spot or snooze. Do those
+in the ChargePoint app, as you do today.
+
+If you turn **watch-only off** (on the Hearth Brain page, while the brain is signed in), the brain
+may then, when you ask it to:
+- join or leave the waitlist;
+- accept or snooze an offer;
+- rejoin after a snooze;
+- answer ChargePoint's "still here?" and "done?" questions.
+
+Before each action it re-checks your waitlist, and it never sends the same action twice. It
+doesn't stop a charge. Auto (accepting or snoozing for you) isn't available in this version. Turn
+watch-only back on at any time to stop it acting.
 
 It has no web page of its own and opens no port on your network. Home Assistant talks to it
 inside Home Assistant, and you see it on the **Hearth Brain** page of your Hearth dashboard.
@@ -44,7 +56,7 @@ Before you start:
 
 The add-on's **Log** tab should show, in this order:
 
-- `Hearth Brain 0.1.0 starting (watch-only)`.
+- `Hearth Brain 0.2.0 starting (watch-only)`.
 - The rights the brain gives up as it starts. Usually no line is shown: the brain dropped every
   special right. On a Home Assistant whose kernel is newer than the image, you see
   `hearth-brain-start: setpriv cannot drop "all" capabilities here; dropping the N it knows`.
@@ -108,12 +120,24 @@ Hearth Brain integration's settings, and Home Assistant backups include those. K
 backups as private as your Home Assistant. The brain makes a new key when it starts without
 one, and sends it to Home Assistant, so a restored old key is replaced.
 
-Two small files **are** kept in backups, on purpose:
+A few small files **are** kept in backups, on purpose:
 
 - `signin.json` remembers when the brain last tried to sign in. With it, restoring a backup
   doesn't simply forget the 5-tries-an-hour limit.
 - `device.json` holds the brain's device ID. With it, ChargePoint keeps seeing the same device
   after a restore, not a new one.
+- `settings.json` holds your settings: watch-only, the location, the accept mode and the
+  alerts.
+- `run.json` holds the run the brain is managing, if there is one.
+
+If `settings.json` is damaged, the brain keeps it as `settings.json.corrupt`, says so once in
+the **Log** tab, and goes on watch-only with the default settings until you save them again.
+If `run.json` is damaged, it is kept as `run.json.corrupt` and there is no run (Auto is off).
+A file the brain can't read, or one written by a newer version of the add-on, is left where it
+is; the brain is then watch-only with no run until the file is saved again. Before it saves
+over a newer version's file, it keeps that file as `settings.json.newer` (or `run.json.newer`).
+If turning watch-only on can't be saved (a full disk), the old `settings.json` is set aside as
+`settings.json.unsaved`, so the brain is still watch-only after a restart.
 
 A restored `signin.json` is only as recent as its backup: sign-ins made after that backup are
 not in it, so for up to an hour the brain can under-count them. **After a restore, wait an hour

@@ -19,6 +19,7 @@ from homeassistant.setup import async_setup_component
 from custom_components.hearth_brain.config_flow import confirming_user_id
 from custom_components.hearth_brain.const import (
     CONF_ALLOWED_USERS,
+    CONF_NOTIFY_SERVICE,
     DOMAIN,
     ISSUE_SECRET_MISMATCH,
     ISSUE_WRONG_ADDON,
@@ -35,6 +36,7 @@ from .helpers import (
     AiohttpClientMocker,
     MockConfigEntry,
     assert_never_logged,
+    async_mock_service,
     bearer_of,
     make_entry,
     setup_entry,
@@ -503,6 +505,75 @@ async def test_options_flow_refuses_a_system_user_and_an_empty_list(
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {CONF_ALLOWED_USERS: "no_users"}
     assert entry.options == {CONF_ALLOWED_USERS: [hass_admin_user.id]}
+
+
+def _notify_selector(result: dict[str, Any]) -> tuple[Any, Any]:
+    schema = result["data_schema"].schema
+    return next((key, value) for key, value in schema.items() if key == CONF_NOTIFY_SERVICE)
+
+
+async def test_options_flow_offers_the_notify_services_and_saves_one(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Ruling P4: one notify.* service may also get each alert; it stays optional."""
+    for service in ("mobile_app_phone", "family", "send_message", "persistent_notification"):
+        async_mock_service(hass, "notify", service)
+    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    entry = make_entry([hass_admin_user.id])
+    await setup_entry(hass, entry)
+
+    result = dict(await hass.config_entries.options.async_init(entry.entry_id))
+    key, selector = _notify_selector(result)
+    offered = [option["value"] for option in selector.config["options"]]
+    assert offered == ["family", "mobile_app_phone"]
+    assert [option["label"] for option in selector.config["options"]] == [
+        "notify.family",
+        "notify.mobile_app_phone",
+    ]
+    assert (key.description or {}).get("suggested_value") is None
+
+    result = dict(
+        await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {CONF_ALLOWED_USERS: [hass_admin_user.id], CONF_NOTIFY_SERVICE: "mobile_app_phone"},
+        )
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == {
+        CONF_ALLOWED_USERS: [hass_admin_user.id],
+        CONF_NOTIFY_SERVICE: "mobile_app_phone",
+    }
+
+    # Next time it is suggested, and leaving it out clears it.
+    result = dict(await hass.config_entries.options.async_init(entry.entry_id))
+    key, _ = _notify_selector(result)
+    assert key.description == {"suggested_value": "mobile_app_phone"}
+    result = dict(
+        await hass.config_entries.options.async_configure(
+            result["flow_id"], {CONF_ALLOWED_USERS: [hass_admin_user.id]}
+        )
+    )
+    assert entry.options == {CONF_ALLOWED_USERS: [hass_admin_user.id]}
+
+
+async def test_options_flow_refuses_an_unoffered_notify_service(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    async_mock_service(hass, "notify", "send_message")
+    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    entry = make_entry([hass_admin_user.id], notify_service="mobile_app_gone")
+    await setup_entry(hass, entry)
+
+    result = dict(await hass.config_entries.options.async_init(entry.entry_id))
+    # A saved service that is gone is not suggested.
+    key, _ = _notify_selector(result)
+    assert key.description is None
+    for service in ("send_message", "mobile_app_gone"):
+        with pytest.raises(InvalidData):
+            await hass.config_entries.options.async_configure(
+                result["flow_id"],
+                {CONF_ALLOWED_USERS: [hass_admin_user.id], CONF_NOTIFY_SERVICE: service},
+            )
 
 
 def _offered_user_ids(result: dict[str, Any]) -> set[str]:

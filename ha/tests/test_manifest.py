@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import struct
 from pathlib import Path
 
 from custom_components.hearth_brain.const import ADDON_SLUG, HEALTH_STATES
@@ -11,6 +12,16 @@ from custom_components.hearth_brain.const import ADDON_SLUG, HEALTH_STATES
 HA_DIR = Path(__file__).parent.parent
 COMPONENT = HA_DIR / "custom_components" / "hearth_brain"
 REPO = HA_DIR.parent
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def png_size(path: Path) -> tuple[int, int]:
+    """Width and height from a PNG's IHDR chunk (the first chunk, right after the signature)."""
+    head = path.read_bytes()[:24]
+    assert head[:8] == PNG_SIGNATURE, f"{path.name} is not a PNG"
+    assert head[12:16] == b"IHDR"
+    width, height = struct.unpack(">II", head[16:24])
+    return width, height
 
 
 def test_manifest_has_the_planned_keys() -> None:
@@ -18,7 +29,7 @@ def test_manifest_has_the_planned_keys() -> None:
 
     assert manifest["domain"] == "hearth_brain"
     assert manifest["name"] == "Hearth Brain"
-    assert manifest["version"] == "0.1.0"
+    assert manifest["version"] == "0.2.0"
     assert manifest["config_flow"] is True
     assert manifest["iot_class"] == "local_polling"
     assert manifest["integration_type"] == "service"
@@ -69,3 +80,32 @@ def test_the_confirm_step_shows_the_add_on_slug() -> None:
     confirm = config["step"]["hassio_confirm"]
     assert "from the {name} add-on ({slug})" in confirm["description"]
     assert "{slug}" in confirm["title"]
+
+
+def test_brand_icon_ships_with_the_integration() -> None:
+    """Home Assistant 2026.10 serves a custom integration's brand/ folder (loader has_branding)."""
+    brand = COMPONENT / "brand"
+
+    assert png_size(brand / "icon.png") == (256, 256)
+    assert png_size(brand / "icon@2x.png") == (512, 512)
+
+
+def test_every_sensor_attribute_and_option_is_translated() -> None:
+    from custom_components.hearth_brain.const import (  # noqa: PLC0415
+        CONF_ALLOWED_USERS,
+        CONF_NOTIFY_SERVICE,
+    )
+    from custom_components.hearth_brain.sensor import SENSORS  # noqa: PLC0415
+
+    from .helpers import snapshot  # noqa: PLC0415
+
+    strings = json.loads((COMPONENT / "strings.json").read_text())
+    sensors = strings["entity"]["sensor"]
+    for description in SENSORS:
+        if description.attributes is None:
+            continue
+        keys = set(description.attributes(snapshot()))
+        assert keys <= set(sensors[description.key]["state_attributes"]), description.key
+    init = strings["options"]["step"]["init"]
+    assert set(init["data"]) == {CONF_ALLOWED_USERS, CONF_NOTIFY_SERVICE}
+    assert set(init["data_description"]) == set(init["data"])

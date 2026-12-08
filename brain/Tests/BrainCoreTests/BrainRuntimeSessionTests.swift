@@ -214,11 +214,14 @@ import Testing
         let config = BrainRuntimeConfig(dataDirectory: dir, timeZone: losAngeles, clockSync: ManualClockSync(false),
                                         logSink: LogCapture().sink)
 
-        let runtime = BrainRuntime.production(
-            store: store, credentials: CredentialStore(path: dir.appendingPathComponent("credentials.json"), secrets: secrets),
-            udid: StubAccount.udid, secrets: secrets, config: config)
+        let synced = try await withCpHTTP { http in
+            let runtime = BrainRuntime.production(
+                store: store, credentials: CredentialStore(path: dir.appendingPathComponent("credentials.json"), secrets: secrets),
+                udid: StubAccount.udid, secrets: secrets, http: http, config: config)
+            return await runtime.snapshot().clockSynced
+        }
 
-        #expect(await runtime.snapshot().clockSynced == false)
+        #expect(synced == false)
     }
 
     @Test func snapshotCarriesTheDashboardShape() async throws {
