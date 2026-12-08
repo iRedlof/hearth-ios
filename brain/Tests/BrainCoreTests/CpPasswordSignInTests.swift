@@ -137,6 +137,24 @@ private let loginURL = URL(string: "https://account.chargepoint.com/account/v2/d
         }
     }
 
+    @Test(arguments: ["", "dd;x=1", "dd,x=1", "dd\r\nX-Injected: 1", "dd\nx", "dd x", "dd\"x", "dd\\x"])
+    func anUnsafeDataDomeValueIsNotSent(value: String) async throws {
+        let jar = try JSONDecoder().decode(CpCookieJar.self, from: JSONEncoder().encode(["cookies": ["datadome": value]]))
+        let fake = FakeTransport.replying(200, body: #"{"sessionId":"S","user":{"userId":42}}"#)
+        _ = await cpPasswordSignIn(fakeCreds, udid: fakeUdid, transport: fake.transport, jar: jar)
+        let request = try #require(fake.requests.only)
+        #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
+    }
+
+    @Test func aSafeDataDomeValueIsSentVerbatim() async throws {
+        let value = "Ab9~_-.Q%3D=="
+        let jar = try JSONDecoder().decode(CpCookieJar.self, from: JSONEncoder().encode(["cookies": ["datadome": value]]))
+        let fake = FakeTransport.replying(200, body: #"{"sessionId":"S","user":{"userId":42}}"#)
+        _ = await cpPasswordSignIn(fakeCreds, udid: fakeUdid, transport: fake.transport, jar: jar)
+        let request = try #require(fake.requests.only)
+        #expect(request.value(forHTTPHeaderField: "Cookie") == "datadome=\(value)")
+    }
+
     @Test func tooLargeReplyIsFailed() async {
         let fake = FakeTransport { _ in throw CpNoRedirectTransportError.replyTooLarge }
         let result = await cpPasswordSignIn(fakeCreds, udid: fakeUdid, transport: fake.transport)

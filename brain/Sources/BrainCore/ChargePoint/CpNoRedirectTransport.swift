@@ -6,7 +6,8 @@ import HearthCore
 
 /// Limits of `cpNoRedirectTransport`.
 public enum CpNoRedirect {
-    /// The whole call (connect, send, wait, read) must finish within this many seconds.
+    /// The whole call (connect, send, wait, read) must finish within this many seconds. Enforced in
+    /// Swift on every platform: swift-corelibs-foundation ignores `timeoutIntervalForResource`.
     public static let resourceTimeout: TimeInterval = 30
     /// A reply body larger than this is refused (`CpNoRedirectTransportError.replyTooLarge`).
     public static let maxReplyBytes = 1_048_576
@@ -27,11 +28,21 @@ public enum CpNoRedirectTransportError: Error, Sendable, Equatable {
 /// delegate) both treat `nil` as "deliver the redirect response as final". Proven over a loopback
 /// socket on both platforms by `CpNoRedirectTransportTests`.
 ///
-/// The call has an overall deadline (`CpNoRedirect.resourceTimeout`), refuses a body over
-/// `CpNoRedirect.maxReplyBytes`, and returns (throwing `CancellationError`) as soon as its Swift task
-/// is cancelled, whatever URLSession does afterwards.
-public let cpNoRedirectTransport: CpClient.Transport = { request in
-    try await CpNoRedirectCall().run(request)
+/// Limits, identical on Darwin and Linux:
+/// - Overall deadline `CpNoRedirect.resourceTimeout`: a Swift sleeper task fails the call with
+///   `URLError(.timedOut)` and cancels the URLSession task when it elapses. This is the authority;
+///   URLSession's own `timeoutIntervalForResource` is a no-op on Linux, where only an idle timer
+///   (`request.timeoutInterval`, reset by every byte) exists, so a trickling server could otherwise
+///   hold the call open forever.
+/// - Idle timeout `request.timeoutInterval` (URLSession's per-request timer).
+/// - Reply bodies over `CpNoRedirect.maxReplyBytes` are refused.
+/// - Cancelling the Swift task returns at once (throwing `CancellationError`), whatever URLSession
+///   does afterwards.
+public let cpNoRedirectTransport: CpClient.Transport = cpNoRedirectTransport(deadline: CpNoRedirect.resourceTimeout)
+
+/// The same transport with another overall deadline (tests use a short one).
+func cpNoRedirectTransport(deadline: TimeInterval) -> CpClient.Transport {
+    { request in try await CpNoRedirectCall().run(request, deadline: deadline) }
 }
 
 private final class CpNoRedirectCall: NSObject, URLSessionDataDelegate, @unchecked Sendable {
@@ -40,7 +51,7 @@ private final class CpNoRedirectCall: NSObject, URLSessionDataDelegate, @uncheck
     private let lock = NSLock()
     private var body = Data()
 
-    func run(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    func run(_ request: URLRequest, deadline: TimeInterval) async throws -> (Data, HTTPURLResponse) {
         try Task.checkCancellation()
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
@@ -48,13 +59,19 @@ private final class CpNoRedirectCall: NSObject, URLSessionDataDelegate, @uncheck
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.timeoutIntervalForRequest = min(max(request.timeoutInterval, 1), CpNoRedirect.resourceTimeout)
-        configuration.timeoutIntervalForResource = CpNoRedirect.resourceTimeout
+        configuration.timeoutIntervalForRequest = max(request.timeoutInterval, 1)
         // The session retains its delegate (self) until invalidated, which `defer` does once the call ends.
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         let task = session.dataTask(with: request)
         let outcome = self.outcome
+        let nanoseconds = UInt64(max(deadline, 0) * 1_000_000_000)
+        let sleeper = Task {
+            try await Task.sleep(nanoseconds: nanoseconds)
+            outcome.complete(.failure(URLError(.timedOut)))
+            task.cancel()
+        }
+        defer { sleeper.cancel() }
         return try await withTaskCancellationHandler {
             task.resume()
             return try await outcome.wait()

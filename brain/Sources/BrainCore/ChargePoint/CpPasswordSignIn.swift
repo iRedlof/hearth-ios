@@ -99,7 +99,7 @@ func cpSignInRequest(_ c: CpCredentials, udid: String, loginURL: URL, dataDome: 
     request.setValue(CpSignIn.userAgent, forHTTPHeaderField: "User-Agent")
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("application/json", forHTTPHeaderField: "Accept")
-    if let dataDome, !dataDome.isEmpty { request.setValue("datadome=\(dataDome)", forHTTPHeaderField: "Cookie") }
+    if let dataDome, cpIsCookieValue(dataDome) { request.setValue("datadome=\(dataDome)", forHTTPHeaderField: "Cookie") }
     request.httpBody = try JSONEncoder().encode(SignInBody(deviceData: .init(udid: udid), username: c.email,
                                                            password: c.password))
     return request
@@ -130,6 +130,15 @@ private func cpSignInResult(data: Data, response: HTTPURLResponse, loginURL: URL
         return .rejected(httpCode: status)
     default:
         return .failed(reason: "ChargePoint replied \(status)")
+    }
+}
+
+/// RFC 6265 `cookie-value` without quotes: one or more cookie-octets (printable ASCII except space,
+/// `"`, `,`, `;` and `\`). Anything else (empty, CR/LF, separators) is not sent, so a stored value
+/// can never inject a second cookie or header.
+func cpIsCookieValue(_ value: String) -> Bool {
+    !value.isEmpty && value.unicodeScalars.allSatisfy { scalar in
+        (0x21...0x7E).contains(scalar.value) && !"\",;\\".unicodeScalars.contains(scalar)
     }
 }
 

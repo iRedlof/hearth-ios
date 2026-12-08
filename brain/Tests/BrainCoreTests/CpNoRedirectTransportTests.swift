@@ -92,7 +92,7 @@ import Testing
     /// returned within `within` seconds of the cancel (a hung call never returns; we don't await it).
     private static func returnsAfterCancel(cancelAfter: TimeInterval, within: TimeInterval,
                                            _ call: @escaping @Sendable () async throws -> Void) async throws -> Bool {
-        let done = Flag()
+        let done = CallDoneFlag()
         let task = Task { defer { done.set() }; try await call() }
         if cancelAfter > 0 { try await Task.sleep(nanoseconds: UInt64(cancelAfter * 1e9)) }
         task.cancel()
@@ -141,8 +141,59 @@ import Testing
         #expect(data.count == CpNoRedirect.maxReplyBytes)
     }
 
-    @Test func theSessionHasAnOverallDeadline() {
+    @Test func theDefaultDeadlineIsThirtySeconds() {
         #expect(CpNoRedirect.resourceTimeout == 30)
+    }
+
+    @Test func aTricklingReplyHitsTheOverallDeadline() async throws {
+        // One byte every 0.2 s keeps every idle timer alive (request timeout 5 s); the body would
+        // take 12 s. Only the overall deadline (1 s here) can end the call.
+        let server = try LoopbackHTTPServer { _, _ in
+            .init(status: 200, body: String(repeating: "a", count: 60), trickle: 0.2)
+        }
+        defer { server.stop() }
+        let started = Date()
+        do {
+            _ = try await cpNoRedirectTransport(deadline: 1)(Self.request(server.port, timeout: 5))
+            Issue.record("a trickling reply should time out")
+        } catch let error as URLError {
+            #expect(error.code == .timedOut)
+        }
+        #expect(Date().timeIntervalSince(started) < 4)
+    }
+
+    @Test func aReplyWithinTheDeadlineIsRead() async throws {
+        let server = try LoopbackHTTPServer { _, _ in
+            .init(status: 200, body: String(repeating: "a", count: 3), trickle: 0.1)
+        }
+        defer { server.stop() }
+        let (data, response) = try await cpNoRedirectTransport(deadline: 5)(Self.request(server.port))
+        #expect(response.statusCode == 200)
+        #expect(data.count == 3)
+    }
+
+    @Test func theDataDomeCookieCrossesTheWire() async throws {
+        let server = try LoopbackHTTPServer { _, _ in
+            .init(status: 200, body: #"{"sessionId":"S","user":{"userId":42}}"#)
+        }
+        defer { server.stop() }
+        var jar = CpCookieJar()
+        jar.absorb(HTTPURLResponse(url: URL(string: "https://account.chargepoint.com/")!, statusCode: 200,
+                                   httpVersion: "HTTP/1.1", headerFields: [
+            "Set-Cookie": "coulomb_sess=fake-coulomb; Path=/, auth-session=fake-auth; Path=/, datadome=fake-dd; Path=/",
+        ])!)
+        let login = URL(string: "http://127.0.0.1:\(server.port)/login")!
+
+        let result = await cpPasswordSignIn(CpCredentials(email: "person@example.invalid", password: "fake-password"),
+                                            udid: "fake-udid", loginURL: login, transport: cpNoRedirectTransport,
+                                            jar: jar)
+
+        #expect(result == .signedIn(session: "S", userId: 42, cookies: [:]))
+        let head = try #require(server.heads.only)
+        let cookies = head.components(separatedBy: "\r\n").filter { $0.lowercased().hasPrefix("cookie:") }
+        #expect(cookies.count == 1)
+        #expect(cookies.first?.dropFirst("cookie:".count).trimmingCharacters(in: .whitespaces) == "datadome=fake-dd")
+        #expect(!head.contains("fake-coulomb") && !head.contains("fake-auth"))
     }
 
     @Test func aStuckClientDoesNotHangTheServer() async throws {
@@ -181,7 +232,7 @@ import Testing
     }
 }
 
-final class Flag: @unchecked Sendable {
+private final class CallDoneFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false
     func set() { lock.lock(); value = true; lock.unlock() }

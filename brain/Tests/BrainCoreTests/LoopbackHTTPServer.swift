@@ -15,6 +15,8 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         var body: String = ""
         /// Seconds to wait before answering (to hold a request in flight).
         var delay: TimeInterval = 0
+        /// When set, the body is written one byte at a time, this many seconds apart.
+        var trickle: TimeInterval?
     }
 
     let port: UInt16
@@ -22,6 +24,7 @@ final class LoopbackHTTPServer: @unchecked Sendable {
     private let route: @Sendable (_ path: String, _ port: UInt16) -> Reply
     private let lock = NSLock()
     private var seen: [String] = []
+    private var seenHeads: [String] = []
     private var stopped = false
     private let finished = DispatchSemaphore(value: 0)
 
@@ -57,6 +60,12 @@ final class LoopbackHTTPServer: @unchecked Sendable {
     var paths: [String] {
         lock.lock(); defer { lock.unlock() }
         return seen
+    }
+
+    /// The raw request line and header block of every request received so far, in order.
+    var heads: [String] {
+        lock.lock(); defer { lock.unlock() }
+        return seenHeads
     }
 
     func stop() {
@@ -119,24 +128,32 @@ final class LoopbackHTTPServer: @unchecked Sendable {
             guard count > 0 else { break }
             bodyCount += count
         }
-        lock.lock(); seen.append(path); lock.unlock()
+        lock.lock(); seen.append(path); seenHeads.append(head); lock.unlock()
 
         let reply = route(path, port)
         if reply.delay > 0 { Thread.sleep(forTimeInterval: reply.delay) }
         var text = "HTTP/1.1 \(reply.status) Test\r\n"
         for (name, value) in reply.headers { text += "\(name): \(value)\r\n" }
-        text += "Content-Length: \(reply.body.utf8.count)\r\nConnection: close\r\n\r\n\(reply.body)"
-        write(connection, text)
+        text += "Content-Length: \(reply.body.utf8.count)\r\nConnection: close\r\n\r\n"
+        guard let trickle = reply.trickle else { write(connection, text + reply.body); return }
+        guard write(connection, text) else { return }
+        for byte in reply.body {
+            Thread.sleep(forTimeInterval: trickle)
+            guard write(connection, String(byte)) else { return }
+        }
     }
 
-    private func write(_ connection: Int32, _ text: String) {
+    /// Send all of `text`; false once the peer has gone (or a send timed out).
+    @discardableResult
+    private func write(_ connection: Int32, _ text: String) -> Bool {
         let bytes = Array(text.utf8)
         var sent = 0
         while sent < bytes.count {
             let count = bytes[sent...].withUnsafeBytes { send(connection, $0.baseAddress, $0.count, 0) }
-            guard count > 0 else { return }
+            guard count > 0 else { return false }
             sent += count
         }
+        return true
     }
 }
 
