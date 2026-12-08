@@ -9,8 +9,12 @@ import Foundation
 public struct BrainLog: Sendable {
     public typealias Sink = @Sendable (String) -> Void
 
-    public enum Level: String, Sendable {
-        case info = "INFO", warning = "WARN", error = "ERROR"
+    public enum Level: String, Sendable, Comparable, CaseIterable {
+        case debug = "DEBUG", info = "INFO", warning = "WARN", error = "ERROR"
+
+        private var rank: Int { Self.allCases.firstIndex(of: self) ?? 0 }
+
+        public static func < (a: Level, b: Level) -> Bool { a.rank < b.rank }
     }
 
     /// Writes the line and a newline to standard output, unbuffered (so lines are not lost when
@@ -22,18 +26,25 @@ public struct BrainLog: Sendable {
     private let secrets: SecretRegistry
     private let clock: any BrainClock
     private let sink: Sink
+    /// Lines below this level are dropped (the add-on's `log_level` option).
+    public let minimumLevel: Level
 
-    public init(secrets: SecretRegistry, clock: any BrainClock, sink: @escaping Sink = BrainLog.standardOutput) {
+    public init(secrets: SecretRegistry, clock: any BrainClock, sink: @escaping Sink = BrainLog.standardOutput,
+                minimumLevel: Level = .info) {
         self.secrets = secrets
         self.clock = clock
         self.sink = sink
+        self.minimumLevel = minimumLevel
     }
 
+    public func debug(_ message: String) async { await write(.debug, message) }
     public func info(_ message: String) async { await write(.info, message) }
     public func warning(_ message: String) async { await write(.warning, message) }
     public func error(_ message: String) async { await write(.error, message) }
 
-    private func write(_ level: Level, _ message: String) async {
+    /// Writes one line at `level` (redacted), unless it is below `minimumLevel`.
+    public func write(_ level: Level, _ message: String) async {
+        guard level >= minimumLevel else { return }
         let stamp = clock.now().formatted(.iso8601)
         let line = "\(stamp) [\(level.rawValue)] \(message)"
         sink(Redactor.scrub(line, secrets: await secrets.all()))

@@ -15,6 +15,8 @@ public struct BrainRuntimeConfig: Sendable {
     /// The NTP gate (carry-forward item 4).
     public let clockSync: any BrainClockSync
     public let logSink: BrainLog.Sink
+    /// Log lines below this level are dropped (the add-on's `log_level` option).
+    public let logLevel: BrainLog.Level
     /// When watch-only began (`DeviceIdentity.createdAt` in production); nil: the first boot of
     /// this process.
     public let watchOnlySince: Date?
@@ -27,6 +29,7 @@ public struct BrainRuntimeConfig: Sendable {
         retentionDays: Int = ReadPolicy.defaultRetentionDays,
         clockSync: any BrainClockSync = SystemClockSync(),
         logSink: @escaping BrainLog.Sink = BrainLog.standardOutput,
+        logLevel: BrainLog.Level = .info,
         watchOnlySince: Date? = nil
     ) {
         self.dataDirectory = dataDirectory
@@ -34,6 +37,7 @@ public struct BrainRuntimeConfig: Sendable {
         self.retentionDays = max(1, retentionDays)
         self.clockSync = clockSync
         self.logSink = logSink
+        self.logLevel = logLevel
         self.watchOnlySince = watchOnlySince
     }
 }
@@ -102,7 +106,7 @@ public actor BrainRuntime {
         self.udid = udid
         self.secrets = secrets
         self.config = config
-        log = BrainLog(secrets: secrets, clock: clock, sink: config.logSink)
+        log = BrainLog(secrets: secrets, clock: clock, sink: config.logSink, minimumLevel: config.logLevel)
         paths = RuntimePaths(directory: config.dataDirectory)
         days = LocalDays(timeZone: config.timeZone)
     }

@@ -1,0 +1,94 @@
+import Foundation
+import HearthCore
+import Hummingbird
+
+/// Why a request body was refused. `message` never carries anything the caller sent.
+struct InputRefusal: Error {
+    let status: HTTPResponse.Status
+    let message: String
+
+    static func bad(_ message: String) -> InputRefusal { InputRefusal(status: .badRequest, message: message) }
+    static let tooLarge = InputRefusal(status: .contentTooLarge, message: "The request body is too large")
+}
+
+/// A parsed `POST /v1/command` body. `command` is always a known `CommandKind`; `source` and
+/// `requestId` are nil when they are missing or invalid (`problem` says which), so the watch-only
+/// refusal can be given for any known command first.
+struct CommandInput {
+    let command: String
+    let source: BrainRequestSource?
+    let requestId: UUID?
+    let problem: String?
+}
+
+/// Reads and validates request bodies (carry-forward items 11 and 12). Bodies are capped at
+/// `BrainAPIPolicy.maxBodyBytes` and parsed here only; nothing in them is logged or echoed.
+enum APIInput {
+    /// Longest accepted values. A real email is at most 254 characters (RFC 5321).
+    static let maxEmailLength = 254
+    static let passwordLength = 1...256
+
+    static func command(from request: Request) async -> Result<CommandInput, InputRefusal> {
+        let object: [String: Any]
+        switch await jsonObject(request) {
+        case .failure(let refused): return .failure(refused)
+        case .success(let value): object = value
+        }
+        guard let command = object["command"] as? String else { return .failure(.bad("command is required")) }
+        guard StoreVocabulary.titles[command] != nil else { return .failure(.bad("Unknown command")) }
+        let source = (object["source"] as? String).flatMap(BrainRequestSource.init(rawValue:))
+            .flatMap { BrainAPIPolicy.commandSources.contains($0) ? $0 : nil }
+        let requestId = (object["requestId"] as? String).flatMap(UUID.init(uuidString:))
+        let problem = source == nil ? "source must be iphone or dashboard"
+            : requestId == nil ? "requestId must be a UUID" : nil
+        return .success(CommandInput(command: command, source: source, requestId: requestId, problem: problem))
+    }
+
+    static func credentials(from request: Request) async -> Result<CpCredentials, InputRefusal> {
+        let object: [String: Any]
+        switch await jsonObject(request) {
+        case .failure(let refused): return .failure(refused)
+        case .success(let value): object = value
+        }
+        guard let rawEmail = object["email"] as? String, let password = object["password"] as? String else {
+            return .failure(.bad("email and password are required"))
+        }
+        let email = rawEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isEmailShaped(email) else { return .failure(.bad("Enter a valid email address")) }
+        guard passwordLength.contains(password.count) else {
+            return .failure(.bad("The password must be 1 to 256 characters"))
+        }
+        return .success(CpCredentials(email: email, password: password))
+    }
+
+    /// `local@domain.tld`: one `@`, a non-empty local part, a dotted domain, no spaces or control
+    /// characters, at most 254 characters. A shape check only; ChargePoint is the judge.
+    static func isEmailShaped(_ email: String) -> Bool {
+        guard (3...maxEmailLength).contains(email.count),
+              !email.unicodeScalars.contains(where: {
+                  CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0)
+              }) else { return false }
+        let parts = email.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty else { return false }
+        let labels = parts[1].split(separator: ".", omittingEmptySubsequences: false)
+        return labels.count >= 2 && labels.allSatisfy { !$0.isEmpty }
+    }
+
+    /// The body as a JSON object, at most `maxBodyBytes`.
+    private static func jsonObject(_ request: Request) async -> Result<[String: Any], InputRefusal> {
+        let buffer: ByteBuffer
+        do {
+            buffer = try await request.body.collect(upTo: BrainAPIPolicy.maxBodyBytes)
+        } catch let error as HTTPResponseError where error.status == .contentTooLarge {
+            return .failure(.tooLarge)
+        } catch {
+            return .failure(.bad("The request body could not be read"))
+        }
+        // `try?`: the parser's error text may quote the body, which must never be echoed or logged.
+        guard let value = try? JSONSerialization.jsonObject(with: Data(buffer.readableBytesView)),
+              let object = value as? [String: Any] else {
+            return .failure(.bad("The body must be a JSON object"))
+        }
+        return .success(object)
+    }
+}

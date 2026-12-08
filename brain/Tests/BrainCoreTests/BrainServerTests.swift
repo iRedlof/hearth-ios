@@ -1,0 +1,141 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import Testing
+@testable import BrainCore
+
+/// The whole executable minus `main.swift`: runtime loop, command queue, HTTP server and
+/// discovery under one service group, stopped by a (test-injected) SIGTERM.
+@Suite struct BrainServerTests {
+    /// A SIGTERM the test sends. Like the real one, `wait()` also returns when cancelled.
+    final class ManualSignal: ShutdownSignal, @unchecked Sendable {
+        private let lock = NSLock()
+        private var fired = false
+        private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+
+        func fire() {
+            let ready = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+                fired = true
+                defer { waiters = [:] }
+                return Array(waiters.values)
+            }
+            ready.forEach { $0.resume() }
+        }
+
+        func wait() async {
+            let id = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+                    let now = lock.withLock { () -> Bool in
+                        if fired || Task.isCancelled { return true }
+                        waiters[id] = waiter
+                        return false
+                    }
+                    if now { waiter.resume() }
+                }
+            } onCancel: {
+                lock.withLock { waiters.removeValue(forKey: id) }?.resume()
+            }
+        }
+    }
+
+    /// The port the server reports once it listens.
+    final class Port: @unchecked Sendable {
+        private let lock = NSLock()
+        private var kept: Int?
+        var value: Int? { lock.withLock { kept } }
+        func set(_ port: Int) { lock.withLock { kept = port } }
+    }
+
+    private func send(_ method: String, _ path: String, port: Int, body: [String: Any]? = nil,
+                      bearer: String? = apiSecret) async throws -> (Int, Data) {
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)\(path)")!)
+        request.httpMethod = method
+        if let bearer { request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
+        if let body {
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
+    }
+
+    @Test func sigtermStopsEverythingAndExitsZero() async throws {
+        let h = try await RuntimeHarness.make()
+        defer { h.cleanup() }
+        await h.secrets.add(credentials: [apiSecret])
+        let supervisor = try LoopbackHTTPServer { _, _ in .init(status: 200, body: #"{"result":"ok"}"#) }
+        defer { supervisor.stop() }
+        let logs = LogCapture()
+        let log = BrainLog(secrets: h.secrets, clock: h.clock, sink: logs.sink)
+        let discovery = SupervisorDiscovery(
+            endpoint: URL(string: "http://127.0.0.1:\(supervisor.port)/discovery")!, token: "fake-token",
+            payload: .init(host: "brain", port: 8099, secret: apiSecret), log: log)
+        let signal = ManualSignal()
+        let port = Port()
+        let server = BrainServer(
+            runtime: h.runtime, store: h.store, secret: apiSecret, log: log, timeZone: losAngeles,
+            settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: discovery, signal: signal,
+            onListening: { port.set($0) })
+
+        let running = Task { await server.run() }
+        #expect(await eventually { port.value != nil })
+        let live = try #require(port.value)
+        #expect(live > 0)
+
+        let (healthStatus, _) = try await send("GET", "/v1/health", port: live, bearer: nil)
+        #expect(healthStatus == 200)
+        let (unauthorized, _) = try await send("GET", "/v1/snapshot", port: live, bearer: nil)
+        #expect(unauthorized == 401)
+        let id = UUID()
+        let (accepted, _) = try await send("POST", "/v1/command", port: live,
+                                           body: ["command": "signIn", "source": "dashboard", "requestId": id.uuidString])
+        #expect(accepted == 202)
+        #expect(await eventually { (try? await h.store.requests(filter: "finished", limit: 5))?.first?.id == id })
+        #expect(await eventually { supervisor.paths == ["/discovery"] }, "discovery published once")
+        #expect(await eventually { h.clock.sleeperCount == 1 }, "the runtime loop is asleep between ticks")
+
+        signal.fire()
+        let code = try await withTimeout(seconds: 10) { await running.value }
+        #expect(code == 0)
+        #expect(h.logs.lines.contains { $0.contains("Hearth Brain loop stopped") })
+        #expect(h.clock.sleeperCount == 0, "no task is left waiting on the clock")
+        #expect(logs.lines.contains { $0.contains("stopped") })
+        await #expect(throws: (any Error).self) { _ = try await send("GET", "/v1/health", port: live, bearer: nil) }
+        // Everything the store holds is readable and consistent after the stop.
+        #expect(try await h.store.requests(filter: nil, limit: 5).count == 1)
+        #expect(!(h.logs.lines + logs.lines).joined().contains(apiSecret))
+    }
+
+    @Test func signalBeforeTheServerStartsStillExitsZero() async throws {
+        let h = try await RuntimeHarness.make(synced: false)
+        defer { h.cleanup() }
+        let signal = ManualSignal()
+        signal.fire()
+        let server = BrainServer(
+            runtime: h.runtime, store: h.store, secret: apiSecret,
+            log: BrainLog(secrets: h.secrets, clock: h.clock, sink: { _ in }), timeZone: losAngeles,
+            settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: nil, signal: signal)
+        let code = try await withTimeout(seconds: 10) { await server.run() }
+        #expect(code == 0)
+        #expect(h.clock.sleeperCount == 0)
+    }
+}
+
+struct TimedOut: Error {}
+
+/// `body`'s result, or `TimedOut` after `seconds` of real time (so a hung shutdown fails the test
+/// instead of hanging the suite).
+func withTimeout<T: Sendable>(seconds: Double, _ body: @escaping @Sendable () async -> T) async throws -> T {
+    try await withThrowingTaskGroup(of: T?.self) { group in
+        group.addTask { await body() }
+        group.addTask {
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            return nil
+        }
+        defer { group.cancelAll() }
+        guard let first = try await group.next(), let value = first else { throw TimedOut() }
+        return value
+    }
+}

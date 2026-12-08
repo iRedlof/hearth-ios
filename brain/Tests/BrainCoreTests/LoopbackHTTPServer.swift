@@ -25,6 +25,7 @@ final class LoopbackHTTPServer: @unchecked Sendable {
     private let lock = NSLock()
     private var seen: [String] = []
     private var seenHeads: [String] = []
+    private var seenBodies: [String] = []
     private var stopped = false
     private let finished = DispatchSemaphore(value: 0)
 
@@ -66,6 +67,12 @@ final class LoopbackHTTPServer: @unchecked Sendable {
     var heads: [String] {
         lock.lock(); defer { lock.unlock() }
         return seenHeads
+    }
+
+    /// The body of every request received so far, in order.
+    var bodies: [String] {
+        lock.lock(); defer { lock.unlock() }
+        return seenBodies
     }
 
     func stop() {
@@ -122,13 +129,14 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         if fields.contains("expect: 100-continue") { write(connection, "HTTP/1.1 100 Continue\r\n\r\n") }
         let expected = fields.first { $0.hasPrefix("content-length:") }
             .flatMap { Int($0.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) } ?? 0
-        var bodyCount = received.count - headerRange.upperBound
-        while bodyCount < expected {
+        var body = Data(received[headerRange.upperBound...])
+        while body.count < expected {
             let count = read(connection, &buffer, buffer.count)
             guard count > 0 else { break }
-            bodyCount += count
+            body.append(contentsOf: buffer[0..<count])
         }
-        lock.lock(); seen.append(path); seenHeads.append(head); lock.unlock()
+        let bodyText = String(decoding: body, as: UTF8.self)
+        lock.lock(); seen.append(path); seenHeads.append(head); seenBodies.append(bodyText); lock.unlock()
 
         let reply = route(path, port)
         if reply.delay > 0 { Thread.sleep(forTimeInterval: reply.delay) }
