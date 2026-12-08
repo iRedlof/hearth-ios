@@ -1,0 +1,256 @@
+import Foundation
+import Testing
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+@testable import HearthCore
+
+/// `HaClient`'s Hearth Brain calls (`/api/hearth_brain/snapshot` and `/command`), through the
+/// transport seam: no real Home Assistant, no real token.
+@Suite struct HaBrainTests {
+    private static let bearer = "inert-bearer-7f3a"
+    private static let requestId = "0b7c6a52-3f0e-4c1a-9d6e-2a8f1e4b5c90"
+    private static let config = HaConfig(baseUrl: "https://home.invalid/", token: "", entityId: "",
+                                         refreshToken: "inert-refresh")
+
+    private func client(_ replies: BrainReplies) -> HaClient {
+        HaClient(Self.config, tokenProvider: { Self.bearer }, transport: { try await replies.next($0) })
+    }
+
+    // MARK: probe
+
+    @Test(arguments: [
+        (200, HaBrainProbe.present),
+        (404, .notInstalled),
+        (403, .notAllowed),
+        (503, .unreachable),
+        (502, .unreachable),
+        (500, .unreachable),
+    ])
+    func probeMapsEachStatus(status: Int, expected: HaBrainProbe) async throws {
+        let replies = BrainReplies([.status(status, #"{"error":"x"}"#)])
+        let probe = await client(replies).brainProbe()
+        #expect(probe == expected)
+        let sent = await replies.sent
+        #expect(sent.map(\.httpMethod) == ["GET"])
+        #expect(sent.first?.url?.absoluteString == "https://home.invalid/api/hearth_brain/snapshot")
+        #expect(sent.first?.value(forHTTPHeaderField: "Authorization") == "Bearer \(Self.bearer)")
+    }
+
+    @Test func probeTreatsANetworkFailureAsUnreachable() async {
+        let replies = BrainReplies([.failure(URLError(.timedOut))])
+        #expect(await client(replies).brainProbe() == .unreachable)
+    }
+
+    // MARK: snapshot
+
+    @Test func snapshotReturnsTheBodyOn200() async throws {
+        let body = #"{"phone":{"version":1}}"#
+        let data = try await client(BrainReplies([.status(200, body)])).brainSnapshotJson()
+        #expect(String(decoding: data, as: UTF8.self) == body)
+    }
+
+    @Test(arguments: [
+        (403, HaBrainText.notAllowed),
+        (404, HaBrainText.notInstalled),
+        (503, HaBrainText.unreachable),
+        (502, HaBrainText.brainError),
+        (500, HaBrainText.brainError),
+    ])
+    func snapshotMapsEachRefusal(status: Int, message: String) async {
+        let error = await thrown { try await client(BrainReplies([.status(status, "{}")])).brainSnapshotJson() }
+        #expect(error == HaError(message, code: status))
+        #expect(!message.contains(String(status)), "no HTTP code in the copy")
+        #expect(!beaconNeedsSignIn(message), "a brain refusal is not a Home Assistant sign-in prompt")
+    }
+
+    @Test func snapshot401KeepsTheExistingHomeAssistantSignInPrompt() async {
+        let error = await thrown { try await client(BrainReplies([.status(401, "{}")])).brainSnapshotJson() }
+        #expect(error?.message == "Signed out: sign in again")
+        #expect(beaconNeedsSignIn(error?.message))
+    }
+
+    // MARK: command
+
+    @Test func commandSendsTheBrainsBodyShape() async throws {
+        let replies = BrainReplies([.status(202, #"{"requestId":"\#(Self.requestId)"}"#)])
+        _ = try await client(replies).brainCommand("snooze", requestId: Self.requestId.uppercased(), minutes: 15)
+        let sent = try #require(await replies.sent.first)
+        #expect(sent.httpMethod == "POST")
+        #expect(sent.url?.absoluteString == "https://home.invalid/api/hearth_brain/command")
+        #expect(sent.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        let body = try #require(sent.httpBody)
+        let object = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(Set(object.keys) == ["command", "source", "requestId", "minutes"])
+        #expect(object["command"] as? String == "snooze")
+        #expect(object["source"] as? String == "iphone")
+        #expect(object["requestId"] as? String == Self.requestId, "request ids are lowercase on the wire")
+        #expect(object["minutes"] as? Int == 15)
+    }
+
+    @Test func commandWithoutMinutesOmitsTheKey() async throws {
+        let replies = BrainReplies([.status(202, #"{"requestId":"\#(Self.requestId)"}"#)])
+        _ = try await client(replies).brainCommand("join", requestId: Self.requestId, minutes: nil)
+        let body = try #require(await replies.sent.first?.httpBody)
+        let object = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(Set(object.keys) == ["command", "source", "requestId"])
+    }
+
+    @Test(arguments: [
+        (202, #"{"requestId":"0b7c6a52-3f0e-4c1a-9d6e-2a8f1e4b5c90"}"#,
+         HaBrainCommandReply.accepted(requestId: "0b7c6a52-3f0e-4c1a-9d6e-2a8f1e4b5c90")),
+        (409, #"{"error":"watch-only"}"#, .watchOnly),
+        (409, #"{"error":"no-location"}"#, .noLocation),
+        (409, #"{"error":"run-active"}"#, .refused("run-active")),
+        (429, #"{"error":"Too many commands waiting; try again shortly"}"#, .tooMany),
+        (400, #"{"error":"Invalid command"}"#, .refused("Invalid command")),
+        (400, "not json", .refused(HaBrainText.commandRefused)),
+    ])
+    func commandMapsEachReply(status: Int, body: String, expected: HaBrainCommandReply) async throws {
+        let reply = try await client(BrainReplies([.status(status, body)]))
+            .brainCommand("accept", requestId: Self.requestId, minutes: nil)
+        #expect(reply == expected)
+    }
+
+    @Test(arguments: [
+        (403, HaBrainText.notAllowed),
+        (404, HaBrainText.notInstalled),
+        (503, HaBrainText.unreachable),
+        (502, HaBrainText.brainError),
+    ])
+    func commandThrowsWhenThereIsNoBrainToAsk(status: Int, message: String) async {
+        let error = await thrown {
+            _ = try await client(BrainReplies([.status(status, "{}")]))
+                .brainCommand("leave", requestId: Self.requestId, minutes: nil)
+        }
+        #expect(error == HaError(message, code: status))
+    }
+
+    @Test(arguments: [#"{}"#, #"{"requestId":"11111111-2222-4333-8444-555555555555"}"#, "not json"])
+    func acceptedReplyMustEchoTheRequestId(body: String) async {
+        let error = await thrown {
+            _ = try await client(BrainReplies([.status(202, body)]))
+                .brainCommand("join", requestId: Self.requestId, minutes: nil)
+        }
+        #expect(error == HaError(HaBrainText.brainError, code: 202))
+    }
+
+    @Test func commandRejectsABadRequestIdBeforeSending() async {
+        let replies = BrainReplies([])
+        let error = await thrown {
+            _ = try await client(replies).brainCommand("join", requestId: "not-a-uuid", minutes: nil)
+        }
+        #expect(error != nil)
+        #expect(await replies.sent.isEmpty)
+    }
+
+    // MARK: auth
+
+    /// Review focus 2: an expired Home Assistant token is renewed once through `HaAuth`, and a
+    /// failed renewal is the existing Home Assistant sign-in prompt (never a ChargePoint one).
+    @Test func expiredTokenRefreshesOnce() async throws {
+        let clock = BrainClock(100_000)
+        let renewals = BrainRenewals(expiresAt: 300_000)
+        let auth = HaAuth(renew: { _, _ in try await renewals.renew() }, nowMilliseconds: { clock.now() })
+        let replies = BrainReplies([.status(200, "{}"), .status(200, "{}")])
+        let client = HaClient(Self.config, auth: auth, transport: { try await replies.next($0) })
+        _ = try await client.brainSnapshotJson()
+        clock.set(300_001)
+        _ = try await client.brainSnapshotJson()
+        #expect(await renewals.count == 2, "one renewal per token lifetime")
+        let bearers = await replies.sent.map { $0.value(forHTTPHeaderField: "Authorization") }
+        #expect(bearers == ["Bearer access-1", "Bearer access-2"])
+    }
+
+    @Test func failedRefreshIsTheHomeAssistantSignInPrompt() async {
+        let renewals = BrainRenewals(expiresAt: 300_000, failing: true)
+        let auth = HaAuth(renew: { _, _ in try await renewals.renew() }, nowMilliseconds: { 100_000 })
+        let replies = BrainReplies([])
+        let client = HaClient(Self.config, auth: auth, transport: { try await replies.next($0) })
+        let error = await thrown { try await client.brainSnapshotJson() }
+        #expect(beaconNeedsSignIn(error?.message))
+        #expect(await replies.sent.isEmpty)
+    }
+
+    @Test func a401ForgetsTheBearerSoTheNextCallRenews() async throws {
+        let renewals = BrainRenewals(expiresAt: 10_000_000)
+        let auth = HaAuth(renew: { _, _ in try await renewals.renew() }, nowMilliseconds: { 100_000 })
+        let replies = BrainReplies([.status(401, "{}"), .status(200, "{}")])
+        let client = HaClient(Self.config, auth: auth, transport: { try await replies.next($0) })
+        _ = await thrown { try await client.brainSnapshotJson() }
+        _ = try await client.brainSnapshotJson()
+        #expect(await renewals.count == 2)
+    }
+
+    @Test func noTokenInAnyError() async {
+        let statuses = [400, 401, 403, 404, 409, 413, 429, 500, 502, 503]
+        for status in statuses {
+            let body = #"{"error":"x"}"#
+            for call in BrainCall.allCases {
+                let error = await thrownAny { try await call.run(client(BrainReplies([.status(status, body)]))) }
+                if let error {
+                    #expect(!String(describing: error).contains(Self.bearer))
+                    #expect(!friendlyError(error).contains(Self.bearer))
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Fixtures
+
+private enum BrainCall: CaseIterable {
+    case snapshot, command
+    func run(_ client: HaClient) async throws {
+        switch self {
+        case .snapshot: _ = try await client.brainSnapshotJson()
+        case .command: _ = try await client.brainCommand("join", requestId: "0b7c6a52-3f0e-4c1a-9d6e-2a8f1e4b5c90",
+                                                         minutes: nil)
+        }
+    }
+}
+
+private func thrown(_ body: () async throws -> Void) async -> HaError? {
+    do { try await body(); return nil } catch { return error as? HaError ?? HaError("not an HaError: \(error)") }
+}
+
+private func thrownAny(_ body: () async throws -> Void) async -> Error? {
+    do { try await body(); return nil } catch { return error }
+}
+
+private actor BrainReplies {
+    enum Reply { case status(Int, String), failure(Error) }
+    private var queue: [Reply]
+    private(set) var sent: [URLRequest] = []
+    init(_ replies: [Reply]) { queue = replies }
+    func next(_ request: URLRequest) throws -> (Data, URLResponse) {
+        sent.append(request)
+        guard !queue.isEmpty else { throw URLError(.cannotConnectToHost) }
+        switch queue.removeFirst() {
+        case .failure(let error): throw error
+        case .status(let code, let body):
+            let response = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!
+            return (Data(body.utf8), response)
+        }
+    }
+}
+
+private actor BrainRenewals {
+    private let expiresAt: Double
+    private let failing: Bool
+    private(set) var count = 0
+    init(expiresAt: Double, failing: Bool = false) { self.expiresAt = expiresAt; self.failing = failing }
+    func renew() throws -> HaTokens {
+        count += 1
+        if failing { throw HaError("Signed out: sign in again", code: 400) }
+        return HaTokens(access: "access-\(count)", expiresAt: expiresAt, refresh: nil)
+    }
+}
+
+private final class BrainClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Double
+    init(_ value: Double) { self.value = value }
+    func now() -> Double { lock.lock(); defer { lock.unlock() }; return value }
+    func set(_ next: Double) { lock.lock(); defer { lock.unlock() }; value = next }
+}
