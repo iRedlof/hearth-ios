@@ -26,8 +26,9 @@ struct CpCheckNowIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let startedAt = Date()
-        // In brain mode the phone's own store is not read: Hearth Brain answers, and runs Auto.
-        let autoStepBefore = CpBrainModeCache.runsChargePoint ? nil : Self.storedSnapshot()?.lastAutoAction
+        // Read locally even in brain mode (no ChargePoint call): if brain mode ends during this
+        // run, the phone's own read follows and its Auto step must be told from an older one.
+        let autoStepBefore = Self.storedSnapshot()?.lastAutoAction
         let (snapshot, storeFailed, brain) = await CpLiveSnapshot.fetchReporting(advanceAuto: true)
         WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.chargepoint")
         // Every run leaves one line on ChargePoint → Diagnostics, so an automation that never

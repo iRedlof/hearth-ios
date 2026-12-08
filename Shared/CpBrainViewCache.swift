@@ -16,49 +16,37 @@ enum CpBrainViewCache {
             name: CpBrainViewStore.recordName, maximumBytes: CpBrainViewStore.maximumBytes))
     }
 
-    /// The signed-in Home Assistant account's last brain answer; nil when there is none.
+    /// The signed-in Home Assistant account's last brain answer from this brain-mode stint; nil
+    /// when there is none or Hearth is not in brain mode.
     static func current() -> CpBrainViewRecord? {
-        guard let context = HaConfigStore.context(), context.config != nil else { return nil }
-        return store?.current(scope: context.scope)
+        guard let context = HaConfigStore.context(), context.config != nil,
+              let verdict = CpBrainModeCache.current(), verdict.runsChargePoint else { return nil }
+        return store?.current(scope: context.scope, since: verdict.enteredAt)
     }
 
     /// Reads ChargePoint from Hearth Brain and brings the verdict in line with the answer. Nil when
-    /// that answer took Hearth out of brain mode (the integration is gone), so the caller runs
-    /// today's path. It never touches ChargePoint itself.
+    /// that answer took Hearth out of brain mode (the integration is gone, confirmed by the
+    /// components), so the caller runs today's path. It never touches ChargePoint itself.
     static func read() async -> CpBrainReadResult? {
         guard let context = HaConfigStore.context(), let config = context.config else { return nil }
         let client = HaClient(config)
         let checkedAt = Date()
-        let result = await CpBrainRead.read(scope: context.scope, store: store,
+        let since = CpBrainModeCache.current()?.enteredAt
+        let result = await CpBrainRead.read(scope: context.scope, store: store, since: since,
                                             snapshotJson: { try await client.brainSnapshotJson() })
-        let verdict = await updateVerdict(result.probe, scope: context.scope, now: checkedAt)
-        // Only an explicit "off" (no integration) leaves brain mode; nothing else falls back.
-        if let verdict, !verdict.runsChargePoint {
-            leaveBrainMode()
-            return nil
-        }
+        let verdict = await updateVerdict(result.probe, now: checkedAt)
+        // Only an explicit "off" leaves brain mode (its effects clear the view); nothing else falls back.
+        if let verdict, !verdict.runsChargePoint { return nil }
         logger.info("brain read \(result.failure ?? "ok", privacy: .public)")
         return result
     }
 
-    /// Forgets the brain's answer once Hearth leaves brain mode, so stale brain data never shows.
-    static func leaveBrainMode() {
-        do { try store?.clear() } catch {
-            logger.error("brain view not cleared: \(error.localizedDescription, privacy: .public)")
+    /// The read's answer is the probe: no second call, except where the components decide (a 503,
+    /// and a 404 inside brain mode: rulings S3 and S5), through the full refresh.
+    private static func updateVerdict(_ probe: HaBrainProbe, now: Date) async -> CpBrainVerdict? {
+        if CpBrainModeRule.needsComponents(probe, cached: CpBrainModeCache.current()) {
+            return await CpBrainModeCache.refresh()
         }
-    }
-
-    /// The read's answer is the probe: no second call, except an unreachable brain, whose
-    /// verdict needs `/api/config`'s components (ruling S3), through the full refresh.
-    private static func updateVerdict(_ probe: HaBrainProbe, scope: String, now: Date) async -> CpBrainVerdict? {
-        if CpBrainModeRule.needsComponents(probe) { return await CpBrainModeCache.refresh() }
-        guard let verdicts = CpBrainModeCache.store else { return CpBrainModeCache.current() }
-        do {
-            return try verdicts.apply(probe: probe, configJson: nil, scope: scope, now: now)
-        } catch {
-            logger.error("brain verdict not saved: \(error.localizedDescription, privacy: .public)")
-            return CpBrainModeRule.verdict(probe: probe, configJson: nil, cached: verdicts.current(scope: scope),
-                                           scope: scope, now: now)
-        }
+        return CpBrainModeCache.apply(probe: probe, now: now)
     }
 }

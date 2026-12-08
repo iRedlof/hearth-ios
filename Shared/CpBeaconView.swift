@@ -247,7 +247,7 @@ public struct CpBeaconView: View {
             // The account sits at the foot of the rail now (Android's place for it).
             BeaconPanelHeader(title: snap.site, kind: Self.kind, checked: panelCheckedTime(snap.checkedAt),
                               ink: surfaceInk)
-                .freshness(inFlight: snap.working, shown: snap.setupSentence == nil)
+                .freshness(inFlight: snap.working, shown: snap.showsFreshness)
             detail(floorRows: floorRows)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: snap.setupSentence == nil ? .leading : .topLeading)
                 .padding(.vertical, Self.detailGap)
@@ -403,6 +403,9 @@ public struct CpBeaconView: View {
         let label = toneKey(Self.actionTitles[snap.actionLabel] ?? snap.actionLabel)
         if snap.bigAnswer == "Set up" {
             Button(intent: CpSetupIntent("location")) { label }.buttonStyle(.plain)
+        } else if snap.actionLabel == cpBrainPageActionLabel {
+            // The Hearth Brain page in Home Assistant, by way of the app (`hearth://brain-page`).
+            Link(destination: cpBrainPageLink) { label }
         } else if snap.actionLabel == "Open" {
             Link(destination: URL(string: "chargepoint://")!) { label }
                 .accessibilityLabel(cpOpenAppKeySpokenLabel)

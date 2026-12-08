@@ -60,6 +60,13 @@ enum CpLiveActivityController {
         }
         do {
             let read = try readStore(now: now)
+            if !read.drivesActivity {
+                // An old brain answer, or one a failed read has overtaken: never start or update
+                // from it; an activity already showing is marked stale at once.
+                await markShowingStale(now: now)
+                CpLiveOfferAlerts.flushAsNotification()
+                return
+            }
             if inExtension {
                 await updateFromExtension(read, now: now)
                 CpLiveOfferAlerts.flushAsNotification()
@@ -76,7 +83,7 @@ enum CpLiveActivityController {
 
     /// In brain mode the activity follows Hearth Brain's last answer, never the phone's own store.
     private static func readStore(now: Date) throws -> CpLiveRead {
-        if CpBrainModeCache.runsChargePoint { return try readBrainView() }
+        if CpBrainModeCache.runsChargePoint { return try readBrainView(now: now) }
         let snapshot = try CpSessionStore.repository().store.snapshot(now: now)
         return CpLiveRead(state: try snapshot.viewState,
                           origin: CpSessionStore.encodedActionOrigin(snapshot.renderedOrigin),
@@ -84,10 +91,19 @@ enum CpLiveActivityController {
                           checkedAt: snapshot.reading?.observedAt)
     }
 
-    private static func readBrainView() throws -> CpLiveRead {
+    private static func readBrainView(now: Date) throws -> CpLiveRead {
         guard let record = CpBrainViewCache.current(), let state = record.state else { throw CpBrainViewMissing() }
         return CpLiveRead(state: state, origin: CpSessionStore.encodedActionOrigin(record.display.origin),
-                          accountName: record.display.accountName, checkedAt: record.observedAt ?? record.brainNow)
+                          accountName: record.display.accountName, checkedAt: record.observedAt ?? record.brainNow,
+                          drivesActivity: record.drivesLiveActivity(now: now))
+    }
+
+    /// Keeps the activity's last content but makes it stale now, so the Lock Screen stops
+    /// presenting it as current.
+    private static func markShowingStale(now: Date) async {
+        guard let live = showing else { return }
+        log.notice("Live Activity marked stale: the brain answer is old or its last read failed")
+        await live.update(ActivityContent(state: live.content.state, staleDate: now))
     }
 
     /// Sends `content`, then reads the store once more: if the other process committed a newer read
@@ -101,7 +117,7 @@ enum CpLiveActivityController {
             log.error("Live Activity follow-up skipped, no ChargePoint state: \(error.localizedDescription, privacy: .public)")
             return
         }
-        guard live.attributes.accountName == fresh.accountName,
+        guard fresh.drivesActivity, live.attributes.accountName == fresh.accountName,
               case .update(let next, _) = cpLiveFollowUp(written: content, fresh: fresh.state,
                                                          origin: fresh.origin, freshCheckedAt: fresh.checkedAt) else { return }
         log.notice("Live Activity follow-up: a newer read landed during the update")
@@ -261,6 +277,8 @@ private struct CpLiveRead {
     let accountName: String?
     /// The stored reading's time: the "Checked" stamp, and the order of updates.
     let checkedAt: Date?
+    /// False for a brain answer past `CpBrainViewRecord.liveFreshness` or overtaken by a failed read.
+    var drivesActivity = true
 }
 
 /// The widget extension's last Live Activity attempt, the app's last start attempt, and the last

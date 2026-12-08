@@ -180,6 +180,11 @@ struct ContentView: View {
                 openFirst(targets)
                 return
             }
+            // "Open Hearth Brain" on a ChargePoint card: Home Assistant's Hearth Brain page.
+            if cpIsBrainPageLink(url) {
+                if let page = HaConfigStore.load().flatMap({ cpBrainPageURL(baseUrl: $0.baseUrl) }) { openFirst([page]) }
+                return
+            }
             if let destination = thermostatDestination(from: url) {
                 presentThermostat(destination)
                 return

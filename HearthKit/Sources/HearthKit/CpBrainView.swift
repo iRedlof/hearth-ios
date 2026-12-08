@@ -93,7 +93,10 @@ public enum CpBrainViewDecoder {
 /// The last brain answer, shared through the App Group: the app writes it on every fetch, the
 /// widget extension and the Live Activity read it. Scoped to one Home Assistant account.
 public struct CpBrainViewRecord: Codable, Sendable, Equatable {
-    public static let currentVersion = 1
+    public static let currentVersion = 2
+    /// How long a received answer may drive the Live Activity (Review: an old answer must never
+    /// start one).
+    public static let liveFreshness: TimeInterval = 10 * 60
 
     public let version: Int
     public let scope: String
@@ -105,11 +108,25 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
     public let state: CpState?
     /// What the card draws for this answer.
     public let display: CpSnapshot
+    /// Device time the request went out: an answer asked for before the latest move into brain
+    /// mode belongs to an earlier stint (`CpBrainVerdict.enteredAt`).
+    public let requestedAt: Date
+    /// Device time the answer arrived.
+    public let receivedAt: Date
+    /// Device time of a failed read after this answer; nil while the last read worked.
+    public let failedAt: Date?
 
-    public init(scope: String, brainNow: Date, state: CpState?, display: CpSnapshot, observedAt: Date? = nil) {
+    public init(scope: String, brainNow: Date, state: CpState?, display: CpSnapshot, observedAt: Date? = nil,
+                requestedAt: Date, receivedAt: Date, failedAt: Date? = nil) {
         version = Self.currentVersion
         self.scope = scope; self.brainNow = brainNow; self.state = state; self.display = display
-        self.observedAt = observedAt
+        self.observedAt = observedAt; self.requestedAt = requestedAt; self.receivedAt = receivedAt
+        self.failedAt = failedAt
+    }
+
+    func failed(at date: Date) -> CpBrainViewRecord {
+        CpBrainViewRecord(scope: scope, brainNow: brainNow, state: state, display: display, observedAt: observedAt,
+                          requestedAt: requestedAt, receivedAt: receivedAt, failedAt: date)
     }
 
     /// When the widget should next ask: just past the view's deadline when one is coming, the
@@ -122,19 +139,28 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
         }
         return now.addingTimeInterval(max(wait, CP_WAKE_SLACK_SECONDS))
     }
+
+    /// Whether this answer may drive the Live Activity at `now`: received within
+    /// `liveFreshness` (and not from the future) with no failed read since. Otherwise an activity
+    /// is never started from it, and one already showing is marked stale.
+    public func drivesLiveActivity(now: Date) -> Bool {
+        let age = now.timeIntervalSince(receivedAt)
+        return failedAt == nil && age >= -CpBrainViewRule.clockRewindTolerance && age <= Self.liveFreshness
+    }
 }
 
 /// Newer-wins between the app and the widget extension, which both fetch (Review Focus 3).
 public enum CpBrainViewRule {
-    /// No fetch is outrun by more than this (request timeouts are far shorter); an answer this
-    /// much older than the cached one means the brain's clock went back, and the answer is taken.
+    /// How far the brain's clock may run ahead of this device before a stored answer is taken as
+    /// written by a brain clock that has since gone back.
     public static let clockRewindTolerance: TimeInterval = 5 * 60
 
-    /// Whether `cached` stays in force over `incoming`.
-    public static func keeps(_ cached: CpBrainViewRecord?, over incoming: CpBrainViewRecord) -> Bool {
-        guard let cached, cached.scope == incoming.scope else { return false }
-        let lead = cached.brainNow.timeIntervalSince(incoming.brainNow)
-        return lead > 0 && lead <= clockRewindTolerance
+    /// Whether `cached` stays in force over `incoming`: always when it is newer by the brain's
+    /// clock, unless its time is ahead of this device's by more than the tolerance (the brain's
+    /// clock went back, so the incoming answer is the real present).
+    public static func keeps(_ cached: CpBrainViewRecord?, over incoming: CpBrainViewRecord, deviceNow: Date) -> Bool {
+        guard let cached, cached.scope == incoming.scope, cached.brainNow > incoming.brainNow else { return false }
+        return cached.brainNow.timeIntervalSince(deviceNow) <= clockRewindTolerance
     }
 }
 
@@ -148,19 +174,20 @@ public struct CpBrainViewStore: Sendable {
 
     public init(storage: any CpBrainModeStorage) { self.storage = storage }
 
-    /// This account's last answer; nil when there is none, it is unreadable or another account's.
-    public func current(scope: String) -> CpBrainViewRecord? {
-        guard let record = Self.decode(try? storage.read()), record.scope == scope else { return nil }
-        return record
+    /// This account's last answer from the current brain-mode stint (asked for at or after
+    /// `since`); nil when there is none, it is unreadable, another account's or older.
+    public func current(scope: String, since: Date?) -> CpBrainViewRecord? {
+        Self.usable(Self.decode(try? storage.read()), scope: scope, since: since)
     }
 
-    /// Stores `incoming` unless a newer answer is already stored; returns the answer in force.
+    /// Stores `incoming` unless a newer answer of this stint is already stored; returns the answer
+    /// in force.
     @discardableResult
-    public func apply(_ incoming: CpBrainViewRecord) throws -> CpBrainViewRecord {
+    public func apply(_ incoming: CpBrainViewRecord, since: Date?, deviceNow: Date) throws -> CpBrainViewRecord {
         var result = incoming
         try storage.update { data in
-            let cached = Self.decode(data)
-            if CpBrainViewRule.keeps(cached, over: incoming), let cached {
+            let cached = Self.usable(Self.decode(data), scope: incoming.scope, since: since)
+            if CpBrainViewRule.keeps(cached, over: incoming, deviceNow: deviceNow), let cached {
                 result = cached
                 return nil
             }
@@ -169,12 +196,27 @@ public struct CpBrainViewStore: Sendable {
         return result
     }
 
+    /// Notes a failed read on this account's stored answer (it stops driving the Live Activity).
+    public func markFailed(scope: String, at date: Date) throws {
+        try storage.update { data in
+            guard let cached = Self.decode(data), cached.scope == scope, date >= cached.receivedAt else { return nil }
+            return try JSONEncoder().encode(cached.failed(at: date))
+        }
+    }
+
     public func clear() throws { try storage.remove() }
+
+    private static func usable(_ record: CpBrainViewRecord?, scope: String, since: Date?) -> CpBrainViewRecord? {
+        guard let record, record.scope == scope else { return nil }
+        if let since, record.requestedAt < since { return nil }
+        return record
+    }
 
     private static func decode(_ data: Data?) -> CpBrainViewRecord? {
         guard let data, let record = try? JSONDecoder().decode(CpBrainViewRecord.self, from: data),
               record.version == CpBrainViewRecord.currentVersion,
-              record.brainNow.timeIntervalSinceReferenceDate.isFinite else { return nil }
+              record.brainNow.timeIntervalSinceReferenceDate.isFinite,
+              record.receivedAt.timeIntervalSinceReferenceDate.isFinite else { return nil }
         return record
     }
 }
