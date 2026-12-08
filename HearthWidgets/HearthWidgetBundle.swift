@@ -6,6 +6,9 @@ import HearthKit
 struct HearthWidgetBundle: WidgetBundle {
     init() {
         HearthFontRegistration.registerIfNeeded()
+        #if DEBUG
+        CpLiveActivityController.probeFromExtension()
+        #endif
     }
 
     var body: some Widget {
@@ -18,6 +21,7 @@ struct HearthWidgetBundle: WidgetBundle {
         LightsWidget()
         QuickWidget()
         FavouritesWidget()
+        CpLiveActivityWidget()
         #if DEBUG
         ReadableConceptWidget()
         CarReadingsRouteProbeWidget(slot: .a)

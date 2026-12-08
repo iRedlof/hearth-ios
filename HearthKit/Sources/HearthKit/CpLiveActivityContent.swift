@@ -1,0 +1,228 @@
+import Foundation
+
+// MARK: - ChargePoint Live Activity: what it shows
+//
+// A Live Activity is a display and an action surface on the Lock Screen and in the Dynamic Island.
+// It gives the app no extra background time. Its content is this small value, sent to the system
+// whenever the app already has a fresh reading. Every word comes from the approved ChargePoint
+// widget (`cpSnapshot`), so the two never disagree.
+
+/// The waitlist step the activity is showing.
+public enum CpLivePhase: String, Codable, Sendable, CaseIterable {
+    case inLine = "in_line", offer, held, snoozed, charging, done
+}
+
+/// One key on the activity. The command is the existing ChargePoint command name.
+public struct CpLiveKey: Sendable, Equatable, Hashable {
+    public let command: String
+    public let label: String
+}
+
+/// The activity's dynamic content (ActivityKit's `ContentState`). ActivityKit refuses a payload
+/// over 4 KB, so it carries only what the views draw.
+public struct CpLiveContent: Codable, Sendable, Hashable {
+    public var phase: CpLivePhase
+    /// ChargePoint's state word ("You're up", "On hold", "Snoozed", "Charging", "In line", "Complete").
+    public var word: String
+    public var place: Int?
+    /// The chargers the waitlist covers ("43 chargers"), shown while in line.
+    public var chargers: Int?
+    public var deadline: Date?
+    /// The parking level ("P3") and the charger's short name ("SEA41-29").
+    public var level: String?
+    public var charger: String?
+    public var site: String
+    /// nil: the allowance has not been confirmed.
+    public var snoozesLeft: Int?
+    public var kwh: Double?
+    public var autoOn: Bool
+    /// The encoded rendered origin the keys send, so a tap is checked against what was shown.
+    /// Empty: the keys draw but do nothing (a fixture, or an origin too large to carry).
+    public var origin: String
+
+    public init(phase: CpLivePhase, word: String, place: Int? = nil, chargers: Int? = nil, deadline: Date? = nil,
+                level: String? = nil, charger: String? = nil, site: String, snoozesLeft: Int? = nil,
+                kwh: Double? = nil, autoOn: Bool, origin: String = "") {
+        self.phase = phase; self.word = word; self.place = place; self.chargers = chargers; self.deadline = deadline
+        self.level = level; self.charger = charger; self.site = site; self.snoozesLeft = snoozesLeft
+        self.kwh = kwh; self.autoOn = autoOn; self.origin = origin
+    }
+
+    /// ActivityKit's limit for the whole content payload.
+    public static let payloadLimitBytes = 4_096
+    /// What the content may use, leaving room for ActivityKit's own envelope.
+    public static let payloadBudgetBytes = 3_072
+
+    public var encodedSize: Int { (try? JSONEncoder().encode(self).count) ?? Int.max }
+}
+
+// MARK: - Words (the approved widget's)
+
+public extension CpLiveContent {
+    /// True when the rail's hero is a running clock rather than a number.
+    var isTimed: Bool { deadline != nil && [.offer, .held, .snoozed, .done].contains(phase) }
+
+    /// The rail's number when no clock runs: "#3" in line, "7.4" charging.
+    var hero: String? {
+        switch phase {
+        case .inLine: return place.map { "#\($0)" }
+        case .charging: return kwh.map { String(format: "%.1f", $0) }
+        default: return nil
+        }
+    }
+
+    /// The line that names the hero ("to accept", "place in line").
+    var unitLine: String? {
+        switch phase {
+        case .offer: return "to accept"
+        case .held: return "to plug in"
+        case .snoozed: return "snooze left"
+        case .done: return "to move"
+        case .inLine: return place == nil ? nil : "place in line"
+        case .charging: return kwh == nil ? nil : "kWh added"
+        }
+    }
+
+    /// The time to act by ("By 10:13 AM", "Back at 10:13 AM").
+    var byLine: String? {
+        guard let deadline, isTimed else { return nil }
+        return phase == .snoozed ? "Back at \(cpClockString(deadline))" : "By \(cpClockString(deadline))"
+    }
+
+    /// The quiet line under the time.
+    var noteLine: String? {
+        switch phase {
+        case .offer, .held:
+            guard let n = snoozesLeft else { return cpCheckSnoozesLine }
+            return n > 0 ? cpSnoozeLabel(n) : "No snoozes left"
+        case .snoozed: return "Place kept"
+        case .inLine, .charging, .done: return nil
+        }
+    }
+
+    /// The time line on the rail. Snoozed puts its time in the body instead ("Back in line at").
+    var railByLine: String? { phase == .snoozed ? nil : byLine }
+
+    /// The body's small label over the level: "Go to level", or the done state's "Complete".
+    var goToLabel: String {
+        switch phase {
+        case .done: return word
+        case .charging: return "Charging at"
+        case .inLine: return "Waiting for a charger"
+        case .snoozed: return "Back in line at"
+        default: return level == nil ? "Go to charger" : cpGoToLabel
+        }
+    }
+
+    /// True when the label is a status headline (amber), as the approved Complete card draws it.
+    var goToLabelIsStatus: Bool { phase == .done }
+
+    /// The body's hero: the level ("P3"), else the charger; snoozed, the time it ends ("10:13 AM").
+    var bodyHero: String? {
+        switch phase {
+        case .inLine: return chargers.map(String.init)
+        case .snoozed: return deadline.map(cpClockString)
+        default: return level ?? charger
+        }
+    }
+
+    /// The line under the body's hero: the charger under its level; in line, "chargers" under the
+    /// count (the widget's "43 chargers").
+    var bodyDetail: String? {
+        if phase == .inLine { return chargers.map { $0 == 1 ? "charger" : "chargers" } }
+        guard phase != .snoozed, level != nil else { return nil }
+        return charger
+    }
+
+    /// The charger count as one phrase ("43 chargers"), for the island.
+    var chargersLine: String? { chargers.map { "\($0) charger\($0 == 1 ? "" : "s")" } }
+
+    /// The keys, as the widget's (`cpManualKeys`): an offer Accept, a hold Open app, each beside
+    /// Snooze, or Leave when no snooze is left.
+    var keys: [CpLiveKey] {
+        let second = (snoozesLeft ?? 0) > 0 ? CpLiveKey(command: "snooze", label: "Snooze")
+                                            : CpLiveKey(command: "leave", label: "Leave")
+        switch phase {
+        case .offer: return [CpLiveKey(command: "accept", label: "Accept"), second]
+        case .held: return [CpLiveKey(command: "open", label: cpOpenAppKeyLabel), second]
+        case .done: return [CpLiveKey(command: "open", label: cpOpenAppKeyLabel)]
+        case .inLine, .snoozed, .charging: return []
+        }
+    }
+
+    /// The Dynamic Island's trailing text when no clock runs.
+    var compactTrailing: String? {
+        switch phase {
+        case .inLine: return hero
+        case .charging: return kwh.map { String(format: "%.1f kWh", $0) }
+        default: return nil
+        }
+    }
+
+    /// The whole state in one sentence, for VoiceOver.
+    var spokenSummary: String {
+        [word, place.map { "Place \($0) in line" }, byLine, level.map { "Level \($0)" }, charger, site]
+            .compactMap { $0 }.joined(separator: ". ")
+    }
+
+    /// When the content goes stale if the app is not heard from: the time to act by.
+    var staleDate: Date? { isTimed ? deadline : nil }
+}
+
+
+// MARK: - From the ChargePoint state
+
+/// The activity's content for a core state, or nil when there is nothing to show (not in line,
+/// not charging, signed out, no site). `origin` is the encoded rendered origin; it is dropped
+/// when it would take the payload past its budget, which leaves the keys inert.
+public func cpLiveContent(_ state: CpState, origin: String = "") -> CpLiveContent? {
+    guard !state.signedOut, !state.account.needsReauth, let location = state.location else { return nil }
+    let status: String
+    let place: Int?
+    let offer: CpOffer?
+    switch state.waitlist {
+    case let .inLine(p, s, _, o, _): status = s; place = p; offer = o
+    case .notQueued:
+        guard state.charging != nil else { return nil }
+        status = "CHARGING"; place = nil; offer = nil
+    }
+    let phase = cpLivePhase(status: status, charging: state.charging != nil)
+    var stations: Int?
+    if case let .inLine(_, _, count, _, _) = state.waitlist, count > 0 { stations = count }
+    let chargerName = state.charging?.charger ?? offer?.charger
+    var content = CpLiveContent(
+        phase: phase,
+        word: cpRailHeadline(status) ?? (phase == .charging ? "Charging" : "In line"),
+        place: phase == .inLine ? place : nil,
+        chargers: phase == .inLine ? stations : nil,
+        deadline: cpDeadline(state),
+        level: chargerName.flatMap(cpLevelOf),
+        charger: chargerName.map(cpChargerShort).flatMap { $0.isEmpty ? nil : $0 },
+        site: location.title,
+        snoozesLeft: state.snoozesLeft,
+        kwh: state.charging?.energyKwh,
+        autoOn: state.autoOn,
+        origin: origin)
+    if content.encodedSize > CpLiveContent.payloadBudgetBytes { content.origin = "" }
+    return content
+}
+
+func cpLivePhase(status: String, charging: Bool) -> CpLivePhase {
+    if charging || status == "CHARGING" { return .charging }
+    switch status {
+    case "ACCEPT_PENDING": return .offer
+    case "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN", "CHARGING_FAULT", "DIB_PLUG_OUT": return .held
+    case "PASS": return .snoozed
+    case "PENDING_PLUG_OUT", "OVER_STAYED": return .done
+    default: return .inLine
+    }
+}
+
+// MARK: - When it runs
+
+/// The countdown ring in the Dynamic Island's minimal view runs over this window, the usual
+/// length of a ChargePoint offer or hold (the content does not carry when the window opened).
+public let CP_LIVE_RING_WINDOW_SECONDS: TimeInterval = 30 * 60
+
+/// ActivityKit ends an activity after 8 hours; Hearth starts a new one at the next refresh.
+public let CP_LIVE_ACTIVITY_MAX_SECONDS: TimeInterval = 8 * 60 * 60

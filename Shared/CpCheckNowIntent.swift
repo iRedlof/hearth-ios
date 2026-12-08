@@ -8,9 +8,12 @@ import HearthKit
 /// text or email arrives — the only way iOS can react to that without a server (a widget is
 /// refreshed on the system's schedule, every 15 to 60 minutes).
 ///
-/// It never opens the app and needs no unlock, so an automation can run it on a locked phone.
-/// It does only what Auto-waitlist would do at its next refresh: with Auto off it reads and reports.
-struct CpCheckNowIntent: AppIntent {
+/// It never opens the app and needs no unlock (the default authentication policy), so an
+/// automation can run it on a locked phone. It does only what Auto-waitlist would do at its next
+/// refresh: with Auto off it reads and reports. Its refresh also updates the Live Activity; as a
+/// LiveActivityIntent it runs in the app's process, which may start one when it finds the person
+/// in line with Auto on.
+struct CpCheckNowIntent: LiveActivityIntent {
     static var title: LocalizedStringResource { "Check ChargePoint now" }
     static var description: IntentDescription? {
         IntentDescription("Reads ChargePoint right now. If Auto-waitlist is on and it is your turn, Hearth answers the offer straight away.")

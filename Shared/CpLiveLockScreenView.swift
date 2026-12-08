@@ -1,0 +1,198 @@
+import SwiftUI
+import AppIntents
+import HearthKit
+
+/// The ChargePoint Live Activity on the Lock Screen (and as the banner on an unlocked phone):
+/// the approved widget at Live Activity size. Left, the orange rail with ChargePoint's word and
+/// the countdown; right, the site, the level to go to, and the keys.
+struct CpLiveLockScreenView: View {
+    let content: CpLiveContent
+    let accountName: String?
+    /// The moment this drawing is for (a fixture); nil draws for now.
+    var drawnFor: Date? = nil
+
+    /// ActivityKit's tallest Lock Screen presentation.
+    static let height: CGFloat = 160
+
+    private var tone: BeaconTone { .orange }
+    private var ink: Color { Color(argb: tone.inkARGB) }
+    private var fill: Color { Color(argb: tone.fillARGB) }
+    private var surfaceInk: Color { Color(argb: BeaconSurfaceColors.inkARGB) }
+    private var amber: Color { Color(argb: beaconLook(.default).heat) }
+
+    var body: some View {
+        BeaconTwoPanel { rail } surface: { surface }
+            .frame(height: Self.height)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(content.spokenSummary)
+    }
+
+    // MARK: Rail
+
+    private var rail: some View {
+        // The account gives way first, then the note, as the widget's rail does.
+        ViewThatFits(in: .vertical) {
+            if accountName != nil { railColumn(note: true, account: true) }
+            railColumn(note: true, account: false)
+            railColumn(note: false, account: false)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(BeaconRailBackground(fillARGB: tone.fillARGB, fade: PanelMetrics.railFade))
+    }
+
+    private func railColumn(note: Bool, account: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: PanelMetrics.railGlyphGap) {
+                Image("CpLogo").renderingMode(.template).resizable().scaledToFit()
+                    .frame(width: Self.logoSize, height: Self.logoSize).foregroundStyle(ink)
+                Spacer(minLength: 2)
+                CpLiveAutoPill(autoOn: content.autoOn, ink: ink)
+            }
+            Spacer().frame(height: PanelMetrics.railGlyphGap * 2)
+            Text(content.word)
+                .font(.system(size: Self.wordSize, weight: .heavy))
+                .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(PanelMetrics.railWordShrink)
+            hero
+            if let unit = content.unitLine { strong(unit) }
+            if let by = content.railByLine { strong(by) }
+            if note, let line = content.noteLine {
+                BeaconRailDetailLine(line: line, wrapLines: 1, ink: ink)
+            }
+            Spacer(minLength: 0)
+            if account, let accountName {
+                HStack(spacing: PanelMetrics.noticeGap) {
+                    Image(systemName: "person.fill").font(HearthFont.caption.font)
+                    Text(accountName).font(HearthFont.footnote.font).lineLimit(1)
+                        .minimumScaleFactor(PanelMetrics.promptMessageShrink)
+                }
+                .foregroundStyle(ink)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Account \(accountName)")
+            }
+        }
+        .padding(.horizontal, PanelMetrics.railHorizontalPadding)
+        .padding(.vertical, PanelMetrics.railVerticalPadding)
+    }
+
+    /// The clock when one runs, else the place or the energy, one step larger than the word.
+    @ViewBuilder private var hero: some View {
+        Group {
+            if content.isTimed, let deadline = content.deadline {
+                if let interval = cpCountdownInterval(until: deadline, now: drawnFor ?? Date()) {
+                    Text(timerInterval: interval, countsDown: true)
+                } else {
+                    Text("0:00")
+                }
+            } else if let hero = content.hero {
+                Text(hero)
+            }
+        }
+        .font(.system(size: Self.clockSize, weight: .heavy)).monospacedDigit()
+        .tracking(PanelMetrics.heroTracking)
+        .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.5)
+    }
+
+    private func strong(_ text: String) -> some View {
+        Text(text).font(HearthFont.footnote.font.weight(.bold)).foregroundStyle(ink)
+            .lineLimit(1).minimumScaleFactor(PanelMetrics.promptMessageShrink)
+    }
+
+    // MARK: Surface
+
+    private var surface: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(content.site)
+                .font(HearthFont.cardHeading.font.weight(.semibold)).foregroundStyle(surfaceInk)
+                .lineLimit(1).minimumScaleFactor(0.8)
+            middle
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .padding(.vertical, 2)
+            if !content.keys.isEmpty { CpLiveKeyRow(content: content) }
+        }
+        .padding(.horizontal, PanelMetrics.bodyHorizontalPadding)
+        .padding(.top, PanelMetrics.bodyTopPadding).padding(.bottom, PanelMetrics.bodyBottomPadding + 4)
+    }
+
+    @ViewBuilder private var middle: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            label
+            if let hero = content.bodyHero {
+                // The level is the body's hero: as large as the room above the keys allows.
+                ViewThatFits(in: .vertical) {
+                    ForEach(Self.heroSizes, id: \.self) { size in
+                        CpBeaconView.clockLine(hero, size: size).foregroundStyle(fill)
+                            .lineLimit(1).fixedSize()
+                    }
+                }
+                .frame(maxHeight: .infinity, alignment: .leading)
+            }
+            if let detail = content.bodyDetail {
+                Text(detail).font(HearthFont.callout.font.weight(.bold)).foregroundStyle(surfaceInk)
+                    .lineLimit(1).minimumScaleFactor(0.85)
+            }
+        }
+    }
+
+    private var label: some View {
+        Group {
+            if content.goToLabelIsStatus {
+                Text(content.goToLabel).font(HearthFont.title3.font.weight(.heavy)).foregroundStyle(amber)
+            } else {
+                Text(content.goToLabel).font(HearthFont.groupLabel.font)
+                    .foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
+            }
+        }
+        .lineLimit(1).minimumScaleFactor(0.85)
+    }
+
+    private static let logoSize: CGFloat = 18
+    /// The rail's word and clock at the widget's headline sizes (`CpBeaconView`).
+    private static let wordSize = PanelRailFit.choices[3].wordSize
+    private static let clockSize: CGFloat = 24
+    private static let heroSizes: [CGFloat] = [52, 46, 40, 34, 28]
+}
+
+/// The widget's Auto pill, as a label (the activity does not switch Auto).
+struct CpLiveAutoPill: View {
+    let autoOn: Bool
+    let ink: Color
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text("Auto").font(HearthFont.footnote.font.weight(.bold))
+            Spacer(minLength: 5)
+            Circle().fill(Color(argb: autoOn ? 0xFF34C759 : 0xFF626A63)).frame(width: 8, height: 8)
+        }
+        .padding(.horizontal, 7)
+        .foregroundStyle(ink).frame(width: 62, height: 22)
+        .background(ink.opacity(0.14), in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(autoOn ? "Auto on" : "Auto off")
+    }
+}
+
+/// The activity's keys, in ChargePoint's orange. Each runs the existing command path.
+struct CpLiveKeyRow: View {
+    let content: CpLiveContent
+
+    var body: some View {
+        HStack(spacing: PanelMetrics.keySpacing) {
+            ForEach(content.keys, id: \.command) { key in button(key) }
+        }
+    }
+
+    @ViewBuilder private func button(_ key: CpLiveKey) -> some View {
+        let label = BeaconPanelKey(title: key.label, style: .tone(.orange))
+        switch key.command {
+        case "accept":
+            Button(intent: CpLiveAcceptIntent(origin: content.origin)) { label }.buttonStyle(.plain)
+        case "snooze":
+            Button(intent: CpLiveSnoozeIntent(origin: content.origin)) { label }.buttonStyle(.plain)
+        case "leave":
+            Button(intent: CpLiveLeaveIntent(origin: content.origin)) { label }.buttonStyle(.plain)
+        default:
+            Link(destination: URL(string: "chargepoint://")!) { label }
+                .accessibilityLabel(cpOpenAppKeySpokenLabel)
+        }
+    }
+}

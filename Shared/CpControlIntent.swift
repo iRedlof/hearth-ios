@@ -3,7 +3,9 @@ import WidgetKit
 import HearthKit
 
 /// Explicit Auto control: idle joins and arms; queued resumes; turning off preserves run history.
-struct CpControlIntent: AppIntent {
+/// A LiveActivityIntent, so it runs in the app's process, which may start the Live Activity on
+/// Join + Auto (the widget extension may not).
+struct CpControlIntent: LiveActivityIntent {
     static var title: LocalizedStringResource { "ChargePoint" }
     static var isDiscoverable: Bool { false }
 
