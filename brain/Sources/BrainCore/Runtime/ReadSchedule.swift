@@ -14,6 +14,14 @@ public enum ReadPolicy {
     public static let snapshotRequests = 50
     /// The loop never wakes again sooner than this, so nothing can make it spin.
     public static let shortestNap: TimeInterval = 1
+    /// The longest map period while the map host refuses even a new session (the backoff
+    /// doubles from `mapEvery` up to this).
+    public static let mapBackoffLimit: TimeInterval = 3600
+
+    /// The map period after `refusals` new sessions in a row were refused: 10, 20, 40, then 60 min.
+    static func mapBackoff(refusals: Int) -> TimeInterval {
+        min(mapEvery * pow(2, Double(max(1, refusals))), mapBackoffLimit)
+    }
 }
 
 /// When each periodic job is next due. A value type: every step returns a new schedule.
@@ -21,10 +29,12 @@ public enum ReadPolicy {
 /// A read slot is used only when the read actually happens, so a read skipped for want of a
 /// session happens as soon as there is one. Every step also pulls each time in to at most one
 /// period ahead, so a clock stepped backwards never stalls the reads or the prune.
+/// `mapPeriod` is the current map period: `mapEvery`, or longer while backing off.
 struct ReadSchedule: Equatable, Sendable {
     let nextMap: Date
     let nextAccount: Date
     let nextPrune: Date
+    var mapPeriod: TimeInterval = ReadPolicy.mapEvery
 
     /// At boot: both reads are due at once; the prune waits for the next 03:00.
     static func boot(at now: Date, days: LocalDays) -> ReadSchedule {
@@ -33,25 +43,27 @@ struct ReadSchedule: Equatable, Sendable {
     }
 
     func normalized(at now: Date, days: LocalDays) -> ReadSchedule {
-        ReadSchedule(nextMap: min(nextMap, now + ReadPolicy.mapEvery),
+        ReadSchedule(nextMap: min(nextMap, now + mapPeriod),
                      nextAccount: min(nextAccount, now + ReadPolicy.accountEvery),
-                     nextPrune: min(nextPrune, days.next(hour: ReadPolicy.pruneHour, after: now)))
+                     nextPrune: min(nextPrune, days.next(hour: ReadPolicy.pruneHour, after: now)),
+                     mapPeriod: mapPeriod)
     }
 
     func mapDue(at now: Date) -> Bool { now >= nextMap }
     func accountDue(at now: Date) -> Bool { now >= nextAccount }
     func pruneDue(at now: Date) -> Bool { now >= nextPrune }
 
-    func afterMap(at now: Date) -> ReadSchedule {
-        ReadSchedule(nextMap: now + ReadPolicy.mapEvery, nextAccount: nextAccount, nextPrune: nextPrune)
+    func afterMap(at now: Date, period: TimeInterval = ReadPolicy.mapEvery) -> ReadSchedule {
+        ReadSchedule(nextMap: now + period, nextAccount: nextAccount, nextPrune: nextPrune, mapPeriod: period)
     }
 
     func afterAccount(at now: Date) -> ReadSchedule {
-        ReadSchedule(nextMap: nextMap, nextAccount: now + ReadPolicy.accountEvery, nextPrune: nextPrune)
+        ReadSchedule(nextMap: nextMap, nextAccount: now + ReadPolicy.accountEvery, nextPrune: nextPrune,
+                     mapPeriod: mapPeriod)
     }
 
     func afterPrune(at now: Date, days: LocalDays) -> ReadSchedule {
         ReadSchedule(nextMap: nextMap, nextAccount: nextAccount,
-                     nextPrune: days.next(hour: ReadPolicy.pruneHour, after: now))
+                     nextPrune: days.next(hour: ReadPolicy.pruneHour, after: now), mapPeriod: mapPeriod)
     }
 }

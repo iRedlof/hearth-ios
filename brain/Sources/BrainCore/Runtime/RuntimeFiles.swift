@@ -1,15 +1,31 @@
 import Foundation
 
-/// The kept ChargePoint session (`/data/session.json`, 0600): the user id and the cookie jar,
-/// never the password. The session token is the jar's `coulomb_sess` (python-chargepoint, like
-/// the brain, sets `coulomb_sess` to the sign-in reply's `sessionId` when the reply sets none).
-/// `userId` is nil until the first successful sign-in; the jar can hold a DataDome clearance
-/// before that.
+/// The kept ChargePoint session (`/data/session.json`, 0600): the user id, the cookie jar and
+/// the sign-in's `sessionId` / `ssoSessionId`, never the password. The session token is the
+/// jar's `coulomb_sess` (python-chargepoint, like the brain, sets `coulomb_sess` to the sign-in
+/// reply's `sessionId` when the reply sets none). `userId` is nil until the first successful
+/// sign-in; the jar can hold a DataDome clearance before that. `signInIds` are kept only so they
+/// stay pinned in the secret registry for as long as the session lives.
 struct SessionState: Codable, Equatable, Sendable {
     let userId: Int64?
     let jar: CpCookieJar
+    let signInIds: [String]
 
-    static let empty = SessionState(userId: nil, jar: CpCookieJar())
+    static let empty = SessionState(userId: nil, jar: CpCookieJar(), signInIds: [])
+
+    init(userId: Int64?, jar: CpCookieJar, signInIds: [String]) {
+        self.userId = userId
+        self.jar = jar
+        self.signInIds = signInIds
+    }
+
+    /// Also reads a session file written before `signInIds` existed.
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        userId = try c.decodeIfPresent(Int64.self, forKey: .userId)
+        jar = try c.decode(CpCookieJar.self, forKey: .jar)
+        signInIds = try c.decodeIfPresent([String].self, forKey: .signInIds) ?? []
+    }
 
     /// The session token, when there is a usable one: present, a plain cookie value (so it can
     /// never inject a header), and with a user id to read for.
@@ -22,14 +38,16 @@ struct SessionState: Codable, Equatable, Sendable {
 
     var isLive: Bool { token != nil }
 
-    func with(jar: CpCookieJar) -> SessionState { SessionState(userId: userId, jar: jar) }
+    func with(jar: CpCookieJar) -> SessionState { SessionState(userId: userId, jar: jar, signInIds: signInIds) }
 
-    /// The map or portal host refused the session: the token is dead. The long-lived cookies
-    /// (`auth-session`, `datadome`) are kept.
-    func ended() -> SessionState { with(jar: jar.removing(CpCookieJar.sessionCookie)) }
+    /// The map or portal host refused the session: the token and the sign-in's ids are dead.
+    /// The long-lived cookies (`auth-session`, `datadome`) are kept.
+    func ended() -> SessionState {
+        SessionState(userId: userId, jar: jar.removing(CpCookieJar.sessionCookie), signInIds: [])
+    }
 
-    /// Every cookie value, for the secret registry.
-    var secretValues: [String] { CpCookieJar.keptNames.compactMap { jar.cookies[$0] } }
+    /// The live session's secrets, pinned in the registry: the sign-in's ids and every cookie value.
+    var secretValues: [String] { signInIds + CpCookieJar.keptNames.compactMap { jar.cookies[$0] } }
 }
 
 extension CpCookieJar {

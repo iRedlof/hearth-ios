@@ -6,13 +6,15 @@ extension BrainRuntime {
     /// into ChargePoint or into the machine (carry-forward item 4). Returns whether it has booted.
     func bootIfReady(at now: Date) async -> Bool {
         if signInState != nil { return true }
-        guard await config.clockSync.isSynchronized() else {
-            if !waitingForClockLogged {
-                waitingForClockLogged = true
+        guard let rule = await config.clockSync.synchronizedBy() else {
+            let last = waitingForClockLoggedAt
+            if last.map({ now < $0 || now.timeIntervalSince($0) >= Self.waitingLogEvery }) ?? true {
+                waitingForClockLoggedAt = now
                 await log.warning("Waiting for the system clock to be NTP-synchronized; no ChargePoint call until then")
             }
             return false
         }
+        await log.info("Clock synchronized (\(rule.rawValue))")
         await boot(at: now)
         return true
     }
@@ -37,7 +39,7 @@ extension BrainRuntime {
     ///   `credentialsChanged` (carry-forward item 7: only when they actually differ);
     /// - otherwise `resume`, the boot entry (carry-forward item 6).
     /// A machine that believes it is signed in without a usable saved session then signs in
-    /// again through `lapse`.
+    /// again (`reviveLostSession`).
     func reconcile(at now: Date) async {
         guard let state = signInState else { return }
         let revision = await credentialsRevision(at: now)
@@ -58,10 +60,20 @@ extension BrainRuntime {
             action = await drive(at: now) { $0.machine.resume(at: now) }
         }
         await perform(action)
-        if signInState?.machine.health == .signedIn, !session.isLive, saved != nil {
-            await log.warning("Signed in by the sign-in manager's record, but no usable session is saved; signing in again")
-            _ = await lapse(.map)
-        }
+        await reviveLostSession()
+    }
+
+    /// How often the "waiting for the clock" warning repeats.
+    static let waitingLogEvery: TimeInterval = 3600
+
+    /// The machine says signed in, credentials are saved, but there is no usable session token
+    /// (a reply cleared `coulomb_sess`, or the session file was lost): nothing would ever read or
+    /// sign in again, so treat it as a map lapse. Not during a hold.
+    func reviveLostSession() async {
+        guard let state = signInState, state.holdUntil == nil, state.machine.health == .signedIn,
+              !session.isLive, saved != nil else { return }
+        await log.warning("Signed in, but the session token is gone; signing in again")
+        _ = await lapse(.map)
     }
 
     /// Ends the hold after a damaged state file once its hour is over, then reconciles. The
@@ -109,7 +121,7 @@ extension BrainRuntime {
     /// Loads session.json and registers every cookie value before anything can record them.
     private func loadSession(at now: Date) async {
         let (loaded, damaged) = RuntimeFiles.loadSession(paths.session)
-        for value in loaded.secretValues { await secrets.add(session: value) }
+        await secrets.pin(loaded.secretValues)
         session = loaded
         if damaged {
             await log.warning("The saved session file was damaged; signing in again")

@@ -33,7 +33,15 @@ public struct WallClock: BrainClock {
 /// wall clock, so the runtime makes no ChargePoint call and no machine call until this says yes
 /// (carry-forward item 4).
 public protocol BrainClockSync: Sendable {
-    func isSynchronized() async -> Bool
+    /// The rule that shows the clock synchronized, or nil while it is not.
+    func synchronizedBy() async -> ClockSyncRule?
+}
+
+/// Which rule passed the NTP gate (logged at boot).
+public enum ClockSyncRule: String, Sendable {
+    case timesyncMarker = "systemd-timesyncd marker"
+    case kernel = "kernel clock error under 16 s"
+    case saneFloor = "sane-clock floor (kernel could not be asked)"
 }
 
 /// Fixed values of the NTP gate.
@@ -62,16 +70,16 @@ public enum ClockSyncPolicy {
 public struct SystemClockSync: BrainClockSync {
     public init() {}
 
-    public func isSynchronized() async -> Bool {
+    public func synchronizedBy() async -> ClockSyncRule? {
         Self.decide(markerExists: FileManager.default.fileExists(atPath: ClockSyncPolicy.timesyncMarker),
                     kernelMaxError: brain_clock_max_error_us(), now: Date())
     }
 
     /// The rule above as a pure function. `kernelMaxError` is microseconds, or negative when the
     /// kernel could not be asked.
-    static func decide(markerExists: Bool, kernelMaxError: Int, now: Date) -> Bool {
-        if markerExists { return true }
-        if kernelMaxError >= 0 { return kernelMaxError < ClockSyncPolicy.maxErrorMicroseconds }
-        return now >= ClockSyncPolicy.saneFloor
+    static func decide(markerExists: Bool, kernelMaxError: Int, now: Date) -> ClockSyncRule? {
+        if markerExists { return .timesyncMarker }
+        if kernelMaxError >= 0 { return kernelMaxError < ClockSyncPolicy.maxErrorMicroseconds ? .kernel : nil }
+        return now >= ClockSyncPolicy.saneFloor ? .saneFloor : nil
     }
 }

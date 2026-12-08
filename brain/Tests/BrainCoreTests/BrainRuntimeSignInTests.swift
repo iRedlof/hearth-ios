@@ -11,16 +11,34 @@ import Testing
         let h = try await RuntimeHarness.make(synced: false)
         defer { h.cleanup() }
 
-        await h.runFor(10 * 60)
+        await h.runFor(2 * 3600 + 60)
         #expect(h.stub.requests.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: h.file("signin.json").path))
         let waiting = await h.runtime.snapshot()
         #expect(waiting.clockSynced == false)
+        #expect(waiting.health == nil)
+        // The waiting warning repeats hourly: t0, +1 h, +2 h.
+        #expect(h.logs.lines.filter { $0.contains("Waiting for the system clock") }.count == 3)
 
         h.sync.isSynced = true
         await h.runFor(60)
         #expect(h.stub.requests.map(\.kind).prefix(2) == [.login, .userStatus])
         #expect(await h.runtime.snapshot().clockSynced == true)
+        #expect(h.logs.lines.contains { $0.contains("Clock synchronized") && $0.contains(ClockSyncRule.kernel.rawValue) })
+    }
+
+    @Test func signInNowSaysWhyItDidNotStart() async throws {
+        let h = try await RuntimeHarness.make()
+        defer { h.cleanup() }
+        await h.runtime.tick()
+        try await h.runtime.forgetCredentials()
+        let id = UUID()
+
+        await h.runtime.signInNow(requestId: id)
+
+        let row = try #require(try await h.store.requests(filter: "failed", limit: 5).first { $0.id == id })
+        #expect(row.note == "No ChargePoint password is saved")
+        #expect(h.stub.count(.login) == 1)
     }
 
     /// While the login call is in flight, signin.json already counts it: a brain that crashed

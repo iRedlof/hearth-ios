@@ -23,13 +23,30 @@ import Testing
         let before = ClockSyncPolicy.saneFloor - 1
         let after = ClockSyncPolicy.saneFloor + 1
         // systemd-timesyncd's marker wins.
-        #expect(SystemClockSync.decide(markerExists: true, kernelMaxError: -1, now: before))
+        #expect(SystemClockSync.decide(markerExists: true, kernelMaxError: -1, now: before) == .timesyncMarker)
         // The kernel's answer, as `timedatectl show -p NTPSynchronized` reads it.
-        #expect(SystemClockSync.decide(markerExists: false, kernelMaxError: 250_000, now: before))
-        #expect(!SystemClockSync.decide(markerExists: false, kernelMaxError: 16_000_000, now: after))
+        #expect(SystemClockSync.decide(markerExists: false, kernelMaxError: 250_000, now: before) == .kernel)
+        #expect(SystemClockSync.decide(markerExists: false, kernelMaxError: 16_000_000, now: after) == nil)
         // Only when the kernel cannot be asked: the sane-clock floor.
-        #expect(SystemClockSync.decide(markerExists: false, kernelMaxError: -1, now: after))
-        #expect(!SystemClockSync.decide(markerExists: false, kernelMaxError: -1, now: before))
+        #expect(SystemClockSync.decide(markerExists: false, kernelMaxError: -1, now: after) == .saneFloor)
+        #expect(SystemClockSync.decide(markerExists: false, kernelMaxError: -1, now: before) == nil)
+    }
+
+    @Test func pinnedSecretsAreNeverEvicted() async {
+        let registry = SecretRegistry()
+        await registry.add(credentials: ["credential-secret"])
+        await registry.pin(["pinned-session-a", "pinned-session-b"])
+        for n in 0..<200 { await registry.add(session: "rolled-\(n)") }
+
+        var all = await registry.all()
+        #expect(all.contains("credential-secret"))
+        #expect(all.contains("pinned-session-a") && all.contains("pinned-session-b"))
+        #expect(all.contains("rolled-199") && !all.contains("rolled-0"))
+
+        // A new pin moves the old values into the recent window, so they are not dropped at once.
+        await registry.pin(["pinned-session-c"])
+        all = await registry.all()
+        #expect(all.contains("pinned-session-a") && all.contains("pinned-session-c"))
     }
 
     @Test func pruneTimeIsThreeOClockLocal() {

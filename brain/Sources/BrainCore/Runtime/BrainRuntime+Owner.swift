@@ -101,8 +101,12 @@ extension BrainRuntime {
                 : Self.describe(report.result, adopted: false, ms: report.ms))
         case .signInAt(let date):
             return (false, "\(SignInPolicy.cappedNote); next try at \(localTime(date))")
-        default:
-            return (false, saved == nil ? "No ChargePoint password is saved" : "A sign-in is already running")
+        case .none:
+            // The machine refuses only for these two reasons (`SignInMachine.signInNow`).
+            return (false, signInState?.machine.health == .noCredentials
+                ? "No ChargePoint password is saved" : "A sign-in is already running")
+        case .alertAndSignInAt, .alert, .signInWhenAccountNeeded, .discardResult:
+            return (false, "Sign-in not started (the sign-in manager answered \(action))")
         }
     }
 

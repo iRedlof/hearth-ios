@@ -104,7 +104,7 @@ import Testing
         // Boot, the map lapse and "Sign in now".
         #expect(h.stub.count(.login) == 3)
         let secrets = [StubAccount.email, StubAccount.password, StubChargePoint.authSession, StubChargePoint.dataDome]
-            + (1...3).flatMap { [StubChargePoint.session($0), StubChargePoint.coulomb($0)] }
+            + (1...3).flatMap { [StubChargePoint.session($0), StubChargePoint.ssoSession($0), StubChargePoint.coulomb($0)] }
         let registered = await h.secrets.all()
         for secret in secrets {
             #expect(registered.contains(secret), "\(secret) registered")
@@ -161,6 +161,45 @@ import Testing
         #expect(await h.runtime.snapshot().health == .noCredentials)
     }
 
+    /// The live session's values stay registered however many cookies roll by (the registry's
+    /// recent window holds 64): its `sessionId`, `ssoSessionId` and current jar values are pinned.
+    @Test func liveSessionSecretsSurviveManyRolls() async throws {
+        let stub = StubChargePoint()
+        stub.script(.userStatus, (1...200).map { n in
+            .http(200, body: StubBodies.idle, headers: ["Set-Cookie": "coulomb_sess=rolled-\(n)-SECRET; Max-Age=7200"])
+        })
+        let h = try await RuntimeHarness.make(stub: stub)
+        defer { h.cleanup() }
+        await h.runFor(200 * 300)
+        #expect(h.stub.count(.login) == 1)
+
+        let live = [StubChargePoint.session(1), StubChargePoint.ssoSession(1), "rolled-200-SECRET",
+                    StubChargePoint.authSession, StubChargePoint.dataDome, StubAccount.password, StubAccount.email]
+        try await h.store.append(.error("leak check: " + live.joined(separator: " ")), at: h.clock.now())
+
+        let stored = try dumpEveryColumn(path: h.dbPath)
+        for secret in live {
+            #expect(!stored.contains { $0.contains(secret) }, "stored: \(secret)")
+        }
+    }
+
+    @Test func productionRuntimeIsBuiltWithoutATransport() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("brain-prod-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let secrets = SecretRegistry()
+        let store = try await EventStore(path: dir.appendingPathComponent("brain.sqlite").path, timeZone: losAngeles,
+                                         secrets: { await secrets.all() })
+        let config = BrainRuntimeConfig(dataDirectory: dir, timeZone: losAngeles, clockSync: ManualClockSync(false),
+                                        logSink: LogCapture().sink)
+
+        let runtime = BrainRuntime.production(
+            store: store, credentials: CredentialStore(path: dir.appendingPathComponent("credentials.json"), secrets: secrets),
+            udid: StubAccount.udid, secrets: secrets, config: config)
+
+        #expect(await runtime.snapshot().clockSynced == false)
+    }
+
     @Test func snapshotCarriesTheDashboardShape() async throws {
         let stub = StubChargePoint()
         stub.setDefault(.userStatus, .http(200, body: StubBodies.acceptPending))
@@ -182,6 +221,6 @@ import Testing
         #expect(snapshot.requests.count == 1)
         #expect(snapshot.storeProblem == nil)
         let spot = try #require(snapshot.spot)
-        #expect(spot.building == "MG" && spot.chargers == 2 && spot.position == nil)
+        #expect(spot.building == "MG" && spot.chargers == 2 && spot.position == 3)
     }
 }

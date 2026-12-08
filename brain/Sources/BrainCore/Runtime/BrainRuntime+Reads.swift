@@ -14,7 +14,9 @@ extension BrainRuntime {
     }
 
     /// Map host `user_status`, every 5 min. A 401 signs in at once and retries the read once on
-    /// the new session (spec §5.2).
+    /// the new session (spec §5.2). A 401 on that retry (the map host refuses even a brand-new
+    /// session) starts no second sign-in: it is recorded, and the map read backs off (10, 20, 40,
+    /// then 60 min) until a read succeeds, so a broken host cannot burn the hourly cap.
     func readMapIfDue() async {
         let now = clock.now()
         guard let schedule, schedule.mapDue(at: now), session.isLive else { return }
@@ -23,7 +25,13 @@ extension BrainRuntime {
         guard first == .unauthorized else { return await observe(first) }
         guard await lapse(.map), !Task.isCancelled else { return }
         let retry = await read(.userStatus)
-        if retry == .unauthorized { _ = await lapse(.map) } else { await observe(retry) }
+        guard retry == .unauthorized else { return await observe(retry) }
+        freshSessionRefusals += 1
+        let period = ReadPolicy.mapBackoff(refusals: freshSessionRefusals)
+        self.schedule = self.schedule?.afterMap(at: clock.now(), period: period)
+        let note = "map host · user status: refused a new session; next map read in \(Int(period / 60)) min"
+        await log.warning(note)
+        await record(.error(note), at: clock.now())
     }
 
     /// Account host profile, every 30 min. An account-host call is due, so the machine hears
@@ -53,6 +61,26 @@ extension BrainRuntime {
         } catch {
             await log.error("The daily prune failed: \(error)")
             await record(.error("Daily prune failed"), at: now)
+        }
+    }
+
+    /// The place-in-line read, an account-host call like any other: `accountCallDue` first,
+    /// and its 401 is an account lapse. Returns the reply body, or nil when there is none.
+    private func readPlaceInLine() async -> String? {
+        guard session.isLive, !Task.isCancelled else { return nil }
+        if signInState?.holdUntil == nil {
+            let now = clock.now()
+            await perform(await drive(at: now) { $0.machine.accountCallDue(at: now) })
+        }
+        guard session.isLive, !Task.isCancelled else { return nil }
+        switch await read(.placeInLine) {
+        case .ok(_, let body):
+            return body
+        case .unauthorized:
+            _ = await lapse(.account)
+            return nil
+        case .blocked, .refused, .unreachable, .cancelled:
+            return nil
         }
     }
 
@@ -104,10 +132,14 @@ extension BrainRuntime {
     }
 
     /// Updates the waitlist the map read shows. In phase 1 a place in line is only ever "seen,
-    /// not owned": shown and logged, never acted on.
+    /// not owned": shown and logged, never acted on. While in line, the account host's place in
+    /// line is read too (ruling R13), once per map read.
     private func observe(_ outcome: CpReadOutcome) async {
         guard case .ok(_, let body) = outcome else { return }
-        let next = SeenSpot.from(statusJson: body, previous: spot, at: clock.now())
+        freshSessionRefusals = 0
+        var inline: String?
+        if case .inLine = cpWaitlistFrom(body, nil) { inline = await readPlaceInLine() }
+        let next = SeenSpot.from(statusJson: body, inlineJson: inline, previous: spot, at: clock.now())
         if next?.state != spot?.state {
             await log.info(next.map { "Waitlist seen, not owned: \($0.state)" } ?? "Not in line")
         }

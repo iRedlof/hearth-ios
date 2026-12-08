@@ -54,7 +54,7 @@ final class ManualClockSync: BrainClockSync, @unchecked Sendable {
     private var synced: Bool
     init(_ synced: Bool) { self.synced = synced }
     var isSynced: Bool { get { lock.withLock { synced } } set { lock.withLock { synced = newValue } } }
-    func isSynchronized() async -> Bool { isSynced }
+    func synchronizedBy() async -> ClockSyncRule? { isSynced ? .kernel : nil }
 }
 
 /// Every line the runtime logs.

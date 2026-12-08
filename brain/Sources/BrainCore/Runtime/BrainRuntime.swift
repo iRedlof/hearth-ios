@@ -76,7 +76,10 @@ public actor BrainRuntime {
     var spot: SeenSpot?
     var lastAlert: String?
     var bootedAt: Date?
-    var waitingForClockLogged = false
+    /// When the "waiting for the clock" warning was last logged (it repeats hourly).
+    var waitingForClockLoggedAt: Date?
+    /// New sessions the map host refused in a row (the map read backs off while it does).
+    var freshSessionRefusals = 0
 
     private var gateBusy = false
     private var gateWaiters: [CheckedContinuation<Void, Never>] = []
@@ -86,7 +89,7 @@ public actor BrainRuntime {
     /// `store` must have been opened with `secrets` as its secret source (`{ await secrets.all() }`),
     /// and `credentials` must register into the same `secrets`, so everything the runtime
     /// learns is redacted from the store and the log alike (carry-forward items 10 and 13).
-    public init(store: EventStore, credentials: CredentialStore, transport: @escaping CpClient.Transport,
+    init(store: EventStore, credentials: CredentialStore, transport: @escaping CpClient.Transport,
                 clock: any BrainClock, udid: String, secrets: SecretRegistry,
                 config: BrainRuntimeConfig = BrainRuntimeConfig()) {
         self.store = store
@@ -99,6 +102,15 @@ public actor BrainRuntime {
         log = BrainLog(secrets: secrets, clock: clock, sink: config.logSink)
         paths = RuntimePaths(directory: config.dataDirectory)
         days = LocalDays(timeZone: config.timeZone)
+    }
+
+    /// The runtime as the add-on runs it: the wall clock, and `cpNoRedirectTransport` for every
+    /// ChargePoint call (carry-forward item 1), so production cannot be wired to a transport that
+    /// follows redirects. Tests use the injectable `init`.
+    public static func production(store: EventStore, credentials: CredentialStore, udid: String,
+                                  secrets: SecretRegistry, config: BrainRuntimeConfig = BrainRuntimeConfig()) -> BrainRuntime {
+        BrainRuntime(store: store, credentials: credentials, transport: cpNoRedirectTransport, clock: WallClock(),
+                     udid: udid, secrets: secrets, config: config)
     }
 
     // MARK: - The loop
@@ -137,10 +149,15 @@ public actor BrainRuntime {
         guard await bootIfReady(at: now) else { return now + ClockSyncPolicy.recheck }
         schedule = schedule?.normalized(at: now, days: days)
         // Each job checks the clock itself (calls take time); a cancelled task starts no more.
+        // A session token lost while signed in (a reply cleared `coulomb_sess`) is revived
+        // before and after each read, so it can never halt the loop.
         await endHoldIfDue()
+        if !Task.isCancelled { await reviveLostSession() }
         if !Task.isCancelled { await fireTimerIfDue() }
         if !Task.isCancelled { await readMapIfDue() }
+        if !Task.isCancelled { await reviveLostSession() }
         if !Task.isCancelled { await readAccountIfDue() }
+        if !Task.isCancelled { await reviveLostSession() }
         if !Task.isCancelled { await pruneIfDue() }
         return nextWake()
     }

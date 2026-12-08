@@ -94,10 +94,11 @@ extension BrainRuntime {
         let ms = cpElapsedMs(since: started)
         let now = clock.now()
         let reply = tap.reply
-        if case .signedIn(let sessionId, _, let cookies) = result {
-            // Registered before any event can be appended (carry-forward item 10).
-            await secrets.add(session: sessionId)
-            for value in cookies.values { await secrets.add(session: value) }
+        let signInIds = Self.signInIds(result, reply: reply?.data)
+        if case .signedIn(_, _, let cookies) = result {
+            // Registered before any event can be appended (carry-forward item 10); pinned once
+            // the session is adopted.
+            for value in signInIds + cookies.values { await secrets.add(session: value) }
         } else if let reply {
             await keepDataDome(from: reply.response)
         }
@@ -105,7 +106,7 @@ extension BrainRuntime {
             ? .callBlocked(host: .login, name: "sign in", ms: ms)
             : .call(host: .login, name: "sign in", code: reply?.response.statusCode, ms: ms), at: now)
         let next = await drive(at: now) { $0.machine.result(result, attempt: attempt, at: now) }
-        let adopted = await adoptSignIn(result, unless: next == .discardResult)
+        let adopted = await adoptSignIn(result, ids: signInIds, unless: next == .discardResult)
         await log.info(Self.describe(result, adopted: adopted, ms: ms))
         await perform(next)
         return SignInReport(result: result, code: reply?.response.statusCode, ms: ms, adopted: adopted)
@@ -114,14 +115,24 @@ extension BrainRuntime {
     /// Takes a successful sign-in's session into the jar (carry-forward item 3: merged into the
     /// kept jar, which keeps cookies this reply did not set). The token is the reply's
     /// `coulomb_sess`, or its `sessionId` when it set none.
-    private func adoptSignIn(_ result: CpSignInResult, unless discarded: Bool) async -> Bool {
+    private func adoptSignIn(_ result: CpSignInResult, ids: [String], unless discarded: Bool) async -> Bool {
         guard case .signedIn(let sessionId, let userId, let cookies) = result, !discarded else { return false }
         var jar = session.jar.merging(cookies)
         if jar.cookies[CpCookieJar.sessionCookie] == nil {
             jar = jar.merging([CpCookieJar.sessionCookie: sessionId])
         }
-        await adopt(SessionState(userId: userId, jar: jar))
+        await adopt(SessionState(userId: userId, jar: jar, signInIds: ids))
         return session.isLive
+    }
+
+    /// A successful sign-in's `sessionId` and, from the raw reply, its `ssoSessionId` (never
+    /// stored in events; kept only to be redacted).
+    static func signInIds(_ result: CpSignInResult, reply: Data?) -> [String] {
+        guard case .signedIn(let sessionId, _, _) = result else { return [] }
+        // `try?`: a reply that parsed as a sign-in but has no readable `ssoSessionId` simply has none.
+        let object = reply.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let sso = (object?["ssoSessionId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        return [sessionId] + (sso.map { [$0] } ?? [])
     }
 
     /// A refused or blocked sign-in can still hand out a new DataDome clearance: keep only that.
@@ -140,10 +151,10 @@ extension BrainRuntime {
         if jar != session.jar { await adopt(session.with(jar: jar)) }
     }
 
-    /// Makes `next` the session: registers its values (refreshing them in the registry's
-    /// recent window), then saves session.json.
+    /// Makes `next` the session: pins its values in the registry (carry-forward item 10: the
+    /// live session's values are never evicted by rolling cookies), then saves session.json.
     func adopt(_ next: SessionState) async {
-        for value in next.secretValues { await secrets.add(session: value) }
+        await secrets.pin(next.secretValues)
         session = next
         do {
             try RuntimeFiles.save(next, to: paths.session)

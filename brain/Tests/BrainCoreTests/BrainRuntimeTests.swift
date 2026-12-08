@@ -78,8 +78,9 @@ import Testing
 
         let actions = h.stub.requests.filter { StubChargePoint.actions.contains($0.kind) }
         #expect(actions.isEmpty)
-        #expect(Set(h.stub.requests.map(\.kind)).isSubset(of: [.login, .userStatus, .profile]))
+        #expect(Set(h.stub.requests.map(\.kind)).isSubset(of: [.login, .userStatus, .inlineStatus, .profile]))
         #expect(h.stub.count(.userStatus) == 288)
+        #expect(h.stub.count(.inlineStatus) == 288)
         #expect(h.stub.count(.profile) == 48)
         // The offer is seen and shown, never acted on.
         let spot = try #require(await h.runtime.snapshot().spot)

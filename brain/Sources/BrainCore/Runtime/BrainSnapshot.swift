@@ -6,8 +6,8 @@ import HearthCore
 public struct SeenSpot: Sendable, Equatable {
     /// ChargePoint's waitlist state, e.g. `WAITING`, `ACCEPT_PENDING`.
     public let state: String
-    /// The place in line. Nil in phase 1: it comes from the account host's inline status,
-    /// which the idle cadence does not read (spec §5.3).
+    /// The place in line, from the account host's inline status (read with each map read while
+    /// in line). Nil until a place-in-line read has answered; a failed read keeps the last one.
     public let position: Int?
     /// The site code of the waitlisted chargers (e.g. "MG"); empty when the reply names none.
     public let building: String
@@ -22,9 +22,13 @@ public struct SeenSpot: Sendable, Equatable {
     /// Whether the brain owns the run. Always false in phase 1.
     public let owned: Bool
 
-    /// The spot in a `user_status` reply, or nil when not in line. `previous` keeps `seenSince`.
-    static func from(statusJson: String, previous: SeenSpot?, at now: Date) -> SeenSpot? {
-        guard case let .inLine(place, state, stations, offer, _) = cpWaitlistFrom(statusJson, nil) else { return nil }
+    /// The spot in a `user_status` reply (and the place-in-line reply, when one answered), or nil
+    /// when not in line. `previous` keeps `seenSince`, and the position when `inlineJson` is nil.
+    static func from(statusJson: String, inlineJson: String?, previous: SeenSpot?, at now: Date) -> SeenSpot? {
+        guard case let .inLine(read, state, stations, offer, _) = cpWaitlistFrom(statusJson, inlineJson) else {
+            return nil
+        }
+        let place = inlineJson == nil ? previous?.position : read
         let charger = offer.map(\.charger).flatMap { $0.isEmpty ? nil : $0 }
         let untilMs = offer.map(\.untilMs) ?? 0
         return SeenSpot(
@@ -71,7 +75,8 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     public let requests: [RequestRow]
 
     // Beyond brainTypes.ts:
-    public let health: SignInHealth
+    /// Nil until the clock is synchronized and the brain has booted.
+    public let health: SignInHealth?
     public let nextSignInAt: Date?
     /// Password sign-ins are held until then after a damaged state file.
     public let signInHeldUntil: Date?
@@ -102,7 +107,7 @@ extension BrainRuntime {
             watchOnlySince: config.watchOnlySince ?? bootedAt ?? now, runDevice: nil,
             totals: .init(today: figures.today, week: figures.week), signIn: figures.signIn,
             calls: figures.calls, requests: figures.requests,
-            health: machine?.health ?? .signingIn, nextSignInAt: machine?.nextSignInAt,
+            health: machine?.health, nextSignInAt: machine?.nextSignInAt,
             signInHeldUntil: signInState?.holdUntil, clockSynced: signInState != nil,
             alert: lastAlert, storeProblem: problem)
     }

@@ -18,8 +18,8 @@ public enum BrainFileError: Error, Equatable, Sendable {
 ///
 /// A write goes to a fresh temporary file opened `O_CREAT | O_EXCL` with mode 0600 (so the
 /// contents are never readable by anyone else, even for a moment, whatever the umask), is
-/// flushed with `fsync`, then renamed over the target. A crash leaves either the old file or the
-/// new one, never half of one.
+/// flushed with `fsync`, then renamed over the target, and the directory is flushed too. A crash
+/// leaves either the old file or the new one, never half of one.
 enum OwnerOnlyFile {
     static let mode: mode_t = 0o600
 
@@ -45,6 +45,19 @@ enum OwnerOnlyFile {
             unlink(temporary)
             throw BrainFileError.cannotWrite(path: target, errno: failure)
         }
+        try syncDirectory(of: url)
+    }
+
+    /// Flushes the directory entry, so the rename itself survives a power cut. A failure is
+    /// reported (the new contents are in place, but not known to be durable).
+    private static func syncDirectory(of url: URL) throws {
+        let directory = url.deletingLastPathComponent().path
+        let fd = open(directory, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard fd >= 0 else { throw BrainFileError.cannotWrite(path: directory, errno: errno) }
+        let synced = fsync(fd) == 0
+        let failure = errno
+        close(fd)
+        guard synced else { throw BrainFileError.cannotWrite(path: directory, errno: failure) }
     }
 
     /// The file's contents, or nil when it does not exist. A file left looser than 0600 (by an

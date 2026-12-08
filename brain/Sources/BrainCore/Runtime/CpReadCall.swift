@@ -38,6 +38,8 @@ struct CpRead: Sendable {
 
     static let userStatus = CpRead(host: .map, name: "user status") { try await $0.userStatus() }
     static let profile = CpRead(host: .account, name: "profile") { try await $0.profile() }
+    /// The place in line (ruling R13): read only while the map shows the owner in line.
+    static let placeInLine = CpRead(host: .account, name: "place in line") { try await $0.inlineStatus() }
 }
 
 /// How one read went, from the raw reply (never from `CpClient`'s error text).

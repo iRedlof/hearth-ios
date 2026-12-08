@@ -27,6 +27,8 @@ enum StubBodies {
         + #""token":"T0K3N","portNo":1},"stations":[{"deviceId":13104611,"name":"MG MG-7 P2"},"#
         + #"{"deviceId":16235001,"name":"MG MG-29 P3"}]}}}"#
     static let profile = #"{"user":{"userId":4242,"email":"person@example.invalid"}}"#
+    /// The account host's place in line.
+    static let inline = #"{"positionInline":3}"#
     static let dataDomeBlock = #"{"url":"https://geo.captcha-delivery.com/captcha/?initialCid=x","datadome":1}"#
 
     static func signedIn(session: String) -> String {
@@ -64,6 +66,7 @@ final class StubChargePoint: @unchecked Sendable {
     init() {
         defaults[.userStatus] = .http(200, body: StubBodies.idle)
         defaults[.profile] = .http(200, body: StubBodies.profile)
+        defaults[.inlineStatus] = .http(200, body: StubBodies.inline)
     }
 
     /// Replies used once each, in order, before the endpoint's default.
@@ -88,6 +91,8 @@ final class StubChargePoint: @unchecked Sendable {
 
     /// The session id the n-th successful default sign-in hands out (1-based).
     static func session(_ n: Int) -> String { "stub-session-\(String(format: "%04d", n))-SECRET" }
+    /// The `ssoSessionId` the n-th default sign-in hands out.
+    static func ssoSession(_ n: Int) -> String { "sso-\(session(n))" }
     static func coulomb(_ n: Int) -> String { "stub-coulomb-\(String(format: "%04d", n))-SECRET" }
     static let authSession = "stub-auth-session-SECRET"
     static let dataDome = "stub-datadome-SECRET"
