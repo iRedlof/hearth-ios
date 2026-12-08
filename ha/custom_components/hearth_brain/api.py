@@ -90,9 +90,17 @@ class BrainConnection:
 class BrainClient:
     """Calls the add-on with the shared session."""
 
-    def __init__(self, hass: HomeAssistant, connection: BrainConnection) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        connection: BrainConnection,
+        *,
+        track_secret_mismatch: bool = True,
+    ) -> None:
+        """`track_secret_mismatch=False` (the setup check) leaves the repair issue alone."""
         self._hass = hass
         self._connection = connection
+        self._track_secret_mismatch = track_secret_mismatch
         self._session = async_get_clientsession(hass)
         register_secret(connection.secret)
 
@@ -122,9 +130,11 @@ class BrainClient:
             # The exception's text is not logged: it can quote the URL or the request.
             raise BrainUnreachable(f"The brain did not answer ({type(err).__name__})") from None
         if reply.status == 401:
-            report_secret_mismatch(self._hass)
+            if self._track_secret_mismatch:
+                report_secret_mismatch(self._hass)
             raise BrainSecretMismatch("The brain refused the shared secret")
-        clear_secret_mismatch(self._hass)
+        if self._track_secret_mismatch:
+            clear_secret_mismatch(self._hass)
         return reply
 
 

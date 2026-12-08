@@ -5,7 +5,8 @@
 Each forwards the request to the add-on with the shared bearer:
 
 - 2xx, and the brain's 400, 409, 413 and 429 refusals, pass through with their JSON body;
-- a timeout, a connection error or a 401 (secret mismatch) is 503 `{"error":"brain unreachable"}`;
+- a timeout, a connection error, a 401 (secret mismatch) or no enabled config entry is 503
+  `{"error":"brain unreachable"}`;
 - anything else (a 5xx, a reply that is not JSON) is 502 `{"error":"brain error"}`.
 
 The integration only forwards: it adds no command, and the brain enforces watch-only. Request
@@ -123,8 +124,11 @@ class BrainView(HomeAssistantView):
     ) -> web.Response:
         hass = request.app[KEY_HASS]
         entry = configured_entry(hass)
+        if entry is None:
+            # Removed or disabled: there is no brain to reach (and no allowlist to check).
+            return _json(self, UNREACHABLE, HTTPStatus.SERVICE_UNAVAILABLE)
         user: User | None = request.get(KEY_HASS_USER)
-        if entry is None or not is_allowed(user, entry):
+        if not is_allowed(user, entry):
             LOGGER.debug("Refused %s %s for a user who is not allowlisted", method, self.url)
             return _json(self, FORBIDDEN, HTTPStatus.FORBIDDEN)
         body: bytes | None = None

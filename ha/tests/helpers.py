@@ -32,6 +32,10 @@ __all__ = [
     "async_fire_time_changed",
 ]
 
+# The Supervisor's slug for the add-on (<repository hash>_hearth_brain) and the container
+# hostname it gives it (the slug with "-" for "_", hassio.hostname_from_addon_slug).
+SLUG = "a0d7b954_hearth_brain"
+DISCOVERY_UUID = "5b3c1d1e2f3a4b5c6d7e8f9a0b1c2d3e"
 HOST = "a0d7b954-hearth-brain"
 PORT = 8099
 SECRET = "0123456789abcdef" * 4
@@ -112,7 +116,13 @@ def make_entry(allowed_users: list[str]) -> MockConfigEntry:
         domain=DOMAIN,
         title="Hearth Brain",
         unique_id=DOMAIN,
-        data={"host": HOST, "port": PORT, "secret": SECRET},
+        data={
+            "host": HOST,
+            "port": PORT,
+            "secret": SECRET,
+            "slug": SLUG,
+            "uuid": DISCOVERY_UUID,
+        },
         options={CONF_ALLOWED_USERS: allowed_users},
     )
 

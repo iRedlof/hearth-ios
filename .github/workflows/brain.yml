@@ -217,7 +217,7 @@ jobs:
   brain-image-publish:
     name: Add-on image (publish)
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: [hearthcore-linux, brain-test, addon-lint, brain-image]
+    needs: [hearthcore-linux, brain-test, addon-lint, ha-integration-test, brain-image]
     runs-on: ubuntu-latest
     permissions:
       contents: read

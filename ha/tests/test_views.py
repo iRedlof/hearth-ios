@@ -9,10 +9,12 @@ import pytest
 from aiohttp import ClientConnectionError
 from homeassistant.auth.const import GROUP_ID_USER
 from homeassistant.auth.models import TOKEN_TYPE_SYSTEM, User
+from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
-from custom_components.hearth_brain.const import DOMAIN, ISSUE_SECRET_MISMATCH
+from custom_components.hearth_brain.const import CONF_ALLOWED_USERS, DOMAIN, ISSUE_SECRET_MISMATCH
+from custom_components.hearth_brain.views import is_allowed
 
 from .helpers import (
     COMMAND_URL,
@@ -24,6 +26,7 @@ from .helpers import (
     SECRET,
     SNAPSHOT_URL,
     AiohttpClientMocker,
+    MockConfigEntry,
     assert_never_logged,
     bearer_of,
     make_entry,
@@ -344,3 +347,62 @@ async def test_no_view_ever_logs_the_bearer(
             await call(client, method, path, body)
 
     assert_never_logged(caplog, SECRET, PASSWORD, EMAIL)
+
+
+@pytest.mark.parametrize(
+    ("kind", "listed", "expected"),
+    [
+        ("none", True, False),
+        ("person", True, True),
+        ("person", False, False),
+        ("inactive", True, False),
+        ("system", True, False),
+    ],
+)
+async def test_is_allowed(
+    hass: HomeAssistant, hass_admin_user: User, kind: str, listed: bool, expected: bool
+) -> None:
+    inactive = await hass.auth.async_create_user("Former")
+    await hass.auth.async_deactivate_user(inactive)
+    system = await hass.auth.async_create_system_user("Supervisor")
+    user = {"none": None, "person": hass_admin_user, "inactive": inactive, "system": system}[kind]
+    listed_ids = [hass_admin_user.id, inactive.id, system.id] if listed else ["someone-else"]
+    entry = make_entry(listed_ids)
+
+    assert is_allowed(user, entry) is expected
+
+
+async def test_is_allowed_refuses_a_malformed_allowlist(
+    hass: HomeAssistant, hass_admin_user: User
+) -> None:
+    """A string (not a list) of ids never matches by substring."""
+    bad = MockConfigEntry(domain=DOMAIN, options={CONF_ALLOWED_USERS: hass_admin_user.id})
+
+    assert is_allowed(hass_admin_user, bad) is False
+
+
+async def test_views_answer_503_when_the_entry_is_disabled_or_removed(
+    hass: HomeAssistant,
+    hass_client: Any,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    entry = make_entry([hass_admin_user.id])
+    await setup_entry(hass, entry)
+    client = await hass_client()
+
+    await hass.config_entries.async_set_disabled_by(entry.entry_id, ConfigEntryDisabler.USER)
+    await hass.async_block_till_done()
+    aioclient_mock.clear_requests()
+    for method, path, _, body in ROUTES:
+        response = await call(client, method, path, body)
+        assert response.status == 503, path
+        assert await response.json() == UNREACHABLE
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    response = await client.get("/api/hearth_brain/snapshot")
+    assert response.status == 503
+    assert await response.json() == UNREACHABLE
+    assert aioclient_mock.call_count == 0

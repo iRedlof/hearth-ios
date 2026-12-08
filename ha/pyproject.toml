@@ -12,6 +12,16 @@ asyncio_default_fixture_loop_scope = "function"
 addopts = "-p no:respx --strict-markers"
 pythonpath = ["."]
 testpaths = ["tests"]
+# Pristine output: a deprecation in this integration fails the run; the known upstream ones
+# (Home Assistant's http component on newer aiohttp, the backoff library) are silenced only
+# where they come from.
+filterwarnings = [
+  "error::DeprecationWarning:custom_components",
+  "error::PendingDeprecationWarning:custom_components",
+  "ignore::aiohttp.web_exceptions.NotAppKeyWarning:homeassistant.components.http",
+  "ignore:Inheritance class HomeAssistantApplication:DeprecationWarning:homeassistant.components.http",
+  "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:backoff",
+]
 
 [tool.ruff]
 target-version = "py314"

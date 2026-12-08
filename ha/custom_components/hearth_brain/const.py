@@ -34,3 +34,23 @@ UPDATE_INTERVAL: Final = timedelta(seconds=15)
 
 # The repair raised when the add-on answers 401 (the shared secret no longer matches).
 ISSUE_SECRET_MISMATCH: Final = "secret_mismatch"  # noqa: S105 (an issue id)
+# The repair raised when a different add-on publishes a hearth_brain discovery.
+ISSUE_WRONG_ADDON: Final = "wrong_addon"
+
+# The add-on's slug (ha/hearth_brain/config.yaml). The Supervisor gives it a full slug of
+# `<8-hex repository hash>_hearth_brain` (or `local_hearth_brain`) and the container hostname
+# of that slug with "-" for "_" (homeassistant.components.hassio.hostname_from_addon_slug).
+ADDON_SLUG: Final = "hearth_brain"
+CONF_SLUG: Final = "slug"
+CONF_UUID: Final = "uuid"
+
+# The brain's sign-in health (brain/Sources/BrainCore/SignIn/SignInMachine.swift SignInHealth).
+HEALTH_STATES: Final = (
+    "signedIn",
+    "signingIn",
+    "retrying",
+    "rejected",
+    "blocked",
+    "capped",
+    "noCredentials",
+)

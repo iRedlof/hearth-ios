@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
-from custom_components.hearth_brain.const import DOMAIN, ISSUE_SECRET_MISMATCH
+from custom_components.hearth_brain.const import DOMAIN, HEALTH_STATES, ISSUE_SECRET_MISMATCH
 
 from .helpers import (
     SECRET,
@@ -111,7 +111,10 @@ async def test_attributes_stay_small(
     for entity_id in EXPECTED_STATES:
         state = hass.states.get(entity_id)
         assert state is not None
-        for value in state.attributes.values():
+        for key, value in state.attributes.items():
+            # `options` is the ENUM capability Home Assistant adds and never records.
+            if key == "options":
+                continue
             assert not isinstance(value, list | dict), (entity_id, value)
     health = hass.states.get("sensor.hearth_brain_health")
     assert health is not None
@@ -315,3 +318,25 @@ async def test_unload_and_reload(
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.LOADED
     assert hass.states.get("sensor.hearth_brain_health").state == "signedIn"  # type: ignore[union-attr]
+
+
+async def test_health_is_an_enum_of_the_brain_states(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await set_up(hass, hass_admin_user, aioclient_mock)
+
+    health = hass.states.get("sensor.hearth_brain_health")
+    assert health is not None
+    assert health.attributes["device_class"] == "enum"
+    assert health.attributes["options"] == list(HEALTH_STATES)
+
+
+async def test_an_unknown_health_value_reads_unknown(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A brain newer than the integration must not break the sensor."""
+    await set_up(hass, hass_admin_user, aioclient_mock, health="napping")
+
+    health = hass.states.get("sensor.hearth_brain_health")
+    assert health is not None
+    assert health.state == STATE_UNKNOWN

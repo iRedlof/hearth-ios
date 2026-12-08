@@ -17,6 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
+from .const import HEALTH_STATES
 from .coordinator import HearthBrainConfigEntry, HearthBrainCoordinator
 from .entity import HearthBrainEntity
 from .snapshot import count_at, session_age_minutes, text_at, value_at, waitlist_text
@@ -50,6 +51,11 @@ def _waitlist_attributes(snapshot: Mapping[str, Any]) -> dict[str, StateType]:
         "chargers": count_at(snapshot, "spot", "chargers"),
         "joined_at": text_at(snapshot, "spot", "joinedAt"),
     }
+
+
+def _health(snapshot: Mapping[str, Any]) -> str | None:
+    health = text_at(snapshot, "health")
+    return health if health in HEALTH_STATES else None
 
 
 def _health_attributes(snapshot: Mapping[str, Any]) -> dict[str, StateType]:
@@ -92,8 +98,11 @@ SENSORS: tuple[HearthBrainSensorDescription, ...] = (
     HearthBrainSensorDescription(
         key="health",
         translation_key="health",
-        # The brain's sign-in health (signedIn, retrying, rejected, ...); None reads "unknown".
-        value=lambda snapshot: text_at(snapshot, "health"),
+        device_class=SensorDeviceClass.ENUM,
+        options=list(HEALTH_STATES),
+        # The brain's sign-in health; None (not booted yet, or a value this version does not
+        # know) reads "unknown".
+        value=_health,
         attributes=_health_attributes,
     ),
 )
