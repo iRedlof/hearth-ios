@@ -4,7 +4,9 @@ On each successful poll, the snapshot's `alert`:
 - becomes a text (or changes to another): one persistent notification (`hearth_brain_alert`,
   replacing any earlier one), and one call to the notify service chosen in the options, if any;
 - stays the same: nothing new, even if the owner dismissed the notification;
-- clears: the notification is dismissed.
+- clears: the notification is dismissed. The first successful poll after setup (a restart or a
+  reload) with no alert dismisses it too, so one left from before does not stay. Unloading
+  dismisses nothing: a reload must not hide a live alert.
 
 A failed poll changes nothing. The notify call carries the alert text and the integration's
 name only, both through the redacting filter's rules.
@@ -52,6 +54,8 @@ class AlertNotifier:
         self._entry = entry
         self._coordinator = coordinator
         self._shown: str | None = None
+        # False until a successful poll has been followed: the first one always applies.
+        self._synced = False
 
     @callback
     def async_start(self) -> None:
@@ -64,8 +68,9 @@ class AlertNotifier:
         if not self._coordinator.last_update_success:
             return
         alert = alert_text(self._coordinator.data)
-        if alert == self._shown:
+        if self._synced and alert == self._shown:
             return
+        self._synced = True
         self._shown = alert
         if alert is None:
             LOGGER.debug("The brain's alert cleared; its notification is dismissed")

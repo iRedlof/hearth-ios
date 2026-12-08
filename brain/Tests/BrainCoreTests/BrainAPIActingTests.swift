@@ -102,6 +102,36 @@ import Testing
         #expect(try await rows(h).count == 1)
     }
 
+    /// A client retrying an id the store already has (its 202 was lost) gets 202 again, even
+    /// when the queue is full; a fresh id still gets 429.
+    @Test func aReplayedIdIs202EvenWhenTheQueueIsFull() async throws {
+        let h = try await actingAPI(commandCapacity: 1)
+        defer { h.cleanup() }
+        let id = UUID()
+        let (first, text) = try await post(h, body("join", id: id.uuidString))
+        #expect(first == .accepted) // no consumer: the one slot stays taken
+        let (again, echoed) = try await post(h, body("join", id: id.uuidString.uppercased()))
+        #expect(again == .accepted)
+        #expect(echoed == text)
+        #expect(try await post(h, body("join")).0 == .tooManyRequests)
+        #expect(try await rows(h).count == 1)
+    }
+
+    /// The same for an id accepted before watch-only was turned on: 202, never run; a fresh one
+    /// is refused.
+    @Test func aReplayedIdIs202AfterWatchOnlyTurnedOn() async throws {
+        let h = try await actingAPI()
+        defer { h.cleanup() }
+        let id = UUID()
+        #expect(try await post(h, body("leave", id: id.uuidString)).0 == .accepted)
+        try await h.runtime.runtime.setWatchOnly(true)
+        let (again, echoed) = try await post(h, body("leave", id: id.uuidString))
+        #expect(again == .accepted)
+        #expect(echoed == #"{"requestId":"\#(id.uuidString.lowercased())"}"#)
+        #expect(try await post(h, body("leave")).0 == .conflict)
+        #expect(try await rows(h).count == 1)
+    }
+
     @Test func snoozeCarriesItsMinutes() async throws {
         let h = try await actingAPI()
         defer { h.cleanup() }
@@ -302,8 +332,9 @@ import Testing
     // MARK: - Helpers
 
     /// Booted, signed in, watch-only off, the location saved; every action confirms.
-    private func actingAPI(location: CpLocation? = BrainActionsTests.location) async throws -> APIHarness {
-        let h = try await APIHarness.make()
+    private func actingAPI(location: CpLocation? = BrainActionsTests.location,
+                           commandCapacity: Int = 8) async throws -> APIHarness {
+        let h = try await APIHarness.make(commandCapacity: commandCapacity)
         h.runtime.stub.confirmActions()
         await h.runtime.runtime.tick()
         try await h.runtime.runtime.setWatchOnly(false)

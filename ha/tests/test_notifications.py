@@ -143,6 +143,37 @@ async def test_a_cleared_alert_dismisses_the_notification(
     assert notifications(hass)[ALERT_NOTIFICATION_ID]["message"] == ALERT
 
 
+async def test_a_stale_notification_is_dismissed_by_the_first_empty_snapshot(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Left from before a restart or reload: the brain's first answer says there is no alert."""
+    persistent_notification.async_create(
+        hass, ALERT, title="Hearth Brain", notification_id=ALERT_NOTIFICATION_ID
+    )
+
+    await start(hass, hass_admin_user, aioclient_mock, alert=None)
+
+    assert notifications(hass) == {}
+
+
+async def test_a_reload_keeps_a_live_alert_and_clears_a_gone_one(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    entry = await start(hass, hass_admin_user, aioclient_mock, alert=ALERT)
+
+    # Unloading hides nothing: the alert still stands.
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert notifications(hass)[ALERT_NOTIFICATION_ID]["message"] == ALERT
+
+    # Set up again after the alert cleared: the first empty snapshot dismisses it.
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(SNAPSHOT_URL, json=snapshot(alert=None))
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert notifications(hass) == {}
+
+
 async def test_a_failed_poll_changes_no_notification(
     hass: HomeAssistant,
     hass_admin_user: User,

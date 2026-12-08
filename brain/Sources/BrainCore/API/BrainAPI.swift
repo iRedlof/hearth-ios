@@ -35,7 +35,8 @@ public enum BrainAPIPolicy {
 /// - `POST /v1/command` `{"command", "source", "requestId", "minutes"?, "target"?}` takes a
 ///   postable command (`StoreVocabulary.postable`; any other word is 400). Each one run answers
 ///   202 `{"requestId"}` once its request row is in the store; an id the store already has is 202
-///   again and never run twice. Request ids are lowercase on the wire and accepted in any case.
+///   again and never run twice, checked before the 409/429/503 gates (a retry after a lost 202).
+///   Request ids are lowercase on the wire and accepted in any case.
 ///   - `signIn` and the acting commands (join, leave, accept, snooze, rejoin, still, done) are
 ///     queued and run one at a time. While watch-only is on (or not yet known, before boot) an
 ///     acting command is 409 `{"error":"watch-only"}`; `join` with no saved location is 409
@@ -148,6 +149,11 @@ public struct BrainAPI: Sendable {
             await log.info("Refused \(kind.rawValue) from the API: Auto isn't available yet")
             return await refusal(.conflict, BrainAPIPolicy.notYet)
         }
+        // A retry of an id already received (its 202 was lost) is 202 again before any gate that
+        // may have closed since: a full queue, watch-only turned on, the brain restarting.
+        if let command = parsed.command, await alreadyReceived(command) {
+            return await json(.accepted, AcceptedJSON(requestId: command.requestId))
+        }
         if kind.action != nil, await !runtime.actsAllowed {
             await log.info("Refused \(kind.rawValue) from the API: the brain is watch-only")
             return await refusal(.conflict, BrainAPIPolicy.watchOnly)
@@ -161,6 +167,20 @@ public struct BrainAPI: Sendable {
             return await refusal(.conflict, BrainAPIPolicy.noLocation)
         }
         return await receiveAndQueue(command)
+    }
+
+    /// Whether the store already has this command's id. A failed look is not a duplicate: the
+    /// receive below decides (it refuses a duplicate itself).
+    private func alreadyReceived(_ command: BrainCommand) async -> Bool {
+        let name = "\(command.kind.rawValue) \(wire(command.requestId))"
+        do {
+            guard try await store.hasRequest(command.requestId) else { return false }
+        } catch {
+            await log.error("Could not look up \(name): \(error)")
+            return false
+        }
+        await log.info("\(name) was already received; not run again")
+        return true
     }
 
     /// The durable receive before the 202 (the request row is in the store first), then the queue.
