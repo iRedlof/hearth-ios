@@ -1,7 +1,8 @@
-# syntax=docker/dockerfile:1
 # Hearth Brain add-on image. Build from the repository root (brain/ links ../HearthCore by path):
 #
-#     docker buildx build -f ha/hearth_brain/Dockerfile --build-arg BUILD_VERSION=0.1.0 .
+#     docker buildx build -f ha/hearth_brain/Dockerfile --build-arg BUILD_VERSION=<version> .
+#
+# CI passes the version from config.yaml; a build without it is labelled `dev`.
 #
 # Both base images are pinned by digest; bump the tag and the digest together.
 
@@ -20,7 +21,7 @@ RUN swift build -c release --static-swift-stdlib --force-resolved-versions --pac
 # ---- Runtime: Ubuntu plus only what the binary loads ------------------------------------------
 FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 
-ARG BUILD_VERSION=0.1.0
+ARG BUILD_VERSION=dev
 ARG BUILD_ARCH=amd64
 
 # ca-certificates: ChargePoint TLS. libcurl4t64: FoundationNetworking (URLSession) loads libcurl

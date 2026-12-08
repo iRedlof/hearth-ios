@@ -13,9 +13,13 @@ name: Hearth Brain
 #
 # The add-on (ha/hearth_brain): `addon-lint` checks config.yaml the way the Supervisor reads it.
 # `brain-image` builds the image on every run (never pushing) and smoke-tests it: health on 8099
-# within 20 s with no Supervisor and no network, 0600 files under /data, and a clean exit within
-# 10 s of SIGTERM. `brain-image-publish` pushes ghcr.io/iredlof/hearth-brain-amd64:<version>
-# only from main, only when config.yaml's version changed, and only after every other job passed.
+# within 20 s with no Supervisor and no network, 0600 files under /data, a restart over
+# root-owned files and a planted symlink, and a clean exit within 10 s of SIGTERM.
+# `brain-image-publish` runs on main only, after every other job passed. The registry is the
+# gate: it publishes ghcr.io/iredlof/hearth-brain-amd64:<config.yaml version> only when that tag
+# is not in GHCR yet, so a failed or replaced run is recovered by the next push to main or by
+# running the workflow by hand (workflow_dispatch) on main. It builds, smoke-tests and pushes
+# that one image.
 
 on:
   pull_request:
@@ -34,6 +38,8 @@ on:
       - "brain/**"
       - "ha/**"
       - ".github/workflows/brain.yml"
+  # Manual recovery of a publish (the publish job still runs on main only).
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -50,7 +56,8 @@ defaults:
 env:
   IMAGE: ghcr.io/iredlof/hearth-brain-amd64
   ADDON_DIR: ha/hearth_brain
-  # Pull-request runs write their own cache scope; main never reads a pull request's cache.
+  # One scope name for every run. GitHub's Actions cache is isolated by ref: a pull request's
+  # run can read main's entries but writes its own, and main never reads a pull request's.
   CACHE_SCOPE: hearth-brain-amd64
 
 jobs:
@@ -117,34 +124,18 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
-      publish: ${{ steps.version.outputs.publish }}
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
         with:
           persist-credentials: false
 
-      - name: Version, and whether this run publishes it
+      - name: Add-on version
         id: version
-        env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          BEFORE: ${{ github.event.before }}
         run: |
-          read_version() { sed -n 's/^version: "\(.*\)"$/\1/p'; }
-          version=$(read_version <"$ADDON_DIR/config.yaml")
+          version=$(sed -n 's/^version: "\(.*\)"$/\1/p' "$ADDON_DIR/config.yaml")
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::config.yaml has no x.y.z version"; exit 1; }
-          publish=false
-          if [[ "$EVENT" == "push" && "$REF" == "refs/heads/main" ]]; then
-            previous=""
-            if [[ -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]] && git fetch --no-tags --depth=1 origin "$BEFORE"; then
-              previous=$(git show "$BEFORE:$ADDON_DIR/config.yaml" 2>/dev/null | read_version || true)
-            fi
-            [[ "$previous" == "$version" ]] || publish=true
-            echo "Previous version ${previous:-<none>}, now $version"
-          fi
           echo "version=$version" >>"$GITHUB_OUTPUT"
-          echo "publish=$publish" >>"$GITHUB_OUTPUT"
-          echo "Version $version; publish: $publish"
+          echo "Version $version"
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -175,7 +166,7 @@ jobs:
 
   brain-image-publish:
     name: Add-on image (publish)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.brain-image.outputs.publish == 'true'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: [hearthcore-linux, brain-test, addon-lint, brain-image]
     runs-on: ubuntu-latest
     permissions:
@@ -188,23 +179,46 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Version change (a log hint only; the registry decides)
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          previous="<unknown>"
+          if [[ "$BEFORE" =~ ^[0-9a-f]{40}$ && ! "$BEFORE" =~ ^0+$ ]] && git fetch -q --no-tags --depth=1 origin "$BEFORE"; then
+            previous=$(git show "$BEFORE:$ADDON_DIR/config.yaml" 2>/dev/null | sed -n 's/^version: "\(.*\)"$/\1/p' || true)
+          fi
+          echo "config.yaml version before this push: ${previous:-<none>}; now: $VERSION"
+
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Refuse to overwrite a published version
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Fails closed: only GHCR's "not found" / "manifest unknown" means the tag is absent
+      # (for a missing tag and for a package that was never pushed alike); any other error stops
+      # the job rather than risk pushing over a published version.
+      - name: Is this version already in GHCR?
+        id: registry
         run: |
-          if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
-            echo "::error::$IMAGE:$VERSION is already published; bump version in config.yaml"
+          ref="$IMAGE:$VERSION"
+          if out=$(docker buildx imagetools inspect "$ref" 2>&1); then
+            echo "$ref is already published; nothing to do"
+            echo "$out" | head -n 3
+            echo "absent=false" >>"$GITHUB_OUTPUT"
+          elif grep -qxF "ERROR: $ref: not found" <<<"$out" || grep -qF "manifest unknown" <<<"$out"; then
+            echo "$ref is not published yet; publishing it"
+            echo "absent=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "$out"
+            echo "::error::Could not tell whether $ref is published; refusing to push"
             exit 1
           fi
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Build and push
-        id: push
+      - name: Build the image to publish
+        if: steps.registry.outputs.absent == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -214,41 +228,20 @@ jobs:
             BUILD_VERSION=${{ env.VERSION }}
             BUILD_ARCH=amd64
           tags: ${{ env.IMAGE }}:${{ env.VERSION }}
-          push: true
+          load: true
+          push: false
           provenance: false
           sbom: false
           cache-from: type=gha,scope=${{ env.CACHE_SCOPE }}
 
-      - name: Smoke test the published image
-        env:
-          DIGEST: ${{ steps.push.outputs.digest }}
-        run: |
-          echo "Published $IMAGE:$VERSION ($DIGEST)"
-          docker pull "$IMAGE@$DIGEST"
-          ha/hearth_brain/tools/smoke-test.sh "$IMAGE@$DIGEST"
+      - name: Smoke test the image to publish
+        if: steps.registry.outputs.absent == 'true'
+        run: ha/hearth_brain/tools/smoke-test.sh "$IMAGE:$VERSION"
 
-  # TEMPORARY diagnostic (removed in the next commit): how GHCR answers an authenticated
-  # inspect for a package that does not exist yet, and for a missing tag.
-  ghcr-probe:
-    name: GHCR probe (temporary)
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Probe
+      # The exact image the smoke test ran, with no rebuild in between.
+      - name: Push it
+        if: steps.registry.outputs.absent == 'true'
         run: |
-          for ref in ghcr.io/iredlof/hearth-brain-amd64:0.1.0 ghcr.io/iredlof/no-such-package-probe:1 \
-              ghcr.io/home-assistant/amd64-base:no-such-tag-probe ghcr.io/home-assistant/amd64-base:latest; do
-            echo "== imagetools inspect $ref"
-            docker buildx imagetools inspect "$ref" 2>&1 | head -3 || true
-            echo "exit=${PIPESTATUS[0]}"
-            echo "== manifest inspect $ref"
-            docker manifest inspect "$ref" 2>&1 | head -2 || true
-          done
+          docker push "$IMAGE:$VERSION"
+          echo "Published $(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")"
+          docker buildx imagetools inspect "$IMAGE:$VERSION"

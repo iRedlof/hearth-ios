@@ -9,16 +9,31 @@
 #
 # chown -R does not follow symbolic links (-P is chown's default for -R) and -h changes a link
 # itself, never its target, so a link planted in /data cannot hand a system file to hearth.
+#
+# setpriv's "-all" needs libcap-ng to know every capability the kernel has. On a kernel newer
+# than the image's libcap-ng it refuses, so the script then drops every capability libcap-ng
+# does know (`setpriv --list-caps`) and logs one line. Any newer capability stays only in the
+# bounding set: the switch from root to hearth still empties the permitted and effective sets,
+# and no_new_privs means nothing can regain one. HEARTH_BRAIN_TEST_CAP_FALLBACK=1 forces this
+# path; the CI smoke test uses it.
 set -eu
 
 DATA=/data
 BRAIN=/usr/local/bin/HearthBrain
+USER_SWITCH="--reuid=hearth --regid=hearth --clear-groups --no-new-privs"
 
 umask 077
 mkdir -p "$DATA"
 chown -R -P -h hearth:hearth "$DATA"
 chmod 0700 "$DATA"
 
-exec setpriv --reuid=hearth --regid=hearth --clear-groups \
-    --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs \
-    -- "$BRAIN" "$@"
+DROP="--inh-caps=-all --ambient-caps=-all --bounding-set=-all"
+# shellcheck disable=SC2086 # the option lists are split on purpose
+if [ "${HEARTH_BRAIN_TEST_CAP_FALLBACK:-0}" = "1" ] || ! setpriv $USER_SWITCH $DROP -- /bin/true 2>/dev/null; then
+    known=$(setpriv --list-caps | sed 's/^/-/' | paste -sd, -)
+    DROP="--inh-caps=$known --ambient-caps=$known --bounding-set=$known"
+    echo "hearth-brain-start: setpriv cannot drop \"all\" capabilities here; dropping the $(setpriv --list-caps | wc -l) it knows" >&2
+fi
+
+# shellcheck disable=SC2086
+exec setpriv $USER_SWITCH $DROP -- "$BRAIN" "$@"
