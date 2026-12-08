@@ -1,5 +1,6 @@
 import XCTest
 @testable import HearthCore
+import HearthCoreTestSupport
 
 final class CpActionOriginEnvelopeTests: XCTestCase {
     func testFixtureOriginCannotDecodeInProductionOrWithoutItsFixtureDependency() throws {

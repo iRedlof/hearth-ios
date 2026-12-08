@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 @testable import HearthKit
 @testable import HearthCore
+import HearthCoreTestSupport
 
 /// The account host (profile, Join, Leave) drops its session about two hours after a web sign-in
 /// while the map keeps answering. Android asks it on every idle read so the card says "Sign in"

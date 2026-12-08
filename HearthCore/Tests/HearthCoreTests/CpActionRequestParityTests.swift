@@ -1,6 +1,10 @@
 import Foundation
 import XCTest
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import HearthCore
+import HearthCoreTestSupport
 
 /// Reproduces the widget's real sequence (render → further reads → tap) and proves the exact
 /// Accept/Leave requests reach the network, using the reply shapes a real account returns.

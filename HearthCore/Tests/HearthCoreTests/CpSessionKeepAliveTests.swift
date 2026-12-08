@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import HearthCore
+import HearthCoreTestSupport
 
 /// How the kept ChargePoint session stays alive and what ends it, ported from Android
 /// (`ChargePointRepository.refresh` / `run`, `CpClient.send`, `cpShouldRenew`).

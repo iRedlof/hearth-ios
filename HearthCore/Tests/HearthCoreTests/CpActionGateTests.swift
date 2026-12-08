@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import HearthCore
+import HearthCoreTestSupport
 
 /// Covers the ChargePoint action fix: a rendered button stays valid across a read that returns the
 /// same observed identity (so the tap is accepted), is refused with a surviving reason when the

@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import HearthCore
+import HearthCoreTestSupport
 
 /// "Accept offers": right away (the iPhone default) or in the last two minutes (Android's way).
 final class CpAcceptModeTests: XCTestCase {

@@ -1,5 +1,6 @@
 import XCTest
 @testable import HearthCore
+import HearthCoreTestSupport
 
 /// Seen on Android: ChargePoint sent ACCEPT_PENDING with no deadline (no startTimeUTC/duration) and
 /// no deviceId/portNo. With "Right away" the engine decides to accept. These follow that offer

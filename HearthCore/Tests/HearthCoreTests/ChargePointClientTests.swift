@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import HearthCore
 
 /// Thread-safe capture box (the transport closure is `@Sendable`, so it can't capture test vars directly).

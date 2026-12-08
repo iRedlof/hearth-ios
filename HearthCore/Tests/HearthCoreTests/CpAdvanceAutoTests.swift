@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import HearthCore
 
 /// The auto-waitlist runtime (`cpAdvanceAuto`) acts on the pure engine's decision and surfaces the

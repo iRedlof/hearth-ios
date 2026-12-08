@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import HearthCore
+import HearthCoreTestSupport
 
 final class CpStateStoreMigrationTests: XCTestCase {
     func testBootstrapImportsOnceAndCannotResurrectLegacyCredentialsAfterSignOut() throws {

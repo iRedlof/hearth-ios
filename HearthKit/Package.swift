@@ -23,7 +23,11 @@ let package = Package(
         ),
         .testTarget(
             name: "HearthKitTests",
-            dependencies: ["HearthKit", .product(name: "HearthCore", package: "HearthCore")]
+            dependencies: [
+                "HearthKit",
+                .product(name: "HearthCore", package: "HearthCore"),
+                .product(name: "HearthCoreTestSupport", package: "HearthCore"),
+            ]
         ),
     ]
 )

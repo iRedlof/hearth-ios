@@ -1,6 +1,10 @@
 import Foundation
 import XCTest
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import HearthCore
+import HearthCoreTestSupport
 
 final class CpOwnedHTTPTests: XCTestCase {
     private func configured() throws -> (CpStateStore, URL) {

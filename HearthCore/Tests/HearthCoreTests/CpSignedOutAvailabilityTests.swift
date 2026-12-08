@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import HearthCore
+import HearthCoreTestSupport
 
 /// Signed out, or signed in but unable to join, the card still shows how many plugs are free at
 /// the saved site (Android keeps the site's floors beside its "Sign in"). ChargePoint's station

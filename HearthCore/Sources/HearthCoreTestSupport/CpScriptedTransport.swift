@@ -1,28 +1,32 @@
 import Foundation
-import XCTest
-@testable import HearthCore
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import HearthCore
 
-// Scripted ChargePoint transport shared by the session, accept and availability tests.
-// HearthKitTests keeps a copy (test targets cannot share sources).
+// Scripted ChargePoint transport shared by the session, accept and availability tests in both
+// HearthCoreTests and HearthKitTests. Public HearthCore API only, so this target needs no
+// testability build.
 
 // MARK: - Fixtures
 
-final class CpAlertLog: @unchecked Sendable {
+public final class CpAlertLog: @unchecked Sendable {
     private let lock = NSLock()
     private var alerts: [CpAlert] = []
-    func add(_ alert: CpAlert) { lock.withLock { alerts.append(alert) } }
-    var all: [CpAlert] { lock.withLock { alerts } }
+    public init() {}
+    public func add(_ alert: CpAlert) { lock.withLock { alerts.append(alert) } }
+    public var all: [CpAlert] { lock.withLock { alerts } }
 }
 
-enum CpScriptedFailure: Sendable { case status(Int), offline }
+public enum CpScriptedFailure: Sendable { case status(Int), offline }
 
 /// Answers each ChargePoint request by kind, records what was sent, and never reaches a network.
-final class CpScriptedTransport: CpOwnedTransport, @unchecked Sendable {
-    static let idle = "{\"user_status\":{}}"
-    static let waiting = "{\"user_status\":{\"waitlist\":{\"state\":{\"state\":\"WAITING\"},\"stations\":[{\"deviceId\":1},{\"deviceId\":2}]}}}"
+public final class CpScriptedTransport: CpOwnedTransport, @unchecked Sendable {
+    public static let idle = "{\"user_status\":{}}"
+    public static let waiting = "{\"user_status\":{\"waitlist\":{\"state\":{\"state\":\"WAITING\"},\"stations\":[{\"deviceId\":1},{\"deviceId\":2}]}}}"
     /// Offered at 199 990 s for 20 minutes: open at the tests' 200 000 s.
-    static let offer = "{\"user_status\":{\"waitlist\":{\"state\":{\"state\":\"ACCEPT_PENDING\",\"token\":\"offer\",\"deviceId\":1,\"portNo\":1,\"startTimeUTC\":199990,\"duration\":1200},\"stations\":[{\"deviceId\":1},{\"deviceId\":2}]}}}"
-    static let held = "{\"user_status\":{\"waitlist\":{\"state\":{\"state\":\"PENDING_PLUG_IN\",\"token\":\"offer\",\"deviceId\":1,\"portNo\":1,\"startTimeUTC\":199990,\"duration\":1200},\"stations\":[{\"deviceId\":1},{\"deviceId\":2}]}}}"
+    public static let offer = "{\"user_status\":{\"waitlist\":{\"state\":{\"state\":\"ACCEPT_PENDING\",\"token\":\"offer\",\"deviceId\":1,\"portNo\":1,\"startTimeUTC\":199990,\"duration\":1200},\"stations\":[{\"deviceId\":1},{\"deviceId\":2}]}}}"
+    public static let held = "{\"user_status\":{\"waitlist\":{\"state\":{\"state\":\"PENDING_PLUG_IN\",\"token\":\"offer\",\"deviceId\":1,\"portNo\":1,\"startTimeUTC\":199990,\"duration\":1200},\"stations\":[{\"deviceId\":1},{\"deviceId\":2}]}}}"
 
     private let lock = NSLock()
     private var status = idle
@@ -34,19 +38,21 @@ final class CpScriptedTransport: CpOwnedTransport, @unchecked Sendable {
     private var stations: String?
     private var cookieless: [String] = []
 
-    var statusBody: String { get { lock.withLock { status } } set { lock.withLock { status = newValue } } }
-    var failures: [String: CpScriptedFailure] { get { lock.withLock { failing } } set { lock.withLock { failing = newValue } } }
-    var cookies: [String: String] { get { lock.withLock { rolled } } set { lock.withLock { rolled = newValue } } }
-    var sent: [String] { lock.withLock { log } }
-    var allowance: Int? { get { lock.withLock { snoozes } } set { lock.withLock { snoozes = newValue } } }
-    /// What the status read answers once an Accept has been sent.
-    var statusAfterAccept: String? { get { lock.withLock { afterAccept } } set { lock.withLock { afterAccept = newValue } } }
-    /// What a stations read answers (the map reply). Nil: "{}".
-    var stationsBody: String? { get { lock.withLock { stations } } set { lock.withLock { stations = newValue } } }
-    /// The kinds of the requests sent with no session at all (no cookie, no session token).
-    var sentWithoutSession: [String] { lock.withLock { cookieless } }
+    public init() {}
 
-    static func kind(_ request: URLRequest) -> String {
+    public var statusBody: String { get { lock.withLock { status } } set { lock.withLock { status = newValue } } }
+    public var failures: [String: CpScriptedFailure] { get { lock.withLock { failing } } set { lock.withLock { failing = newValue } } }
+    public var cookies: [String: String] { get { lock.withLock { rolled } } set { lock.withLock { rolled = newValue } } }
+    public var sent: [String] { lock.withLock { log } }
+    public var allowance: Int? { get { lock.withLock { snoozes } } set { lock.withLock { snoozes = newValue } } }
+    /// What the status read answers once an Accept has been sent.
+    public var statusAfterAccept: String? { get { lock.withLock { afterAccept } } set { lock.withLock { afterAccept = newValue } } }
+    /// What a stations read answers (the map reply). Nil: "{}".
+    public var stationsBody: String? { get { lock.withLock { stations } } set { lock.withLock { stations = newValue } } }
+    /// The kinds of the requests sent with no session at all (no cookie, no session token).
+    public var sentWithoutSession: [String] { lock.withLock { cookieless } }
+
+    public static func kind(_ request: URLRequest) -> String {
         let path = request.url?.path ?? ""
         if path.hasSuffix("/inlinestatus") { return "inline" }
         if path.hasSuffix("/waitlist/join") { return "join" }
@@ -60,9 +66,9 @@ final class CpScriptedTransport: CpOwnedTransport, @unchecked Sendable {
         return body?["user_status"] != nil ? "status" : "stations"
     }
 
-    func prepare(_ request: URLRequest) throws -> any CpPreparedRequest {
+    public func prepare(_ request: URLRequest) throws -> any CpPreparedRequest {
         let kind = Self.kind(request)
-        let url = try XCTUnwrap(request.url)
+        guard let url = request.url else { throw URLError(.badURL) }
         let anonymous = request.value(forHTTPHeaderField: "Cookie") == nil
             && request.value(forHTTPHeaderField: "cp-session-token") == nil
         return CpScriptedPrepared(url: url, body: body(kind), failure: failures[kind], cookie: cookies[kind]) { [self] in

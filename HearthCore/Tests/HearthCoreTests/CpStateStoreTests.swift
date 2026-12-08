@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import HearthCore
+import HearthCoreTestSupport
 
 final class CpStateStoreTests: XCTestCase {
     private func store() throws -> CpStateStore { CpStateStore(directory: try CpStoreFixture.directory(self)) }

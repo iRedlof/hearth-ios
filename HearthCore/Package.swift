@@ -10,9 +10,13 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "HearthCore", targets: ["HearthCore"]),
+        // Test fixtures shared by HearthCoreTests and HearthKitTests (public HearthCore API only).
+        // Never linked by an app or by brain/, which use the HearthCore product alone.
+        .library(name: "HearthCoreTestSupport", targets: ["HearthCoreTestSupport"]),
     ],
     targets: [
         .target(name: "HearthCore"),
-        .testTarget(name: "HearthCoreTests", dependencies: ["HearthCore"]),
+        .target(name: "HearthCoreTestSupport", dependencies: ["HearthCore"]),
+        .testTarget(name: "HearthCoreTests", dependencies: ["HearthCore", "HearthCoreTestSupport"]),
     ]
 )

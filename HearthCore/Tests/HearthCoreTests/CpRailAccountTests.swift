@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import HearthCore
+import HearthCoreTestSupport
 
 /// The account sits at the bottom of the orange rail (Android's rail footer), and a card that
 /// asks for a sign-in centres "Sign in" in the rail.

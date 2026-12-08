@@ -36,6 +36,9 @@ private func optBool(_ d: [String: Any]?, _ k: String) -> Bool { (d?[k] as? NSNu
 
 public struct CpBounds: Sendable, Equatable, Codable {
     public let swLat, swLon, neLat, neLon: Double
+    public init(swLat: Double, swLon: Double, neLat: Double, neLon: Double) {
+        self.swLat = swLat; self.swLon = swLon; self.neLat = neLat; self.neLon = neLon
+    }
 }
 
 /// A station as the map reply has it: where, its ports by state, whether it takes the waitlist.

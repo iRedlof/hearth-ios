@@ -1,6 +1,10 @@
 import Foundation
 import XCTest
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import HearthCore
+import HearthCoreTestSupport
 
 /// Parity with the Android app's tolerant ChargePoint parsing (the source of truth), built from the
 /// response bodies embedded in Android's own tests. Plus coverage that a parse failure now identifies

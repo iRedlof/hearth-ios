@@ -1,6 +1,10 @@
 import Foundation
 import XCTest
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import HearthCore
+import HearthCoreTestSupport
 
 /// Regression coverage for the investigation's findings: a failed ChargePoint read must keep and
 /// show its real reason, and a 401 must set `expired` and present sign-in — never the generic text.

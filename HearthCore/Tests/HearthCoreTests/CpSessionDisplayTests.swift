@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import HearthCore
+import HearthCoreTestSupport
 
 /// What the card says when the session is gone: sign-in, and nothing kept from the last reading.
 final class CpSessionDisplayTests: XCTestCase {
