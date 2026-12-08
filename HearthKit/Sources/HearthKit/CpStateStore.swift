@@ -799,13 +799,18 @@ public struct CpStateStore: Sendable {
     }
 
     /// Keep the public map's counts for the saved site. Returns false, and keeps nothing, when the
-    /// site was changed while they were being read.
+    /// site was changed while they were being read, or when the kept counts for this site come from
+    /// a read asked later: the app, the widget and a background refresh read the map at once, outside
+    /// the request gate, so an older reply can land last. `observedAt` is when the read was asked.
+    /// Kept counts stamped after `now` (the clock was set back) never block a new read.
     @discardableResult
-    public func recordPublicAvailability(_ availability: CpPublicAvailability) throws -> Bool {
-        try requireFinite(availability.observedAt)
+    public func recordPublicAvailability(_ availability: CpPublicAvailability, now: Date = .now) throws -> Bool {
+        try requireFinite(availability.observedAt); try requireFinite(now)
         return try locked {
             var stored = try read()
             guard stored.location != nil, stored.context.selectionRevision == availability.selectionRevision else { return false }
+            if let kept = stored.publicAvailability, kept.selectionRevision == availability.selectionRevision,
+               kept.observedAt <= now, availability.observedAt < kept.observedAt { return false }
             stored.publicAvailability = availability
             try write(stored)
             return true

@@ -154,4 +154,157 @@ final class CpSignedOutAvailabilityTests: XCTestCase {
         XCTAssertTrue(try store.recordPublicAvailability(current))
         XCTAssertEqual(try store.snapshot(now: now).publicAvailability, current)
     }
+
+    // MARK: - Overlapping reads (app, widget, background refresh)
+
+    /// The app and the widget read the public map at once, outside the request gate. The read that
+    /// was asked first answers last; its older counts must not replace the newer ones as if fresh.
+    func testAnOlderMapReplyLandingLastKeepsTheNewerCounts() async throws {
+        let (store, directory) = try configured(.expired)
+        let started = now, later = now.addingTimeInterval(30), landed = now.addingTimeInterval(60)
+        // The first read: asked at `started`, it sees every plug in use and answers at `landed`.
+        let slow = CpHeldStationsTransport(stations: #"{"map_data":{"stations":[{"device_id":1,"lat":0.5,"lon":0.5,"name2":"MG-1 P2","ports":[{"status":"in_use"},{"status":"in_use"}]},{"device_id":2,"lat":0.5,"lon":0.6,"name2":"MG-2 P3","ports":[{"status":"in_use"},{"status":"in_use"}]}]}}"#)
+        let slowClock = CpTestClock(started)
+        let slowRuntime = CpOwnedRuntime(store: store, directory: directory, transport: slow, now: { slowClock.value })
+        let first = Task { try await slowRuntime.refresh() }
+        await slow.waitUntilStationsStarted()
+        // The second read: asked and answered at `later`, while the first is still out.
+        let fast = transport()
+        fast.failures["status"] = .status(401)
+        _ = try await runtime(store, directory, fast, at: later).refresh()
+        slowClock.value = landed
+        slow.releaseStations()
+        _ = try await first.value
+
+        let kept = try XCTUnwrap(try store.snapshot(now: landed).publicAvailability)
+        XCTAssertEqual(kept.observedAt, later, "The newer read's counts stay")
+        let display = try store.snapshot(now: landed).displaySnapshot(now: landed)
+        XCTAssertEqual(display.plugsFree, "3 of 4 free")
+        XCTAssertEqual(display.floors, Self.floors)
+        XCTAssertEqual(display.checkedAt, cpClockString(later))
+    }
+
+    /// A map read is stamped when it was asked, so a reply that answers late is not dressed as new.
+    func testAMapReadIsStampedWhenItWasAsked() async throws {
+        let (store, directory) = try configured(.expired)
+        let slow = CpHeldStationsTransport(stations: Self.stations)
+        let clock = CpTestClock(now)
+        let runtime = CpOwnedRuntime(store: store, directory: directory, transport: slow, now: { clock.value })
+        let read = Task { try await runtime.refresh() }
+        await slow.waitUntilStationsStarted()
+        clock.value = now.addingTimeInterval(15)
+        slow.releaseStations()
+        _ = try await read.value
+        XCTAssertEqual(try store.snapshot(now: clock.value).publicAvailability?.observedAt, now)
+    }
+
+    func testTheStoreKeepsOnlyTheNewestCountsForTheSite() throws {
+        let (store, _) = try configured(.expired)
+        let site = try store.snapshot(now: now).context.selectionRevision
+        func counts(_ at: Date, free: Int, revision: String? = nil) -> CpPublicAvailability {
+            CpPublicAvailability(observedAt: at, selectionRevision: revision ?? site, floors: [],
+                                 free: free, inUse: 4 - free, offline: 0, stations: 2)
+        }
+        let newer = counts(now, free: 3)
+        XCTAssertTrue(try store.recordPublicAvailability(newer, now: now))
+        XCTAssertFalse(try store.recordPublicAvailability(counts(now.addingTimeInterval(-1), free: 0), now: now),
+                       "An older read is refused")
+        XCTAssertEqual(try store.snapshot(now: now).publicAvailability, newer)
+        let same = counts(now, free: 2)
+        XCTAssertTrue(try store.recordPublicAvailability(same, now: now), "A read asked at the same instant may replace it")
+        let next = counts(now.addingTimeInterval(1), free: 1)
+        XCTAssertTrue(try store.recordPublicAvailability(next, now: now.addingTimeInterval(1)))
+        XCTAssertEqual(try store.snapshot(now: now).publicAvailability, next)
+    }
+
+    /// The device clock was set back: kept counts stamped in its future cannot block every new read.
+    func testCountsStampedInTheFutureDoNotBlockANewRead() throws {
+        let (store, _) = try configured(.expired)
+        let site = try store.snapshot(now: now).context.selectionRevision
+        let future = CpPublicAvailability(observedAt: now.addingTimeInterval(3600), selectionRevision: site,
+                                          floors: [], free: 0, inUse: 4, offline: 0, stations: 2)
+        XCTAssertTrue(try store.recordPublicAvailability(future, now: future.observedAt))
+        let current = CpPublicAvailability(observedAt: now, selectionRevision: site, floors: Self.floors,
+                                           free: 3, inUse: 1, offline: 0, stations: 2)
+        XCTAssertTrue(try store.recordPublicAvailability(current, now: now))
+        XCTAssertEqual(try store.snapshot(now: now).publicAvailability, current)
+    }
+}
+
+/// A clock a test moves by hand, read by a runtime from any task.
+final class CpTestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var instant: Date
+    init(_ instant: Date) { self.instant = instant }
+    var value: Date { get { lock.withLock { instant } } set { lock.withLock { instant = newValue } } }
+}
+
+/// The scripted ChargePoint transport (an expired session: its status read is refused) whose
+/// public map reply is held until the test releases it, so replies can land in any order.
+final class CpHeldStationsTransport: CpOwnedTransport, @unchecked Sendable {
+    private let inner = CpScriptedTransport()
+    private let lock = NSLock()
+    private var started = false, released = false
+    private var startWaiters: [CheckedContinuation<Void, Never>] = []
+    private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
+
+    init(stations: String) {
+        inner.stationsBody = stations
+        inner.failures["status"] = .status(401)
+    }
+
+    func prepare(_ request: URLRequest) throws -> any CpPreparedRequest {
+        let prepared = try inner.prepare(request)
+        guard CpScriptedTransport.kind(request) == "stations" else { return prepared }
+        return Held(inner: prepared, owner: self)
+    }
+
+    func waitUntilStationsStarted() async {
+        await withCheckedContinuation { continuation in
+            let ready = lock.withLock { () -> Bool in
+                if !started { startWaiters.append(continuation) }
+                return started
+            }
+            if ready { continuation.resume() }
+        }
+    }
+
+    func releaseStations() {
+        let waiters = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            released = true
+            defer { releaseWaiters = [] }
+            return releaseWaiters
+        }
+        waiters.forEach { $0.resume() }
+    }
+
+    fileprivate func markStarted() {
+        let waiters = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            started = true
+            defer { startWaiters = [] }
+            return startWaiters
+        }
+        waiters.forEach { $0.resume() }
+    }
+
+    fileprivate func waitForRelease() async {
+        await withCheckedContinuation { continuation in
+            let ready = lock.withLock { () -> Bool in
+                if !released { releaseWaiters.append(continuation) }
+                return released
+            }
+            if ready { continuation.resume() }
+        }
+    }
+
+    private struct Held: CpPreparedRequest {
+        let inner: any CpPreparedRequest
+        let owner: CpHeldStationsTransport
+        func start() { inner.start(); owner.markStarted() }
+        func cancel() { inner.cancel() }
+        func response() async throws -> (Data, HTTPURLResponse) {
+            await owner.waitForRelease()
+            return try await inner.response()
+        }
+    }
 }

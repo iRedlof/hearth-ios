@@ -69,10 +69,12 @@ public struct CpOwnedRuntime: Sendable {
 
     /// Signed out, the saved site's plug counts still come from ChargePoint's public station map,
     /// which needs no session: the request carries no cookie and no account. Best-effort: a
-    /// failure is logged and the card shows its sign-in alone.
+    /// failure is logged and the card shows its sign-in alone. The counts are stamped when the read
+    /// was asked, and the store refuses them over counts from a later read (an older reply landing last).
     private func readPublicAvailabilityIfSignedOut() async {
         do {
-            let current = try store.snapshot(now: now())
+            let askedAt = now()
+            let current = try store.snapshot(now: askedAt)
             guard !current.session.isSignedIn, let location = current.location else { return }
             let prepared = try transport.prepare(try cpPublicStationsRequest(location.bounds))
             prepared.start()
@@ -81,9 +83,9 @@ public struct CpOwnedRuntime: Sendable {
             let stations = try cpOwnedStations(String(decoding: data, as: UTF8.self))
             guard stations.contains(where: { location.deviceIds.contains($0.deviceId) }) else { return }
             let counts = cpLocationNow(location, stations)
-            try store.recordPublicAvailability(CpPublicAvailability(observedAt: now(),
+            try store.recordPublicAvailability(CpPublicAvailability(observedAt: askedAt,
                 selectionRevision: current.context.selectionRevision, floors: cpFloorsFrom(location, stations),
-                free: counts.free, inUse: counts.inUse, offline: counts.offline, stations: counts.stations))
+                free: counts.free, inUse: counts.inUse, offline: counts.offline, stations: counts.stations), now: now())
         } catch {
             CpLog.publicReadFailed(reason: cpFailurePresentation(cpClassifyReadFailure(error)).reason)
         }
