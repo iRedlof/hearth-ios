@@ -83,9 +83,13 @@ public struct CpOwnedRuntime: Sendable {
             let stations = try cpOwnedStations(String(decoding: data, as: UTF8.self))
             guard stations.contains(where: { location.deviceIds.contains($0.deviceId) }) else { return }
             let counts = cpLocationNow(location, stations)
-            try store.recordPublicAvailability(CpPublicAvailability(observedAt: askedAt,
+            let landedAt = now()
+            let write = try store.recordPublicAvailability(CpPublicAvailability(observedAt: askedAt,
                 selectionRevision: current.context.selectionRevision, floors: cpFloorsFrom(location, stations),
-                free: counts.free, inUse: counts.inUse, offline: counts.offline, stations: counts.stations), now: now())
+                free: counts.free, inUse: counts.inUse, offline: counts.offline, stations: counts.stations), now: landedAt)
+            if write != .kept {
+                CpLog.publicReadNotKept(reason: write.rawValue, askedSeconds: landedAt.timeIntervalSince(askedAt))
+            }
         } catch {
             CpLog.publicReadFailed(reason: cpFailurePresentation(cpClassifyReadFailure(error)).reason)
         }

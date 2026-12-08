@@ -39,6 +39,12 @@ final class CpSignedOutAvailabilityTests: XCTestCase {
         return CpOwnedRuntime(store: store, directory: directory, transport: transport, now: { clock })
     }
 
+    /// Site counts of two chargers (four plugs), `free` of them free, read at `at` for `site`.
+    private func counts(_ at: Date, free: Int, site: String) -> CpPublicAvailability {
+        CpPublicAvailability(observedAt: at, selectionRevision: site, floors: [],
+                             free: free, inUse: 4 - free, offline: 0, stations: 2)
+    }
+
     private func transport() -> CpScriptedTransport {
         let value = CpScriptedTransport()
         value.stationsBody = Self.stations
@@ -147,11 +153,11 @@ final class CpSignedOutAvailabilityTests: XCTestCase {
         let (store, _) = try configured(.expired)
         let stale = CpPublicAvailability(observedAt: now, selectionRevision: UUID().uuidString,
                                          floors: Self.floors, free: 3, inUse: 1, offline: 0, stations: 2)
-        XCTAssertFalse(try store.recordPublicAvailability(stale))
+        XCTAssertEqual(try store.recordPublicAvailability(stale), .siteChanged)
         XCTAssertNil(try store.snapshot(now: now).publicAvailability)
         let current = CpPublicAvailability(observedAt: now, selectionRevision: try store.snapshot(now: now).context.selectionRevision,
                                            floors: Self.floors, free: 3, inUse: 1, offline: 0, stations: 2)
-        XCTAssertTrue(try store.recordPublicAvailability(current))
+        XCTAssertEqual(try store.recordPublicAvailability(current), .kept)
         XCTAssertEqual(try store.snapshot(now: now).publicAvailability, current)
     }
 
@@ -201,20 +207,37 @@ final class CpSignedOutAvailabilityTests: XCTestCase {
     func testTheStoreKeepsOnlyTheNewestCountsForTheSite() throws {
         let (store, _) = try configured(.expired)
         let site = try store.snapshot(now: now).context.selectionRevision
-        func counts(_ at: Date, free: Int, revision: String? = nil) -> CpPublicAvailability {
-            CpPublicAvailability(observedAt: at, selectionRevision: revision ?? site, floors: [],
-                                 free: free, inUse: 4 - free, offline: 0, stations: 2)
-        }
+        func counts(_ at: Date, free: Int) -> CpPublicAvailability { self.counts(at, free: free, site: site) }
         let newer = counts(now, free: 3)
-        XCTAssertTrue(try store.recordPublicAvailability(newer, now: now))
-        XCTAssertFalse(try store.recordPublicAvailability(counts(now.addingTimeInterval(-1), free: 0), now: now),
-                       "An older read is refused")
+        XCTAssertEqual(try store.recordPublicAvailability(newer, now: now), .kept)
+        XCTAssertEqual(try store.recordPublicAvailability(counts(now.addingTimeInterval(-1), free: 0), now: now),
+                       .newerKept, "An older read is refused")
         XCTAssertEqual(try store.snapshot(now: now).publicAvailability, newer)
         let same = counts(now, free: 2)
-        XCTAssertTrue(try store.recordPublicAvailability(same, now: now), "A read asked at the same instant may replace it")
+        XCTAssertEqual(try store.recordPublicAvailability(same, now: now), .kept,
+                       "A read asked at the same instant may replace it")
         let next = counts(now.addingTimeInterval(1), free: 1)
-        XCTAssertTrue(try store.recordPublicAvailability(next, now: now.addingTimeInterval(1)))
+        XCTAssertEqual(try store.recordPublicAvailability(next, now: now.addingTimeInterval(1)), .kept)
         XCTAssertEqual(try store.snapshot(now: now).publicAvailability, next)
+    }
+
+    /// Counts kept for the site before it was changed are never shown, so they never block the new
+    /// site's first counts, even ones asked earlier than them.
+    func testCountsKeptForAnotherSiteNeverBlockANewRead() throws {
+        let (store, _) = try configured(.expired)
+        let before = try store.snapshot(now: now)
+        let firstSite = before.context.selectionRevision
+        let laterAt = now.addingTimeInterval(10), earlierAt = now.addingTimeInterval(5)
+        XCTAssertEqual(try store.recordPublicAvailability(counts(laterAt, free: 0, site: firstSite), now: laterAt), .kept)
+        let changed = try XCTUnwrap(store.edit(expected: before.settingsOrigin,
+                                               edit: .location(CpStoreFixture.otherLocation), now: laterAt))
+        let secondSite = changed.context.selectionRevision
+        XCTAssertNotEqual(secondSite, firstSite)
+        let fresh = counts(earlierAt, free: 3, site: secondSite)
+        XCTAssertEqual(try store.recordPublicAvailability(fresh, now: laterAt), .kept,
+                       "The other site's counts block nothing")
+        XCTAssertEqual(try store.snapshot(now: laterAt).publicAvailability, fresh)
+        XCTAssertEqual(try store.snapshot(now: laterAt).displaySnapshot(now: laterAt).plugsFree, "3 of 4 free")
     }
 
     /// The device clock was set back: kept counts stamped in its future cannot block every new read.
@@ -223,10 +246,10 @@ final class CpSignedOutAvailabilityTests: XCTestCase {
         let site = try store.snapshot(now: now).context.selectionRevision
         let future = CpPublicAvailability(observedAt: now.addingTimeInterval(3600), selectionRevision: site,
                                           floors: [], free: 0, inUse: 4, offline: 0, stations: 2)
-        XCTAssertTrue(try store.recordPublicAvailability(future, now: future.observedAt))
+        XCTAssertEqual(try store.recordPublicAvailability(future, now: future.observedAt), .kept)
         let current = CpPublicAvailability(observedAt: now, selectionRevision: site, floors: Self.floors,
                                            free: 3, inUse: 1, offline: 0, stations: 2)
-        XCTAssertTrue(try store.recordPublicAvailability(current, now: now))
+        XCTAssertEqual(try store.recordPublicAvailability(current, now: now), .kept)
         XCTAssertEqual(try store.snapshot(now: now).publicAvailability, current)
     }
 }
