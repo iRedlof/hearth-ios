@@ -1,4 +1,5 @@
 import Foundation
+import SQLite
 import Testing
 @testable import BrainCore
 
@@ -76,9 +77,53 @@ import Testing
         try expectNoCredentials(in: row, email: StubAccount.email, password: StubAccount.password)
     }
 
+    /// The credentials file cannot be replaced (a directory stands where it goes; a directory
+    /// survives even root, which runs the Linux CI): Forget fails, and so does its row.
+    @Test func aForgetThatCannotWriteIsAFailedRow() async throws {
+        let h = try await RuntimeHarness.make()
+        defer { h.cleanup() }
+        await h.runtime.tick()
+        let path = h.file("credentials.json")
+        try FileManager.default.removeItem(at: path)
+        try FileManager.default.createDirectory(at: path.appendingPathComponent("blocker"),
+                                                withIntermediateDirectories: true)
+
+        await #expect(throws: (any Error).self) { try await h.runtime.forgetCredentials() }
+
+        let row = try await onlyRow(h, command: StoreVocabulary.forgetCredentials)
+        #expect(row.outcome == "failed")
+        #expect(row.note == "The credentials could not be removed")
+        #expect(row.steps.map(\.label) == ["Received from Dashboard", "Failed"])
+        #expect(row.steps.last?.tone == "fail")
+        try expectNoCredentials(in: row, email: StubAccount.email, password: StubAccount.password)
+    }
+
+    /// The store refuses the row: the owner's save still lands (and is used), and the refusal is
+    /// logged; no half row is left behind.
+    @Test func aSaveStillRunsWhenTheStoreRefusesItsRow() async throws {
+        let h = try await RuntimeHarness.make()
+        defer { h.cleanup() }
+        await h.runtime.tick()
+        try Connection(h.dbPath).run(
+            "CREATE TRIGGER refuse_requests BEFORE INSERT ON requests BEGIN SELECT RAISE(ABORT, 'refused'); END")
+
+        try await h.runtime.saveCredentials(Self.fresh)
+
+        let saved = try #require(try await h.credentials.load())
+        #expect(saved.email == Self.fakeEmail && saved.password == Self.fakePassword)
+        #expect(h.logs.lines.contains { $0.contains("Could not record the saveCredentials request") })
+        #expect(try h.count("SELECT COUNT(*) FROM requests") == 0)
+        #expect(try h.count("SELECT COUNT(*) FROM request_steps") == 0)
+        await h.runtime.tick()
+        #expect(try loginPassword(h.stub.requests(.login).last) == Self.fakePassword, "signed in with them")
+    }
+
     @Test func bothWordsAreInTheVocabulary() {
         #expect(StoreVocabulary.titles[StoreVocabulary.saveCredentials] == "Saved ChargePoint sign-in")
         #expect(StoreVocabulary.titles[StoreVocabulary.forgetCredentials] == "Forgot ChargePoint sign-in")
+        #expect(StoreVocabulary.postable.isDisjoint(with: StoreVocabulary.loggedOnly))
+        #expect(StoreVocabulary.postable.union(StoreVocabulary.loggedOnly) == Set(StoreVocabulary.titles.keys))
+        #expect(StoreVocabulary.postable.contains(StoreVocabulary.signIn))
     }
 
     // MARK: - Helpers

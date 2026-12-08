@@ -11,9 +11,9 @@ struct InputRefusal: Error {
     static let tooLarge = InputRefusal(status: .contentTooLarge, message: "The request body is too large")
 }
 
-/// A parsed `POST /v1/command` body. `command` is always a known `CommandKind`; `source` and
-/// `requestId` are nil when they are missing or invalid (`problem` says which), so the watch-only
-/// refusal can be given for any known command first.
+/// A parsed `POST /v1/command` body. `command` is always a word in `StoreVocabulary.postable`;
+/// `source` and `requestId` are nil when they are missing or invalid (`problem` says which), so
+/// the watch-only refusal can be given for any known command first.
 struct CommandInput {
     let command: String
     let source: BrainRequestSource?
@@ -35,7 +35,7 @@ enum APIInput {
         case .success(let value): object = value
         }
         guard let command = object["command"] as? String else { return .failure(.bad("command is required")) }
-        guard StoreVocabulary.titles[command] != nil else { return .failure(.bad("Unknown command")) }
+        guard StoreVocabulary.postable.contains(command) else { return .failure(.bad("Unknown command")) }
         let source = (object["source"] as? String).flatMap(BrainRequestSource.init(rawValue:))
             .flatMap { BrainAPIPolicy.commandSources.contains($0) ? $0 : nil }
         let requestId = (object["requestId"] as? String).flatMap(UUID.init(uuidString:))

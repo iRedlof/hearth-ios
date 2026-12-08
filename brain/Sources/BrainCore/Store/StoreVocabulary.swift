@@ -72,6 +72,12 @@ enum StoreVocabulary {
         "forgetCredentials": "Forgot ChargePoint sign-in",
     ]
 
+    /// Words only the brain logs (the owner's credential entries have their own routes); they
+    /// are never commands.
+    static let loggedOnly: Set<String> = [saveCredentials, forgetCredentials]
+    /// The words `POST /v1/command` knows: every logged word except `loggedOnly`.
+    static let postable: Set<String> = Set(titles.keys).subtracting(loggedOnly)
+
     /// Throws when an event carries a word the dashboard would not understand.
     static func validate(_ event: BrainEvent) throws {
         switch event {
