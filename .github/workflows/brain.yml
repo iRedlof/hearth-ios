@@ -1,0 +1,297 @@
+name: Hearth Brain
+
+# Linux gate for the code the Hearth Brain server shares with the iPhone, and the add-on image.
+#
+# HearthCore is the Foundation-only package (ChargePoint client, parsers, engine and session
+# policy, Home Assistant client) that HearthKit re-exports and `brain/` links by path
+# (`.package(path: "../HearthCore")`). It must keep building and passing its tests on Linux, so
+# any change to it, to HearthKit (which could pull UI code back into it) or to brain/ runs these
+# jobs. `brain-test` runs the brain/ package tests (BrainCore), including the loopback proof that
+# the sign-in transport never follows a redirect on Linux Foundation, and the SQLite event store.
+# SQLite.swift is built with its SwiftToolchainCSQLite trait (SQLite compiled from source), so no
+# libsqlite3-dev is needed.
+#
+# The add-on (ha/hearth_brain): `addon-lint` checks config.yaml the way the Supervisor reads it.
+# `brain-image` builds the image on every run (never pushing) and smoke-tests it: health on 8099
+# within 20 s with no Supervisor and no network, 0600 files under /data, a restart over
+# root-owned files and a planted symlink, and a clean exit within 10 s of SIGTERM.
+# The integration (ha/custom_components/hearth_brain): `ha-integration-test` runs its pytest suite
+# (stubbed add-on, no real Home Assistant), ruff and mypy --strict, on two Home Assistant
+# versions: 2026.10.x, the owner's line (pytest-homeassistant-custom-component 0.13.375 =
+# homeassistant 2026.10.4), and the newest release (Home Assistant's own pytest-homeassistant).
+# `brain-image-publish` runs on main only, after every other job passed. The registry is the
+# gate: it publishes ghcr.io/iredlof/hearth-brain-amd64:<config.yaml version> only when that tag
+# is not in GHCR yet, so a failed or replaced run is recovered by the next push to main or by
+# running the workflow by hand (workflow_dispatch) on main. It builds, smoke-tests and pushes
+# that one image.
+
+on:
+  pull_request:
+    paths:
+      - "HearthCore/**"
+      - "HearthKit/**"
+      - "brain/**"
+      - "ha/**"
+      - ".github/workflows/brain.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "HearthCore/**"
+      - "HearthKit/**"
+      - "brain/**"
+      - "ha/**"
+      - ".github/workflows/brain.yml"
+  # Manual recovery of a publish (the publish job still runs on main only).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brain-${{ github.ref }}
+  # Never cancel a run on main: it may be half-way through publishing an image.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  IMAGE: ghcr.io/iredlof/hearth-brain-amd64
+  ADDON_DIR: ha/hearth_brain
+  # One scope name for every run. GitHub's Actions cache is isolated by ref: a pull request's
+  # run can read main's entries but writes its own, and main never reads a pull request's.
+  CACHE_SCOPE: hearth-brain-amd64
+
+jobs:
+  hearthcore-linux:
+    name: HearthCore tests (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.4-noble
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+
+      - name: Swift toolchain
+        run: swift --version
+
+      - name: HearthCore unit tests
+        run: swift test --package-path HearthCore --filter HearthCoreTests
+
+  brain-test:
+    name: Brain tests (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.4-noble
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+
+      - name: Swift toolchain
+        run: swift --version
+
+      - name: Brain unit tests
+        run: swift test --package-path brain
+
+  addon-lint:
+    name: Add-on config lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+
+      - name: Home Assistant add-on linter
+        uses: frenck/action-app-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
+        with:
+          path: "./ha/hearth_brain"
+
+      - name: Add-on version matches BrainVersion.current
+        run: |
+          addon=$(sed -n 's/^version: "\(.*\)"$/\1/p' "$ADDON_DIR/config.yaml")
+          brain=$(sed -n 's/^ *public static let current = "\(.*\)"$/\1/p' brain/Sources/BrainCore/BrainVersion.swift)
+          echo "config.yaml ${addon:-<none>}, BrainVersion.current ${brain:-<none>}"
+          [[ -n "$addon" && "$addon" == "$brain" ]] || { echo "::error::The add-on and brain versions differ"; exit 1; }
+
+      - name: Icon is a 256x256 PNG
+        run: |
+          file "$ADDON_DIR/icon.png"
+          file "$ADDON_DIR/icon.png" | grep -q 'PNG image data, 256 x 256'
+
+      - name: Shell scripts
+        run: shellcheck "$ADDON_DIR/tools/smoke-test.sh" "$ADDON_DIR/rootfs/usr/local/bin/hearth-brain-start" ha/deploy.sh
+
+  ha-integration-test:
+    name: HA integration (${{ matrix.ha }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ha: "2026.10"
+            requirements: requirements_test.txt
+          - ha: latest
+            requirements: requirements_test_latest.txt
+    defaults:
+      run:
+        working-directory: ha
+    env:
+      REQUIREMENTS: ${{ matrix.requirements }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.14"
+          enable-cache: true
+          cache-dependency-glob: ha/${{ matrix.requirements }}
+          cache-suffix: ha-${{ matrix.ha }}
+
+      - name: Install the pinned test environment
+        run: |
+          uv venv .venv
+          uv pip install --python .venv -r "$REQUIREMENTS"
+          .venv/bin/python -c 'from homeassistant.const import __version__; print("Home Assistant", __version__)'
+
+      - name: Tests
+        run: .venv/bin/python -m pytest -q --cov=custom_components.hearth_brain --cov-report=term-missing --cov-fail-under=95
+
+      - name: Ruff
+        run: |
+          .venv/bin/ruff check --output-format=github .
+          .venv/bin/ruff format --check .
+
+      - name: mypy --strict
+        run: .venv/bin/mypy
+
+  brain-image:
+    name: Add-on image (build and smoke test)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+
+      - name: Add-on version
+        id: version
+        run: |
+          version=$(sed -n 's/^version: "\(.*\)"$/\1/p' "$ADDON_DIR/config.yaml")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::config.yaml has no x.y.z version"; exit 1; }
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "Version $version"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the image (no push)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ha/hearth_brain/Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            BUILD_VERSION=${{ steps.version.outputs.version }}
+            BUILD_ARCH=amd64
+          tags: hearth-brain:ci
+          load: true
+          push: false
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=${{ env.CACHE_SCOPE }}
+          cache-to: type=gha,mode=max,scope=${{ env.CACHE_SCOPE }}
+
+      - name: Image size
+        run: |
+          docker image inspect hearth-brain:ci --format 'Image size: {{.Size}} bytes'
+          docker image ls hearth-brain:ci
+
+      - name: Smoke test
+        run: ha/hearth_brain/tools/smoke-test.sh hearth-brain:ci
+
+  brain-image-publish:
+    name: Add-on image (publish)
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [hearthcore-linux, brain-test, addon-lint, ha-integration-test, brain-image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.brain-image.outputs.version }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+
+      - name: Version change (a log hint only; the registry decides)
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          previous="<unknown>"
+          if [[ "$BEFORE" =~ ^[0-9a-f]{40}$ && ! "$BEFORE" =~ ^0+$ ]] && git fetch -q --no-tags --depth=1 origin "$BEFORE"; then
+            previous=$(git show "$BEFORE:$ADDON_DIR/config.yaml" 2>/dev/null | sed -n 's/^version: "\(.*\)"$/\1/p' || true)
+          fi
+          echo "config.yaml version before this push: ${previous:-<none>}; now: $VERSION"
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Fails closed: only GHCR's "not found" / "manifest unknown" means the tag is absent
+      # (for a missing tag and for a package that was never pushed alike); any other error stops
+      # the job rather than risk pushing over a published version.
+      - name: Is this version already in GHCR?
+        id: registry
+        run: |
+          ref="$IMAGE:$VERSION"
+          if out=$(docker buildx imagetools inspect "$ref" 2>&1); then
+            echo "$ref is already published; nothing to do"
+            echo "$out" | head -n 3
+            echo "absent=false" >>"$GITHUB_OUTPUT"
+          elif grep -qxF "ERROR: $ref: not found" <<<"$out" || grep -qF "manifest unknown" <<<"$out"; then
+            echo "$ref is not published yet; publishing it"
+            echo "absent=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "$out"
+            echo "::error::Could not tell whether $ref is published; refusing to push"
+            exit 1
+          fi
+
+      - name: Build the image to publish
+        if: steps.registry.outputs.absent == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ha/hearth_brain/Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            BUILD_VERSION=${{ env.VERSION }}
+            BUILD_ARCH=amd64
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+          load: true
+          push: false
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=${{ env.CACHE_SCOPE }}
+
+      - name: Smoke test the image to publish
+        if: steps.registry.outputs.absent == 'true'
+        run: ha/hearth_brain/tools/smoke-test.sh "$IMAGE:$VERSION"
+
+      # The exact image the smoke test ran, with no rebuild in between.
+      - name: Push it
+        if: steps.registry.outputs.absent == 'true'
+        run: |
+          docker push "$IMAGE:$VERSION"
+          echo "Published $(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")"
+          docker buildx imagetools inspect "$IMAGE:$VERSION"

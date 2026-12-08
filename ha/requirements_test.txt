@@ -1,0 +1,8 @@
+# Test and lint pins for the hearth_brain integration against the owner's Home Assistant line
+# (2026.10.x; the owner runs 2026.10.4). pytest-homeassistant-custom-component 0.13.375 is the
+# release built from homeassistant==2026.10.4, and the last one published: from 2026.11 the
+# fixtures ship as Home Assistant's own `pytest-homeassistant` (requirements_test_latest.txt).
+pytest-homeassistant-custom-component==0.13.375
+ruff==0.17.6
+mypy==2.4.1
+pytest-cov==7.1.0

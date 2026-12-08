@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import HearthKit
+import HearthCoreTestSupport
 
 final class CpAppGroupRepositoryTests: XCTestCase {
     private func defaults() -> UserDefaults {

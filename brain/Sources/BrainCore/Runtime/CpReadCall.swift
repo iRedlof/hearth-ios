@@ -1,0 +1,103 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import HearthCore
+
+/// Records the raw reply of the one ChargePoint request it wraps, so the runtime can see the
+/// HTTP code, body and `Set-Cookie` that `CpClient` and `cpPasswordSignIn` keep to themselves.
+///
+/// HearthCore's `CpClient` sends only `Cookie: coulomb_sess=<token>`. The brain must also send
+/// `auth-session` and `datadome` (spec §5.2), so `wrapping(_:cookie:)` replaces that header with
+/// the whole jar's (already validated, see `CpCookieJar.header`). HearthCore is left unchanged.
+final class CpReplyTap: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: (data: Data, response: HTTPURLResponse)?
+
+    var reply: (data: Data, response: HTTPURLResponse)? { lock.withLock { recorded } }
+
+    /// `base` with the reply recorded. `cookie`, when given, replaces the request's `Cookie`
+    /// header (an empty one removes it).
+    func wrapping(_ base: @escaping CpClient.Transport, cookie: String? = nil) -> CpClient.Transport {
+        { [self] request in
+            var sent = request
+            if let cookie { sent.setValue(cookie.isEmpty ? nil : cookie, forHTTPHeaderField: "Cookie") }
+            let (data, response) = try await base(sent)
+            lock.withLock { recorded = (data, response) }
+            return (data, response)
+        }
+    }
+}
+
+/// One periodic read the loop makes.
+struct CpRead: Sendable {
+    let host: CpHost
+    /// The secret-free name stored in events and shown in request steps.
+    let name: String
+    let call: @Sendable (CpClient) async throws -> String
+
+    static let userStatus = CpRead(host: .map, name: "user status") { try await $0.userStatus() }
+    static let profile = CpRead(host: .account, name: "profile") { try await $0.profile() }
+    /// The place in line (ruling R13): read only while the map shows the owner in line.
+    static let placeInLine = CpRead(host: .account, name: "place in line") { try await $0.inlineStatus() }
+}
+
+/// How one read went, from the raw reply (never from `CpClient`'s error text).
+enum CpReadOutcome: Equatable, Sendable {
+    case ok(code: Int, body: String)
+    /// HTTP 401: this host refused the session.
+    case unauthorized
+    /// HTTP 403 from DataDome's bot check: counted as blocked, never as a logout.
+    case blocked
+    /// Any other answer.
+    case refused(code: Int)
+    /// No answer at all (offline, DNS, timeout): a transport error, never a logout.
+    case unreachable(reason: String)
+    /// The task was cancelled (shutdown): nothing is recorded.
+    case cancelled
+
+    static func classify(reply: (data: Data, response: HTTPURLResponse)?, error: Error?) -> CpReadOutcome {
+        if let (data, response) = reply {
+            let code = response.statusCode
+            switch code {
+            case 200..<300: return .ok(code: code, body: String(decoding: data, as: UTF8.self))
+            case 401: return .unauthorized
+            case 403 where cpIsDataDomeBlock(data: data, response: response): return .blocked
+            default: return .refused(code: code)
+            }
+        }
+        if error is CancellationError || Task.isCancelled { return .cancelled }
+        return .unreachable(reason: cpUnreachableReason(error))
+    }
+
+    /// The event the store keeps for this read; nil when nothing is recorded.
+    func event(_ read: CpRead, ms: Int) -> BrainEvent? {
+        switch self {
+        case .ok(let code, _): .call(host: read.host, name: read.name, code: code, ms: ms)
+        case .unauthorized: .call(host: read.host, name: read.name, code: 401, ms: ms)
+        case .blocked: .callBlocked(host: read.host, name: read.name, ms: ms)
+        case .refused(let code): .call(host: read.host, name: read.name, code: code, ms: ms)
+        case .unreachable: .call(host: read.host, name: read.name, code: nil, ms: ms)
+        case .cancelled: nil
+        }
+    }
+}
+
+/// A short, secret-free reason for a transport error (the request is never included).
+func cpUnreachableReason(_ error: Error?) -> String {
+    if error as? CpNoRedirectTransportError == .replyTooLarge { return "reply too large" }
+    if let urlError = error as? URLError { return "unreachable (URLError \(urlError.code.rawValue))" }
+    return "unreachable (\(error.map { "\(type(of: $0))" } ?? "no reply"))"
+}
+
+/// Milliseconds since `start` on the monotonic clock (call durations never jump with the wall
+/// clock).
+func cpElapsedMs(since start: ContinuousClock.Instant) -> Int {
+    let elapsed = ContinuousClock.now - start
+    return Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
+}
+
+/// "map host · user status · 200 · 480 ms", the detail of a request step (dashboard wording).
+func cpCallDetail(host: CpHost, name: String, code: Int?, ms: Int) -> String {
+    [ "\(host.rawValue) host", name, code.map(String.init) ?? "no reply", "\(ms) ms" ].joined(separator: " · ")
+}

@@ -8,7 +8,8 @@ Kotlin / Jetpack Glance). This is a from-scratch reimplementation, not a mechani
 
 | Path | What |
 |------|------|
-| `HearthKit/` | Local Swift package — **pure, UI-free logic** ported from Android: the Home Assistant client (`HaClient`), the `Car` model + parsing (`carFromTemplate`), and the Car Beacon view-model. Builds + unit-tests on macOS via `swift test` (no Simulator needed). |
+| `HearthCore/` | Local Swift package — the **Foundation-only core** shared with the Linux Hearth Brain server: the ChargePoint client, parsers, engine and session policy, and the Home Assistant client (`HaClient`). HearthKit depends on it by path and re-exports it. Builds + unit-tests on macOS and Linux via `swift test`. |
+| `HearthKit/` | Local Swift package — **pure, UI-free logic** ported from Android: the `Car` model + parsing (`carFromTemplate`), and the Car Beacon view-model. Builds + unit-tests on macOS via `swift test` (no Simulator needed). |
 | `Hearth/` | The iOS app. For now a **verification gallery** that renders the Car Beacon widget view at each device's medium-widget size. |
 | `HearthWidgets/` | The **WidgetKit extension** — the real home-screen widget (`CarWidget`). |
 | `Shared/` | SwiftUI views shared by the app + widget (`CarBeaconView`, the Tesla asset). |
@@ -25,6 +26,7 @@ xcodegen generate          # regenerate Hearth.xcodeproj after editing project.y
 open Hearth.xcodeproj       # or build from the command line:
 xcodebuild -scheme Hearth -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 14 Pro Max' build
 cd HearthKit && swift test  # run the ported-logic unit tests on macOS
+cd HearthCore && swift test # run the Foundation-only core tests (also run on Linux in CI)
 ```
 
 ## Status

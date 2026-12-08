@@ -1,0 +1,44 @@
+# Tooling for the hearth_brain Home Assistant integration (custom_components/hearth_brain).
+# Not a package: the dependencies are pinned in requirements_test.txt (Home Assistant 2026.10.x,
+# the owner's version) and requirements_test_latest.txt (the newest Home Assistant release).
+#
+#   uv venv -p 3.14 .venv && VIRTUAL_ENV=.venv uv pip install -r requirements_test.txt
+#   uv run pytest && uv run ruff check . && uv run ruff format --check . && uv run mypy
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# pytest-homeassistant: let Home Assistant install its httpx alias before respx is imported.
+addopts = "-p no:respx --strict-markers"
+pythonpath = ["."]
+testpaths = ["tests"]
+# Pristine output: a deprecation in this integration fails the run; the known upstream ones
+# (Home Assistant's http component on newer aiohttp, the backoff library) are silenced only
+# where they come from.
+filterwarnings = [
+  "error::DeprecationWarning:custom_components",
+  "error::PendingDeprecationWarning:custom_components",
+  "ignore::aiohttp.web_exceptions.NotAppKeyWarning:homeassistant.components.http",
+  "ignore:Inheritance class HomeAssistantApplication:DeprecationWarning:homeassistant.components.http",
+  "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:backoff",
+]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "ASYNC", "S", "PT", "LOG", "G", "TRY", "C4", "PL"]
+ignore = [
+  "PLR2004", # magic values in comparisons (HTTP statuses read clearer inline)
+  "TRY003",  # long messages in exception constructors
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "PLR0913", "PLR0915", "PLR0917"]  # fixtures are parameters
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+files = ["custom_components/hearth_brain"]
+warn_unreachable = true

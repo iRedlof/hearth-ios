@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import HearthKit
+import HearthCoreTestSupport
 
 /// The "Done charging" alert (Android `note_move`) and plug-aware Auto ("Car's plug holds snooze",
 /// Android `ChargePointAutoPlug.kt`): the pure triggers, then both through the real store.

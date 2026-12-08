@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import HearthKit
+import HearthCoreTestSupport
 
 /// An app update must leave a stored ChargePoint session alone: the newer build reads, writes and
 /// reopens the record the older build left behind without signing the person out.

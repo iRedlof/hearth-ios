@@ -1,0 +1,139 @@
+{
+  "config": {
+    "flow_title": "{name} ({slug})",
+    "step": {
+      "hassio_confirm": {
+        "title": "Hearth Brain ({slug})",
+        "description": "Set up Hearth Brain, from the {name} add-on ({slug})? You will be the first person allowed to use it; add others in the integration's options."
+      }
+    },
+    "error": {
+      "cannot_connect": "The Hearth Brain add-on did not answer. Check that it is running, then try again.",
+      "invalid_auth": "The Hearth Brain add-on refused the shared secret. Restart the add-on, then try again."
+    },
+    "abort": {
+      "already_configured": "Hearth Brain is already set up; its connection details were updated.",
+      "invalid_discovery_info": "The Hearth Brain add-on sent invalid connection details.",
+      "wrong_addon": "Hearth Brain is already connected to another add-on; this discovery was ignored.",
+      "already_in_progress": "Hearth Brain is already waiting to be set up; it now uses the add-on's latest details."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Who may use Hearth Brain",
+        "description": "The people whose Home Assistant sign-in may read the brain, send it commands and set the ChargePoint password, from the Hearth app or the dashboard.",
+        "data": {
+          "allowed_users": "Allowed people"
+        },
+        "data_description": {
+          "allowed_users": "Admins and non-admins can be chosen. System users are never allowed."
+        }
+      }
+    },
+    "error": {
+      "no_users": "Choose at least one person."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "signed_in": {
+        "name": "Signed in"
+      }
+    },
+    "sensor": {
+      "waitlist": {
+        "name": "Waitlist",
+        "state_attributes": {
+          "position": {
+            "name": "Place in line"
+          },
+          "building": {
+            "name": "Building"
+          },
+          "chargers": {
+            "name": "Chargers"
+          },
+          "joined_at": {
+            "name": "In line since"
+          }
+        }
+      },
+      "session_age": {
+        "name": "Session age"
+      },
+      "logins_today": {
+        "name": "Logins today"
+      },
+      "failed_logins_today": {
+        "name": "Failed logins today"
+      },
+      "logouts_today": {
+        "name": "Logouts today"
+      },
+      "requests_today": {
+        "name": "Requests today"
+      },
+      "finished_today": {
+        "name": "Finished today"
+      },
+      "failed_today": {
+        "name": "Failed today"
+      },
+      "dropped_today": {
+        "name": "Dropped today"
+      },
+      "calls_today": {
+        "name": "Calls today"
+      },
+      "refused_today": {
+        "name": "Refused today"
+      },
+      "blocked_today": {
+        "name": "Blocked today"
+      },
+      "errors_today": {
+        "name": "Errors today"
+      },
+      "health": {
+        "name": "Health",
+        "state_attributes": {
+          "alert": {
+            "name": "Alert"
+          },
+          "clock_synced": {
+            "name": "Clock synchronized"
+          },
+          "next_sign_in_at": {
+            "name": "Next sign-in"
+          },
+          "sign_in_held_until": {
+            "name": "Sign-in held until"
+          },
+          "store_problem": {
+            "name": "Store problem"
+          }
+        },
+        "state": {
+          "signedIn": "Signed in",
+          "signingIn": "Signing in",
+          "retrying": "Retrying sign-in",
+          "rejected": "Sign-in rejected",
+          "blocked": "Blocked by ChargePoint",
+          "capped": "Sign-in limit reached",
+          "noCredentials": "No ChargePoint credentials"
+        }
+      }
+    }
+  },
+  "issues": {
+    "secret_mismatch": {
+      "title": "Hearth Brain refuses Home Assistant",
+      "description": "The Hearth Brain add-on refused the shared secret Home Assistant has for it, so its entities are unavailable and the Hearth app cannot reach it. Restart the add-on: it then sends its current secret and the integration picks it up."
+    },
+    "wrong_addon": {
+      "title": "Another add-on announced itself as Hearth Brain",
+      "description": "Home Assistant is connected to the Hearth Brain add-on {configured}, and the add-on {other} also announced itself as Hearth Brain. The integration ignored it and stays connected to {configured}. If you replaced the add-on on purpose, remove the Hearth Brain integration and set it up again from the new add-on; otherwise, uninstall {other}."
+    }
+  }
+}

@@ -1,0 +1,292 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import HearthCore
+
+/// Settings of the runtime that production takes from the add-on options and tests replace.
+public struct BrainRuntimeConfig: Sendable {
+    /// Where session.json and signin.json live (the add-on's `/data`).
+    public let dataDirectory: URL
+    /// The HA time zone: "today" and the 03:00 prune are local to it.
+    public let timeZone: TimeZone
+    /// Event detail older than this is pruned daily (at least 1).
+    public let retentionDays: Int
+    /// The NTP gate (carry-forward item 4).
+    public let clockSync: any BrainClockSync
+    public let logSink: BrainLog.Sink
+    /// Log lines below this level are dropped (the add-on's `log_level` option).
+    public let logLevel: BrainLog.Level
+    /// When watch-only began (`DeviceIdentity.createdAt` in production); nil: the first boot of
+    /// this process.
+    public let watchOnlySince: Date?
+    /// The directory fsync behind every /data write (a seam for tests).
+    var directorySync: OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync
+
+    public init(
+        dataDirectory: URL = URL(fileURLWithPath: "/data", isDirectory: true),
+        timeZone: TimeZone = .current,
+        retentionDays: Int = ReadPolicy.defaultRetentionDays,
+        clockSync: any BrainClockSync = SystemClockSync(),
+        logSink: @escaping BrainLog.Sink = BrainLog.standardOutput,
+        logLevel: BrainLog.Level = .info,
+        watchOnlySince: Date? = nil
+    ) {
+        self.dataDirectory = dataDirectory
+        self.timeZone = timeZone
+        self.retentionDays = max(1, retentionDays)
+        self.clockSync = clockSync
+        self.logSink = logSink
+        self.logLevel = logLevel
+        self.watchOnlySince = watchOnlySince
+    }
+}
+
+/// The brain's watch-only reader loop (phase 1).
+///
+/// - Keeps the ChargePoint session alive: signs in with the saved password through
+///   `SignInMachine`, rolls the cookie jar from every reply and keeps it in `session.json`.
+/// - Reads the map host's `user_status` every 5 min and the account host's profile every 30
+///   min (spec §5.3, no run), records every call, and shows a waitlist joined elsewhere as
+///   "seen, not owned".
+/// - **Never acts**: it calls no join, leave, accept, snooze, unsnooze, still or done. The only
+///   ChargePoint endpoints it can reach are the password login, `user_status` and `profile`.
+/// - Prunes event detail daily at 03:00 local time.
+///
+/// Every ChargePoint call goes through the injected `transport`: production must pass
+/// `cpNoRedirectTransport` (carry-forward item 1), never `CpClient.urlSessionTransport`.
+///
+/// Everything that touches ChargePoint or the sign-in machine runs one at a time (`tick`, the
+/// owner's "Sign in now" and credential changes), so no machine call ever interleaves with
+/// another across a suspension. `snapshot()` only reads.
+public actor BrainRuntime {
+    let store: EventStore
+    let credentials: CredentialStore
+    let transport: CpClient.Transport
+    let clock: any BrainClock
+    let udid: String
+    let secrets: SecretRegistry
+    let config: BrainRuntimeConfig
+    let log: BrainLog
+    let paths: RuntimePaths
+    let days: LocalDays
+
+    /// The machine and what is kept beside it; nil until the clock is synchronized and the
+    /// brain has booted.
+    var signInState: SignInState?
+    var session = SessionState.empty
+    var saved: CpCredentials?
+    var schedule: ReadSchedule?
+    /// The single sign-in timer, always `machine.nextSignInAt` (carry-forward item 9).
+    var signInTimer: Date?
+    var spot: SeenSpot?
+    /// What the owner was last told. A sign-in alert ends with its cause (`clearSignInAlert`).
+    var lastAlert: String?
+    var bootedAt: Date?
+    /// When the "waiting for the clock" warning was last logged (it repeats hourly).
+    var waitingForClockLoggedAt: Date?
+    /// New sessions the map host refused in a row (the map read backs off while it does).
+    var freshSessionRefusals = 0
+    /// New sessions the account host refused in a row, and until when the account-host reads
+    /// (place in line, profile) are skipped and ask for no sign-in because of it.
+    var accountFreshRefusals = 0
+    var accountBackoffUntil: Date?
+    var directorySyncSkipLogged = false
+    /// Credentials were saved since the last step (`saveCredentials`); the next step applies them.
+    var credentialsChanged = false
+    /// The credentials saved since could not be read back (reported once, retried every step).
+    var credentialsUnreadable = false
+    /// Test seam: runs right after the loop reads saved credentials back (a save can land then).
+    var credentialsReadHook: (@Sendable () async -> Void)?
+
+    private var gateBusy = false
+    private var gateWaiters: [CheckedContinuation<Void, Never>] = []
+    private var nap: Task<Void, Error>?
+    /// A `wakeEarly()` that came while no nap was running (during a tick): the next sleep is
+    /// skipped, so the wake is never lost.
+    private var wakePending = false
+    private var looping = false
+
+    /// `store` must have been opened with `secrets` as its secret source (`{ await secrets.all() }`),
+    /// and `credentials` must register into the same `secrets`, so everything the runtime
+    /// learns is redacted from the store and the log alike (carry-forward items 10 and 13).
+    init(store: EventStore, credentials: CredentialStore, transport: @escaping CpClient.Transport,
+                clock: any BrainClock, udid: String, secrets: SecretRegistry,
+                config: BrainRuntimeConfig = BrainRuntimeConfig()) {
+        self.store = store
+        self.credentials = credentials
+        self.transport = transport
+        self.clock = clock
+        self.udid = udid
+        self.secrets = secrets
+        self.config = config
+        log = BrainLog(secrets: secrets, clock: clock, sink: config.logSink, minimumLevel: config.logLevel)
+        paths = RuntimePaths(directory: config.dataDirectory)
+        days = LocalDays(timeZone: config.timeZone)
+    }
+
+    /// The runtime as the add-on runs it: the wall clock, and `cpNoRedirectTransport` for every
+    /// ChargePoint call (carry-forward item 1), so production cannot be wired to a transport that
+    /// follows redirects. Tests use the injectable `init`.
+    public static func production(store: EventStore, credentials: CredentialStore, udid: String,
+                                  secrets: SecretRegistry, config: BrainRuntimeConfig = BrainRuntimeConfig()) -> BrainRuntime {
+        BrainRuntime(store: store, credentials: credentials, transport: cpNoRedirectTransport, clock: WallClock(),
+                     udid: udid, secrets: secrets, config: config)
+    }
+
+    // MARK: - The loop
+
+    /// One scheduling step: does whatever is due now, then returns when the next step is due
+    /// (always in the future). Tests drive the runtime with this and a manual clock.
+    @discardableResult
+    public func tick() async -> Date {
+        await exclusively { await self.step() }
+    }
+
+    /// The production loop: `tick`, then sleep until the next step or until the owner's request
+    /// changes the plan. Returns promptly when its task is cancelled (the Supervisor's SIGTERM):
+    /// a call in flight is cancelled with it, and nothing is left running.
+    public func run() async {
+        guard !looping else {
+            await log.error("run() is already running; the second call returns")
+            return
+        }
+        looping = true
+        defer { looping = false }
+        await log.info("Hearth Brain \(BrainVersion.current) started (watch-only)")
+        while !Task.isCancelled {
+            let wake = await tick()
+            do {
+                try await sleep(until: wake)
+            } catch {
+                break // `sleep` throws only when this task is cancelled: stop.
+            }
+        }
+        await log.info("Hearth Brain loop stopped")
+    }
+
+    private func step() async -> Date {
+        let now = clock.now()
+        guard await bootIfReady(at: now) else { return now + ClockSyncPolicy.recheck }
+        await applySavedCredentialsIfChanged()
+        schedule = schedule?.normalized(at: now, days: days)
+        // Each job checks the clock itself (calls take time); a cancelled task starts no more.
+        // A session token lost while signed in (a reply cleared `coulomb_sess`) is revived
+        // before and after each read, so it can never halt the loop.
+        await endHoldIfDue()
+        if !Task.isCancelled { await reviveLostSession() }
+        if !Task.isCancelled { await fireTimerIfDue() }
+        if !Task.isCancelled { await readMapIfDue() }
+        if !Task.isCancelled { await reviveLostSession() }
+        if !Task.isCancelled { await readAccountIfDue() }
+        if !Task.isCancelled { await reviveLostSession() }
+        if !Task.isCancelled { await pruneIfDue() }
+        return nextWake()
+    }
+
+    /// The earliest due job, at least `shortestNap` and at most one map period away (so a
+    /// clock step is re-checked within five minutes).
+    private func nextWake() -> Date {
+        let now = clock.now()
+        var due: [Date] = []
+        if let schedule {
+            due.append(schedule.nextPrune)
+            if session.isLive { due += [schedule.nextMap, schedule.nextAccount] }
+        }
+        if let hold = signInState?.holdUntil {
+            due.append(hold)
+        } else if let timer = signInTimer {
+            due.append(timer)
+        }
+        let earliest = due.min() ?? now + ReadPolicy.mapEvery
+        return min(max(earliest, now + ReadPolicy.shortestNap), now + ReadPolicy.mapEvery)
+    }
+
+    /// Sleeps until `wake`, or until `wakeEarly()`. Throws when the task is cancelled.
+    private func sleep(until wake: Date) async throws {
+        if wakePending {
+            wakePending = false
+            try Task.checkCancellation()
+            return
+        }
+        let clock = self.clock
+        let sleeper = Task { try await clock.sleep(until: wake) }
+        nap = sleeper
+        defer { nap = nil }
+        await withTaskCancellationHandler {
+            // Its result is not needed: it ends by reaching `wake`, by `wakeEarly()` (cancelled),
+            // or by this task's cancellation, which is checked just below.
+            _ = await sleeper.result
+        } onCancel: {
+            sleeper.cancel()
+        }
+        try Task.checkCancellation()
+    }
+
+    /// Cuts the loop's sleep short so it re-plans at once (after the owner changed something).
+    /// Called during a tick (no nap yet), it makes the next sleep return at once instead.
+    func wakeEarly() {
+        if let nap {
+            nap.cancel()
+        } else {
+            wakePending = true
+        }
+    }
+
+    // MARK: - One at a time
+
+    /// Runs `body` with no other `exclusively` body running, in call order.
+    func exclusively<T: Sendable>(_ body: () async throws -> T) async rethrows -> T {
+        if gateBusy {
+            await withCheckedContinuation { gateWaiters.append($0) }
+        } else {
+            gateBusy = true
+        }
+        defer { leaveGate() }
+        return try await body()
+    }
+
+    /// Hands the gate to the next waiter (it stays busy) or frees it.
+    private func leaveGate() {
+        if gateWaiters.isEmpty {
+            gateBusy = false
+        } else {
+            gateWaiters.removeFirst().resume()
+        }
+    }
+
+    // MARK: - Recording
+
+    /// Appends one event. A refused append is logged, never thrown: the loop goes on.
+    func record(_ event: BrainEvent, at: Date) async {
+        do {
+            try await store.append(event, at: at)
+        } catch {
+            await log.error("Could not record a \(event.kind) event: \(error)")
+        }
+    }
+
+    /// Says `text` to the owner. Phase 1 has no push channel yet: it is logged, kept for the
+    /// snapshot, and recorded.
+    func raise(_ text: String) async {
+        lastAlert = text
+        await log.warning("Alert: \(text)")
+        await record(.error(text), at: clock.now())
+    }
+
+    /// The alerts the sign-in machine raises; each is about the password sign-in only.
+    static let signInAlerts: Set<String> = [SignInPolicy.failingAlert, SignInPolicy.rejectedAlert]
+
+    /// Drops a sign-in alert whose cause has ended (a sign-in succeeded, new credentials were
+    /// saved, or they were forgotten). Any other alert is kept.
+    func clearSignInAlert() {
+        if let lastAlert, Self.signInAlerts.contains(lastAlert) { self.lastAlert = nil }
+    }
+
+    /// The alert the snapshot shows: a sign-in alert never stands beside a healthy sign-in (or
+    /// beside no saved password, where there is nothing left to sign in with).
+    func visibleAlert(health: SignInHealth?) -> String? {
+        guard let lastAlert, Self.signInAlerts.contains(lastAlert) else { return lastAlert }
+        return health == .signedIn || health == .noCredentials ? nil : lastAlert
+    }
+}

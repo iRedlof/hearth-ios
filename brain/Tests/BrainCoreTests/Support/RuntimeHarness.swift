@@ -1,0 +1,144 @@
+import Foundation
+import Testing
+@testable import BrainCore
+
+// The runtime under test, wired to the stub ChargePoint, a manual clock and temp files.
+
+/// A clock that moves only when the test moves it. `sleep(until:)` waits for that (or for
+/// cancellation), so a test can drive `run()` without real sleeping.
+final class ManualClock: BrainClock, @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: Date
+    private var sleepers: [UUID: (deadline: Date, wake: CheckedContinuation<Void, Error>)] = [:]
+
+    init(_ start: Date) { current = start }
+
+    func now() -> Date { lock.withLock { current } }
+
+    var sleeperCount: Int { lock.withLock { sleepers.count } }
+
+    func set(_ date: Date) {
+        let due = lock.withLock { () -> [CheckedContinuation<Void, Error>] in
+            current = date
+            let ready = sleepers.filter { $0.value.deadline <= date }
+            ready.keys.forEach { sleepers[$0] = nil }
+            return ready.map(\.value.wake)
+        }
+        due.forEach { $0.resume() }
+    }
+
+    func advance(_ seconds: TimeInterval) { set(now() + seconds) }
+
+    func sleep(until deadline: Date) async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (wake: CheckedContinuation<Void, Error>) in
+                let ready = lock.withLock { () -> Bool in
+                    if Task.isCancelled || current >= deadline { return true }
+                    sleepers[id] = (deadline, wake)
+                    return false
+                }
+                if ready { wake.resume() }
+            }
+        } onCancel: {
+            let wake = lock.withLock { sleepers.removeValue(forKey: id)?.wake }
+            wake?.resume(throwing: CancellationError())
+        }
+        try Task.checkCancellation()
+    }
+}
+
+/// The NTP gate under the test's control.
+final class ManualClockSync: BrainClockSync, @unchecked Sendable {
+    private let lock = NSLock()
+    private var synced: Bool
+    init(_ synced: Bool) { self.synced = synced }
+    var isSynced: Bool { get { lock.withLock { synced } } set { lock.withLock { synced = newValue } } }
+    func synchronizedBy() async -> ClockSyncRule? { isSynced ? .kernel : nil }
+}
+
+/// Every line the runtime logs.
+final class LogCapture: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: [String] = []
+    var lines: [String] { lock.withLock { kept } }
+    var sink: BrainLog.Sink { { [self] line in lock.withLock { kept.append(line) } } }
+}
+
+struct RuntimeHarness {
+    let dir: URL
+    let stub: StubChargePoint
+    let clock: ManualClock
+    let sync: ManualClockSync
+    let secrets: SecretRegistry
+    let store: EventStore
+    let credentials: CredentialStore
+    let runtime: BrainRuntime
+    let logs: LogCapture
+
+    var dbPath: String { dir.appendingPathComponent("brain.sqlite").path }
+    func file(_ name: String) -> URL { dir.appendingPathComponent(name) }
+
+    static func make(
+        start: Date = t0, saved: CpCredentials? = StubAccount.credentials, synced: Bool = true,
+        stub: StubChargePoint = StubChargePoint(), directorySync: OwnerOnlyFile.DirectorySync? = nil
+    ) async throws -> RuntimeHarness {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("brain-runtime-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let secrets = SecretRegistry()
+        let credentials = CredentialStore(path: dir.appendingPathComponent("credentials.json"), secrets: secrets)
+        if let saved { _ = try await credentials.save(saved) }
+        return try await open(dir: dir, stub: stub, clock: ManualClock(start), sync: ManualClockSync(synced),
+                              secrets: secrets, credentials: credentials, directorySync: directorySync)
+    }
+
+    private static func open(
+        dir: URL, stub: StubChargePoint, clock: ManualClock, sync: ManualClockSync,
+        secrets: SecretRegistry, credentials: CredentialStore, directorySync: OwnerOnlyFile.DirectorySync? = nil
+    ) async throws -> RuntimeHarness {
+        let store = try await EventStore(path: dir.appendingPathComponent("brain.sqlite").path,
+                                         timeZone: losAngeles, secrets: { await secrets.all() }, now: clock.now())
+        let logs = LogCapture()
+        var config = BrainRuntimeConfig(dataDirectory: dir, timeZone: losAngeles, retentionDays: 90,
+                                        clockSync: sync, logSink: logs.sink)
+        if let directorySync { config.directorySync = directorySync }
+        let runtime = BrainRuntime(store: store, credentials: credentials, transport: stub.transport,
+                                   clock: clock, udid: StubAccount.udid, secrets: secrets, config: config)
+        return RuntimeHarness(dir: dir, stub: stub, clock: clock, sync: sync, secrets: secrets, store: store,
+                              credentials: credentials, runtime: runtime, logs: logs)
+    }
+
+    /// The brain restarted: a new process (fresh registry, store, credential store and runtime)
+    /// on the same files, the same stub and the same clock.
+    func restarted() async throws -> RuntimeHarness {
+        let secrets = SecretRegistry()
+        let credentials = CredentialStore(path: file("credentials.json"), secrets: secrets)
+        return try await Self.open(dir: dir, stub: stub, clock: clock, sync: sync, secrets: secrets,
+                                   credentials: credentials)
+    }
+
+    /// Drives the runtime the way `run()` does, from now until `seconds` later (exclusive):
+    /// tick, then jump the clock to the wake time it returned.
+    func runFor(_ seconds: TimeInterval, sourceLocation: SourceLocation = #_sourceLocation) async {
+        let end = clock.now() + seconds
+        for _ in 0..<100_000 {
+            let wake = await runtime.tick()
+            if wake <= clock.now() {
+                Issue.record("tick returned a wake time that is not in the future", sourceLocation: sourceLocation)
+                return
+            }
+            guard wake < end else { clock.set(end); return }
+            clock.set(wake)
+        }
+        Issue.record("runFor did not reach its end", sourceLocation: sourceLocation)
+    }
+
+    func count(_ sql: String) throws -> Int64 { try scalar(sql, path: dbPath) }
+
+    func events(kind: String) throws -> [String] {
+        try scalarStrings("SELECT payload FROM events WHERE kind = '\(kind)' ORDER BY id", path: dbPath)
+    }
+
+    func cleanup() { try? FileManager.default.removeItem(at: dir) }
+}

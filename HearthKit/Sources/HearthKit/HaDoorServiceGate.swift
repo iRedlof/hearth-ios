@@ -7,7 +7,7 @@ import Glibc
 #endif
 
 /// Door transport uses a separate per-entity App Group sidecar, never the state-store lock.
-public struct HaDoorServiceGate: Sendable {
+public struct HaDoorServiceGate: HaServiceGate {
     private let directory: URL
     private let entityID: String
     private let onContention: @Sendable () -> Void

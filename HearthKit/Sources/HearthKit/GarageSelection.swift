@@ -10,6 +10,15 @@ public func garageSelectedID(_ config: HaConfig) -> String? {
     return covers.count == 1 ? covers.first : nil
 }
 
+/// Collection generations include their relevant selection, separate from account scope.
+/// Lives beside the garage choice (not in HearthCore's HaConfig) because it reads door kinds.
+public func haCollectionSelectionChanged(_ before: HaConfig?, _ after: HaConfig?) -> Bool {
+    !haSameConnection(before, after) || before?.entityId != after?.entityId ||
+        before?.lockId != after?.lockId || before?.doorIds != after?.doorIds ||
+        before?.doorsChosen != after?.doorsChosen ||
+        before.flatMap(garageSelectedID) != after.flatMap(garageSelectedID)
+}
+
 /// The Alarm card's garage button is the only door control a widget renders, so a widget door
 /// command is accepted only for the garage selected right now, not for every door in `doorIds`.
 public func garageCommandTarget(_ config: HaConfig?, entityID: String) -> Bool {
