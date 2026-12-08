@@ -201,3 +201,33 @@ struct CpActionReplyTests {
         }
     }
 }
+
+/// Whether a read names a waitlist entry an action may target (the iPhone's `selectedQueue`
+/// rule, shared with the brain by ruling P5).
+@Suite("ChargePoint actionable queue")
+struct CpActionableQueueTests {
+    private func read(_ json: String) throws -> CpObservation { try cpOwnedObservation(statusJson: json) }
+
+    @Test("The account-wide auto-snooze countdown names no charger: not actionable")
+    func accountWideSnoozeCountdown() throws {
+        let countdown = try read("""
+            {"user_status":{"waitlist":{"state":{"state":"PASS","startTimeUTC":999,"duration":301,"autoSnooze":true},"stations":[]}}}
+            """)
+        #expect(!cpHasActionableQueue(countdown))
+        // The phase rules alone would allow it; the queue rule is what keeps it non-actionable.
+        #expect(cpPermits(.unsnooze, observation: countdown, now: Date(timeIntervalSince1970: 0)))
+    }
+
+    @Test("An entry with a station, or an offered device, is actionable")
+    func entryWithAStationOrDevice() throws {
+        #expect(cpHasActionableQueue(try read(
+            #"{"user_status":{"waitlist":{"state":{"state":"WAITING"},"stations":[{"deviceId":55}]}}}"#)))
+        #expect(cpHasActionableQueue(try read(
+            #"{"user_status":{"waitlist":{"state":{"state":"ACCEPT_PENDING","deviceId":77,"portNo":1},"stations":[]}}}"#)))
+    }
+
+    @Test("Idle is actionable (for join) only when it names no queue")
+    func idle() throws {
+        #expect(cpHasActionableQueue(try read(#"{"user_status":{}}"#)))
+    }
+}

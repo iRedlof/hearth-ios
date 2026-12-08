@@ -35,7 +35,7 @@ public struct BrainCommand: Sendable, Equatable {
     /// `snooze` only: 15, 30 or 60.
     public let minutes: Int?
 
-    public init(requestId: UUID, source: BrainRequestSource, kind: BrainCommandKind = .signIn, minutes: Int? = nil) {
+    public init(requestId: UUID, source: BrainRequestSource, kind: BrainCommandKind, minutes: Int? = nil) {
         self.requestId = requestId
         self.source = source
         self.kind = kind

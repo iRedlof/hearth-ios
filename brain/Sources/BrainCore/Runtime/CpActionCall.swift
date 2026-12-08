@@ -34,6 +34,14 @@ struct CpActionCall: Sendable {
         }
     }
 
+    /// The host `action` goes to.
+    static func host(of action: CpOwnedAction) -> CpHost {
+        switch action {
+        case .join, .leave, .stop, .resume, .legacy: .account
+        case .accept, .snooze, .unsnooze, .still, .done: .portal
+        }
+    }
+
     /// The call for `action` against the preflight's `identity`; nil when it cannot be built
     /// (still/done with no usable token, or an action the brain does not send).
     static func make(_ action: CpOwnedAction, identity: CpObservedIdentity, location: CpLocation?,
@@ -86,6 +94,8 @@ enum ActionNotes {
     static let noLocation = "No location is saved; pick one first"
     static let badMinutes = "Snooze takes 15, 30 or 60 minutes"
     static let notAction = "This command is not available yet"
+    static let noLiveEntry = "No live waitlist entry"
+    static let unusableReply = "Not sent — ChargePoint's reply wasn't usable"
     static let checkFailed = "Couldn't check ChargePoint first; nothing was sent"
     static let signInFailed = "ChargePoint signed the brain out and it couldn't sign in again; nothing was sent"
     static let uncertain = CP_ACTION_UNCERTAIN

@@ -36,6 +36,22 @@ public func cpPermits(_ action: CpOwnedAction, observation: CpObservation, now: 
     }
 }
 
+/// Whether `observation` names a waitlist entry an action may target. Idle counts only when it
+/// names no queue (join targets the saved location's own stations). Any other entry must name a
+/// real charger, a station or an offered device: ChargePoint's account-wide auto-snooze countdown
+/// (PASS with no stations and no device) stays non-actionable. Callers check it with `cpPermits`
+/// for every action except stop.
+///
+/// OWNERSHIP MODEL (match Android): an account holds exactly one live waitlist entry at a time, so
+/// the current `user_status` IS the single thing to act on, whoever created it. Android gates
+/// Accept/Leave/Snooze/Rejoin only on signed-in + a saved location, never on the saved station set
+/// (ChargePointRepository.cpDispatch), so an entry joined elsewhere stays actionable.
+public func cpHasActionableQueue(_ observation: CpObservation) -> Bool {
+    let identity = observation.identity
+    if identity.phase == "NOT_QUEUED" { return identity.stationIDs.isEmpty }
+    return !identity.stationIDs.isEmpty || identity.deviceID != nil
+}
+
 /// What the reply to one ChargePoint mutation request means.
 public enum CpActionReply: Sendable, Equatable {
     /// ChargePoint confirmed the action.

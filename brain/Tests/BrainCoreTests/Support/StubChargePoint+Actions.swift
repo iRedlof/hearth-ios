@@ -21,13 +21,18 @@ enum StubActionBodies {
     static let snoozed = #"{"user_status":{"waitlist":{"state":{"state":"PASS"},"#
         + #""stations":[{"deviceId":13104611,"name":"MG MG-7 P2"}]}}}"#
 
+    /// ChargePoint's account-wide auto-snooze countdown: PASS naming no charger (no station, no
+    /// device). Nothing may act on it.
+    static let accountWideCountdown = #"{"user_status":{"waitlist":{"state":{"state":"PASS","#
+        + #""startTimeUTC":999,"duration":301,"autoSnooze":true},"stations":[]}}}"#
+
     /// A still-here prompt (`DIB_PLUG_OUT`, or `CHARGING_FAULT` when `fault`) whose deadline is
     /// `secondsLeft` after `now`.
-    static func prompt(fault: Bool, now: Date = t0, secondsLeft: Int = 600) -> String {
+    static func prompt(fault: Bool, now: Date = t0, secondsLeft: Int = 600, token: String = promptToken) -> String {
         let start = Int(now.timeIntervalSince1970) - 60
         return #"{"user_status":{"waitlist":{"state":{"state":"\#(fault ? "CHARGING_FAULT" : "DIB_PLUG_OUT")","#
             + #""startTimeUTC":\#(start),"duration":\#(60 + secondsLeft),"deviceId":16235001,"portNo":1,"#
-            + #""token":"\#(promptToken)"},"stations":[{"deviceId":16235001,"name":"MG MG-29 P3"}]}}}"#
+            + #""token":"\#(token)"},"stations":[{"deviceId":16235001,"name":"MG MG-29 P3"}]}}}"#
     }
 
     /// acceptV2 / snoozeV2 / unsnoozeTheDriver confirming.

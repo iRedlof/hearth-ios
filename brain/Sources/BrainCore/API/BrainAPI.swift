@@ -148,7 +148,7 @@ public struct BrainAPI: Sendable {
             return await refusal(.internalServerError, "The request could not be recorded")
         }
         if fresh {
-            await commands.enqueue(BrainCommand(requestId: requestId, source: source))
+            await commands.enqueue(BrainCommand(requestId: requestId, source: source, kind: .signIn))
             await log.info("Accepted signIn \(wire(requestId)) from \(source.rawValue)")
         } else {
             await commands.release()

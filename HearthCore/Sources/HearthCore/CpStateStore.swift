@@ -978,20 +978,8 @@ public struct CpStateStore: Sendable {
 
     private func selectedQueue(_ stored: Stored, observation: CpObservation) -> Bool {
         guard stored.location != nil else { return false }
-        let identity = observation.identity
-        // Join targets the saved location's own stations, so an idle card is "selected" only when the
-        // read names no foreign queue to join into.
-        if identity.phase == "NOT_QUEUED" { return identity.stationIDs.isEmpty }
-        // OWNERSHIP MODEL CHANGE (match Android): a ChargePoint account holds exactly one live
-        // waitlist entry at a time, so the current `user_status` IS the single thing to act on —
-        // whoever created it (this iPhone, the Android app, or ChargePoint's own app). Android gates
-        // Accept/Leave/Snooze/Rejoin only on signed-in + a saved location and never on the saved
-        // station set (ChargePointRepository.cpDispatch), so an entry joined elsewhere whose stations
-        // are not in this phone's saved location stays fully actionable. The old subset/membership
-        // test was what stripped the keys for such entries and silently refused every tap. We still
-        // require the entry to name a real charger (a station or an offered device) so the
-        // account-wide snooze countdown DTO (PASS with no stations and no device) stays non-actionable.
-        return !identity.stationIDs.isEmpty || identity.deviceID != nil
+        // The rule itself is shared with the brain (`cpHasActionableQueue`, ruling P5).
+        return cpHasActionableQueue(observation)
     }
 
     private func credential(_ stored: Stored, authority: CpRequestAuthority, purpose: CpRequestPurpose,

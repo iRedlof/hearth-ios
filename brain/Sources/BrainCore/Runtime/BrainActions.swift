@@ -81,41 +81,53 @@ extension BrainRuntime {
         return .failed(ActionNotes.watchOnly)
     }
 
-    /// At most two attempts; the second only after a 401 and a new sign-in.
+    /// At most two attempts; the second only after a 401 and a new sign-in. At most one sign-in is
+    /// made for the action itself (a lapse the machine hears after a second 401 is its own).
     private func attempt(_ action: CpOwnedAction, command: BrainCommand, snoozeSeconds: Int) async -> RequestOutcome {
-        var signedInAgain = false
+        // An account host that lapsed earlier signs in now, before the preflight, so no sign-in
+        // ever sits between the re-read and the send.
+        var signedInAgain = CpActionCall.host(of: action) == .account ? await signInForAccountIfLapsed() : false
         while true {
             let observation: CpObservation
             switch await preflight(action) {
             case .failed(let note): return .failed(note)
             case .lapsed(let host):
-                guard !signedInAgain, await signInAgain(after: host) else {
-                    return .failed(signedInAgain ? ActionNotes.checkFailed : ActionNotes.signInFailed)
+                if signedInAgain {
+                    await reportRepeatedLapse(host)
+                    return .failed(ActionNotes.checkFailed)
                 }
+                guard await signInAgain(after: host) else { return .failed(ActionNotes.signInFailed) }
                 signedInAgain = true
                 continue
             case .read(let read): observation = read
             }
-            guard cpPermits(action, observation: observation, now: clock.now()),
-                  let call = CpActionCall.make(action, identity: observation.identity, location: settings.location,
-                                               snoozeSeconds: snoozeSeconds) else {
+            // The iPhone's gate: a live entry naming a charger, then the phase rules.
+            guard cpHasActionableQueue(observation) else { return .failed(ActionNotes.noLiveEntry) }
+            guard cpPermits(action, observation: observation, now: clock.now()) else {
                 return .failed(ActionNotes.notOpen(action))
             }
-            if call.host == .account { await signInForAccountIfLapsed() }
+            guard let call = CpActionCall.make(action, identity: observation.identity, location: settings.location,
+                                               snoozeSeconds: snoozeSeconds) else {
+                return await refuseUnusable(command)
+            }
             await actionSendHook?()
             // The last check, with no suspension before the send: watch-only may have been
             // turned on, or the session lost, while the preflight ran.
             guard actsAllowed else { return await refuseWatchOnly(command) }
             guard session.isLive, !Task.isCancelled else { return .failed(ActionNotes.notSignedIn) }
-            let (verdict, code) = await send(call)
-            if code == 401, !signedInAgain {
-                // Refused by the shared rules: nothing happened at ChargePoint. One retry.
-                guard await signInAgain(after: call.host) else {
+            let (verdict, code) = await sendAction(call)
+            if code == 401 {
+                // Refused by the shared rules: nothing happened at ChargePoint.
+                if signedInAgain {
+                    // On the new session too: the machine hears it; no further retry.
+                    await reportRepeatedLapse(call.host)
+                } else if await signInAgain(after: call.host) {
+                    signedInAgain = true
+                    continue
+                } else {
                     await reReadAfterAction()
                     return .failed(ActionNotes.signInFailed)
                 }
-                signedInAgain = true
-                continue
             }
             await reReadAfterAction()
             switch verdict {
@@ -124,6 +136,12 @@ extension BrainRuntime {
             case .uncertain: return .failed(ActionNotes.uncertain)
             }
         }
+    }
+
+    /// ChargePoint sent a token `CpClient` cannot put in a URL path unchanged: nothing is sent.
+    private func refuseUnusable(_ command: BrainCommand) async -> RequestOutcome {
+        await log.warning("\(command.kind.rawValue) not sent: the token in ChargePoint's reply is not usable in a request")
+        return .failed(ActionNotes.unusableReply)
     }
 
     // MARK: - Preflight
@@ -138,8 +156,13 @@ extension BrainRuntime {
             // not needed (and its text could quote the body).
             return .failed(ActionNotes.checkFailed)
         }
-        guard action == .snooze, let token = first.identity.token, CpActionCall.isPathSafe(token),
-              cpPermitsSnoozePhase(first) else { return .read(first) }
+        guard action == .snooze, let token = first.identity.token, cpPermitsSnoozePhase(first) else {
+            return .read(first)
+        }
+        guard CpActionCall.isPathSafe(token) else {
+            await log.warning("snooze not sent: the token in ChargePoint's reply is not usable in a request")
+            return .failed(ActionNotes.unusableReply)
+        }
         let detail = await read(.snoozeDetail(offerToken: token))
         if detail == .unauthorized { return .lapsed(.portal) }
         guard case .ok(_, let detailBody) = detail,
@@ -172,18 +195,32 @@ extension BrainRuntime {
     /// Before an account-host action: an account host that lapsed earlier is signed in first, as
     /// before an account read (not while the account reads back off a host that refuses new
     /// sessions; a 401 then still gets its one sign-in).
-    private func signInForAccountIfLapsed() async {
-        guard signInState?.holdUntil == nil else { return }
-        if let until = accountBackoffUntil, clock.now() < until { return }
+    /// Returns whether a sign-in was made.
+    private func signInForAccountIfLapsed() async -> Bool {
+        guard signInState?.holdUntil == nil else { return false }
+        if let until = accountBackoffUntil, clock.now() < until { return false }
         let now = clock.now()
-        await perform(await drive(at: now) { $0.machine.accountCallDue(at: now) })
+        return await perform(await drive(at: now) { $0.machine.accountCallDue(at: now) }) != nil
+    }
+
+    /// A 401 again, on the session signed in for this action: the sign-in machine hears it as any
+    /// lapse (Phase 1 rule), and the action is not retried. The map host keeps ruling R15 (a host
+    /// that refuses a brand-new session starts no second sign-in; the map read decides).
+    private func reportRepeatedLapse(_ host: CpHost) async {
+        guard host != .map else {
+            let note = "map host · user status: refused a new session during an action"
+            await log.warning(note)
+            await record(.error(note), at: clock.now())
+            return
+        }
+        _ = await lapse(host)
     }
 
     // MARK: - The call
 
     /// Sends `call` once on the kept session, keeps the cookies the reply set, records the call
     /// (event and step) and classifies the reply by the shared rules. Returns the reply's code.
-    private func send(_ call: CpActionCall) async -> (CpActionReply, Int?) {
+    func sendAction(_ call: CpActionCall) async -> (CpActionReply, Int?) {
         guard let token = session.token, let userId = session.userId else {
             return (.refused(CP_ACTION_NOT_SENT), nil)
         }

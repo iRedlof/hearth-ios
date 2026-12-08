@@ -32,8 +32,12 @@ import Testing
              url: CpClient.ACCOUNT + "v1/driver/station/waitlist/leave", note: "Left the waitlist"),
         Case(kind: .accept, minutes: nil, status: StubBodies.acceptPending, sent: .accept, method: "POST",
              url: CpClient.PORTAL + "backend.php/community/acceptV2", note: "Accepted the offer"),
+        Case(kind: .snooze, minutes: 15, status: StubBodies.acceptPending, sent: .snooze, method: "POST",
+             url: CpClient.PORTAL + "backend.php/community/snoozeV2", note: "Snoozed 15 min"),
         Case(kind: .snooze, minutes: 30, status: StubBodies.acceptPending, sent: .snooze, method: "POST",
              url: CpClient.PORTAL + "backend.php/community/snoozeV2", note: "Snoozed 30 min"),
+        Case(kind: .snooze, minutes: 60, status: StubBodies.acceptPending, sent: .snooze, method: "POST",
+             url: CpClient.PORTAL + "backend.php/community/snoozeV2", note: "Snoozed 60 min"),
         Case(kind: .rejoin, minutes: nil, status: StubActionBodies.snoozed, sent: .unsnooze, method: "POST",
              url: CpClient.PORTAL + "backend.php/community/unsnoozeTheDriver", note: "Rejoined the waitlist"),
         Case(kind: .still, minutes: nil, status: StubActionBodies.prompt(fault: false), sent: .still, method: "POST",
@@ -67,15 +71,26 @@ import Testing
         // The whole kept jar goes with it, as with every brain call.
         #expect(sent.cookie?.contains("auth-session=\(StubChargePoint.authSession)") == true)
         #expect(sent.cookie?.contains("datadome=\(StubChargePoint.dataDome)") == true)
+        // CpClient's session headers, as the iPhone sends them.
+        #expect(sent.request.value(forHTTPHeaderField: "cp-session-token") == StubChargePoint.coulomb(1))
+        #expect(sent.request.value(forHTTPHeaderField: "cp-session-type") == "CP_SESSION_TOKEN")
+        #expect(sent.request.value(forHTTPHeaderField: "cp-region") == "NA-US")
+        let contentType = sent.request.value(forHTTPHeaderField: "Content-Type")
         let body = sent.request.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? ""
         switch c.kind {
         case .join:
+            #expect(contentType == "application/json")
             let object = try #require(try JSONSerialization.jsonObject(with: Data(body.utf8)) as? NSDictionary)
             #expect(object == cpJoinBody(Self.location) as NSDictionary, "the iPhone's join body")
+        case .leave:
+            #expect(contentType == nil)
+            #expect(body.isEmpty)
         case .snooze:
-            #expect(body == "snoozeTime=1800")
+            #expect(contentType == "application/x-www-form-urlencoded")
+            #expect(body == "snoozeTime=\((c.minutes ?? 0) * 60)")
         default:
-            #expect(c.method == "DELETE" || body.isEmpty)
+            #expect(contentType == "application/x-www-form-urlencoded")
+            #expect(body.isEmpty)
         }
         // Preflight first, the action, then the re-read; every call is a step.
         let made = Array(h.stub.requests.dropFirst(before))
@@ -154,6 +169,65 @@ import Testing
         }
     }
 
+    /// ChargePoint's account-wide auto-snooze countdown names no charger: nothing acts on it (the
+    /// iPhone's rule, `cpHasActionableQueue`), although its phase alone would allow leave/rejoin.
+    @Test func accountWideSnoozeCountdownIsNotActionable() async throws {
+        for kind: BrainCommandKind in [.leave, .rejoin] {
+            let h = try await actingHarness()
+            defer { h.cleanup() }
+            h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.accountWideCountdown))
+
+            let row = try await run(h, kind)
+
+            #expect(row.outcome == "failed", "\(kind)")
+            #expect(row.note == "No live waitlist entry", "\(kind)")
+            #expect(h.stub.actionRequests.isEmpty, "no action call for \(kind)")
+        }
+    }
+
+    /// An offer token CpClient could not put in a URL path unchanged is never sent.
+    @Test func anUnusableTokenIsNotSent() async throws {
+        for kind: BrainCommandKind in [.still, .done] {
+            let h = try await actingHarness()
+            defer { h.cleanup() }
+            h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.prompt(fault: false, token: "a/b?c")))
+
+            let row = try await run(h, kind)
+
+            #expect(row.outcome == "failed")
+            #expect(row.note == "Not sent — ChargePoint's reply wasn't usable")
+            #expect(h.stub.actionRequests.isEmpty)
+            #expect(h.logs.lines.contains { $0.contains("not sent") && $0.contains("token") })
+            #expect(!h.logs.lines.contains { $0.contains("a/b?c") })
+        }
+        let h = try await actingHarness()
+        defer { h.cleanup() }
+        let offer = StubBodies.acceptPending.replacingOccurrences(of: StubActionBodies.offerToken, with: "x y")
+        h.stub.setDefault(.userStatus, .http(200, body: offer))
+        let row = try await run(h, .snooze, minutes: 15)
+        #expect(row.note == "Not sent — ChargePoint's reply wasn't usable")
+        #expect(h.stub.count(.snoozeDetail) == 0)
+        #expect(h.stub.actionRequests.isEmpty)
+    }
+
+    /// A request that provably never reached the transport is refused as not sent, never uncertain.
+    @Test func aRequestThatNeverLeftIsNotSent() async throws {
+        let h = try await actingHarness()
+        defer { h.cleanup() }
+        let never = CpActionCall(action: .accept, host: .portal, name: "accept") { _ in throw URLError(.badURL) }
+
+        let (verdict, code) = await h.runtime.sendAction(never)
+
+        #expect(verdict == .refused(CP_ACTION_NOT_SENT))
+        #expect(code == nil)
+        let sentBefore = h.stub.requests.count
+        let reached = CpActionCall(action: .accept, host: .portal, name: "accept") { try await $0.accept() }
+        h.stub.setDefault(.accept, .offline(.timedOut))
+        let (uncertain, _) = await h.runtime.sendAction(reached)
+        #expect(uncertain == .uncertain(CP_ACTION_UNCERTAIN), "once it may have left, no reply is uncertain")
+        #expect(h.stub.requests.count == sentBefore + 1)
+    }
+
     /// A preflight that cannot be read sends nothing.
     @Test func anUnreadablePreflightSendsNothing() async throws {
         for reply: StubChargePoint.Reply in [.offline(.timedOut), .http(500, body: "{}"), .http(200, body: "not json")] {
@@ -195,20 +269,44 @@ import Testing
         #expect(row.steps.contains { $0.detail?.hasPrefix("login host · sign in · 200") == true })
     }
 
-    /// A second 401 on the brand-new session stops: no third accept and no second sign-in.
+    /// A second 401 on the brand-new session stops: no third accept. It is still a lapse the
+    /// sign-in machine hears (Phase 1 rule), never a retry.
     @Test func portalLapseTwiceStops() async throws {
         let h = try await actingHarness()
         defer { h.cleanup() }
         h.stub.setDefault(.userStatus, .http(200, body: StubBodies.acceptPending))
         h.stub.script(.accept, [.http(401, body: "{}"), .http(401, body: "{}")])
-        let logins = h.stub.count(.login)
+        let logouts = try h.events(kind: "logout").count
 
         let row = try await run(h, .accept)
 
         #expect(row.outcome == "failed")
         #expect(row.note == "ChargePoint replied 401")
-        #expect(h.stub.count(.accept) == 2)
-        #expect(h.stub.count(.login) == logins + 1)
+        #expect(h.stub.count(.accept) == 2, "no third accept")
+        let lapses = try h.events(kind: "logout").dropFirst(logouts)
+        #expect(lapses.count == 2, "both 401s reach the machine")
+        #expect(lapses.allSatisfy { $0.contains("portal") })
+    }
+
+    /// An account host that lapsed earlier is signed in before the preflight, so no sign-in sits
+    /// between the re-read and the send; its 401 then gets no second sign-in.
+    @Test func aLapsedAccountSignsInBeforeThePreflight() async throws {
+        let h = try await actingHarness()
+        defer { h.cleanup() }
+        _ = await h.runtime.lapse(.account)
+        let before = h.stub.requests.count
+        h.stub.script(.join, [.http(401, body: "{}")])
+
+        let row = try await run(h, .join)
+
+        let kinds = h.stub.requests.dropFirst(before).map(\.kind)
+        #expect(kinds.first == .login, "signed in first")
+        let join = try #require(kinds.firstIndex(of: .join))
+        #expect(kinds[kinds.startIndex..<join].filter { $0 == .login }.count == 1)
+        #expect(kinds[kinds.index(before: join)] == .userStatus, "the re-read is the last call before the send")
+        #expect(kinds.filter { $0 == .login }.count == 1, "at most one sign-in per action")
+        #expect(h.stub.count(.join) == 1)
+        #expect(row.outcome == "failed")
     }
 
     /// The retry's preflight shows the offer gone (accepted elsewhere): no second accept.
