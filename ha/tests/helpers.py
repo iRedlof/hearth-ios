@@ -15,21 +15,27 @@ import pytest
 from homeassistant.core import HomeAssistant
 
 try:
-    from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
+    from pytest_homeassistant.common import (
+        MockConfigEntry,
+        async_fire_time_changed,
+        async_mock_service,
+    )
     from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 except ImportError:  # Home Assistant 2026.10.x
     from pytest_homeassistant_custom_component.common import (
         MockConfigEntry,
         async_fire_time_changed,
+        async_mock_service,
     )
     from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from custom_components.hearth_brain.const import CONF_ALLOWED_USERS, DOMAIN
+from custom_components.hearth_brain.const import CONF_ALLOWED_USERS, CONF_NOTIFY_SERVICE, DOMAIN
 
 __all__ = [
     "AiohttpClientMocker",
     "MockConfigEntry",
     "async_fire_time_changed",
+    "async_mock_service",
 ]
 
 # The Supervisor's slug for the add-on (<repository hash>_hearth_brain) and the container
@@ -45,6 +51,8 @@ SNAPSHOT_URL = f"{BASE}/v1/snapshot"
 REQUESTS_URL = f"{BASE}/v1/requests"
 COMMAND_URL = f"{BASE}/v1/command"
 CREDENTIALS_URL = f"{BASE}/v1/credentials"
+LOCATIONS_URL = f"{BASE}/v1/locations"
+SETTINGS_URL = f"{BASE}/v1/settings"
 EMAIL = "owner.person@example.com"
 PASSWORD = "Correct-Horse-9-Battery!"
 REQUEST_ID = "6f1c2a3b-4d5e-4f60-8a9b-0c1d2e3f4a5b"
@@ -102,6 +110,14 @@ _SNAPSHOT: dict[str, Any] = {
     "nextSignInAt": None,
     "signInHeldUntil": None,
     "storeProblem": None,
+    "run": {
+        "active": False,
+        "startedAt": None,
+        "source": None,
+        "state": None,
+        "deadline": None,
+        "auto": False,
+    },
 }
 
 
@@ -110,8 +126,11 @@ def snapshot(**overrides: Any) -> dict[str, Any]:
     return {**copy.deepcopy(_SNAPSHOT), **overrides}
 
 
-def make_entry(allowed_users: list[str]) -> MockConfigEntry:
+def make_entry(allowed_users: list[str], notify_service: str | None = None) -> MockConfigEntry:
     """A configured entry for the add-on at HOST:PORT with SECRET."""
+    options: dict[str, Any] = {CONF_ALLOWED_USERS: allowed_users}
+    if notify_service is not None:
+        options[CONF_NOTIFY_SERVICE] = notify_service
     return MockConfigEntry(
         domain=DOMAIN,
         title="Hearth Brain",
@@ -123,7 +142,7 @@ def make_entry(allowed_users: list[str]) -> MockConfigEntry:
             "slug": SLUG,
             "uuid": DISCOVERY_UUID,
         },
-        options={CONF_ALLOWED_USERS: allowed_users},
+        options=options,
     )
 
 

@@ -11,12 +11,14 @@
   with `wrong_addon`, one warning line and a repair issue.
 - A discovery from the same add-on while its first flow is still unconfirmed updates that flow.
 - Options: `allowed_users`, picked from the people in Home Assistant (admins and non-admins;
-  never a system-generated or inactive user).
+  never a system-generated or inactive user), and an optional `notify_service` that also gets
+  each brain alert (ruling P4), picked from the `notify.*` services there are now.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Final, Self
 
@@ -46,6 +48,7 @@ from .const import (
     ADDON_SLUG,
     CONF_ALLOWED_USERS,
     CONF_HOST,
+    CONF_NOTIFY_SERVICE,
     CONF_PORT,
     CONF_SECRET,
     CONF_SLUG,
@@ -54,7 +57,9 @@ from .const import (
     ISSUE_WRONG_ADDON,
     LOGGER,
     NAME,
+    NOTIFY_DOMAIN,
     SNAPSHOT_PATH,
+    UNOFFERED_NOTIFY_SERVICES,
 )
 from .redact import register_secret
 
@@ -258,24 +263,36 @@ async def _check(hass: HomeAssistant, connection: BrainConnection) -> dict[str, 
     return {"base": "cannot_connect"}
 
 
+def notify_services(hass: HomeAssistant) -> list[str]:
+    """The `notify.<name>` services an alert can be sent with, by name."""
+    services = hass.services.async_services_for_domain(NOTIFY_DOMAIN)
+    return sorted(name for name in services if name not in UNOFFERED_NOTIFY_SERVICES)
+
+
 class HearthBrainOptionsFlow(OptionsFlow):
-    """Who may use the views."""
+    """Who may use the views, and where brain alerts are also sent."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         people = [user for user in await self.hass.auth.async_get_users() if is_person(user)]
+        services = notify_services(self.hass)
         errors: dict[str, str] = {}
         if user_input is not None:
             chosen = list(dict.fromkeys(user_input.get(CONF_ALLOWED_USERS, [])))
             if chosen:
-                return self.async_create_entry(data={CONF_ALLOWED_USERS: chosen})
+                return self.async_create_entry(data=_options(chosen, user_input))
             errors[CONF_ALLOWED_USERS] = "no_users"
+        return self.async_show_form(
+            step_id="init", data_schema=self._schema(people, services), errors=errors
+        )
+
+    def _schema(self, people: list[User], services: list[str]) -> probatio.Schema:
+        options = self.config_entry.options
         known = {user.id for user in people}
-        current = [
-            user_id
-            for user_id in self.config_entry.options.get(CONF_ALLOWED_USERS, [])
-            if user_id in known
-        ]
-        schema = probatio.Schema(
+        current = [user_id for user_id in options.get(CONF_ALLOWED_USERS, []) if user_id in known]
+        # Suggested, not a default, so the owner can clear it; a service gone since is dropped.
+        notify = options.get(CONF_NOTIFY_SERVICE)
+        suggested = {"suggested_value": notify} if notify in services else None
+        return probatio.Schema(
             {
                 probatio.Required(CONF_ALLOWED_USERS, default=current): SelectSelector(
                     SelectSelectorConfig(
@@ -286,7 +303,23 @@ class HearthBrainOptionsFlow(OptionsFlow):
                         multiple=True,
                         mode=SelectSelectorMode.LIST,
                     )
-                )
+                ),
+                probatio.Optional(CONF_NOTIFY_SERVICE, description=suggested): SelectSelector(
+                    SelectSelectorConfig(
+                        options=[
+                            SelectOptionDict(value=name, label=f"{NOTIFY_DOMAIN}.{name}")
+                            for name in services
+                        ],
+                        mode=SelectSelectorMode.DROPDOWN,
+                    )
+                ),
             }
         )
-        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
+
+
+def _options(allowed: list[str], user_input: Mapping[str, Any]) -> dict[str, Any]:
+    """The entry's options; `notify_service` only when one is chosen."""
+    notify = user_input.get(CONF_NOTIFY_SERVICE)
+    if isinstance(notify, str) and notify:
+        return {CONF_ALLOWED_USERS: allowed, CONF_NOTIFY_SERVICE: notify}
+    return {CONF_ALLOWED_USERS: allowed}

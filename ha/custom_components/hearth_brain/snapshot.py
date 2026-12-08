@@ -31,6 +31,11 @@ def count_at(snapshot: Mapping[str, Any], *path: str) -> int | None:
     return value
 
 
+def flag_at(snapshot: Mapping[str, Any], *path: str) -> bool | None:
+    value = value_at(snapshot, *path)
+    return value if isinstance(value, bool) else None
+
+
 def text_at(snapshot: Mapping[str, Any], *path: str) -> str | None:
     value = value_at(snapshot, *path)
     return value if isinstance(value, str) else None
