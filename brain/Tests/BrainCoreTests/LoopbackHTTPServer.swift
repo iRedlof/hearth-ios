@@ -5,9 +5,10 @@ import Glibc
 import Darwin
 #endif
 
-/// A tiny HTTP/1.1 server on 127.0.0.1 with an OS-picked port, for proving what a real URLSession
-/// transport sends over the wire (Linux and macOS). One connection at a time, `Connection: close`.
-/// It records the path of every request it receives, so a test can see whether a redirect was followed.
+/// A tiny HTTP/1.1 server on 127.0.0.1 with an OS-picked port, for proving what a real transport
+/// sends over the wire (Linux and macOS). One connection at a time (or, `concurrent`, each on its
+/// own thread), `Connection: close`. It records the path of every request it receives, so a test
+/// can see whether a redirect was followed.
 final class LoopbackHTTPServer: @unchecked Sendable {
     struct Reply: Sendable {
         var status: Int
@@ -22,6 +23,7 @@ final class LoopbackHTTPServer: @unchecked Sendable {
     let port: UInt16
     private let listener: Int32
     private let route: @Sendable (_ path: String, _ port: UInt16) -> Reply
+    private let concurrent: Bool
     private let lock = NSLock()
     private var seen: [String] = []
     private var seenHeads: [String] = []
@@ -29,7 +31,7 @@ final class LoopbackHTTPServer: @unchecked Sendable {
     private var stopped = false
     private let finished = DispatchSemaphore(value: 0)
 
-    init(route: @escaping @Sendable (_ path: String, _ port: UInt16) -> Reply) throws {
+    init(concurrent: Bool = false, route: @escaping @Sendable (_ path: String, _ port: UInt16) -> Reply) throws {
         signal(SIGPIPE, SIG_IGN)
         #if canImport(Glibc)
         let fd = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
@@ -47,13 +49,14 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         var length = socklen_t(MemoryLayout<sockaddr_in>.size)
         let bound = withUnsafeMutablePointer(to: &addr) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
-                bind(fd, address, length) == 0 && listen(fd, 8) == 0 && getsockname(fd, address, &length) == 0
+                bind(fd, address, length) == 0 && listen(fd, concurrent ? 128 : 8) == 0 && getsockname(fd, address, &length) == 0
             }
         }
         guard bound else { close(fd); throw LoopbackError("bind/listen") }
         listener = fd
         port = UInt16(bigEndian: addr.sin_port)
         self.route = route
+        self.concurrent = concurrent
         Thread.detachNewThread { [self] in serve() }
     }
 
@@ -93,8 +96,12 @@ final class LoopbackHTTPServer: @unchecked Sendable {
             let connection = accept(listener, nil, nil)
             guard connection >= 0 else { continue }
             Self.limitBlocking(connection)
-            handle(connection)
-            close(connection)
+            if concurrent {
+                Thread.detachNewThread { [self] in handle(connection); close(connection) }
+            } else {
+                handle(connection)
+                close(connection)
+            }
         }
     }
 

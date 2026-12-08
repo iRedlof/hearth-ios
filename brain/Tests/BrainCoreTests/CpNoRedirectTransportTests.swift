@@ -5,8 +5,8 @@ import FoundationNetworking
 import Testing
 @testable import BrainCore
 
-/// Proves on the real URLSession stack (Darwin Foundation and swift-corelibs on Linux) that the
-/// sign-in transport never follows a redirect: the password body must reach only the URL it was
+/// Proves on the real transport (AsyncHTTPClient on swift-nio, macOS and Linux) that the sign-in
+/// transport never follows a redirect: the password body must reach only the URL it was
 /// addressed to. A followed redirect would show up as a second path on the loopback server.
 @Suite(.serialized) struct CpNoRedirectTransportTests {
     private static func redirectingServer(_ status: Int) throws -> LoopbackHTTPServer {
@@ -32,7 +32,9 @@ import Testing
         let server = try Self.redirectingServer(status)
         defer { server.stop() }
 
-        let (_, response) = try await cpNoRedirectTransport(Self.loginRequest(server.port))
+        let response = try await withCpHTTP { http in
+            try await cpNoRedirectTransport(http)(Self.loginRequest(server.port)).1
+        }
 
         #expect(response.statusCode == status)
         #expect(server.paths == ["/login"])
@@ -43,8 +45,10 @@ import Testing
         defer { server.stop() }
         let login = URL(string: "http://127.0.0.1:\(server.port)/login")!
 
-        let result = await cpPasswordSignIn(CpCredentials(email: "person@example.invalid", password: "fake-password"),
-                                            udid: "fake-udid", loginURL: login, transport: cpNoRedirectTransport)
+        let result = try await withCpHTTP { http in
+            await cpPasswordSignIn(CpCredentials(email: "person@example.invalid", password: "fake-password"),
+                                   udid: "fake-udid", loginURL: login, transport: cpNoRedirectTransport(http))
+        }
 
         guard case .failed = result else { Issue.record("expected .failed, got \(result)"); return }
         #expect(server.paths == ["/login"])
@@ -59,8 +63,10 @@ import Testing
         defer { server.stop() }
         let login = URL(string: "http://127.0.0.1:\(server.port)/login")!
 
-        let result = await cpPasswordSignIn(CpCredentials(email: "person@example.invalid", password: "fake-password"),
-                                            udid: "fake-udid", loginURL: login, transport: cpNoRedirectTransport)
+        let result = try await withCpHTTP { http in
+            await cpPasswordSignIn(CpCredentials(email: "person@example.invalid", password: "fake-password"),
+                                   udid: "fake-udid", loginURL: login, transport: cpNoRedirectTransport(http))
+        }
 
         #expect(result == .signedIn(session: "S", userId: 42,
                                     cookies: ["coulomb_sess": "fake-coulomb", "datadome": "fake-dd"]))
@@ -72,8 +78,10 @@ import Testing
         let server = try LoopbackHTTPServer { _, _ in .init(status: 200) }
         let port = server.port
         server.stop()
-        await #expect(throws: (any Error).self) {
-            _ = try await cpNoRedirectTransport(Self.loginRequest(port))
+        try await withCpHTTP { http in
+            await #expect(throws: (any Error).self) {
+                _ = try await cpNoRedirectTransport(http)(Self.loginRequest(port))
+            }
         }
     }
 }
@@ -107,18 +115,26 @@ import Testing
         let server = try LoopbackHTTPServer { _, _ in .init(status: 200, body: "{}", delay: 3) }
         defer { server.stop() }
         let port = server.port
-        #expect(try await Self.returnsAfterCancel(cancelAfter: 0, within: 2) {
-            _ = try await cpNoRedirectTransport(Self.request(port))
-        })
+        let returned = try await withCpHTTP { http in
+            let transport = cpNoRedirectTransport(http)
+            return try await Self.returnsAfterCancel(cancelAfter: 0, within: 2) {
+                _ = try await transport(Self.request(port))
+            }
+        }
+        #expect(returned)
     }
 
     @Test func aCallCancelledInFlightReturns() async throws {
         let server = try LoopbackHTTPServer { _, _ in .init(status: 200, body: "{}", delay: 3) }
         defer { server.stop() }
         let port = server.port
-        #expect(try await Self.returnsAfterCancel(cancelAfter: 0.3, within: 1.5) {
-            _ = try await cpNoRedirectTransport(Self.request(port))
-        })
+        let returned = try await withCpHTTP { http in
+            let transport = cpNoRedirectTransport(http)
+            return try await Self.returnsAfterCancel(cancelAfter: 0.3, within: 1.5) {
+                _ = try await transport(Self.request(port))
+            }
+        }
+        #expect(returned)
     }
 
     @Test func aReplyOverTheCapIsRefused() async throws {
@@ -126,8 +142,10 @@ import Testing
             .init(status: 200, body: String(repeating: "a", count: CpNoRedirect.maxReplyBytes + 1))
         }
         defer { server.stop() }
-        await #expect(throws: CpNoRedirectTransportError.replyTooLarge) {
-            _ = try await cpNoRedirectTransport(Self.request(server.port))
+        try await withCpHTTP { http in
+            await #expect(throws: CpNoRedirectTransportError.replyTooLarge) {
+                _ = try await cpNoRedirectTransport(http)(Self.request(server.port))
+            }
         }
     }
 
@@ -136,7 +154,9 @@ import Testing
             .init(status: 200, body: String(repeating: "a", count: CpNoRedirect.maxReplyBytes))
         }
         defer { server.stop() }
-        let (data, response) = try await cpNoRedirectTransport(Self.request(server.port))
+        let (data, response) = try await withCpHTTP { http in
+            try await cpNoRedirectTransport(http)(Self.request(server.port))
+        }
         #expect(response.statusCode == 200)
         #expect(data.count == CpNoRedirect.maxReplyBytes)
     }
@@ -152,14 +172,16 @@ import Testing
             .init(status: 200, body: String(repeating: "a", count: 60), trickle: 0.2)
         }
         defer { server.stop() }
-        let started = Date()
-        do {
-            _ = try await cpNoRedirectTransport(deadline: 1)(Self.request(server.port, timeout: 5))
-            Issue.record("a trickling reply should time out")
-        } catch let error as URLError {
-            #expect(error.code == .timedOut)
+        try await withCpHTTP { http in
+            let started = Date()
+            do {
+                _ = try await cpNoRedirectTransport(http, deadline: 1)(Self.request(server.port, timeout: 5))
+                Issue.record("a trickling reply should time out")
+            } catch let error as URLError {
+                #expect(error.code == .timedOut)
+            }
+            #expect(Date().timeIntervalSince(started) < 4)
         }
-        #expect(Date().timeIntervalSince(started) < 4)
     }
 
     @Test func aReplyWithinTheDeadlineIsRead() async throws {
@@ -167,7 +189,9 @@ import Testing
             .init(status: 200, body: String(repeating: "a", count: 3), trickle: 0.1)
         }
         defer { server.stop() }
-        let (data, response) = try await cpNoRedirectTransport(deadline: 5)(Self.request(server.port))
+        let (data, response) = try await withCpHTTP { http in
+            try await cpNoRedirectTransport(http, deadline: 5)(Self.request(server.port))
+        }
         #expect(response.statusCode == 200)
         #expect(data.count == 3)
     }
@@ -184,9 +208,10 @@ import Testing
         ])!)
         let login = URL(string: "http://127.0.0.1:\(server.port)/login")!
 
-        let result = await cpPasswordSignIn(CpCredentials(email: "person@example.invalid", password: "fake-password"),
-                                            udid: "fake-udid", loginURL: login, transport: cpNoRedirectTransport,
-                                            jar: jar)
+        let result = try await withCpHTTP { http in
+            await cpPasswordSignIn(CpCredentials(email: "person@example.invalid", password: "fake-password"),
+                                   udid: "fake-udid", loginURL: login, transport: cpNoRedirectTransport(http), jar: jar)
+        }
 
         #expect(result == .signedIn(session: "S", userId: 42, cookies: [:]))
         let head = try #require(server.heads.only)
@@ -202,33 +227,10 @@ import Testing
         let idle = try LoopbackHTTPServer.connectIdle(port: server.port)
         defer { LoopbackHTTPServer.closeIdle(idle) }
         // The server takes the idle connection first; its 2 s receive timeout frees it for this request.
-        let (_, response) = try await cpNoRedirectTransport(Self.request(server.port, timeout: 8))
+        let response = try await withCpHTTP { http in
+            try await cpNoRedirectTransport(http)(Self.request(server.port, timeout: 8)).1
+        }
         #expect(response.statusCode == 200)
-    }
-}
-
-/// The one-shot outcome box behind the transport: whichever of completion and waiting comes first,
-/// the waiter is resumed exactly once.
-@Suite(.timeLimit(.minutes(1))) struct CpOneShotTests {
-    @Test func aCompletionBeforeTheWaitIsDelivered() async throws {
-        let box = CpOneShot<Int>()
-        box.complete(.success(7))
-        #expect(try await box.wait() == 7)
-    }
-
-    @Test func aCompletionAfterTheWaitIsDelivered() async throws {
-        let box = CpOneShot<Int>()
-        async let value = box.wait()
-        try await Task.sleep(nanoseconds: 50_000_000)
-        box.complete(.success(8))
-        #expect(try await value == 8)
-    }
-
-    @Test func onlyTheFirstCompletionCounts() async throws {
-        let box = CpOneShot<Int>()
-        box.complete(.failure(CancellationError()))
-        box.complete(.success(9))
-        await #expect(throws: CancellationError.self) { _ = try await box.wait() }
     }
 }
 

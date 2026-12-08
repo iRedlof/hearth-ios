@@ -125,12 +125,13 @@ public actor BrainRuntime {
         days = LocalDays(timeZone: config.timeZone)
     }
 
-    /// The runtime as the add-on runs it: the wall clock, and `cpNoRedirectTransport` for every
-    /// ChargePoint call (carry-forward item 1), so production cannot be wired to a transport that
-    /// follows redirects. Tests use the injectable `init`.
+    /// The runtime as the add-on runs it: the wall clock, and `cpNoRedirectTransport` over the
+    /// process's one `http` client for every ChargePoint call (carry-forward item 1), so production
+    /// cannot be wired to a transport that follows redirects. Tests use the injectable `init`.
     public static func production(store: EventStore, credentials: CredentialStore, udid: String,
-                                  secrets: SecretRegistry, config: BrainRuntimeConfig = BrainRuntimeConfig()) -> BrainRuntime {
-        BrainRuntime(store: store, credentials: credentials, transport: cpNoRedirectTransport, clock: WallClock(),
+                                  secrets: SecretRegistry, http: CpHTTPClient,
+                                  config: BrainRuntimeConfig = BrainRuntimeConfig()) -> BrainRuntime {
+        BrainRuntime(store: store, credentials: credentials, transport: cpNoRedirectTransport(http), clock: WallClock(),
                      udid: udid, secrets: secrets, config: config)
     }
 

@@ -24,8 +24,9 @@ FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d150
 ARG BUILD_VERSION=dev
 ARG BUILD_ARCH=amd64
 
-# ca-certificates: ChargePoint TLS. libcurl4t64: FoundationNetworking (URLSession) loads libcurl
-# dynamically even with --static-swift-stdlib. SQLite is compiled into the binary.
+# ca-certificates: the trust roots for ChargePoint TLS (swift-nio-ssl's BoringSSL is linked in
+# statically). libcurl4t64: FoundationNetworking (URLSession, still used by Supervisor discovery)
+# loads libcurl dynamically even with --static-swift-stdlib. SQLite is compiled into the binary.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates libcurl4t64 \
     && rm -rf /var/lib/apt/lists/* \

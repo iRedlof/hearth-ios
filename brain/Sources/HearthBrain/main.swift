@@ -2,9 +2,10 @@ import BrainCore
 import Foundation
 
 // The Hearth Brain add-on: reads /data, registers every secret before anything logs, wires the
-// runtime through `BrainRuntime.production` (the no-redirect ChargePoint transport and the wall
-// clock), publishes Supervisor discovery and serves the internal API on 0.0.0.0:8099 until the
-// Supervisor's SIGTERM. Exits 0 after a requested stop, 1 when it could not start or a part failed.
+// runtime through `BrainRuntime.production` (the no-redirect ChargePoint transport over one shared
+// HTTP client, and the wall clock), publishes Supervisor discovery and serves the internal API on
+// 0.0.0.0:8099 until the Supervisor's SIGTERM. Exits 0 after a requested stop, 1 when it could
+// not start or a part failed.
 
 let dataDirectory = URL(fileURLWithPath: "/data", isDirectory: true)
 let environment = ProcessInfo.processInfo.environment
@@ -67,11 +68,15 @@ do {
     await fail(BrainDataDirectory.cannotOpenLine(file: "brain.sqlite", error: error), log)
 }
 
+// The process's one ChargePoint HTTP client, made once nothing above can fail. BrainServer's
+// group shuts it down last on SIGTERM.
+let http = CpHTTPClient()
 let runtime = BrainRuntime.production(
     store: store,
     credentials: CredentialStore(path: dataDirectory.appendingPathComponent("credentials.json"), secrets: registry),
     udid: identity.udid,
     secrets: registry,
+    http: http,
     config: BrainRuntimeConfig(dataDirectory: dataDirectory, timeZone: options.timeZone,
                                retentionDays: options.retentionDays, logLevel: options.logLevel,
                                watchOnlySince: identity.createdAt))
@@ -83,5 +88,5 @@ if discovery == nil {
 }
 
 let code = await BrainServer(runtime: runtime, store: store, secret: secret.value, log: log,
-                             timeZone: options.timeZone, discovery: discovery).run()
+                             timeZone: options.timeZone, discovery: discovery, http: http).run()
 exit(code)

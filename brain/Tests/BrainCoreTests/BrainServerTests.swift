@@ -7,6 +7,7 @@ import Glibc
 #elseif canImport(Darwin)
 import Darwin
 #endif
+import AsyncHTTPClient
 import Testing
 @testable import BrainCore
 
@@ -111,6 +112,32 @@ import Testing
         // Everything the store holds is readable and consistent after the stop.
         #expect(try await h.store.requests(filter: nil, limit: 5).count == 1)
         #expect(!(h.logs.lines + logs.lines).joined().contains(apiSecret))
+    }
+
+    @Test func aStopShutsTheChargePointHTTPClientDown() async throws {
+        let h = try await RuntimeHarness.make(synced: false)
+        defer { h.cleanup() }
+        let http = CpHTTPClient()
+        let signal = ManualSignal()
+        let port = Port()
+        let server = BrainServer(
+            runtime: h.runtime, store: h.store, secret: apiSecret,
+            log: BrainLog(secrets: h.secrets, clock: h.clock, sink: { _ in }), timeZone: losAngeles,
+            settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: nil, http: http,
+            signal: signal, onListening: { port.set($0) })
+        let running = Task { await server.run() }
+        #expect(await eventually { port.value != nil })
+
+        signal.fire()
+        #expect(try await withTimeout(seconds: 10) { await running.value } == 0)
+
+        // A second shutdown is refused only when the stop already shut the client down.
+        do {
+            try await http.shutdown()
+            Issue.record("the stop left the ChargePoint HTTP client running")
+        } catch {
+            #expect(error as? HTTPClientError == .alreadyShutdown)
+        }
     }
 
     @Test func idleConnectionsAreClosed() async throws {

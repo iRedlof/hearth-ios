@@ -51,12 +51,13 @@ public struct UnixShutdownSignal: ShutdownSignal {
     }
 }
 
-/// The whole brain as one ServiceLifecycle group (the runtime's loop, the command queue, the
-/// HTTP server and Supervisor discovery), with the log relay running beside it.
+/// The whole brain as one ServiceLifecycle group (the ChargePoint HTTP client, the runtime's loop,
+/// the command queue, the HTTP server and Supervisor discovery), with the log relay running beside it.
 ///
 /// On the shutdown signal the group stops gracefully in reverse order: discovery stops retrying,
 /// the server stops accepting and finishes its in-flight requests, the command being run is
-/// cancelled, then the runtime's loop (`run()` returns promptly on cancellation). Work still
+/// cancelled, then the runtime's loop (`run()` returns promptly on cancellation), and last the
+/// ChargePoint HTTP client is shut down, once nothing can call ChargePoint any more. Work still
 /// running after `shutdownGrace` is cancelled, with `cancellationGrace` to end. The relay is then
 /// finished and drains its lines. Every task is a child of the group, so none is left running; the WAL
 /// is checkpointed and `run()` returns 0 (carry-forward item 4). It returns 1 when a service
@@ -71,11 +72,13 @@ public struct BrainServer: Sendable {
     let discovery: SupervisorDiscovery?
     let signal: any ShutdownSignal
     let onListening: @Sendable (Int) async -> Void
+    let http: CpHTTPClient?
 
     /// `log` must use the runtime's `SecretRegistry`, with the shared secret already registered.
+    /// `http`, when given, is the client the runtime's transport uses: the group owns its shutdown.
     public init(runtime: BrainRuntime, store: EventStore, secret: String, log: BrainLog, timeZone: TimeZone,
                 settings: BrainServerSettings = BrainServerSettings(), discovery: SupervisorDiscovery?,
-                signal: any ShutdownSignal = UnixShutdownSignal(),
+                http: CpHTTPClient? = nil, signal: any ShutdownSignal = UnixShutdownSignal(),
                 onListening: @escaping @Sendable (Int) async -> Void = { _ in }) {
         let commands = CommandQueue()
         self.runtime = runtime
@@ -87,6 +90,7 @@ public struct BrainServer: Sendable {
         self.discovery = discovery
         self.signal = signal
         self.onListening = onListening
+        self.http = http
     }
 
     public func run() async -> Int32 {
@@ -133,7 +137,10 @@ public struct BrainServer: Sendable {
     }
 
     private func groupConfiguration(logger: Logger) -> ServiceGroupConfiguration {
-        var services: [ServiceGroupConfiguration.ServiceConfiguration] = [
+        var services: [ServiceGroupConfiguration.ServiceConfiguration] = []
+        // First in the list, so the reverse-order stop reaches it last.
+        if let http { services.append(.init(service: HTTPClientService(http: http, log: log))) }
+        services += [
             .init(service: TaskService { [runtime] in await runtime.run() }),
             .init(service: TaskService { [commands, runtime] in await commands.run(on: runtime) }),
             .init(service: application(logger: logger)),
@@ -194,6 +201,26 @@ public enum BrainHost {
 private actor StopRequest {
     private(set) var isMarked = false
     func mark() { isMarked = true }
+}
+
+/// Holds the ChargePoint HTTP client open until the group stops, then shuts it down. It is
+/// shut down on a cancelled group too (a failed part), so no connection outlives `run()`.
+private struct HTTPClientService: Service {
+    let http: CpHTTPClient
+    let log: BrainLog
+
+    func run() async throws {
+        do {
+            try await gracefulShutdown()
+        } catch {
+            // Cancelled: the group is ending without a graceful stop. Shut down all the same.
+        }
+        do {
+            try await http.shutdown()
+        } catch {
+            await log.error("The ChargePoint HTTP client did not shut down cleanly: \(error)")
+        }
+    }
 }
 
 /// A long-running body as a service, cancelled when the group shuts down gracefully.

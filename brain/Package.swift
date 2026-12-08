@@ -4,7 +4,8 @@ import PackageDescription
 // Hearth Brain: the Linux server (Home Assistant add-on) that watches the owner's ChargePoint
 // waitlist. Watch-only in phase 1. It links the Foundation-only HearthCore package by path, never
 // HearthKit (UI) or HearthCoreTestSupport. Server dependencies are added by the tasks that first use them:
-// SQLite.swift (event store, Task 4); Hummingbird, its ServiceLifecycle and swift-log (HTTP API, Task 6).
+// SQLite.swift (event store, Task 4); Hummingbird, its ServiceLifecycle and swift-log (HTTP API, Task 6);
+// AsyncHTTPClient and swift-nio (the ChargePoint transport, Phase 2 Task 1b).
 let package = Package(
     name: "HearthBrain",
     platforms: [.macOS(.v14)],
@@ -26,6 +27,10 @@ let package = Package(
         .package(url: "https://github.com/hummingbird-project/hummingbird.git", .upToNextMinor(from: "2.29.0")),
         .package(url: "https://github.com/swift-server/swift-service-lifecycle.git", .upToNextMinor(from: "2.13.0")),
         .package(url: "https://github.com/apple/swift-log.git", .upToNextMinor(from: "1.17.2")),
+        // The ChargePoint transport (ruling R20): swift-nio's HTTP client, so a cancelled call never
+        // goes through FoundationNetworking's URLSessionTask.cancel(), which crashed on Linux.
+        .package(url: "https://github.com/swift-server/async-http-client.git", .upToNextMinor(from: "1.37.1")),
+        .package(url: "https://github.com/apple/swift-nio.git", .upToNextMinor(from: "2.105.3")),
     ],
     targets: [
         // The kernel clock-error read behind the NTP gate (Swift's Glibc module has no sys/timex.h).
@@ -38,6 +43,9 @@ let package = Package(
             .product(name: "ServiceLifecycle", package: "swift-service-lifecycle"),
             .product(name: "UnixSignals", package: "swift-service-lifecycle"),
             .product(name: "Logging", package: "swift-log"),
+            .product(name: "AsyncHTTPClient", package: "async-http-client"),
+            .product(name: "NIOCore", package: "swift-nio"),
+            .product(name: "NIOHTTP1", package: "swift-nio"),
         ]),
         .executableTarget(name: "HearthBrain", dependencies: ["BrainCore"]),
         .testTarget(name: "BrainCoreTests", dependencies: [
@@ -46,6 +54,9 @@ let package = Package(
             .product(name: "Hummingbird", package: "hummingbird"),
             .product(name: "HummingbirdTesting", package: "hummingbird"),
             .product(name: "ServiceLifecycle", package: "swift-service-lifecycle"),
+            .product(name: "AsyncHTTPClient", package: "async-http-client"),
+            .product(name: "NIOCore", package: "swift-nio"),
+            .product(name: "NIOHTTP1", package: "swift-nio"),
         ]),
     ]
 )
