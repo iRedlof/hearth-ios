@@ -28,6 +28,11 @@ extension BrainRuntime {
         await loadSession(at: now)
         await loadSettingsAndRun(at: now)
         let state = await loadSignInState(at: now, revision: revision)
+        if saved != nil, state.machine.health == .noCredentials || state.credentialsRevision != revision {
+            // Saved by an earlier process that stopped before applying them: session.json is the
+            // old details' account, never to be acted on.
+            await dropSessionOfOldCredentials()
+        }
         signInState = state
         signInTimer = state.machine.nextSignInAt
         await log.info("Booted: sign-in \(state.machine.health.rawValue), "

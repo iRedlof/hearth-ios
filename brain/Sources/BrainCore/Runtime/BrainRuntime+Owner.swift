@@ -85,7 +85,8 @@ extension BrainRuntime {
     }
 
     /// Hands credentials saved since the last step to the machine (under the gate, from `step`):
-    /// `reconcile` sees the new revision and signs in. Before boot the boot itself loads them;
+    /// the old session ends (`dropSessionOfOldCredentials`), then `reconcile` sees the new
+    /// revision and signs in. Until this runs, no action is sent (`perform`). Before boot the boot itself loads them;
     /// during a hold the end of the hold reconciles.
     ///
     /// When they cannot be read back, nothing is forgotten: the machine keeps its state (and the
@@ -115,8 +116,25 @@ extension BrainRuntime {
             await log.info("The saved credentials can be read again")
         }
         saved = loaded.credentials
+        // The kept session is the old details' account: it ends before anything else can use it,
+        // during a hold too (the end of the hold signs in with the new ones).
+        await dropSessionOfOldCredentials()
         guard signInState != nil, signInState?.holdUntil == nil else { return }
         await reconcile(at: now, revision: loaded.revision)
+    }
+
+    /// Ends the kept session, which belongs to credentials that are no longer the saved ones, and
+    /// saves that to session.json (so a restart cannot revive it either). Only the bot cookie
+    /// (`datadome`, not tied to an account) is kept; the account's cookies and ids go.
+    func dropSessionOfOldCredentials() async {
+        guard session != .empty else { return }
+        let dataDome = session.jar.cookies["datadome"]
+        let jar = dataDome.map { CpCookieJar().merging(["datadome": $0]) } ?? CpCookieJar()
+        let wasLive = session.isLive
+        await adopt(SessionState(userId: nil, jar: jar, signInIds: []))
+        if wasLive {
+            await log.info("The ChargePoint session of the earlier details is ended; signing in with the new ones")
+        }
     }
 
     /// Test seam (see `credentialsReadHook`).
