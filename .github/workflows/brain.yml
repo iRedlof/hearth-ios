@@ -226,3 +226,29 @@ jobs:
           echo "Published $IMAGE:$VERSION ($DIGEST)"
           docker pull "$IMAGE@$DIGEST"
           ha/hearth_brain/tools/smoke-test.sh "$IMAGE@$DIGEST"
+
+  # TEMPORARY diagnostic (removed in the next commit): how GHCR answers an authenticated
+  # inspect for a package that does not exist yet, and for a missing tag.
+  ghcr-probe:
+    name: GHCR probe (temporary)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Probe
+        run: |
+          for ref in ghcr.io/iredlof/hearth-brain-amd64:0.1.0 ghcr.io/iredlof/no-such-package-probe:1 \
+              ghcr.io/home-assistant/amd64-base:no-such-tag-probe ghcr.io/home-assistant/amd64-base:latest; do
+            echo "== imagetools inspect $ref"
+            docker buildx imagetools inspect "$ref" 2>&1 | head -3 || true
+            echo "exit=${PIPESTATUS[0]}"
+            echo "== manifest inspect $ref"
+            docker manifest inspect "$ref" 2>&1 | head -2 || true
+          done
