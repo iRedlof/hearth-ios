@@ -1,0 +1,102 @@
+import Foundation
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Darwin)
+import Darwin
+#endif
+
+/// Why a file under /data could not be read or written. Carries the path and `errno` only,
+/// never the contents.
+public enum BrainFileError: Error, Equatable, Sendable {
+    case cannotWrite(path: String, errno: Int32)
+    case cannotRead(path: String, reason: String)
+    case cannotRemove(path: String, reason: String)
+}
+
+/// Files that hold secrets or the brain's state (credentials.json, session.json, signin.json,
+/// device.json): owner-only (0600) from the first byte, replaced atomically.
+///
+/// A write goes to a fresh temporary file opened `O_CREAT | O_EXCL` with mode 0600 (so the
+/// contents are never readable by anyone else, even for a moment, whatever the umask), is
+/// flushed with `fsync`, then renamed over the target. A crash leaves either the old file or the
+/// new one, never half of one.
+enum OwnerOnlyFile {
+    static let mode: mode_t = 0o600
+
+    static func write(_ data: Data, to url: URL) throws {
+        let target = url.path
+        let temporary = target + ".tmp-\(UUID().uuidString)"
+        let fd = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode)
+        guard fd >= 0 else { throw BrainFileError.cannotWrite(path: target, errno: errno) }
+        var failure: Error?
+        do {
+            try writeAll(data, to: fd, path: target)
+            if fsync(fd) != 0 { throw BrainFileError.cannotWrite(path: target, errno: errno) }
+        } catch {
+            failure = error
+        }
+        if close(fd) != 0 && failure == nil { failure = BrainFileError.cannotWrite(path: target, errno: errno) }
+        if let failure {
+            unlink(temporary)
+            throw failure
+        }
+        guard rename(temporary, target) == 0 else {
+            let failure = errno
+            unlink(temporary)
+            throw BrainFileError.cannotWrite(path: target, errno: failure)
+        }
+    }
+
+    /// The file's contents, or nil when it does not exist. A file left looser than 0600 (by an
+    /// older version, or by hand) is tightened first.
+    static func read(_ url: URL) throws -> Data? {
+        let files = FileManager.default
+        guard files.fileExists(atPath: url.path) else { return nil }
+        do {
+            try files.setAttributes([.posixPermissions: Int(mode)], ofItemAtPath: url.path)
+            return try Data(contentsOf: url)
+        } catch {
+            throw BrainFileError.cannotRead(path: url.path, reason: "\(type(of: error))")
+        }
+    }
+
+    /// Removes the file; a missing file is not an error.
+    static func remove(_ url: URL) throws {
+        let files = FileManager.default
+        guard files.fileExists(atPath: url.path) else { return }
+        do {
+            try files.removeItem(at: url)
+        } catch {
+            throw BrainFileError.cannotRemove(path: url.path, reason: "\(type(of: error))")
+        }
+    }
+
+    /// Moves a file aside (replacing an earlier copy), keeping it owner-only.
+    static func moveAside(_ url: URL, to aside: URL) throws {
+        try remove(aside)
+        guard rename(url.path, aside.path) == 0 else {
+            throw BrainFileError.cannotWrite(path: aside.path, errno: errno)
+        }
+    }
+
+    private static func writeAll(_ data: Data, to fd: Int32, path: String) throws {
+        try data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
+            guard let base = buffer.baseAddress else { return }
+            var offset = 0
+            while offset < buffer.count {
+                let written = systemWrite(fd, base + offset, buffer.count - offset)
+                if written < 0 {
+                    if errno == EINTR { continue }
+                    throw BrainFileError.cannotWrite(path: path, errno: errno)
+                }
+                offset += written
+            }
+        }
+    }
+}
+
+#if canImport(Glibc)
+private let systemWrite = Glibc.write
+#else
+private let systemWrite = Darwin.write
+#endif

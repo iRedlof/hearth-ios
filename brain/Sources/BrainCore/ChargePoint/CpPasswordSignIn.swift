@@ -144,7 +144,8 @@ func cpIsCookieValue(_ value: String) -> Bool {
 
 /// Whether a 403 is DataDome's bot check rather than a refusal of the credentials: the body names
 /// DataDome or its captcha host, or the reply carries an `X-DataDome` header or sets the `datadome` cookie.
-private func cpIsDataDomeBlock(data: Data, response: HTTPURLResponse) -> Bool {
+/// The reader loop applies the same rule to read replies.
+func cpIsDataDomeBlock(data: Data, response: HTTPURLResponse) -> Bool {
     let body = String(decoding: data, as: UTF8.self).lowercased()
     if body.contains("datadome") || body.contains("captcha-delivery.com") { return true }
     let headerNames = response.allHeaderFields.keys.compactMap { ($0 as? String)?.lowercased() }

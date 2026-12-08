@@ -31,9 +31,29 @@ public struct CpCookieJar: Sendable, Codable, Equatable {
         }
     }
 
-    /// The `Cookie` request header for the kept cookies (empty when there are none).
+    /// The `Cookie` request header for the kept cookies (empty when there are none). A value
+    /// that is not a plain cookie value (`cpIsCookieValue`: a jar decoded from disk can carry
+    /// `;`, `,`, CR or LF) is left out, so a stored value can never inject a cookie or a header.
     public var header: String {
-        Self.keptNames.compactMap { name in cookies[name].map { "\(name)=\($0)" } }.joined(separator: "; ")
+        Self.keptNames.compactMap { name in
+            cookies[name].flatMap { cpIsCookieValue($0) ? "\(name)=\($0)" : nil }
+        }.joined(separator: "; ")
+    }
+
+    /// This jar with `kept` laid over it: kept names only; an empty value removes the cookie.
+    public func merging(_ kept: [String: String]) -> CpCookieJar {
+        var jar = self
+        for (name, value) in kept where Self.keptNames.contains(name) {
+            jar.cookies[name] = value.isEmpty ? nil : value
+        }
+        return jar
+    }
+
+    /// This jar without the cookie `name`.
+    public func removing(_ name: String) -> CpCookieJar {
+        var jar = self
+        jar.cookies[name] = nil
+        return jar
     }
 
     private static func setCookieValues(_ r: HTTPURLResponse) -> [String] {

@@ -23,6 +23,14 @@ struct LocalDays: Sendable {
             .joined(separator: "-")
     }
 
+    /// The first local time after `date` whose wall clock reads `hour`:00:00. On a DST day where
+    /// that time does not exist, the first moment after the gap.
+    func next(hour: Int, after date: Date) -> Date {
+        let wanted = DateComponents(hour: hour, minute: 0, second: 0)
+        return calendar.nextDate(after: date, matching: wanted, matchingPolicy: .nextTime)
+            ?? bounds(for: date).end + TimeInterval(hour * 3600)
+    }
+
     /// Local midnight starting the day that contains `date`, and the next local midnight.
     func bounds(for date: Date) -> (start: Date, end: Date) {
         guard let interval = calendar.dateInterval(of: .day, for: date) else {

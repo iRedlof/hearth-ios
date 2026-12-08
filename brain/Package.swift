@@ -23,7 +23,10 @@ let package = Package(
         ),
     ],
     targets: [
+        // The kernel clock-error read behind the NTP gate (Swift's Glibc module has no sys/timex.h).
+        .target(name: "CBrainClock"),
         .target(name: "BrainCore", dependencies: [
+            "CBrainClock",
             .product(name: "HearthCore", package: "HearthCore"),
             .product(name: "SQLite", package: "SQLite.swift"),
         ]),

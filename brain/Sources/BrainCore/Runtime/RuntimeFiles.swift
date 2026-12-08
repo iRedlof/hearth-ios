@@ -1,0 +1,141 @@
+import Foundation
+
+/// The kept ChargePoint session (`/data/session.json`, 0600): the user id and the cookie jar,
+/// never the password. The session token is the jar's `coulomb_sess` (python-chargepoint, like
+/// the brain, sets `coulomb_sess` to the sign-in reply's `sessionId` when the reply sets none).
+/// `userId` is nil until the first successful sign-in; the jar can hold a DataDome clearance
+/// before that.
+struct SessionState: Codable, Equatable, Sendable {
+    let userId: Int64?
+    let jar: CpCookieJar
+
+    static let empty = SessionState(userId: nil, jar: CpCookieJar())
+
+    /// The session token, when there is a usable one: present, a plain cookie value (so it can
+    /// never inject a header), and with a user id to read for.
+    var token: String? {
+        guard userId != nil, let token = jar.cookies[CpCookieJar.sessionCookie], cpIsCookieValue(token) else {
+            return nil
+        }
+        return token
+    }
+
+    var isLive: Bool { token != nil }
+
+    func with(jar: CpCookieJar) -> SessionState { SessionState(userId: userId, jar: jar) }
+
+    /// The map or portal host refused the session: the token is dead. The long-lived cookies
+    /// (`auth-session`, `datadome`) are kept.
+    func ended() -> SessionState { with(jar: jar.removing(CpCookieJar.sessionCookie)) }
+
+    /// Every cookie value, for the secret registry.
+    var secretValues: [String] { CpCookieJar.keptNames.compactMap { jar.cookies[$0] } }
+}
+
+extension CpCookieJar {
+    static let sessionCookie = "coulomb_sess"
+}
+
+/// The sign-in machine as persisted in `/data/signin.json` (0600), with what the runtime must
+/// keep beside it.
+/// - `credentialsRevision`: the `CredentialStore.revision` the machine last heard about; a
+///   different one at boot means the credentials changed while the machine did not know.
+/// - `holdUntil`: password sign-ins are held until then, because the previous state file was
+///   damaged and its attempt history (the hourly cap) was lost (carry-forward item 8).
+struct SignInState: Codable, Equatable, Sendable {
+    static let currentVersion = 1
+
+    var version = SignInState.currentVersion
+    var machine: SignInMachine
+    var credentialsRevision: String
+    var holdUntil: Date?
+}
+
+/// The brain's ChargePoint device identity (`/data/device.json`, 0600): the `udid` sent with
+/// every password sign-in, generated once, and when this brain was first started (shown as
+/// "watch-only since" in phase 1).
+public struct DeviceIdentity: Codable, Equatable, Sendable {
+    public let udid: String
+    public let createdAt: Date
+
+    /// Reads the identity at `path`, or creates and saves a new one. A damaged file is an error,
+    /// not a reason to mint a new udid (ChargePoint would see a new device).
+    public static func loadOrCreate(path: URL, now: Date = Date()) throws -> DeviceIdentity {
+        if let data = try OwnerOnlyFile.read(path) {
+            let identity: DeviceIdentity
+            do {
+                identity = try JSONDecoder().decode(DeviceIdentity.self, from: data)
+            } catch {
+                throw BrainFileError.cannotRead(path: path.path, reason: "damaged device identity")
+            }
+            guard UUID(uuidString: identity.udid) != nil else {
+                throw BrainFileError.cannotRead(path: path.path, reason: "damaged device identity")
+            }
+            return identity
+        }
+        let identity = DeviceIdentity(udid: UUID().uuidString, createdAt: now)
+        try OwnerOnlyFile.write(try JSONEncoder().encode(identity), to: path)
+        return identity
+    }
+}
+
+/// Where the runtime keeps its files (the add-on's `/data` in production; a temp dir in tests).
+struct RuntimePaths: Sendable {
+    let session: URL
+    let signIn: URL
+    let signInAside: URL
+
+    init(directory: URL) {
+        session = directory.appendingPathComponent("session.json")
+        signIn = directory.appendingPathComponent("signin.json")
+        signInAside = directory.appendingPathComponent("signin.json.corrupt")
+    }
+}
+
+/// What reading the sign-in state found.
+enum SignInStateLoad: Equatable {
+    case missing
+    case loaded(SignInState)
+    /// The file exists but cannot be used; `reason` names why (no contents).
+    case damaged(reason: String)
+}
+
+enum RuntimeFiles {
+    static func loadSignIn(_ url: URL) -> SignInStateLoad {
+        let data: Data?
+        do {
+            data = try OwnerOnlyFile.read(url)
+        } catch {
+            return .damaged(reason: "unreadable")
+        }
+        guard let data else { return .missing }
+        do {
+            let state = try JSONDecoder().decode(SignInState.self, from: data)
+            guard state.version == SignInState.currentVersion else {
+                return .damaged(reason: "unknown version \(state.version)")
+            }
+            return .loaded(state)
+        } catch {
+            return .damaged(reason: "not a sign-in state")
+        }
+    }
+
+    static func save(_ state: SignInState, to url: URL) throws {
+        try OwnerOnlyFile.write(try JSONEncoder().encode(state), to: url)
+    }
+
+    /// The saved session, `.empty` when there is none. A damaged file is reported, then treated
+    /// as no session (it holds no history; the brain signs in again).
+    static func loadSession(_ url: URL) -> (session: SessionState, damaged: Bool) {
+        do {
+            guard let data = try OwnerOnlyFile.read(url) else { return (.empty, false) }
+            return (try JSONDecoder().decode(SessionState.self, from: data), false)
+        } catch {
+            return (.empty, true)
+        }
+    }
+
+    static func save(_ session: SessionState, to url: URL) throws {
+        try OwnerOnlyFile.write(try JSONEncoder().encode(session), to: url)
+    }
+}

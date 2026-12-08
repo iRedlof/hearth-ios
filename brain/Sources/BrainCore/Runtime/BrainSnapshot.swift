@@ -1,0 +1,147 @@
+import Foundation
+import HearthCore
+
+/// A place in line the map read shows (the dashboard's `QueueSpot`). In phase 1 it is always
+/// "seen, not owned": joined elsewhere (the phone or the ChargePoint app), never acted on.
+public struct SeenSpot: Sendable, Equatable {
+    /// ChargePoint's waitlist state, e.g. `WAITING`, `ACCEPT_PENDING`.
+    public let state: String
+    /// The place in line. Nil in phase 1: it comes from the account host's inline status,
+    /// which the idle cadence does not read (spec §5.3).
+    public let position: Int?
+    /// The site code of the waitlisted chargers (e.g. "MG"); empty when the reply names none.
+    public let building: String
+    /// How many chargers the waitlist covers.
+    public let chargers: Int
+    /// When the brain first saw this place in line (it cannot know when it was joined).
+    public let seenSince: Date
+    /// The offered charger, while a charger is offered.
+    public let offerCharger: String?
+    /// When the offer runs out, while a charger is offered.
+    public let offerUntil: Date?
+    /// Whether the brain owns the run. Always false in phase 1.
+    public let owned: Bool
+
+    /// The spot in a `user_status` reply, or nil when not in line. `previous` keeps `seenSince`.
+    static func from(statusJson: String, previous: SeenSpot?, at now: Date) -> SeenSpot? {
+        guard case let .inLine(place, state, stations, offer, _) = cpWaitlistFrom(statusJson, nil) else { return nil }
+        let charger = offer.map(\.charger).flatMap { $0.isEmpty ? nil : $0 }
+        let untilMs = offer.map(\.untilMs) ?? 0
+        return SeenSpot(
+            state: state, position: place, building: cpWaitlistSite(statusJson), chargers: stations,
+            seenSince: previous?.seenSince ?? now, offerCharger: charger,
+            offerUntil: untilMs > 0 ? Date(timeIntervalSince1970: TimeInterval(untilMs) / 1000) : nil,
+            owned: false)
+    }
+}
+
+/// The site code of a waitlist's chargers: the first word of the first named station
+/// ("MG MG-29 P3" → "MG"). Empty when the reply names no station.
+func cpWaitlistSite(_ statusJson: String) -> String {
+    // `try?`: an unparseable reply simply names no site; `cpWaitlistFrom` already read the state.
+    guard let root = try? JSONSerialization.jsonObject(with: Data(statusJson.utf8)) as? [String: Any],
+          let status = root["user_status"] as? [String: Any],
+          let waitlist = status["waitlist"] as? [String: Any],
+          let stations = waitlist["stations"] as? [[String: Any]] else { return "" }
+    let name = stations.lazy.compactMap { $0["name"] as? String }.first { !$0.isEmpty } ?? ""
+    return name.split(separator: " ").first.map(String.init) ?? ""
+}
+
+/// What the API (Task 6) serves as the dashboard's `BrainSnapshot` (brainTypes.ts), plus the
+/// sign-in health it needs for the HA sensor. Dates are `Date`; the JSON and ISO-8601 encoding is
+/// Task 6's job. Optional fields are nil where brainTypes.ts has no value yet.
+public struct BrainSnapshotDTO: Sendable, Equatable {
+    public struct Totals: Sendable, Equatable {
+        public let today: RequestTotals
+        /// The 7 local days ending today.
+        public let week: RequestTotals
+    }
+
+    public let now: Date
+    public let spot: SeenSpot?
+    /// When the current ChargePoint session began; nil when signed out.
+    public let sessionStart: Date?
+    public let watchOnlySince: Date
+    /// The run's initiating device. Always nil in phase 1 (no runs).
+    public let runDevice: String?
+    public let totals: Totals
+    public let signIn: SignInStatsRow
+    public let calls: CallStatsRow
+    /// Newest first, at most `ReadPolicy.snapshotRequests`.
+    public let requests: [RequestRow]
+
+    // Beyond brainTypes.ts:
+    public let health: SignInHealth
+    public let nextSignInAt: Date?
+    /// Password sign-ins are held until then after a damaged state file.
+    public let signInHeldUntil: Date?
+    /// False until the system clock is NTP-synchronized (no ChargePoint call is made before).
+    public let clockSynced: Bool
+    /// The last alert the sign-in manager raised (phase 1 has no push).
+    public let alert: String?
+    /// Set when the event store could not be read; the store's figures are then zero.
+    public let storeProblem: String?
+}
+
+extension BrainRuntime {
+    /// The dashboard's view of the brain now. Reads only; never calls ChargePoint.
+    public func snapshot() async -> BrainSnapshotDTO {
+        let now = clock.now()
+        let machine = signInState?.machine
+        let figures: StoreFigures
+        var problem: String?
+        do {
+            figures = try await StoreFigures.load(store, days: days, now: now)
+        } catch {
+            await log.error("The snapshot could not read the event store: \(error)")
+            figures = .zero
+            problem = "The event store could not be read"
+        }
+        return BrainSnapshotDTO(
+            now: now, spot: spot, sessionStart: machine?.sessionStartedAt,
+            watchOnlySince: config.watchOnlySince ?? bootedAt ?? now, runDevice: nil,
+            totals: .init(today: figures.today, week: figures.week), signIn: figures.signIn,
+            calls: figures.calls, requests: figures.requests,
+            health: machine?.health ?? .signingIn, nextSignInAt: machine?.nextSignInAt,
+            signInHeldUntil: signInState?.holdUntil, clockSynced: signInState != nil,
+            alert: lastAlert, storeProblem: problem)
+    }
+}
+
+/// The store's part of the snapshot.
+private struct StoreFigures {
+    let today: RequestTotals
+    let week: RequestTotals
+    let signIn: SignInStatsRow
+    let calls: CallStatsRow
+    let requests: [RequestRow]
+
+    static let zero = StoreFigures(
+        today: .zero, week: .zero,
+        signIn: SignInStatsRow(loginsToday: 0, failedLoginsToday: 0, logoutsToday: 0, longestEndedMin: 0,
+                               typicalMin: 0, lastSignIn: nil, sessions: [], marks: []),
+        calls: CallStatsRow(calls: 0, refusedSignedOut: 0, blocked: 0, errors: 0, pushesSent: 0, pushesFailed: 0),
+        requests: [])
+
+    static func load(_ store: EventStore, days: LocalDays, now: Date) async throws -> StoreFigures {
+        var week = RequestTotals.zero
+        var day = now
+        for _ in 0..<7 {
+            week = week + (try await store.totals(day: day))
+            day = days.bounds(for: day).start - 1
+        }
+        return StoreFigures(
+            today: try await store.totals(day: now), week: week,
+            signIn: try await store.signInStats(day: now), calls: try await store.callStats(day: now),
+            requests: try await store.requests(filter: nil, limit: ReadPolicy.snapshotRequests))
+    }
+}
+
+extension RequestTotals {
+    static let zero = RequestTotals(requests: 0, finished: 0, failed: 0, dropped: 0)
+
+    static func + (a: RequestTotals, b: RequestTotals) -> RequestTotals {
+        RequestTotals(requests: a.requests + b.requests, finished: a.finished + b.finished,
+                      failed: a.failed + b.failed, dropped: a.dropped + b.dropped)
+    }
+}
