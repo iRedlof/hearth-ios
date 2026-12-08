@@ -104,7 +104,7 @@ extension BrainRuntime {
     /// none and the transport keeps none). Nil unless ChargePoint answered with a station list;
     /// a 401 here is not a lapse (there is no session to lapse), and the reply's cookies are not
     /// kept.
-    private func readPublicStations(_ bounds: CpBounds) async -> [CpStation]? {
+    func readPublicStations(_ bounds: CpBounds) async -> [CpStation]? {
         let what = "map host · \(LocationPolicy.callName)"
         let request: URLRequest
         do {

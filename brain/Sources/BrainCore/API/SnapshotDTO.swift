@@ -4,7 +4,7 @@ import HearthCore
 // The API's wire shapes. `SnapshotJSON` has every key of ha-dashboard's `BrainSnapshot`
 // (src/pages/brain/brainTypes.ts), none renamed, plus `health`, `watchOnly`, `clockSynced`
 // (carry-forward item 5), `alert`, `nextSignInAt`, `signInHeldUntil`, `storeProblem` (ruling
-// R17) and, from phase 2, `location`, `acceptMode` and `run`. Every optional is written as an explicit `null`, never left out; every date is ISO-8601
+// R17) and, from phase 2, `location`, `acceptMode`, `run`, `target` and `phone` (ruling R22; its `display` keeps HearthCore's own encoding). Every other optional is written as an explicit `null`, never left out; every date is ISO-8601
 // with the HA time zone's numeric offset (`2026-12-08T09:00:00-08:00`, `+00:00` in UTC, never
 // `Z`), set on the encoder by `BrainJSON.encoder(timeZone:)`; request ids are lowercase.
 
@@ -53,7 +53,7 @@ struct SnapshotJSON: Encodable {
     private enum CodingKeys: String, CodingKey {
         case now, spot, sessionStart, watchOnlySince, runDevice, totals, signIn, calls, requests
         case health, watchOnly, clockSynced, alert, nextSignInAt, signInHeldUntil, storeProblem
-        case location, acceptMode, run
+        case location, acceptMode, run, phone, target
     }
 
     private struct Totals: Encodable {
@@ -83,6 +83,40 @@ struct SnapshotJSON: Encodable {
         try c.encodeExplicitly(dto.settings.location.map(LocationJSON.init), forKey: .location)
         try c.encode(dto.settings.acceptMode.rawValue, forKey: .acceptMode)
         try c.encode(RunJSON(run: dto.run), forKey: .run)
+        try c.encodeExplicitly(dto.phone.map(PhoneJSON.init), forKey: .phone)
+        try c.encodeExplicitly(dto.target.map(TargetJSON.init), forKey: .target)
+    }
+}
+
+/// The current actionable entry, in the shape `POST /v1/command`'s `target` takes:
+/// `{"phase", "stationIds": [ids] | null, "deviceId": id | null}`.
+struct TargetJSON: Encodable {
+    let target: CommandTarget
+
+    private enum CodingKeys: String, CodingKey { case phase, stationIds, deviceId }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(target.phase, forKey: .phase)
+        try c.encodeExplicitly(target.stationIds, forKey: .stationIds)
+        try c.encodeExplicitly(target.deviceId, forKey: .deviceId)
+    }
+}
+
+/// The phone view (ruling R22): `version` (1), `state` (HearthCore's `CpState` wire), `display`
+/// (HearthCore's `CpSnapshot`, in its own Codable shape: an unset optional is left out) and
+/// `observedAt`. The iPhone decodes `state` and `display` with HearthCore itself.
+struct PhoneJSON: Encodable {
+    let view: BrainPhoneView
+
+    private enum CodingKeys: String, CodingKey { case version, state, display, observedAt }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(BrainPhoneView.version, forKey: .version)
+        try c.encode(view.state, forKey: .state)
+        try c.encode(view.display, forKey: .display)
+        try c.encode(view.observedAt, forKey: .observedAt)
     }
 }
 

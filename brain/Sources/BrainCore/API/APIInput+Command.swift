@@ -24,11 +24,16 @@ extension APIInput {
     }
 
     /// Absent or null: no target (an older client). Otherwise only for `BrainCommandKind.targeted`.
+    /// A null `stationIds` or `deviceId` is the same as leaving it out (the snapshot's `target`
+    /// writes its unknown parts as null).
     static func commandTarget(_ raw: Any?, kind: BrainCommandKind) -> Field<CommandTarget> {
         guard let raw, !(raw is NSNull) else { return (nil, nil) }
         guard BrainCommandKind.targeted.contains(kind) else { return (nil, targetOnlyOffers) }
-        guard let object = raw as? [String: Any], Set(object.keys).isSubset(of: targetKeys),
-              let phase = object["phase"] as? String, phase.wholeMatch(of: phaseShape) != nil,
+        guard let given = raw as? [String: Any], Set(given.keys).isSubset(of: targetKeys) else {
+            return (nil, targetRule)
+        }
+        let object = given.filter { !($0.value is NSNull) }
+        guard let phase = object["phase"] as? String, phase.wholeMatch(of: phaseShape) != nil,
               object["stationIds"] != nil || object["deviceId"] != nil else { return (nil, targetRule) }
         var stationIds: [Int64]?
         if let rawIds = object["stationIds"] {

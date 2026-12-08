@@ -1,0 +1,102 @@
+{
+  "display" : {
+    "account" : "person",
+    "accountName" : "person",
+    "actionLabel" : "Open",
+    "autoControl" : "stop",
+    "autoOn" : true,
+    "bigAnswer" : "#3",
+    "checkedAt" : "9:05 AM",
+    "floors" : [
+      {
+        "free" : 1,
+        "level" : "P1",
+        "total" : 1
+      },
+      {
+        "free" : 0,
+        "level" : "P2",
+        "total" : 1
+      }
+    ],
+    "freeDetail" : [
+
+    ],
+    "goToLabel" : "Go to level",
+    "goToLabelIsStatus" : false,
+    "keys" : [
+      {
+        "command" : "leave",
+        "label" : "Leave"
+      }
+    ],
+    "railHeadline" : "In line",
+    "railNotes" : [
+
+    ],
+    "showOpen" : false,
+    "site" : "MG1",
+    "stale" : false,
+    "stats" : [
+
+    ],
+    "sub" : "2 chargers",
+    "subIsDeadline" : false,
+    "tone" : "orange",
+    "unit" : "place in line",
+    "working" : false
+  },
+  "observedAt" : "2026-12-08T09:05:00-08:00",
+  "state" : {
+    "account" : {
+      "needsReauth" : false,
+      "signedIn" : true,
+      "text" : "Signed in · Join & charging expire ~2h after sign-in"
+    },
+    "autoOn" : true,
+    "availability" : {
+      "free" : 1,
+      "inUse" : 1,
+      "offline" : 0,
+      "stations" : 2
+    },
+    "floors" : [
+      {
+        "free" : 1,
+        "level" : "P1",
+        "total" : 1
+      },
+      {
+        "free" : 0,
+        "level" : "P2",
+        "total" : 1
+      }
+    ],
+    "location" : {
+      "address" : "1 Main St",
+      "bounds" : {
+        "neLat" : 37.4016,
+        "neLon" : -122.0306,
+        "swLat" : 37.400600000000004,
+        "swLon" : -122.0316
+      },
+      "city" : "Sunnyvale",
+      "deviceIds" : [
+        101,
+        102
+      ],
+      "label" : "",
+      "name" : "MG1",
+      "state" : "California"
+    },
+    "signedOut" : false,
+    "waitlist" : {
+      "auto" : false,
+      "kind" : "inLine",
+      "place" : 3,
+      "state" : "WAITING",
+      "stations" : 2
+    }
+  },
+  "version" : 1
+}

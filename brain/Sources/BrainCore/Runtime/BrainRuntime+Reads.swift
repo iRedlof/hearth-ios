@@ -171,10 +171,14 @@ extension BrainRuntime {
     /// not owned": shown and logged, never acted on. While in line, the account host's place in
     /// line is read too (ruling R13), once per map read.
     func observe(_ outcome: CpReadOutcome) async {
-        guard case .ok(_, let body) = outcome else { return }
+        guard case .ok(_, let body) = outcome else {
+            phone = phone?.markedStale()
+            return
+        }
         freshSessionRefusals = 0
         var inline: String?
         if case .inLine = cpWaitlistFrom(body, nil) { inline = await readPlaceInLine() }
+        await observePhone(statusJson: body, inline: inline)
         let next = SeenSpot.from(statusJson: body, inlineJson: inline, previous: spot, at: clock.now())
         if next?.state != spot?.state {
             await log.info(next.map { "Waitlist seen, not owned: \($0.state)" } ?? "Not in line")
