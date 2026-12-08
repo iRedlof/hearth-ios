@@ -162,6 +162,7 @@ class HearthBrainConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         self._discovered: Discovered | None = None
+        self._placeholders: dict[str, str] = {"name": NAME, "slug": ""}
 
     @staticmethod
     @callback
@@ -195,7 +196,10 @@ class HearthBrainConfigFlow(ConfigFlow, domain=DOMAIN):
             self._abort_if_unique_id_configured(updates=discovered.entry_data())
         if self.hass.config_entries.flow.async_has_matching_flow(self):
             return self.async_abort(reason="already_in_progress")
-        self.context["title_placeholders"] = {"name": discovery_info.name or NAME}
+        # The Supervisor's own name and slug for the add-on (never the payload's), so the owner
+        # sees which add-on asks to connect before confirming.
+        self._placeholders = {"name": discovery_info.name or NAME, "slug": discovered.slug}
+        self.context["title_placeholders"] = self._placeholders
         return await self.async_step_hassio_confirm()
 
     def is_matching(self, other_flow: Self) -> bool:
@@ -218,7 +222,11 @@ class HearthBrainConfigFlow(ConfigFlow, domain=DOMAIN):
             if not errors:
                 return self._create_entry(self._discovered)
         self._set_confirm_only()
-        return self.async_show_form(step_id="hassio_confirm", errors=errors)
+        return self.async_show_form(
+            step_id="hassio_confirm",
+            errors=errors,
+            description_placeholders=self._placeholders,
+        )
 
     def _create_entry(self, discovered: Discovered) -> ConfigFlowResult:
         user_id = confirming_user_id()

@@ -206,6 +206,22 @@ async def test_hassio_discovery_accepts_a_local_add_on(
     result = await start_discovery(hass, discovery(slug="local_hearth_brain"))
 
     assert result["type"] is FlowResultType.FORM
+    assert result["description_placeholders"] == {
+        "name": "Hearth Brain",
+        "slug": "local_hearth_brain",
+    }
+
+
+async def test_confirm_names_the_supervisor_slug_of_the_add_on(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The owner sees which add-on (the Supervisor's slug, never the payload) asks to connect."""
+    result = await start_discovery(hass, discovery(addon="Not Hearth Brain"))
+
+    assert result["step_id"] == "hassio_confirm"
+    assert result["description_placeholders"] == {"name": "Hearth Brain", "slug": SLUG}
+    [progress] = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert progress["context"]["title_placeholders"] == {"name": "Hearth Brain", "slug": SLUG}
 
 
 @pytest.mark.parametrize(

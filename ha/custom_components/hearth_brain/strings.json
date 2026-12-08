@@ -1,9 +1,10 @@
 {
   "config": {
+    "flow_title": "{name} ({slug})",
     "step": {
       "hassio_confirm": {
-        "title": "Hearth Brain",
-        "description": "Set up Hearth Brain, from the {name} add-on? You will be the first person allowed to use it; add others in the integration's options."
+        "title": "Hearth Brain ({slug})",
+        "description": "Set up Hearth Brain, from the {name} add-on ({slug})? You will be the first person allowed to use it; add others in the integration's options."
       }
     },
     "error": {

@@ -121,7 +121,7 @@ jobs:
           file "$ADDON_DIR/icon.png" | grep -q 'PNG image data, 256 x 256'
 
       - name: Shell scripts
-        run: shellcheck "$ADDON_DIR/tools/smoke-test.sh" "$ADDON_DIR/rootfs/usr/local/bin/hearth-brain-start"
+        run: shellcheck "$ADDON_DIR/tools/smoke-test.sh" "$ADDON_DIR/rootfs/usr/local/bin/hearth-brain-start" ha/deploy.sh
 
   ha-integration-test:
     name: HA integration (${{ matrix.ha }})

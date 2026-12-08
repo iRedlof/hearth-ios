@@ -57,3 +57,15 @@ def test_health_states_are_the_brains_and_all_translated() -> None:
 
     assert brain_states == HEALTH_STATES
     assert set(translated) == set(HEALTH_STATES)
+
+
+def test_the_confirm_step_shows_the_add_on_slug() -> None:
+    """The discovered card and the confirm form name the add-on by the Supervisor's slug."""
+    strings = json.loads((COMPONENT / "strings.json").read_text())
+    config = strings["config"]
+
+    assert "{slug}" in config["flow_title"]
+    assert "{name}" in config["flow_title"]
+    confirm = config["step"]["hassio_confirm"]
+    assert "from the {name} add-on ({slug})" in confirm["description"]
+    assert "{slug}" in confirm["title"]

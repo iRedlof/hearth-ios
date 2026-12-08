@@ -16,25 +16,56 @@ inside Home Assistant, and you see it on the **Hearth Brain** page of your Heart
 
 ## Install it (as a local add-on)
 
-1. Copy the `hearth_brain` folder (from `ha/` in the Hearth repository) into the `addons`
-   folder of your Home Assistant. Newer versions call that folder `local_apps`. Use the Samba
-   share or the Terminal & SSH add-on to do this. The folder needs `config.yaml`, `DOCS.md`
-   and `icon.png`.
+Before you start:
+
+- **The image must exist and be public.** The ready-made image
+  (`ghcr.io/iredlof/hearth-brain-amd64`) is published only after the add-on is merged to `main`
+  in the Hearth repository. GitHub makes a new package private: open it under the repository's
+  **Packages**, then **Package settings > Change visibility > Public**. Until then, **Install**
+  fails with a download error.
+
+1. Copy the add-on into the add-on share of your Home Assistant. Older versions call that
+   share `addons`; newer versions call it `local_apps`. From a Mac with both the add-on share
+   and the `config` share mounted (Samba share add-on), run `ha/deploy.sh` from the Hearth
+   repository: it finds whichever add-on share is mounted, and refuses if neither is. It also
+   copies the integration into `config/custom_components/hearth_brain`. By hand, the add-on
+   folder `hearth_brain` needs `config.yaml`, `DOCS.md` and `icon.png`.
 2. In Home Assistant, go to **Settings > Add-ons > Add-on Store**. Open the **⋮** menu and
    choose **Check for updates**.
 3. **Hearth Brain** now shows under **Local add-ons**. Open it and choose **Install**.
-   Home Assistant downloads the ready-made image (`ghcr.io/iredlof/hearth-brain-amd64`), so
-   nothing is built on your machine.
+   Home Assistant downloads the ready-made image, so nothing is built on your machine.
 4. Choose **Start**. Leave **Start on boot** on. Turn on **Watchdog** too, so Home Assistant
    restarts the brain if it ever stops.
+5. Restart Home Assistant (**Settings > System > Restart**), so it loads the integration. Then,
+   under **Settings > Devices & services**, Hearth Brain shows as discovered, with the add-on's
+   name and its Supervisor slug: confirm it.
 
-The **Log** tab should say `Hearth Brain 0.1.0 starting (watch-only)`.
+### Check the log
+
+The add-on's **Log** tab should show, in this order:
+
+- `Hearth Brain 0.1.0 starting (watch-only)`.
+- The rights the brain gives up as it starts. Usually no line is shown: the brain dropped every
+  special right. On a Home Assistant whose kernel is newer than the image, you see
+  `hearth-brain-start: setpriv cannot drop "all" capabilities here; dropping the N it knows`.
+  That is fine too: the brain still runs without any special right.
+- `Removed 0 left-over temporary file(s) from /data` (a number above 0 only after a crash).
+- `Published Supervisor discovery for hearth_brain (host …, port 8099)`: Home Assistant can find
+  the brain. `The discovery message was refused` means it can't; restart the add-on.
+- `Clock synchronized (…)`, with the rule that confirmed the clock (for example
+  `kernel clock error under 16 s`). The brain makes no ChargePoint call before this line. If you
+  see `Waiting for the system clock to be NTP-synchronized` for more than a few minutes, check
+  the time settings of the Home Assistant host.
 
 ## Sign in to ChargePoint
 
 You don't type your ChargePoint email or password into this add-on's settings. Enter them on
 the **Hearth Brain** page of your Hearth dashboard. Home Assistant passes them straight to the
 brain, which keeps them in its own private storage. Home Assistant doesn't store them.
+
+**Enter the password only over a secure connection**: your Home Assistant's `https://` address,
+or the Home Assistant app. Over a plain `http://` address on your network the password travels
+unencrypted, and the dashboard warns you.
 
 The brain signs in with them, and signs in again on its own whenever ChargePoint ends the
 session. It is careful about it:
@@ -57,24 +88,65 @@ The add-on's **Configuration** tab has three settings:
 
 Restart the add-on after you change a setting.
 
+The Hearth Brain page's Settings card always says "90 days": that is the default. If you change
+`retention_days`, the brain uses your value, but the page doesn't show it until a later version.
+
 ## Backups
 
 Home Assistant backups include this add-on, but **not** these files:
 
 - `credentials.json`: your ChargePoint email and password;
 - `session.json`: the current ChargePoint sign-in;
-- `secret`: the private key that Home Assistant and the brain share;
+- `secret`: the add-on's copy of the private key that Home Assistant and the brain share;
 - `brain.sqlite`: the history.
 
 So your password never sits inside a backup file. After you restore a backup, enter your
 ChargePoint password on the Hearth Brain page again. The history starts fresh.
 
+The shared key itself is not kept out of every backup: Home Assistant also keeps it in the
+Hearth Brain integration's settings, and Home Assistant backups include those. Keep your
+backups as private as your Home Assistant. The brain makes a new key when it starts without
+one, and sends it to Home Assistant, so a restored old key is replaced.
+
 Two small files **are** kept in backups, on purpose:
 
 - `signin.json` remembers when the brain last tried to sign in. With it, restoring a backup
-  can't reset the 5-tries-an-hour limit and get your account locked.
+  doesn't simply forget the 5-tries-an-hour limit.
 - `device.json` holds the brain's device ID. With it, ChargePoint keeps seeing the same device
   after a restore, not a new one.
+
+A restored `signin.json` is only as recent as its backup: sign-ins made after that backup are
+not in it, so for up to an hour the brain can under-count them. **After a restore, wait an hour
+before you enter the password again.**
+
+## Recovery
+
+The brain refuses to start, and the add-on stops at every start, when `device.json` or
+`brain.sqlite` under `/data` is damaged. It never replaces them on its own: a new
+`device.json` makes ChargePoint see a new device, and `brain.sqlite` is your history. The
+**Log** tab names the file in one line:
+`The brain could not open /data/<file> (…). If it is damaged: Stop the add-on, delete …`.
+
+To recover:
+
+1. **Stop** the add-on.
+2. Delete the file the log names. `/data` is the add-on's private folder, which the Samba
+   share doesn't show. Use the **Advanced SSH & Web Terminal** add-on with **Protection mode**
+   off, and run (for `brain.sqlite`, also remove `brain.sqlite-wal` and `brain.sqlite-shm`):
+
+   ```sh
+   docker run --rm -v /mnt/data/supervisor/addons/data/local_hearth_brain:/data alpine \
+     rm -f /data/device.json
+   ```
+
+   `local_hearth_brain` is the Supervisor's slug of the local add-on (the confirm step under
+   **Devices & services** shows it); use yours if it differs. On Home Assistant OS,
+   `/mnt/data/supervisor/addons/data/<slug>` is where the add-on's `/data` lives.
+3. **Start** the add-on again. It makes a new file.
+
+Never delete `signin.json`: it holds the sign-in history, so the 5-tries-an-hour limit still
+holds after the fix. A damaged `signin.json` is set aside by the brain itself, which then
+pauses signing in for an hour.
 
 ## Privacy and security
 
