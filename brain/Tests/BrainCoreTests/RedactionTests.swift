@@ -93,6 +93,26 @@ private func encodedForms(_ s: String) -> [String] {
         #expect(Redactor.scrub("sent bearer xyz987", secrets: []) == "sent bearer [redacted]")
     }
 
+    @Test func scrubMasksJSONAuthHeaders() {
+        #expect(Redactor.scrub(#"{"Authorization":"Basic dXNlcjpwYXNz","x":1}"#, secrets: []) ==
+            #"{"Authorization":"[redacted]","x":1}"#)
+        #expect(Redactor.scrub(#"{"authorization": "Bearer abc.def", "cp-session-token":"tok-1"}"#, secrets: []) ==
+            #"{"authorization": "[redacted]", "cp-session-token":"[redacted]"}"#)
+        #expect(Redactor.scrub(#"h {\"Authorization\":\"Basic dXNlcg==\"}"#, secrets: []) ==
+            #"h {\"Authorization\":\"[redacted]\"}"#)
+    }
+
+    @Test func scrubMasksPercentEncodedKeys() {
+        #expect(Redactor.scrub("q=coulomb_sess%3DUnreg123abc%3B%20Path%3D%2F", secrets: []) ==
+            "q=coulomb_sess%3D[redacted]%3B%20Path%3D%2F")
+        #expect(Redactor.scrub("b=username%3Dx%26password%3Dpa55word%26next%3D1", secrets: []) ==
+            "b=username%3Dx%26password%3D[redacted]%26next%3D1")
+        #expect(Redactor.scrub("c=auth-session%3dAS77%3b%20datadome%3DDD1", secrets: []) ==
+            "c=auth-session%3d[redacted]%3b%20datadome%3D[redacted]")
+        #expect(Redactor.scrub("d=%7B%22sessionId%22%3A%22abc123%22%7D", secrets: []) ==
+            "d=%7B%22sessionId%22%3A%22[redacted]%22%7D")
+    }
+
     @Test func scrubMasksAnyEmail() {
         #expect(Redactor.scrub("contact other.person@mail.example.org now", secrets: []) == "contact [redacted] now")
         #expect(Redactor.scrub("u=other.person%40mail.example.org&x", secrets: []) == "u=[redacted]&x")
@@ -121,6 +141,8 @@ private func encodedForms(_ s: String) -> [String] {
                                at: at + 2)
         try await store.append(.error("cookie coulomb_sess=\(session); body \(leaky)"), at: at + 3)
         try await store.append(.error("Set-Cookie: coulomb_sess=\(unregisteredCookie); Path=/"), at: at + 4)
+        try await store.append(.error("url ?c=coulomb_sess%3D\(unregisteredCookie)%3B {\"Authorization\":\"Basic \(unregisteredSession)\"}"),
+                               at: at + 4)
         try await store.append(.requestReceived(id: id, source: "dashboard", command: "signIn"), at: at + 5)
         try await store.append(.requestStep(id: id, label: "Sign in as \(unregisteredEmail)",
                                             detail: #"{"sessionId":"\#(unregisteredSession)"}"#, tone: "fail"),
@@ -146,11 +168,10 @@ private func encodedForms(_ s: String) -> [String] {
     private func expectNoneOnDisk(_ forms: [String], dir: StoreDir, when: String) throws {
         let files = dir.rawFiles()
         #expect(!files.isEmpty)
-        for file in files {
-            for form in forms {
-                #expect(!file.text.localizedCaseInsensitiveContains(form), "\(form) in \(file.name) \(when)")
-            }
+        let hits = files.flatMap { file in
+            forms.filter { file.text.localizedCaseInsensitiveContains($0) }.map { "\($0) in \(file.name)" }
         }
+        #expect(hits.isEmpty, "\(hits) \(when)")
     }
 
     @Test func storeReadsSecretsOnEveryAppend() async throws {

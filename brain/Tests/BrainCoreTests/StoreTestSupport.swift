@@ -69,6 +69,11 @@ func scalar(_ sql: String, path: String) throws -> Int64 {
     return try db.scalar(sql) as? Int64 ?? -1
 }
 
+func scalarStrings(_ sql: String, path: String) throws -> [String] {
+    let db = try Connection(path)
+    return try db.prepare(sql).compactMap { $0[0] as? String }
+}
+
 func permissions(of path: String) throws -> Int {
     let attributes = try FileManager.default.attributesOfItem(atPath: path)
     let value = attributes[.posixPermissions]

@@ -13,14 +13,16 @@ import SQLite
 ///   overwritten (`secure_delete`).
 /// - On open, any request still received or started becomes `dropped`, note "Brain restarted".
 ///
-/// Appends awaited one after another are stored in that order. Appends started concurrently may
-/// be stored in either order (the actor waits for the secret source between them).
+/// Appends are applied in the order they were called, even when several are waiting on the
+/// secret source at once (see `AppendQueue`). A bad event is refused to its caller before it is
+/// queued.
 public actor EventStore {
     private let db: Connection
     private let days: LocalDays
     private let secrets: @Sendable () async -> [String]
     /// The rules compiled for the last list `secrets` returned.
     private var rules: RedactionRules
+    private var queue = AppendQueue()
 
     /// How long a write waits for another connection's lock before failing.
     private static let busyTimeoutSeconds = 5.0
@@ -43,13 +45,26 @@ public actor EventStore {
         self.rules = rules
     }
 
-    /// Redacts, validates and records one event. Nothing is written when it throws.
+    /// Validates, redacts and records one event, in call order. Nothing is written when it
+    /// throws.
     public func append(_ e: BrainEvent, at: Date) async throws {
+        do {
+            try StoreVocabulary.validate(e)
+        } catch let error as EventStoreError {
+            throw error.scrubbed(by: rules)
+        }
+        let ticket = queue.enqueue(e, at: at)
         let current = await secrets()
         if current != rules.source { rules = RedactionRules(secrets: current) }
-        let clean = e.redacted(by: rules)
-        try StoreVocabulary.validate(clean)
-        try writer.write(clean, at: at)
+        // Secrets fetched after this append was called also cover every event queued before it.
+        for entry in queue.takeThrough(ticket) {
+            do {
+                try writer.write(entry.event.redacted(by: rules), at: entry.at)
+            } catch {
+                queue.record(error, for: entry.ticket)
+            }
+        }
+        if let failure = queue.takeFailure(for: ticket) { throw failure }
     }
 
     /// Requests newest first. `filter`: nil or "all", or `finished | failed | dropped`.

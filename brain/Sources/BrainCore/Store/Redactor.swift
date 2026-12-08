@@ -8,9 +8,10 @@ import Foundation
 ///    in any encoding a character can take: as written, percent-encoded (`%2B`, form `+` for a
 ///    space), JSON-escaped (`\/`, `\"`) or `\u00XX`-escaped, mixed freely, ignoring case.
 /// 2. **By name and shape**, whether or not anyone registered the value: what follows
-///    `coulomb_sess=`, `auth-session=`, `datadome=`, `password=`, the JSON fields `password`,
-///    `sessionId`, `ssoSessionId` (plain or inside escaped JSON), `cp-session-token:`,
-///    `Authorization:` and `Bearer `, and anything shaped like an email address.
+///    `coulomb_sess=`, `auth-session=`, `datadome=`, `password=` (also as `%3D`), the JSON fields
+///    `password`, `sessionId`, `ssoSessionId`, `Authorization`, `cp-session-token` (plain, inside
+///    escaped JSON, or percent-encoded), the headers `cp-session-token:` and `Authorization:`,
+///    `Bearer `, and anything shaped like an email address.
 ///
 /// Removing a little too much is always preferred to keeping a secret. Each rule first checks for
 /// a cheap literal clue (lower-cased bytes), so plain log lines skip the regexes.
@@ -140,25 +141,38 @@ struct KeyedRedaction {
         text.replacing(regex) { replacement($0.1) }
     }
 
-    private static let keyNames = ["password", "sessionid", "coulomb_sess", "auth-session", "datadome"]
+    /// Lower-cased clue words for the cookie/form rules and the JSON rules.
+    private static let cookieNames = ["password", "sessionid", "coulomb_sess", "auth-session", "datadome"]
+    private static let jsonNames = cookieNames + ["authorization", "cp-session-token"]
     private static let mask = Redactor.mask
 
-    static func makeRules() -> [KeyedRedaction] { [ 
+    static func makeRules() -> [KeyedRedaction] { [
         // coulomb_sess=..., auth-session=..., datadome=..., password=... (cookies, forms, URLs)
         KeyedRedaction(
-            clues: keyNames.map { $0 + "=" },
+            clues: cookieNames.map { $0 + "=" },
             regex: #/(?i)((?:coulomb_sess|auth-session|datadome|password|ssoSessionId|sessionId)=)[^;&\s"',]+/#,
             replacement: { $0 + mask }),
-        // "password": "...", "sessionId": 123 (JSON)
+        // coulomb_sess%3D...%3B (the same, percent-encoded once more); the value ends at an encoded
+        // separator (%3B ; %26 & %2C , %20 space %22 ").
         KeyedRedaction(
-            clues: keyNames.map { $0 + "\"" },
-            regex: #/(?i)("(?:password|ssoSessionId|sessionId|coulomb_sess|auth-session|datadome)"\s*:\s*)(?:"(?:[^"\\]|\\.)*"|[^,}\]\s]+)/#,
+            clues: cookieNames.map { $0 + "%3d" },
+            regex: #/(?i)((?:coulomb_sess|auth-session|datadome|password|ssoSessionId|sessionId)%3D)(?:(?!%3B|%26|%2C|%20|%22)[^;&\s"',])+/#,
+            replacement: { $0 + mask }),
+        // "password": "...", "sessionId": 123, "Authorization": "Basic ..." (JSON)
+        KeyedRedaction(
+            clues: jsonNames.map { $0 + "\"" },
+            regex: #/(?i)("(?:password|ssoSessionId|sessionId|coulomb_sess|auth-session|datadome|authorization|cp-session-token)"\s*:\s*)(?:"(?:[^"\\]|\\.)*"|[^,}\]\s]+)/#,
             replacement: { $0 + "\"" + mask + "\"" }),
         // {\"sessionId\":\"...\"} (JSON inside a JSON string)
         KeyedRedaction(
-            clues: keyNames.map { $0 + "\\\"" },
-            regex: #/(?i)(\\"(?:password|ssoSessionId|sessionId|coulomb_sess|auth-session|datadome)\\"\s*:\s*)(?:\\"(?:[^\\]|\\[^"])*\\"|[^,}\]\s\\]+)/#,
+            clues: jsonNames.map { $0 + "\\\"" },
+            regex: #/(?i)(\\"(?:password|ssoSessionId|sessionId|coulomb_sess|auth-session|datadome|authorization|cp-session-token)\\"\s*:\s*)(?:\\"(?:[^\\]|\\[^"])*\\"|[^,}\]\s\\]+)/#,
             replacement: { $0 + "\\\"" + mask + "\\\"" }),
+        // %22sessionId%22%3A%22...%22 (JSON percent-encoded into a URL or form)
+        KeyedRedaction(
+            clues: jsonNames.map { $0 + "%22" },
+            regex: #/(?i)(%22(?:password|ssoSessionId|sessionId|coulomb_sess|auth-session|datadome|authorization|cp-session-token)%22(?:%20)*%3A(?:%20)*)(?:%22(?:(?!%22).)*%22|(?:(?!%2C|%7D|%26)[^&\s])+)/#,
+            replacement: { $0 + "%22" + mask + "%22" }),
         // cp-session-token: ..., Authorization: ... (headers, to the end of the line)
         KeyedRedaction(
             clues: ["cp-session-token", "authorization"],

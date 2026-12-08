@@ -1,6 +1,6 @@
 import Foundation
 
-/// Why the event store refused a call. Values are already redacted.
+/// Why the event store refused a call. Values the caller passed in are redacted.
 public enum EventStoreError: Error, Equatable, Sendable {
     case invalidSource(String)
     case invalidCommand(String)
@@ -14,6 +14,22 @@ public enum EventStoreError: Error, Equatable, Sendable {
     case walUnavailable(String)
     /// A stored request id is not a UUID (the database was edited outside the brain).
     case corruptRequestID(String)
+}
+
+extension EventStoreError {
+    /// The same error with any text it carries redacted.
+    func scrubbed(by rules: RedactionRules) -> EventStoreError {
+        let scrub = { (text: String) in Redactor.scrub(text, rules: rules) }
+        switch self {
+        case let .invalidSource(value): return .invalidSource(scrub(value))
+        case let .invalidCommand(value): return .invalidCommand(scrub(value))
+        case let .invalidTone(value): return .invalidTone(scrub(value))
+        case let .invalidOutcome(value): return .invalidOutcome(scrub(value))
+        case let .invalidFilter(value): return .invalidFilter(scrub(value))
+        case let .corruptRequestID(value): return .corruptRequestID(scrub(value))
+        case .invalidLimit, .cannotCreateFile, .walUnavailable: return self
+        }
+    }
 }
 
 /// The words the store accepts, mirroring ha-dashboard's `brainTypes.ts` unions.

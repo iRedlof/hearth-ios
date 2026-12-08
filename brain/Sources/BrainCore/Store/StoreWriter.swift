@@ -137,7 +137,9 @@ struct StoreWriter {
 
     /// Deletes events, requests (their steps go with them through the foreign-key cascade) and
     /// ended sessions older than `cutoff`. `daily_totals` (with each day's last sign-in) is kept
-    /// forever; an open session is kept however old it is. `secure_delete` overwrites the rows.
+    /// forever; an open session is kept however old it is. `secure_delete` overwrites the rows and
+    /// the closing checkpoint empties the WAL, so pruned text leaves the disk without the caller
+    /// doing anything more.
     func prune(olderThan cutoff: Date) throws {
         let cutoffMs = cutoff.unixMs
         let oldRequests = RequestsTable.table.filter(RequestsTable.at < cutoffMs)
@@ -146,6 +148,9 @@ struct StoreWriter {
             try db.run(EventsTable.table.filter(EventsTable.at < cutoffMs).delete())
             try db.run(SessionsTable.table.filter(SessionsTable.endAt < cutoffMs).delete())
         }
+        // secure_delete overwrites the rows in the pages, but the WAL still holds the old page
+        // images; a TRUNCATE checkpoint copies the clean pages home and empties the WAL.
+        try db.run("PRAGMA wal_checkpoint(TRUNCATE)")
     }
 
     // MARK: - Sessions
