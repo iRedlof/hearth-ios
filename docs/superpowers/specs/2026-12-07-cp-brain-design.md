@@ -302,6 +302,7 @@ sign-off before it's built):
 1. **Answered (tested 2026-12-07 22:37):** a password sign-in from the Mac did **not** sign out the owner's ChargePoint
    app (it was closed, reopened and refreshed, and stayed signed in). Sessions are not exclusive, so the brain uses its
    own device identity (its own `udid`, kept in `/data`), and "use the ChargePoint app" stays a valid fallback.
+   The other direction holds too: the 22:21 test session still answered 200 on both hosts at 22:41, after the 22:37 sign-in.
 2. **Answered (owner, 2026-12-07):** once the brain is set up, the iPhone gets ChargePoint **only through the brain**.
    No phone sign-in at all, and the card, widget and Live Activity show the brain's data. **Android is unchanged**
    ("it's working great right now").
