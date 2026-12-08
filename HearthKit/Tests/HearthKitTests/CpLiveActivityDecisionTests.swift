@@ -34,8 +34,53 @@ final class CpLiveActivityDecisionTests: XCTestCase {
         XCTAssertEqual(decide(state("ACCEPT_PENDING"), current: nil), .start(try content("ACCEPT_PENDING")))
     }
 
-    func testInLineWithoutAutoDoesNotStartIt() {
-        XCTAssertEqual(decide(state("WAITING", auto: false), current: nil), .none)
+    /// A plain Join (or a join in ChargePoint's own app) puts the person in line with Auto off:
+    /// the activity starts all the same, showing Auto off.
+    func testInLineWithoutAutoStartsIt() throws {
+        let expected = try XCTUnwrap(cpLiveContent(state("WAITING", auto: false)))
+        XCTAssertFalse(expected.autoOn)
+        XCTAssertEqual(decide(state("WAITING", auto: false), current: nil), .start(expected))
+    }
+
+    /// Every waitlist phase starts it, with Auto on and with Auto off.
+    func testEveryWaitlistPhaseStartsItWithAutoOnOrOff() throws {
+        let phases: [String: CpLivePhase] = ["WAITING": .inLine, "PENDING": .inLine, "ACCEPT_PENDING": .offer,
+                                             "PENDING_PLUG_IN": .held, "PASS": .snoozed, "PENDING_PLUG_OUT": .done]
+        for (status, phase) in phases {
+            for auto in [true, false] {
+                let s = state(status, auto: auto)
+                XCTAssertTrue(cpLiveShouldStart(s), "\(status) auto \(auto)")
+                guard case .start(let c) = decide(s, current: nil) else {
+                    XCTFail("\(status) auto \(auto): expected a start"); continue
+                }
+                XCTAssertEqual(c.phase, phase, status)
+                XCTAssertEqual(c.autoOn, auto, status)
+            }
+        }
+    }
+
+    /// With Auto off nobody answers an offer for the person: the activity carries Accept and Snooze.
+    func testAnOfferWithAutoOffShowsAcceptAndSnooze() throws {
+        let c = try XCTUnwrap(cpLiveContent(state("ACCEPT_PENDING", auto: false)))
+        XCTAssertFalse(c.autoOn)
+        XCTAssertEqual(c.keys.map(\.label), ["Accept", "Snooze"])
+    }
+
+    func testAProcessThatCannotStartOneLeavesItForTheAppWithAutoOff() {
+        XCTAssertEqual(decide(state("WAITING", auto: false), current: nil, canStart: false), .none)
+    }
+
+    /// The end rules are unchanged by Auto: leaving ends it at once with Auto off too.
+    func testLeavingWithAutoOffEndsItAtOnce() throws {
+        let waiting = try XCTUnwrap(cpLiveContent(state("WAITING", auto: false)))
+        XCTAssertEqual(decide(state(nil, auto: false), current: waiting), .end(final: nil))
+    }
+
+    func testChargingWithoutAWaitlistStartsNothing() {
+        let session = CpCharging(sessionId: 9, powerKw: 6.6, energyKwh: 7.4, minutes: 65, canStop: true,
+                                 miles: 24, vehicle: nil, charger: "SEA41 - 29 P3")
+        XCTAssertFalse(cpLiveShouldStart(state(nil, charging: session)))
+        XCTAssertFalse(cpLiveShouldStart(state(nil, auto: false, charging: session)))
     }
 
     func testAProcessThatCannotStartOneLeavesItForTheApp() {
@@ -98,7 +143,8 @@ final class CpLiveActivityDecisionTests: XCTestCase {
 
     func testShouldStartAndShouldEnd() {
         XCTAssertTrue(cpLiveShouldStart(state("WAITING")))
-        XCTAssertFalse(cpLiveShouldStart(state("WAITING", auto: false)))
+        XCTAssertTrue(cpLiveShouldStart(state("WAITING", auto: false)))
+        XCTAssertFalse(cpLiveShouldStart(state(nil)))
         XCTAssertTrue(cpLiveShouldEnd(state(nil)))
         XCTAssertTrue(cpLiveShouldEnd(state("WAITING", signedOut: true)))
         XCTAssertFalse(cpLiveShouldEnd(state("ACCEPT_PENDING")))

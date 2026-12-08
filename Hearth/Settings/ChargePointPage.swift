@@ -26,6 +26,9 @@ struct ChargePointPage: View {
     /// "Car's plug holds snooze": the switch, and the car it reads (named from Home Assistant).
     @State private var plugOn = CpPlugStore.enabled(HaConfigStore.load())
     @State private var carName: String?
+    /// Live Activities turned off for Hearth: the note under Waitlist. Read again on coming back
+    /// from Settings.
+    @State private var liveActivitiesOff = !CpLiveActivityController.activitiesEnabled
     @FocusState private var nameFocused: Bool
 
     let runtime: any SettingsRuntime
@@ -56,6 +59,7 @@ struct ChargePointPage: View {
                 // Connected. Sign out is in the Sign-in row's sheet; diagnostics behind the ? key.
                 accountGroup
                 waitlistGroup
+                if liveActivitiesOff { liveActivitiesOffNote }
                 widgetGroup
             }
         }
@@ -89,6 +93,7 @@ struct ChargePointPage: View {
         // app becoming active instead.)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             cp = runtime.loadCp()
+            liveActivitiesOff = !CpLiveActivityController.activitiesEnabled
         }
         .onAppear {
             editID = UUID()
@@ -524,6 +529,17 @@ struct ChargePointPage: View {
         }
     }
 
+    /// Live Activities are off for Hearth: say where to turn them on, with a way there.
+    @ViewBuilder
+    private var liveActivitiesOffNote: some View {
+        HearthFootnote(cpLiveActivitiesOffNote, icon: "rectangle.badge.xmark")
+        Button("Open Settings") {
+            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        }
+        .hearthInkSmall()
+        .padding(.horizontal, HearthMetrics.groupInset)
+    }
+
     // MARK: - Diagnostics
 
     private var diagnosticsInput: CpDiagnosticsInput {
@@ -547,6 +563,7 @@ struct ChargePointPage: View {
             lastUnauthorized: cp.lastUnauthorized,
             hoursSinceRenewal: cpHoursSinceRenewal(renewedAtMs: session.renewedAt, now: Date()),
             liveActivityFromWidget: CpLiveDiagnostics.load(),
+            liveActivityStart: CpLiveDiagnostics.loadStart(),
             appVersion: info?["CFBundleShortVersionString"] as? String ?? "—",
             build: info?["CFBundleVersion"] as? String ?? "—"
         )

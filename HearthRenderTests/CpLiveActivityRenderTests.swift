@@ -16,6 +16,20 @@ final class CpLiveActivityRenderTests: XCTestCase {
     func testOfferOnTheIslandAndLockScreen() { capture("offer") }
     func testHeldOnTheIslandAndLockScreen() { capture("held") }
 
+    /// The ChargePoint page's note under Waitlist when Live Activities are off for Hearth
+    /// (`-cpLiveActivitiesOff` reads them as off).
+    func testLiveActivitiesOffNoteOnTheChargePointPage() {
+        let app = Render.launch(["-cpPage", "-cpLiveActivitiesOff"], appearance: .dark, demoHouse: false)
+        Render.settle(2)
+        XCTAssertTrue(app.staticTexts[cpLiveOffNote].waitForExistence(timeout: 5), "the note is on the page")
+        Render.scrollView(app).swipeUp(velocity: .slow)
+        Render.settle(1.5)
+        Render.shot("cp-page__live-activities-off", group: "cp-live-activity", reached: "-cpPage -cpLiveActivitiesOff, scroll",
+                    shows: "ChargePoint page, Live Activities off note", source: "fixture (mock runtime)")
+    }
+
+    private let cpLiveOffNote = "Live Activities are off for Hearth · Settings → Hearth → Live Activities"
+
     private func capture(_ phase: String) {
         Render.launch(["-cpLiveStart", phase], appearance: .dark, demoHouse: false)
         Render.settle(3)
