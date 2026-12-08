@@ -10,6 +10,9 @@ public enum WatchOnlyApplied: Sendable, Equatable {
     /// Watch-only on is in force, but settings.json could not be saved and was set aside: a
     /// restart is watch-only with the other settings back at their defaults.
     case notSavedRestartHasDefaults
+    /// Off that a newer watch-only request overtook while it waited: it wrote nothing, and the
+    /// newer request decides.
+    case superseded
 }
 
 /// Why a watch-only command is refused before it is received.
@@ -56,6 +59,7 @@ extension BrainRuntime {
             case .saved: return .finished(on ? WatchOnlyNotes.on : WatchOnlyNotes.off)
             case .whenStarted: return .finished(WatchOnlyNotes.onWhenStarted)
             case .notSavedRestartHasDefaults: return .finished(WatchOnlyNotes.onRestartHasDefaults)
+            case .superseded: return .finished(WatchOnlyNotes.superseded)
             }
         } catch is BrainStarting {
             return .failed(WatchOnlyNotes.starting)
@@ -107,6 +111,7 @@ enum WatchOnlyNotes {
     static let onNotSaved = "Watch-only is on now, but a restart may turn it off; check the add-on log"
     static let offNotSaved = "Watch-only stays on: the change couldn't be saved"
     static let starting = "The brain is starting; try again shortly"
+    static let superseded = "A newer watch-only request replaced this one"
 }
 
 /// The owner-facing words for an action's outcome.

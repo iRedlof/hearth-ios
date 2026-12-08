@@ -577,7 +577,7 @@ import Testing
 
     /// No run, then a run started while the save waits on a newer brain's file being set aside:
     /// the check is made after that suspension, right before the write.
-    @Test func aRunStartedDuringTheSaveStillRefusesTheLocation() async throws {
+    @Test func aRunAskedForDuringTheSaveWaitsForIt() async throws {
         let h = try await Self.harness()
         defer { h.cleanup() }
         // A newer brain's settings.json: the first save sets it aside first (a suspension).
@@ -585,12 +585,21 @@ import Testing
         await h.runtime.runtime.tick()
         let id = try await h.test { client in try #require(try await Self.discover(client).first).id }
         let runtime = h.runtime.runtime
-        await runtime.setSettingsAsideHook { try? await Self.startRun(h) }
-        await #expect(throws: SettingsChangeError.runActive) {
-            _ = try await runtime.changeSettings(SettingsChange(location: .offered(id: id), acceptMode: nil, alerts: nil))
+        let started = RunTaskBox()
+        await runtime.setSettingsAsideHook {
+            // Settings and run writes run one at a time, in call order: the run waits.
+            started.task = Task { try await Self.startRun(h) }
+            _ = await eventually { await runtime.keptFilesWaiting == 1 }
+            #expect(await runtime.runRecord == nil, "no run while the save runs")
         }
-        #expect(await runtime.settings.location == nil)
-        #expect(await runtime.runRecord != nil)
+        _ = try await runtime.changeSettings(SettingsChange(location: .offered(id: id), acceptMode: nil, alerts: nil))
+        #expect(await runtime.settings.location != nil, "no run was active at the save's check")
+        try await #require(started.task).value
+        #expect(await runtime.runRecord != nil, "the run then starts")
+        // The location now holds for the run (ruling R24).
+        await #expect(throws: SettingsChangeError.runActive) {
+            _ = try await runtime.changeSettings(SettingsChange(location: .clear, acceptMode: nil, alerts: nil))
+        }
     }
 
     /// An id the brain never offered (or offered over an hour ago, or before a restart) is a
@@ -736,4 +745,11 @@ private actor StationsGate {
 private func jsonValue(_ data: Data?) throws -> NSDictionary? {
     guard let data else { return nil }
     return try JSONSerialization.jsonObject(with: data) as? NSDictionary
+}
+
+/// The run start a test hook launched.
+final class RunTaskBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: Task<Void, Error>?
+    var task: Task<Void, Error>? { get { lock.withLock { kept } } set { lock.withLock { kept = newValue } } }
 }

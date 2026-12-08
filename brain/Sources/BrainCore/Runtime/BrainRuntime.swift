@@ -96,6 +96,9 @@ public actor BrainRuntime {
     var keptFilesLoaded = false
     /// Watch-only on was asked for before boot: applied right after the files are loaded.
     var pendingWatchOnlyOn = false
+    /// How many watch-only requests have been made: an off that a newer one overtook while it
+    /// waited for its turn writes nothing (`setWatchOnly`).
+    var watchOnlyRequests = 0
     /// Boot found a newer brain's settings.json / run.json: the first save keeps it as `.newer`.
     var settingsNewerOnDisk = false
     var runNewerOnDisk = false
@@ -143,8 +146,10 @@ public actor BrainRuntime {
     /// What Auto and the run keep in memory between readings (`BrainRuntime+Auto.swift`).
     var auto = AutoState()
 
-    private var gateBusy = false
-    private var gateWaiters: [CheckedContinuation<Void, Never>] = []
+    private var gate = FIFOGate()
+    /// Every settings.json / run.json change, one at a time in call order
+    /// (`keptFilesExclusively`).
+    private var keptFilesGate = FIFOGate()
     private var nap: Task<Void, Error>?
     /// A `wakeEarly()` that came while no nap was running (during a tick): the next sleep is
     /// skipped, so the wake is never lost.
@@ -285,23 +290,24 @@ public actor BrainRuntime {
 
     /// Runs `body` with no other `exclusively` body running, in call order.
     func exclusively<T: Sendable>(_ body: () async throws -> T) async rethrows -> T {
-        if gateBusy {
-            await withCheckedContinuation { gateWaiters.append($0) }
-        } else {
-            gateBusy = true
-        }
-        defer { leaveGate() }
+        if !gate.claim() { await withCheckedContinuation { gate.wait($0) } }
+        defer { gate.leave() }
         return try await body()
     }
 
-    /// Hands the gate to the next waiter (it stays busy) or frees it.
-    private func leaveGate() {
-        if gateWaiters.isEmpty {
-            gateBusy = false
-        } else {
-            gateWaiters.removeFirst().resume()
-        }
+    /// Runs `body` with no other settings.json / run.json change running, in call order. Each
+    /// change reads the state it changes inside its body, so a change that suspends (a file set
+    /// aside, a log line) can never be overtaken by a later one and then write a stale value
+    /// over it. Separate from `exclusively`, so a step under that gate can still save. Never
+    /// nested.
+    func keptFilesExclusively<T: Sendable>(_ body: () async throws -> T) async rethrows -> T {
+        if !keptFilesGate.claim() { await withCheckedContinuation { keptFilesGate.wait($0) } }
+        defer { keptFilesGate.leave() }
+        return try await body()
     }
+
+    /// Changes waiting for `keptFilesExclusively` (a test seam).
+    var keptFilesWaiting: Int { keptFilesGate.waiting }
 
     // MARK: - Recording
 
@@ -336,5 +342,33 @@ public actor BrainRuntime {
     func visibleAlert(health: SignInHealth?) -> String? {
         guard let lastAlert, Self.signInAlerts.contains(lastAlert) else { return lastAlert }
         return health == .signedIn || health == .noCredentials ? nil : lastAlert
+    }
+}
+
+/// A first-in, first-out gate for an actor's async bodies: one holds it at a time; the others
+/// wait in call order. Not thread-safe by itself: the owning actor isolates it.
+struct FIFOGate {
+    private var busy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    var waiting: Int { waiters.count }
+
+    /// Takes the gate when it is free; false: the caller must `wait`.
+    mutating func claim() -> Bool {
+        guard !busy else { return false }
+        busy = true
+        return true
+    }
+
+    /// Queues a caller; it holds the gate when resumed.
+    mutating func wait(_ waiter: CheckedContinuation<Void, Never>) { waiters.append(waiter) }
+
+    /// Hands the gate to the next waiter (it stays busy) or frees it.
+    mutating func leave() {
+        if waiters.isEmpty {
+            busy = false
+        } else {
+            waiters.removeFirst().resume()
+        }
     }
 }
