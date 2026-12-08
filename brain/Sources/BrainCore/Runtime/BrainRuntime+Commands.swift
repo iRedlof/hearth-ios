@@ -73,10 +73,7 @@ extension BrainRuntime {
         let text: String
         switch outcome {
         case .finished(let note): text = finishedAlert(action, note: note)
-        case .failed(let note):
-            let verb = ActionAlerts.verb(action)
-            text = actionCallSent ? "Couldn't \(verb) — check the ChargePoint app"
-                : "Couldn't \(verb): \(ActionAlerts.sentenceCase(note))"
+        case .failed(let note): text = ActionAlerts.failed(action, note: note, sent: actionCallSent)
         }
         actionAlert = text
         await log.info("Owner told: \(text)")
@@ -117,6 +114,17 @@ enum ActionAlerts {
     /// The phases where an accepted offer waits for the plug.
     static let plugInPhases: Set<String> = ["PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN"]
 
+    /// A failed action. Before any send: the reason. After one: ChargePoint's reason when it is
+    /// plain words, else "check the ChargePoint app" (an unconfirmed reply, or a status code).
+    static func failed(_ action: CpOwnedAction, note: String, sent: Bool) -> String {
+        let verb = verb(action)
+        guard sent else { return "Couldn’t \(verb): \(sentenceCase(note))" }
+        guard note != ActionNotes.uncertain, !note.contains(where: \.isNumber) else {
+            return "Couldn’t \(verb) — check the ChargePoint app"
+        }
+        return "Couldn’t \(verb) — \(sentenceCase(note))"
+    }
+
     static func verb(_ action: CpOwnedAction) -> String {
         switch action {
         case .join: "join"
@@ -124,8 +132,8 @@ enum ActionAlerts {
         case .accept: "accept"
         case .snooze: "snooze"
         case .unsnooze: "rejoin"
-        case .still: "say you're still here"
-        case .done: "say you're done"
+        case .still: "say you’re still here"
+        case .done: "say you’re done"
         case .stop: "stop"
         case .resume: "resume"
         case .legacy: "act"

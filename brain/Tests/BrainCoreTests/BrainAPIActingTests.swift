@@ -142,7 +142,7 @@ import Testing
         }
         #expect(h.runtime.stub.actionRequests.isEmpty)
         let snapshot = await h.runtime.runtime.snapshot()
-        #expect(snapshot.alert == "Couldn't accept: the offer changed — check again")
+        #expect(snapshot.alert == "Couldn’t accept: the offer changed — check again")
     }
 
     @Test func theShownTargetIsSent() async throws {
@@ -251,8 +251,52 @@ import Testing
         #expect(try await post(h, body("accept", id: unsure.uuidString)).0 == .accepted)
         _ = try await runQueued(h, unsure)
         let text = try #require(try await snapshotAlert(h))
-        #expect(text == "Couldn't accept — check the ChargePoint app")
+        #expect(text == "Couldn’t accept — check the ChargePoint app")
         #expect(!text.contains("500") && !text.contains(StubActionBodies.offerToken))
+    }
+
+    /// The previous command's sent call never colours the next one's alert: a leave refused at a
+    /// gate after a sent join says nothing was sent.
+    @Test func aGateRefusalAfterASentActionSaysNothingWasSent() async throws {
+        let h = try await actingAPI()
+        defer { h.cleanup() }
+        let consumer = consume(h)
+        defer { consumer.cancel() }
+        h.runtime.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        let join = UUID()
+        #expect(try await post(h, body("join", id: join.uuidString)).0 == .accepted)
+        #expect(try await runQueued(h, join).outcome == "finished")
+        try await h.runtime.runtime.setWatchOnly(true)
+
+        // Past the API's gate (queued directly), so the runtime's gate refuses it.
+        let leave = BrainCommand(requestId: UUID(), source: .dashboard, kind: .leave)
+        #expect(try await h.runtime.runtime.acceptCommand(leave))
+        #expect(await h.commands.reserve())
+        await h.commands.enqueue(leave)
+        #expect(try await runQueued(h, leave.requestId).outcome == "failed")
+        #expect(h.runtime.stub.count(.leave) == 0)
+        #expect(try await snapshotAlert(h) == "Couldn’t leave: watch-only is on; nothing was sent to ChargePoint")
+    }
+
+    /// ChargePoint's own plain reason for a refusal is kept; a status code never reaches the owner.
+    @Test func aRefusalAfterTheSendKeepsAPlainReason() async throws {
+        let h = try await actingAPI()
+        defer { h.cleanup() }
+        let consumer = consume(h)
+        defer { consumer.cancel() }
+        h.runtime.stub.setDefault(.userStatus, .http(200, body: StubBodies.acceptPending))
+        h.runtime.stub.setDefault(.accept, .http(200, body: StubActionBodies.declined))
+        let declined = UUID()
+        #expect(try await post(h, body("accept", id: declined.uuidString)).0 == .accepted)
+        #expect(try await runQueued(h, declined).note == CP_REFUSED)
+        #expect(try await snapshotAlert(h) == "Couldn’t accept — ChargePoint refused the request")
+
+        // A 401 on the new session too: the note names the code, the alert does not.
+        h.runtime.stub.setDefault(.accept, .http(401, body: "{}"))
+        let lapsed = UUID()
+        #expect(try await post(h, body("accept", id: lapsed.uuidString)).0 == .accepted)
+        #expect(try await runQueued(h, lapsed).note == "ChargePoint replied 401")
+        #expect(try await snapshotAlert(h) == "Couldn’t accept — check the ChargePoint app")
     }
 
     // MARK: - Helpers

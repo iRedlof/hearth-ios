@@ -83,7 +83,7 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     /// False until the system clock is NTP-synchronized (no ChargePoint call is made before).
     public let clockSynced: Bool
     /// The last alert the brain raised (phase 1 has no push), else how the owner's last action
-    /// ended ("Joined MG1", "Couldn't accept — check the ChargePoint app").
+    /// ended ("Joined MG1", "Couldn’t accept — check the ChargePoint app").
     public let alert: String?
     /// Set when the event store could not be read; the store's figures are then zero.
     public let storeProblem: String?

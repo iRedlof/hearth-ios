@@ -61,6 +61,8 @@ extension BrainRuntime {
     /// reply rules (a 401 signs in again and starts over once), and a re-read after any send.
     /// Records every call as a step; the caller finishes the row. Must run under the gate.
     func perform(_ command: BrainCommand) async -> RequestOutcome {
+        // First, so a gate refusal below never inherits the previous command's sent call.
+        actionCallSent = false
         guard let action = command.kind.action else { return .failed(ActionNotes.notAction) }
         guard actsAllowed else { return await refuseWatchOnly(command) }
         var snoozeSeconds = CP_AUTO_SNOOZE_SECONDS
@@ -77,7 +79,6 @@ extension BrainRuntime {
                 + "(an older client): the offer is not checked against what the owner was shown")
         }
         actionRequest = command.requestId
-        actionCallSent = false
         defer { actionRequest = nil }
         return await attempt(action, command: command, snoozeSeconds: snoozeSeconds)
     }
