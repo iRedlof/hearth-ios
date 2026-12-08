@@ -196,6 +196,27 @@ import Testing
         #expect(await h.runtime.runRecord?.run.failedReason == AutoNotes.noRetry)
     }
 
+    /// A run that ends while an Auto step is in flight stays ended: the step's result is merged
+    /// at its turn in the write order and finds no run, so it never brings one back.
+    @Test func aRunEndedDuringAStepIsNotBroughtBack() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        let runtime = h.runtime
+        await runtime.setActionSendHook { _ = try? await runtime.endRun() }
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 600)))
+
+        await h.runFor(40)
+
+        #expect(h.stub.count(.accept) == 1)
+        #expect(try await h.autoRows().map(\.outcome) == ["finished"])
+        #expect(await runtime.runRecord == nil, "the ended run is not resurrected")
+        #expect(!FileManager.default.fileExists(atPath: h.file("run.json").path))
+        #expect(h.logs.lines.contains { $0.contains("Not saved: the run it was for has ended") })
+        await runtime.setActionSendHook(nil)
+        await h.runFor(120)
+        #expect(h.stub.count(.accept) == 1, "no run, no Auto")
+    }
+
     // MARK: - Restart (Review Focus 4)
 
     @Test func runResumesAfterRestart() async throws {

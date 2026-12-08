@@ -115,17 +115,18 @@ extension BrainRuntime {
         guard let record = runRecord else { return }
         auto.parkedTarget = nil
         auto.unsent = nil
-        var run = cpAfterManual(record.run, command, true)
         let answered: Set<String> = switch command {
         case .accept: ["ACCEPT_PENDING"]
         case .snooze: CP_HELD.union(["ACCEPT_PENDING"])
         default: []
         }
-        if let identity = auto.lastIdentity, answered.contains(identity.phase) {
-            run = cpRecordAutoFailure(run, identity.phase, identity.deadlineMs, AutoNotes.acted)
-            auto.parkedTarget = identity.sameTargetKey
+        let still = auto.lastIdentity.flatMap { answered.contains($0.phase) ? $0 : nil }
+        if let still { auto.parkedTarget = still.sameTargetKey }
+        _ = await keepRun(started: record.startedAt) { current in
+            let folded = cpAfterManual(current, command, true)
+            guard let still else { return folded }
+            return cpRecordAutoFailure(folded, still.phase, still.deadlineMs, AutoNotes.acted)
         }
-        _ = await keepRun(run)
     }
 
     // MARK: - Auto on / off
@@ -146,7 +147,10 @@ extension BrainRuntime {
         let now = clock.now()
         let note = actsAllowed ? AutoNotes.on : AutoNotes.onWatchOnly
         if let record = runRecord {
-            guard await keepRun(Self.resumed(record.run, at: epochMs(now))) else { return .failed(AutoNotes.notSaved) }
+            let nowMs = epochMs(now)
+            guard await keepRun(started: record.startedAt, { Self.resumed($0, at: nowMs) }) else {
+                return .failed(AutoNotes.notSaved)
+            }
             auto.unsent = nil
             planRunReads(readAt: now)
             return .finished(note)
@@ -175,10 +179,12 @@ extension BrainRuntime {
             await finishRun("Auto off with no place in line")
             return .finished(AutoNotes.offEnded)
         }
-        let paused = cpPauseRun(record.run)
-        guard await keepRun(paused) else {
-            // Off holds in memory even so: nothing acts for this run until a restart.
-            runRecord = RunRecord(run: paused, startedAt: record.startedAt, source: record.source, device: record.device)
+        guard await keepRun(started: record.startedAt, cpPauseRun) else {
+            // Off holds in memory even so (for this run only): nothing acts for it until a restart.
+            if let current = runRecord, current.startedAt == record.startedAt {
+                runRecord = RunRecord(run: cpPauseRun(current.run), startedAt: current.startedAt,
+                                      source: current.source, device: current.device)
+            }
             return .finished(AutoNotes.offNotSaved)
         }
         return .finished(AutoNotes.off)
@@ -196,9 +202,14 @@ extension BrainRuntime {
         _ = await saveNewRun(CpRun(startedAt: epochMs(now)), source: source, at: now)
     }
 
+    /// Starts a run, only when there is none at its turn in the write order.
     private func saveNewRun(_ run: CpRun, source: BrainRequestSource, at now: Date) async -> Bool {
+        let record = RunRecord(run: run, startedAt: now, source: source.rawValue, device: nil)
         do {
-            try await saveRun(RunRecord(run: run, startedAt: now, source: source.rawValue, device: nil))
+            guard try await updateRun({ $0 == nil ? record : nil }) != nil else {
+                await log.info("A run was already kept; it goes on")
+                return false
+            }
         } catch {
             await log.error("The run could not be started (\(error)); there is no run")
             return false
@@ -222,16 +233,30 @@ extension BrainRuntime {
         await log.info("Run ended: \(why)")
     }
 
-    /// Saves `run` into the kept run record. Returns false when there is no run or the save failed.
-    func keepRun(_ run: CpRun) async -> Bool {
-        guard let record = runRecord else { return false }
-        guard run != record.run else { return true }
+    /// Saves `change` applied to the run in force at its turn in the write order, and only while
+    /// that is still the run that started at `started`: a change built before a suspension never
+    /// brings back a run that ended (or was replaced) meanwhile. Returns false when that run is
+    /// gone or the save failed; true when saved or nothing changed.
+    func keepRun(started: Date, _ change: (CpRun) -> CpRun) async -> Bool {
+        var unchanged = false
+        var gone = false
         do {
-            try await saveRun(RunRecord(run: run, startedAt: record.startedAt, source: record.source,
-                                        device: record.device))
-            return true
+            let saved = try await updateRun { current in
+                guard let current, current.startedAt == started else {
+                    gone = true
+                    return nil
+                }
+                let next = change(current.run)
+                guard next != current.run else {
+                    unchanged = true
+                    return nil
+                }
+                return RunRecord(run: next, startedAt: current.startedAt, source: current.source, device: current.device)
+            }
+            if gone { await log.info("Not saved: the run it was for has ended") }
+            return saved != nil || unchanged
         } catch {
-            await log.error("Auto's run could not be saved (\(error))")
+            await log.error("The run could not be saved (\(error))")
             return false
         }
     }

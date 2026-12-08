@@ -28,7 +28,7 @@ extension BrainRuntime {
     }
 
     private func autoStep(_ observation: CpObservation, at now: Date) async {
-        guard var run = runRecord?.run, run.armed else { return }
+        guard let started = runRecord?.startedAt, var run = runRecord?.run, run.armed else { return }
         guard await autoMayStep(observation) else { return }
         let identity = observation.identity
         var changed = false
@@ -51,24 +51,26 @@ extension BrainRuntime {
                                 chargerKnown: cpChargerKnown(deviceId: identity.deviceID, port: identity.port))
         switch step {
         case .accept, .snooze:
-            if changed, !(await keepRun(run)) { return }
-            await act(step, run: run, on: identity)
+            if changed, !(await keepRun(started: started, { [run] _ in run })) { return }
+            await act(step, run: run, started: started, on: identity)
         case .alert(let alert, let updated):
-            if await keepRun(updated) { await autoAlert(alert, identity) }
+            if await keepRun(started: started, { _ in updated }) { await autoAlert(alert, identity) }
         case .done:
             run.armed = false
-            if await keepRun(run) { await autoAlert(.done, identity) }
+            if await keepRun(started: started, { [run] _ in run }) { await autoAlert(.done, identity) }
         case .wakeAt(let ms):
             if let schedule { self.schedule = schedule.withNextMap(min(schedule.nextMap, Self.date(ms: ms))) }
             // The offer is announced once, when the accept is first scheduled (iPhone parity).
             if identity.phase == "ACCEPT_PENDING", !run.offerPushed {
                 run.offerPushed = true
-                if await keepRun(run) { await autoAlert(run.snoozeUsed ? .secondOffer : .offer, identity) }
+                if await keepRun(started: started, { [run] _ in run }) {
+                    await autoAlert(run.snoozeUsed ? .secondOffer : .offer, identity)
+                }
             } else if changed {
-                _ = await keepRun(run)
+                _ = await keepRun(started: started) { [run] _ in run }
             }
         case .idle:
-            if changed { _ = await keepRun(run) }
+            if changed { _ = await keepRun(started: started) { [run] _ in run } }
         }
     }
 
@@ -126,7 +128,7 @@ extension BrainRuntime {
 
     /// Runs an accept or snooze step as a request of source `auto`, through `perform` (its
     /// preflight re-read checks the offer is still the one decided on).
-    private func act(_ step: CpAutoStep, run: CpRun, on identity: CpObservedIdentity) async {
+    private func act(_ step: CpAutoStep, run: CpRun, started: Date, on identity: CpObservedIdentity) async {
         let kind: BrainCommandKind = if case .accept = step { .accept } else { .snooze }
         let target = CommandTarget(phase: identity.phase,
                                    stationIds: identity.stationIDs.isEmpty ? nil : identity.stationIDs,
@@ -141,7 +143,7 @@ extension BrainRuntime {
             return
         }
         let parked = cpRecordAutoFailure(run, identity.phase, identity.deadlineMs, AutoNotes.inFlight)
-        guard await keepRun(parked) else {
+        guard await keepRun(started: started, { _ in parked }) else {
             let outcome = RequestOutcome.failed(AutoNotes.notSaved)
             await finishRequest(command.requestId, outcome)
             return
@@ -151,39 +153,42 @@ extension BrainRuntime {
         let sent = actionCallSent
         await finishRequest(command.requestId, outcome)
         await tellOutcome(command, outcome)
-        await settle(step, before: run, parked: parked, on: identity, outcome: outcome, sent: sent)
+        await settle(step, before: run, parked: parked, started: started, on: identity, outcome: outcome, sent: sent)
     }
 
     /// The run after the step, merged as the iPhone merges a late Auto result
     /// (`cpMergeAutoResult`) onto the run as it is now.
-    private func settle(_ step: CpAutoStep, before run: CpRun, parked: CpRun, on identity: CpObservedIdentity,
-                        outcome: RequestOutcome, sent: Bool) async {
-        guard let current = runRecord?.run else { return }
+    private func settle(_ step: CpAutoStep, before run: CpRun, parked: CpRun, started: Date,
+                        on identity: CpObservedIdentity, outcome: RequestOutcome, sent: Bool) async {
         let key = identity.sameTargetKey
-        var next: CpRun
+        let phase = identity.phase, deadline = identity.deadlineMs
+        let change: (CpRun) -> CpRun
         switch outcome {
         case .finished:
             auto.unsent = nil
-            next = cpRecordAutoFailure(cpMergeAutoResult(parked, current, step, true), identity.phase,
-                                       identity.deadlineMs, AutoNotes.acted)
+            change = { cpRecordAutoFailure(cpMergeAutoResult(parked, $0, step, true), phase, deadline, AutoNotes.acted) }
         case .failed where sent:
             auto.unsent = nil
             // The owner is told by the request's own alert (`tellOutcome`).
-            next = cpRecordAutoFailure(current, identity.phase, identity.deadlineMs, AutoNotes.noRetry)
+            change = { cpRecordAutoFailure($0, phase, deadline, AutoNotes.noRetry) }
         case .failed:
             let tries = (auto.unsent?.target == key ? auto.unsent?.value ?? 0 : 0) + 1
             auto.unsent = AutoState.ForTarget(target: key, value: tries)
             if tries >= RunPolicy.unsentLimit {
                 await log.warning("Auto stops trying this offer: \(tries) steps ended with nothing sent")
-                next = cpRecordAutoFailure(current, identity.phase, identity.deadlineMs, AutoNotes.noRetry)
+                change = { cpRecordAutoFailure($0, phase, deadline, AutoNotes.noRetry) }
             } else {
                 // Nothing left the brain: back to the run as it was, so the next reading decides.
-                next = run
-                next.armed = current.armed && run.armed
                 auto.parkedTarget = nil
+                change = { current in
+                    var next = run
+                    next.armed = current.armed && run.armed
+                    return next
+                }
             }
         }
-        _ = await keepRun(next)
+        // Merged onto the run as it is at its turn to write; nothing when that run has ended.
+        _ = await keepRun(started: started, change)
     }
 
     // MARK: - Alerts

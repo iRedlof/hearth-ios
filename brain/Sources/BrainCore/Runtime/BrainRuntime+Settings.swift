@@ -295,6 +295,19 @@ extension BrainRuntime {
         try await keptFilesExclusively { try await saveRunInOrder(new) }
     }
 
+    /// Changes the run from the record in force at its turn in the write order: `change` gets the
+    /// current record (nil: no run) and returns the one to save, or nil to save nothing. So a
+    /// change built before a suspension can never bring back a run that ended meanwhile.
+    /// Returns the record saved, or nil when nothing was saved. Throws as `saveRun`.
+    @discardableResult
+    func updateRun(_ change: (RunRecord?) -> RunRecord?) async throws -> RunRecord? {
+        try await keptFilesExclusively {
+            guard let new = change(runRecord) else { return nil }
+            try await saveRunInOrder(new)
+            return new
+        }
+    }
+
     private func saveRunInOrder(_ new: RunRecord) async throws {
         guard keptFilesLoaded else { throw BrainStarting() }
         if let reason = new.problem { throw RunRecordInvalid(reason: reason) }
