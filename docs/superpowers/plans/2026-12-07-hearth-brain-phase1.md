@@ -372,6 +372,10 @@ integration. Phases 2–4 get their own plans.
 - Create: `src/pages/brain/brainApi.ts`, `src/pages/brain/useBrainSnapshot.ts`, `src/pages/brain/SignInForm.tsx`
 - Modify: `BrainContext.tsx` (fixture only under `?mock=brain`; otherwise live), `BrainActionsCard.tsx`,
   `BrainSettingsCard.tsx`
+- Modify: `deploy/custom_components/ha_dashboard/__init__.py`. Register a second sidebar iframe panel, "Hearth Brain"
+  (icon `mdi:ev-station`, path `/hearth-brain`), next to "Home Console", pointing at `/dashboard/brain`. This is the
+  owner's chosen URL, so the page is reached as `<HA>/dashboard/brain`. Test: the integration's existing test pattern
+  if any, otherwise a pytest asserting both panels register.
 - Test: `src/pages/brain/brainApi.test.ts`, extend `BrainPage.test.tsx`
 
 **Interfaces:**
