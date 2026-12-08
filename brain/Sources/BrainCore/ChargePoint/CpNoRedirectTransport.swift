@@ -4,6 +4,18 @@ import FoundationNetworking
 #endif
 import HearthCore
 
+/// Limits of `cpNoRedirectTransport`.
+public enum CpNoRedirect {
+    /// The whole call (connect, send, wait, read) must finish within this many seconds.
+    public static let resourceTimeout: TimeInterval = 30
+    /// A reply body larger than this is refused (`CpNoRedirectTransportError.replyTooLarge`).
+    public static let maxReplyBytes = 1_048_576
+}
+
+public enum CpNoRedirectTransportError: Error, Sendable, Equatable {
+    case replyTooLarge
+}
+
 /// The real transport for the password sign-in: one ephemeral URLSession per call, with no cookie
 /// storage, credential storage or cache, that NEVER follows a redirect. A 3xx comes back as the
 /// reply itself (and `cpPasswordSignIn` turns it into `.failed`), so the password body and cookies
@@ -14,34 +26,42 @@ import HearthCore
 /// swift-corelibs-foundation (Linux, which consults `task.delegate`, falling back to the session
 /// delegate) both treat `nil` as "deliver the redirect response as final". Proven over a loopback
 /// socket on both platforms by `CpNoRedirectTransportTests`.
+///
+/// The call has an overall deadline (`CpNoRedirect.resourceTimeout`), refuses a body over
+/// `CpNoRedirect.maxReplyBytes`, and returns (throwing `CancellationError`) as soon as its Swift task
+/// is cancelled, whatever URLSession does afterwards.
 public let cpNoRedirectTransport: CpClient.Transport = { request in
     try await CpNoRedirectCall().run(request)
 }
 
 private final class CpNoRedirectCall: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    // All mutable state is guarded by `lock`; URLSession calls the delegate on its own queue.
+    private let outcome = CpOneShot<(Data, HTTPURLResponse)>()
+    // `body` is guarded by `lock`; URLSession calls the delegate on its own queue.
     private let lock = NSLock()
     private var body = Data()
-    private var continuation: CheckedContinuation<(Data, HTTPURLResponse), Error>?
 
     func run(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try Task.checkCancellation()
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.timeoutIntervalForRequest = max(request.timeoutInterval, 1)
+        configuration.timeoutIntervalForRequest = min(max(request.timeoutInterval, 1), CpNoRedirect.resourceTimeout)
+        configuration.timeoutIntervalForResource = CpNoRedirect.resourceTimeout
         // The session retains its delegate (self) until invalidated, which `defer` does once the call ends.
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         let task = session.dataTask(with: request)
+        let outcome = self.outcome
         return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { waiter in
-                lock.lock(); continuation = waiter; lock.unlock()
-                task.resume()
-            }
+            task.resume()
+            return try await outcome.wait()
         } onCancel: {
+            // Resolve the call now: a cancelled URLSession task may report late, or (cancelled
+            // before it started) never.
+            outcome.complete(.failure(CancellationError()))
             task.cancel()
         }
     }
@@ -52,21 +72,61 @@ private final class CpNoRedirectCall: NSObject, URLSessionDataDelegate, @uncheck
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        lock.lock(); body.append(data); lock.unlock()
+        lock.lock()
+        let fits = body.count + data.count <= CpNoRedirect.maxReplyBytes
+        if fits { body.append(data) }
+        lock.unlock()
+        if !fits {
+            outcome.complete(.failure(CpNoRedirectTransportError.replyTooLarge))
+            dataTask.cancel()
+        }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         lock.lock()
-        let waiter = continuation
-        continuation = nil
         let received = body
         lock.unlock()
         if let error {
-            waiter?.resume(throwing: error)
+            outcome.complete(.failure(error))
         } else if let response = task.response as? HTTPURLResponse {
-            waiter?.resume(returning: (received, response))
+            outcome.complete(.success((received, response)))
         } else {
-            waiter?.resume(throwing: URLError(.badServerResponse))
+            outcome.complete(.failure(URLError(.badServerResponse)))
+        }
+    }
+}
+
+/// A result delivered exactly once to a single waiter. Whichever comes first (completion or
+/// `wait`), the waiter is resumed once; later completions are ignored.
+final class CpOneShot<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var result: Result<Value, Error>?
+    private var waiter: CheckedContinuation<Value, Error>?
+    private var completed = false
+
+    func complete(_ outcome: Result<Value, Error>) {
+        lock.lock()
+        guard !completed else { lock.unlock(); return }
+        completed = true
+        let pending = waiter
+        waiter = nil
+        if pending == nil { result = outcome }
+        lock.unlock()
+        pending?.resume(with: outcome)
+    }
+
+    /// Wait for the result. Call at most once.
+    func wait() async throws -> Value {
+        try await withCheckedThrowingContinuation { continuation in
+            lock.lock()
+            if let ready = result {
+                result = nil
+                lock.unlock()
+                continuation.resume(with: ready)
+            } else {
+                waiter = continuation
+                lock.unlock()
+            }
         }
     }
 }

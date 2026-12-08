@@ -13,6 +13,8 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         var status: Int
         var headers: [(String, String)] = []
         var body: String = ""
+        /// Seconds to wait before answering (to hold a request in flight).
+        var delay: TimeInterval = 0
     }
 
     let port: UInt16
@@ -74,9 +76,22 @@ final class LoopbackHTTPServer: @unchecked Sendable {
             guard poll(&poller, 1, 50) > 0 else { continue }
             let connection = accept(listener, nil, nil)
             guard connection >= 0 else { continue }
+            Self.limitBlocking(connection)
             handle(connection)
             close(connection)
         }
+    }
+
+    /// Seconds a read or write on an accepted connection may block, so a stuck client (one that
+    /// connects and never sends, or never reads) cannot hang the server and the suite.
+    static let socketTimeout = 2
+
+    private static func limitBlocking(_ connection: Int32) {
+        var limit = timeval()
+        limit.tv_sec = socketTimeout
+        let size = socklen_t(MemoryLayout<timeval>.size)
+        setsockopt(connection, SOL_SOCKET, SO_RCVTIMEO, &limit, size)
+        setsockopt(connection, SOL_SOCKET, SO_SNDTIMEO, &limit, size)
     }
 
     private func handle(_ connection: Int32) {
@@ -107,6 +122,7 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         lock.lock(); seen.append(path); lock.unlock()
 
         let reply = route(path, port)
+        if reply.delay > 0 { Thread.sleep(forTimeInterval: reply.delay) }
         var text = "HTTP/1.1 \(reply.status) Test\r\n"
         for (name, value) in reply.headers { text += "\(name): \(value)\r\n" }
         text += "Content-Length: \(reply.body.utf8.count)\r\nConnection: close\r\n\r\n\(reply.body)"
@@ -122,6 +138,34 @@ final class LoopbackHTTPServer: @unchecked Sendable {
             sent += count
         }
     }
+}
+
+extension LoopbackHTTPServer {
+    /// Open a TCP connection to `port` that never sends anything (a stuck client).
+    static func connectIdle(port: UInt16) throws -> Int32 {
+        #if canImport(Glibc)
+        let fd = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
+        #else
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        #endif
+        guard fd >= 0 else { throw LoopbackError("socket") }
+        var addr = sockaddr_in()
+        #if canImport(Darwin)
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        #endif
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = port.bigEndian
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let connected = withUnsafePointer(to: &addr) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
+            }
+        }
+        guard connected else { close(fd); throw LoopbackError("connect") }
+        return fd
+    }
+
+    static func closeIdle(_ fd: Int32) { close(fd) }
 }
 
 struct LoopbackError: Error, CustomStringConvertible {

@@ -71,6 +71,78 @@ private let loginURL = URL(string: "https://account.chargepoint.com/account/v2/d
         #expect(result == .rejected(httpCode: 403))
     }
 
+    @Test func signIn403NamingCaptchaDeliveryIsBlocked() async {
+        let fake = FakeTransport.replying(403, body: #"{"url":"https://geo.captcha-delivery.com/captcha/?initialCid=fake"}"#)
+        let result = await cpPasswordSignIn(fakeCreds, udid: fakeUdid, transport: fake.transport)
+        #expect(result == .blocked)
+    }
+
+    @Test(arguments: ["X-DataDome", "x-datadome", "X-DATADOME"])
+    func signIn403WithDataDomeHeaderIsBlocked(header: String) async {
+        let fake = FakeTransport.replying(403, body: "", headers: [header: "protected"])
+        let result = await cpPasswordSignIn(fakeCreds, udid: fakeUdid, transport: fake.transport)
+        #expect(result == .blocked)
+    }
+
+    @Test func signIn403SettingTheDataDomeCookieIsBlocked() async {
+        let fake = FakeTransport.replying(403, body: "{}", headers: ["Set-Cookie": "datadome=fake-dd; Max-Age=31536000; Path=/"])
+        let result = await cpPasswordSignIn(fakeCreds, udid: fakeUdid, transport: fake.transport)
+        #expect(result == .blocked)
+    }
+
+    @Test func rateLimitedIsRetryableNotRejected() async {
+        let fake = FakeTransport.replying(429, body: #"{"error":"too many requests"}"#)
+        let result = await cpPasswordSignIn(fakeCreds, udid: fakeUdid, transport: fake.transport)
+        #expect(result == .failed(reason: "rate limited"))
+    }
+
+    @Test func timedOutIsRetryableNotRejected() async {
+        let fake = FakeTransport.replying(408, body: "")
+        let result = await cpPasswordSignIn(fakeCreds, udid: fakeUdid, transport: fake.transport)
+        #expect(result == .failed(reason: "timed out"))
+    }
+
+    @Test(arguments: [400, 401, 404, 423])
+    func otherClientErrorsAreRejected(status: Int) async {
+        let fake = FakeTransport.replying(status, body: "{}")
+        let result = await cpPasswordSignIn(fakeCreds, udid: fakeUdid, transport: fake.transport)
+        #expect(result == .rejected(httpCode: status))
+    }
+
+    @Test func aJarSendsOnlyItsDataDomeCookie() async throws {
+        var jar = CpCookieJar()
+        jar.absorb(HTTPURLResponse(url: loginURL, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [
+            "Set-Cookie": "coulomb_sess=fake-coulomb; Path=/, auth-session=fake-auth; Path=/, datadome=fake-dd; Path=/",
+        ])!)
+        let fake = FakeTransport.replying(200, body: #"{"sessionId":"S","user":{"userId":42}}"#)
+
+        _ = await cpPasswordSignIn(fakeCreds, udid: fakeUdid, transport: fake.transport, jar: jar)
+
+        let request = try #require(fake.requests.only)
+        let cookie = try #require(request.value(forHTTPHeaderField: "Cookie"))
+        #expect(cookie == "datadome=fake-dd")
+        #expect(!cookie.contains("coulomb_sess") && !cookie.contains("auth-session"))
+    }
+
+    @Test func noDataDomeCookieMeansNoCookieHeader() async throws {
+        var jar = CpCookieJar()
+        jar.absorb(HTTPURLResponse(url: loginURL, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [
+            "Set-Cookie": "coulomb_sess=fake-coulomb; Path=/, auth-session=fake-auth; Path=/",
+        ])!)
+        for passed in [jar, nil] as [CpCookieJar?] {
+            let fake = FakeTransport.replying(200, body: #"{"sessionId":"S","user":{"userId":42}}"#)
+            _ = await cpPasswordSignIn(fakeCreds, udid: fakeUdid, transport: fake.transport, jar: passed)
+            let request = try #require(fake.requests.only)
+            #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
+        }
+    }
+
+    @Test func tooLargeReplyIsFailed() async {
+        let fake = FakeTransport { _ in throw CpNoRedirectTransportError.replyTooLarge }
+        let result = await cpPasswordSignIn(fakeCreds, udid: fakeUdid, transport: fake.transport)
+        #expect(result == .failed(reason: "sign-in reply too large"))
+    }
+
     @Test func networkErrorIsFailed() async {
         let fake = FakeTransport { _ in throw URLError(.notConnectedToInternet) }
         let result = await cpPasswordSignIn(fakeCreds, udid: fakeUdid, transport: fake.transport)

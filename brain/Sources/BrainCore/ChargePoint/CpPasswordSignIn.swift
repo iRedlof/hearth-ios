@@ -60,16 +60,23 @@ public enum CpSignIn {
 /// here (retry policy belongs to the sign-in machine). A redirect is never followed: a 3xx reply,
 /// or a reply from any URL other than the login URL, is `.failed`, since following it would carry
 /// the password elsewhere. Use `cpNoRedirectTransport` (or a fake) as the transport.
-public func cpPasswordSignIn(_ c: CpCredentials, udid: String, transport: CpClient.Transport) async -> CpSignInResult {
-    await cpPasswordSignIn(c, udid: udid, loginURL: CpSignIn.loginURL, transport: transport)
+///
+/// `jar`, when given, contributes only its `datadome` cookie (the bot-check clearance) to the
+/// request; session cookies are never sent with the password. `.signedIn(cookies:)` holds the kept
+/// cookies of this reply only: absorb the reply into the caller's jar to keep earlier ones.
+/// 408 and 429 are `.failed` ("timed out" / "rate limited"), so the retry ladder handles them;
+/// every other 4xx (wrong password, locked account) is `.rejected`.
+public func cpPasswordSignIn(_ c: CpCredentials, udid: String, transport: CpClient.Transport,
+                             jar: CpCookieJar? = nil) async -> CpSignInResult {
+    await cpPasswordSignIn(c, udid: udid, loginURL: CpSignIn.loginURL, transport: transport, jar: jar)
 }
 
 /// `loginURL` is overridable only so tests can point the real transport at a loopback server.
 func cpPasswordSignIn(_ c: CpCredentials, udid: String, loginURL: URL,
-                      transport: CpClient.Transport) async -> CpSignInResult {
+                      transport: CpClient.Transport, jar: CpCookieJar? = nil) async -> CpSignInResult {
     let request: URLRequest
     do {
-        request = try cpSignInRequest(c, udid: udid, loginURL: loginURL)
+        request = try cpSignInRequest(c, udid: udid, loginURL: loginURL, dataDome: jar?.cookies["datadome"])
     } catch {
         return .failed(reason: "could not encode the sign-in request")
     }
@@ -80,10 +87,11 @@ func cpPasswordSignIn(_ c: CpCredentials, udid: String, loginURL: URL,
     } catch {
         return .failed(reason: cpNetworkReason(error))
     }
-    return cpSignInResult(status: response.statusCode, data: data, response: response, loginURL: loginURL)
+    return cpSignInResult(data: data, response: response, loginURL: loginURL)
 }
 
-func cpSignInRequest(_ c: CpCredentials, udid: String, loginURL: URL) throws -> URLRequest {
+/// `dataDome` is the kept DataDome clearance cookie, the only cookie a password sign-in sends.
+func cpSignInRequest(_ c: CpCredentials, udid: String, loginURL: URL, dataDome: String?) throws -> URLRequest {
     var request = URLRequest(url: loginURL)
     request.httpMethod = "POST"
     request.timeoutInterval = CpSignIn.timeout
@@ -91,15 +99,17 @@ func cpSignInRequest(_ c: CpCredentials, udid: String, loginURL: URL) throws -> 
     request.setValue(CpSignIn.userAgent, forHTTPHeaderField: "User-Agent")
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("application/json", forHTTPHeaderField: "Accept")
+    if let dataDome, !dataDome.isEmpty { request.setValue("datadome=\(dataDome)", forHTTPHeaderField: "Cookie") }
     request.httpBody = try JSONEncoder().encode(SignInBody(deviceData: .init(udid: udid), username: c.email,
                                                            password: c.password))
     return request
 }
 
-private func cpSignInResult(status: Int, data: Data, response: HTTPURLResponse, loginURL: URL) -> CpSignInResult {
+private func cpSignInResult(data: Data, response: HTTPURLResponse, loginURL: URL) -> CpSignInResult {
     if let replied = response.url, replied != loginURL {
         return .failed(reason: "sign-in reply came from another address; refused")
     }
+    let status = response.statusCode
     switch status {
     case 200..<300:
         var jar = CpCookieJar()
@@ -110,13 +120,29 @@ private func cpSignInResult(status: Int, data: Data, response: HTTPURLResponse, 
         return .signedIn(session: session, userId: userId, cookies: jar.cookies)
     case 300..<400:
         return .failed(reason: "ChargePoint redirected the sign-in (HTTP \(status)); not followed")
-    case 403 where String(decoding: data, as: UTF8.self).lowercased().contains("datadome"):
+    case 403 where cpIsDataDomeBlock(data: data, response: response):
         return .blocked
+    case 408:
+        return .failed(reason: "timed out")
+    case 429:
+        return .failed(reason: "rate limited")
     case 400..<500:
         return .rejected(httpCode: status)
     default:
         return .failed(reason: "ChargePoint replied \(status)")
     }
+}
+
+/// Whether a 403 is DataDome's bot check rather than a refusal of the credentials: the body names
+/// DataDome or its captcha host, or the reply carries an `X-DataDome` header or sets the `datadome` cookie.
+private func cpIsDataDomeBlock(data: Data, response: HTTPURLResponse) -> Bool {
+    let body = String(decoding: data, as: UTF8.self).lowercased()
+    if body.contains("datadome") || body.contains("captcha-delivery.com") { return true }
+    let headerNames = response.allHeaderFields.keys.compactMap { ($0 as? String)?.lowercased() }
+    if headerNames.contains("x-datadome") { return true }
+    var jar = CpCookieJar()
+    jar.absorb(response)
+    return jar.cookies["datadome"] != nil
 }
 
 /// `sessionId` and `user.userId` from a sign-in reply; nil unless both are present and non-empty.
@@ -139,6 +165,7 @@ private func cpSignInSession(_ data: Data) -> (String, Int64)? {
 
 /// A short, secret-free reason for a transport error (the request URL and body are never included).
 private func cpNetworkReason(_ error: Error) -> String {
+    if error as? CpNoRedirectTransportError == .replyTooLarge { return "sign-in reply too large" }
     if let urlError = error as? URLError { return "ChargePoint unreachable (URLError \(urlError.code.rawValue))" }
     return "ChargePoint unreachable (\(type(of: error)))"
 }
