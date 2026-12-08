@@ -5,7 +5,7 @@ import PackageDescription
 // waitlist. Watch-only in phase 1. It links the Foundation-only HearthCore package by path, never
 // HearthKit (UI) or HearthCoreTestSupport. Server dependencies are added by the tasks that first use them:
 // SQLite.swift (event store, Task 4); Hummingbird, its ServiceLifecycle and swift-log (HTTP API, Task 6);
-// AsyncHTTPClient and swift-nio (the ChargePoint transport, Phase 2 Task 1b).
+// AsyncHTTPClient, swift-nio and swift-nio-extras (the ChargePoint transport, Phase 2 Task 1b).
 let package = Package(
     name: "HearthBrain",
     platforms: [.macOS(.v14)],
@@ -31,6 +31,8 @@ let package = Package(
         // goes through FoundationNetworking's URLSessionTask.cancel(), which crashed on Linux.
         .package(url: "https://github.com/swift-server/async-http-client.git", .upToNextMinor(from: "1.37.1")),
         .package(url: "https://github.com/apple/swift-nio.git", .upToNextMinor(from: "2.105.3")),
+        // NIOHTTPCompression: the limit on inflated (gzip/deflate) ChargePoint replies.
+        .package(url: "https://github.com/apple/swift-nio-extras.git", .upToNextMinor(from: "1.35.4")),
     ],
     targets: [
         // The kernel clock-error read behind the NTP gate (Swift's Glibc module has no sys/timex.h).
@@ -46,6 +48,7 @@ let package = Package(
             .product(name: "AsyncHTTPClient", package: "async-http-client"),
             .product(name: "NIOCore", package: "swift-nio"),
             .product(name: "NIOHTTP1", package: "swift-nio"),
+            .product(name: "NIOHTTPCompression", package: "swift-nio-extras"),
         ]),
         .executableTarget(name: "HearthBrain", dependencies: ["BrainCore"]),
         .testTarget(name: "BrainCoreTests", dependencies: [
@@ -57,6 +60,7 @@ let package = Package(
             .product(name: "AsyncHTTPClient", package: "async-http-client"),
             .product(name: "NIOCore", package: "swift-nio"),
             .product(name: "NIOHTTP1", package: "swift-nio"),
+            .product(name: "NIOHTTPCompression", package: "swift-nio-extras"),
         ]),
     ]
 )

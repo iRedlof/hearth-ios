@@ -14,8 +14,10 @@ import NIOHTTP1
 private let cpFramingHeaders: Set<String> = ["content-length", "transfer-encoding"]
 
 /// `request` for AsyncHTTPClient: its URL, method (GET when unset), every header except the
-/// framing ones, and its body. Only http and https URLs are accepted.
-func cpClientRequest(_ request: URLRequest) throws -> HTTPClientRequest {
+/// framing ones, each of `defaultHeaders` it does not set itself (names compared without case),
+/// and its body. Only http and https URLs are accepted.
+func cpClientRequest(_ request: URLRequest,
+                     defaultHeaders: [(name: String, value: String)] = []) throws -> HTTPClientRequest {
     guard let url = request.url, let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
           url.host != nil else {
         throw URLError(.unsupportedURL)
@@ -26,20 +28,24 @@ func cpClientRequest(_ request: URLRequest) throws -> HTTPClientRequest {
     for (name, value) in fields where !cpFramingHeaders.contains(name.lowercased()) {
         outgoing.headers.add(name: name, value: value)
     }
+    for (name, value) in defaultHeaders where !outgoing.headers.contains(name: name) {
+        outgoing.headers.add(name: name, value: value)
+    }
     if let body = request.httpBody {
         outgoing.body = .bytes(ByteBuffer(bytes: body))
     }
     return outgoing
 }
 
-/// The reply as an `HTTPURLResponse` for `url` (redirects are never followed, so the reply is
-/// always the request URL's). Every header is kept; a name that repeats (several `Set-Cookie`)
-/// keeps its first spelling and its values joined by ", " in arrival order, which is how
-/// Foundation folds them and how `CpCookieJar` reads them.
-func cpURLResponse(url: URL, status: Int, version: HTTPVersion, headers: HTTPHeaders) throws -> HTTPURLResponse {
+/// The reply as an `HTTPURLResponse` for the URL AsyncHTTPClient says answered (the last request
+/// in its history; `requestURL` only when it kept none), so `cpPasswordSignIn`'s "reply came from
+/// another address" backstop checks what really answered. Every header is kept; a name that
+/// repeats (several `Set-Cookie`) keeps its first spelling and its values joined by ", " in
+/// arrival order, which is how Foundation folds them and how `CpCookieJar` reads them.
+func cpURLResponse(_ response: HTTPClientResponse, requestURL: URL) throws -> HTTPURLResponse {
     var fields: [String: String] = [:]
     var spelling: [String: String] = [:]
-    for (name, value) in headers {
+    for (name, value) in response.headers {
         let key = name.lowercased()
         if let first = spelling[key] {
             fields[first] = fields[first].map { "\($0), \(value)" } ?? value
@@ -48,10 +54,10 @@ func cpURLResponse(url: URL, status: Int, version: HTTPVersion, headers: HTTPHea
             fields[name] = value
         }
     }
-    guard let response = HTTPURLResponse(url: url, statusCode: status,
-                                         httpVersion: "HTTP/\(version.major).\(version.minor)",
-                                         headerFields: fields) else {
+    guard let reply = HTTPURLResponse(url: response.url ?? requestURL, statusCode: Int(response.status.code),
+                                      httpVersion: "HTTP/\(response.version.major).\(response.version.minor)",
+                                      headerFields: fields) else {
         throw URLError(.badServerResponse)
     }
-    return response
+    return reply
 }

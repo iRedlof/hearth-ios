@@ -68,8 +68,8 @@ do {
     await fail(BrainDataDirectory.cannotOpenLine(file: "brain.sqlite", error: error), log)
 }
 
-// The process's one ChargePoint HTTP client, made once nothing above can fail. BrainServer's
-// group shuts it down last on SIGTERM.
+// The process's one HTTP client (ChargePoint and Supervisor discovery), made once nothing above
+// can fail. BrainServer shuts it down after every part of the brain has stopped.
 let http = CpHTTPClient()
 let runtime = BrainRuntime.production(
     store: store,
@@ -82,7 +82,7 @@ let runtime = BrainRuntime.production(
                                watchOnlySince: identity.createdAt))
 
 let discovery = SupervisorDiscovery.fromEnvironment(environment, host: BrainHost.containerName(),
-                                                    secret: secret.value, log: log)
+                                                    secret: secret.value, http: http, log: log)
 if discovery == nil {
     await log.warning("No \(SupervisorDiscovery.tokenVariable): not running under the Supervisor, so no discovery")
 }

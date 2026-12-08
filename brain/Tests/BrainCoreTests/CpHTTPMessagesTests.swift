@@ -6,6 +6,7 @@ import FoundationNetworking
 import HearthCore
 import NIOCore
 import NIOHTTP1
+import NIOHTTPCompression
 import Testing
 @testable import BrainCore
 
@@ -14,6 +15,16 @@ import Testing
 @Suite struct CpHTTPMessagesTests {
     private static let login = URL(string: "https://account.chargepoint.com/account/v2/driver/profile/account/login")!
 
+    private static func reply(status: HTTPResponseStatus = .ok, headers: HTTPHeaders = [:],
+                              from url: URL? = login) -> HTTPClientResponse {
+        var response = HTTPClientResponse(version: .http2, status: status, headers: headers)
+        if let url {
+            response.history = [.init(request: HTTPClientRequest(url: url.absoluteString),
+                                      responseHead: .init(version: .http2, status: status, headers: headers))]
+        }
+        return response
+    }
+
     @Test func repeatedSetCookieHeadersAreAllKept() throws {
         // HTTP/2 names arrive lower-case; several Set-Cookie lines fold into one value.
         let headers = HTTPHeaders([("set-cookie", "coulomb_sess=fake-coulomb; Path=/; Expires=Wed, 21 Oct 2026 07:28:00 GMT"),
@@ -21,7 +32,7 @@ import Testing
                                    ("set-cookie", "auth-session=fake-auth; Path=/"),
                                    ("Set-Cookie", "datadome=fake-dd; Max-Age=31536000; Path=/")])
 
-        let response = try cpURLResponse(url: Self.login, status: 200, version: .http2, headers: headers)
+        let response = try cpURLResponse(Self.reply(headers: headers), requestURL: Self.login)
 
         var jar = CpCookieJar()
         jar.absorb(response)
@@ -32,12 +43,20 @@ import Testing
         #expect(response.value(forHTTPHeaderField: "Content-Type") == "application/json")
     }
 
-    @Test func theReplyIsForTheRequestURL() throws {
-        let response = try cpURLResponse(url: Self.login, status: 307, version: .http1_1,
-                                         headers: HTTPHeaders([("Location", "https://elsewhere.invalid/")]))
-        #expect(response.url == Self.login)
+    @Test func theReplyURLIsTheOneAsyncHTTPClientAnswered() throws {
+        // Whatever AsyncHTTPClient's history says answered is what the sign-in's backstop checks.
+        let elsewhere = URL(string: "https://elsewhere.invalid/login")!
+        let response = try cpURLResponse(Self.reply(status: .temporaryRedirect,
+                                                    headers: HTTPHeaders([("Location", "https://elsewhere.invalid/")]),
+                                                    from: elsewhere),
+                                         requestURL: Self.login)
+        #expect(response.url == elsewhere)
         #expect(response.statusCode == 307)
         #expect(response.value(forHTTPHeaderField: "Location") == "https://elsewhere.invalid/")
+    }
+
+    @Test func aReplyWithoutHistoryIsTheRequestURLs() throws {
+        #expect(try cpURLResponse(Self.reply(from: nil), requestURL: Self.login).url == Self.login)
     }
 
     @Test func aRequestKeepsMethodHeadersAndBody() throws {
@@ -79,6 +98,8 @@ import Testing
     @Test func anOversizedBodyIsReplyTooLarge() {
         let mapped = cpTransportError(NIOTooManyBytesError(maxBytes: CpNoRedirect.maxReplyBytes), cancelled: false)
         #expect(mapped as? CpNoRedirectTransportError == .replyTooLarge)
+        let inflated = cpTransportError(NIOHTTPDecompression.DecompressionError.limit, cancelled: false)
+        #expect(inflated as? CpNoRedirectTransportError == .replyTooLarge)
     }
 
     @Test func otherErrorsPassThrough() {

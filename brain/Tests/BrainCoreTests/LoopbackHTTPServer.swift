@@ -18,6 +18,8 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         var delay: TimeInterval = 0
         /// When set, the body is written one byte at a time, this many seconds apart.
         var trickle: TimeInterval?
+        /// When set, sent as the body instead of `body` (binary, e.g. gzip).
+        var bytes: [UInt8]?
     }
 
     let port: UInt16
@@ -149,6 +151,11 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         if reply.delay > 0 { Thread.sleep(forTimeInterval: reply.delay) }
         var text = "HTTP/1.1 \(reply.status) Test\r\n"
         for (name, value) in reply.headers { text += "\(name): \(value)\r\n" }
+        if let bytes = reply.bytes {
+            text += "Content-Length: \(bytes.count)\r\nConnection: close\r\n\r\n"
+            if write(connection, text) { write(connection, bytes: bytes) }
+            return
+        }
         text += "Content-Length: \(reply.body.utf8.count)\r\nConnection: close\r\n\r\n"
         guard let trickle = reply.trickle else { write(connection, text + reply.body); return }
         guard write(connection, text) else { return }
@@ -161,7 +168,11 @@ final class LoopbackHTTPServer: @unchecked Sendable {
     /// Send all of `text`; false once the peer has gone (or a send timed out).
     @discardableResult
     private func write(_ connection: Int32, _ text: String) -> Bool {
-        let bytes = Array(text.utf8)
+        write(connection, bytes: Array(text.utf8))
+    }
+
+    @discardableResult
+    private func write(_ connection: Int32, bytes: [UInt8]) -> Bool {
         var sent = 0
         while sent < bytes.count {
             let count = bytes[sent...].withUnsafeBytes { send(connection, $0.baseAddress, $0.count, 0) }

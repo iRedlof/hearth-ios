@@ -6,7 +6,8 @@ import Testing
 @testable import BrainCore
 
 /// Supervisor discovery: the payload the `hearth_brain` integration is found by, sent to a stub
-/// Supervisor over a real socket, retried while the Supervisor is not ready.
+/// Supervisor over a real socket (the shared AsyncHTTPClient client), retried while the
+/// Supervisor is not ready.
 @Suite struct SupervisorDiscoveryTests {
     private static let token = "fake-supervisor-token-91c2"
 
@@ -18,14 +19,15 @@ import Testing
         var sleep: SupervisorDiscovery.Sleep { { [self] d in lock.withLock { kept.append(d) } } }
     }
 
-    private func discovery(port: UInt16, naps: Naps, logs: LogCapture) async -> SupervisorDiscovery {
+    private func discovery(port: UInt16, naps: Naps, logs: LogCapture, http: CpHTTPClient) async -> SupervisorDiscovery {
         let secrets = SecretRegistry()
         await secrets.add(credentials: [apiSecret, Self.token])
         let endpoint = URL(string: "http://127.0.0.1:\(port)/discovery")!
         return SupervisorDiscovery(
             endpoint: endpoint, token: Self.token,
             payload: .init(host: "abc12345-hearth-brain", port: 8099, secret: apiSecret),
-            log: BrainLog(secrets: secrets, clock: WallClock(), sink: logs.sink), sleep: naps.sleep)
+            log: BrainLog(secrets: secrets, clock: WallClock(), sink: logs.sink),
+            transport: SupervisorDiscovery.transport(over: http), sleep: naps.sleep)
     }
 
     @Test func publishesThePayloadWithTheSupervisorToken() async throws {
@@ -34,12 +36,15 @@ import Testing
         let naps = Naps()
         let logs = LogCapture()
 
-        let published = await discovery(port: server.port, naps: naps, logs: logs).publish()
+        let published = try await withCpHTTP { http in
+            await discovery(port: server.port, naps: naps, logs: logs, http: http).publish()
+        }
 
         #expect(published)
         #expect(server.paths == ["/discovery"])
         let head = try #require(server.heads.first)
         #expect(head.hasPrefix("POST /discovery HTTP/1.1"))
+        #expect(!head.contains(CpSignIn.userAgent), "the Supervisor is not sent ChargePoint's headers")
         #expect(head.lowercased().contains("authorization: bearer \(Self.token)"))
         #expect(head.lowercased().contains("content-type: application/json"))
         let body = try #require(server.bodies.first)
@@ -65,7 +70,9 @@ import Testing
         let naps = Naps()
         let logs = LogCapture()
 
-        let published = await discovery(port: server.port, naps: naps, logs: logs).publish()
+        let published = try await withCpHTTP { http in
+            await discovery(port: server.port, naps: naps, logs: logs, http: http).publish()
+        }
 
         #expect(published)
         #expect(server.paths.count == 4)
@@ -80,11 +87,14 @@ import Testing
         let server = try LoopbackHTTPServer { _, _ in .init(status: 200) }
         let port = server.port
         server.stop() // nothing listens there now
-        let task = Task { await discovery(port: port, naps: naps, logs: logs).publish() }
-        let retried = await eventually { naps.taken.count >= 3 }
-        task.cancel()
+        let (retried, published) = try await withCpHTTP { http in
+            let task = Task { await discovery(port: port, naps: naps, logs: logs, http: http).publish() }
+            let retried = await eventually { naps.taken.count >= 3 }
+            task.cancel()
+            return (retried, await task.value)
+        }
         #expect(retried)
-        #expect(await task.value == false, "cancellation ends the retries")
+        #expect(published == false, "cancellation ends the retries")
         #expect(naps.taken.prefix(3) == [.seconds(1), .seconds(2), .seconds(4)])
     }
 
@@ -100,20 +110,26 @@ import Testing
         let naps = Naps()
         let logs = LogCapture()
 
-        #expect(await discovery(port: server.port, naps: naps, logs: logs).publish() == false)
+        let published = try await withCpHTTP { http in
+            await discovery(port: server.port, naps: naps, logs: logs, http: http).publish()
+        }
+        #expect(published == false)
         #expect(server.paths.count == 1)
         #expect(naps.taken.isEmpty)
         #expect(logs.lines.contains { $0.contains("[ERROR]") })
     }
 
-    @Test func environmentWithoutTokenSkipsDiscovery() async {
+    @Test func environmentWithoutTokenSkipsDiscovery() async throws {
         let log = BrainLog(secrets: SecretRegistry(), clock: WallClock(), sink: { _ in })
-        #expect(SupervisorDiscovery.fromEnvironment([:], host: "h", secret: apiSecret, log: log) == nil)
-        #expect(SupervisorDiscovery.fromEnvironment(["SUPERVISOR_TOKEN": ""], host: "h", secret: apiSecret,
-                                                    log: log) == nil)
-        let found = SupervisorDiscovery.fromEnvironment(["SUPERVISOR_TOKEN": "t"], host: "h", secret: apiSecret, log: log)
-        #expect(found?.endpoint.absoluteString == "http://supervisor/discovery")
-        #expect(found?.payload == .init(host: "h", port: 8099, secret: apiSecret))
+        try await withCpHTTP { http in
+            #expect(SupervisorDiscovery.fromEnvironment([:], host: "h", secret: apiSecret, http: http, log: log) == nil)
+            #expect(SupervisorDiscovery.fromEnvironment(["SUPERVISOR_TOKEN": ""], host: "h", secret: apiSecret,
+                                                        http: http, log: log) == nil)
+            let found = SupervisorDiscovery.fromEnvironment(["SUPERVISOR_TOKEN": "t"], host: "h", secret: apiSecret,
+                                                            http: http, log: log)
+            #expect(found?.endpoint.absoluteString == "http://supervisor/discovery")
+            #expect(found?.payload == .init(host: "h", port: 8099, secret: apiSecret))
+        }
     }
 }
 

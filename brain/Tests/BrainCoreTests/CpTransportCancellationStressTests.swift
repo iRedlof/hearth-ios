@@ -14,8 +14,9 @@ import Testing
 /// `CancellationError`.
 @Suite(.serialized, .timeLimit(.minutes(2))) struct CpTransportCancellationStressTests {
     static let calls = 200
-    /// Calls in flight at once, so some wait in the client's queue for a connection.
-    static let concurrency = 4
+    /// Calls in flight at once: above AsyncHTTPClient's 8 connections per host, so some are
+    /// cancelled while they wait in the client's queue for a connection.
+    static let concurrency = 12
     static let seed: UInt64 = 0x4845_4152_5448_0001
     /// The latest a cancel may land, in microseconds after the call starts.
     static let latestCancelMicros: UInt64 = 40_000
@@ -23,6 +24,8 @@ import Testing
     static let promptReturn: Duration = .seconds(2)
 
     private static let paths = ["/fast", "/slow-head", "/trickle"]
+    /// The body length each path answers with.
+    private static let bodyLength = ["/fast": 2, "/slow-head": 2, "/trickle": 8]
 
     private struct Planned: Sendable {
         let path: String
@@ -30,7 +33,7 @@ import Testing
     }
 
     private enum Outcome: Sendable {
-        case replied, cancelled, failed(String)
+        case replied(path: String, bytes: Int), cancelled, failed(String)
     }
 
     private static func plan() -> [Planned] {
@@ -46,7 +49,6 @@ import Testing
     private static func request(_ port: UInt16, _ path: String) -> URLRequest {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)\(path)")!)
         request.httpMethod = "POST"
-        request.timeoutInterval = 10
         request.httpBody = Data(#"{"stress":true}"#.utf8)
         return request
     }
@@ -64,7 +66,7 @@ import Testing
         let result = await call.result
         let lag = ContinuousClock.now - cancelledAt
         switch result {
-        case .success: return (.replied, lag)
+        case .success(let (data, _)): return (.replied(path: planned.path, bytes: data.count), lag)
         case .failure(let error as CancellationError): _ = error; return (.cancelled, lag)
         case .failure(let error): return (.failed("\(type(of: error)): \(error)"), lag)
         }
@@ -106,6 +108,9 @@ import Testing
         let failures = outcomes.compactMap { if case .failed(let text) = $0 { text } else { nil } }
         #expect(failures.isEmpty, "a cancelled call ends with its reply or CancellationError: \(failures.prefix(3))")
         let cancelled = outcomes.filter { if case .cancelled = $0 { true } else { false } }.count
+        let replies = outcomes.compactMap { if case .replied(let path, let bytes) = $0 { (path, bytes) } else { nil } }
+        let short = replies.filter { Self.bodyLength[$0.0] != $0.1 }
+        #expect(short.isEmpty, "a call that replied has its whole body: \(short.prefix(3))")
         // One line in the CI log, the evidence that the run covered both outcomes.
         print("Cancellation stress: \(outcomes.count) returned, \(cancelled) cancelled, "
             + "\(outcomes.count - cancelled - failures.count) replied, \(failures.count) failed; slowest return \(slowest)")

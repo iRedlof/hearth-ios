@@ -5,6 +5,7 @@ import FoundationNetworking
 #endif
 import HearthCore
 import NIOCore
+import NIOHTTPCompression
 
 /// Limits of `cpNoRedirectTransport`.
 public enum CpNoRedirect {
@@ -20,13 +21,19 @@ public enum CpNoRedirect {
     /// `URLRequest.timeoutInterval` the brain sets (the sign-in's 20 s), which the client, shared
     /// by every call, cannot apply per request.
     static let idleReadTimeout: TimeInterval = 20
+    /// Added to a ChargePoint request that does not set them. HearthCore's `CpClient` sets no
+    /// User-Agent; with none, every poll would reach DataDome looking like a bot, so it carries the
+    /// ChargePoint app's (as the sign-in does). `Accept-Encoding: deflate, gzip` is added by the
+    /// client itself, which inflates the reply (see `CpHTTPClient`).
+    static let defaultHeaders: [(name: String, value: String)] = [("User-Agent", CpSignIn.userAgent)]
 }
 
 public enum CpNoRedirectTransportError: Error, Sendable, Equatable {
     case replyTooLarge
 }
 
-/// The process's one HTTP client for ChargePoint (swift-server/async-http-client on swift-nio).
+/// The process's one HTTP client (swift-server/async-http-client on swift-nio): every ChargePoint
+/// call and Supervisor discovery.
 ///
 /// - Redirects are never followed (`.disallow`): a 3xx comes back as the reply itself, and
 ///   `cpPasswordSignIn` turns it into `.failed`, so the password body and cookies go only to the
@@ -35,13 +42,16 @@ public enum CpNoRedirectTransportError: Error, Sendable, Equatable {
 ///   is the only cookie state, sent explicitly as each request's `Cookie` header.
 /// - TLS: certificates are verified in full against the system's trust roots (AsyncHTTPClient's
 ///   default `TLSConfiguration.makeClientConfiguration()`; swift-nio-ssl on Linux).
+/// - Compressed replies: a request without its own `Accept-Encoding` asks for `deflate, gzip`
+///   (the old URLSession transport, through libcurl, asked for compression too), and the reply is
+///   inflated with the same 1 MB cap as a plain body (`.replyTooLarge`).
 /// - One connection per call (`maximumUsesPerConnection = 1`), as the former per-call URLSession
 ///   had: a request is never written to a pooled connection the server may have closed meanwhile.
 /// - A failed connection is reported at once (`retryConnectionEstablishment = false`); the brain's
 ///   own schedule and sign-in ladder are the only retry policy.
 ///
-/// The add-on makes one in `main.swift` and `BrainServer` shuts it down at the end of the
-/// graceful stop, after every part that calls ChargePoint has stopped. Tests make their own and
+/// The add-on makes one in `main.swift` for ChargePoint and Supervisor discovery; `BrainServer.run()`
+/// shuts it down once its service group has ended, so after every part that uses it has stopped. Tests make their own and
 /// shut it down (`shutdown()` is required before the last reference goes: debug builds trap
 /// otherwise).
 public final class CpHTTPClient: Sendable {
@@ -52,7 +62,7 @@ public final class CpHTTPClient: Sendable {
             redirectConfiguration: .disallow,
             timeout: .init(connect: .cpSeconds(CpNoRedirect.connectTimeout),
                            read: .cpSeconds(CpNoRedirect.idleReadTimeout)),
-            decompression: .disabled)
+            decompression: .enabled(limit: .size(CpNoRedirect.maxReplyBytes)))
         configuration.maximumUsesPerConnection = 1
         configuration.connectionPool.retryConnectionEstablishment = false
         // macOS (tests) runs Network.framework: fail a refused connection instead of waiting for
@@ -83,22 +93,28 @@ public final class CpHTTPClient: Sendable {
 ///   headers (several `Set-Cookie`) are folded into one comma-joined value, as Foundation does.
 public func cpNoRedirectTransport(_ http: CpHTTPClient,
                                   deadline: TimeInterval = CpNoRedirect.resourceTimeout) -> CpClient.Transport {
-    let client = http.client
-    return { request in try await cpCall(request, client: client, deadline: deadline) }
+    brainHTTPTransport(http, deadline: deadline, defaultHeaders: CpNoRedirect.defaultHeaders)
 }
 
-private func cpCall(_ request: URLRequest, client: HTTPClient,
-                    deadline: TimeInterval) async throws -> (Data, HTTPURLResponse) {
+/// The same transport for any host, adding only `defaultHeaders` a request does not set itself
+/// (Supervisor discovery passes none).
+func brainHTTPTransport(_ http: CpHTTPClient, deadline: TimeInterval,
+                        defaultHeaders: [(name: String, value: String)] = []) -> CpClient.Transport {
+    let client = http.client
+    return { request in try await cpCall(request, client: client, deadline: deadline, defaultHeaders: defaultHeaders) }
+}
+
+private func cpCall(_ request: URLRequest, client: HTTPClient, deadline: TimeInterval,
+                    defaultHeaders: [(name: String, value: String)]) async throws -> (Data, HTTPURLResponse) {
     try Task.checkCancellation()
-    let outgoing = try cpClientRequest(request)
+    let outgoing = try cpClientRequest(request, defaultHeaders: defaultHeaders)
     guard let url = request.url else { throw URLError(.badURL) }
     let limit = TimeAmount.cpSeconds(deadline)
     do {
         return try await cpWithin(seconds: deadline) {
             let response = try await client.execute(outgoing, deadline: .now() + limit)
             let body = try await response.body.collect(upTo: CpNoRedirect.maxReplyBytes)
-            let reply = try cpURLResponse(url: url, status: Int(response.status.code),
-                                          version: response.version, headers: response.headers)
+            let reply = try cpURLResponse(response, requestURL: url)
             return (Data(body.readableBytesView), reply)
         }
     } catch {
@@ -129,6 +145,7 @@ private func cpWithin<T: Sendable>(seconds: TimeInterval,
 func cpTransportError(_ error: Error, cancelled: Bool) -> Error {
     if cancelled || error is CancellationError { return CancellationError() }
     if error is NIOTooManyBytesError { return CpNoRedirectTransportError.replyTooLarge }
+    if error as? NIOHTTPDecompression.DecompressionError == .limit { return CpNoRedirectTransportError.replyTooLarge }
     if let clientError = error as? HTTPClientError, cpTimeouts.contains(clientError) { return URLError(.timedOut) }
     return error
 }

@@ -37,6 +37,7 @@ import Testing
         }
 
         #expect(response.statusCode == status)
+        #expect(response.url == Self.loginRequest(server.port).url, "the reply is the login URL's own")
         #expect(server.paths == ["/login"])
     }
 
@@ -88,10 +89,9 @@ import Testing
 
 /// Cancellation, deadline, size cap and server robustness of the real transport.
 @Suite(.serialized, .timeLimit(.minutes(1))) struct CpNoRedirectTransportLimitTests {
-    private static func request(_ port: UInt16, timeout: TimeInterval = 20) -> URLRequest {
+    private static func request(_ port: UInt16) -> URLRequest {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/login")!)
         request.httpMethod = "POST"
-        request.timeoutInterval = timeout
         request.httpBody = Data(#"{"username":"person@example.invalid","password":"fake-password"}"#.utf8)
         return request
     }
@@ -166,7 +166,7 @@ import Testing
     }
 
     @Test func aTricklingReplyHitsTheOverallDeadline() async throws {
-        // One byte every 0.2 s keeps every idle timer alive (request timeout 5 s); the body would
+        // One byte every 0.2 s keeps the client's idle read timer alive; the body would
         // take 12 s. Only the overall deadline (1 s here) can end the call.
         let server = try LoopbackHTTPServer { _, _ in
             .init(status: 200, body: String(repeating: "a", count: 60), trickle: 0.2)
@@ -175,7 +175,7 @@ import Testing
         try await withCpHTTP { http in
             let started = Date()
             do {
-                _ = try await cpNoRedirectTransport(http, deadline: 1)(Self.request(server.port, timeout: 5))
+                _ = try await cpNoRedirectTransport(http, deadline: 1)(Self.request(server.port))
                 Issue.record("a trickling reply should time out")
             } catch let error as URLError {
                 #expect(error.code == .timedOut)
@@ -228,10 +228,85 @@ import Testing
         defer { LoopbackHTTPServer.closeIdle(idle) }
         // The server takes the idle connection first; its 2 s receive timeout frees it for this request.
         let response = try await withCpHTTP { http in
-            try await cpNoRedirectTransport(http)(Self.request(server.port, timeout: 8)).1
+            try await cpNoRedirectTransport(http)(Self.request(server.port)).1
         }
         #expect(response.statusCode == 200)
     }
+}
+
+/// What the transport adds on the wire, and compressed replies.
+@Suite(.serialized, .timeLimit(.minutes(1))) struct CpNoRedirectTransportWireTests {
+    private static func request(_ port: UInt16, userAgent: String? = nil) -> URLRequest {
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v2")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let userAgent { request.setValue(userAgent, forHTTPHeaderField: "User-Agent") }
+        request.httpBody = Data("{}".utf8)
+        return request
+    }
+
+    private static func headerLines(_ head: String, _ name: String) -> [String] {
+        head.components(separatedBy: "\r\n").filter { $0.lowercased().hasPrefix(name.lowercased() + ":") }
+            .map { $0.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces) }
+    }
+
+    @Test func aRequestWithoutAUserAgentCarriesTheChargePointAppsAndAcceptsCompression() async throws {
+        let server = try LoopbackHTTPServer { _, _ in .init(status: 200, body: "{}") }
+        defer { server.stop() }
+
+        _ = try await withCpHTTP { http in try await cpNoRedirectTransport(http)(Self.request(server.port)) }
+
+        let head = try #require(server.heads.only)
+        #expect(Self.headerLines(head, "User-Agent") == [CpSignIn.userAgent])
+        #expect(Self.headerLines(head, "Accept-Encoding") == ["deflate, gzip"])
+        #expect(Self.headerLines(head, "Accept") == ["application/json"])
+    }
+
+    @Test func aCallersOwnUserAgentIsKept() async throws {
+        let server = try LoopbackHTTPServer { _, _ in .init(status: 200, body: "{}") }
+        defer { server.stop() }
+
+        _ = try await withCpHTTP { http in
+            try await cpNoRedirectTransport(http)(Self.request(server.port, userAgent: "caller/1.0"))
+        }
+
+        #expect(Self.headerLines(try #require(server.heads.only), "User-Agent") == ["caller/1.0"])
+    }
+
+    @Test func aGzipReplyIsDecompressed() async throws {
+        let server = try LoopbackHTTPServer { _, _ in
+            .init(status: 200, headers: [("Content-Encoding", "gzip")], bytes: GzipFixtures.hello)
+        }
+        defer { server.stop() }
+
+        let (data, response) = try await withCpHTTP { http in try await cpNoRedirectTransport(http)(Self.request(server.port)) }
+
+        #expect(response.statusCode == 200)
+        #expect(String(decoding: data, as: UTF8.self) == #"{"hello":"hearth"}"#)
+    }
+
+    @Test func aGzipReplyThatInflatesOverTheCapIsRefused() async throws {
+        // 1052 bytes on the wire, 1 MB + 1 once inflated.
+        let server = try LoopbackHTTPServer { _, _ in
+            .init(status: 200, headers: [("Content-Encoding", "gzip")], bytes: GzipFixtures.overTheCap)
+        }
+        defer { server.stop() }
+
+        try await withCpHTTP { http in
+            await #expect(throws: CpNoRedirectTransportError.replyTooLarge) {
+                _ = try await cpNoRedirectTransport(http)(Self.request(server.port))
+            }
+        }
+    }
+}
+
+/// gzip bodies made with Python's `gzip.compress(..., mtime=0)`.
+enum GzipFixtures {
+    /// `{"hello":"hearth"}`
+    static let hello = [UInt8](Data(base64Encoded: "H4sIAAAAAAACE6tWykjNyclXsgLSiUUlGUq1AAIy9EYSAAAA")!)
+    /// 1,048,577 × "a" (`CpNoRedirect.maxReplyBytes + 1`), compresslevel 9.
+    static let overTheCap = [UInt8](Data(base64Encoded: "H4sIAAAAAAACE+3BMQEAAADCoKzrX8IQvkAB"
+        + String(repeating: "A", count: 1353) + "JwGBWNrVgEAEAA=")!)
 }
 
 private final class CallDoneFlag: @unchecked Sendable {

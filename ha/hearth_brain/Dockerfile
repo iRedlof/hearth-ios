@@ -16,6 +16,7 @@ RUN swift build -c release --static-swift-stdlib --force-resolved-versions --pac
     && install -D -m 0755 "$(swift build -c release --package-path brain --show-bin-path)/HearthBrain" /out/HearthBrain \
     && strip --strip-debug /out/HearthBrain \
     && echo "== HearthBrain size: $(du -h /out/HearthBrain | cut -f1)" \
+    && echo "== NEEDED (the binary's own dynamic dependencies)" && readelf -d /out/HearthBrain | grep NEEDED \
     && echo "== ldd HearthBrain (build stage)" && ldd /out/HearthBrain
 
 # ---- Runtime: Ubuntu plus only what the binary loads ------------------------------------------
@@ -25,8 +26,10 @@ ARG BUILD_VERSION=dev
 ARG BUILD_ARCH=amd64
 
 # ca-certificates: the trust roots for ChargePoint TLS (swift-nio-ssl's BoringSSL is linked in
-# statically). libcurl4t64: FoundationNetworking (URLSession, still used by Supervisor discovery)
-# loads libcurl dynamically even with --static-swift-stdlib. SQLite is compiled into the binary.
+# statically). libcurl4t64: the brain makes no URLSession call (every request goes through
+# AsyncHTTPClient), but FoundationNetworking is still linked (URLRequest/HTTPURLResponse, and
+# HearthCore's URLSession code) and lists libcurl.so.4 as NEEDED even with --static-swift-stdlib
+# (the build stage prints the NEEDED list). SQLite is compiled into the binary.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates libcurl4t64 \
     && rm -rf /var/lib/apt/lists/* \

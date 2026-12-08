@@ -51,15 +51,15 @@ public struct UnixShutdownSignal: ShutdownSignal {
     }
 }
 
-/// The whole brain as one ServiceLifecycle group (the ChargePoint HTTP client, the runtime's loop,
-/// the command queue, the HTTP server and Supervisor discovery), with the log relay running beside it.
+/// The whole brain as one ServiceLifecycle group (the runtime's loop, the command queue, the HTTP
+/// server and Supervisor discovery), with the log relay running beside it.
 ///
 /// On the shutdown signal the group stops gracefully in reverse order: discovery stops retrying,
 /// the server stops accepting and finishes its in-flight requests, the command being run is
-/// cancelled, then the runtime's loop (`run()` returns promptly on cancellation), and last the
-/// ChargePoint HTTP client is shut down, once nothing can call ChargePoint any more. Work still
+/// cancelled, then the runtime's loop (`run()` returns promptly on cancellation). Work still
 /// running after `shutdownGrace` is cancelled, with `cancellationGrace` to end. The relay is then
-/// finished and drains its lines. Every task is a child of the group, so none is left running; the WAL
+/// finished and drains its lines. Every task is a child of the group, so none is left running. Then
+/// the shared HTTP client is shut down: however the group ended, nothing can use it any more. The WAL
 /// is checkpointed and `run()` returns 0 (carry-forward item 4). It returns 1 when a service
 /// failed or the group ended without being asked to.
 public struct BrainServer: Sendable {
@@ -72,13 +72,13 @@ public struct BrainServer: Sendable {
     let discovery: SupervisorDiscovery?
     let signal: any ShutdownSignal
     let onListening: @Sendable (Int) async -> Void
-    let http: CpHTTPClient?
+    let http: CpHTTPClient
 
     /// `log` must use the runtime's `SecretRegistry`, with the shared secret already registered.
-    /// `http`, when given, is the client the runtime's transport uses: the group owns its shutdown.
+    /// `http` is the client the runtime's transport and `discovery` use: `run()` shuts it down.
     public init(runtime: BrainRuntime, store: EventStore, secret: String, log: BrainLog, timeZone: TimeZone,
                 settings: BrainServerSettings = BrainServerSettings(), discovery: SupervisorDiscovery?,
-                http: CpHTTPClient? = nil, signal: any ShutdownSignal = UnixShutdownSignal(),
+                http: CpHTTPClient, signal: any ShutdownSignal = UnixShutdownSignal(),
                 onListening: @escaping @Sendable (Int) async -> Void = { _ in }) {
         let commands = CommandQueue()
         self.runtime = runtime
@@ -103,6 +103,7 @@ public struct BrainServer: Sendable {
             let code = await runGroup(ServiceGroup(configuration: groupConfiguration(logger: logger)))
             relay.finish()
             await outer.waitForAll()
+            await shutDownHTTP()
             await checkpoint()
             await log.info("Hearth Brain stopped")
             return code
@@ -137,10 +138,7 @@ public struct BrainServer: Sendable {
     }
 
     private func groupConfiguration(logger: Logger) -> ServiceGroupConfiguration {
-        var services: [ServiceGroupConfiguration.ServiceConfiguration] = []
-        // First in the list, so the reverse-order stop reaches it last.
-        if let http { services.append(.init(service: HTTPClientService(http: http, log: log))) }
-        services += [
+        var services: [ServiceGroupConfiguration.ServiceConfiguration] = [
             .init(service: TaskService { [runtime] in await runtime.run() }),
             .init(service: TaskService { [commands, runtime] in await commands.run(on: runtime) }),
             .init(service: application(logger: logger)),
@@ -177,6 +175,15 @@ public struct BrainServer: Sendable {
             logger: logger)
     }
 
+    private func shutDownHTTP() async {
+        do {
+            try await http.shutdown()
+            await log.info("ChargePoint HTTP client shut down")
+        } catch {
+            await log.error("The ChargePoint HTTP client did not shut down cleanly: \(error)")
+        }
+    }
+
     private func checkpoint() async {
         do {
             try await store.checkpoint()
@@ -201,26 +208,6 @@ public enum BrainHost {
 private actor StopRequest {
     private(set) var isMarked = false
     func mark() { isMarked = true }
-}
-
-/// Holds the ChargePoint HTTP client open until the group stops, then shuts it down. It is
-/// shut down on a cancelled group too (a failed part), so no connection outlives `run()`.
-private struct HTTPClientService: Service {
-    let http: CpHTTPClient
-    let log: BrainLog
-
-    func run() async throws {
-        do {
-            try await gracefulShutdown()
-        } catch {
-            // Cancelled: the group is ending without a graceful stop. Shut down all the same.
-        }
-        do {
-            try await http.shutdown()
-        } catch {
-            await log.error("The ChargePoint HTTP client did not shut down cleanly: \(error)")
-        }
-    }
 }
 
 /// A long-running body as a service, cancelled when the group shuts down gracefully.
