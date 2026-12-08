@@ -21,6 +21,9 @@ enum CpLiveActivityController {
 
     /// Set by the app at launch (`CpBackgroundRefresh.register`): run after each app-process sync,
     /// so the next background refresh is asked for as soon as iOS allows while an activity shows.
+    /// Safety of `nonisolated(unsafe)`: written exactly once, in `CpBackgroundRefresh.register()`
+    /// from `HearthApp.init`, before any scene or task can sync; read only in the app process
+    /// (`syncFromStore`'s app branch). The widget extension never writes or reads it.
     nonisolated(unsafe) static var afterAppSync: (@Sendable () -> Void)?
 
     /// The activity on screen. Past its stale date (the deadline) it is still the one showing:
@@ -53,11 +56,7 @@ enum CpLiveActivityController {
             return
         }
         do {
-            let snapshot = try CpSessionStore.repository().store.snapshot(now: now)
-            let read = CpLiveRead(state: try snapshot.viewState,
-                                  origin: CpSessionStore.encodedActionOrigin(snapshot.renderedOrigin),
-                                  accountName: try snapshot.displaySnapshot(now: now).accountName,
-                                  checkedAt: snapshot.reading?.observedAt)
+            let read = try readStore(now: now)
             if inExtension {
                 await updateFromExtension(read, now: now)
                 CpLiveOfferAlerts.flushAsNotification()
@@ -70,6 +69,32 @@ enum CpLiveActivityController {
             if inExtension { CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .noState, at: now, activitiesSeen: 0)) }
             CpLiveOfferAlerts.flushAsNotification()
         }
+    }
+
+    private static func readStore(now: Date) throws -> CpLiveRead {
+        let snapshot = try CpSessionStore.repository().store.snapshot(now: now)
+        return CpLiveRead(state: try snapshot.viewState,
+                          origin: CpSessionStore.encodedActionOrigin(snapshot.renderedOrigin),
+                          accountName: try snapshot.displaySnapshot(now: now).accountName,
+                          checkedAt: snapshot.reading?.observedAt)
+    }
+
+    /// Sends `content`, then reads the store once more: if the other process committed a newer read
+    /// meanwhile (its update may have landed first and this one over it), sends that once. No loop.
+    private static func update(_ live: Activity<CpLiveActivityAttributes>, with content: CpLiveContent,
+                               alert: AlertConfiguration? = nil) async {
+        await live.update(ActivityContent(state: content, staleDate: content.staleDate), alertConfiguration: alert)
+        let fresh: CpLiveRead
+        do { fresh = try readStore(now: Date()) }
+        catch {
+            log.error("Live Activity follow-up skipped, no ChargePoint state: \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        guard live.attributes.accountName == fresh.accountName,
+              case .update(let next, _) = cpLiveFollowUp(written: content, fresh: fresh.state,
+                                                         origin: fresh.origin, freshCheckedAt: fresh.checkedAt) else { return }
+        log.notice("Live Activity follow-up: a newer read landed during the update")
+        await live.update(ActivityContent(state: next, staleDate: next.staleDate))
     }
 
     /// The app's path: start, update or end, with the offer alert when one rides on it.
@@ -98,7 +123,7 @@ enum CpLiveActivityController {
             let config = alert ? pending.map {
                 AlertConfiguration(title: "\($0.title)", body: "\($0.body)", sound: .default)
             } : nil
-            await live?.update(ActivityContent(state: content, staleDate: content.staleDate), alertConfiguration: config)
+            if let live { await update(live, with: content, alert: config) }
         case .end(let final):
             await live?.end(final.map { ActivityContent(state: $0, staleDate: nil) },
                             dismissalPolicy: final == nil ? .immediate : .default)
@@ -123,7 +148,7 @@ enum CpLiveActivityController {
             CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .unchanged, at: now, activitiesSeen: all.count))
             return
         }
-        await live.update(ActivityContent(state: content, staleDate: content.staleDate))
+        await update(live, with: content)
         let shown = live.content.state.phase
         log.notice("Extension updated the activity to \(content.phase.rawValue, privacy: .public), shows \(shown.rawValue, privacy: .public)")
         CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .updated, at: now, activitiesSeen: all.count,

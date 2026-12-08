@@ -164,3 +164,46 @@ final class CpLiveActivitySyncTests: XCTestCase {
         XCTAssertTrue(none.contains("Live Activity from widget: none recorded"))
     }
 }
+
+/// The app and the extension decide at once; the older read's update lands last. The follow-up
+/// re-read puts the newer read back, once, and the newer writer's own re-read sends nothing.
+final class CpLiveActivityRaceTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    private var t1: Date { t0.addingTimeInterval(60) }
+    private var t2: Date { t0.addingTimeInterval(120) }
+
+    private func state(_ status: String) -> CpState {
+        CpState(signedOut: false, account: cpAccount(hasSession: true, expired: false),
+                location: CpLocation(name: "Amazon Day 1", address: "", deviceIds: [1],
+                                     bounds: CpBounds(swLat: 0, swLon: 0, neLat: 0, neLon: 0)),
+                now: nil, waitlist: .inLine(place: 3, state: status, stations: 43, offer: nil, auto: true),
+                charging: nil, autoOn: true, snoozesLeft: 1)
+    }
+
+    func testTheOlderUpdateLandingLastIsCorrectedOnceByItsFollowUp() throws {
+        let shown = try XCTUnwrap(cpLiveContent(state("WAITING"), checkedAt: t0))
+        // Both decide against the same shown content: the widget with an older read (t1), the app with a newer one (t2).
+        guard case .update(let older, _) = cpLiveDecide(state("WAITING"), origin: "", current: shown,
+                                                        canStart: false, offerAlert: false, checkedAt: t1),
+              case .update(let newer, _) = cpLiveDecide(state("PENDING_PLUG_IN"), origin: "", current: shown,
+                                                        canStart: true, offerAlert: false, checkedAt: t2) else {
+            return XCTFail("both should update")
+        }
+        // The newer lands first, then the older over it: the activity shows the older read.
+        // The newer writer's re-read finds nothing newer than what it wrote.
+        XCTAssertEqual(cpLiveFollowUp(written: newer, fresh: state("PENDING_PLUG_IN"), origin: "", freshCheckedAt: t2), .none)
+        // The older writer's re-read finds t2 and sends it once.
+        let followUp = cpLiveFollowUp(written: older, fresh: state("PENDING_PLUG_IN"), origin: "", freshCheckedAt: t2)
+        XCTAssertEqual(followUp, .update(newer, alert: false))
+        // After the follow-up, a further re-read of the same store asks for nothing more: no loop.
+        guard case .update(let corrected, _) = followUp else { return XCTFail("expected the follow-up") }
+        XCTAssertEqual(cpLiveFollowUp(written: corrected, fresh: state("PENDING_PLUG_IN"), origin: "", freshCheckedAt: t2), .none)
+    }
+
+    func testNoFollowUpWithoutTimes() throws {
+        let written = try XCTUnwrap(cpLiveContent(state("WAITING"), checkedAt: nil))
+        XCTAssertFalse(cpLiveNeedsFollowUp(written: written, freshCheckedAt: t2))
+        XCTAssertFalse(cpLiveNeedsFollowUp(written: try XCTUnwrap(cpLiveContent(state("WAITING"), checkedAt: t1)),
+                                           freshCheckedAt: nil))
+    }
+}

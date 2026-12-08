@@ -32,7 +32,8 @@ public func cpLiveShouldEnd(_ state: CpState) -> Bool { cpLiveContent(state) == 
 ///   (`cpOfferAlertRoute`).
 /// - `checkedAt`: when the state was read (the stored reading's time). A read older than the one
 ///   the activity shows changes nothing, so the app and the widget extension, which both update
-///   it, never put an older state back over a newer one.
+///   it, never put an older state back over a newer one. A nil `checkedAt` (no reading), or an
+///   activity showing content without one, is not older: the update proceeds.
 public func cpLiveDecide(_ state: CpState, origin: String, current: CpLiveContent?,
                          canStart: Bool, offerAlert: Bool, checkedAt: Date? = nil) -> CpLiveAction {
     if cpLiveReadIsOlder(checkedAt, than: current) { return .none }
@@ -56,6 +57,23 @@ public func cpLiveDecide(_ state: CpState, origin: String, current: CpLiveConten
 public func cpLiveUpdateOnly(_ action: CpLiveAction) -> CpLiveAction {
     guard case .update(let content, _) = action else { return .none }
     return .update(content, alert: false)
+}
+
+/// The app and the extension can both decide to update at once, and whichever `update` lands last
+/// is what shows. So after writing `written`, the writer reads the store again: when that read is
+/// newer than what it wrote, it sends one follow-up update from it (`cpLiveFollowUp`), at most once.
+public func cpLiveNeedsFollowUp(written: CpLiveContent, freshCheckedAt: Date?) -> Bool {
+    guard let freshCheckedAt, let wrote = written.checkedAt else { return false }
+    return freshCheckedAt > wrote
+}
+
+/// The one follow-up update after `written`, from the fresh read; `.none` when the fresh read is no
+/// newer or changes nothing. Update only: never starts, ends or alerts.
+public func cpLiveFollowUp(written: CpLiveContent, fresh state: CpState, origin: String,
+                           freshCheckedAt: Date?) -> CpLiveAction {
+    guard cpLiveNeedsFollowUp(written: written, freshCheckedAt: freshCheckedAt) else { return .none }
+    return cpLiveUpdateOnly(cpLiveDecide(state, origin: origin, current: written, canStart: false,
+                                         offerAlert: false, checkedAt: freshCheckedAt))
 }
 
 // MARK: - Asking iOS to run the app again
