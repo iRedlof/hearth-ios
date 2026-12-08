@@ -93,9 +93,34 @@ public enum SignInPolicy {
 ///   every boot or options reload: it restarts the ladder and starts a sign-in.
 /// - Never replace a corrupt or unreadable state file with a fresh `SignInMachine` that loses the
 ///   attempt history: the hourly cap depends on it.
-/// - The machine runs on the wall clock only. On a device without a real-time clock that boots
-///   before NTP, a clock step can briefly allow up to 2x the cap, so wait for a sane clock
-///   (year 2026 or later) before the first sign-in after boot.
+/// - Make no call into the machine, `resume` included, until the system clock is
+///   NTP-synchronized (Task 5 implements the check). A plausible-year check is not enough: a
+///   clock that is behind but plausible is the case that matters (residual risk 1 below).
+///
+/// Clock steps. The machine has the wall clock only, so a clock step looks like time passing.
+/// Every counted sign-in keeps two stamps (`CapStamp`): its raw reading when it started, and a
+/// clamped one that every entry pulls down to `at`. It counts toward the cap while either stamp
+/// is in (at − capWindow, at], and is forgotten at the first entry where neither is. Every entry
+/// also pulls a waiting sign-in in to at most `capWindow` ahead and a running start back to `at`.
+/// - Cap bound. When sign-in j starts, an earlier sign-in i still counts if the real time between
+///   them plus the forward clock steps between them is under `capWindow` (the clamped stamp;
+///   backward steps never shorten this). Until it is forgotten, it also counts while the clock
+///   reads within an hour after i's raw stamp, as when a backward step is corrected forward (the
+///   raw stamp). So at most `hourlyCap` sign-ins start in any stretch of real time whose length
+///   plus the forward steps inside it is under `capWindow`: exactly `hourlyCap` per real rolling
+///   hour while the clock never steps forward, however often it steps back, and at most
+///   `hourlyCap` × (k + 1) in a real hour with k forward steps in it.
+/// - Liveness. Once the clock stops stepping, every earlier sign-in stops counting at most one
+///   `capWindow` after the first entry on the settled clock, or two if its raw stamp is ahead of
+///   that entry (it started while the clock ran ahead, which reads the same as a sign-in made
+///   just before a backward step, so it must keep counting). One exception: when the raw stamp
+///   is more than one `capWindow` ahead of the clamped one and no entry at all runs between the
+///   clamped stamp leaving the window and the clock reaching the raw stamp, the sign-in counts
+///   again for one `capWindow` from then.
+/// - Residual risk. (1) Each forward step can let up to `hourlyCap` more sign-ins into its real
+///   hour. The NTP rule removes the large one (a boot with the clock behind); a forward step
+///   after sync (a bad time source, a manual clock change) still can. (2) After a clock that ran
+///   ahead is corrected back, "Sign in now" can be held for up to 2 × `capWindow`, not one.
 ///
 /// It never holds a secret. A `.signedIn` result's session and cookies belong to the runtime;
 /// the machine only notes when the session began.
@@ -110,8 +135,8 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     public private(set) var pending: [BrainEvent] = []
     /// The sign-in that has started and has no result yet.
     private var running: Running?
-    /// Real start times of sign-ins, counted toward the hourly cap.
-    private var attempts: [Date] = []
+    /// The sign-ins that count toward the hourly cap (see "Clock steps" above).
+    private var attempts: [CapStamp] = []
     /// Failed or blocked sign-ins in a row since the ladder last reset.
     private var failuresInARow = 0
     /// The account host lapsed and no sign-in has succeeded since.
@@ -273,11 +298,13 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     /// - A running sign-in is lost after `attemptTimeout`, or when it started more than
     ///   `clockStepTolerance` "after" `at` (the clock stepped back). `forgetLost` is false where
     ///   the entry decides about `running` itself (`result`, `resume`, credentials changes).
-    /// - Every stored time later than `at` is pulled back to `at`: sign-in starts (so they age out
-    ///   within one `capWindow` of the corrected clock, yet still count for that hour), a kept
-    ///   running start (so it can still time out), and the session start (so ages stay sane).
-    /// - A waiting sign-in is never more than `capWindow` away (no ladder step or cap wait is
-    ///   longer), so one scheduled on a clock that ran ahead comes back within an hour.
+    /// - The cap stamps are normalized (`CapStamp`): clamped stamps pulled down to `at`, and
+    ///   sign-ins that no longer count forgotten.
+    /// - A kept running start later than `at` is pulled back to `at` (so it can still time out),
+    ///   and so is the session start (so ages stay sane).
+    /// - A waiting sign-in is never more than `capWindow` away, so one scheduled on a clock that
+    ///   ran ahead comes back within an hour. No ladder step is longer; a cap wait that is (only
+    ///   after a clock step, see "Liveness") is checked again when it comes.
     private mutating func normalize(at: Date, forgetLost: Bool = true) {
         if forgetLost, let current = running,
            at >= current.startedAt + SignInPolicy.attemptTimeout
@@ -285,7 +312,7 @@ public struct SignInMachine: Sendable, Codable, Equatable {
             running = nil
         }
         if let current = running, current.startedAt > at { running = Running(id: current.id, startedAt: at) }
-        attempts = attempts.map { min($0, at) }
+        attempts = attempts.normalized(at: at)
         if let due = nextSignInAt { nextSignInAt = min(due, at + SignInPolicy.capWindow) }
         if let start = sessionStartedAt { sessionStartedAt = min(start, at) }
     }
@@ -304,7 +331,7 @@ public struct SignInMachine: Sendable, Codable, Equatable {
         lastAttemptID += 1
         let id = SignInAttemptID(rawValue: lastAttemptID)
         running = Running(id: id, startedAt: at)
-        attempts = attempts.filter { $0 > at - SignInPolicy.capWindow } + [at]
+        attempts = attempts + [CapStamp(startedAt: at)]
         nextSignInAt = nil
         health = newHealth
         return .signInNow(attempt: id)
@@ -333,12 +360,9 @@ public struct SignInMachine: Sendable, Codable, Equatable {
         nextSignInAt = due
     }
 
-    /// When the cap is reached at `at`: the time the oldest counted sign-in leaves the rolling
-    /// hour. Nil when a sign-in at `at` is allowed. `normalize` has already pulled any sign-in
-    /// stamped "in the future" back to `at`, so after a clock step they all still count.
+    /// When the cap is reached at `at`: the first time a sign-in is allowed again. Nil when a
+    /// sign-in at `at` is allowed.
     private func capRelease(at: Date) -> Date? {
-        let inWindow = attempts.filter { $0 > at - SignInPolicy.capWindow }.sorted()
-        guard inWindow.count >= SignInPolicy.hourlyCap else { return nil }
-        return inWindow[inWindow.count - SignInPolicy.hourlyCap] + SignInPolicy.capWindow
+        attempts.capRelease(at: at)
     }
 }
