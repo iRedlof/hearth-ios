@@ -43,7 +43,10 @@ struct StoreWriter {
         switch event {
         case let .login(ok, _):
             try bump([.logins] + (ok ? [] : [.failedLogins]), day: day)
-            if ok { try openSession(at: at) }
+            if ok {
+                try openSession(at: at)
+                try recordSignIn(at: at, day: day)
+            }
         case let .logout(host, _):
             try bump([.logouts], day: day)
             // An account-host 401 alone does not end the session: map and portal still work.
@@ -120,25 +123,25 @@ struct StoreWriter {
 
     /// Ends every request still received or started with `dropped`, note "Brain restarted",
     /// through the normal `requestFinished` path so the event log and totals see it too.
-    func dropInFlight(at: Date) throws {
+    func dropInFlight(at: Date, redact: (BrainEvent) -> BrainEvent) throws {
         let query = RequestsTable.table
             .filter(StoreVocabulary.inFlight.contains(RequestsTable.outcome))
             .order(RequestsTable.at, RequestsTable.id)
         let ids = try db.prepare(query).compactMap { UUID(uuidString: $0[RequestsTable.id]) }
         for id in ids {
-            try write(.requestFinished(id: id, outcome: StoreVocabulary.dropped, note: StoreVocabulary.restartNote),
-                      at: at)
+            let drop = BrainEvent.requestFinished(
+                id: id, outcome: StoreVocabulary.dropped, note: StoreVocabulary.restartNote)
+            try write(redact(drop), at: at)
         }
     }
 
-    /// Deletes events, requests (with their steps) and ended sessions older than `cutoff`.
-    /// `daily_totals` is kept forever; an open session is kept however old it is.
+    /// Deletes events, requests (their steps go with them through the foreign-key cascade) and
+    /// ended sessions older than `cutoff`. `daily_totals` (with each day's last sign-in) is kept
+    /// forever; an open session is kept however old it is. `secure_delete` overwrites the rows.
     func prune(olderThan cutoff: Date) throws {
         let cutoffMs = cutoff.unixMs
         let oldRequests = RequestsTable.table.filter(RequestsTable.at < cutoffMs)
         try db.transaction {
-            try db.run(
-                "DELETE FROM request_steps WHERE request_id IN (SELECT id FROM requests WHERE at < ?)", cutoffMs)
             try db.run(oldRequests.delete())
             try db.run(EventsTable.table.filter(EventsTable.at < cutoffMs).delete())
             try db.run(SessionsTable.table.filter(SessionsTable.endAt < cutoffMs).delete())
@@ -160,6 +163,12 @@ struct StoreWriter {
     }
 
     // MARK: - Daily totals
+
+    private func recordSignIn(at: Date, day: String) throws {
+        try db.run(
+            "UPDATE daily_totals SET last_sign_in = MAX(COALESCE(last_sign_in, ?1), ?1) WHERE day = ?2",
+            at.unixMs, day)
+    }
 
     private func bump(_ counters: [DailyTotalsTable.Counter], day: String) throws {
         guard !counters.isEmpty else { return }

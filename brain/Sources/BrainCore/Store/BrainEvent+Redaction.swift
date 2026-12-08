@@ -2,8 +2,8 @@ import Foundation
 
 extension BrainEvent {
     /// The same event with every string field passed through the redactor.
-    func redacted(forms: [String]) -> BrainEvent {
-        let scrub = { (text: String) in Redactor.scrub(text, forms: forms) }
+    func redacted(by rules: RedactionRules) -> BrainEvent {
+        let scrub = { (text: String) in Redactor.scrub(text, rules: rules) }
         switch self {
         case let .login(ok, reason):
             return .login(ok: ok, reason: reason.map(scrub))

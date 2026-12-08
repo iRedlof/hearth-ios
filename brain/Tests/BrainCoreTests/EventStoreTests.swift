@@ -8,7 +8,7 @@ import Testing
     @Test func requestLifecycleFinished() async throws {
         let dir = try StoreDir()
         defer { dir.cleanup() }
-        let store = try dir.open()
+        let store = try await dir.open()
         let id = UUID()
         let start = when("2026-12-08T09:00:00-08:00")
 
@@ -43,7 +43,7 @@ import Testing
     @Test func requestFailedKeepsSteps() async throws {
         let dir = try StoreDir()
         defer { dir.cleanup() }
-        let store = try dir.open()
+        let store = try await dir.open()
         let failed = UUID()
         let fine = UUID()
         let start = when("2026-12-08T10:00:00-08:00")
@@ -76,7 +76,7 @@ import Testing
         let done = UUID()
         let start = when("2026-12-08T11:00:00-08:00")
         do {
-            let store = try dir.open()
+            let store = try await dir.open()
             try await store.append(.requestReceived(id: done, source: "iphone", command: "signIn"), at: start - 5)
             try await store.append(.requestFinished(id: done, outcome: "finished", note: "ok"), at: start - 4)
             try await store.append(.requestReceived(id: received, source: "iphone", command: "signIn"), at: start)
@@ -86,7 +86,7 @@ import Testing
             #expect(try await store.requests(filter: nil, limit: 10).map(\.outcome) == ["started", "received", "finished"])
         }
 
-        let reopened = try dir.open(now: start + 300)
+        let reopened = try await dir.open(now: start + 300)
         let rows = try await reopened.requests(filter: nil, limit: 10)
         #expect(rows.map(\.id) == [started, received, done])
         #expect(rows.map(\.outcome) == ["dropped", "dropped", "finished"])
@@ -100,7 +100,7 @@ import Testing
         #expect(try scalar(finishedEvents, path: dir.dbPath) == 3)
 
         // A second restart has nothing left in flight: no double counting.
-        _ = try dir.open(now: start + 600)
+        _ = try await dir.open(now: start + 600)
         #expect(try scalar(finishedEvents, path: dir.dbPath) == 3)
         #expect(try await dir.open().totals(day: start).dropped == 2)
     }
@@ -108,7 +108,7 @@ import Testing
     @Test func repeatedEventsForOneRequestCountOnce() async throws {
         let dir = try StoreDir()
         defer { dir.cleanup() }
-        let store = try dir.open()
+        let store = try await dir.open()
         let id = UUID()
         let start = when("2026-12-08T12:00:00-08:00")
 
@@ -128,7 +128,7 @@ import Testing
     @Test func invalidValuesAreRejected() async throws {
         let dir = try StoreDir()
         defer { dir.cleanup() }
-        let store = try dir.open()
+        let store = try await dir.open()
         let id = UUID()
         let at = when("2026-12-08T12:00:00-08:00")
 
@@ -158,7 +158,7 @@ import Testing
     @Test func dailyTotalsSplitAtLocalMidnight() async throws {
         let dir = try StoreDir()
         defer { dir.cleanup() }
-        let store = try dir.open(timeZone: losAngeles)
+        let store = try await dir.open(timeZone: losAngeles)
         // Same UTC day (2026-12-08 07:59Z and 08:01Z), different Los Angeles days.
         let lateMonday = when("2026-12-07T23:59:00-08:00")
         let earlyTuesday = when("2026-12-08T00:01:00-08:00")
@@ -182,7 +182,7 @@ import Testing
         // The store's own time zone decides, not the process's: in Tokyo both are on 2026-12-08.
         let tokyoDir = try StoreDir()
         defer { tokyoDir.cleanup() }
-        let tokyo = try tokyoDir.open(timeZone: TimeZone(identifier: "Asia/Tokyo")!)
+        let tokyo = try await tokyoDir.open(timeZone: TimeZone(identifier: "Asia/Tokyo")!)
         for at in [lateMonday, earlyTuesday] {
             try await tokyo.append(.requestReceived(id: UUID(), source: "iphone", command: "signIn"), at: at)
         }
@@ -192,7 +192,7 @@ import Testing
     @Test func requestFinishingAfterMidnightCountsOnItsReceivedDay() async throws {
         let dir = try StoreDir()
         defer { dir.cleanup() }
-        let store = try dir.open()
+        let store = try await dir.open()
         let id = UUID()
         let late = when("2026-12-07T23:59:50-08:00")
 
@@ -206,7 +206,7 @@ import Testing
     @Test func dstFallBackDayKeepsItsLastHour() async throws {
         let dir = try StoreDir()
         defer { dir.cleanup() }
-        let store = try dir.open()
+        let store = try await dir.open()
         // 2026-11-01 is 25 hours long in Los Angeles (01:00-02:00 happens twice).
         let first = when("2026-11-01T00:30:00-07:00")
         let last = when("2026-11-01T23:30:00-08:00")
@@ -220,10 +220,42 @@ import Testing
         #expect(try await store.signInStats(day: when("2026-11-02T00:30:00-08:00")).loginsToday == 0)
     }
 
+    @Test func dstSpringForwardDayEndsAtTheNextLocalMidnight() async throws {
+        let dir = try StoreDir()
+        defer { dir.cleanup() }
+        let store = try await dir.open()
+        // 2026-03-08 is 23 hours long in Los Angeles (02:00-03:00 never happens).
+        let first = when("2026-03-08T00:30:00-08:00")
+        let last = when("2026-03-08T23:30:00-07:00")
+        let nextDay = when("2026-03-09T00:10:00-07:00")
+
+        try await store.append(.login(ok: true, reason: nil), at: first)
+        try await store.append(.login(ok: false, reason: "timed out"), at: last)
+        try await store.append(.login(ok: true, reason: nil), at: nextDay)
+
+        let stats = try await store.signInStats(day: last)
+        #expect(stats.loginsToday == 2)
+        #expect(stats.marks == [SignInMarkRow(at: first, ok: true), SignInMarkRow(at: last, ok: false)])
+        #expect(try await store.signInStats(day: nextDay).marks == [SignInMarkRow(at: nextDay, ok: true)])
+    }
+
+    @Test func durationIsNeverNegativeAfterABackwardClockStep() async throws {
+        let dir = try StoreDir()
+        defer { dir.cleanup() }
+        let store = try await dir.open()
+        let id = UUID()
+        let start = when("2026-12-08T09:00:00-08:00")
+
+        try await store.append(.requestReceived(id: id, source: "iphone", command: "signIn"), at: start)
+        try await store.append(.requestFinished(id: id, outcome: "finished", note: "ok"), at: start - 5)
+
+        #expect(try await store.requests(filter: nil, limit: 1).first?.durationMs == 0)
+    }
+
     @Test func pruneKeepsDailyTotals() async throws {
         let dir = try StoreDir()
         defer { dir.cleanup() }
-        let store = try dir.open()
+        let store = try await dir.open()
         let old = when("2026-09-01T10:00:00-07:00")
         let now = when("2026-12-08T10:00:00-08:00")
         let oldID = UUID()
@@ -253,7 +285,7 @@ import Testing
     @Test func pruneKeepsTheOpenSession() async throws {
         let dir = try StoreDir()
         defer { dir.cleanup() }
-        let store = try dir.open()
+        let store = try await dir.open()
         let old = when("2026-09-01T10:00:00-07:00")
         let now = when("2026-12-08T10:00:00-08:00")
 
@@ -268,7 +300,7 @@ import Testing
     @Test func signInStatsFollowTheDay() async throws {
         let dir = try StoreDir()
         defer { dir.cleanup() }
-        let store = try dir.open()
+        let store = try await dir.open()
         func at(_ hhmmss: String) -> Date { when("2026-12-08T\(hhmmss)-08:00") }
         let yesterday = when("2026-12-07T22:10:00-08:00")
 
@@ -311,7 +343,7 @@ import Testing
     @Test func signInStatsForAnEmptyDay() async throws {
         let dir = try StoreDir()
         defer { dir.cleanup() }
-        let store = try dir.open()
+        let store = try await dir.open()
 
         let stats = try await store.signInStats(day: when("2026-12-08T12:00:00-08:00"))
         #expect(stats == SignInStatsRow(loginsToday: 0, failedLoginsToday: 0, logoutsToday: 0, longestEndedMin: 0,
@@ -321,7 +353,7 @@ import Testing
     @Test func lastSignInComesFromEarlierDays() async throws {
         let dir = try StoreDir()
         defer { dir.cleanup() }
-        let store = try dir.open()
+        let store = try await dir.open()
         let monday = when("2026-12-07T08:00:00-08:00")
 
         try await store.append(.login(ok: true, reason: nil), at: monday)
@@ -334,7 +366,7 @@ import Testing
     @Test func callStatsSortCodes() async throws {
         let dir = try StoreDir()
         defer { dir.cleanup() }
-        let store = try dir.open()
+        let store = try await dir.open()
         let at = when("2026-12-08T09:00:00-08:00")
 
         try await store.append(.call(host: .map, name: "user_status", code: 200, ms: 90), at: at)
@@ -354,7 +386,7 @@ import Testing
     @Test func databaseFilesAreOwnerOnly() async throws {
         let dir = try StoreDir()
         defer { dir.cleanup() }
-        let store = try dir.open()
+        let store = try await dir.open()
         try await store.append(.error("hello"), at: Date())
 
         #expect(try permissions(of: dir.dbPath) == 0o600)
@@ -366,7 +398,7 @@ import Testing
     @Test func existingLooseDatabaseIsTightened() async throws {
         let dir = try StoreDir()
         defer { dir.cleanup() }
-        _ = try dir.open()
+        _ = try await dir.open()
         for suffix in ["", "-wal", "-shm"] {
             let path = dir.dbPath + suffix
             if !FileManager.default.fileExists(atPath: path) {
@@ -375,7 +407,7 @@ import Testing
             try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
         }
 
-        let store = try dir.open()
+        let store = try await dir.open()
         try await store.append(.error("hello"), at: Date())
 
         for suffix in ["", "-wal", "-shm"] {
@@ -386,7 +418,7 @@ import Testing
     @Test func walModeIsOn() async throws {
         let dir = try StoreDir()
         defer { dir.cleanup() }
-        _ = try dir.open()
+        _ = try await dir.open()
         #expect(try scalar("SELECT COUNT(*) FROM pragma_journal_mode WHERE journal_mode = 'wal'", path: dir.dbPath) == 1)
     }
 }

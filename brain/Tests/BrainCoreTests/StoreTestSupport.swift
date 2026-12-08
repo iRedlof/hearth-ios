@@ -32,8 +32,16 @@ struct StoreDir {
 
     func open(
         timeZone: TimeZone = losAngeles, secrets: [String] = [], now: Date = Date()
-    ) throws -> EventStore {
-        try EventStore(path: dbPath, timeZone: timeZone, secrets: secrets, now: now)
+    ) async throws -> EventStore {
+        try await EventStore(path: dbPath, timeZone: timeZone, secrets: { secrets }, now: now)
+    }
+
+    /// The raw bytes of the database, its WAL and its shared memory, as (lossy) text.
+    func rawFiles() -> [(name: String, text: String)] {
+        ["", "-wal", "-shm"].compactMap { suffix in
+            FileManager.default.contents(atPath: dbPath + suffix)
+                .map { ("brain.sqlite\(suffix)", String(decoding: $0, as: UTF8.self)) }
+        }
     }
 
     func cleanup() { try? FileManager.default.removeItem(at: url) }

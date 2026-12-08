@@ -23,7 +23,8 @@ struct StoreReader {
         let outcome = row[RequestsTable.outcome]
         let ran = outcome != StoreVocabulary.dropped
         let durationMs = row[RequestsTable.finishedAt].flatMap { finished in
-            ran ? Int(finished - at) : nil
+            // A backward clock step can put the finish before the start.
+            ran ? Int(max(0, finished - at)) : nil
         }
         guard let id = UUID(uuidString: row[RequestsTable.id]) else {
             throw EventStoreError.corruptRequestID(row[RequestsTable.id])
@@ -95,7 +96,7 @@ struct StoreReader {
             logoutsToday: counts[.logouts],
             longestEndedMin: Int((ended.max() ?? 0).rounded()),
             typicalMin: Int(Self.median(ended).rounded()),
-            lastSignIn: try lastSignIn(before: end),
+            lastSignIn: try lastSignIn(onOrBefore: day),
             sessions: sessions,
             marks: try marks(from: start, to: end)
         )
@@ -123,9 +124,10 @@ struct StoreReader {
         }
     }
 
-    private func lastSignIn(before end: Date) throws -> Date? {
-        let query = loginEvents.filter(EventsTable.ok == true && EventsTable.at < end.unixMs)
-        return try db.scalar(query.select(EventsTable.at.max)).map(Date.init(unixMs:))
+    /// From `daily_totals`, which pruning never touches. Day keys sort as dates.
+    private func lastSignIn(onOrBefore day: Date) throws -> Date? {
+        let query = DailyTotalsTable.table.filter(DailyTotalsTable.day <= days.key(for: day))
+        return try db.scalar(query.select(DailyTotalsTable.lastSignIn.max)).map(Date.init(unixMs:))
     }
 
     private var loginEvents: Table { EventsTable.table.filter(EventsTable.kind == "login") }

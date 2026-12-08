@@ -4,16 +4,23 @@ import SQLite
 /// The brain's durable log: every request, sign-in and ChargePoint call, kept in SQLite (WAL) so
 /// the dashboard's totals, sign-in stats, call stats and request log survive restarts.
 ///
-/// - Every string field is redacted before it is written (see `Redactor`); the secrets to remove
-///   are passed at init and replaced with `setSecrets(_:)` whenever they change (new password,
-///   new session id).
+/// - Every string field is redacted before it is written (see `Redactor`). The secrets come from
+///   the injected `secrets` source, read on every append, so a secret registered a moment ago is
+///   already removed (use `SecretRegistry`, which only ever adds). Values nobody registered are
+///   still masked by name and shape.
 /// - "Today" is a local day in `timeZone` (the HA time zone), never UTC or the process's zone.
-/// - The database and its `-wal`/`-shm` companions are owner-only (0600).
+/// - The database and its `-wal`/`-shm` companions are owner-only (0600); deleted rows are
+///   overwritten (`secure_delete`).
 /// - On open, any request still received or started becomes `dropped`, note "Brain restarted".
+///
+/// Appends awaited one after another are stored in that order. Appends started concurrently may
+/// be stored in either order (the actor waits for the secret source between them).
 public actor EventStore {
     private let db: Connection
     private let days: LocalDays
-    private var secretForms: [String]
+    private let secrets: @Sendable () async -> [String]
+    /// The rules compiled for the last list `secrets` returned.
+    private var rules: RedactionRules
 
     /// How long a write waits for another connection's lock before failing.
     private static let busyTimeoutSeconds = 5.0
@@ -21,25 +28,26 @@ public actor EventStore {
 
     /// Opens (or creates) the database at `path`, runs the migrations, then drops in-flight
     /// requests left by the previous run. `now` is when the brain booted (the drop time).
-    public init(path: String, timeZone: TimeZone, secrets: [String] = [], now: Date = Date()) throws {
+    public init(
+        path: String, timeZone: TimeZone, secrets: @escaping @Sendable () async -> [String], now: Date = Date()
+    ) async throws {
         let db = try Self.openOwnerOnly(path: path)
         try StoreSchema.migrate(db)
         let days = LocalDays(timeZone: timeZone)
-        try StoreWriter(db: db, days: days).dropInFlight(at: now)
+        let rules = RedactionRules(secrets: await secrets())
+        try StoreWriter(db: db, days: days).dropInFlight(at: now) { $0.redacted(by: rules) }
         try Self.protect(path: path)
         self.db = db
         self.days = days
-        self.secretForms = Redactor.forms(of: secrets)
-    }
-
-    /// Replaces the secrets to remove from everything written from now on.
-    public func setSecrets(_ secrets: [String]) {
-        secretForms = Redactor.forms(of: secrets)
+        self.secrets = secrets
+        self.rules = rules
     }
 
     /// Redacts, validates and records one event. Nothing is written when it throws.
-    public func append(_ e: BrainEvent, at: Date) throws {
-        let clean = e.redacted(forms: secretForms)
+    public func append(_ e: BrainEvent, at: Date) async throws {
+        let current = await secrets()
+        if current != rules.source { rules = RedactionRules(secrets: current) }
+        let clean = e.redacted(by: rules)
         try StoreVocabulary.validate(clean)
         try writer.write(clean, at: at)
     }
@@ -47,7 +55,7 @@ public actor EventStore {
     /// Requests newest first. `filter`: nil or "all", or `finished | failed | dropped`.
     public func requests(filter: String?, limit: Int) throws -> [RequestRow] {
         if let filter, !StoreVocabulary.filters.contains(filter) {
-            throw EventStoreError.invalidFilter(Redactor.scrub(filter, forms: secretForms))
+            throw EventStoreError.invalidFilter(Redactor.scrub(filter, rules: rules))
         }
         guard limit >= 1 else { throw EventStoreError.invalidLimit(limit) }
         return try reader.requests(filter: filter, limit: limit)
@@ -96,6 +104,7 @@ public actor EventStore {
         guard mode.lowercased() == "wal" else { throw EventStoreError.walUnavailable(mode) }
         try db.run("PRAGMA synchronous = NORMAL")
         try db.run("PRAGMA foreign_keys = ON")
+        try db.run("PRAGMA secure_delete = ON")
         return db
     }
 

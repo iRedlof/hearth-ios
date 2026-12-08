@@ -57,6 +57,8 @@ enum SessionsTable {
 enum DailyTotalsTable {
     static var table: Table { Table("daily_totals") }
     static let day = Column<String>("day")
+    /// The latest successful sign-in that day (Unix ms); NULL when there was none.
+    static let lastSignIn = Column<Int64?>("last_sign_in")
 
     enum Counter: String, CaseIterable {
         case requests, finished, failed, dropped
@@ -140,6 +142,7 @@ enum StoreSchema {
             for counter in DailyTotalsTable.Counter.allCases {
                 t.column(counter.column, defaultValue: 0)
             }
+            t.column(DailyTotalsTable.lastSignIn)
         })
     }
 }
