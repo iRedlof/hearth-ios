@@ -60,8 +60,9 @@ struct StoreWriter {
             try bump([.logouts], day: day)
             // An account-host 401 alone does not end the session: map and portal still work.
             if host != .account { try closeOpenSession(at: at) }
-        case let .call(_, _, code, _):
-            try bump([.calls] + Self.callCounters(code: code), day: day)
+        case let .call(_, name, code, _):
+            try bump([.calls] + Self.callCounters(code: code, sessionless: StoreVocabulary.sessionlessCalls.contains(name)),
+                     day: day)
         case .callBlocked:
             try bump([.calls, .blocked], day: day)
         case let .requestReceived(id, source, command):
@@ -75,9 +76,11 @@ struct StoreWriter {
         }
     }
 
-    static func callCounters(code: Int?) -> [DailyTotalsTable.Counter] {
+    /// A 401 is a signed-out refusal only on a call that carries the session; on a sessionless
+    /// call (the public stations search) it is an error like any other refusal.
+    static func callCounters(code: Int?, sessionless: Bool = false) -> [DailyTotalsTable.Counter] {
         guard let code else { return [.errors] }
-        if code == 401 { return [.refusedSignedOut] }
+        if code == 401 { return sessionless ? [.errors] : [.refusedSignedOut] }
         return (200..<400).contains(code) ? [] : [.errors]
     }
 

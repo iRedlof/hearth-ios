@@ -117,6 +117,45 @@ import Testing
         #expect(calls.first?.contains("map") == true)
     }
 
+    /// Signed in, the search still sends no cookie (ruling R25: the iPhone's own public read
+    /// carries none), and a cookie the reply sets never reaches the session's jar.
+    @Test func aSearchWhileSignedInSendsNoCookieAndKeepsNone() async throws {
+        let h = try await Self.harness()
+        defer { h.cleanup() }
+        await h.runtime.runtime.tick()
+        let before = await h.runtime.runtime.session
+        #expect(before.isLive, "signed in")
+        h.runtime.stub.setDefault(.stations, .http(200, body: Self.nearby, headers: [
+            "Set-Cookie": "datadome=public-map-SECRET; Max-Age=31536000; Domain=.chargepoint.com, "
+                + "coulomb_sess=public-SECRET; Path=/",
+        ]))
+        let found = try await h.test { client in try await Self.discover(client) }
+        #expect(found.count == 2)
+        #expect(h.runtime.stub.requests(.stations).allSatisfy { $0.cookie == nil })
+        #expect(await h.runtime.runtime.session == before)
+    }
+
+    /// A 401 from the public map is not a signed-out refusal (that call has no session): it
+    /// counts as an error in the day's call stats, and starts no sign-in.
+    @Test func aPublicMap401IsAnErrorNotASignedOutRefusal() async throws {
+        let h = try await Self.harness()
+        defer { h.cleanup() }
+        await h.runtime.runtime.tick()
+        let logins = h.runtime.stub.count(.login)
+        let base = try await h.runtime.store.callStats(day: h.runtime.clock.now())
+        h.runtime.stub.setDefault(.stations, .http(401, body: "{}"))
+        try await h.test { client in
+            try await client.execute(uri: Self.query, method: .get, headers: authorized()) {
+                #expect($0.status == .badGateway)
+            }
+        }
+        let stats = try await h.runtime.store.callStats(day: h.runtime.clock.now())
+        #expect(stats.calls == base.calls + 1)
+        #expect(stats.refusedSignedOut == base.refusedSignedOut)
+        #expect(stats.errors == base.errors + 1)
+        #expect(h.runtime.stub.count(.login) == logins)
+    }
+
     /// The same site gets the same id on every search (it names the content).
     @Test func idsAreStableAcrossSearches() async throws {
         let h = try await Self.harness()
@@ -405,7 +444,11 @@ import Testing
         }
         let settings = await h.runtime.runtime.settings
         #expect(settings == BrainSettings())
-        #expect(try await Self.rows(h).isEmpty)
+        // Each refusal is a failed row for the audit trail, naming no value sent.
+        let refused = try await Self.rows(h)
+        #expect(refused.count == bodies.count)
+        #expect(refused.allSatisfy { $0.outcome == "failed" && $0.note == "Watch-only can't be changed here" })
+        #expect(refused.allSatisfy { $0.steps.map(\.label) == ["Received from Dashboard", "Failed"] })
         // A valid change keeps watch-only exactly as it was.
         try await h.test { client in
             try await Self.put(client, ["acceptMode": "lastTwoMinutes"]) { #expect($0.status == .ok) }
@@ -453,7 +496,10 @@ import Testing
             }
         }
         #expect(await h.runtime.runtime.settings == BrainSettings())
-        #expect(try await Self.rows(h).isEmpty)
+        // A failed row with the rule as its note: the rules never quote what was sent.
+        let rows = try await Self.rows(h)
+        #expect(rows.map(\.outcome) == ["failed"], "\(body)")
+        #expect(rows.first?.note == error, "\(body)")
     }
 
     @Test func anOversizedBodyIs413() async throws {
@@ -465,6 +511,86 @@ import Testing
             try await client.execute(uri: "/v1/settings", method: .put, headers: authorized(),
                                      body: ByteBuffer(string: big)) { #expect($0.status == .contentTooLarge) }
         }
+        let row = try #require(try await Self.rows(h).first)
+        #expect(row.outcome == "failed")
+        #expect(row.note == "The request body is too large")
+    }
+
+    // MARK: - During a run (ruling R24)
+
+    /// A run joined at one site: its location may not change or go away under it.
+    static func startRun(_ h: APIHarness) async throws {
+        try await h.runtime.runtime.saveRun(RunRecord(run: BrainSettingsTests.run, startedAt: t0, source: "dashboard",
+                                                      device: "dashboard"))
+    }
+
+    @Test func theLocationCannotChangeDuringARun() async throws {
+        let h = try await Self.harness()
+        defer { h.cleanup() }
+        await h.runtime.runtime.tick()
+        let ids = try await h.test { client in try await Self.discover(client).map(\.id) }
+        try await h.test { client in
+            try await Self.put(client, ["location": ["id": ids[0]]]) { #expect($0.status == .ok) }
+        }
+        let saved = await h.runtime.runtime.settings.location
+        try await Self.startRun(h)
+        let attempts: [[String: Any]] = [["location": ["id": ids[1]]], ["location": NSNull()],
+                                         ["location": ["id": ids[1]], "acceptMode": "lastTwoMinutes"]]
+        for body in attempts.map(jsonBody) {
+            try await h.test { client in
+                try await client.execute(uri: "/v1/settings", method: .put, headers: authorized(),
+                                         body: body) { response in
+                    #expect(response.status == .conflict)
+                    #expect(response.text == #"{"error":"run-active"}"#)
+                }
+            }
+        }
+        let settings = await h.runtime.runtime.settings
+        #expect(settings.location == saved)
+        #expect(settings.acceptMode == .rightAway, "a refused change is refused whole")
+        let refused = try await Self.rows(h).filter { $0.outcome == "failed" }
+        #expect(refused.count == attempts.count)
+        #expect(refused.allSatisfy { $0.note == "The location can't change while a run is active" })
+    }
+
+    @Test func otherSettingsAndTheSameLocationAreSavedDuringARun() async throws {
+        let h = try await Self.harness()
+        defer { h.cleanup() }
+        await h.runtime.runtime.tick()
+        let id = try await h.test { client in try #require(try await Self.discover(client).first).id }
+        try await h.test { client in
+            try await Self.put(client, ["location": ["id": id]]) { #expect($0.status == .ok) }
+        }
+        try await Self.startRun(h)
+        try await h.test { client in
+            try await Self.put(client, ["acceptMode": "lastTwoMinutes", "alerts": ["snoozed": false]]) {
+                #expect($0.status == .ok)
+            }
+            try await Self.put(client, ["location": ["id": id]]) { #expect($0.status == .ok) }
+        }
+        let settings = await h.runtime.runtime.settings
+        #expect(settings.acceptMode == .lastTwoMinutes)
+        #expect(!settings.alerts.snoozed)
+        #expect(settings.location?.name == "MG1")
+        #expect(try await Self.rows(h).allSatisfy { $0.outcome == "finished" })
+    }
+
+    /// No run, then a run started while the save waits on a newer brain's file being set aside:
+    /// the check is made after that suspension, right before the write.
+    @Test func aRunStartedDuringTheSaveStillRefusesTheLocation() async throws {
+        let h = try await Self.harness()
+        defer { h.cleanup() }
+        // A newer brain's settings.json: the first save sets it aside first (a suspension).
+        try Data(#"{"version":99}"#.utf8).write(to: h.runtime.file("settings.json"))
+        await h.runtime.runtime.tick()
+        let id = try await h.test { client in try #require(try await Self.discover(client).first).id }
+        let runtime = h.runtime.runtime
+        await runtime.setSettingsAsideHook { try? await Self.startRun(h) }
+        await #expect(throws: SettingsChangeError.runActive) {
+            _ = try await runtime.changeSettings(SettingsChange(location: .offered(id: id), acceptMode: nil, alerts: nil))
+        }
+        #expect(await runtime.settings.location == nil)
+        #expect(await runtime.runRecord != nil)
     }
 
     /// An id the brain never offered (or offered over an hour ago, or before a restart) is a

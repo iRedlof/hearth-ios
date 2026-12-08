@@ -53,6 +53,8 @@ struct AlertsChange: Sendable, Equatable {
 enum SettingsChangeError: Error, Equatable {
     /// The id names no site a search offered within the last hour (or since the brain started).
     case unknownLocation
+    /// A run is active: its location may not change or go away (ruling R24).
+    case runActive
 }
 
 // Location discovery (ruling P3: from ChargePoint's public station map, with no session) and the
@@ -60,6 +62,7 @@ enum SettingsChangeError: Error, Equatable {
 extension BrainRuntime {
     static let unknownLocationNote = "That location is no longer offered; search again"
     static let settingsNotSavedNote = "The settings could not be saved"
+    static let runActiveNote = "The location can't change while a run is active"
 
     // MARK: - Discovery
 
@@ -147,7 +150,8 @@ extension BrainRuntime {
     /// Saved, or Failed with the reason). Watch-only is never changed here, whatever `change`
     /// holds. Returns the settings now in force.
     /// - Throws `BrainStarting` before boot, `SettingsChangeError.unknownLocation` for an id no
-    ///   recent search offered, and the file error when the save failed.
+    ///   recent search offered, `.runActive` for a location change during a run, and the file
+    ///   error when the save failed.
     func changeSettings(_ change: SettingsChange, source: BrainRequestSource = .dashboard) async throws
         -> BrainSettings {
         let requestId = await receiveEntry(StoreVocabulary.saveSettings, source: source)
@@ -177,14 +181,30 @@ extension BrainRuntime {
                 return next
             }
         } catch {
-            let note = error is BrainStarting ? BrainStarting().description : Self.settingsNotSavedNote
-            await finishEntry(requestId, ok: false, label: "Failed", note: note)
+            await finishEntry(requestId, ok: false, label: "Failed", note: Self.refusalNote(error))
             throw error
         }
         let note = Self.settingsNote(old: saved.old, new: saved.new)
         await log.info("Settings from \(source.title): \(note)")
         await finishEntry(requestId, ok: true, label: "Saved", note: note)
         return saved.new
+    }
+
+    /// A settings body the API refused (malformed, oversized, or naming watch-only), logged as a
+    /// failed `saveSettings` row for the audit trail. `note` is the brain's own wording; it never
+    /// quotes the body.
+    func recordRefusedSettings(note: String, source: BrainRequestSource = .dashboard) async {
+        let requestId = await receiveEntry(StoreVocabulary.saveSettings, source: source)
+        await finishEntry(requestId, ok: false, label: "Failed", note: note)
+    }
+
+    private static func refusalNote(_ error: any Error) -> String {
+        switch error {
+        case is BrainStarting: BrainStarting().description
+        case SettingsChangeError.runActive: runActiveNote
+        case SettingsChangeError.unknownLocation: unknownLocationNote
+        default: settingsNotSavedNote
+        }
     }
 
     /// "Saved: location MG1, accept mode Right away, alerts offer off", naming only what changed.

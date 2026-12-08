@@ -29,7 +29,7 @@ public enum LocationPolicy {
     static let maxSearches = 10
     static let searchWindow: TimeInterval = 60
     /// The call's secret-free name in events.
-    static let callName = "public stations"
+    static let callName = StoreVocabulary.publicStations
     static let idPrefix = "loc-"
     static let idHexDigits = 16
 

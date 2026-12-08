@@ -53,6 +53,9 @@ enum StoreVocabulary {
     /// The owner changed the location, accept mode or alerts (`PUT /v1/settings`; never watch-only,
     /// which is a command).
     static let saveSettings = "saveSettings"
+    /// Calls that carry no session (`call` event names): their 401 is never "refused signed out".
+    static let publicStations = "public stations"
+    static let sessionlessCalls: Set<String> = [publicStations]
     /// `requests(filter:)` values; nil and "all" mean every request.
     static let all = "all"
     static let filters: Set<String> = outcomes.union([all])

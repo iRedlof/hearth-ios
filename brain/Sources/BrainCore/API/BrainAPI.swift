@@ -44,9 +44,10 @@ public enum BrainAPIPolicy {
 ///   call event.
 /// - `PUT /v1/settings` with any of `{location, acceptMode, alerts}` answers 200 with the
 ///   settings now in force. `location` is null (none) or `{"id"}` of a site offered by a search
-///   in the last hour (else 409 `{"error":"unknown-location"}`). A body naming `watchOnly` is 400:
+///   in the last hour (else 409 `{"error":"unknown-location"}`); during a run the location may
+///   not change or be cleared (409 `{"error":"run-active"}`). A body naming `watchOnly` is 400:
 ///   that is changed only by its logged commands. Before boot, 503 `{"error":"brain starting"}`.
-///   Each change is a `saveSettings` request row.
+///   Each change, and each refused body, is a `saveSettings` request row.
 /// - `GET /v1/health`: `{"ok":true,"version":...}`.
 ///
 /// Reads go through the `EventStore` actor and the runtime; the API opens no database
@@ -204,7 +205,10 @@ public struct BrainAPI: Sendable {
     private func changeSettings(_ request: Request) async -> Response {
         let change: SettingsChange
         switch await APIInput.settingsChange(from: request) {
-        case .failure(let refused): return await refusal(refused.status, refused.message)
+        case .failure(let refused):
+            // Logged for the audit trail; the note is the brain's rule, never the body.
+            await runtime.recordRefusedSettings(note: refused.note ?? refused.message)
+            return await refusal(refused.status, refused.message)
         case .success(let value): change = value
         }
         do {
@@ -214,6 +218,8 @@ public struct BrainAPI: Sendable {
             return await refusal(.serviceUnavailable, BrainAPIPolicy.brainStarting)
         } catch SettingsChangeError.unknownLocation {
             return await refusal(.conflict, "unknown-location")
+        } catch SettingsChangeError.runActive {
+            return await refusal(.conflict, "run-active")
         } catch {
             await log.error("The settings from the API could not be saved: \(error)")
             return await refusal(.internalServerError, BrainRuntime.settingsNotSavedNote)

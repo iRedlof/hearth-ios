@@ -6,8 +6,12 @@ import Hummingbird
 struct InputRefusal: Error {
     let status: HTTPResponse.Status
     let message: String
+    /// The note a logged refusal carries, when it differs from `message`.
+    var note: String?
 
-    static func bad(_ message: String) -> InputRefusal { InputRefusal(status: .badRequest, message: message) }
+    static func bad(_ message: String, note: String? = nil) -> InputRefusal {
+        InputRefusal(status: .badRequest, message: message, note: note)
+    }
     static let tooLarge = InputRefusal(status: .contentTooLarge, message: "The request body is too large")
 }
 

@@ -86,6 +86,12 @@ extension BrainRuntime {
             settingsNewerOnDisk = true
             throw error
         }
+        await settingsAsideHook?()
+    }
+
+    /// Test seam (see `settingsAsideHook`).
+    func setSettingsAsideHook(_ hook: (@Sendable () async -> Void)?) {
+        settingsAsideHook = hook
     }
 
     private func keepNewerRun() async throws {
@@ -126,18 +132,21 @@ extension BrainRuntime {
     /// The owner's settings change (`PUT /v1/settings`): `change` is applied to the settings in
     /// force at the moment of the write, never to a copy taken before a suspension, and
     /// watch-only is always kept as it is (it changes only through `setWatchOnly`). Nothing is
-    /// written when nothing changes. Refused before boot (`BrainStarting`); a failed save is
-    /// thrown and not adopted, as in `saveSettings`. Returns the settings before and after.
+    /// written when nothing changes. While a run is active its location never changes or goes
+    /// away (`SettingsChangeError.runActive`, ruling R24); re-saving the same one is allowed.
+    /// Refused before boot (`BrainStarting`); a failed save is thrown and not adopted, as in
+    /// `saveSettings`. Returns the settings before and after.
     func updateSettings(_ change: (BrainSettings) -> BrainSettings) async throws
         -> (old: BrainSettings, new: BrainSettings) {
         guard keptFilesLoaded else { throw BrainStarting() }
         // A newer brain's file is set aside first (that may suspend; it logs its own failure),
-        // so `persistSettings` below writes before any suspension.
+        // so the run check and `persistSettings`' write below happen with no suspension between.
         try await keepNewerSettings()
         let old = settings
         var new = change(old)
         new.watchOnly = old.watchOnly
         guard new != old else { return (old, old) }
+        if runRecord != nil, new.location != old.location { throw SettingsChangeError.runActive }
         if case .failed(let error, _) = await persistSettings(new) { throw error }
         return (old, new)
     }

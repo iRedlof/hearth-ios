@@ -121,6 +121,9 @@ public actor BrainRuntime {
     var searches = SearchLimiter()
     /// Test seam: awaited right before the public stations call is sent.
     var stationsCallHook: (@Sendable () async -> Void)?
+    /// Test seam: awaited right after a newer brain's settings.json is set aside (a suspension
+    /// inside a settings save, before its write).
+    var settingsAsideHook: (@Sendable () async -> Void)?
 
     private var gateBusy = false
     private var gateWaiters: [CheckedContinuation<Void, Never>] = []

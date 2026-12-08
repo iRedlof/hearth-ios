@@ -7,6 +7,7 @@ import Hummingbird
 extension APIInput {
     static let settingKeys: Set<String> = ["location", "acceptMode", "alerts"]
     static let watchOnlyRefusal = "watchOnly is changed only by the watchOnlyOn and watchOnlyOff commands"
+    static let watchOnlyNote = "Watch-only can't be changed here"
     static let nothingToChange = "Name a setting to change: location, acceptMode or alerts"
     static let locationRule = "location must be null or {\"id\": ...} from GET /v1/locations"
     static let acceptModeRule = "acceptMode must be rightAway or lastTwoMinutes"
@@ -42,7 +43,7 @@ extension APIInput {
         case .failure(let refused): return .failure(refused)
         case .success(let value): object = value
         }
-        guard object["watchOnly"] == nil else { return .failure(.bad(watchOnlyRefusal)) }
+        guard object["watchOnly"] == nil else { return .failure(.bad(watchOnlyRefusal, note: watchOnlyNote)) }
         guard Set(object.keys).isSubset(of: settingKeys) else { return .failure(.bad("Unknown setting")) }
         guard !object.isEmpty else { return .failure(.bad(nothingToChange)) }
         var location: SettingsChange.Location?
