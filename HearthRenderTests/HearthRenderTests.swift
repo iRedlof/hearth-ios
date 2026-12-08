@@ -114,8 +114,13 @@ final class HearthRenderTests: XCTestCase {
                 // page's own Done would close the Home Assistant page and leave Home to be captured.
                 if Render.findExact(app, "Sign out") != nil { Render.tapTopmost(app, "Done") }
             } else { Render.gap("03-ha-signin-\(a.rawValue)", group: group, reason: "Sign-in explainer did not present") }
-            Render.captureScroll(Render.scrollView(app), base: "03-ha", appearance: a, group: group,
-                reached: "launch -demoHouse -demoHomeAssistant", shows: "Home Assistant page, connected", source: demo)
+            // Captured only when the page itself is up with nothing over it: if -demoHomeAssistant
+            // did not present it, or a Done above closed it and left Home, that is a gap, not a frame
+            // recorded under the page's name.
+            if homeAssistantPageIsUp(app) {
+                Render.captureScroll(Render.scrollView(app), base: "03-ha", appearance: a, group: group,
+                    reached: "launch -demoHouse -demoHomeAssistant", shows: "Home Assistant page, connected", source: demo)
+            } else { Render.gap("03-ha-\(a.rawValue)", group: group, reason: "Home Assistant page did not present") }
             app.terminate()
 
             screen("03-ha-needssignin", ["-haPageNeedsSignIn"], a, group: group,
@@ -125,6 +130,20 @@ final class HearthRenderTests: XCTestCase {
             screen("03-picker-garage-search", ["-demoPicker", "garage", "-demoPickerSearch", "gate"], a, group: group,
                    shows: "Garage door picker, searching \"gate\"")
         }
+    }
+
+    /// Waits up to `timeout` for the Home Assistant page to be the screen on top: its own title is
+    /// up (Home's is "Hearth") and none of the sheets or the alert this batch opens over it is still
+    /// showing (a dismissal may still be animating).
+    private func homeAssistantPageIsUp(_ app: XCUIApplication, timeout: TimeInterval = 4) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            let covered = Render.showsScreen(app, title: "Web address") || Render.showsScreen(app, title: "Sign-in")
+                || app.alerts.firstMatch.exists
+            if !covered, Render.waitForScreen(app, title: "Home Assistant", timeout: 0.5) { return true }
+            Render.settle(0.3)
+        }
+        return false
     }
 
     // MARK: 04 — Entity pickers (8 launches, light)
