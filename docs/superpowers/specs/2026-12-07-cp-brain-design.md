@@ -104,7 +104,9 @@ The owner wants an always-on **brain** at home that:
      port.
    - Data in the add-on's `/data` (SQLite).
    - No ports exposed. The dashboard is served only through HA Ingress (HA's own admin sign-in).
-2. **Dashboard**: the add-on's Ingress page, a "Hearth Brain" item in the HA sidebar (§5.6).
+2. **Dashboard**: a **"Hearth Brain" page in the owner's own HA web dashboard** (`ha-dashboard` repo, served at
+   `/dashboard/` on HA), built from its components and `DESIGN.md` (owner: "look and feel should be like" that
+   dashboard). See §5.6.
 3. **iPhone changes**:
    - the command channel to the brain;
    - push registration;
@@ -213,10 +215,16 @@ The owner wants an always-on **brain** at home that:
   app, and doesn't act silently.
 - A Settings row shows "Runs on: Home Assistant (Hearth Brain)", the brain's health and the last sync time.
 
-### 5.6 Dashboard (HA sidebar → Hearth Brain)
+### 5.6 Dashboard (a page in the owner's ha-dashboard app)
 
-Rough layout (the final look follows Hearth's design and HA light/dark, and goes to the owner as a real render for
-sign-off before it's built):
+- It is a new page in `ha-dashboard`, with the same shell, navigation, tokens and components as the owner's
+  other pages.
+- Live data comes from the brain's HA entities through the app's existing HA websocket. The request log and its
+  timelines come from the add-on's API, reached through HA Ingress (admin-only).
+- Buttons fire the same `hearth_brain_command` event as the phone.
+- A real render with fixture data goes to the owner for sign-off before it's built.
+
+Rough content:
 
 ```
 ┌ Hearth Brain ───────────────────────────── Signed in · session 3h12m ┐
