@@ -22,6 +22,8 @@ public struct BrainRuntimeConfig: Sendable {
     public let watchOnlySince: Date?
     /// The directory fsync behind every /data write (a seam for tests).
     var directorySync: OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync
+    /// The file operations behind settings.json and run.json (a seam for tests).
+    var keptFiles = KeptFileOps.system
 
     public init(
         dataDirectory: URL = URL(fileURLWithPath: "/data", isDirectory: true),
@@ -84,6 +86,10 @@ public actor BrainRuntime {
     var settings = BrainSettings()
     /// The run the brain owns (run.json); nil: no run.
     var runRecord: RunRecord?
+    /// Whether boot has loaded settings.json and run.json; until then they are not changed.
+    var keptFilesLoaded = false
+    /// Watch-only on was asked for before boot: applied right after the files are loaded.
+    var pendingWatchOnlyOn = false
     /// What the owner was last told. A sign-in alert ends with its cause (`clearSignInAlert`).
     var lastAlert: String?
     var bootedAt: Date?

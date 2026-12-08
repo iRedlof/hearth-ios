@@ -92,23 +92,30 @@ enum OwnerOnlyFile {
         }
     }
 
-    /// Removes the file; a missing file is not an error.
-    static func remove(_ url: URL) throws {
+    /// Removes the file, then flushes the directory so the removal survives a power cut (as a
+    /// write's rename does). A missing file is not an error.
+    @discardableResult
+    static func remove(_ url: URL, directorySync: DirectorySync = systemDirectorySync) throws -> WriteReport {
         let files = FileManager.default
-        guard files.fileExists(atPath: url.path) else { return }
+        guard files.fileExists(atPath: url.path) else { return WriteReport(directorySyncSkipped: nil) }
         do {
             try files.removeItem(at: url)
         } catch {
             throw BrainFileError.cannotRemove(path: url.path, reason: "\(type(of: error))")
         }
+        return WriteReport(directorySyncSkipped: try syncDirectory(of: url, sync: directorySync))
     }
 
-    /// Moves a file aside (replacing an earlier copy), keeping it owner-only.
-    static func moveAside(_ url: URL, to aside: URL) throws {
-        try remove(aside)
+    /// Moves a file aside (replacing an earlier copy), keeping it owner-only, then flushes the
+    /// directory. A rename needs no free space.
+    @discardableResult
+    static func moveAside(_ url: URL, to aside: URL, directorySync: DirectorySync = systemDirectorySync) throws
+        -> WriteReport {
+        try remove(aside, directorySync: directorySync)
         guard rename(url.path, aside.path) == 0 else {
             throw BrainFileError.cannotWrite(path: aside.path, errno: errno)
         }
+        return WriteReport(directorySyncSkipped: try syncDirectory(of: url, sync: directorySync))
     }
 
     private static func writeAll(_ data: Data, to fd: Int32, path: String) throws {

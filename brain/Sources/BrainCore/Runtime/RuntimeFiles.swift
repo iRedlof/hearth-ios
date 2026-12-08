@@ -121,8 +121,13 @@ struct RuntimePaths: Sendable {
     let signInAside: URL
     let settings: URL
     let settingsAside: URL
+    /// Where settings.json goes when watch-only on could not be saved over it (no file reads as
+    /// the defaults: watch-only).
+    let settingsUnsaved: URL
     let run: URL
     let runAside: URL
+    /// Where an ended run's file goes when it cannot be removed (never read back).
+    let runEnded: URL
 
     init(directory: URL) {
         session = directory.appendingPathComponent("session.json")
@@ -130,17 +135,44 @@ struct RuntimePaths: Sendable {
         signInAside = directory.appendingPathComponent("signin.json.corrupt")
         settings = directory.appendingPathComponent("settings.json")
         settingsAside = directory.appendingPathComponent("settings.json.corrupt")
+        settingsUnsaved = directory.appendingPathComponent("settings.json.unsaved")
         run = directory.appendingPathComponent("run.json")
         runAside = directory.appendingPathComponent("run.json.corrupt")
+        runEnded = directory.appendingPathComponent("run.json.ended")
     }
 }
 
-/// What reading a kept file (settings.json, run.json) found.
+/// What reading a kept file (settings.json, run.json) found. Only `damaged` is moved aside: a
+/// newer or unreadable file is left where it is, and this boot uses the safe defaults.
 enum KeptFileLoad<Value: Equatable>: Equatable {
     case missing
     case loaded(Value)
-    /// The file exists but cannot be used; `reason` names why (no contents).
+    /// Written by a newer brain (a downgrade): not ours to judge or move.
+    case newer(version: Int)
+    /// The file is there but could not be read (an I/O or permission error), so its contents
+    /// are unknown.
+    case unreadable
+    /// The file was read but is not a valid one; `reason` names why (no contents).
     case damaged(reason: String)
+
+    var value: Value? {
+        if case .loaded(let value) = self { return value }
+        return nil
+    }
+}
+
+/// The file operations behind settings.json and run.json: `OwnerOnlyFile`'s in production, a
+/// test's faults (a full disk, a removal that fails) in tests.
+struct KeptFileOps: Sendable {
+    typealias Sync = OwnerOnlyFile.DirectorySync
+    var write: @Sendable (Data, URL, Sync) throws -> OwnerOnlyFile.WriteReport
+    var remove: @Sendable (URL, Sync) throws -> OwnerOnlyFile.WriteReport
+    var moveAside: @Sendable (URL, URL, Sync) throws -> OwnerOnlyFile.WriteReport
+
+    static let system = KeptFileOps(
+        write: { try OwnerOnlyFile.write($0, to: $1, directorySync: $2) },
+        remove: { try OwnerOnlyFile.remove($0, directorySync: $1) },
+        moveAside: { try OwnerOnlyFile.moveAside($0, to: $1, directorySync: $2) })
 }
 
 /// What reading the sign-in state found.
@@ -192,29 +224,25 @@ enum RuntimeFiles {
         try OwnerOnlyFile.write(try JSONEncoder().encode(session), to: url, directorySync: directorySync)
     }
 
-    /// A kept file: missing, loaded, or damaged (unreadable, not JSON, or refused by the type's
-    /// decoder). `what` names the file's kind in the reason.
+    /// A kept file: missing, loaded, newer, unreadable, or damaged (not JSON, or refused by the
+    /// type's decoder). `what` names the file's kind in the reason.
     static func loadKept<Value: Decodable & Equatable>(_ type: Value.Type, from url: URL,
                                                         what: String) -> KeptFileLoad<Value> {
         let data: Data?
         do {
             data = try OwnerOnlyFile.read(url)
         } catch {
-            return .damaged(reason: "unreadable")
+            return .unreadable
         }
         guard let data else { return .missing }
         do {
             return .loaded(try JSONDecoder().decode(Value.self, from: data))
+        } catch let newer as KeptFileNewer {
+            return .newer(version: newer.version)
         } catch let refused as KeptFileError {
             return .damaged(reason: refused.description)
         } catch {
             return .damaged(reason: "not \(what)")
         }
-    }
-
-    static func save<Value: Encodable>(kept value: Value, to url: URL,
-                                       directorySync: @escaping OwnerOnlyFile.DirectorySync) throws
-        -> OwnerOnlyFile.WriteReport {
-        try OwnerOnlyFile.write(try JSONEncoder().encode(value), to: url, directorySync: directorySync)
     }
 }

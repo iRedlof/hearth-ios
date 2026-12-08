@@ -41,9 +41,9 @@ public struct BrainAlertPrefs: Codable, Sendable, Equatable {
 ///
 /// Fail-safe by construction:
 /// - `watchOnly` defaults to on, and a file without the key reads as on;
-/// - a file that is not wholly valid (any key of the wrong type, another version) is damaged, and
-///   a damaged file means the defaults, so watch-only on: it is never half-trusted
-///   (`BrainRuntime.loadSettings`);
+/// - a file that is not wholly valid (any key of the wrong type, an unknown older version) is
+///   damaged, and a damaged, unreadable or newer file means the defaults, so watch-only on: it is
+///   never half-trusted (`BrainRuntime.loadSettingsAndRun`);
 /// - an accept mode this build does not know reads as the iOS default (`CpAcceptMode(stored:)`).
 public struct BrainSettings: Codable, Sendable, Equatable {
     static let currentVersion = 1
@@ -91,9 +91,16 @@ struct KeptFileError: Error, CustomStringConvertible {
     let description: String
 }
 
+/// A kept file a newer brain wrote (this one was downgraded).
+struct KeptFileNewer: Error {
+    let version: Int
+}
+
 enum KeptFileVersion {
-    /// Another version is damaged: an older build reading a newer file must not guess at it.
+    /// A newer version is not read (an older build must not guess at it) and not damaged either:
+    /// it is left in place. Any other version is damaged.
     static func check(_ version: Int, current: Int) throws {
+        if version > current { throw KeptFileNewer(version: version) }
         guard version == current else { throw KeptFileError(description: "unknown version \(version)") }
     }
 }

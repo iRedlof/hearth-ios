@@ -3,8 +3,9 @@ import HearthCore
 
 /// The run the brain owns, in `/data/run.json` (0600, kept in backups): the shared engine's
 /// `CpRun` in its wire form (`cpRunToWire`, as the iPhone keeps it), plus who started it.
-/// No file means no run. A damaged file also means no run, so Auto is off
-/// (`BrainRuntime.loadRun`): the next read shows the waitlist as seen, and nothing acts on it.
+/// No file means no run. A damaged, unreadable or newer file also means no run, so Auto is off
+/// (`BrainRuntime.loadSettingsAndRun`): the next read shows the waitlist as seen, and nothing
+/// acts on it.
 public struct RunRecord: Codable, Sendable, Equatable {
     static let currentVersion = 1
 
@@ -61,4 +62,10 @@ public struct RunRecord: Codable, Sendable, Equatable {
 /// A run the brain refused to save (it would read back as damaged).
 public struct RunRecordInvalid: Error, Equatable, Sendable {
     public let reason: String
+}
+
+/// Settings and the run are not loaded until the brain boots (after the clock is synchronized):
+/// a change before then would overwrite the saved files from the in-memory defaults.
+public struct BrainStarting: Error, Equatable, Sendable, CustomStringConvertible {
+    public var description: String { "The brain is starting; try again shortly" }
 }

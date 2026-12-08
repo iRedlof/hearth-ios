@@ -68,7 +68,7 @@ import Testing
         #expect(await after.runtime.settings == BrainSettings(), "nothing is loaded before boot")
         await after.runtime.tick()
         #expect(await after.runtime.settings == changed)
-        #expect(!after.logs.lines.contains { $0.contains("settings") && $0.contains("damaged") })
+        #expect(!after.logs.lines.contains { $0.contains("settings.json") && $0.contains("damaged") })
     }
 
     @Test func noSettingsFileIsAFirstBootWithTheDefaults() async throws {
@@ -107,7 +107,7 @@ import Testing
         defer { h.cleanup() }
         await h.runtime.tick()
         let record = RunRecord(run: Self.run, startedAt: t0, source: "toaster", device: nil)
-        await #expect(throws: (any Error).self) { try await h.runtime.saveRun(record) }
+        await #expect(throws: RunRecordInvalid(reason: "unknown source")) { try await h.runtime.saveRun(record) }
         #expect(await h.runtime.runRecord == nil)
         #expect(!FileManager.default.fileExists(atPath: h.file("run.json").path))
     }
@@ -121,7 +121,7 @@ import Testing
         "[]",
         "",
         #"{"watchOnly":false}"#,
-        #"{"version":99,"watchOnly":false}"#,
+        #"{"version":0,"watchOnly":false}"#,
         #"{"version":1,"watchOnly":"no"}"#,
         #"{"version":1,"watchOnly":false,"location":{"name":"MG1"}}"#,
         #"{"version":1,"watchOnly":false,"acceptMode":7}"#,
@@ -138,8 +138,8 @@ import Testing
         #expect(await h.runtime.settings == BrainSettings())
         #expect(await h.runtime.settings.watchOnly, "a damaged file never fails open")
         #expect(await h.runtime.snapshot().settings.watchOnly)
-        #expect(h.logs.lines.filter { $0.contains("settings file was damaged") }.count == 1, "logged once")
-        #expect(try h.events(kind: "error").filter { $0.contains("Settings were damaged") }.count == 1)
+        #expect(h.logs.lines.filter { $0.contains("settings.json was damaged") }.count == 1, "logged once")
+        #expect(try h.events(kind: "error").filter { $0.contains("settings.json was damaged") }.count == 1)
         #expect(FileManager.default.fileExists(atPath: h.file("settings.json.corrupt").path))
         #expect(!h.logs.lines.joined().contains("1 Main St"), "the log names no contents")
 
@@ -147,13 +147,13 @@ import Testing
         let after = try await h.restarted()
         await after.runtime.tick()
         #expect(await after.runtime.settings.watchOnly)
-        #expect(!after.logs.lines.contains { $0.contains("settings file was damaged") })
+        #expect(!after.logs.lines.contains { $0.contains("settings.json was damaged") })
     }
 
     static let damagedRuns = [
         "{not json",
         #"{"version":1}"#,
-        #"{"version":2,"runWire":"1|0|0|5|0|||","startedAt":0,"source":"dashboard"}"#,
+        #"{"version":0,"runWire":"1|0|0|5|0|||","startedAt":0,"source":"dashboard"}"#,
         #"{"version":1,"runWire":"","startedAt":0,"source":"dashboard"}"#,
         #"{"version":1,"runWire":"1|0|0","startedAt":0,"source":"dashboard"}"#,
         #"{"version":1,"runWire":"yes|0|0|5|0|||","startedAt":0,"source":"dashboard"}"#,
@@ -170,14 +170,14 @@ import Testing
         await h.runFor(30 * 60)
         #expect(await h.runtime.runRecord == nil, "a damaged run is no run: Auto is off")
         #expect(await h.runtime.snapshot().run.active == false)
-        #expect(h.logs.lines.filter { $0.contains("run file was damaged") }.count == 1, "logged once")
-        #expect(try h.events(kind: "error").filter { $0.contains("Run was damaged") }.count == 1)
+        #expect(h.logs.lines.filter { $0.contains("run.json was damaged") }.count == 1, "logged once")
+        #expect(try h.events(kind: "error").filter { $0.contains("run.json was damaged") }.count == 1)
         #expect(FileManager.default.fileExists(atPath: h.file("run.json.corrupt").path))
 
         let after = try await h.restarted()
         await after.runtime.tick()
         #expect(await after.runtime.runRecord == nil)
-        #expect(!after.logs.lines.contains { $0.contains("run file was damaged") })
+        #expect(!after.logs.lines.contains { $0.contains("run.json was damaged") })
     }
 
     /// The damage reason names what is wrong, never what the file holds.
@@ -187,7 +187,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: dir) }
         let file = dir.appendingPathComponent("kept.json")
         let cases: [(String, String)] = [
-            (#"{"version":99,"watchOnly":false}"#, "unknown version 99"),
+            (#"{"version":0,"watchOnly":false}"#, "unknown version 0"),
             (#"{"version":1,"watchOnly":"secret-ish"}"#, "not a settings file"),
         ]
         for (json, reason) in cases {
@@ -195,6 +195,8 @@ import Testing
             #expect(RuntimeFiles.loadKept(BrainSettings.self, from: file, what: "a settings file")
                 == .damaged(reason: reason))
         }
+        try Data(#"{"version":99,"watchOnly":false}"#.utf8).write(to: file)
+        #expect(RuntimeFiles.loadKept(BrainSettings.self, from: file, what: "a settings file") == .newer(version: 99))
         try Data(#"{"version":1,"runWire":"1|0|0|5|0|||","startedAt":0,"source":"toaster"}"#.utf8).write(to: file)
         #expect(RuntimeFiles.loadKept(RunRecord.self, from: file, what: "a run file")
             == .damaged(reason: "unknown source"))
@@ -238,7 +240,8 @@ import Testing
         offAgain.acceptMode = .lastTwoMinutes
         await #expect(throws: BrainFileError.self) { try await h.runtime.saveSettings(offAgain) }
         #expect(await h.runtime.settings == on, "an unsaved change is not adopted")
-        #expect(h.logs.lines.contains { $0.contains("Could not save the settings") })
+        let failure = try #require(h.logs.lines.first { $0.contains("may not have been saved") })
+        #expect(failure.contains("may only apply after a restart"))
     }
 
     // MARK: - The snapshot
