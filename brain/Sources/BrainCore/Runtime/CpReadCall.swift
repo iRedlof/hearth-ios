@@ -13,8 +13,13 @@ import HearthCore
 final class CpReplyTap: @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: (data: Data, response: HTTPURLResponse)?
+    private var handedOver = false
 
     var reply: (data: Data, response: HTTPURLResponse)? { lock.withLock { recorded } }
+    /// Whether the request was handed to the transport. False only when it provably never left
+    /// (it could not be built): an action with no reply is then refused, never uncertain
+    /// (`CpActionDelivery.neverLeft`).
+    var started: Bool { lock.withLock { handedOver } }
 
     /// `base` with the reply recorded. `cookie`, when given, replaces the request's `Cookie`
     /// header (an empty one removes it).
@@ -22,6 +27,7 @@ final class CpReplyTap: @unchecked Sendable {
         { [self] request in
             var sent = request
             if let cookie { sent.setValue(cookie.isEmpty ? nil : cookie, forHTTPHeaderField: "Cookie") }
+            lock.withLock { handedOver = true }
             let (data, response) = try await base(sent)
             lock.withLock { recorded = (data, response) }
             return (data, response)
@@ -29,7 +35,11 @@ final class CpReplyTap: @unchecked Sendable {
     }
 }
 
-/// One periodic read the loop makes.
+/// One read the brain makes: the periodic ones, and the checks around an action.
+///
+/// These and `CpActionCall` are the only ChargePoint calls the runtime makes (besides the
+/// password sign-in and the public stations search). Every `CpActionCall` is gated by watch-only
+/// (`BrainRuntime.actsAllowed`), checked right before it is sent.
 struct CpRead: Sendable {
     let host: CpHost
     /// The secret-free name stored in events and shown in request steps.
@@ -40,6 +50,11 @@ struct CpRead: Sendable {
     static let profile = CpRead(host: .account, name: "profile") { try await $0.profile() }
     /// The place in line (ruling R13): read only while the map shows the owner in line.
     static let placeInLine = CpRead(host: .account, name: "place in line") { try await $0.inlineStatus() }
+    /// The offer's snoozes left (the snooze preflight): a portal-host read keyed by the offer token,
+    /// which is never recorded.
+    static func snoozeDetail(offerToken: String) -> CpRead {
+        CpRead(host: .portal, name: "snooze detail") { try await $0.snoozeDetail(offerToken: offerToken) }
+    }
 }
 
 /// How one read went, from the raw reply (never from `CpClient`'s error text).
@@ -68,6 +83,17 @@ enum CpReadOutcome: Equatable, Sendable {
         }
         if error is CancellationError || Task.isCancelled { return .cancelled }
         return .unreachable(reason: cpUnreachableReason(error))
+    }
+
+    /// The HTTP code a request step shows (`.some(nil)`: no reply); nil when nothing is recorded.
+    var stepCode: Int?? {
+        switch self {
+        case .ok(let code, _), .refused(let code): code
+        case .unauthorized: 401
+        case .blocked: 403
+        case .unreachable: .some(nil)
+        case .cancelled: nil
+        }
     }
 
     /// The event the store keeps for this read; nil when nothing is recorded.

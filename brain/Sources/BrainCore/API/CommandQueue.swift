@@ -1,13 +1,45 @@
 import Foundation
+import HearthCore
 
-/// One accepted owner command. Phase 1 accepts only "Sign in now".
+/// The owner commands, by their wire names (`StoreVocabulary.postable`, ha-dashboard's
+/// `CommandKind`).
+public enum BrainCommandKind: String, Sendable, CaseIterable {
+    case signIn, join, leave, accept, snooze, rejoin, still, done, autoOn, autoOff, watchOnlyOn, watchOnlyOff
+
+    /// The ChargePoint action this command makes; nil for commands that act on the brain only.
+    public var action: CpOwnedAction? {
+        switch self {
+        case .join: .join
+        case .leave: .leave
+        case .accept: .accept
+        case .snooze: .snooze
+        case .rejoin: .unsnooze
+        case .still: .still
+        case .done: .done
+        case .signIn, .autoOn, .autoOff, .watchOnlyOn, .watchOnlyOff: nil
+        }
+    }
+
+    /// The commands that act on ChargePoint (every one is refused while watch-only is on).
+    public static let acting: [BrainCommandKind] = allCases.filter { $0.action != nil }
+}
+
+/// One accepted owner command.
 public struct BrainCommand: Sendable, Equatable {
+    /// The snooze lengths the owner can pick (Global Constraints).
+    public static let snoozeMinutes: Set<Int> = [15, 30, 60]
+
     public let requestId: UUID
     public let source: BrainRequestSource
+    public let kind: BrainCommandKind
+    /// `snooze` only: 15, 30 or 60.
+    public let minutes: Int?
 
-    public init(requestId: UUID, source: BrainRequestSource) {
+    public init(requestId: UUID, source: BrainRequestSource, kind: BrainCommandKind = .signIn, minutes: Int? = nil) {
         self.requestId = requestId
         self.source = source
+        self.kind = kind
+        self.minutes = minutes
     }
 }
 
@@ -58,7 +90,11 @@ public actor CommandQueue {
         for await command in stream {
             guard !Task.isCancelled else { break }
             release()
-            await runtime.runSignIn(requestId: command.requestId)
+            if command.kind == .signIn {
+                await runtime.runSignIn(requestId: command.requestId)
+            } else {
+                await runtime.runCommand(command)
+            }
         }
     }
 }

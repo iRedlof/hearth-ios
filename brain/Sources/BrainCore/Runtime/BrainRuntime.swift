@@ -44,15 +44,16 @@ public struct BrainRuntimeConfig: Sendable {
     }
 }
 
-/// The brain's watch-only reader loop (phase 1).
+/// The brain's reader loop, and the executor of the owner's ChargePoint actions.
 ///
 /// - Keeps the ChargePoint session alive: signs in with the saved password through
 ///   `SignInMachine`, rolls the cookie jar from every reply and keeps it in `session.json`.
 /// - Reads the map host's `user_status` every 5 min and the account host's profile every 30
 ///   min (spec §5.3, no run), records every call, and shows a waitlist joined elsewhere as
 ///   "seen, not owned".
-/// - **Never acts**: it calls no join, leave, accept, snooze, unsnooze, still or done. The only
-///   ChargePoint endpoints it can reach are the password login, `user_status` and `profile`.
+/// - **Acts only when asked and never while watch-only is on**: join, leave, accept, snooze,
+///   unsnooze, still and done are sent only by `perform(_:)` for one owner command
+///   (`BrainActions.swift`), and only when `actsAllowed`.
 /// - Prunes event detail daily at 03:00 local time.
 ///
 /// Every ChargePoint call goes through the injected `transport`: production must pass
@@ -124,6 +125,11 @@ public actor BrainRuntime {
     /// Test seam: awaited right after a newer brain's settings.json is set aside (a suspension
     /// inside a settings save, before its write).
     var settingsAsideHook: (@Sendable () async -> Void)?
+    /// The owner request an action is running for (under the gate): every ChargePoint call made
+    /// meanwhile, the sign-ins included, is a step of it (`recordCallStep`).
+    var actionRequest: UUID?
+    /// Test seam: awaited right before an action call's last watch-only check and its send.
+    var actionSendHook: (@Sendable () async -> Void)?
 
     private var gateBusy = false
     private var gateWaiters: [CheckedContinuation<Void, Never>] = []

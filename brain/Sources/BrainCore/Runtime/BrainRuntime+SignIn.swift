@@ -105,6 +105,7 @@ extension BrainRuntime {
         await record(result == .blocked
             ? .callBlocked(host: .login, name: "sign in", ms: ms)
             : .call(host: .login, name: "sign in", code: reply?.response.statusCode, ms: ms), at: now)
+        await recordCallStep(host: .login, name: "sign in", code: reply?.response.statusCode, ms: ms)
         let next = await drive(at: now) { $0.machine.result(result, attempt: attempt, at: now) }
         let adopted = await adoptSignIn(result, ids: signInIds, unless: next == .discardResult)
         if adopted { clearSignInAlert() }
