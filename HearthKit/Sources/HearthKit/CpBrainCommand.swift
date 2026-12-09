@@ -118,11 +118,14 @@ public struct CpBrainCommandCalls: Sendable {
         self.send = send; self.snapshotJson = snapshotJson; self.sendStop = sendStop
     }
 
-    public init(_ client: HaClient) {
+    /// `deviceId`: this install's id (`CpPushInstallId`), named on every command, Stop included, so
+    /// the brain pushes a run to the phone that started it. Required, so no path can leave it out.
+    public init(_ client: HaClient, deviceId: String?) {
         self.init(send: { word, id, minutes, target in
-            try await client.brainCommand(word, requestId: id, minutes: minutes, target: target)
+            try await client.brainCommand(word, requestId: id, minutes: minutes, target: target, deviceId: deviceId)
         }, snapshotJson: { try await client.brainSnapshotJson() }, sendStop: { id, stopTarget in
-            try await client.brainCommand("stop", requestId: id, minutes: nil, stopTarget: stopTarget)
+            try await client.brainCommand("stop", requestId: id, minutes: nil, stopTarget: stopTarget,
+                                          deviceId: deviceId)
         })
     }
 }

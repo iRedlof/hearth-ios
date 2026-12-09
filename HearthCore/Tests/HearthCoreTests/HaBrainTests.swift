@@ -54,7 +54,8 @@ import FoundationNetworking
         let sent = await replies.sent
         if scenario.reachesTransport {
             #expect(sent.map(\.httpMethod) == ["GET"])
-            #expect(sent.first?.url?.absoluteString == "https://home.invalid/api/hearth_brain/snapshot")
+            #expect(sent.first?.url?.absoluteString == "https://home.invalid/api/hearth_brain/snapshot?client=iphone",
+                    "the probe names the iPhone, so the brain keeps clients.iphone.lastReadAt")
         } else {
             #expect(sent.isEmpty, "no request without a bearer")
         }
@@ -87,6 +88,16 @@ import FoundationNetworking
         } catch {
             #expect(HaClient.brainProbe(for: error) == expected)
         }
+    }
+
+    /// The snapshot read names the iPhone (`?client=iphone`), so the brain records
+    /// `clients.iphone.lastReadAt` (QA RC-1).
+    @Test func snapshotReadNamesTheIphone() async throws {
+        let replies = BrainReplies([.status(200, "{}")])
+        _ = try await client(replies).brainSnapshotJson()
+        let sent = try #require(await replies.sent.first)
+        #expect(sent.httpMethod == "GET")
+        #expect(sent.url?.absoluteString == "https://home.invalid/api/hearth_brain/snapshot?client=iphone")
     }
 
     @Test func probeSendsTheBearer() async throws {
@@ -135,7 +146,7 @@ import FoundationNetworking
 
     @Test func commandSendsTheBrainsBodyShape() async throws {
         let replies = BrainReplies([.status(202, #"{"requestId":"\#(Self.requestId)"}"#)])
-        _ = try await client(replies).brainCommand("snooze", requestId: Self.requestId.uppercased(), minutes: 15)
+        _ = try await client(replies).brainCommand("snooze", requestId: Self.requestId.uppercased(), minutes: 15, deviceId: nil)
         let sent = try #require(await replies.sent.first)
         #expect(sent.httpMethod == "POST")
         #expect(sent.url?.absoluteString == "https://home.invalid/api/hearth_brain/command")
@@ -151,7 +162,7 @@ import FoundationNetworking
 
     @Test func commandWithoutMinutesOmitsTheKey() async throws {
         let replies = BrainReplies([.status(202, #"{"requestId":"\#(Self.requestId)"}"#)])
-        _ = try await client(replies).brainCommand("join", requestId: Self.requestId, minutes: nil)
+        _ = try await client(replies).brainCommand("join", requestId: Self.requestId, minutes: nil, deviceId: nil)
         let body = try #require(await replies.sent.first?.httpBody)
         let object = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
         #expect(Set(object.keys) == ["command", "source", "requestId"])
@@ -169,7 +180,7 @@ import FoundationNetworking
     ])
     func commandMapsEachReply(status: Int, body: String, expected: HaBrainCommandReply) async throws {
         let reply = try await client(BrainReplies([.status(status, body)]))
-            .brainCommand("accept", requestId: Self.requestId, minutes: nil)
+            .brainCommand("accept", requestId: Self.requestId, minutes: nil, deviceId: nil)
         #expect(reply == expected)
     }
 
@@ -182,7 +193,7 @@ import FoundationNetworking
     func commandThrowsWhenThereIsNoBrainToAsk(status: Int, message: String) async {
         let error = await thrown {
             _ = try await client(BrainReplies([.status(status, "{}")]))
-                .brainCommand("leave", requestId: Self.requestId, minutes: nil)
+                .brainCommand("leave", requestId: Self.requestId, minutes: nil, deviceId: nil)
         }
         #expect(error == HaError(message, code: status))
     }
@@ -191,7 +202,7 @@ import FoundationNetworking
     func acceptedReplyMustEchoTheRequestId(body: String) async {
         let error = await thrown {
             _ = try await client(BrainReplies([.status(202, body)]))
-                .brainCommand("join", requestId: Self.requestId, minutes: nil)
+                .brainCommand("join", requestId: Self.requestId, minutes: nil, deviceId: nil)
         }
         #expect(error == HaError(HaBrainText.brainError, code: 202))
     }
@@ -202,7 +213,7 @@ import FoundationNetworking
         let target = HaBrainTarget(phase: "ACCEPT_PENDING", stationIds: .value([101, 102]), deviceId: .value(102),
                                    port: .null, startMs: .unchecked)
         let replies = BrainReplies([.status(202, #"{"requestId":"\#(Self.requestId)"}"#)])
-        _ = try await client(replies).brainCommand("accept", requestId: Self.requestId, minutes: nil, target: target)
+        _ = try await client(replies).brainCommand("accept", requestId: Self.requestId, minutes: nil, target: target, deviceId: nil)
         let body = try #require(await replies.sent.first?.httpBody)
         let object = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
         #expect(Set(object.keys) == ["command", "source", "requestId", "target"])
@@ -220,7 +231,7 @@ import FoundationNetworking
         let stop = try #require(HaBrainStopTarget(snapshot: snapshot))
         #expect(stop.sessionId == 4_815_162_342)
         let replies = BrainReplies([.status(202, #"{"requestId":"\#(Self.requestId)"}"#)])
-        _ = try await client(replies).brainCommand("stop", requestId: Self.requestId, minutes: nil, stopTarget: stop)
+        _ = try await client(replies).brainCommand("stop", requestId: Self.requestId, minutes: nil, stopTarget: stop, deviceId: nil)
         let body = try #require(await replies.sent.first?.httpBody)
         let object = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
         let sent = try #require(object["target"] as? [String: Any])
@@ -269,7 +280,7 @@ import FoundationNetworking
     @Test func commandRejectsABadRequestIdBeforeSending() async {
         let replies = BrainReplies([])
         let error = await thrown {
-            _ = try await client(replies).brainCommand("join", requestId: "not-a-uuid", minutes: nil)
+            _ = try await client(replies).brainCommand("join", requestId: "not-a-uuid", minutes: nil, deviceId: nil)
         }
         #expect(error != nil)
         #expect(await replies.sent.isEmpty)
@@ -386,7 +397,7 @@ private enum BrainCall: CaseIterable {
         switch self {
         case .snapshot: _ = try await client.brainSnapshotJson()
         case .command: _ = try await client.brainCommand("join", requestId: "0b7c6a52-3f0e-4c1a-9d6e-2a8f1e4b5c90",
-                                                         minutes: nil)
+                                                         minutes: nil, deviceId: nil)
         }
     }
 }

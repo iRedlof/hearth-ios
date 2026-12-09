@@ -46,11 +46,17 @@ public enum HaBrainText {
     public static let brainError = "Hearth Brain couldn’t answer — try again in a moment"
     public static let commandRefused = "Hearth Brain couldn’t take that request"
     public static let badRequestId = "Couldn’t send that to Hearth Brain"
+    /// The push route is missing: a Hearth Brain from before pushes (0.2.5).
+    public static let pushNeedsUpdate = "Update Hearth Brain to get pushes on this iPhone"
+    /// The brain refused the registration without saying why.
+    public static let pushRefused = "Hearth Brain couldn’t take this iPhone’s pushes"
 }
 
 enum HaBrainPath {
-    static let snapshot = "/api/hearth_brain/snapshot"
+    /// The probe and every read name the iPhone, so the brain keeps `clients.iphone.lastReadAt`.
+    static let snapshot = "/api/hearth_brain/snapshot?client=iphone"
     static let command = "/api/hearth_brain/command"
+    static let push = "/api/hearth_brain/push"
     /// Every command Hearth on iPhone sends says it came from the iPhone.
     static let source = "iphone"
     /// The longest brain reason passed on in `.refused` (the brain's are one short sentence).
@@ -117,9 +123,12 @@ extension HaClient {
     /// `requestId` must be a UUID; it goes out lowercase and the 202 must echo it. `target` is the
     /// offer the owner was shown (`HaBrainTarget`, copied exactly from the snapshot); nil sends none.
     /// Refusals the brain explains are a reply; no brain to ask (403/404/503/5xx) throws.
+    /// `deviceId` is this install's id (`CpPushInstallId`), so a run knows the phone that started
+    /// it and pushes only to it (Phase 3b); one that is not a UUID is left out, never sent. It has
+    /// no default, so no command path can leave it out by accident (nil is a deliberate "none").
     public func brainCommand(_ command: String, requestId: String, minutes: Int?,
-                             target: HaBrainTarget? = nil,
-                             stopTarget: HaBrainStopTarget? = nil) async throws -> HaBrainCommandReply {
+                             target: HaBrainTarget? = nil, stopTarget: HaBrainStopTarget? = nil,
+                             deviceId: String?) async throws -> HaBrainCommandReply {
         guard UUID(uuidString: requestId) != nil else { throw HaError(HaBrainText.badRequestId) }
         let id = requestId.lowercased()
         var payload: [String: Any] = ["command": command, "source": HaBrainPath.source, "requestId": id]
@@ -127,6 +136,7 @@ extension HaClient {
         if let target { payload["target"] = target.jsonObject }
         // Stop names its session, never an offer (`HaBrainStopTarget`).
         if let stopTarget { payload["target"] = stopTarget.jsonObject }
+        if let deviceId, UUID(uuidString: deviceId) != nil { payload["deviceId"] = deviceId.lowercased() }
         let body = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
         let (data, code) = try await send("POST", HaBrainPath.command, body)
         return try Self.commandReply(code: code, data: data, requestId: id)
@@ -159,7 +169,7 @@ extension HaClient {
     }
 
     /// The brain's `{"error": …}`, trimmed and bounded; nil when absent or empty.
-    private static func brainReason(_ data: Data) -> String? {
+    static func brainReason(_ data: Data) -> String? {
         guard let raw = brainField(data, "error")?.trimmingCharacters(in: .whitespacesAndNewlines),
               !raw.isEmpty else { return nil }
         return String(raw.prefix(HaBrainPath.maxReasonLength))

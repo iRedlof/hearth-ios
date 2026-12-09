@@ -43,6 +43,8 @@
 	<string>Hearth looks for your Home Assistant on this Wi-Fi so you don’t have to type its address.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

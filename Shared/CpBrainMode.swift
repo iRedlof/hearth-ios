@@ -26,8 +26,14 @@ enum CpBrainModeCache {
                               reloadWidgets: {
                                   WidgetCenter.shared.reloadTimelines(ofKind: HomeWidgetKind.chargePoint.widgetKitKind)
                               },
-                              syncLiveActivity: { Task { await CpLiveActivityController.syncFromStore() } },
-                              markLiveActivityStale: { Task { await CpLiveActivityController.markStaleOnLeavingBrainMode() } })
+                              syncLiveActivity: {
+                                  Task { await CpLiveActivityController.syncFromStore() }
+                                  CpPushHooks.brainModeChanged?()
+                              },
+                              markLiveActivityStale: {
+                                  Task { await CpLiveActivityController.markStaleOnLeavingBrainMode() }
+                                  CpPushHooks.brainModeChanged?()
+                              })
     }
 
     /// Home Assistant's calls for this account's client. Every snapshot read (app and widget) also

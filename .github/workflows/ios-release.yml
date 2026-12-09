@@ -213,6 +213,17 @@ jobs:
           grep -q "group.com.rohit.hearth" "$WORK/ent.txt" \
             || { echo "::error::Exported IPA is MISSING the group.com.rohit.hearth App Group entitlement — would break shared storage on device."; exit 1; }
           echo "✓ App Group entitlement present in the shipped IPA"
+          # Hearth Brain pushes (Phase 3b): TestFlight is production APNs. The project says
+          # `development` (what the archive's development signing needs); the App Store export
+          # must have re-signed it as `production`, or every token the phone registers is wrong.
+          APS=$(/usr/libexec/PlistBuddy -c "Print :aps-environment" "$WORK/ent.txt" 2>/dev/null || true)
+          [ "$APS" = "production" ] \
+            || { echo "::error::Exported IPA has aps-environment '${APS:-missing}', not production — Hearth Brain pushes would go to the wrong APNs gateway."; exit 1; }
+          echo "✓ aps-environment is production in the shipped IPA"
+          TS=$(/usr/libexec/PlistBuddy -c "Print :com.apple.developer.usernotifications.time-sensitive" "$WORK/ent.txt" 2>/dev/null || true)
+          [ "$TS" = "true" ] \
+            || { echo "::error::Exported IPA has Time Sensitive Notifications '${TS:-missing}', not true."; exit 1; }
+          echo "✓ Time Sensitive Notifications entitlement present"
           # The widget extension reads the same shared container. If its copy of the
           # entitlement is missing, every widget fails while the app looks fine.
           APPEX="$APP/PlugIns/HearthWidgets.appex"
