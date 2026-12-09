@@ -1,0 +1,246 @@
+import ActivityKit
+import Foundation
+import HearthKit
+import os
+import UIKit
+import UserNotifications
+
+/// Hearth Brain pushes, the app's side (Phase 3b, I3–I4): collects the phone's tokens and keeps
+/// the brain told where to push (`CpPushRegistrar`). It begins only in brain mode; outside it
+/// nothing is collected, and the brain is told to forget this phone once, when it may still hold it.
+///
+/// Not on the main actor: ActivityKit's `Activity` is not Sendable, so each one is read inside the
+/// task that observes it. Tokens are never logged.
+enum CpPushCenter {
+    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpPush")
+    /// What the brain last took (`CpPushSentRecord`: a digest and a time, never a token), kept
+    /// across launches: an unchanged body is not sent again, and the forget goes out even after a
+    /// relaunch outside brain mode.
+    private static let sentKey = "cp.push.sentRecord"
+
+    static let registrar = CpPushRegistrar(
+        context: { context() }, send: { await register($0) }, sent: loadSent(), rememberSent: { saveSent($0) })
+
+    private static let state = CpPushCenterState()
+
+    /// At launch, from `HearthApp.init`: wires the shared code's hooks. Nothing else runs yet.
+    static func install() {
+        #if DEBUG
+        assert(String(describing: CpLiveActivityAttributes.self) == CpLiveWire.attributesType,
+               "the brain's push-to-start names this type")
+        #endif
+        CpPushHooks.brainModeChanged = { refresh() }
+        CpPushHooks.activitiesChanged = { Task { await trackActivities() } }
+        // A background launch too: iOS wakes the app to hand over the token of an activity the
+        // brain started by push, and only an observer started at launch receives it.
+        refresh()
+    }
+
+    /// The foreground, Settings open, or a move into or out of brain mode: begins in brain mode,
+    /// then registers when anything changed.
+    static func refresh() {
+        guard CpLiveActivityController.enabledHere else { return }
+        if CpBrainModeCache.runsChargePoint { begin() }
+        Task { await registrar.nudge() }
+    }
+
+    // MARK: - Tokens
+
+    /// Once per launch, in brain mode: ask for the alert token, ask for notification permission when
+    /// never asked, and observe the push-to-start token and the activities (the app's and the
+    /// brain's).
+    private static func begin() {
+        guard state.claimBegin() else { return }
+        logger.notice("push: collecting tokens (brain mode)")
+        Task { @MainActor in UIApplication.shared.registerForRemoteNotifications() }
+        Task { await askForNotifications() }
+        if #available(iOS 17.2, *) {
+            Task {
+                for await token in Activity<CpLiveActivityAttributes>.pushToStartTokenUpdates {
+                    await registrar.setPushToStartToken(cpPushTokenHex(token))
+                }
+            }
+        }
+        Task {
+            for await activity in Activity<CpLiveActivityAttributes>.activityUpdates {
+                let id = activity.id
+                logger.notice("push: an activity started (by the app or by push)")
+                observe(id)
+                // One shows: a push start beside the app's own is ended (`endDuplicates`).
+                await CpLiveActivityController.syncFromStore()
+            }
+        }
+        Task { await trackActivities() }
+    }
+
+    /// From the app delegate.
+    static func didRegister(deviceToken: Data) {
+        Task { await registrar.setAlertToken(cpPushTokenHex(deviceToken)) }
+    }
+
+    static func didFailToRegister(_ error: Error) {
+        logger.error("push: no alert token: \(error.localizedDescription, privacy: .public)")
+    }
+
+    /// Every activity showing is observed; any that has ended leaves the registration.
+    static func trackActivities() async {
+        guard state.begun else { return }
+        let showing = Activity<CpLiveActivityAttributes>.activities
+            .filter { [.active, .stale].contains($0.activityState) }.map(\.id)
+        for id in showing { observe(id) }
+        for gone in await registrar.trackedActivities.subtracting(showing) {
+            await registrar.setActivityToken(nil, for: gone)
+        }
+    }
+
+    /// Follows one activity's update token and its end. Each task finds the activity by its id, so
+    /// the non-Sendable `Activity` never leaves the task that reads it.
+    private static func observe(_ id: String) {
+        guard state.claim(id) else { return }
+        Task {
+            guard let activity = activity(id) else { return state.release(id) }
+            for await token in activity.pushTokenUpdates {
+                await registrar.setActivityToken(cpPushTokenHex(token), for: id)
+            }
+        }
+        Task {
+            guard let activity = activity(id) else { return }
+            for await phase in activity.activityStateUpdates where phase == .ended || phase == .dismissed {
+                await registrar.setActivityToken(nil, for: id)
+                state.release(id)
+                break
+            }
+        }
+    }
+
+    private static func activity(_ id: String) -> Activity<CpLiveActivityAttributes>? {
+        Activity<CpLiveActivityAttributes>.activities.first { $0.id == id }
+    }
+
+    private static func askForNotifications() async {
+        let center = UNUserNotificationCenter.current()
+        guard await center.notificationSettings().authorizationStatus == .notDetermined else { return }
+        do {
+            let granted = try await center.requestAuthorization(options: [.alert, .sound])
+            logger.notice("push: notifications \(granted ? "allowed" : "not allowed", privacy: .public)")
+        } catch {
+            logger.error("push: notification permission not asked: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    // MARK: - Registration
+
+    private static func context() -> CpPushContext? {
+        guard let ha = HaConfigStore.context(), ha.config != nil, let deviceId = CpPushIdentity.installId else { return nil }
+        return CpPushContext(brainMode: CpBrainModeCache.runsChargePoint, deviceId: deviceId,
+                             environment: CpPushIdentity.environment, scope: ha.scope)
+    }
+
+    private static func register(_ registration: CpPushRegistration) async -> CpPushSendOutcome {
+        guard let config = HaConfigStore.context()?.config else { return .failed(CpBrainText.unreachable) }
+        let outcome = await CpPushSendOutcome.of { try await HaClient(config).brainRegisterPush(registration) }
+        // What was sent, never a token: which kinds, and how many activities.
+        let what = registration.forgetsDevice ? "forget this iPhone"
+            : "alert \(registration.alertToken == nil ? "no" : "yes"), start \(registration.pushToStartToken == nil ? "no" : "yes"), "
+              + "\(registration.activityTokens.count) activities, \(registration.environment.rawValue)"
+        switch outcome {
+        case .registered: logger.notice("push registration (\(what, privacy: .public)): taken")
+        case .failed(let line): logger.error("push registration (\(what, privacy: .public)): \(line, privacy: .public)")
+        }
+        return outcome
+    }
+
+    private static func loadSent() -> CpPushSentRecord? {
+        guard let data = UserDefaults(suiteName: HaConfigStore.appGroup)?.data(forKey: sentKey) else { return nil }
+        do { return try JSONDecoder().decode(CpPushSentRecord.self, from: data) } catch {
+            // Unreadable: as if never sent, so the next registration goes out.
+            logger.error("push: sent record unreadable: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
+    private static func saveSent(_ record: CpPushSentRecord?) {
+        let defaults = UserDefaults(suiteName: HaConfigStore.appGroup)
+        guard let record else { return defaults?.removeObject(forKey: sentKey) ?? () }
+        do { defaults?.set(try JSONEncoder().encode(record), forKey: sentKey) } catch {
+            logger.error("push: sent record not kept: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    // MARK: - Settings
+
+    /// The Hearth Brain group's push row (I7).
+    static func row() async -> CpPushRow {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        let allowed = status == .authorized || status == .provisional || status == .ephemeral
+        return CpPushRow.make(notificationsAllowed: allowed,
+                              activitiesEnabled: CpLiveActivityController.activitiesEnabled,
+                              outcome: await registrar.lastOutcome)
+    }
+}
+
+/// Which activities are observed, and whether collecting has begun, across the center's tasks.
+private final class CpPushCenterState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var began = false
+    private var observed: Set<String> = []
+
+    var begun: Bool { lock.withLock { began } }
+
+    func claimBegin() -> Bool {
+        lock.withLock {
+            guard !began else { return false }
+            began = true
+            return true
+        }
+    }
+
+    func claim(_ id: String) -> Bool { lock.withLock { observed.insert(id).inserted } }
+
+    func release(_ id: String) { lock.withLock { _ = observed.remove(id) } }
+}
+
+// MARK: - Opening the ChargePoint page from a pushed alert (I6)
+
+/// A tap on a Hearth Brain alert asks Home for the ChargePoint page.
+@MainActor final class CpPageRequest: ObservableObject {
+    static let shared = CpPageRequest()
+    @Published var request: UUID?
+}
+
+/// The app delegate: the alert token, and what a Hearth Brain alert does on screen and on a tap.
+/// Local notifications keep today's behaviour (not shown in the foreground, a tap opens the app).
+final class HearthAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        CpPushCenter.didRegister(deviceToken: deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        CpPushCenter.didFailToRegister(error)
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification)
+        async -> UNNotificationPresentationOptions {
+        Self.isBrainAlert(notification) ? [.banner, .list, .sound] : []
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              Self.isBrainAlert(response.notification) else { return }
+        await MainActor.run { CpPageRequest.shared.request = UUID() }
+    }
+
+    private nonisolated static func isBrainAlert(_ notification: UNNotification) -> Bool {
+        let request = notification.request
+        return CpBrainPushAlerts.opensChargePoint(threadId: request.content.threadIdentifier,
+                                                  identifier: request.identifier,
+                                                  pushed: request.trigger is UNPushNotificationTrigger)
+    }
+}

@@ -263,6 +263,7 @@ struct ChargePointPage: View {
             HearthRow(icon: "server.rack", hue: .purple, title: brain.runsOnTitle, subtitle: brain.health,
                       subtitleWarn: brain.healthWarn) { EmptyView() }
                 .accessibilityIdentifier("cp.brain.runsOn")
+            if brain.verdict.mode == .on { CpPushStatusRow() }
             HearthRow(icon: "arrow.triangle.2.circlepath", hue: .neutral, title: CpBrainSettingsText.lastSyncTitle,
                       subtitle: brain.lastSyncText(now: Date())) { EmptyView() }
             if let page = brain.brainPage {

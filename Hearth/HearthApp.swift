@@ -5,6 +5,8 @@ import HearthKit
 
 @main
 struct HearthApp: App {
+    /// The push token and what a Hearth Brain alert does (`CpPushCenter`).
+    @UIApplicationDelegateAdaptor(HearthAppDelegate.self) private var appDelegate
     #if DEBUG
     private let probeSelection: CarRouteProbeSelection
     #endif
@@ -23,6 +25,8 @@ struct HearthApp: App {
            Self.settingsFixture() == nil,
            ProcessInfo.processInfo.arguments.contains("-parityLive") { ParityCatalog.deactivateWidget() }
         #endif
+        // After the DEBUG harnesses are decided: they never collect a push token.
+        CpPushCenter.install()
     }
     var body: some Scene {
         WindowGroup {
@@ -125,6 +129,7 @@ struct ContentView: View {
     @ObservedObject private var climateGate = ClimateGate.shared
     @ObservedObject private var garageGate = GarageGate.shared
     @ObservedObject private var cpSetup = CpSetupGate.shared
+    @ObservedObject private var cpPage = CpPageRequest.shared
     @ObservedObject private var haSetup = HaSetupGate.shared
     @ObservedObject private var carReadings = CarReadingsGate.shared
     @State private var presentedSheet: HearthSheet?
@@ -175,6 +180,14 @@ struct ContentView: View {
             cpSetup.route = nil
             retireThermostat()
             presentedSheet = .chargePointPage(route, UUID())
+        }
+        .onChange(of: cpPage.request, initial: true) {
+            // A tap on a Hearth Brain alert: the ChargePoint page.
+            guard cpPage.request != nil else { return }
+            cpPage.request = nil
+            guard !inertTabs else { return }
+            retireThermostat()
+            presentedSheet = .chargePointPage(nil, UUID())
         }
         .onChange(of: carReadings.request, initial: true) {
             guard let request = carReadings.request else { return }
@@ -231,6 +244,8 @@ struct ContentView: View {
             // in brain mode, the plug counts when missing or older than 2 minutes.
             Task {
                 await CpBrainModeCache.refresh()
+                // Brain mode: Hearth Brain is told where to push, when anything changed.
+                CpPushCenter.refresh()
                 await CpBrainPlugRefresh.ask(.foreground, bumpApp: true)
             }
             HouseScheduler.refreshScheduleIfNeeded()
@@ -246,6 +261,7 @@ struct ContentView: View {
                 Task { await CpLiveActivityController.syncFromStore() }
                 Task {
                     await CpBrainModeCache.refresh()
+                    CpPushCenter.refresh()
                     await CpBrainPlugRefresh.ask(.foreground, bumpApp: true)
                 }
                 HouseScheduler.refreshScheduleIfNeeded()
