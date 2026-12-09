@@ -244,30 +244,6 @@ public enum CpBrainRequestRow {
     }
 }
 
-/// What a brain-mode key carries in place of the phone's rendered origin: the Home Assistant
-/// account the card was drawn for and the offer it showed (the snapshot's `target`).
-public struct CpBrainKeyOrigin: Codable, Sendable, Equatable {
-    public static let prefix = "hearth-brain-v1:"
-    /// The longest origin read, as the phone's own origin.
-    static let maximumBytes = 4_096
-
-    public let scope: String
-    public let target: HaBrainTarget?
-
-    public init(scope: String, target: HaBrainTarget?) { self.scope = scope; self.target = target }
-
-    public var encoded: String? {
-        guard let data = try? JSONEncoder().encode(self) else { return nil }
-        let value = Self.prefix + String(decoding: data, as: UTF8.self)
-        return value.utf8.count <= Self.maximumBytes ? value : nil
-    }
-
-    public static func decode(_ value: String) -> CpBrainKeyOrigin? {
-        guard value.utf8.count <= maximumBytes, value.hasPrefix(prefix) else { return nil }
-        return try? JSONDecoder().decode(Self.self, from: Data(value.dropFirst(prefix.count).utf8))
-    }
-}
-
 /// The one switch for commands, as `CpReadRoute` is for reads: outside brain mode today's path
 /// alone; in brain mode the brain alone, and only for a key drawn from this account's brain card.
 public enum CpCommandRoute {
