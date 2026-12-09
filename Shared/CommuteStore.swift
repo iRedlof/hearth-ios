@@ -10,6 +10,7 @@ public enum CommuteStore {
     private static let lastArmDayKey = "commute.lastArmDay"
     private static let lastNotifyDayKey = "commute.lastNotifyDay"
     private static let lastHeardKey = "commute.lastHeard"
+    private static let lastBrainArmAttemptKey = "commute.lastBrainArmAttempt"
     private static let startMinKey = "commute.startMin"
     private static let endMinKey = "commute.endMin"
     private static let daysKey = "commute.days"
@@ -120,6 +121,12 @@ public enum CommuteStore {
 
     /// The timestamp of the last successful sensor fetch, for the detection status row.
     /// Absent key → nil (never heard from sensors).
+    /// When Morning commute last tried to arm Hearth Brain (`CpBrainCommuteGate` backs off from it).
+    public static var lastBrainArmAttempt: Date? {
+        get { defaults.object(forKey: lastBrainArmAttemptKey) as? Date }
+        set { defaults.set(newValue, forKey: lastBrainArmAttemptKey) }
+    }
+
     public static var lastHeard: Date? {
         get { defaults.object(forKey: lastHeardKey) as? Date }
         set { defaults.set(newValue, forKey: lastHeardKey) }

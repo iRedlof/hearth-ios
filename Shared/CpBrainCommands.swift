@@ -46,6 +46,26 @@ enum CpBrainCommands {
         return result
     }
 
+    /// Steps in order (Join + Auto), each with the card's feedback; the first that fails ends it.
+    @discardableResult
+    static func send(steps: [CpBrainCommandRequest]) async -> CpBrainCommandResult {
+        var result = CpBrainCommandResult.failed(CpBrainCommandText.cardChanged)
+        for step in steps {
+            result = await send(step, target: nil)
+            if result != .done { return result }
+        }
+        return result
+    }
+
+    /// Morning commute's arm from a fetch (a widget timeline, the app's refresh): no card feedback
+    /// and no reload, so it can never start another timeline. Each step still waits for its outcome.
+    static func sendQuietly(steps: [CpBrainCommandRequest]) async -> CpBrainCommandResult {
+        guard let config = HaConfigStore.context()?.config else { return .failed(CpBrainText.unreachable) }
+        let result = await CpBrainCommandRun.runSteps(steps, calls: CpBrainCommandCalls(HaClient(config)))
+        logger.notice("commute arm \(steps.map(\.word).joined(separator: "+"), privacy: .public): \(result == .done ? "done" : "failed", privacy: .public)")
+        return result
+    }
+
     /// A key that cannot be sent (drawn for another card): its failure on the card, nothing sent.
     static func refuse(_ name: String, line: String) async {
         logger.notice("brain command \(name, privacy: .public) refused before sending: card changed")

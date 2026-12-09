@@ -32,12 +32,15 @@ public struct CpBrainCommandRequest: Sendable, Equatable {
         }
     }
 
-    /// The Auto pill and switch (`CpDesiredAutoAction`): join or resume is `autoOn`, pause `autoOff`.
-    public static func auto(_ desired: String) -> CpBrainCommandRequest? {
+    /// The Auto pill and switch (`CpDesiredAutoAction`), as the brain's steps, run in order:
+    /// Join + Auto is `join` and, once it finished, `autoOn`; resume is `autoOn`; pause `autoOff`.
+    public static func autoSteps(_ desired: String) -> [CpBrainCommandRequest]? {
+        let autoOn = CpBrainCommandRequest(word: "autoOn", minutes: nil, feedbackName: "auto")
         switch CpDesiredAutoAction(rawValue: desired) {
-        case .join, .resume: CpBrainCommandRequest(word: "autoOn", minutes: nil, feedbackName: "auto")
-        case .pause: CpBrainCommandRequest(word: "autoOff", minutes: nil, feedbackName: "autoOff")
-        case nil: nil
+        case .join: return [CpBrainCommandRequest(word: "join", minutes: nil, feedbackName: "join"), autoOn]
+        case .resume: return [autoOn]
+        case .pause: return [CpBrainCommandRequest(word: "autoOff", minutes: nil, feedbackName: "autoOff")]
+        case nil: return nil
         }
     }
 
@@ -141,6 +144,19 @@ public enum CpBrainCommandRun {
             group.cancelAll()
             return first ?? .failed(CpBrainCommandText.timeout)
         }
+    }
+
+    /// Steps in order (Join + Auto), each waiting for its outcome before the next is sent; the
+    /// first that fails ends the run with its line.
+    public static func runSteps(_ steps: [CpBrainCommandRequest], calls: CpBrainCommandCalls,
+                                requestId: @Sendable () -> String = CpBrainCommandRequest.newRequestId,
+                                sleep: @escaping Sleep = realSleep) async -> CpBrainCommandResult {
+        var result = CpBrainCommandResult.failed(CpBrainCommandText.cardChanged)
+        for step in steps {
+            result = await run(step, target: nil, requestId: requestId(), calls: calls, sleep: sleep)
+            if result != .done { return result }
+        }
+        return result
     }
 
     @Sendable public static func realSleep(_ seconds: TimeInterval) async {
@@ -269,14 +285,14 @@ public enum CpCommandRoute {
     }
 
     public static func setAuto(_ desired: String, origin: String, scope: String?, brainMode: Bool,
-                               brain: @Sendable (CpBrainCommandRequest) async -> Void,
+                               brain: @Sendable ([CpBrainCommandRequest]) async -> Void,
                                refuse: @Sendable (_ name: String, _ line: String) async -> Void,
                                phone: @Sendable () async -> Void) async {
         guard brainMode else { return await phone() }
-        guard brainKey(origin, scope: scope) != nil, let request = CpBrainCommandRequest.auto(desired) else {
+        guard brainKey(origin, scope: scope) != nil, let steps = CpBrainCommandRequest.autoSteps(desired) else {
             return await refuse("auto", CpBrainCommandText.cardChanged)
         }
-        await brain(request)
+        await brain(steps)
     }
 
     private static func brainKey(_ origin: String, scope: String?) -> CpBrainKeyOrigin? {

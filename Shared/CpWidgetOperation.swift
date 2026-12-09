@@ -17,7 +17,7 @@ import HearthKit
     static func setAuto(_ desired: String, origin encoded: String) async {
         await CpCommandRoute.setAuto(desired, origin: encoded, scope: CpBrainCommands.scope,
                                      brainMode: CpBrainModeCache.runsChargePoint,
-                                     brain: { request in await CpBrainCommands.send(request, target: nil) },
+                                     brain: { steps in await CpBrainCommands.send(steps: steps) },
                                      refuse: { name, line in await CpBrainCommands.refuse(name, line: line) },
                                      phone: { await setAutoOnPhone(desired, origin: encoded) })
     }

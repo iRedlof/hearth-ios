@@ -35,12 +35,31 @@ import Testing
         #expect(try #require(CpBrainCommandRequest.action("snooze")).minutes == CP_AUTO_SNOOZE_SECONDS / 60)
     }
 
-    @Test(arguments: [("join", "autoOn"), ("resume", "autoOn"), ("pause", "autoOff")])
-    func autoMapsToAutoOnAndAutoOff(desired: String, word: String) throws {
-        let request = try #require(CpBrainCommandRequest.auto(desired))
-        #expect(request.word == word)
-        #expect(request.minutes == nil)
-        #expect(!request.takesTarget, "Auto names no offer")
+    /// I1: Join + Auto is two steps, `join` then `autoOn`; resuming is `autoOn` alone.
+    @Test(arguments: [("join", ["join", "autoOn"]), ("resume", ["autoOn"]), ("pause", ["autoOff"])])
+    func autoMapsToItsSteps(desired: String, words: [String]) throws {
+        let steps = try #require(CpBrainCommandRequest.autoSteps(desired))
+        #expect(steps.map(\.word) == words)
+        #expect(steps.allSatisfy { $0.minutes == nil && !$0.takesTarget }, "Auto names no offer")
+    }
+
+    @Test func joinThenAutoOnWaitsForTheJoinToFinish() async throws {
+        let calls = FakeBrain(polls: [running(), outcome("finished"), outcome("finished")])
+        let steps = try #require(CpBrainCommandRequest.autoSteps("join"))
+        let result = await CpBrainCommandRun.runSteps(steps, calls: calls.calls, requestId: { Self.requestId },
+                                                      sleep: { _ in })
+        #expect(result == .done)
+        #expect(await calls.sent.map(\.word) == ["join", "autoOn"])
+        #expect(await calls.polls == 3, "autoOn goes only after join's row finished")
+    }
+
+    @Test func aFailedJoinNeverArmsAuto() async throws {
+        let calls = FakeBrain(polls: [outcome("failed", note: "ChargePoint refused the join")])
+        let steps = try #require(CpBrainCommandRequest.autoSteps("join"))
+        let result = await CpBrainCommandRun.runSteps(steps, calls: calls.calls, requestId: { Self.requestId },
+                                                      sleep: { _ in })
+        #expect(result == .failed("ChargePoint refused the join"))
+        #expect(await calls.sent.map(\.word) == ["join"])
     }
 
     @Test(arguments: ["stop", "open", "legacy", "resume", "", "Accept"])
@@ -382,11 +401,11 @@ import Testing
         let words = Lines()
         for desired in ["join", "resume", "pause"] {
             await CpCommandRoute.setAuto(desired, origin: origin, scope: Self.scope, brainMode: true,
-                                         brain: { words.add($0.word) },
+                                         brain: { words.add($0.map(\.word).joined(separator: "+")) },
                                          refuse: { _, line in Issue.record(Comment(rawValue: line)) },
                                          phone: { Issue.record("phone") })
         }
-        #expect(words.all == ["autoOn", "autoOn", "autoOff"])
+        #expect(words.all == ["join+autoOn", "autoOn", "autoOff"])
     }
 
     @Test func theKeyOriginRoundTripsAndRefusesAnythingElse() throws {
@@ -523,24 +542,36 @@ import Testing
         #expect(action == .armAuto)
         let words = Lines()
         let phone = Counter()
-        let armed = await CpCommuteArm.arm(brainMode: true, brain: { request in
-            words.add(request.word)
+        let armed = await CpCommuteArm.arm(brainMode: true, state: F.state(.notQueued), brain: { steps in
+            words.add(steps.map(\.word).joined(separator: "+"))
             return .done
         }, phone: { phone.add() })
         #expect(armed)
-        #expect(words.all == ["autoOn"])
+        #expect(words.all == ["join+autoOn"], "Join + Auto, as the phone's setAuto(.join)")
         #expect(phone.count == 0, "never setAuto on the phone")
     }
 
+    @Test func morningCommuteAlreadyInLineOnlyTurnsAutoOn() async {
+        let words = Lines()
+        let inLine = F.state(.inLine(place: 3, state: "WAITING", stations: 4, offer: nil, auto: false))
+        _ = await CpCommuteArm.arm(brainMode: true, state: inLine, brain: { steps in
+            words.add(steps.map(\.word).joined(separator: "+"))
+            return .done
+        }, phone: { Issue.record("phone") })
+        #expect(words.all == ["autoOn"])
+    }
+
     @Test func aFailedBrainArmIsNotStampedForToday() async {
-        let armed = await CpCommuteArm.arm(brainMode: true, brain: { _ in .failed(CpBrainCommandText.timeout) },
+        let armed = await CpCommuteArm.arm(brainMode: true, state: F.state(.notQueued),
+                                           brain: { _ in .failed(CpBrainCommandText.timeout) },
                                            phone: { Issue.record("phone") })
         #expect(!armed)
     }
 
     @Test func outsideBrainModeMorningCommuteArmsThePhone() async {
         let phone = Counter()
-        let armed = await CpCommuteArm.arm(brainMode: false, brain: { _ in Issue.record("brain"); return .done },
+        let armed = await CpCommuteArm.arm(brainMode: false, state: nil,
+                                           brain: { _ in Issue.record("brain"); return .done },
                                            phone: { phone.add() })
         #expect(armed)
         #expect(phone.count == 1)
@@ -562,6 +593,67 @@ import Testing
         let state = F.state(waitlist, autoOn: autoOn)
         #expect(CpBrainCommute.action(state: state, autojoinEnabled: true, chargeNow: true, lastArmDay: nil,
                                       today: 20_261_208, inWindow: true) == .none)
+    }
+
+    /// I3: at most one attempt every 15 minutes, and one success a morning.
+    @Test func theCommuteArmIsAttemptedAtMostEvery15Minutes() {
+        let now = Self.t0
+        #expect(CpBrainCommuteGate.due(now: now, lastAttempt: nil, lastArmDay: nil, today: 1))
+        #expect(!CpBrainCommuteGate.due(now: now, lastAttempt: now.addingTimeInterval(-60), lastArmDay: nil, today: 1))
+        #expect(CpBrainCommuteGate.due(now: now, lastAttempt: now.addingTimeInterval(-15 * 60), lastArmDay: nil, today: 1))
+        #expect(!CpBrainCommuteGate.due(now: now, lastAttempt: nil, lastArmDay: 1, today: 1), "armed today")
+        #expect(CpBrainCommuteGate.due(now: now, lastAttempt: now.addingTimeInterval(3600), lastArmDay: nil, today: 1),
+                "a clock set back far asks again")
+    }
+
+    @Test func aFailedBrainReadNeverStartsTheCommute() async {
+        let failed = await F.failing(HaError(HaBrainText.unreachable, code: 503), store: nil)
+        let started = CpBrainCommuteRun.start(read: failed, autojoinEnabled: true, chargeNow: true, today: 1,
+                                              inWindow: true, now: Self.t0, lastArmDay: nil, lastAttempt: nil,
+                                              recordAttempt: { _ in Issue.record("no attempt") },
+                                              recordArmed: { _ in Issue.record("not armed") },
+                                              send: { _ in Issue.record("nothing sent"); return .done })
+        #expect(started == nil)
+    }
+
+    /// I3: from a widget timeline the arm is started, never waited for, and never reloads anything.
+    @Test func theCommuteArmNeverHoldsTheTimeline() async throws {
+        let read = await F.read(try Self.snapshot(F.state(.notQueued), target: nil), store: nil)
+        let attempts = Lines()
+        let armed = Lines()
+        let gate = Gate()
+        let started = Date()
+        let begun = CpBrainCommuteRun.start(
+            read: read, autojoinEnabled: true, chargeNow: true, today: 7, inWindow: true, now: Self.t0,
+            lastArmDay: nil, lastAttempt: nil, recordAttempt: { attempts.add("\($0.timeIntervalSince1970)") },
+            recordArmed: { armed.add("\($0)") },
+            send: { steps in
+                await gate.wait()
+                return steps.map(\.word) == ["join", "autoOn"] ? .done : .failed("wrong steps")
+            })
+        let task = try #require(begun)
+        #expect(Date().timeIntervalSince(started) < 1, "start returns at once")
+        #expect(attempts.all.count == 1, "the attempt is stamped before anything is sent")
+        #expect(armed.all.isEmpty)
+        await gate.open()
+        await task.value
+        #expect(armed.all == ["7"], "stamped for the day only once it worked")
+    }
+
+    @Test func aFailedCommuteArmIsNotStamped() async throws {
+        let read = await F.read(try Self.snapshot(F.state(.notQueued), target: nil), store: nil)
+        let armed = Lines()
+        let started = CpBrainCommuteRun.start(
+            read: read, autojoinEnabled: true, chargeNow: true, today: 7, inWindow: true, now: Self.t0,
+            lastArmDay: nil, lastAttempt: nil, recordAttempt: { _ in }, recordArmed: { armed.add("\($0)") },
+            send: { _ in .failed(CpBrainCommandText.timeout) })
+        let task = try #require(started)
+        await task.value
+        #expect(armed.all.isEmpty)
+        #expect(CpBrainCommuteRun.start(read: read, autojoinEnabled: true, chargeNow: true, today: 7, inWindow: true,
+                                        now: Self.t0.addingTimeInterval(60), lastArmDay: nil, lastAttempt: Self.t0,
+                                        recordAttempt: { _ in Issue.record("backed off") }, recordArmed: { _ in },
+                                        send: { _ in .done }) == nil, "backs off after a failure")
     }
 
     @Test func brainModeWordingPointsToTheHearthBrainPage() {
@@ -663,6 +755,20 @@ private final class FakeClock: @unchecked Sendable {
     var now: Date { lock.withLock { value } }
     var sleeps: [TimeInterval] { lock.withLock { slept } }
     func advance(_ seconds: TimeInterval) { lock.withLock { value = value.addingTimeInterval(seconds); slept.append(seconds) } }
+}
+
+private actor Gate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+    func open() {
+        isOpen = true
+        waiters.forEach { $0.resume() }
+        waiters = []
+    }
 }
 
 private final class Counter: @unchecked Sendable {
