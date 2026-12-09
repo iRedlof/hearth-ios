@@ -1,8 +1,8 @@
 """The allowlisted views the Hearth app and ha-dashboard call (spec §5.4).
 
-`/api/hearth_brain/{snapshot,requests,command,credentials,locations,settings}` take any Home
-Assistant sign-in (OAuth or a long-lived token) and pass through only a person on the entry's
-`allowed_users`. Each forwards the request to the add-on with the shared bearer:
+`/api/hearth_brain/{snapshot,requests,command,credentials,locations,settings,push,push_key}`
+take any Home Assistant sign-in (OAuth or a long-lived token) and pass through only a person on
+the entry's `allowed_users`. Each forwards the request to the add-on with the shared bearer:
 
 - 2xx, and the brain's 400, 409, 413 and 429 refusals, pass through with their JSON body;
 - the brain's own outages pass through only with their exact reason: 502
@@ -13,6 +13,9 @@ Assistant sign-in (OAuth or a long-lived token) and pass through only a person o
 - anything else (a 5xx, a reply that is not JSON) is 502 `{"error":"brain error"}`.
 
 A command or settings change the brain accepted (2xx) refreshes the entities at once.
+
+`push` forwards the phone's push tokens and `push_key` the owner's APNs key (Phase 3b): both are
+secrets, forwarded as they are and never logged, like the ChargePoint password.
 
 The integration only forwards: it adds no command, and the brain enforces watch-only (a
 settings body naming `watchOnly` is the brain's 400). Request bodies, the bearer and the
@@ -42,6 +45,8 @@ from .const import (
     LOCATIONS_QUERY_KEYS,
     LOGGER,
     MAX_BODY_BYTES,
+    PUSH_KEY_PATH,
+    PUSH_REGISTER_PATH,
     REQUESTS_PATH,
     REQUESTS_QUERY_KEYS,
     SETTINGS_PATH,
@@ -81,6 +86,8 @@ def async_register_views(hass: HomeAssistant) -> None:
         CredentialsView(),
         LocationsView(),
         SettingsView(),
+        PushView(),
+        PushKeyView(),
     )
     for view in views:
         hass.http.register_view(view)
@@ -266,3 +273,26 @@ class SettingsView(BrainView):
 
     async def put(self, request: web.Request) -> web.Response:
         return await self.forward(request, "PUT", SETTINGS_PATH, with_body=True)
+
+
+class PushView(BrainView):
+    """`POST /api/hearth_brain/push`: the phone's push tokens (its whole push state)."""
+
+    url = "/api/hearth_brain/push"
+    name = "api:hearth_brain:push"
+
+    async def post(self, request: web.Request) -> web.Response:
+        return await self.forward(request, "POST", PUSH_REGISTER_PATH, with_body=True)
+
+
+class PushKeyView(BrainView):
+    """`PUT` keeps the owner's APNs key in the add-on; `DELETE` forgets it."""
+
+    url = "/api/hearth_brain/push_key"
+    name = "api:hearth_brain:push_key"
+
+    async def put(self, request: web.Request) -> web.Response:
+        return await self.forward(request, "PUT", PUSH_KEY_PATH, with_body=True)
+
+    async def delete(self, request: web.Request) -> web.Response:
+        return await self.forward(request, "DELETE", PUSH_KEY_PATH)

@@ -8,6 +8,7 @@ import Glibc
 import Darwin
 #endif
 import AsyncHTTPClient
+import HearthCore
 import Testing
 @testable import BrainCore
 
@@ -146,6 +147,30 @@ import Testing
         } catch {
             #expect(error as? HTTPClientError == .alreadyShutdown)
         }
+    }
+
+    @Test func theRunningServerSendsPushesAndItsStopShutsAPNsDown() async throws {
+        let h = try await RuntimeHarness.make()
+        defer { h.cleanup() }
+        try await h.setUpPushes([PushFixtures.device()])
+        let signal = ManualSignal()
+        let port = Port()
+        let server = BrainServer(
+            runtime: h.runtime, store: h.store, secret: apiSecret,
+            log: BrainLog(secrets: h.secrets, clock: h.clock, sink: h.logs.sink), timeZone: losAngeles,
+            settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: nil, http: CpHTTPClient(),
+            signal: signal, onListening: { port.set($0) })
+        let running = Task { await server.run() }
+        #expect(await eventually { port.value != nil })
+
+        let alert = CpAlertContent(title: "Your turn", body: "Accept it in the app.", id: "cp.offer")
+        await h.runtime.pushes.enqueue(.alert(alert, timeSensitive: true), for: PushFixtures.deviceA)
+        let apns = h.apns
+        #expect(await eventually { apns.sent.count == 1 }, "the push service sends what is queued")
+
+        signal.fire()
+        #expect(try await withTimeout(seconds: 10) { await running.value } == 0)
+        #expect(apns.shutdownCount == 1, "the APNs client is shut down at the stop")
     }
 
     @Test func idleConnectionsAreClosed() async throws {

@@ -266,39 +266,6 @@ public enum CpBrainRequestRow {
     }
 }
 
-/// What a brain-mode key carries in place of the phone's rendered origin: the Home Assistant
-/// account the card was drawn for, the offer it showed (the snapshot's `target`), and whether that
-/// brain could stop a charge (`capabilities.stop`; nil from a key drawn before it was read).
-public struct CpBrainKeyOrigin: Codable, Sendable, Equatable {
-    public static let prefix = "hearth-brain-v1:"
-    /// The longest origin read, as the phone's own origin.
-    static let maximumBytes = 4_096
-
-    public let scope: String
-    public let target: HaBrainTarget?
-    public let canStop: Bool?
-    /// The session the card showed, for Stop (the snapshot's `stopTarget`).
-    public let stopTarget: HaBrainStopTarget?
-
-    public init(scope: String, target: HaBrainTarget?, canStop: Bool? = nil, stopTarget: HaBrainStopTarget? = nil) {
-        self.scope = scope; self.target = target; self.canStop = canStop; self.stopTarget = stopTarget
-    }
-
-    /// Stop goes to this brain, for this session.
-    public var stopIsLive: Bool { canStop == true && stopTarget != nil }
-
-    public var encoded: String? {
-        guard let data = try? JSONEncoder().encode(self) else { return nil }
-        let value = Self.prefix + String(decoding: data, as: UTF8.self)
-        return value.utf8.count <= Self.maximumBytes ? value : nil
-    }
-
-    public static func decode(_ value: String) -> CpBrainKeyOrigin? {
-        guard value.utf8.count <= maximumBytes, value.hasPrefix(prefix) else { return nil }
-        return try? JSONDecoder().decode(Self.self, from: Data(value.dropFirst(prefix.count).utf8))
-    }
-}
-
 /// The one switch for commands, as `CpReadRoute` is for reads: outside brain mode today's path
 /// alone; in brain mode the brain alone, and only for a key drawn from this account's brain card.
 public enum CpCommandRoute {

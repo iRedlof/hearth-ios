@@ -1,0 +1,88 @@
+import Foundation
+import Hummingbird
+
+// The push routes' bodies (Phase 3b): the phone's registration and the owner's APNs key. As with
+// every body, nothing a caller sends is logged or echoed: each refusal names the rule only.
+extension APIInput {
+    static let registrationKeys: Set<String> = ["deviceId", "environment", "scope", "alertToken",
+                                                "pushToStartToken", "activityTokens"]
+    /// The longest scope taken (the phone's Home Assistant account scope is a UUID).
+    static let scopeLength = 1...128
+    /// An APNs token in hex: device tokens are 64 characters today, Live Activity tokens longer;
+    /// Apple asks servers not to fix a length, so any even length in this range is taken.
+    static let tokenLength = 64...400
+    static let maxActivityTokens = 4
+
+    /// `POST /v1/push/register`: the phone's whole push state, at `now`.
+    static func pushRegistration(from request: Request, at now: Date) async -> Result<PushDevice, InputRefusal> {
+        let object: [String: Any]
+        switch await jsonObject(request) {
+        case .failure(let refused): return .failure(refused)
+        case .success(let value): object = value
+        }
+        guard Set(object.keys).isSubset(of: registrationKeys) else {
+            return .failure(.bad("Unknown key in the registration"))
+        }
+        guard let deviceId = installId(object["deviceId"]) else { return .failure(.bad("deviceId must be a UUID")) }
+        guard let environment = (object["environment"] as? String).flatMap(PushEnvironment.init(rawValue:)) else {
+            return .failure(.bad("environment must be sandbox or production"))
+        }
+        guard let scope = object["scope"] as? String, scopeLength.contains(scope.unicodeScalars.count),
+              scope.unicodeScalars.allSatisfy({ (0x21...0x7E).contains($0.value) }) else {
+            return .failure(.bad("scope must be 1 to 128 printable characters"))
+        }
+        let alert = optionalToken(object["alertToken"], rule: "alertToken must be a hex push token or null")
+        let start = optionalToken(object["pushToStartToken"], rule: "pushToStartToken must be a hex push token or null")
+        if let problem = alert.problem ?? start.problem { return .failure(.bad(problem)) }
+        guard let activities = activityTokens(object["activityTokens"]) else {
+            return .failure(.bad("activityTokens must be a list of at most \(maxActivityTokens) hex push tokens"))
+        }
+        return .success(PushDevice(deviceId: deviceId, environment: environment, scope: scope, alertToken: alert.value,
+                                   pushToStartToken: start.value, activityTokens: activities, registeredAt: now))
+    }
+
+    /// `PUT /v1/push/key`: `{keyId, teamId, key}`, the key being the .p8 file's text.
+    static func pushKey(from request: Request) async -> Result<ApnsKey, InputRefusal> {
+        let object: [String: Any]
+        switch await jsonObject(request) {
+        case .failure(let refused): return .failure(refused)
+        case .success(let value): object = value
+        }
+        guard let keyId = object["keyId"] as? String, let teamId = object["teamId"] as? String,
+              let pem = object["key"] as? String else {
+            return .failure(.bad("keyId, teamId and key are required"))
+        }
+        do {
+            return .success(try ApnsKey.validated(keyId: keyId, teamId: teamId, pem: pem))
+        } catch {
+            return .failure(.bad(error.description))
+        }
+    }
+
+    /// A phone's install id: a UUID in any case, kept in lowercase.
+    static func installId(_ raw: Any?) -> String? {
+        (raw as? String).flatMap(UUID.init(uuidString:))?.uuidString.lowercased()
+    }
+
+    /// A token in hex, kept in lowercase; nil when it is not one.
+    static func token(_ raw: Any?) -> String? {
+        guard let text = raw as? String, tokenLength.contains(text.count), text.count.isMultiple(of: 2),
+              text.unicodeScalars.allSatisfy({ CharacterSet(charactersIn: "0123456789abcdefABCDEF").contains($0) })
+        else { return nil }
+        return text.lowercased()
+    }
+
+    /// Left out or null: no token. Anything else must be one, else `rule` is the problem.
+    private static func optionalToken(_ raw: Any?, rule: String) -> Field<String> {
+        guard let raw, !(raw is NSNull) else { return (nil, nil) }
+        return token(raw).map { ($0, nil) } ?? (nil, rule)
+    }
+
+    private static func activityTokens(_ raw: Any?) -> [String]? {
+        guard let raw, !(raw is NSNull) else { return [] }
+        guard let list = raw as? [Any], list.count <= maxActivityTokens else { return nil }
+        let tokens = list.compactMap(token)
+        guard tokens.count == list.count else { return nil }
+        return tokens.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+}

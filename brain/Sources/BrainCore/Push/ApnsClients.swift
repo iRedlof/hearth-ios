@@ -1,0 +1,59 @@
+import APNS
+import APNSCore
+import Foundation
+
+/// The fixed values of the brain's pushes (Phase 3b plan, Global Constraints).
+public enum PushPolicy {
+    /// The iPhone app (bundle id). Alert pushes use it as the topic; Live Activity pushes use
+    /// `<app>.push-type.liveactivity` (APNSwift adds the suffix from `appID`).
+    public static let app = "com.rohit.hearth"
+    public static let liveActivityTopic = app + ".push-type.liveactivity"
+    /// The iPhone's `ActivityAttributes` type name and its one field: a wire contract with the app.
+    static let attributesType = "CpLiveActivityAttributes"
+    /// Alerts group under one thread on the phone.
+    static let threadId = "cp"
+
+    /// One send gives up after this (APNSwift's own deadline is `.distantFuture`).
+    static let sendTimeout: Duration = .seconds(15)
+    /// Attempts in all for a 429, a 5xx or a transport error, and the pauses between them. A 4xx
+    /// other than 429 is never retried.
+    static let maxAttempts = 3
+    static let retryPauses: [Duration] = [.seconds(1), .seconds(5)]
+    /// At most this many sends per token in any `tokenWindow` seconds.
+    static let tokenLimit = 12
+    static let tokenWindow: TimeInterval = 60
+    /// After a 429 the token gets nothing for this long.
+    static let holdAfterTooMany: TimeInterval = 60
+
+    /// When a push is no use any more: a Live Activity update is soon stale, an alert lasts longer.
+    static let liveExpiry: TimeInterval = 5 * 60
+    static let alertExpiry: TimeInterval = 60 * 60
+    /// A pushed state with no deadline of its own goes stale this long after the push, so the Lock
+    /// Screen shows it as old if the brain stops; `refreshAfter` keeps a live run fresh.
+    static let staleAfter: TimeInterval = 15 * 60
+    /// An update that changes only the "Checked" time waits until the last push is this old.
+    static let refreshAfter: TimeInterval = 10 * 60
+}
+
+/// Makes the APNs client of one environment for a key. Production is APNSwift's `APNSClient`
+/// (HTTP/2 over AsyncHTTPClient, ES256 JWT refreshed every 55 min by its token manager); tests
+/// stub `APNSClientProtocol`, so no test reaches Apple.
+public struct ApnsClients: Sendable {
+    let make: @Sendable (ApnsKey, PushEnvironment) throws -> any APNSClientProtocol
+
+    public init(make: @escaping @Sendable (ApnsKey, PushEnvironment) throws -> any APNSClientProtocol) {
+        self.make = make
+    }
+
+    /// The body encoder: a default `JSONEncoder`, so the content state's dates are what
+    /// ActivityKit's default `JSONDecoder` reads (seconds since 2001, `deferredToDate`).
+    static var encoder: JSONEncoder { JSONEncoder() }
+
+    public static let production = ApnsClients { key, environment in
+        let method = APNSClientConfiguration.AuthenticationMethod.jwt(
+            privateKey: try key.signingKey(), keyIdentifier: key.keyId, teamIdentifier: key.teamId)
+        let configuration = APNSClientConfiguration(
+            authenticationMethod: method, environment: environment == .sandbox ? .development : .production)
+        return APNSClient(configuration: configuration, responseDecoder: JSONDecoder(), requestEncoder: encoder)
+    }
+}

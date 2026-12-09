@@ -64,30 +64,51 @@ public struct RunRecord: Codable, Sendable, Equatable {
     public let device: String?
     /// The offers this run already sent an accept or snooze for (`AnsweredOffer`), oldest first.
     public let answered: [AnsweredOffer]
+    /// The initiating phone's install id (a command's `deviceId`): the only phone the run's pushes
+    /// go to. Never a push token (those live only in push-tokens.json). nil: a run started off
+    /// the phone, or by a phone before 0.2.5.
+    public let deviceId: String?
 
-    public init(run: CpRun, startedAt: Date, source: String, device: String?, answered: [AnsweredOffer] = []) {
+    public init(run: CpRun, startedAt: Date, source: String, device: String?, answered: [AnsweredOffer] = [],
+                deviceId: String? = nil) {
         runWire = cpRunToWire(run)
         self.startedAt = startedAt
         self.source = source
         self.device = device
         self.answered = Array(answered.suffix(AnsweredOffer.limit))
+        self.deviceId = deviceId
     }
 
     /// The same run with `run` as its engine run.
     func with(run: CpRun) -> RunRecord {
-        RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered)
+        RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered,
+                  deviceId: deviceId)
     }
 
     /// The same run with `offer` answered too.
     func answering(_ offer: AnsweredOffer) -> RunRecord {
-        RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered + [offer])
+        RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered + [offer],
+                  deviceId: deviceId)
     }
 
     /// The same run without the newest `offer` (a step that, after all, sent nothing).
     func unanswering(_ offer: AnsweredOffer) -> RunRecord {
         var kept = answered
         if let index = kept.lastIndex(of: offer) { kept.remove(at: index) }
-        return RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: kept)
+        return RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: kept,
+                         deviceId: deviceId)
+    }
+
+    /// The same run, given to the phone `deviceId` (a run started off the phone), its source kept.
+    func tied(to deviceId: String) -> RunRecord {
+        RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered,
+                  deviceId: deviceId)
+    }
+
+    /// The same run, now the phone `deviceId`'s (a Join from another phone took it over).
+    func taken(by deviceId: String) -> RunRecord {
+        RunRecord(run: run, startedAt: startedAt, source: BrainRequestSource.iphone.rawValue, device: device,
+                  answered: answered, deviceId: deviceId)
     }
 
     /// Whether `action` was already sent for an offer that may be `identity`.
@@ -105,13 +126,14 @@ public struct RunRecord: Codable, Sendable, Equatable {
         if cpRunToWire(cpRunFromWire(runWire)) != runWire { return "not a run" }
         if !StoreVocabulary.sources.contains(source) { return "unknown source" }
         if let device, device.isEmpty { return "empty device" }
+        if let deviceId, UUID(uuidString: deviceId)?.uuidString.lowercased() != deviceId { return "bad device id" }
         if answered.count > AnsweredOffer.limit || answered.contains(where: { !AnsweredOffer.actions.contains($0.action) }) {
             return "bad answered offers"
         }
         return nil
     }
 
-    private enum CodingKeys: String, CodingKey { case version, runWire, startedAt, source, device, answered }
+    private enum CodingKeys: String, CodingKey { case version, runWire, startedAt, source, device, answered, deviceId }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -122,6 +144,8 @@ public struct RunRecord: Codable, Sendable, Equatable {
         device = try c.decodeIfPresent(String.self, forKey: .device)
         // A file from before answered offers were kept has none.
         answered = try c.decodeIfPresent([AnsweredOffer].self, forKey: .answered) ?? []
+        // A file from before 0.2.5 names no phone.
+        deviceId = try c.decodeIfPresent(String.self, forKey: .deviceId)
         if let problem { throw KeptFileError(description: problem) }
     }
 
@@ -133,6 +157,7 @@ public struct RunRecord: Codable, Sendable, Equatable {
         try c.encode(source, forKey: .source)
         try c.encodeExplicitly(device, forKey: .device)
         try c.encode(answered, forKey: .answered)
+        try c.encodeExplicitly(deviceId, forKey: .deviceId)
     }
 }
 

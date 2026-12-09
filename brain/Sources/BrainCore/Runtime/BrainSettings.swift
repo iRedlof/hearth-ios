@@ -19,6 +19,9 @@ public struct BrainAlertPrefs: Codable, Sendable, Equatable {
         move = prefs.move
     }
 
+    /// Whether the owner gets any alert at all (the run-moved notice is not sent with all off).
+    var anyOn: Bool { offer || accepted || snoozed || second || move }
+
     /// The prefs as HearthCore's rules (`cpAlertAllowed`) take them.
     public var cpPrefs: CpAlertPrefs {
         CpAlertPrefs(offer: offer, accepted: accepted, snoozed: snoozed, second: second, move: move)
