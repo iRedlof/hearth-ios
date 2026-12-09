@@ -57,28 +57,52 @@ public actor PushCenter {
 
     // MARK: - What is registered
 
+    /// The status, its target where a run started off the phone would go.
     public var status: PushStatus {
-        get async {
-            await ensureLoaded()
-            return PushStatus(configured: key != nil, devices: book.devices.count)
+        get async { await status(.offPhone) }
+    }
+
+    /// The status, its target `audience`'s phone.
+    func status(_ audience: PushAudience) async -> PushStatus {
+        await current()
+        let target: PushDevice? = switch audience {
+        case .offPhone: book.offPhoneTarget
+        case .device(let id): book.device(id)
+        case .nobody: nil
         }
+        return PushStatus(configured: key != nil, devices: book.devices.count, target: target.map(PushTarget.init))
     }
 
     func device(_ id: String?) async -> PushDevice? {
-        await ensureLoaded()
+        await current()
         return book.device(id)
     }
 
-    /// The phone that registered last.
-    func newestDevice() async -> PushDevice? {
-        await ensureLoaded()
-        return book.newest
+    /// Where a run started off the phone is told (`PushBook.offPhoneTarget`).
+    func offPhoneDevice() async -> PushDevice? {
+        await current()
+        return book.offPhoneTarget
+    }
+
+    /// The registered phone `deviceId` sent a brain command now: it is the phone in the owner's
+    /// hand. Kept in push-tokens.json; a phone not registered is not kept. A file that cannot be
+    /// written is logged and the time kept until the next write: the command goes on.
+    func noteCommand(from deviceId: String) async {
+        await current()
+        guard book.device(deviceId) != nil else { return }
+        let next = book.commanded(by: deviceId, at: clock.now())
+        // Adopted before anything awaits, so a registration meanwhile is never overwritten.
+        let saved = Result { try writeBook(next) }
+        await adopt(next)
+        if case .failure(let error) = saved {
+            await log.error("push-tokens.json could not be saved after a command from \(PushDevice.label(deviceId)): \(error)")
+        }
     }
 
     /// Keeps `device`'s tokens (replacing its earlier ones; none at all forgets it). The tokens are
     /// secrets before anything is written or logged.
     public func register(_ device: PushDevice) async throws {
-        await ensureLoaded()
+        await current()
         await secrets.add(credentials: device.tokens)
         let before = book.device(device.deviceId)
         let next = book.registering(device)
@@ -193,12 +217,37 @@ public actor PushCenter {
         loaded = true
         if let file: PushTokenFile = await loadFile(tokensFile, what: "push-tokens.json",
                                                     fix: "no phone gets pushes until it registers again") {
-            book = PushBook(loaded: file.devices)
+            book = PushBook(loaded: file.devices, at: clock.now())
             await secrets.add(credentials: book.allTokens)
+            // A file from before 0.2.8 gets its registration times written at once.
+            if book.devices != file.devices { await saveAfterLoad() }
         }
         if let saved: ApnsKey = await loadFile(keyFile, what: "apns-key.json", fix: "set the APNs key again") {
             await secrets.add(credentials: saved.secretForms)
             key = saved
+        }
+    }
+
+    /// Loaded, without the phones silent for `PushBook.staleAfter` (each logged once, as it goes).
+    func current() async {
+        await ensureLoaded()
+        let (next, gone) = book.pruning(at: clock.now())
+        guard !gone.isEmpty else { return }
+        let saved = Result { try writeBook(next) }
+        await adopt(next)
+        if case .failure(let error) = saved {
+            await log.error("push-tokens.json could not be saved after forgetting a phone: \(error)")
+        }
+        let days = Int(PushBook.staleAfter / 86_400)
+        for device in gone { await log.info("Forgot \(device.label): no registration or command in \(days) days") }
+    }
+
+    /// Writes the book as loaded (made current); a failure is logged, and the next write tries again.
+    private func saveAfterLoad() async {
+        do {
+            try writeBook(book)
+        } catch {
+            await log.warning("push-tokens.json could not be brought up to date after loading it: \(error)")
         }
     }
 
@@ -230,4 +279,14 @@ public actor PushCenter {
         a.environment == b.environment && a.scope == b.scope && a.alertToken == b.alertToken
             && a.pushToStartToken == b.pushToStartToken && a.activityTokens == b.activityTokens
     }
+}
+
+/// Whose phone the snapshot's `push.target` names.
+enum PushAudience: Sendable, Equatable {
+    /// Where a run started off the phone would go (no run, or a run not yet given a phone).
+    case offPhone
+    /// The run's own phone.
+    case device(String)
+    /// A run whose phone is unknown (an iPhone run from before 0.2.5): no phone is pushed.
+    case nobody
 }

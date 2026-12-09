@@ -56,7 +56,7 @@ Before you start:
 
 The add-on's **Log** tab should show, in this order:
 
-- `Hearth Brain 0.2.7 starting (watch-only)`.
+- `Hearth Brain 0.2.8 starting (watch-only)`.
 - The rights the brain gives up as it starts. Usually no line is shown: the brain dropped every
   special right. On a Home Assistant whose kernel is newer than the image, you see
   `hearth-brain-start: setpriv cannot drop "all" capabilities here; dropping the N it knows`.
@@ -93,8 +93,10 @@ Your password and email never show up in the log or the history.
 During a run, the brain keeps the ChargePoint Live Activity on your iPhone's Lock Screen up to
 date, and sends its alerts (your turn, accepted, snoozed, charging complete), even with Hearth
 closed. It sends them through Apple's push service, and only to the iPhone that started the run.
-A run you start on the Hearth Brain page goes to the iPhone that last opened Hearth. Your alert
-settings decide which alerts you get.
+A run you start on the Hearth Brain page (or one Auto starts) goes to the iPhone you last used
+Hearth's controls on, else to the iPhone that first registered last. Installing Hearth again, or
+on another phone, doesn't take your pushes. An iPhone that hasn't opened Hearth or sent a
+command for 30 days is forgotten. Your alert settings decide which alerts you get.
 
 It needs your APNs key, the `.p8` file Apple gave you for "Hearth Brain push". **Set it once**,
 from a Mac, in a Terminal:

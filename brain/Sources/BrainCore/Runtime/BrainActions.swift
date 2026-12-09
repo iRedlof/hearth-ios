@@ -31,12 +31,14 @@ extension BrainRuntime {
 
     /// Records an owner command as received, with its "Received from ..." step, so it is durable
     /// before the API answers 202. Returns false when the store already has this id: the caller
-    /// must not run it again.
+    /// must not run it again. A new command from the iPhone makes it the phone a run started off
+    /// the phone is pushed to (`PushCenter.noteCommand`).
     public func acceptCommand(_ command: BrainCommand) async throws -> Bool {
         let fresh = try await store.receive(id: command.requestId, source: command.source.rawValue,
                                             command: command.kind.rawValue,
                                             label: "Received from \(command.source.title)", at: clock.now())
         if fresh { ownerCommandReceived(command) }
+        if fresh, let phone = Self.phoneId(command) { await pushes.noteCommand(from: phone) }
         return fresh
     }
 

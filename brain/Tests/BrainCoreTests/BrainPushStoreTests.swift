@@ -17,7 +17,8 @@ import Testing
         #expect(device.alertToken == nil)
         #expect(device.pushToStartToken == nil)
         #expect(device.activityTokens == [PushFixtures.otherActivity])
-        #expect(await h.center.status == PushStatus(configured: false, devices: 1))
+        #expect(await h.center.status == PushStatus(configured: false, devices: 1,
+                                                   target: PushTarget(deviceId: "4f2a", lastSeenAt: t0)))
     }
 
     @Test func emptyRegistrationForgetsTheDevice() async throws {
@@ -40,7 +41,7 @@ import Testing
         }
         #expect(await h.center.device(ids[0]) == nil, "the oldest registration goes")
         #expect(await h.center.status.devices == PushBook.maxDevices)
-        #expect(await h.center.newestDevice()?.deviceId == ids[4])
+        #expect(await h.center.offPhoneDevice()?.deviceId == ids[4])
     }
 
     @Test func aTokenMovesToThePhoneThatRegistersItLast() async throws {
@@ -64,7 +65,7 @@ import Testing
         try await h.center.register(PushFixtures.device(PushFixtures.deviceB, alert: PushFixtures.token("e"),
                                                          start: nil, at: t0 + 1))
         try await h.center.register(PushFixtures.device(PushFixtures.deviceA, at: t0 + 2))
-        #expect(await h.center.newestDevice()?.deviceId == PushFixtures.deviceB)
+        #expect(await h.center.offPhoneDevice()?.deviceId == PushFixtures.deviceB)
         #expect(await h.center.device(PushFixtures.deviceA)?.registeredAt == t0, "first registration kept")
     }
 
