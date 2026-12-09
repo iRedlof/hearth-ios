@@ -1,5 +1,6 @@
 import Foundation
 import os
+import WidgetKit
 import HearthKit
 
 /// The App Group copy of the brain-mode verdict (`CpBrainVerdict`) that the app, the widget
@@ -21,7 +22,12 @@ enum CpBrainModeCache {
         guard let store else { return nil }
         return CpBrainSession(modes: store, views: CpBrainViewCache.store,
                               phoneStore: { try CpSessionStore.repository().store },
-                              log: { logger.notice("\($0, privacy: .public)") })
+                              log: { logger.notice("\($0, privacy: .public)") },
+                              reloadWidgets: {
+                                  WidgetCenter.shared.reloadTimelines(ofKind: HomeWidgetKind.chargePoint.widgetKitKind)
+                              },
+                              syncLiveActivity: { Task { await CpLiveActivityController.syncFromStore() } },
+                              markLiveActivityStale: { Task { await CpLiveActivityController.markStaleOnLeavingBrainMode() } })
     }
 
     /// Home Assistant's calls for this account's client.

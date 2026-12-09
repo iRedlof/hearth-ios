@@ -31,7 +31,7 @@ final class CpBrainSessionTests: XCTestCase {
         let phone = phone
         return CpBrainSession(modes: F.modeStore(folder), views: F.viewStore(folder),
                               phoneStore: { guard let phone else { throw CocoaError(.fileNoSuchFile) }; return phone },
-                              log: { log.add($0) })
+                              log: { log.add($0) }, reloadWidgets: {}, syncLiveActivity: {}, markLiveActivityStale: {})
     }
 
     private func calls(probe: HaBrainProbe = .present, config: String? = nil,
@@ -188,6 +188,46 @@ final class CpBrainSessionTests: XCTestCase {
         XCTAssertNotNil(session.view(scope: scope), "not allowed is still brain mode")
     }
 
+    // MARK: - Codex P2: a move into or out of brain mode redraws what is on screen
+
+    func testMovingIntoOrOutOfBrainModeReloadsTheWidgetsAndSyncsTheActivity() async throws {
+        let folder = F.directory(self)
+        let redraws = Log()
+        // No phone store: the stand-down fails, and must not stop the redraw.
+        let session = CpBrainSession(modes: F.modeStore(folder), views: F.viewStore(folder),
+                                     phoneStore: { throw CocoaError(.fileNoSuchFile) }, log: { _ in },
+                                     reloadWidgets: { redraws.add("widgets") },
+                                     syncLiveActivity: { redraws.add("activity") },
+                                     markLiveActivityStale: { redraws.add("stale") })
+        _ = session.apply(probe: .present, scope: scope, now: t0)
+        XCTAssertEqual(redraws.all, ["widgets", "activity"], "entering brain mode")
+        _ = session.apply(probe: .present, scope: scope, now: t0.addingTimeInterval(1))
+        _ = session.apply(probe: .notAllowed, scope: scope, now: t0.addingTimeInterval(2))
+        XCTAssertEqual(redraws.all.count, 2, "no redraw while brain mode holds")
+        _ = await session.refresh(scope: scope, now: t0.addingTimeInterval(3),
+                                  calls: calls(probe: .notInstalled, config: running, snapshot: .success(Data())))
+        XCTAssertEqual(redraws.all, ["widgets", "activity", "widgets", "stale"], "leaving brain mode")
+    }
+
+    /// Independent review on 707f834: the phone read nothing while the brain ran, so leaving brain
+    /// mode must never drive the activity from the phone's old store (it would stay up as current,
+    /// or start from days-old data). It is marked stale; the next phone read brings it in line.
+    func testLeavingBrainModeNeverSyncsTheActivityFromThePhonesOldStore() async throws {
+        let folder = F.directory(self)
+        let redraws = Log()
+        let session = CpBrainSession(modes: F.modeStore(folder), views: F.viewStore(folder),
+                                     phoneStore: { throw CocoaError(.fileNoSuchFile) }, log: { _ in },
+                                     reloadWidgets: { redraws.add("widgets") },
+                                     syncLiveActivity: { redraws.add("sync") },
+                                     markLiveActivityStale: { redraws.add("stale") })
+        _ = session.apply(probe: .present, scope: scope, now: t0)
+        XCTAssertEqual(redraws.all, ["widgets", "sync"], "entering: follow the brain")
+        _ = await session.refresh(scope: scope, now: t0.addingTimeInterval(3),
+                                  calls: calls(probe: .notInstalled, config: running, snapshot: .success(Data())))
+        XCTAssertEqual(Array(redraws.all.dropFirst(2)), ["widgets", "stale"],
+                       "leaving: marked stale, never a sync from the phone's old store")
+    }
+
     // MARK: - Minors
 
     func testAViewThatCannotBeClearedNeverSkipsTheStandDown() {
@@ -196,7 +236,8 @@ final class CpBrainSessionTests: XCTestCase {
         var disarmed = false
         let on = CpBrainVerdict(scope: scope, mode: .on, checkedAt: t0, enteredAt: t0)
         CpBrainModeEffects.run(CpBrainModeChange(before: on, after: nil), views: views,
-                               disarm: { disarmed = true; return true }, log: { log.add($0) })
+                               disarm: { disarmed = true; return true }, log: { log.add($0) },
+                               reloadWidgets: {}, syncLiveActivity: {}, markLiveActivityStale: {})
         XCTAssertTrue(disarmed)
         XCTAssertTrue(log.all.contains { $0.hasPrefix("brain view not cleared") })
         XCTAssertTrue(log.all.contains("phone Auto turned off: Hearth Brain runs ChargePoint"))

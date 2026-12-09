@@ -220,18 +220,26 @@ public enum CpBrainModeEffects {
     /// Entering brain mode disarms the phone's own Auto (ruling S6), and so does leaving it, so an
     /// arm from before brain mode never resumes. The two run independently: a failure of one is
     /// logged and never skips the other.
+    ///
+    /// A move into or out of brain mode also redraws what is already on screen, so a widget or
+    /// Live Activity drawn from the other source is replaced at once, not at WidgetKit's next
+    /// refresh. Entering syncs the activity from the brain (`syncLiveActivity`). Leaving only marks
+    /// it stale (`markLiveActivityStale`, never a start): the phone read nothing while the brain
+    /// ran, and its next read brings the activity in line. Each runs after the stand-down, on its own.
     public static func run(_ change: CpBrainModeChange, views: CpBrainViewStore?, disarm: () throws -> Bool,
-                           log: (String) -> Void) {
+                           log: (String) -> Void, reloadWidgets: () -> Void, syncLiveActivity: () -> Void,
+                           markLiveActivityStale: () -> Void) {
         if change.after?.runsChargePoint != true {
             do { try views?.clear() } catch { log("brain view not cleared: \(error.localizedDescription)") }
         }
-        if change.entered || change.left {
-            do {
-                if try disarm() { log("phone Auto turned off: Hearth Brain runs ChargePoint") }
-            } catch {
-                log("phone Auto not turned off: \(error.localizedDescription)")
-            }
+        guard change.entered || change.left else { return }
+        do {
+            if try disarm() { log("phone Auto turned off: Hearth Brain runs ChargePoint") }
+        } catch {
+            log("phone Auto not turned off: \(error.localizedDescription)")
         }
+        reloadWidgets()
+        if change.entered { syncLiveActivity() } else { markLiveActivityStale() }
     }
 }
 

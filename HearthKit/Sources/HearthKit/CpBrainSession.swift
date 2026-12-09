@@ -23,11 +23,22 @@ public struct CpBrainSession: Sendable {
     /// The phone's own ChargePoint store, for the Auto stand-down (ruling S6).
     private let phoneStore: @Sendable () throws -> CpStateStore
     private let log: @Sendable (String) -> Void
+    /// After a move into or out of brain mode: redraw the ChargePoint widgets; on entering, sync
+    /// the Live Activity from the brain; on leaving, only mark it stale (`CpBrainModeEffects`).
+    /// Required, so the app's wiring cannot be dropped silently; the app starts each unawaited.
+    private let reloadWidgets: @Sendable () -> Void
+    private let syncLiveActivity: @Sendable () -> Void
+    private let markLiveActivityStale: @Sendable () -> Void
 
     public init(modes: CpBrainModeStore, views: CpBrainViewStore?,
                 phoneStore: @escaping @Sendable () throws -> CpStateStore,
-                log: @escaping @Sendable (String) -> Void) {
+                log: @escaping @Sendable (String) -> Void,
+                reloadWidgets: @escaping @Sendable () -> Void,
+                syncLiveActivity: @escaping @Sendable () -> Void,
+                markLiveActivityStale: @escaping @Sendable () -> Void) {
         self.modes = modes; self.views = views; self.phoneStore = phoneStore; self.log = log
+        self.reloadWidgets = reloadWidgets; self.syncLiveActivity = syncLiveActivity
+        self.markLiveActivityStale = markLiveActivityStale
     }
 
     public func verdict(scope: String) -> CpBrainVerdict? { modes.current(scope: scope) }
@@ -72,7 +83,8 @@ public struct CpBrainSession: Sendable {
         let phoneStore = phoneStore, log = log
         CpBrainModeEffects.run(change, views: views, disarm: {
             try CpBrainAutoStandDown.disarm(phoneStore(), log: log)
-        }, log: log)
+        }, log: log, reloadWidgets: reloadWidgets, syncLiveActivity: syncLiveActivity,
+           markLiveActivityStale: markLiveActivityStale)
     }
 }
 
