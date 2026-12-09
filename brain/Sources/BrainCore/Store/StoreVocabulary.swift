@@ -74,6 +74,7 @@ enum StoreVocabulary {
         "signIn": "Sign in now",
         "watchOnlyOn": "Watch-only on",
         "watchOnlyOff": "Watch-only off",
+        "checkPlugs": "Check plugs",
         "saveCredentials": "Saved ChargePoint sign-in",
         "forgetCredentials": "Forgot ChargePoint sign-in",
         "saveSettings": "Saved settings",

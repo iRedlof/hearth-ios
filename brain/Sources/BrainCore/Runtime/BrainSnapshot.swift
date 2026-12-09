@@ -96,6 +96,8 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     /// The current actionable entry, for acting commands to name (`CommandTarget`); nil while
     /// nothing is actionable.
     public let target: CommandTarget?
+    /// The saved site's last plug counts (an owner's check or a run's read), dated; nil before any.
+    public let plugs: PlugCounts?
 }
 
 /// The run as the snapshot shows it. With no run, `active` is false and the rest is nil.
@@ -144,7 +146,7 @@ extension BrainRuntime {
             signInHeldUntil: signInState?.holdUntil, clockSynced: signInState != nil,
             alert: visibleAlert(health: machine?.health) ?? actionAlert, storeProblem: problem,
             settings: settings, run: .from(runRecord, spot: spot), phone: phoneView(at: now),
-            target: currentTarget())
+            target: currentTarget(), plugs: plugCounts())
     }
 }
 

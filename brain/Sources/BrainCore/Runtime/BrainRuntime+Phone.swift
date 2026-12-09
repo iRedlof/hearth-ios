@@ -11,10 +11,18 @@ extension BrainRuntime {
 
     /// The phone view now; nil until a map read has been mapped.
     func phoneView(at now: Date) -> BrainPhoneView? {
-        phone.evidence.map {
+        let plugs = plugCounts().flatMap { PlugCheckPolicy.shown($0, at: now) ? $0 : nil }
+        return phone.evidence.map {
             BrainPhone.view($0, signedIn: session.isLive, email: saved?.email, location: settings.location,
-                            autoOn: runRecord?.run.armed ?? false, now: now)
+                            autoOn: runRecord?.run.armed ?? false, now: now, plugs: plugs)
         }
+    }
+
+    /// The saved site's last good plug counts (an owner's check or a run's read), with when they
+    /// were read; nil before any, or for another site.
+    func plugCounts() -> PlugCounts? {
+        guard let location = settings.location, let last = phone.stations.lastGood(location) else { return nil }
+        return PlugCounts.from(last.value, at: location, checkedAt: last.at)
     }
 
     /// The reads the phone view needs beside `user_status` and the place in line: the snoozes left
@@ -115,20 +123,17 @@ extension BrainRuntime {
         }
     }
 
-    /// The saved site's plug counts from the public map, at their own pace (`PacedRead`).
+    /// The saved site's plug counts from the public map, at their own pace (`PacedRead`), under
+    /// the public map's guard (`PublicMapGuard`: no call during a block's back-off, for any site).
     private func plugCounts(at location: CpLocation, now: Date) async -> [CpStation]? {
         guard phone.stations.due(location, at: now) else { return phone.stations.kept(location) }
         let reply: SideReply<[CpStation]>
         switch await publicStations(location.bounds) {
         case .stations(let stations): reply = .ok(stations)
-        case .blocked: reply = .blocked
-        case .failed: reply = .failed
+        case .heldBack: return phone.stations.kept(location)
+        case .blocked, .failed: reply = .failed
         }
         phone.stations = phone.stations.after(reply, for: location, at: now)
-        if case .blocked = reply {
-            await log.info("phone view: plug counts blocked by DataDome; the next try is in "
-                + "\(Int(ReadPolicy.mapBackoff(refusals: phone.stations.blocks) / 60)) min")
-        }
         if case .ok(let stations) = reply { return stations }
         return nil
     }

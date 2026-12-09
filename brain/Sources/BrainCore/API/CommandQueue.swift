@@ -5,6 +5,8 @@ import HearthCore
 /// `CommandKind`).
 public enum BrainCommandKind: String, Sendable, CaseIterable {
     case signIn, join, leave, accept, snooze, rejoin, still, done, autoOn, autoOff, watchOnlyOn, watchOnlyOff
+    /// Reads the saved site's plug counts once (a read, never an action: watch-only allows it).
+    case checkPlugs
 
     /// The ChargePoint action this command makes; nil for commands that act on the brain only.
     public var action: CpOwnedAction? {
@@ -16,7 +18,7 @@ public enum BrainCommandKind: String, Sendable, CaseIterable {
         case .rejoin: .unsnooze
         case .still: .still
         case .done: .done
-        case .signIn, .autoOn, .autoOff, .watchOnlyOn, .watchOnlyOff: nil
+        case .signIn, .autoOn, .autoOff, .watchOnlyOn, .watchOnlyOff, .checkPlugs: nil
         }
     }
 
@@ -178,6 +180,7 @@ public actor CommandQueue {
             switch command.kind {
             case .signIn: await runtime.runSignIn(requestId: command.requestId)
             case .watchOnlyOn, .watchOnlyOff: await runtime.runWatchOnly(command)
+            case .checkPlugs: await runtime.runPlugCheck(command)
             default: await runtime.runCommand(command)
             }
         }
