@@ -82,7 +82,8 @@ import Testing
         await h.runFor(700)
 
         #expect(h.stub.count(.snooze) == 1, "never a second snooze")
-        #expect(h.stub.count(.snoozeDetail) == detailReads, "a spent snooze needs no snooze-detail read")
+        // Auto reads none for a spent snooze; the phone view reads the new hold's once (ruling R22).
+        #expect(h.stub.count(.snoozeDetail) == detailReads + 1, "a spent snooze needs no Auto snooze-detail read")
         let alert = try #require(await h.runtime.snapshot().alert)
         #expect(alert.contains("Drive now"), "\(alert)")
         #expect(alert.contains("plug in by"))
@@ -104,7 +105,7 @@ import Testing
         await h.runFor(300)
 
         #expect(h.stub.actionRequests.map(\.kind) == [.join], "nothing after the owner's join")
-        #expect(h.stub.count(.snoozeDetail) == 0)
+        #expect(h.stub.count(.snoozeDetail) == 1, "only the phone view's one read for the offer (ruling R22)")
         #expect(try await h.autoRows().isEmpty)
         let snapshot = await h.runtime.snapshot()
         #expect(snapshot.settings.watchOnly)

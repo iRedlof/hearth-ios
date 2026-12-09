@@ -157,7 +157,7 @@ extension BrainRuntime {
         let kind: BrainCommandKind = if case .accept = step { .accept } else { .snooze }
         let target = CommandTarget(phase: identity.phase,
                                    stationIds: identity.stationIDs.isEmpty ? nil : identity.stationIDs,
-                                   deviceId: identity.deviceID)
+                                   deviceId: identity.deviceID.map(TargetPart.value) ?? .unchecked)
         let command = BrainCommand(requestId: UUID(), source: .auto, kind: kind,
                                    minutes: kind == .snooze ? CP_AUTO_SNOOZE_SECONDS / 60 : nil, target: target,
                                    offer: identity)

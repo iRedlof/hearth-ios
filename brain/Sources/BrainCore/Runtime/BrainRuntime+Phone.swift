@@ -1,0 +1,135 @@
+import Foundation
+import HearthCore
+
+// The phone view's reads (ruling R22), made after a map read answered.
+extension BrainRuntime {
+    /// The entry an acting command may name now; nil until a map read has been mapped, and
+    /// while nothing is actionable.
+    func currentTarget() -> CommandTarget? {
+        phone.evidence.flatMap { BrainPhone.target($0.reading) }
+    }
+
+    /// The phone view now; nil until a map read has been mapped.
+    func phoneView(at now: Date) -> BrainPhoneView? {
+        phone.evidence.map {
+            BrainPhone.view($0, signedIn: session.isLive, email: saved?.email, location: settings.location,
+                            autoOn: runRecord?.run.armed ?? false, now: now)
+        }
+    }
+
+    /// The reads the phone view needs beside `user_status` and the place in line: the snoozes left
+    /// while a charger is offered or held, the session's numbers while charging, and the plug
+    /// counts at the saved location while a run is active and the card can show them. Then the
+    /// replies are mapped; a map that fails keeps the last view, marked stale.
+    func observePhone(statusJson: String, inline: String?, placeSkipped: Bool = false) async {
+        guard let initial = try? cpOwnedObservation(statusJson: statusJson) else {
+            // `try?`: the reason is not needed (its text could quote the body); it is logged plainly.
+            await log.warning("phone view: ChargePoint's reply did not map; the last view is kept")
+            phone = phone.markedStale()
+            return
+        }
+        let now = clock.now()
+        if !placeSkipped { phone.inline = inline }
+        var replies = BrainPhone.Replies(inline: placeSkipped ? phone.inline : inline)
+        replies.allowance = await allowanceReply(initial)
+        if let id = initial.identity.sessionID { replies.charging = await chargingReply(id, at: now) }
+        let location = settings.location
+        if runRecord != nil, let location, BrainPhone.showsFloors(initial) {
+            replies.stations = await plugCounts(at: location, now: now)
+        }
+        do {
+            let reading = try BrainPhone.reading(statusJson: statusJson, replies: replies, location: location,
+                                                 at: now)
+            phone.evidence = PhoneEvidence(reading: reading, stale: false)
+        } catch {
+            await log.warning("phone view: ChargePoint's replies did not map (\(type(of: error))); the last view is kept")
+            phone = phone.markedStale()
+        }
+    }
+
+    /// The snoozes left while a charger is offered or held: read once per offer, in the cache Auto
+    /// keeps (`AutoState.snoozes`), so neither reads it twice. A read that failed is not repeated
+    /// for the offer (as Auto does); one the host refused (401) is left for Auto, whose own read
+    /// signs in again.
+    private func allowanceReply(_ initial: CpObservation) async -> (token: String, json: String)? {
+        guard let token = BrainPhone.allowanceToken(initial) else { return nil }
+        let offer = initial.identity.sameTargetKey
+        if let kept = auto.snoozes, kept.target == offer {
+            return kept.value.map { (token, BrainPhone.allowanceJSON($0)) }
+        }
+        guard CpActionCall.isPathSafe(token) else {
+            await log.warning("phone view: snoozes left not read; the offer token is not usable in a request")
+            return nil
+        }
+        let reply = await sideRead(.snoozeDetail(offerToken: token))
+        if case .ok(let body) = reply {
+            auto.snoozes = AutoState.ForTarget(target: offer, value: cpSnoozesFrom(body))
+            return (token, body)
+        }
+        if phone.refused[.portal] == nil {
+            auto.snoozes = AutoState.ForTarget(target: offer, value: nil)
+        }
+        return nil
+    }
+
+    /// The live session's numbers, at their own pace (`PacedRead`).
+    private func chargingReply(_ sessionId: Int64, at now: Date) async -> (sessionId: Int64, json: String)? {
+        guard phone.charging.due(sessionId, at: now) else {
+            return phone.charging.kept(sessionId).map { (sessionId, $0) }
+        }
+        let reply = await sideRead(.chargingDetail(sessionId: sessionId))
+        phone.charging = phone.charging.after(reply, for: sessionId, at: now)
+        if case .ok(let body) = reply { return (sessionId, body) }
+        return nil
+    }
+
+    /// One side read (portal or driver host). A 401 never lapses the session and never signs in:
+    /// it is recorded once, and that host's side read is skipped until another sign-in is adopted
+    /// (the next map read finds out whether the session itself has ended).
+    private func sideRead(_ read: CpRead) async -> SideReply<String> {
+        let what = "\(read.host.rawValue) host · \(read.name)"
+        let sessionStart = signInState?.machine.sessionStartedAt
+        if var refusal = phone.refused[read.host], refusal.sessionStart == sessionStart {
+            if !refusal.skipLogged {
+                refusal.skipLogged = true
+                phone.refused[read.host] = refusal
+                await log.info("phone view: \(what) skipped until the next sign-in; the host refused this session")
+            }
+            return .failed
+        }
+        let outcome = await self.read(read)
+        switch outcome {
+        case .ok(_, let body):
+            phone.refused[read.host] = nil
+            return .ok(body)
+        case .unauthorized:
+            phone.refused[read.host] = PhoneTrack.Refusal(sessionStart: sessionStart)
+            let note = "\(what): refused the session (401); skipped until the next sign-in"
+            await log.warning(note)
+            await record(.error(note), at: clock.now())
+            return .failed
+        case .blocked:
+            return .blocked
+        case .refused, .unreachable, .cancelled:
+            return .failed
+        }
+    }
+
+    /// The saved site's plug counts from the public map, at their own pace (`PacedRead`).
+    private func plugCounts(at location: CpLocation, now: Date) async -> [CpStation]? {
+        guard phone.stations.due(location, at: now) else { return phone.stations.kept(location) }
+        let reply: SideReply<[CpStation]>
+        switch await publicStations(location.bounds) {
+        case .stations(let stations): reply = .ok(stations)
+        case .blocked: reply = .blocked
+        case .failed: reply = .failed
+        }
+        phone.stations = phone.stations.after(reply, for: location, at: now)
+        if case .blocked = reply {
+            await log.info("phone view: plug counts blocked by DataDome; the next try is in "
+                + "\(Int(ReadPolicy.mapBackoff(refusals: phone.stations.blocks) / 60)) min")
+        }
+        if case .ok(let stations) = reply { return stations }
+        return nil
+    }
+}

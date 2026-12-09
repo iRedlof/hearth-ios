@@ -7,9 +7,10 @@ extension APIInput {
     static let minutesRule = "minutes must be 15, 30 or 60"
     static let minutesOnlySnooze = "minutes is only for snooze"
     static let targetRule = "target must name a waitlist phase, and stationIds (at most "
-        + "\(CommandTarget.maxStations) whole numbers), deviceId (a whole number) or both"
+        + "\(CommandTarget.maxStations) whole numbers), deviceId (a whole number or null) or both; "
+        + "port and startMs are whole numbers or null"
     static let targetOnlyOffers = "target is only for accept, snooze, rejoin, still and done"
-    static let targetKeys: Set<String> = ["phase", "stationIds", "deviceId"]
+    static let targetKeys: Set<String> = ["phase", "stationIds", "deviceId", "port", "startMs"]
     /// A ChargePoint waitlist phase: capitals and underscores (`ACCEPT_PENDING`).
     nonisolated(unsafe) static let phaseShape = #/[A-Z][A-Z_]{0,39}/#
 
@@ -24,25 +25,37 @@ extension APIInput {
     }
 
     /// Absent or null: no target (an older client). Otherwise only for `BrainCommandKind.targeted`.
+    /// `stationIds` left out or null is not checked (the snapshot writes null when there are too
+    /// many to name). `deviceId`, `port` and `startMs` left out are not checked; null means the
+    /// offer names none, and ChargePoint must still name none (the iPhone's `sameTargetKey`).
     static func commandTarget(_ raw: Any?, kind: BrainCommandKind) -> Field<CommandTarget> {
         guard let raw, !(raw is NSNull) else { return (nil, nil) }
         guard BrainCommandKind.targeted.contains(kind) else { return (nil, targetOnlyOffers) }
         guard let object = raw as? [String: Any], Set(object.keys).isSubset(of: targetKeys),
-              let phase = object["phase"] as? String, phase.wholeMatch(of: phaseShape) != nil,
-              object["stationIds"] != nil || object["deviceId"] != nil else { return (nil, targetRule) }
+              let phase = object["phase"] as? String, phase.wholeMatch(of: phaseShape) != nil else {
+            return (nil, targetRule)
+        }
+        let rawIds = object["stationIds"].flatMap { $0 is NSNull ? nil : $0 }
+        guard rawIds != nil || object["deviceId"] != nil else { return (nil, targetRule) }
         var stationIds: [Int64]?
-        if let rawIds = object["stationIds"] {
+        if let rawIds {
             guard let list = rawIds as? [Any], list.count <= CommandTarget.maxStations else { return (nil, targetRule) }
             let ids = list.compactMap(positiveId)
             guard ids.count == list.count else { return (nil, targetRule) }
             stationIds = ids
         }
-        var deviceId: Int64?
-        if let rawDevice = object["deviceId"] {
-            guard let id = positiveId(rawDevice) else { return (nil, targetRule) }
-            deviceId = id
-        }
-        return (CommandTarget(phase: phase, stationIds: stationIds, deviceId: deviceId), nil)
+        guard let deviceId = part(object["deviceId"], positiveId),
+              let port = part(object["port"], { positiveId($0).flatMap { Int(exactly: $0) } }),
+              let startMs = part(object["startMs"], positiveId) else { return (nil, targetRule) }
+        return (CommandTarget(phase: phase, stationIds: stationIds, deviceId: deviceId, port: port,
+                              startMs: startMs), nil)
+    }
+
+    /// One nullable part: left out is unchecked, null is absent; nil when the value is not valid.
+    private static func part<Value>(_ raw: Any?, _ read: (Any) -> Value?) -> TargetPart<Value>? {
+        guard let raw else { return .unchecked }
+        if raw is NSNull { return .absent }
+        return read(raw).map(TargetPart.value)
     }
 
     private static func positiveId(_ raw: Any) -> Int64? {
