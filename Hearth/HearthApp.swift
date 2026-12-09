@@ -99,6 +99,11 @@ struct HearthApp: App {
         if args.contains("-cpAlerts") { return .cpAlerts }
         // `-cpPageBrain <on|rejected|unreachable|notAllowed>`: the page while Hearth Brain runs ChargePoint.
         if let i = args.firstIndex(of: "-cpPageBrain"), i + 1 < args.count { return .cpBrain(args[i + 1]) }
+        // `-cpPageBrainLate <afterProbe|afterRead>`: brain mode learned only after the page opened
+        // on its sign-in route; no ChargePoint sign-in may stay open.
+        if let i = args.firstIndex(of: "-cpPageBrainLate"), i + 1 < args.count { return .cpBrainLate(args[i + 1]) }
+        // `-connectionsBrain`: Home's Connections row in each brain state, stacked.
+        if args.contains("-connectionsBrain") { return .connectionsBrain }
         return nil
     }
     #endif
@@ -743,6 +748,8 @@ private enum HomePreviewCase {
 private enum Phase3PageCase {
     case haConnected, haNeedsSignIn, cpConnected, cpNotSetUp, cpAlerts
     case cpBrain(String)
+    case cpBrainLate(String)
+    case connectionsBrain
 }
 
 /// DEBUG-only fixture for rendering HomeView states without signing in.
@@ -792,7 +799,11 @@ private struct Phase3PageFixture: View {
             case .cpAlerts:
                 ChargePointAlertsPage(runtime: MockPhase3Runtime())
             case .cpBrain(let state):
-                ChargePointPage(initialRoute: nil, runtime: MockPhase3BrainRuntime(state: state))
+                ChargePointPage(initialRoute: nil, runtime: MockCpBrainRuntime(state: state))
+            case .cpBrainLate(let when):
+                ChargePointPage(initialRoute: .signin, runtime: MockCpBrainLateRuntime(afterRead: when == "afterRead"))
+            case .connectionsBrain:
+                CpBrainConnectionsFixture()
             }
         }
     }
@@ -861,36 +872,6 @@ private final class MockPhase3Runtime: SettingsRuntime {
     func refreshWidgets(kinds: Set<String>) {}
 }
 
-/// The ChargePoint page in brain mode: no phone sign-in, and a fixed brain status (`-cpPageBrain`).
-@MainActor
-private final class MockPhase3BrainRuntime: SettingsRuntime {
-    private let status: CpBrainStatus?
-
-    init(state: String) {
-        let now = Date()
-        let mode: CpBrainMode = state == "unreachable" ? .unreachable : state == "notAllowed" ? .notAllowed : .on
-        let signIn: CpBrainSignInRead = state == "rejected" ? .health(.rejected) : .health(.signedIn)
-        status = CpBrainStatus(verdict: CpBrainVerdict(scope: "mock-scope", mode: mode, checkedAt: now),
-                               signIn: mode == .on ? signIn : .unread,
-                               lastSync: mode == .on ? now.addingTimeInterval(-4 * 60) : nil,
-                               haBaseUrl: "https://home.example.com")
-    }
-
-    func loadHa() -> HaStoreSnapshot? { nil }
-    func saveHaEdit(expectedScope: String?, edit: SettingsHaEdit) throws -> HaConfig? { nil }
-    func discoverHa(config: HaConfig, scope: String?, purpose: SettingsDiscoveryPurpose) async throws -> SettingsDiscovery {
-        throw HaError("Mock discovery")
-    }
-    func loadCp() -> SettingsCpState {
-        SettingsCpState(session: CpSession(), location: nil, auto: false, alerts: CpAlertPrefs())
-    }
-    func performCpEdit(_ edit: SettingsCpEdit, expected: CpSettingsOrigin?) async throws -> SettingsCpState { loadCp() }
-    func openSetupRoute(_ route: SettingsSetupRoute) -> SettingsSetupDestination { .fixture }
-    func refreshWidgets(kinds: Set<String>) {}
-    func brainStatus() -> CpBrainStatus? { status }
-    func readBrainStatus() async -> CpBrainStatus? { status }
-}
-
 @MainActor
 private final class MockPhase3RuntimeNotSetUp: SettingsRuntime {
     func loadHa() -> HaStoreSnapshot? { nil }
@@ -926,7 +907,7 @@ private final class MockPhase3RuntimeNotSetUp: SettingsRuntime {
 
 /// Opens the first link another app accepts: ChargePoint's app, else its App Store page.
 @MainActor
-private func openFirst(_ urls: [URL]) {
+func openFirst(_ urls: [URL]) {
     guard let url = urls.first else { return }
     UIApplication.shared.open(url, options: [:]) { opened in
         if !opened { Task { @MainActor in openFirst(Array(urls.dropFirst())) } }

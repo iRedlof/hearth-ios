@@ -236,9 +236,50 @@ final class HearthCaseRenderTests: XCTestCase {
     }
 
     /// Plan Phase 3a Task 5: the ChargePoint page while Hearth Brain runs ChargePoint
-    /// (`-cpPageBrain <state>`, mock runtime), light and dark: 8 launches.
-    func testBrainModeChargePointPage() {
-        for state in ["on", "rejected", "unreachable", "notAllowed"] {
+    /// (`-cpPageBrain <state>`, mock runtime), light and dark. A: 8 launches.
+    func testBrainModeChargePointPageA() {
+        brainPages(["on", "rejected", "unreachable", "notAllowed"])
+    }
+
+    /// B: the remaining states (6 launches) and Home's Connections row in each state (2 launches).
+    func testBrainModeChargePointPageB() {
+        brainPages(["haSignIn", "startingUp", "update"])
+        for appearance in [Render.Appearance.light, .dark] {
+            let args = ["-connectionsBrain"]
+            let app = Render.launch(args, appearance: appearance, demoHouse: false)
+            Render.captureScroll(Render.scrollView(app), base: "cp-brain-home-connections", appearance: appearance,
+                                 group: "21 Hearth Brain", reached: "launch " + args.joined(separator: " "),
+                                 shows: "Home Connections row, each Hearth Brain state", source: "fixture")
+            app.terminate()
+        }
+    }
+
+    /// Brain mode learned only after the page opened on its sign-in route: the route never opens
+    /// (`afterProbe`), or the open sign-in sheet closes (`afterRead`). 2 launches.
+    func testBrainModeNeverLeavesAChargePointSignInOpen() {
+        for when in ["afterProbe", "afterRead"] {
+            let args = ["-cpPageBrainLate", when]
+            let app = Render.launch(args, appearance: .dark, demoHouse: false)
+            if when == "afterRead" {
+                // The route opened while the page still knew nothing of the brain.
+                XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 3), "afterRead: the sign-in opened first")
+            }
+            let runsOn = app.descendants(matching: .any)["cp.brain.runsOn"]
+            XCTAssertTrue(runsOn.waitForExistence(timeout: 10), "\(when): the Runs on row shows")
+            Render.settle(2)
+            XCTAssertFalse(app.buttons["Cancel"].exists, "\(when): no ChargePoint sign-in sheet is open")
+            // A static row is never hittable; the brain page row beside it is a button.
+            let brainPage = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Hearth Brain page")).firstMatch
+            XCTAssertTrue(brainPage.isHittable, "\(when): nothing covers the page")
+            Render.shot("cp-brain-late--\(when)-dark", group: "21 Hearth Brain",
+                        reached: "launch " + args.joined(separator: " "),
+                        shows: "ChargePoint page, brain mode learned \(when)", source: "fixture (mock runtime)")
+            app.terminate()
+        }
+    }
+
+    private func brainPages(_ states: [String]) {
+        for state in states {
             for appearance in [Render.Appearance.light, .dark] {
                 let args = ["-cpPageBrain", state]
                 let app = Render.launch(args, appearance: appearance, demoHouse: false)
