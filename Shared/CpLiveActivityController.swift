@@ -59,7 +59,13 @@ enum CpLiveActivityController {
             return
         }
         do {
-            let read = try readStore(now: now)
+            guard case .read(let read) = try source(now: now) else {
+                // Brain mode with no view, an old answer, or a failed read since: never start or
+                // update from it; an activity already showing is marked stale at once.
+                await markShowingStale(now: now)
+                CpLiveOfferAlerts.flushAsNotification()
+                return
+            }
             if inExtension {
                 await updateFromExtension(read, now: now)
                 CpLiveOfferAlerts.flushAsNotification()
@@ -74,6 +80,20 @@ enum CpLiveActivityController {
         }
     }
 
+    /// Where the activity's state comes from. In brain mode Hearth Brain's last answer, as
+    /// `cpLiveBrainStep` allows (never the phone's own store); otherwise the phone's store.
+    private static func source(now: Date) throws -> CpLiveSource {
+        guard CpBrainModeCache.runsChargePoint else { return .read(try readStore(now: now)) }
+        switch cpLiveBrainStep(CpBrainViewCache.current(), now: now) {
+        case .markStale:
+            return .markStale
+        case .follow(let record, let state):
+            return .read(CpLiveRead(state: state, origin: CpSessionStore.encodedActionOrigin(record.display.origin),
+                                    accountName: record.display.accountName,
+                                    checkedAt: record.observedAt ?? record.brainNow))
+        }
+    }
+
     private static func readStore(now: Date) throws -> CpLiveRead {
         let snapshot = try CpSessionStore.repository().store.snapshot(now: now)
         return CpLiveRead(state: try snapshot.viewState,
@@ -82,13 +102,39 @@ enum CpLiveActivityController {
                           checkedAt: snapshot.reading?.observedAt)
     }
 
+    /// Brain mode just ended: the phone's own store holds only what it read before brain mode, so
+    /// nothing is started or updated from it. An activity showing is marked stale; the next phone
+    /// read's own sync brings it in line.
+    static func markStaleOnLeavingBrainMode(now: Date = .now) async {
+        guard enabledHere else { return }
+        await markShowingStale(now: now)
+    }
+
+    /// Keeps the activity's last content but makes it stale now, so the Lock Screen stops
+    /// presenting it as current.
+    private static func markShowingStale(now: Date) async {
+        let seen = Activity<CpLiveActivityAttributes>.activities.count
+        guard let live = showing else {
+            log.notice("Live Activity: old Hearth Brain answer, no activity showing")
+            if inExtension { CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .staleSkipped, at: now, activitiesSeen: seen)) }
+            return
+        }
+        log.notice("Live Activity marked stale: the brain answer has no view, is old or its last read failed")
+        await live.update(ActivityContent(state: live.content.state, staleDate: now))
+        if inExtension { CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .markedStale, at: now, activitiesSeen: seen)) }
+    }
+
     /// Sends `content`, then reads the store once more: if the other process committed a newer read
     /// meanwhile (its update may have landed first and this one over it), sends that once. No loop.
     private static func update(_ live: Activity<CpLiveActivityAttributes>, with content: CpLiveContent,
                                alert: AlertConfiguration? = nil) async {
         await live.update(ActivityContent(state: content, staleDate: content.staleDate), alertConfiguration: alert)
         let fresh: CpLiveRead
-        do { fresh = try readStore(now: Date()) }
+        do {
+            // The follow-up asks the same guard: a stale brain answer never follows up.
+            guard case .read(let read) = try source(now: Date()) else { return }
+            fresh = read
+        }
         catch {
             log.error("Live Activity follow-up skipped, no ChargePoint state: \(error.localizedDescription, privacy: .public)")
             return
@@ -239,6 +285,12 @@ enum CpLiveOfferAlerts {
     static func flushAsNotification() {
         if let pending = take() { CpNotify.post(title: pending.title, body: pending.body, id: pending.id) }
     }
+}
+
+/// The activity's input: a read to follow, or (brain mode) an answer it must not follow.
+private enum CpLiveSource {
+    case read(CpLiveRead)
+    case markStale
 }
 
 /// One stored ChargePoint read, as the activity needs it.

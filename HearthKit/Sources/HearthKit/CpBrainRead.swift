@@ -1,0 +1,219 @@
+import Foundation
+
+/// Owner lines for a brain answer the card cannot draw as a ChargePoint view. None is a prompt
+/// for the phone's own ChargePoint sign-in or location setup.
+public enum CpBrainText {
+    public static let unreachable = HaBrainText.unreachable
+    public static let notAllowed = HaBrainText.notAllowed
+    public static let updateHearth = "Update Hearth to use this Hearth Brain"
+    public static let updateBrain = "Update Hearth Brain to use it on this iPhone"
+    public static let notReadYet = "Hearth Brain hasn’t read ChargePoint yet"
+    public static let haSignIn = "Home Assistant signed out: sign in again in Hearth"
+    public static let brainSignedOut = "Hearth Brain is signed out of ChargePoint — sign in on the Hearth Brain page"
+    public static let brainNoLocation = "Choose a location on the Hearth Brain page first"
+
+    /// Every notice line: those cards keep the "Checked" time in their header.
+    public static let notices: Set<String> = [unreachable, notAllowed, updateHearth, updateBrain, notReadYet,
+                                              haSignIn, brainSignedOut, brainNoLocation]
+}
+
+/// Fixed, secret-free reasons for "Check ChargePoint now"'s record (Diagnostics).
+public enum CpBrainFailure {
+    public static let unreachable = "Hearth Brain not answering"
+    public static let notAllowed = "Hearth Brain refused this Home Assistant user"
+    public static let signedOut = "Home Assistant signed out"
+    public static let noView = "Hearth Brain has no ChargePoint view"
+    public static let unreadable = "Hearth Brain view unreadable"
+}
+
+/// One brain read for the card, the widget and "Check ChargePoint now".
+public struct CpBrainReadResult: Sendable, Equatable {
+    /// What the card draws.
+    public let display: CpSnapshot
+    /// What the answer says about the brain, for the brain-mode verdict (as `brainProbe` would).
+    public let probe: HaBrainProbe
+    /// The state the card's answer carries; on a failed read, the last one known.
+    public let state: CpState?
+    /// Set when this read produced no current view.
+    public let failure: String?
+}
+
+/// Reads ChargePoint from Hearth Brain. It never reaches ChargePoint, never signs in to it and
+/// never runs Auto: a silent brain is said so, with the ChargePoint app to open (Review Focus 1).
+public enum CpBrainRead {
+    /// `since`: the verdict's latest move into brain mode (`CpBrainVerdict.enteredAt`); an answer
+    /// from an earlier stint is never drawn. `clock`: device time.
+    public static func read(scope: String, store: CpBrainViewStore?, since: Date?, clock: () -> Date = Date.init,
+                            snapshotJson: () async throws -> Data) async -> CpBrainReadResult {
+        let requestedAt = clock()
+        let cached = store?.current(scope: scope, since: since)
+        let data: Data
+        do { data = try await snapshotJson() } catch {
+            let failedAt = clock()
+            do { try store?.markFailed(scope: scope, at: failedAt) } catch {
+                // Not recorded: the Live Activity also stops following the answer by its age.
+            }
+            return failed(HaClient.brainProbe(for: error), cached: cached, checkedAt: failedAt)
+        }
+        let receivedAt = clock()
+        let last = cached?.display
+        func record(_ now: Date, _ state: CpState?, _ display: CpSnapshot, _ observedAt: Date? = nil) -> CpBrainViewRecord {
+            CpBrainViewRecord(scope: scope, brainNow: now, state: state, display: display, observedAt: observedAt,
+                              requestedAt: requestedAt, receivedAt: receivedAt)
+        }
+        let answer: CpBrainViewRecord
+        switch CpBrainViewDecoder.decode(data) {
+        case .view(let now, let view):
+            answer = record(now, view.state, CpBrainNotice.card(for: view, checkedAt: receivedAt), view.observedAt)
+        case .notReadYet(let now):
+            answer = record(now, nil, CpBrainNotice.notReadYet(from: last, checkedAt: receivedAt))
+        case .unsupportedVersion(let now):
+            answer = record(now, nil, CpBrainNotice.updateHearth(from: last, checkedAt: receivedAt))
+        case .brainTooOld(let now):
+            answer = record(now, nil, CpBrainNotice.updateBrain(from: last, checkedAt: receivedAt))
+        case .malformed:
+            // Unreadable: the stored answer stops driving the Live Activity, as after any failure.
+            do { try store?.markFailed(scope: scope, at: receivedAt) } catch {
+                // Not recorded: the Live Activity also stops following the answer by its age.
+            }
+            return CpBrainReadResult(display: CpBrainNotice.updateHearth(from: last, checkedAt: receivedAt),
+                                     probe: .present, state: nil, failure: CpBrainFailure.unreadable)
+        }
+        let inForce: CpBrainViewRecord
+        do { inForce = try store?.apply(answer, since: since, deviceNow: receivedAt) ?? answer } catch {
+            // The shared record could not be written: this caller still draws what it read.
+            inForce = answer
+        }
+        return CpBrainReadResult(display: inForce.display, probe: .present, state: inForce.state,
+                                 failure: inForce.state == nil ? CpBrainFailure.noView : nil)
+    }
+
+    /// A failed read never falls back to the phone: whatever the answer, the card says so. Leaving
+    /// brain mode is the verdict's decision alone.
+    private static func failed(_ probe: HaBrainProbe, cached: CpBrainViewRecord?, checkedAt: Date) -> CpBrainReadResult {
+        let last = cached?.display
+        let (display, failure): (CpSnapshot, String) = switch probe {
+        case .notAllowed: (CpBrainNotice.notAllowed(from: last, checkedAt: checkedAt), CpBrainFailure.notAllowed)
+        case .signedOut: (CpBrainNotice.haSignIn(from: last, checkedAt: checkedAt), CpBrainFailure.signedOut)
+        case .unreachable, .noAnswer, .notInstalled, .present:
+            (CpBrainNotice.unreachable(from: last, checkedAt: checkedAt), CpBrainFailure.unreachable)
+        }
+        return CpBrainReadResult(display: display, probe: probe, state: cached?.state, failure: failure)
+    }
+}
+
+/// The cards for a brain answer the phone must not act on. Each keeps the last site and account
+/// names and the "Checked" time, and drops everything that could be acted on: no keys, no offer,
+/// no countdown, no Auto control.
+public enum CpBrainNotice {
+    /// The card's "Open" action links to ChargePoint's own app (`chargepoint://`).
+    static let openChargePoint = "Open"
+    /// A plain label: the card's tap opens Hearth, where Home Assistant's sign-in lives.
+    static let openHearth = "Open Hearth"
+
+    /// The brain's view, unless it would ask the phone to sign in to ChargePoint or choose a
+    /// location: in brain mode both are done on the Hearth Brain page.
+    public static func card(for view: CpBrainPhoneView, checkedAt: Date) -> CpSnapshot {
+        let state = view.state
+        if state.signedOut || state.account.needsReauth {
+            return notice(CpBrainText.brainSignedOut, hero: "Signed out", action: cpBrainPageActionLabel,
+                          from: view.display, checkedAt: checkedAt)
+        }
+        if state.location == nil {
+            return notice(CpBrainText.brainNoLocation, hero: "No location", action: cpBrainPageActionLabel,
+                          from: view.display, checkedAt: checkedAt)
+        }
+        return view.display
+    }
+
+    public static func unreachable(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
+        notice(CpBrainText.unreachable, hero: "No answer", action: openChargePoint, from: last, checkedAt: checkedAt)
+    }
+    public static func notAllowed(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
+        notice(CpBrainText.notAllowed, hero: "Not allowed", action: openChargePoint, from: last, checkedAt: checkedAt)
+    }
+    public static func updateHearth(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
+        notice(CpBrainText.updateHearth, hero: "Update", action: openChargePoint, from: last, checkedAt: checkedAt)
+    }
+    public static func updateBrain(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
+        notice(CpBrainText.updateBrain, hero: "Update", action: openChargePoint, from: last, checkedAt: checkedAt)
+    }
+    public static func notReadYet(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
+        notice(CpBrainText.notReadYet, hero: "Waiting", action: openChargePoint, from: last, checkedAt: checkedAt)
+    }
+    public static func haSignIn(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
+        notice(CpBrainText.haSignIn, hero: "Sign in", action: openHearth, from: last, checkedAt: checkedAt)
+    }
+
+    private static func notice(_ sentence: String, hero: String, action: String, from last: CpSnapshot?,
+                               checkedAt: Date) -> CpSnapshot {
+        var snapshot = CpSnapshot(site: last?.site ?? "ChargePoint", account: last?.account ?? "Hearth Brain",
+                                  bigAnswer: hero, unit: "", sub: "", plugsFree: nil, autoOn: false,
+                                  actionLabel: action, checkedAt: HearthTimeFormatter.shortTime(checkedAt),
+                                  stale: true, autoControl: .disabled)
+        snapshot.accountName = last?.accountName
+        snapshot.setupSentence = sentence
+        snapshot.statusDescription = sentence
+        return snapshot
+    }
+}
+
+/// The action that opens the Hearth Brain page in Home Assistant (`hearth://brain-page`, which the
+/// app turns into `<Home Assistant>/dashboard/brain`).
+public let cpBrainPageActionLabel = "Open Hearth Brain"
+public let cpBrainPageLink = URL(string: "hearth://brain-page")!
+
+/// True for the app's own link to the Hearth Brain page.
+public func cpIsBrainPageLink(_ url: URL) -> Bool { url.absoluteString == cpBrainPageLink.absoluteString }
+
+/// `<Home Assistant>/dashboard/brain`; nil without a usable https or http Home Assistant address.
+public func cpBrainPageURL(baseUrl: String) -> URL? {
+    guard var parts = URLComponents(string: baseUrl.trimmedTrailingSlash),
+          let scheme = parts.scheme?.lowercased(), scheme == "https" || scheme == "http",
+          parts.host?.isEmpty == false else { return nil }
+    parts.path = (parts.path.hasSuffix("/") ? String(parts.path.dropLast()) : parts.path) + "/dashboard/brain"
+    parts.query = nil; parts.fragment = nil
+    return parts.url
+}
+
+public extension CpSnapshot {
+    /// Whether the header shows the "Checked" time and the reload: hidden on the phone's own setup
+    /// cards (nothing to check yet), shown on a brain notice (the time Hearth last asked).
+    var showsFreshness: Bool { setupSentence.map { CpBrainText.notices.contains($0) } ?? true }
+}
+
+/// The one switch between the brain and today's path. In brain mode only the brain is read; the
+/// phone's own path runs only outside it, or when the verdict left brain mode during this read.
+public enum CpReadRoute {
+    public static func run<T>(brainMode: Bool, brain: () async -> T?,
+                              phone: (_ leftBrainMode: Bool) async -> T) async -> T {
+        guard brainMode else { return await phone(false) }
+        if let answer = await brain() { return answer }
+        return await phone(true)
+    }
+}
+
+/// Outside brain mode the app asks, now and then, whether Hearth Brain has arrived. The check
+/// never holds a fetch back: it runs unawaited, in the app's process only (the widget extension
+/// may be suspended the moment its timeline is handed over), at most once per interval counted
+/// from the last attempt, whatever its answer.
+public enum CpBrainBackgroundCheck {
+    public static let interval: TimeInterval = CP_RELOAD_IDLE_SECONDS
+
+    public static func due(lastAttempt: Date?, now: Date) -> Bool {
+        guard let lastAttempt else { return true }
+        let elapsed = now.timeIntervalSince(lastAttempt)
+        return elapsed >= interval || elapsed < -interval   // a clock set back far: ask again
+    }
+
+    /// Records the attempt, then starts `check` without waiting for it. Returns the task (nil when
+    /// not due or in the extension).
+    @discardableResult
+    public static func startIfDue(inExtension: Bool, now: Date, lastAttempt: Date?,
+                                  recordAttempt: (Date) -> Void,
+                                  check: @escaping @Sendable () async -> Void) -> Task<Void, Never>? {
+        guard !inExtension, due(lastAttempt: lastAttempt, now: now) else { return nil }
+        recordAttempt(now)
+        return Task { await check() }
+    }
+}

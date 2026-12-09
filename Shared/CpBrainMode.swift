@@ -1,5 +1,6 @@
 import Foundation
 import os
+import WidgetKit
 import HearthKit
 
 /// The App Group copy of the brain-mode verdict (`CpBrainVerdict`) that the app, the widget
@@ -13,6 +14,26 @@ enum CpBrainModeCache {
         guard let container = FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: HaConfigStore.appGroup) else { return nil }
         return CpBrainModeStore(storage: CpBrainModeFileStorage(directory: container.appendingPathComponent(folder)))
+    }
+
+    /// The App Group's brain session: the verdict, the brain view, and the phone store the Auto
+    /// stand-down pauses. Every verdict update goes through it, so its effects always run.
+    static var session: CpBrainSession? {
+        guard let store else { return nil }
+        return CpBrainSession(modes: store, views: CpBrainViewCache.store,
+                              phoneStore: { try CpSessionStore.repository().store },
+                              log: { logger.notice("\($0, privacy: .public)") },
+                              reloadWidgets: {
+                                  WidgetCenter.shared.reloadTimelines(ofKind: HomeWidgetKind.chargePoint.widgetKitKind)
+                              },
+                              syncLiveActivity: { Task { await CpLiveActivityController.syncFromStore() } },
+                              markLiveActivityStale: { Task { await CpLiveActivityController.markStaleOnLeavingBrainMode() } })
+    }
+
+    /// Home Assistant's calls for this account's client.
+    static func calls(_ client: HaClient) -> CpBrainCalls {
+        CpBrainCalls(probe: { await client.brainProbe() }, configJson: { try await client.configJson() },
+                     snapshotJson: { try await client.brainSnapshotJson() })
     }
 
     /// The verdict for the signed-in Home Assistant account; nil (not brain mode) when there is
@@ -29,10 +50,8 @@ enum CpBrainModeCache {
     @discardableResult
     static func refresh() async -> CpBrainVerdict? {
         await CpBrainModeRefreshGate.shared.run {
-            guard let context = HaConfigStore.context(), let config = context.config, let store else { return nil }
-            let client = HaClient(config)
-            let verdict = await CpBrainModeRefresh.run(store: store, scope: context.scope, now: Date(),
-                probe: { await client.brainProbe() }, configJson: { try await client.configJson() })
+            guard let context = HaConfigStore.context(), let config = context.config, let session else { return nil }
+            let verdict = await session.refresh(scope: context.scope, now: Date(), calls: calls(HaClient(config)))
             logger.info("brain mode \(verdict?.mode.rawValue ?? "unknown", privacy: .public)")
             return verdict
         }

@@ -7,8 +7,8 @@ import XCTest
 final class CpBrainModeTests: XCTestCase {
     private let scope = "scope-a"
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
-    private let withBrain = #"{"components":["http","hearth_brain","sensor.hearth_brain","zone"]}"#
-    private let withoutBrain = #"{"components":["http","zone","sensor"]}"#
+    private let withBrain = #"{"state":"RUNNING","components":["http","hearth_brain","sensor.hearth_brain","zone"]}"#
+    private let withoutBrain = #"{"state":"RUNNING","components":["http","zone","sensor"]}"#
 
     private func verdict(_ mode: CpBrainMode, at date: Date? = nil, signIn: Bool = false,
                          scope: String? = nil) -> CpBrainVerdict {
@@ -99,7 +99,8 @@ final class CpBrainModeTests: XCTestCase {
         _ = try store.apply(probe: .present, configJson: nil, scope: scope, now: t0)
         XCTAssertEqual(store.current(scope: scope)?.runsChargePoint, true)
 
-        let removed = try store.apply(probe: .notInstalled, configJson: nil, scope: scope, now: t0.addingTimeInterval(10))
+        let removed = try store.apply(probe: .notInstalled, configJson: withoutBrain, scope: scope,
+                                      now: t0.addingTimeInterval(10))
         XCTAssertEqual(removed?.mode, .off)
         XCTAssertEqual(store.current(scope: scope)?.runsChargePoint, false)
 
@@ -110,13 +111,55 @@ final class CpBrainModeTests: XCTestCase {
         XCTAssertEqual(store.current(scope: scope)?.mode, .off)
     }
 
+    /// Ruling S5: Home Assistant answers 404 before custom integrations register while it
+    /// restarts. Inside brain mode a 404 leaves only once `/api/config` says the integration is gone.
+    func testA404InsideBrainModeLeavesOnlyWhenTheComponentsAgree() {
+        let on = verdict(.on)
+        XCTAssertTrue(CpBrainModeRule.needsComponents(.notInstalled, cached: on))
+        XCTAssertFalse(CpBrainModeRule.needsComponents(.notInstalled, cached: verdict(.off)))
+        XCTAssertFalse(CpBrainModeRule.needsComponents(.notInstalled, cached: nil))
+        XCTAssertTrue(CpBrainModeRule.needsComponents(.unreachable, cached: nil))
+        XCTAssertFalse(CpBrainModeRule.needsComponents(.present, cached: on))
+
+        XCTAssertEqual(decide(.notInstalled, components: withoutBrain, cached: on)?.mode, .off)
+        XCTAssertEqual(decide(.notInstalled, components: withBrain, cached: on)?.mode, .unreachable,
+                       "restarting: still brain mode, the brain is not answering")
+        XCTAssertEqual(decide(.notInstalled, components: nil, cached: on), on, "components unknown: unchanged")
+        XCTAssertEqual(decide(.notInstalled, components: nil, cached: nil)?.mode, .off, "outside brain mode: no check")
+    }
+
+    /// The verdict keeps the time of the latest move into brain mode, which bounds the brain
+    /// answers that may be shown.
+    func testTheVerdictRemembersWhenBrainModeBegan() {
+        let entered = decide(.present, cached: nil, now: t0)
+        XCTAssertEqual(entered?.enteredAt, t0)
+        let later = t0.addingTimeInterval(600)
+        XCTAssertEqual(decide(.present, cached: entered, now: later)?.enteredAt, t0)
+        XCTAssertEqual(decide(.unreachable, components: withBrain, cached: entered, now: later)?.enteredAt, t0)
+        XCTAssertEqual(decide(.signedOut, cached: entered, now: later)?.enteredAt, t0)
+        XCTAssertEqual(decide(.notAllowed, cached: entered, now: later)?.enteredAt, t0)
+        let left = decide(.unreachable, components: withoutBrain, cached: entered, now: later)
+        XCTAssertNil(left?.enteredAt)
+        XCTAssertEqual(decide(.present, cached: left, now: later.addingTimeInterval(1))?.enteredAt,
+                       later.addingTimeInterval(1), "a new stint")
+    }
+
+    func testTheStoreReportsMovesIntoAndOutOfBrainMode() throws {
+        let store = CpBrainModeStore(storage: CpBrainModeFileStorage(directory: try directory()))
+        XCTAssertTrue(try store.change(probe: .present, configJson: nil, scope: scope, now: t0).entered)
+        let held = try store.change(probe: .present, configJson: nil, scope: scope, now: t0.addingTimeInterval(1))
+        XCTAssertFalse(held.entered || held.left)
+        XCTAssertTrue(try store.change(probe: .notInstalled, configJson: withoutBrain, scope: scope,
+                                       now: t0.addingTimeInterval(2)).left)
+    }
+
     // MARK: - Brain components
 
     func testBrainComponentMatchesTheIntegrationAndItsPlatforms() {
         XCTAssertEqual(CpBrainModeRule.hasBrainComponent(configJson: withBrain), true)
-        XCTAssertEqual(CpBrainModeRule.hasBrainComponent(configJson: #"{"components":["hearth_brain.sensor"]}"#), true)
+        XCTAssertEqual(CpBrainModeRule.hasBrainComponent(configJson: #"{"state":"RUNNING","components":["hearth_brain.sensor"]}"#), true)
         XCTAssertEqual(CpBrainModeRule.hasBrainComponent(configJson: withoutBrain), false)
-        XCTAssertEqual(CpBrainModeRule.hasBrainComponent(configJson: #"{"components":["hearth_brainy"]}"#), false)
+        XCTAssertEqual(CpBrainModeRule.hasBrainComponent(configJson: #"{"state":"RUNNING","components":["hearth_brainy"]}"#), false)
         XCTAssertNil(CpBrainModeRule.hasBrainComponent(configJson: #"{"version":"2026.10"}"#))
         XCTAssertNil(CpBrainModeRule.hasBrainComponent(configJson: "not json"))
     }
@@ -164,10 +207,11 @@ final class CpBrainModeTests: XCTestCase {
         let probes: [HaBrainProbe] = [.present, .notInstalled, .notAllowed]
         let scope = self.scope
         let t0 = self.t0
+        let components = withoutBrain
         DispatchQueue.concurrentPerform(iterations: 60) { index in
             let store = CpBrainModeStore(storage: CpBrainModeFileStorage(directory: group))
             if index.isMultiple(of: 2) {
-                _ = try? store.apply(probe: probes[index % probes.count], configJson: nil, scope: scope,
+                _ = try? store.apply(probe: probes[index % probes.count], configJson: components, scope: scope,
                                      now: t0.addingTimeInterval(TimeInterval(index)))
             } else if let data = try? Data(contentsOf: group.appendingPathComponent("cp-brain-mode.json")) {
                 XCTAssertNotNil(try? JSONDecoder().decode(CpBrainVerdict.self, from: data))

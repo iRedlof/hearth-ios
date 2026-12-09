@@ -140,6 +140,11 @@ public struct CpLiveExtensionRecord: Codable, Sendable, Equatable {
         case noActivity
         /// The stored state could not be read, so nothing was compared.
         case noState
+        /// Brain mode: the last answer had no view, was old or a read failed since; the activity
+        /// showing was marked stale instead of updated.
+        case markedStale
+        /// Brain mode: as `markedStale`, but no activity was showing, so nothing was done.
+        case staleSkipped
     }
     public let outcome: Outcome
     public let at: Date
@@ -167,6 +172,8 @@ public struct CpLiveExtensionRecord: Codable, Sendable, Equatable {
         case .unchanged: return "up to date at \(time) (\(seen))"
         case .noActivity: return "no activity at \(time) (\(seen))"
         case .noState: return "no ChargePoint state at \(time)"
+        case .markedStale: return "marked stale at \(time), old Hearth Brain answer (\(seen))"
+        case .staleSkipped: return "old Hearth Brain answer at \(time), nothing showing (\(seen))"
         }
     }
 }
