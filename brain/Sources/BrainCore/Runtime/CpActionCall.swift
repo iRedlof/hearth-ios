@@ -103,7 +103,7 @@ enum ActionNotes {
     static let watchOnly = "Watch-only is on; nothing was sent to ChargePoint"
     static let notSignedIn = "Not signed in to ChargePoint"
     static let noLocation = "No location is saved; pick one first"
-    static let badMinutes = "Snooze takes 15, 30 or 60 minutes"
+    static let badMinutes = "Snooze takes 10, 15, 30 or 60 minutes"
     static let notAction = "This command is not available yet"
     static let noLiveEntry = "No live waitlist entry"
     static let unusableReply = "Not sent — ChargePoint's reply wasn't usable"

@@ -38,8 +38,8 @@ public enum BrainCommandKind: String, Sendable, CaseIterable {
     public static let watchOnly: Set<BrainCommandKind> = [.watchOnlyOn, .watchOnlyOff]
 }
 
-/// One part of a `CommandTarget`: left out (not checked: an older client, or too many station
-/// ids to name), `null` (ChargePoint named none, and must still name none), or a value (and
+/// One part of a `CommandTarget`: left out (not checked: a client that does not name it, or too
+/// many station ids to name), `null` (ChargePoint named none, and must still name none), or a value (and
 /// ChargePoint must still name exactly it).
 public enum TargetPart<Value: Sendable & Equatable>: Sendable, Equatable {
     case unchecked
@@ -112,15 +112,17 @@ public struct StopTarget: Sendable, Equatable {
 
 /// One accepted owner command.
 public struct BrainCommand: Sendable, Equatable {
-    /// The snooze lengths the owner can pick (Global Constraints).
-    public static let snoozeMinutes: Set<Int> = [15, 30, 60]
+    /// The snooze lengths the owner can pick: the phones' 10, 30 and 60, and 15 for older
+    /// dashboards (Global Constraints).
+    public static let snoozeMinutes: Set<Int> = [10, 15, 30, 60]
 
     public let requestId: UUID
     public let source: BrainRequestSource
     public let kind: BrainCommandKind
-    /// `snooze` only: 15, 30 or 60.
+    /// `snooze` only: one of `snoozeMinutes`.
     public let minutes: Int?
-    /// What the owner was shown (`BrainCommandKind.targeted` only); nil from an older client.
+    /// What the owner was shown (`BrainCommandKind.targeted` only). Required on the wire since
+    /// 0.2.6 (`APIInput.targetRequired`), so nil only for a command built in-process.
     public let target: CommandTarget?
     /// `stop` only: the session it stops (required).
     public let stopTarget: StopTarget?

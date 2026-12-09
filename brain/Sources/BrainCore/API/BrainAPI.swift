@@ -40,10 +40,12 @@ public enum BrainAPIPolicy {
 ///   - `signIn` and the acting commands (join, leave, accept, snooze, rejoin, still, done) are
 ///     queued and run one at a time. While watch-only is on (or not yet known, before boot) an
 ///     acting command is 409 `{"error":"watch-only"}`; `join` with no saved location is 409
-///     `{"error":"no-location"}`. `snooze` needs `minutes` 15, 30 or 60, and no other command
-///     takes it (else 400). accept, snooze, rejoin, still and done may name the `target` the
-///     owner was shown, `{phase, stationIds?, deviceId?}` (at most 50 whole-number ids, else
-///     400): when ChargePoint shows something else, nothing is sent.
+///     `{"error":"no-location"}`. `snooze` needs `minutes` 10, 15, 30 or 60, and no other command
+///     takes it (else 400). accept, snooze, rejoin, still and done must name the `target` the
+///     owner was shown, `{phase, stationIds?, deviceId?, port?, startMs?}` (at most 50
+///     whole-number ids; a key left out is not checked), else 400 (`APIInput.targetRequired`
+///     when it is missing): when ChargePoint shows something else, nothing is sent. `stop` names
+///     its own `{sessionId}`.
 ///   - `watchOnlyOn` / `watchOnlyOff` are applied at once, before the reply. Off needs the brain
 ///     booted (else 503 `{"error":"brain starting"}`) and signed in with saved credentials
 ///     (else 409 `{"error":"not-signed-in"}`); on before boot is remembered.

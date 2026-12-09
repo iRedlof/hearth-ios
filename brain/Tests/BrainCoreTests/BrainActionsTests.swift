@@ -32,6 +32,8 @@ import Testing
              url: CpClient.ACCOUNT + "v1/driver/station/waitlist/leave", note: "Left the waitlist"),
         Case(kind: .accept, minutes: nil, status: StubBodies.acceptPending, sent: .accept, method: "POST",
              url: CpClient.PORTAL + "backend.php/community/acceptV2", note: "Accepted the offer"),
+        Case(kind: .snooze, minutes: 10, status: StubBodies.acceptPending, sent: .snooze, method: "POST",
+             url: CpClient.PORTAL + "backend.php/community/snoozeV2", note: "Snoozed 10 min"),
         Case(kind: .snooze, minutes: 15, status: StubBodies.acceptPending, sent: .snooze, method: "POST",
              url: CpClient.PORTAL + "backend.php/community/snoozeV2", note: "Snoozed 15 min"),
         Case(kind: .snooze, minutes: 30, status: StubBodies.acceptPending, sent: .snooze, method: "POST",
@@ -123,10 +125,10 @@ import Testing
         h.stub.setDefault(.userStatus, .http(200, body: StubBodies.acceptPending))
         let before = h.stub.requests.count
 
-        for minutes in [nil, 0, 5, 45, 61] as [Int?] {
+        for minutes in [nil, 0, 5, 9, 11, 45, 61] as [Int?] {
             let row = try await run(h, .snooze, minutes: minutes)
             #expect(row.outcome == "failed")
-            #expect(row.note == "Snooze takes 15, 30 or 60 minutes")
+            #expect(row.note == "Snooze takes 10, 15, 30 or 60 minutes")
         }
         #expect(h.stub.requests.count == before, "no ChargePoint call at all")
     }

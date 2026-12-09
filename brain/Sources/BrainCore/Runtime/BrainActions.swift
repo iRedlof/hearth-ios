@@ -103,8 +103,9 @@ extension BrainRuntime {
         guard !credentialsChanged else { return .failed(ActionNotes.newCredentials) }
         guard session.isLive else { return .failed(ActionNotes.notSignedIn) }
         if BrainCommandKind.targeted.contains(command.kind), command.target == nil {
-            await log.info("\(command.kind.rawValue) \(command.requestId.uuidString.lowercased()) names no target "
-                + "(an older client): the offer is not checked against what the owner was shown")
+            // The API refuses this (`APIInput.targetRequired`); only an in-process command gets here.
+            await log.info("\(command.kind.rawValue) \(command.requestId.uuidString.lowercased()) names no target: "
+                + "the offer is not checked against what the owner was shown")
         }
         actionRequest = command.requestId
         defer { actionRequest = nil }
