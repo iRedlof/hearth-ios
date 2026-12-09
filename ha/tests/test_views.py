@@ -1,4 +1,4 @@
-"""The six allowlisted views that proxy to the add-on."""
+"""The allowlisted views that proxy to the add-on."""
 
 from __future__ import annotations
 
@@ -22,6 +22,8 @@ from .helpers import (
     EMAIL,
     LOCATIONS_URL,
     PASSWORD,
+    PUSH_KEY_URL,
+    PUSH_REGISTER_URL,
     REQUEST_ID,
     REQUESTS_URL,
     SECRET,
@@ -41,6 +43,18 @@ COMMAND = {"command": "signIn", "source": "dashboard", "requestId": REQUEST_ID}
 CREDENTIALS = {"email": EMAIL, "password": PASSWORD}
 LOCATION_ID = "loc-0123456789abcdef"
 SETTINGS = {"location": {"id": LOCATION_ID}, "acceptMode": "rightAway"}
+PUSH_TOKEN = "c0ffee" * 16
+REGISTRATION = {
+    "deviceId": "4c0e3b1a-1d2e-4f5a-8b6c-7d8e9f0a4f2a",
+    "environment": "production",
+    "scope": "scope-home",
+    "alertToken": PUSH_TOKEN,
+}
+PUSH_KEY = {
+    "keyId": "TESTKEY001",
+    "teamId": "TESTTEAM01",
+    "key": "-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n",
+}
 
 # (method, view path, upstream URL, JSON body)
 ROUTES: list[tuple[str, str, str, dict[str, Any] | None]] = [
@@ -51,6 +65,9 @@ ROUTES: list[tuple[str, str, str, dict[str, Any] | None]] = [
     ("delete", "/api/hearth_brain/credentials", CREDENTIALS_URL, None),
     ("get", "/api/hearth_brain/locations", LOCATIONS_URL, None),
     ("put", "/api/hearth_brain/settings", SETTINGS_URL, SETTINGS),
+    ("post", "/api/hearth_brain/push", PUSH_REGISTER_URL, REGISTRATION),
+    ("put", "/api/hearth_brain/push_key", PUSH_KEY_URL, PUSH_KEY),
+    ("delete", "/api/hearth_brain/push_key", PUSH_KEY_URL, None),
 ]
 
 
@@ -650,3 +667,83 @@ async def test_settings_and_locations_never_log_the_body_or_the_bearer(
         await hass.async_block_till_done()
 
     assert_never_logged(caplog, SECRET, LOCATION_ID)
+
+
+async def test_view_proxies_the_push_registration(
+    hass: HomeAssistant, hass_client: Any, loaded: AiohttpClientMocker
+) -> None:
+    loaded.post(PUSH_REGISTER_URL, status=204)
+    client = await hass_client()
+
+    response = await client.post("/api/hearth_brain/push", json=REGISTRATION)
+
+    assert response.status == 204
+    method, _, data, _ = loaded.mock_calls[0]
+    assert method.lower() == "post"
+    assert json.loads(data) == REGISTRATION
+    assert bearer_of(loaded.mock_calls[0]) == f"Bearer {SECRET}"
+
+
+async def test_view_proxies_the_push_key(
+    hass: HomeAssistant, hass_client: Any, loaded: AiohttpClientMocker
+) -> None:
+    reply = {"configured": True, "keyId": "TESTKEY001", "teamId": "TESTTEAM01"}
+    loaded.put(PUSH_KEY_URL, status=200, json=reply)
+    loaded.delete(PUSH_KEY_URL, status=204)
+    client = await hass_client()
+
+    response = await client.put("/api/hearth_brain/push_key", json=PUSH_KEY)
+    assert response.status == 200
+    assert await response.json() == reply
+    assert json.loads(loaded.mock_calls[0][2]) == PUSH_KEY
+
+    response = await client.delete("/api/hearth_brain/push_key")
+    assert response.status == 204
+
+
+@pytest.mark.parametrize(
+    ("path", "url", "body"),
+    [
+        ("/api/hearth_brain/push", PUSH_REGISTER_URL, REGISTRATION),
+        ("/api/hearth_brain/push_key", PUSH_KEY_URL, PUSH_KEY),
+    ],
+)
+async def test_push_refusals_pass_through(
+    hass: HomeAssistant,
+    hass_client: Any,
+    loaded: AiohttpClientMocker,
+    path: str,
+    url: str,
+    body: dict[str, Any],
+) -> None:
+    refusal = {"error": "deviceId must be a UUID"}
+    loaded.request("post" if path.endswith("push") else "put", url, status=400, json=refusal)
+    client = await hass_client()
+
+    method = client.post if path.endswith("push") else client.put
+    response = await method(path, json=body)
+
+    assert response.status == 400
+    assert await response.json() == refusal
+
+
+async def test_push_tokens_and_the_key_are_never_logged(
+    hass: HomeAssistant,
+    hass_client: Any,
+    loaded: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = await hass_client()
+    for outcome in (
+        {"status": 204},
+        {"status": 400, "json": {"error": "alertToken must be a hex push token or null"}},
+        {"status": 500, "text": f"{PUSH_TOKEN} {PUSH_KEY['key']}"},
+        {"exc": ClientConnectionError(f"{PUSH_TOKEN} Bearer {SECRET}")},
+    ):
+        loaded.clear_requests()
+        loaded.post(PUSH_REGISTER_URL, **outcome)
+        loaded.put(PUSH_KEY_URL, **outcome)
+        await client.post("/api/hearth_brain/push", json=REGISTRATION)
+        await client.put("/api/hearth_brain/push_key", json=PUSH_KEY)
+
+    assert_never_logged(caplog, SECRET, PUSH_TOKEN, "PRIVATE KEY", "ZmFrZQ")

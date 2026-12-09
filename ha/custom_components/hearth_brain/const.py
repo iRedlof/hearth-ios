@@ -27,6 +27,9 @@ COMMAND_PATH: Final = "/v1/command"
 CREDENTIALS_PATH: Final = "/v1/credentials"
 LOCATIONS_PATH: Final = "/v1/locations"
 SETTINGS_PATH: Final = "/v1/settings"
+# Phase 3b: the phone's push tokens, and the owner's APNs key (set once; DOCS.md).
+PUSH_REGISTER_PATH: Final = "/v1/push/register"
+PUSH_KEY_PATH: Final = "/v1/push/key"
 # Query parameters `GET /v1/requests` and `GET /v1/locations` understand; nothing else is
 # forwarded.
 REQUESTS_QUERY_KEYS: Final = ("filter", "limit")
