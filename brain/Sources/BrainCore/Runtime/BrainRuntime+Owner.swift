@@ -119,11 +119,16 @@ extension BrainRuntime {
             await log.info("The saved credentials can be read again")
         }
         saved = loaded.credentials
-        // The kept session is the old details' account: it ends before anything else can use it,
-        // during a hold too (the end of the hold signs in with the new ones). Its phone view goes
-        // with it: the new account shows nothing until its own first map read.
-        await dropSessionOfOldCredentials()
-        await resetAccount(.credentialsChanged)
+        // The same saved credentials the machine already has (a file unreadable at boot, read
+        // again): nothing changed, so nothing is dropped; `reconcile` resumes.
+        let unchanged = loaded.credentials != nil && loaded.revision == signInState?.credentialsRevision
+        if !unchanged {
+            // The kept session is the old details' account: it ends before anything else can use
+            // it, during a hold too (the end of the hold signs in with the new ones). Its phone
+            // view goes with it: the new account shows nothing until its own first map read.
+            await dropSessionOfOldCredentials()
+            await resetAccount(.credentialsChanged)
+        }
         guard signInState != nil, signInState?.holdUntil == nil else { return }
         await reconcile(at: now, revision: loaded.revision)
     }

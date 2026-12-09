@@ -94,6 +94,67 @@ import Testing
         #expect(snapshot.health == .signedIn)
     }
 
+    /// An unreadable credentials file at boot is "can't read", never "nothing saved": the
+    /// machine and its revision are left as they are (resume), the session is kept, the owner is
+    /// told, and the read is tried again each step. A later boot that reads the file drops nothing.
+    @Test func unreadableCredentialsAtBootAreNotAForget() async throws {
+        let h = try await RuntimeHarness.make()
+        defer { h.cleanup() }
+        await h.runtime.tick() // boot: signed in
+        let revision = try await h.credentials.revision
+        let good = try Data(contentsOf: h.file("credentials.json"))
+        try Data("{not json".utf8).write(to: h.file("credentials.json"))
+
+        let unreadable = try await h.restarted()
+        await unreadable.runtime.tick()
+        var state = try JSONDecoder().decode(SignInState.self, from: Data(contentsOf: h.file("signin.json")))
+        #expect(state.credentialsRevision == revision, "the revision is untouched")
+        var snapshot = await unreadable.runtime.snapshot()
+        #expect(snapshot.health == .signedIn, "the machine is not told the credentials were forgotten")
+        #expect(snapshot.alert == BrainRuntime.unreadableCredentialsAlert)
+        #expect(await unreadable.runtime.session.isLive, "the session is kept")
+        #expect(h.stub.count(.login) == 1)
+        await unreadable.runtime.tick() // tried again, reported once
+        #expect(try unreadable.events(kind: "error").filter { $0.contains("Couldn't read the saved") }.count == 1)
+        #expect(await unreadable.runtime.session.isLive)
+
+        try good.write(to: h.file("credentials.json"))
+        let readable = try await h.restarted()
+        await readable.runtime.tick()
+        state = try JSONDecoder().decode(SignInState.self, from: Data(contentsOf: h.file("signin.json")))
+        #expect(state.credentialsRevision == revision)
+        snapshot = await readable.runtime.snapshot()
+        #expect(snapshot.health == .signedIn)
+        #expect(await readable.runtime.session.isLive, "no session drop")
+        #expect(h.stub.count(.login) == 1, "no new sign-in")
+        let reasons = try await BrainUXFieldsTests.sessions(readable).compactMap { $0["endReason"] as? String }
+        #expect(!reasons.contains(SessionEndReason.credentialsChanged.text), "no account reset")
+        #expect(!reasons.contains(SessionEndReason.forgotten.text))
+    }
+
+    /// The file turns readable again while the brain runs: the next step picks the credentials up
+    /// with no session drop (the revision is the one the machine already has).
+    @Test func credentialsUnreadableAtBootAreReadAgainWithoutADrop() async throws {
+        let h = try await RuntimeHarness.make()
+        defer { h.cleanup() }
+        await h.runtime.tick()
+        let good = try Data(contentsOf: h.file("credentials.json"))
+        try Data("{not json".utf8).write(to: h.file("credentials.json"))
+        let restarted = try await h.restarted()
+        await restarted.runtime.tick()
+        #expect(await restarted.runtime.saved == nil)
+
+        try good.write(to: h.file("credentials.json"))
+        await restarted.credentials.invalidateCache()
+        await restarted.runtime.tick()
+        #expect(await restarted.runtime.saved != nil, "read again")
+        #expect(await restarted.runtime.snapshot().alert == nil)
+        #expect(await restarted.runtime.session.isLive, "no session drop")
+        #expect(h.stub.count(.login) == 1)
+        let reasons = try await BrainUXFieldsTests.sessions(restarted).compactMap { $0["endReason"] as? String }
+        #expect(!reasons.contains(SessionEndReason.credentialsChanged.text))
+    }
+
     @Test func failedStepLeavesNoOrphanRequest() async throws {
         let h = try await RuntimeHarness.make()
         defer { h.cleanup() }

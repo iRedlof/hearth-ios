@@ -43,7 +43,22 @@ extension BrainRuntime {
             await finishRequest(command.requestId, .failed(ActionNotes.notAction))
             return
         }
-        let outcome = await applyWatchOnly(on)
+        await finishWatchOnly(command, await applyWatchOnly(on))
+    }
+
+    /// Puts watch-only on in force before its `watchOnlyOn` request is recorded (the API's
+    /// order): through `setWatchOnly`, which keeps it on even when settings.json cannot be saved
+    /// (it is set aside). So a store that cannot record the request (disk full, I/O) can never
+    /// leave Auto acting. Returns the outcome for the request's row (`finishWatchOnly`).
+    public func watchOnlyOnFirst() async -> RequestOutcome {
+        let outcome = await applyWatchOnly(true)
+        wakeEarly()
+        return outcome
+    }
+
+    /// Logs how an accepted watch-only command went and finishes its row.
+    public func finishWatchOnly(_ command: BrainCommand, _ outcome: RequestOutcome) async {
+        let on = command.kind == .watchOnlyOn
         await log.info("watchOnly\(on ? "On" : "Off") \(command.requestId.uuidString.lowercased()) "
             + "from \(command.source.rawValue): \(outcome.note)")
         await finishRequest(command.requestId, outcome)
@@ -123,6 +138,9 @@ enum ActionAlerts {
     /// plain words, else "check the ChargePoint app" (an unconfirmed reply, or a status code).
     static func failed(_ action: CpOwnedAction, note: String, sent: Bool) -> String {
         let verb = verb(action)
+        // A reply's status code never reaches the owner, sent or not: a 401 on the new session
+        // counts as not sent (nothing happened at ChargePoint) but still names its code.
+        guard !note.hasPrefix("ChargePoint replied ") else { return "Couldn’t \(verb) — check the ChargePoint app" }
         guard sent else { return "Couldn’t \(verb): \(sentenceCase(note))" }
         guard note != ActionNotes.uncertain, !note.contains(where: \.isNumber) else {
             return "Couldn’t \(verb) — check the ChargePoint app"

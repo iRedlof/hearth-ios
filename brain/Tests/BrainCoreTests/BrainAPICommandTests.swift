@@ -1,6 +1,7 @@
 import Foundation
 import Hummingbird
 import HummingbirdTesting
+import SQLite
 import Testing
 @testable import BrainCore
 
@@ -257,6 +258,28 @@ import Testing
         let onRow = try await row(h, id)
         #expect(onRow.outcome == "finished")
         #expect(onRow.note.contains("the other settings reset to defaults on the next restart"))
+    }
+
+    /// The store cannot record the request (disk full, I/O): watch-only on is still put in force
+    /// first, in memory and on disk, and the reply is not a 500. The failure is logged.
+    @Test func onHoldsWhenTheStoreCannotRecordIt() async throws {
+        let h = try await APIHarness.make()
+        defer { h.cleanup() }
+        await h.runtime.runtime.tick() // booted and signed in
+        #expect(try await post(h, "watchOnlyOff").0 == .accepted)
+        #expect(await h.runtime.runtime.settings.watchOnly == false)
+        try Connection(h.runtime.dbPath).run(
+            "CREATE TRIGGER refuse_requests BEFORE INSERT ON requests BEGIN SELECT RAISE(ABORT, 'refused'); END")
+
+        let id = UUID()
+        let (status, text) = try await post(h, "watchOnlyOn", id: id)
+        #expect(status == .accepted)
+        #expect(text == #"{"requestId":"\#(id.uuidString.lowercased())"}"#)
+        #expect(await h.runtime.runtime.settings.watchOnly, "in force in memory")
+        let saved = try JSONDecoder().decode(BrainSettings.self, from: Data(contentsOf: h.runtime.file("settings.json")))
+        #expect(saved.watchOnly, "in force on disk")
+        #expect(h.allLogs.contains { $0.contains("Could not record watchOnlyOn") && $0.contains("watch-only is on") })
+        #expect(try await post(h, "join").0 == .conflict, "acting is refused")
     }
 
     /// The queue routes the watch-only kinds to `setWatchOnly` too.

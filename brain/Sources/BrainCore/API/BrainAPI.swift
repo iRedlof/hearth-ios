@@ -252,10 +252,12 @@ public struct BrainAPI: Sendable {
         return await json(.accepted, AcceptedJSON(requestId: command.requestId))
     }
 
-    /// `watchOnlyOn` / `watchOnlyOff`: received durably, then applied at once (not behind queued
-    /// actions), so the request row is finished by the 202.
+    /// `watchOnlyOn` / `watchOnlyOff`: applied at once (not behind queued actions), so the
+    /// request row is finished by the 202. Off is received durably first (it fails closed: a
+    /// request that cannot be recorded changes nothing); on goes the other way (`watchOnlyOn`).
     private func watchOnly(_ command: BrainCommand) async -> Response {
         let name = "\(command.kind.rawValue) \(wire(command.requestId))"
+        if command.kind == .watchOnlyOn { return await watchOnlyOn(command, name: name) }
         switch await runtime.watchOnlyRefusal(command.kind == .watchOnlyOn) {
         case .starting?:
             await log.info("Refused \(name): the brain is starting")
@@ -277,6 +279,23 @@ public struct BrainAPI: Sendable {
             await runtime.runWatchOnly(command)
         } else {
             await log.info("\(name) was already received; not run again")
+        }
+        return await json(.accepted, AcceptedJSON(requestId: command.requestId))
+    }
+
+    /// `watchOnlyOn` is in force first, then recorded: a store that cannot record it (disk full,
+    /// I/O) still gets a 202, since watch-only is on; the failure is logged. A replayed id puts
+    /// it on again (harmless) but is not logged twice.
+    private func watchOnlyOn(_ command: BrainCommand, name: String) async -> Response {
+        let outcome = await runtime.watchOnlyOnFirst()
+        do {
+            if try await runtime.acceptCommand(command) {
+                await runtime.finishWatchOnly(command, outcome)
+            } else {
+                await log.info("\(name) was already received; not logged again")
+            }
+        } catch {
+            await log.error("Could not record \(name): \(error); watch-only is on all the same (\(outcome.note))")
         }
         return await json(.accepted, AcceptedJSON(requestId: command.requestId))
     }
