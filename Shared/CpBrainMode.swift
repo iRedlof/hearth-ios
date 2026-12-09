@@ -1,5 +1,6 @@
 import Foundation
 import os
+import WidgetKit
 import HearthKit
 
 /// The App Group copy of the brain-mode verdict (`CpBrainVerdict`) that the app, the widget
@@ -8,6 +9,7 @@ import HearthKit
 enum CpBrainModeCache {
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpBrainMode")
     private static let folder = "Library/Application Support/CPBrain"
+    private static let chargePointWidgetKind = "com.rohit.hearth.chargepoint"
 
     static var store: CpBrainModeStore? {
         guard let container = FileManager.default
@@ -21,7 +23,9 @@ enum CpBrainModeCache {
         guard let store else { return nil }
         return CpBrainSession(modes: store, views: CpBrainViewCache.store,
                               phoneStore: { try CpSessionStore.repository().store },
-                              log: { logger.notice("\($0, privacy: .public)") })
+                              log: { logger.notice("\($0, privacy: .public)") },
+                              reloadWidgets: { WidgetCenter.shared.reloadTimelines(ofKind: chargePointWidgetKind) },
+                              syncLiveActivity: { Task { await CpLiveActivityController.syncFromStore() } })
     }
 
     /// Home Assistant's calls for this account's client.

@@ -188,6 +188,26 @@ final class CpBrainSessionTests: XCTestCase {
         XCTAssertNotNil(session.view(scope: scope), "not allowed is still brain mode")
     }
 
+    // MARK: - Codex P2: a move into or out of brain mode redraws what is on screen
+
+    func testMovingIntoOrOutOfBrainModeReloadsTheWidgetsAndSyncsTheActivity() async throws {
+        let folder = F.directory(self)
+        let redraws = Log()
+        // No phone store: the stand-down fails, and must not stop the redraw.
+        let session = CpBrainSession(modes: F.modeStore(folder), views: F.viewStore(folder),
+                                     phoneStore: { throw CocoaError(.fileNoSuchFile) }, log: { _ in },
+                                     reloadWidgets: { redraws.add("widgets") },
+                                     syncLiveActivity: { redraws.add("activity") })
+        _ = session.apply(probe: .present, scope: scope, now: t0)
+        XCTAssertEqual(redraws.all, ["widgets", "activity"], "entering brain mode")
+        _ = session.apply(probe: .present, scope: scope, now: t0.addingTimeInterval(1))
+        _ = session.apply(probe: .notAllowed, scope: scope, now: t0.addingTimeInterval(2))
+        XCTAssertEqual(redraws.all.count, 2, "no redraw while brain mode holds")
+        _ = await session.refresh(scope: scope, now: t0.addingTimeInterval(3),
+                                  calls: calls(probe: .notInstalled, config: running, snapshot: .success(Data())))
+        XCTAssertEqual(redraws.all, ["widgets", "activity", "widgets", "activity"], "leaving brain mode")
+    }
+
     // MARK: - Minors
 
     func testAViewThatCannotBeClearedNeverSkipsTheStandDown() {
