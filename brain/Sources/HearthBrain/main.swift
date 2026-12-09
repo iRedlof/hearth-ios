@@ -81,6 +81,11 @@ let runtime = BrainRuntime.production(
                                retentionDays: options.retentionDays, logLevel: options.logLevel,
                                watchOnlySince: identity.createdAt, runCadence: options.runCadence))
 
+// The push files are read (and their tokens and key registered as secrets) before the loop starts.
+let push = await runtime.pushes.status
+await log.info("Pushes: " + (push.configured ? "APNs key set" : "no APNs key yet (DOCS.md: Pushes to your iPhone)")
+    + ", \(push.devices) phone(s) registered")
+
 let discovery = SupervisorDiscovery.fromEnvironment(environment, host: BrainHost.containerName(),
                                                     secret: secret.value, http: http, log: log)
 if discovery == nil {

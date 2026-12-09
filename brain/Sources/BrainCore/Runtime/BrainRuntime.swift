@@ -26,6 +26,10 @@ public struct BrainRuntimeConfig: Sendable {
     var directorySync: OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync
     /// The file operations behind settings.json and run.json (a seam for tests).
     var keptFiles = KeptFileOps.system
+    /// The APNs clients the pushes go through, and the pause between push retries (seams: tests
+    /// stub APNs and never wait).
+    var apnsClients = ApnsClients.production
+    var pushPause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
     public init(
         dataDirectory: URL = URL(fileURLWithPath: "/data", isDirectory: true),
@@ -78,6 +82,9 @@ public actor BrainRuntime {
     let log: BrainLog
     let paths: RuntimePaths
     let days: LocalDays
+    /// The pushes to the owner's iPhone (Phase 3b): tokens, the APNs key and the send queue. It
+    /// has no ChargePoint transport; `BrainRuntime+Push.swift` decides what it sends.
+    public let pushes: PushCenter
 
     /// The machine and what is kept beside it; nil until the clock is synchronized and the
     /// brain has booted.
@@ -167,6 +174,8 @@ public actor BrainRuntime {
     var actionAlert: String?
     /// What Auto and the run keep in memory between readings (`BrainRuntime+Auto.swift`).
     var auto = AutoState()
+    /// What the run's phone was last pushed (`BrainRuntime+Push.swift`).
+    var pushTrack = PushTrack()
 
     private var gate = FIFOGate()
     /// Every settings.json / run.json change, one at a time in call order
@@ -194,6 +203,9 @@ public actor BrainRuntime {
         log = BrainLog(secrets: secrets, clock: clock, sink: config.logSink, minimumLevel: config.logLevel)
         paths = RuntimePaths(directory: config.dataDirectory)
         days = LocalDays(timeZone: config.timeZone)
+        pushes = PushCenter(directory: config.dataDirectory, secrets: secrets, store: store, log: log, clock: clock,
+                            clients: config.apnsClients, pause: config.pushPause,
+                            directorySync: config.directorySync)
     }
 
     /// The runtime as the add-on runs it: the wall clock, and `cpNoRedirectTransport` over the
@@ -251,6 +263,7 @@ public actor BrainRuntime {
         if !Task.isCancelled { await readMapIfDue() }
         if !Task.isCancelled { await reviveLostSession() }
         if !Task.isCancelled { await advanceRun() }
+        if !Task.isCancelled { await pushRunState() }
         if !Task.isCancelled { await readAccountIfDue() }
         if !Task.isCancelled { await reviveLostSession() }
         if !Task.isCancelled { await pruneIfDue() }
@@ -348,6 +361,11 @@ public actor BrainRuntime {
         lastAlert = text
         await log.warning("Alert: \(text)")
         await record(.error(text), at: clock.now())
+        // Sign-in failing during a run is the run's phone's to hear (spec §5.2).
+        if Self.signInAlerts.contains(text) {
+            await pushAlert(.signedOut, CpAlertContent(title: "ChargePoint sign-in is failing", body: text,
+                                                       id: "cp.signIn"))
+        }
     }
 
     /// The alerts the sign-in machine raises; each is about the password sign-in only.

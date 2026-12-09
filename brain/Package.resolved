@@ -1,6 +1,15 @@
 {
-  "originHash" : "13665ac934819dae61741cad174bc4c6e560a174688c5cb5399c9d10262b3480",
+  "originHash" : "37a704c496786b7aad105be2fe7e3f8d8618d37b81c79fa48c08bfc93411ffee",
   "pins" : [
+    {
+      "identity" : "apnswift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swift-server-community/APNSwift.git",
+      "state" : {
+        "revision" : "b48c98ffab59d0a78a86c737e58add52a4ac24dc",
+        "version" : "8.0.0"
+      }
+    },
     {
       "identity" : "async-http-client",
       "kind" : "remoteSourceControl",

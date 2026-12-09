@@ -111,6 +111,8 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     public let historyDays: Int
     /// When each client last read the snapshot (this process only).
     public let clients: [SnapshotClient: Date]
+    /// Whether the APNs key is set, and how many phones registered for pushes (Phase 3b).
+    public let push: PushStatus
 }
 
 /// A client that names itself when it reads the snapshot (`GET /v1/snapshot?client=`).
@@ -168,7 +170,7 @@ extension BrainRuntime {
             settings: settings, run: .from(runRecord, spot: spot), phone: phoneView(at: now),
             target: currentTarget(), stopTarget: currentStopTarget(), plugs: plugCounts(), lastReadAt: lastReadAt,
             accountHint: saved.map { AccountHint.mask($0.email) }, historyDays: config.retentionDays,
-            clients: clientReads)
+            clients: clientReads, push: await pushes.status)
     }
 }
 

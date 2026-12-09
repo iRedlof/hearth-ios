@@ -56,6 +56,7 @@ struct SnapshotJSON: Encodable {
         case location, acceptMode, run, phone, target
         case capabilities, settings
         case lastReadAt, account, clients, stopTarget
+        case push
     }
 
     private struct Totals: Encodable {
@@ -94,6 +95,7 @@ struct SnapshotJSON: Encodable {
         try c.encodeExplicitly(dto.lastReadAt, forKey: .lastReadAt)
         try c.encode(AccountJSON(hint: dto.accountHint), forKey: .account)
         try c.encode(ClientsJSON(reads: dto.clients), forKey: .clients)
+        try c.encode(PushStatusJSON(dto.push), forKey: .push)
     }
 }
 
