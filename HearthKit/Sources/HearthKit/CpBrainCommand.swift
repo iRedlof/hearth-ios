@@ -68,8 +68,7 @@ public enum CpBrainCommandText {
 
     /// The 409 words the brain explains (ruling S2); any other refusal is the plain line, never the word.
     static let refusalWords: [String: String] = [
-        "watch-only": watchOnly, "no-location": noLocation, "offer-changed": offerChanged,
-        "not-signed-in": CpBrainText.brainSignedOut,
+        "watch-only": watchOnly, "no-location": noLocation, "not-signed-in": CpBrainText.brainSignedOut,
     ]
 
     /// The line for a reply that is not a 202; nil for a 202.
@@ -79,7 +78,6 @@ public enum CpBrainCommandText {
         case .watchOnly: watchOnly
         case .noLocation: noLocation
         case .tooMany: tooMany
-        case .offerChanged: offerChanged
         case .refused(let word): refusalWords[word] ?? HaBrainText.commandRefused
         }
     }
@@ -112,37 +110,74 @@ public struct CpBrainCommandCalls: Sendable {
     }
 }
 
-/// Sends one command and waits for its outcome (spec §5.4): after the 202, the snapshot is read
-/// every second for up to 15 seconds for the request's row.
+/// Sends one command and waits for its outcome (spec §5.4): the snapshot is read every second
+/// for the request's row. One deadline, `ackWindow` from the start, bounds everything: the POST,
+/// each read and the waits between them; a call still in flight then is cancelled.
 public enum CpBrainCommandRun {
     public static let pollInterval: TimeInterval = 1
     public static let ackWindow: TimeInterval = 15
 
+    public typealias Clock = @Sendable () -> Date
+    public typealias Sleep = @Sendable (TimeInterval) async -> Void
+
+    /// `window` and `timer` are the deadline (tests shorten it); `clock` and `sleep` pace the reads.
     public static func run(_ request: CpBrainCommandRequest, target: HaBrainTarget?,
                            requestId: String = CpBrainCommandRequest.newRequestId(), calls: CpBrainCommandCalls,
-                           clock: () -> Date = Date.init,
-                           sleep: (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds($0)) })
+                           window: TimeInterval = ackWindow, clock: @escaping Clock = Date.init,
+                           sleep: @escaping Sleep = realSleep, timer: @escaping Sleep = realSleep)
         async -> CpBrainCommandResult {
         // Fail closed: without the offer the owner saw, an offer command is never sent.
         if request.takesTarget, target == nil { return .failed(CpBrainCommandText.offerChanged) }
-        let reply: HaBrainCommandReply
-        do {
-            reply = try await calls.send(request.word, requestId, request.minutes,
-                                         request.takesTarget ? target : nil)
-        } catch {
-            return .failed(CpBrainCommandText.line(for: error))
+        return await withTaskGroup(of: CpBrainCommandResult?.self) { group in
+            group.addTask {
+                await send(request, target: target, requestId: requestId, calls: calls, window: window,
+                           clock: clock, sleep: sleep)
+            }
+            group.addTask {
+                await timer(window)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first ?? .failed(CpBrainCommandText.timeout)
         }
-        if let line = CpBrainCommandText.line(for: reply) { return .failed(line) }
+    }
+
+    @Sendable public static func realSleep(_ seconds: TimeInterval) async {
+        do { try await Task.sleep(for: .seconds(seconds)) } catch {
+            // Cancelled: the caller checks `Task.isCancelled` and stops.
+        }
+    }
+
+    private static func send(_ request: CpBrainCommandRequest, target: HaBrainTarget?, requestId: String,
+                             calls: CpBrainCommandCalls, window: TimeInterval, clock: Clock, sleep: Sleep)
+        async -> CpBrainCommandResult {
         let start = clock()
-        while clock().timeIntervalSince(start) < ackWindow {
+        do {
+            let reply = try await calls.send(request.word, requestId, request.minutes,
+                                             request.takesTarget ? target : nil)
+            if let line = CpBrainCommandText.line(for: reply) { return .failed(line) }
+        } catch {
+            // No answer at all: the brain may still have taken it (a lost 202), so its row is
+            // looked for. An answer that says there is no brain to ask is final.
+            guard HaClient.brainProbe(for: error) == .noAnswer else { return .failed(CpBrainCommandText.line(for: error)) }
+        }
+        return await outcome(of: requestId, calls: calls, until: start.addingTimeInterval(window),
+                             clock: clock, sleep: sleep)
+    }
+
+    private static func outcome(of requestId: String, calls: CpBrainCommandCalls, until deadline: Date,
+                                clock: Clock, sleep: Sleep) async -> CpBrainCommandResult {
+        while !Task.isCancelled, clock() < deadline {
             await sleep(pollInterval)
-            // A read that fails, or a row not there yet, is asked again until the window closes.
+            if Task.isCancelled { break }
+            // A read that fails, or a row not there yet, is asked again until the deadline.
             guard let data = try? await calls.snapshotJson(),
                   let outcome = CpBrainRequestRow.outcome(of: requestId, in: data) else { continue }
             switch outcome {
             case .running: continue
             case .finished: return .done
-            case .ended(let note): return .failed(note ?? CpBrainCommandText.notDone)
+            case .ended(let note): return .failed(CpBrainRequestRow.ownerLine(note))
             }
         }
         return .failed(CpBrainCommandText.timeout)
@@ -174,6 +209,15 @@ public enum CpBrainRequestRow {
         case "failed", "dropped": return .ended(note(row["note"]))
         default: return .running
         }
+    }
+
+    /// The line the owner sees for an ended request: the brain's note, unless it is missing or
+    /// carries a number (an HTTP code, an id), as the brain's own alerts decide.
+    public static func ownerLine(_ note: String?) -> String {
+        guard let note, !note.isEmpty, note.rangeOfCharacter(from: .decimalDigits) == nil else {
+            return CpBrainCommandText.notDone
+        }
+        return note
     }
 
     private static func note(_ raw: Any?) -> String? {

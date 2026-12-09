@@ -60,6 +60,11 @@ enum CpBrainCommands {
         await refreshAfterCommand()
     }
 
+    /// A brain answer in hand: the showing command takes the outcome its `requests` row gives.
+    static func settle(with data: Data) {
+        record("settle") { try $0.reconcile(with: data, at: Date()) }
+    }
+
     private static func refreshAfterCommand() async {
         _ = await CpBrainViewCache.read()
         await CpLiveActivityController.syncFromStore()

@@ -82,6 +82,80 @@ import Testing
         #expect(await run(.action("accept")!, calls: calls) == .failed(CpBrainCommandText.notDone))
     }
 
+    /// I2: a note carrying a number (an HTTP code, an id) is never shown as written.
+    @Test(arguments: ["ChargePoint answered 503", "HTTP 409 from ChargePoint", "Error 1"])
+    func aNoteWithADigitIsNeverShown(note: String) async {
+        let calls = FakeBrain(polls: [outcome("failed", note: note)])
+        #expect(await run(.action("accept")!, calls: calls) == .failed(CpBrainCommandText.notDone))
+    }
+
+    /// I4: one deadline bounds the whole command, a slow POST included.
+    @Test func aSlowCommandCallStillEndsAtTheDeadline() async {
+        let calls = CpBrainCommandCalls(send: { _, _, _, _ in
+            try await Task.sleep(for: .seconds(60))
+            return .accepted(requestId: Self.requestId)
+        }, snapshotJson: { Data() })
+        let started = Date()
+        let result = await CpBrainCommandRun.run(.action("join")!, target: nil, requestId: Self.requestId,
+                                                 calls: calls, window: 0.3)
+        #expect(result == .failed(CpBrainCommandText.timeout))
+        #expect(Date().timeIntervalSince(started) < 5)
+    }
+
+    @Test func aSlowSnapshotReadStillEndsAtTheDeadline() async {
+        let calls = CpBrainCommandCalls(send: { _, _, _, _ in .accepted(requestId: Self.requestId) },
+                                        snapshotJson: {
+            try await Task.sleep(for: .seconds(60))
+            return Data()
+        })
+        let started = Date()
+        let result = await CpBrainCommandRun.run(.action("join")!, target: nil, requestId: Self.requestId,
+                                                 calls: calls, window: 0.5, sleep: { _ in })
+        #expect(result == .failed(CpBrainCommandText.timeout))
+        #expect(Date().timeIntervalSince(started) < 5)
+    }
+
+    @Test func theDeadlineIsFifteenSeconds() {
+        #expect(CpBrainCommandRun.ackWindow == 15)
+        #expect(CpBrainCommandRun.pollInterval == 1)
+    }
+
+    /// M1: a cancelled command stops polling at once.
+    @Test func aCancelledRunStopsPolling() async {
+        let calls = FakeBrain(polls: Array(repeating: running(), count: 10_000))
+        let task = Task {
+            await CpBrainCommandRun.run(.action("join")!, target: nil, requestId: Self.requestId, calls: calls.calls,
+                                        sleep: { _ in await Task.yield() })
+        }
+        task.cancel()
+        let started = Date()
+        _ = await task.value
+        #expect(Date().timeIntervalSince(started) < 5)
+        #expect(await calls.polls < 10_000)
+    }
+
+    /// I5: a POST whose answer was lost may still have reached the brain: its row is looked for.
+    @Test func aLost202IsLookedForInTheSnapshot() async {
+        let calls = FakeBrain(reply: .failure(HaError("The network connection was lost.")),
+                              polls: [running(), outcome("finished")])
+        #expect(await run(.action("join")!, calls: calls) == .done)
+    }
+
+    @Test func aLost202NeverSeenIsTheTimeout() async {
+        let calls = FakeBrain(reply: .failure(HaError("The network connection was lost.")), polls: [])
+        let clock = FakeClock(Self.t0)
+        let result = await CpBrainCommandRun.run(.action("join")!, target: nil, requestId: Self.requestId,
+                                                 calls: calls.calls, clock: { clock.now }, sleep: { clock.advance($0) })
+        #expect(result == .failed(CpBrainCommandText.timeout))
+        #expect(await calls.polls == 15)
+    }
+
+    @Test func aRefusedBrainIsNotPolled() async {
+        let calls = FakeBrain(reply: .failure(HaError(HaBrainText.unreachable, code: 503)), polls: [outcome("finished")])
+        #expect(await run(.action("join")!, calls: calls) == .failed(HaBrainText.unreachable))
+        #expect(await calls.polls == 0)
+    }
+
     @Test func noOutcomeIn15SecondsIsTheTimeout() async {
         let calls = FakeBrain(polls: Array(repeating: running(), count: 40))
         let clock = FakeClock(Self.t0)
@@ -143,9 +217,8 @@ import Testing
         (HaBrainCommandReply.watchOnly, "Watch-only: the brain won’t act on your account yet"),
         (.noLocation, "Choose a location on the Hearth Brain page first"),
         (.tooMany, "Too many requests — try again in a moment"),
-        (.offerChanged, "The offer changed — check the card and try again"),
         (.refused("not-signed-in"), CpBrainText.brainSignedOut),
-        (.refused("offer-changed"), "The offer changed — check the card and try again"),
+        (.refused("offer-changed"), HaBrainText.commandRefused),
         (.refused("run-active"), HaBrainText.commandRefused),
         (.refused("minutes must be 15, 30 or 60"), HaBrainText.commandRefused),
     ])
@@ -161,7 +234,6 @@ import Testing
         (HaError(HaBrainText.notInstalled, code: 404), HaBrainText.unreachable),
         (HaError(HaBrainText.brainError, code: 502), HaBrainText.unreachable),
         (HaError("Signed out: sign in again", code: 401), CpBrainText.haSignIn),
-        (HaError("The network connection was lost."), HaBrainText.unreachable),
     ])
     func noBrainToAskNeverShowsACodeOrFallsBack(error: HaError, copy: String) async {
         let calls = FakeBrain(reply: .failure(error), polls: [])
@@ -389,6 +461,36 @@ import Testing
         #expect(try #require(store.current(scope: Self.scope)).applied(to: display, now: later) == display)
     }
 
+    /// I5: a command that timed out on the phone but finished on the brain is cleared by the next
+    /// brain read; one the brain failed shows the brain's (safe) note.
+    @Test func theNextReadSettlesATimedOutCommand() throws {
+        let folder = Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Self.feedbackStore(folder)
+        try store.begin(scope: Self.scope, command: "accept", requestId: Self.requestId, at: Self.t0)
+        try store.finish(requestId: Self.requestId, result: .failed(CpBrainCommandText.timeout), at: Self.t0)
+        try store.reconcile(with: Self.rows("running"), at: Self.t0.addingTimeInterval(30))
+        #expect(store.current(scope: Self.scope)?.failure == CpBrainCommandText.timeout, "still running: kept")
+        try store.reconcile(with: Self.rows("finished", id: "11111111-2222-4333-8444-555555555555"),
+                            at: Self.t0.addingTimeInterval(40))
+        #expect(store.current(scope: Self.scope) != nil, "another request's row")
+        try store.reconcile(with: Self.rows("finished"), at: Self.t0.addingTimeInterval(60))
+        #expect(store.current(scope: Self.scope) == nil, "it worked: no \"Didn't accept\"")
+    }
+
+    @Test(arguments: [("ChargePoint said no", "ChargePoint said no"), ("Got 503", CpBrainCommandText.notDone)])
+    func theNextReadShowsHowTheBrainEndedIt(note: String, shown: String) throws {
+        let folder = Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Self.feedbackStore(folder)
+        try store.begin(scope: Self.scope, command: "accept", requestId: Self.requestId, at: Self.t0)
+        try store.finish(requestId: Self.requestId, result: .failed(CpBrainCommandText.timeout), at: Self.t0)
+        try store.reconcile(with: Self.rows("failed", note: note), at: Self.t0.addingTimeInterval(60))
+        let feedback = try #require(store.current(scope: Self.scope))
+        #expect(feedback.failure == shown)
+        #expect(feedback.endedAt == Self.t0.addingTimeInterval(60))
+    }
+
     @Test func aFinishedCommandLeavesNoFeedback() throws {
         let folder = Self.folder()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -481,12 +583,16 @@ import Testing
     private func running() -> FakeBrain.Poll { outcome("running") }
 
     private func outcome(_ word: String, note: String? = nil, id: String = Self.requestId) -> FakeBrain.Poll {
+        .body(String(decoding: Self.rows(word, note: note, id: id), as: UTF8.self))
+    }
+
+    /// A snapshot body whose `requests` holds one row.
+    static func rows(_ word: String, note: String? = nil, id: String = requestId) -> Data {
         var row: [String: Any] = ["id": id, "outcome": word, "source": "iphone", "command": "accept",
                                   "title": "Accept", "steps": [], "at": "2026-12-08T09:00:00-08:00"]
         row["note"] = note ?? NSNull()
         let body: [String: Any] = ["now": "2026-12-08T09:00:00-08:00", "requests": [row]]
-        let data = (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
-        return .body(String(decoding: data, as: UTF8.self))
+        return (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
     }
 
     /// A snapshot body with the brain's phone view for `state` and its `target`.

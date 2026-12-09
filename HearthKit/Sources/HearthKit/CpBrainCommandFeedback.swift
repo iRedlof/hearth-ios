@@ -20,6 +20,16 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     public let failure: String?
     public let done: Bool
 
+    /// How the brain's `requests` row says this command ended; self when it is not there or still
+    /// running. A command the phone gave up on (a timeout, a lost answer) is settled this way.
+    func settled(by data: Data, at date: Date) -> CpBrainCommandFeedback {
+        switch CpBrainRequestRow.outcome(of: requestId, in: data) {
+        case nil, .running?: self
+        case .finished?: ended(.done, at: date)
+        case .ended(let note)?: ended(.failed(CpBrainRequestRow.ownerLine(note)), at: date)
+        }
+    }
+
     func ended(_ result: CpBrainCommandResult, at date: Date) -> CpBrainCommandFeedback {
         let failure: String? = if case .failed(let line) = result { line } else { nil }
         return CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId, startedAt: startedAt,
@@ -68,6 +78,17 @@ public struct CpBrainCommandFeedbackStore: Sendable {
         let record = CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId, startedAt: date,
                                             endedAt: nil, failure: nil, done: false)
         try storage.update { _ in try JSONEncoder().encode(record) }
+    }
+
+    /// Brings the showing command in line with a brain answer (`settled(by:at:)`): one the phone
+    /// timed out on but the brain finished is cleared, and one it failed shows its note.
+    public func reconcile(with data: Data, at date: Date) throws {
+        try storage.update { stored in
+            guard let stored, let record = try? JSONDecoder().decode(CpBrainCommandFeedback.self, from: stored),
+                  !record.done else { return nil }
+            let settled = record.settled(by: data, at: date)
+            return settled == record ? nil : try JSONEncoder().encode(settled)
+        }
     }
 
     /// A command ended. Only the command that is showing is changed; a later one keeps its place.

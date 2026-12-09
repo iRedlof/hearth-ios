@@ -162,7 +162,6 @@ import FoundationNetworking
          HaBrainCommandReply.accepted(requestId: "0b7c6a52-3f0e-4c1a-9d6e-2a8f1e4b5c90")),
         (409, #"{"error":"watch-only"}"#, .watchOnly),
         (409, #"{"error":"no-location"}"#, .noLocation),
-        (409, #"{"error":"offer-changed"}"#, .offerChanged),
         (409, #"{"error":"run-active"}"#, .refused("run-active")),
         (429, #"{"error":"Too many commands waiting; try again shortly"}"#, .tooMany),
         (400, #"{"error":"Invalid command"}"#, .refused("Invalid command")),

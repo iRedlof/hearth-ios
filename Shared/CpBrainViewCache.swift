@@ -36,7 +36,14 @@ enum CpBrainViewCache {
     static func read() async -> CpBrainReadResult? {
         guard let context = HaConfigStore.context(), let config = context.config,
               let session = CpBrainModeCache.session else { return nil }
-        let result = await session.read(scope: context.scope, calls: CpBrainModeCache.calls(HaClient(config)))
+        let calls = CpBrainModeCache.calls(HaClient(config))
+        // Each brain answer also settles a command the phone gave up on (a timeout, a lost 202).
+        let settling = CpBrainCalls(probe: calls.probe, configJson: calls.configJson, snapshotJson: {
+            let data = try await calls.snapshotJson()
+            CpBrainCommands.settle(with: data)
+            return data
+        })
+        let result = await session.read(scope: context.scope, calls: settling)
         logger.info("brain read \(result.map { $0.failure ?? "ok" } ?? "left brain mode", privacy: .public)")
         return result
     }
