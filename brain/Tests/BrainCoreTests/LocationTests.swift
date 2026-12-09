@@ -201,7 +201,10 @@ import Testing
         #expect(h.runtime.stub.requests.isEmpty)
     }
 
-    static let edgePoints = ["?lat=90&lon=180", "?lat=-90&lon=-180", "?lat=0&lon=0", "?lat=-33.86785&lon=151.20732"]
+    /// Home Assistant's zone coordinates carry full double precision (14 to 17 decimals).
+    static let edgePoints = ["?lat=90&lon=180", "?lat=-90&lon=-180", "?lat=0&lon=0", "?lat=-33.86785&lon=151.20732",
+                             "?lat=37.39616725999289&lon=-122.07576702638931",
+                             "?lat=0.12345678901234567&lon=-0.12345678901234567"]
 
     @Test(arguments: edgePoints) func pointsAtTheLimitsAreSearched(_ query: String) async throws {
         let h = try await Self.harness(stations: Self.empty)
@@ -752,4 +755,66 @@ final class RunTaskBox: @unchecked Sendable {
     private let lock = NSLock()
     private var kept: Task<Void, Error>?
     var task: Task<Void, Error>? { get { lock.withLock { kept } } set { lock.withLock { kept = newValue } } }
+}
+
+/// Real public-map replies, parsed on the platform the brain runs on (Linux in CI).
+@Suite struct PublicMapReplyTests {
+    @Test func aRealPublicMapReplyIsAStationList() async throws {
+        let stations = try cpOwnedStations(PublicMapFixtures.mountainView)
+        #expect(stations.count == 4)
+        let h = try await LocationTests.harness(stations: PublicMapFixtures.mountainView)
+        defer { h.cleanup() }
+        let search = await h.runtime.runtime.discoverLocations(lat: 37.3943, lon: -122.0790)
+        guard case .found(let offers) = search else {
+            Issue.record("not found: \(search)")
+            return
+        }
+        #expect(!offers.isEmpty)
+    }
+}
+
+/// ChargePoint's own data: one malformed or repeated station never sinks a search, and a reply
+/// that is not a station list says why in the log (its shape only, never a value).
+@Suite struct PublicStationListTests {
+    static let mixed = #"{"map_data":{"stations":["#
+        + #"{"device_id":101,"lat":37.4010,"lon":-122.0310,"name1":"MG1","name2":"","address1":"1 Main St"},"#
+        + #"{"device_id":0,"lat":37.4011,"lon":-122.0311,"name1":"MG1","name2":"","address1":"1 Main St"},"#
+        + #"{"device_id":103,"lat":"37.4","lon":-122.0311,"name1":"MG1","name2":"","address1":"1 Main St"},"#
+        + #"{"device_id":101,"lat":37.4010,"lon":-122.0310,"name1":"MG1","name2":"","address1":"1 Main St"},"#
+        + #"{"device_id":102,"lat":37.4012,"lon":-122.0312,"name1":"MG1","name2":"","address1":"1 Main St"},"#
+        + #"{"device_id":104,"lat":95.0,"lon":-122.0312,"name1":"MG1","name2":"","address1":"1 Main St"},"#
+        + #""not a station"]}}"#
+
+    @Test func oneMalformedOrRepeatedStationDoesNotSinkTheSearch() async throws {
+        let h = try await LocationTests.harness(stations: Self.mixed)
+        defer { h.cleanup() }
+        let found = try await h.test { client in try await LocationTests.discover(client) }
+        #expect(found.map(\.deviceIds) == [[101, 102]])
+        #expect(h.allLogs.contains { $0.contains("5 of 7 stations in the reply were malformed or repeated; skipped") })
+    }
+
+    /// Every station malformed is not an empty area: ChargePoint is unavailable.
+    @Test func aListOfOnlyMalformedStationsIsUnavailable() async throws {
+        let h = try await LocationTests.harness(stations: #"{"map_data":{"stations":[{"device_id":-1,"lat":1,"lon":1}]}}"#)
+        defer { h.cleanup() }
+        #expect(await h.runtime.runtime.discoverLocations(lat: 37.4, lon: -122.03) == .unavailable)
+    }
+
+    static let notLists: [(body: String, detail: String)] = [
+        (#"{"map_data":{"blocks":[]}}"#, "map_data.stations: expected array of objects, absent"),
+        (#"{"map_data":{"stations":"SECRET-value-123"}}"#, "map_data.stations: expected array of objects, string"),
+        (#"{"map_data":{"stations":null}}"#, "map_data.stations: expected array of objects, null"),
+        (#"{"error":"SECRET-value-123"}"#, "root: provider error present"),
+        ("<html>SECRET-value-123</html>", "HTML page"),
+    ]
+
+    @Test(arguments: notLists.indices) func aReplyThatIsNotAStationListSaysWhy(_ index: Int) async throws {
+        let (body, detail) = Self.notLists[index]
+        let h = try await LocationTests.harness(stations: body)
+        defer { h.cleanup() }
+        #expect(await h.runtime.runtime.discoverLocations(lat: 37.4, lon: -122.03) == .unavailable)
+        let line = try #require(h.allLogs.first { $0.contains("the reply is not a station list") }, "\(body)")
+        #expect(line.contains(detail), "\(line)")
+        #expect(!line.contains("SECRET"))
+    }
 }

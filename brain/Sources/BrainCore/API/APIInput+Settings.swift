@@ -14,9 +14,9 @@ extension APIInput {
     static let alertsRule = "alerts must name offer, accepted, snoozed, second or move, each true or false"
     static let latRule = "lat must be a number from -90 to 90"
     static let lonRule = "lon must be a number from -180 to 180"
-    /// Up to 3 whole digits and 12 decimals (well under a millimetre), an optional leading minus;
-    /// no exponent, hex, sign, spaces, `nan` or `inf`.
-    nonisolated(unsafe) static let coordinateShape = #/-?[0-9]{1,3}(\.[0-9]{1,12})?/#
+    /// Up to 3 whole digits and 17 decimals (a double's full precision, as Home Assistant's zones
+    /// carry it), an optional leading minus; no exponent, hex, sign, spaces, `nan` or `inf`.
+    nonisolated(unsafe) static let coordinateShape = #/-?[0-9]{1,3}(\.[0-9]{1,17})?/#
 
     /// The point to search around: `lat` in -90...90 and `lon` in -180...180, each given once,
     /// finite, in plain decimal.

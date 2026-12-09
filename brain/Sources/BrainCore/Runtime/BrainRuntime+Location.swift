@@ -145,10 +145,18 @@ extension BrainRuntime {
         case .unreachable(let reason): await log.warning("\(what): ChargePoint \(reason)"); return .failed
         case .cancelled: return .failed
         }
-        do {
-            return .stations(try cpOwnedStations(body))
-        } catch {
-            await log.warning("\(what): the reply is not a station list")
+        switch PublicStationList.parse(body) {
+        case .success(let parsed):
+            if parsed.skipped > 0 {
+                await log.warning("\(what): \(parsed.skipped) of \(parsed.total) stations in the reply were malformed "
+                    + "or repeated; skipped")
+            }
+            return .stations(parsed.stations)
+        case .failure(.notAList(let detail)):
+            await log.warning("\(what): the reply is not a station list (\(detail))")
+            return .failed
+        case .failure(.noUsableStation(let total)):
+            await log.warning("\(what): none of the \(total) stations in the reply is usable")
             return .failed
         }
     }
