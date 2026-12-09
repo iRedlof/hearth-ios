@@ -1,0 +1,208 @@
+import APNSCore
+import Foundation
+
+/// The brain's pushes to the owner's iPhone (Phase 3b): the registered tokens
+/// (`/data/push-tokens.json`), the APNs key (`/data/apns-key.json`), one APNs client per
+/// environment, and a queue sent one push at a time (`PushCenter+Send.swift`).
+///
+/// It holds no ChargePoint transport and reads no ChargePoint state: what to push is decided by
+/// the runtime (`BrainRuntime+Push.swift`) from what it already read, so a push can never cause a
+/// ChargePoint call. Every token and the key's PEM are registered with the `SecretRegistry`
+/// before they are kept, so the redactor masks them everywhere.
+public actor PushCenter {
+    let tokensFile: URL
+    let keyFile: URL
+    let secrets: SecretRegistry
+    let store: EventStore
+    let log: BrainLog
+    let clock: any BrainClock
+    let clients: ApnsClients
+    /// The pause between retries (a seam: tests do not wait).
+    let pause: @Sendable (Duration) async throws -> Void
+    let directorySync: OwnerOnlyFile.DirectorySync
+
+    private var loaded = false
+    var book = PushBook()
+    var key: ApnsKey?
+    /// One client per environment, made on first use, for `key`.
+    var live: [PushEnvironment: any APNSClientProtocol] = [:]
+    var queue: [PushJob] = []
+    /// When each token was last sent to, within the rate window.
+    var sends: [String: [Date]] = [:]
+    /// Tokens APNs asked to slow down (429), until when.
+    var heldUntil: [String: Date] = [:]
+    var draining = false
+    /// The last "nothing sent because" line, logged once until the reason changes.
+    var lastSkip: String?
+    private let wakes: AsyncStream<Void>
+    private let wake: AsyncStream<Void>.Continuation
+
+    init(directory: URL, secrets: SecretRegistry, store: EventStore, log: BrainLog, clock: any BrainClock,
+                clients: ApnsClients = .production,
+                pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+                directorySync: @escaping OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync) {
+        tokensFile = directory.appendingPathComponent("push-tokens.json")
+        keyFile = directory.appendingPathComponent("apns-key.json")
+        self.secrets = secrets
+        self.store = store
+        self.log = log
+        self.clock = clock
+        self.clients = clients
+        self.pause = pause
+        self.directorySync = directorySync
+        (wakes, wake) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+    }
+
+    // MARK: - What is registered
+
+    public var status: PushStatus {
+        get async {
+            await ensureLoaded()
+            return PushStatus(configured: key != nil, devices: book.devices.count)
+        }
+    }
+
+    func device(_ id: String?) async -> PushDevice? {
+        await ensureLoaded()
+        return book.device(id)
+    }
+
+    /// The phone that registered last.
+    func newestDevice() async -> PushDevice? {
+        await ensureLoaded()
+        return book.newest
+    }
+
+    /// Keeps `device`'s tokens (replacing its earlier ones; none at all forgets it). The tokens are
+    /// secrets before anything is written or logged.
+    public func register(_ device: PushDevice) async throws {
+        await ensureLoaded()
+        await secrets.add(credentials: device.tokens)
+        let before = book.device(device.deviceId)
+        let next = book.registering(device)
+        try writeBook(next)
+        book = next
+        guard before.map({ !Self.sameTokens($0, device) }) ?? !device.hasNoTokens else { return }
+        if device.hasNoTokens {
+            await log.info("\(device.label) unregistered from pushes")
+        } else {
+            let parts = [device.alertToken.map { _ in "alerts" }, device.pushToStartToken.map { _ in "push-to-start" },
+                         "\(device.activityTokens.count) Live Activity token(s)"].compactMap { $0 }
+            await log.info("Push tokens registered for \(device.label) (\(device.environment.rawValue)): "
+                + parts.joined(separator: ", "))
+        }
+    }
+
+    /// Keeps the owner's APNs key; the clients are made again with it.
+    public func saveKey(_ new: ApnsKey) async throws {
+        await ensureLoaded()
+        await secrets.add(credentials: [new.pem])
+        try OwnerOnlyFile.write(try Self.encoder.encode(new), to: keyFile, directorySync: directorySync)
+        key = new
+        await closeClients()
+        await log.info("APNs key \(new.keyId) saved (team \(new.teamId))")
+    }
+
+    public func forgetKey() async throws {
+        await ensureLoaded()
+        try OwnerOnlyFile.remove(keyFile, directorySync: directorySync)
+        key = nil
+        await closeClients()
+        await log.info("APNs key forgotten; no pushes are sent until it is set again")
+    }
+
+    /// Shuts the APNs clients down (at the brain's stop).
+    public func shutdown() async {
+        await closeClients()
+    }
+
+    // MARK: - The queue
+
+    /// Queues `message` for `deviceId`. A Live Activity update still waiting for the same phone is
+    /// replaced by this newer one; an alert never is.
+    func enqueue(_ message: PushMessage, for deviceId: String) {
+        let replaces = message.supersedable || { if case .liveEnd = message { return true }; return false }()
+        let kept = replaces ? queue.filter { !($0.deviceId == deviceId && $0.message.supersedable) } : queue
+        queue = kept + [PushJob(deviceId: deviceId, message: message)]
+        wake.yield()
+    }
+
+    /// The production loop: sends whatever is queued, then waits for more. Returns when cancelled.
+    public func run() async {
+        for await _ in wakes {
+            if Task.isCancelled { break }
+            await drain()
+        }
+    }
+
+    /// Sends everything queued, one push at a time, oldest first. Tests call it directly.
+    func drain() async {
+        guard !draining else { return }
+        draining = true
+        defer { draining = false }
+        while !queue.isEmpty, !Task.isCancelled {
+            let job = queue.removeFirst()
+            await process(job)
+        }
+    }
+
+    var queued: [PushJob] { queue }
+
+    // MARK: - Files
+
+    static var encoder: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return encoder
+    }
+
+    func writeBook(_ next: PushBook) throws {
+        try OwnerOnlyFile.write(try Self.encoder.encode(PushTokenFile(devices: next.devices)), to: tokensFile,
+                                directorySync: directorySync)
+    }
+
+    /// Reads both files once. A file that does not load is logged and treated as absent: no phone
+    /// (until one registers again), or no key (until the owner sets it again).
+    func ensureLoaded() async {
+        guard !loaded else { return }
+        loaded = true
+        if let file: PushTokenFile = await loadFile(tokensFile, what: "push-tokens.json",
+                                                    fix: "no phone gets pushes until it registers again") {
+            book = file.devices.reduce(PushBook()) { $0.registering($1) }
+            await secrets.add(credentials: book.allTokens)
+        }
+        if let saved: ApnsKey = await loadFile(keyFile, what: "apns-key.json", fix: "set the APNs key again") {
+            await secrets.add(credentials: [saved.pem])
+            key = saved
+        }
+    }
+
+    private func loadFile<T: Decodable>(_ url: URL, what: String, fix: String) async -> T? {
+        do {
+            guard let data = try OwnerOnlyFile.read(url) else { return nil }
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            // The decoding error is not logged: it could quote a token or the key.
+            await log.warning("\(what) could not be read; \(fix)")
+            return nil
+        }
+    }
+
+    private func closeClients() async {
+        let clients = live.values
+        live = [:]
+        for client in clients {
+            do {
+                try await client.shutdown()
+            } catch {
+                await log.warning("An APNs client did not shut down cleanly: \(type(of: error))")
+            }
+        }
+    }
+
+    /// The same tokens and environment (the registration time aside).
+    private static func sameTokens(_ a: PushDevice, _ b: PushDevice) -> Bool {
+        a.environment == b.environment && a.scope == b.scope && a.alertToken == b.alertToken
+            && a.pushToStartToken == b.pushToStartToken && a.activityTokens == b.activityTokens
+    }
+}

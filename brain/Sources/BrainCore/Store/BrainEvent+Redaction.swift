@@ -21,6 +21,8 @@ extension BrainEvent {
             return .requestFinished(id: id, outcome: scrub(outcome), note: scrub(note))
         case let .error(message):
             return .error(scrub(message))
+        case let .push(kind, ok, note):
+            return .push(kind: scrub(kind), ok: ok, note: scrub(note))
         }
     }
 
@@ -35,6 +37,7 @@ extension BrainEvent {
         case .requestStep: "requestStep"
         case .requestFinished: "requestFinished"
         case .error: "error"
+        case .push: "push"
         }
     }
 

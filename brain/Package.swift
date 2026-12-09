@@ -39,6 +39,8 @@ let package = Package(
         // the client inside its own service, not as a ServiceLifecycle service.
         .package(url: "https://github.com/swift-server-community/APNSwift.git", .upToNextMinor(from: "8.0.0"),
                  traits: []),
+        // P256 for checking the owner's APNs key before it is kept (APNSwift signs with it).
+        .package(url: "https://github.com/apple/swift-crypto.git", "3.0.0"..<"6.0.0"),
     ],
     targets: [
         // The kernel clock-error read behind the NTP gate (Swift's Glibc module has no sys/timex.h).
@@ -57,6 +59,7 @@ let package = Package(
             .product(name: "NIOHTTPCompression", package: "swift-nio-extras"),
             .product(name: "APNS", package: "APNSwift"),
             .product(name: "APNSCore", package: "APNSwift"),
+            .product(name: "Crypto", package: "swift-crypto"),
         ]),
         .executableTarget(name: "HearthBrain", dependencies: ["BrainCore"]),
         // Fixtures/ is read from the source tree by the tests (the golden phone views), never bundled.
@@ -71,6 +74,7 @@ let package = Package(
             .product(name: "NIOHTTP1", package: "swift-nio"),
             .product(name: "NIOHTTPCompression", package: "swift-nio-extras"),
             .product(name: "APNSCore", package: "APNSwift"),
+            .product(name: "Crypto", package: "swift-crypto"),
         ], exclude: ["Fixtures"]),
     ]
 )
