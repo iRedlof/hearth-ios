@@ -99,6 +99,8 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     /// The current actionable entry, for acting commands to name (`CommandTarget`); nil while
     /// nothing is actionable.
     public let target: CommandTarget?
+    /// The session `stop` may name (`{sessionId}`); nil unless a stoppable session was read.
+    public let stopTarget: StopTarget?
     /// The saved site's last plug counts (an owner's check or a run's read), dated; nil before any.
     public let plugs: PlugCounts?
     /// When the brain last had a good ChargePoint reading (map or account host); nil before one.
@@ -164,7 +166,7 @@ extension BrainRuntime {
             signInHeldUntil: signInState?.holdUntil, clockSynced: signInState != nil,
             alert: visibleAlert(health: machine?.health) ?? actionAlert, storeProblem: problem,
             settings: settings, run: .from(runRecord, spot: spot), phone: phoneView(at: now),
-            target: currentTarget(), plugs: plugCounts(), lastReadAt: lastReadAt,
+            target: currentTarget(), stopTarget: currentStopTarget(), plugs: plugCounts(), lastReadAt: lastReadAt,
             accountHint: saved.map { AccountHint.mask($0.email) }, historyDays: config.retentionDays,
             clients: clientReads)
     }

@@ -29,7 +29,7 @@ public enum BrainCommandKind: String, Sendable, CaseIterable {
     public static let acting: [BrainCommandKind] = allCases.filter { $0.action != nil }
 
     /// The commands that answer what the owner was shown, so they may name it (`CommandTarget`).
-    public static let targeted: Set<BrainCommandKind> = [.accept, .snooze, .rejoin, .still, .done, .stop]
+    public static let targeted: Set<BrainCommandKind> = [.accept, .snooze, .rejoin, .still, .done]
 
     /// Auto's commands: they arm or disarm the run, and call no ChargePoint endpoint.
     public static let auto: Set<BrainCommandKind> = [.autoOn, .autoOff]
@@ -80,18 +80,14 @@ public struct CommandTarget: Sendable, Equatable {
     public let port: TargetPart<Int>
     /// When the offer's window began (ms), which tells one offer of a charger from the next.
     public let startMs: TargetPart<Int64>
-    /// The charging session (what `stop` stops).
-    public let sessionId: TargetPart<Int64>
 
     public init(phase: String, stationIds: [Int64]? = nil, deviceId: TargetPart<Int64> = .unchecked,
-                port: TargetPart<Int> = .unchecked, startMs: TargetPart<Int64> = .unchecked,
-                sessionId: TargetPart<Int64> = .unchecked) {
+                port: TargetPart<Int> = .unchecked, startMs: TargetPart<Int64> = .unchecked) {
         self.phase = phase
         self.stationIds = stationIds.map { Array(Set($0)).sorted() }
         self.deviceId = deviceId
         self.port = port
         self.startMs = startMs
-        self.sessionId = sessionId
     }
 
     /// Whether `identity` (the preflight read) is still what the owner was shown: the same phase,
@@ -100,9 +96,18 @@ public struct CommandTarget: Sendable, Equatable {
     public func matches(_ identity: CpObservedIdentity) -> Bool {
         guard phase == identity.phase else { return false }
         if let stationIds, stationIds != Array(Set(identity.stationIDs)).sorted() { return false }
+        // The session is not part of an offer's target: `stop` names it in its own (`StopTarget`).
         return deviceId.accepts(identity.deviceID) && port.accepts(identity.port) && startMs.accepts(identity.startMs)
-            && sessionId.accepts(identity.sessionID)
     }
+}
+
+/// What `stop` names: the charging session the owner was shown (`stopTarget` in the snapshot).
+public struct StopTarget: Sendable, Equatable {
+    public let sessionId: Int64
+    public init(sessionId: Int64) { self.sessionId = sessionId }
+
+    /// Whether the preflight read still shows that session.
+    public func matches(_ identity: CpObservedIdentity) -> Bool { identity.sessionID == sessionId }
 }
 
 /// One accepted owner command.
@@ -117,24 +122,28 @@ public struct BrainCommand: Sendable, Equatable {
     public let minutes: Int?
     /// What the owner was shown (`BrainCommandKind.targeted` only); nil from an older client.
     public let target: CommandTarget?
+    /// `stop` only: the session it stops (required).
+    public let stopTarget: StopTarget?
     /// Auto's own steps only (never from the wire): the offer decided on. The preflight must show
     /// the very same offer (`sameTargetKey`, as the iPhone's `validatePreflight`), else nothing is
     /// sent.
     let offer: CpObservedIdentity?
 
     public init(requestId: UUID, source: BrainRequestSource, kind: BrainCommandKind, minutes: Int? = nil,
-                target: CommandTarget? = nil) {
-        self.init(requestId: requestId, source: source, kind: kind, minutes: minutes, target: target, offer: nil)
+                target: CommandTarget? = nil, stopTarget: StopTarget? = nil) {
+        self.init(requestId: requestId, source: source, kind: kind, minutes: minutes, target: target, offer: nil,
+                  stopTarget: stopTarget)
     }
 
     init(requestId: UUID, source: BrainRequestSource, kind: BrainCommandKind, minutes: Int?,
-         target: CommandTarget?, offer: CpObservedIdentity?) {
+         target: CommandTarget?, offer: CpObservedIdentity?, stopTarget: StopTarget? = nil) {
         self.requestId = requestId
         self.source = source
         self.kind = kind
         self.minutes = minutes
         self.target = target
         self.offer = offer
+        self.stopTarget = stopTarget
     }
 }
 

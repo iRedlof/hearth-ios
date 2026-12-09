@@ -55,7 +55,7 @@ struct SnapshotJSON: Encodable {
         case health, watchOnly, clockSynced, alert, nextSignInAt, signInHeldUntil, storeProblem
         case location, acceptMode, run, phone, target
         case capabilities, settings
-        case lastReadAt, account, clients
+        case lastReadAt, account, clients, stopTarget
     }
 
     private struct Totals: Encodable {
@@ -88,12 +88,19 @@ struct SnapshotJSON: Encodable {
         try c.encode(RunJSON(run: dto.run), forKey: .run)
         try c.encodeExplicitly(dto.phone.map(PhoneJSON.init), forKey: .phone)
         try c.encodeExplicitly(dto.target.map(TargetJSON.init), forKey: .target)
+        try c.encodeExplicitly(dto.stopTarget.map { StopTargetJSON(sessionId: $0.sessionId) }, forKey: .stopTarget)
         try c.encode(CapabilitiesJSON.current, forKey: .capabilities)
         try c.encode(SettingsSnapshotJSON(settings: dto.settings, historyDays: dto.historyDays), forKey: .settings)
         try c.encodeExplicitly(dto.lastReadAt, forKey: .lastReadAt)
         try c.encode(AccountJSON(hint: dto.accountHint), forKey: .account)
         try c.encode(ClientsJSON(reads: dto.clients), forKey: .clients)
     }
+}
+
+/// `stop`'s target: `{sessionId}`, the session ChargePoint lets this account stop. Kept apart
+/// from the offer `target`, whose shape the iPhone decodes strictly.
+struct StopTargetJSON: Encodable {
+    let sessionId: Int64
 }
 
 /// The account: `{hint}`, the saved email masked ("r•••@g•••.com"), null with none saved.
@@ -138,7 +145,7 @@ struct ClientsJSON: Encodable {
 struct TargetJSON: Encodable {
     let target: CommandTarget
 
-    private enum CodingKeys: String, CodingKey { case phase, stationIds, deviceId, port, startMs, sessionId }
+    private enum CodingKeys: String, CodingKey { case phase, stationIds, deviceId, port, startMs }
 
     func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -147,7 +154,6 @@ struct TargetJSON: Encodable {
         try encode(target.deviceId, forKey: .deviceId, in: &c)
         try encode(target.port, forKey: .port, in: &c)
         try encode(target.startMs, forKey: .startMs, in: &c)
-        try encode(target.sessionId, forKey: .sessionId, in: &c)
     }
 
     /// An unchecked part is left out; an absent one is an explicit null.

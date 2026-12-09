@@ -94,6 +94,10 @@ public actor BrainRuntime {
     var plugCheck: UUID?
     /// The public station map's block back-off and the owner's hourly budget (`PublicMapGuard`).
     var publicMap = PublicMapGuard()
+    /// A stop ChargePoint took, by its acknowledgement id, while its command still runs.
+    var stopAck: Int64?
+    /// The longest stop's acknowledgement is waited for (wall clock), outside the gate.
+    var stopAckLimit: TimeInterval = StopAck.limit
     /// When the brain last had a good ChargePoint reading (the map or account host answered).
     var lastReadAt: Date?
     /// When each client last read the snapshot (`GET /v1/snapshot?client=`), in memory only.

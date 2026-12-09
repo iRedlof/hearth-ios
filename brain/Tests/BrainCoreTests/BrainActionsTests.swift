@@ -511,7 +511,8 @@ import Testing
     /// Receives `kind` (the durable receive), runs it and returns its row.
     private func run(_ h: RuntimeHarness, _ kind: BrainCommandKind, minutes: Int? = nil,
                      sourceLocation: SourceLocation = #_sourceLocation) async throws -> RequestRow {
-        let command = BrainCommand(requestId: UUID(), source: .dashboard, kind: kind, minutes: minutes)
+        let command = BrainCommand(requestId: UUID(), source: .dashboard, kind: kind, minutes: minutes,
+                                   stopTarget: kind == .stop ? StopTarget(sessionId: PhoneStub.sessionId) : nil)
         #expect(try await h.runtime.acceptCommand(command), sourceLocation: sourceLocation)
         await h.runtime.runCommand(command)
         let rows = try await h.store.requests(filter: "all", limit: 50)

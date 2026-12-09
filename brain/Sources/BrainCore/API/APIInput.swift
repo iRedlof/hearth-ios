@@ -25,12 +25,14 @@ struct CommandInput {
     let requestId: UUID?
     let minutes: Int?
     let target: CommandTarget?
+    let stopTarget: StopTarget?
     let problem: String?
 
     /// The command to run; nil while `problem` stands.
     var command: BrainCommand? {
         guard problem == nil, let source, let requestId else { return nil }
-        return BrainCommand(requestId: requestId, source: source, kind: kind, minutes: minutes, target: target)
+        return BrainCommand(requestId: requestId, source: source, kind: kind, minutes: minutes, target: target,
+                            stopTarget: stopTarget)
     }
 }
 
@@ -55,14 +57,15 @@ enum APIInput {
             .flatMap { BrainAPIPolicy.commandSources.contains($0) ? $0 : nil }
         let requestId = (object["requestId"] as? String).flatMap(UUID.init(uuidString:))
         let minutes = commandMinutes(object["minutes"], kind: kind)
-        var target = commandTarget(object["target"], kind: kind)
-        // Stop ends a session for good: it must name the one the owner was shown.
-        if kind == .stop, target.value == nil, target.problem == nil { target = (nil, targetRequired) }
+        // Stop ends a session for good: it must name the one the owner was shown, in its own
+        // target shape (`stopTarget`), never an offer's.
+        let target: Field<CommandTarget> = kind == .stop ? (nil, nil) : commandTarget(object["target"], kind: kind)
+        let stop: Field<StopTarget> = kind == .stop ? stopTarget(object["target"]) : (nil, nil)
         let problem = source == nil ? "source must be iphone or dashboard"
             : requestId == nil ? "requestId must be a UUID"
-            : minutes.problem ?? target.problem
+            : minutes.problem ?? target.problem ?? stop.problem
         return .success(CommandInput(kind: kind, source: source, requestId: requestId, minutes: minutes.value,
-                                     target: target.value, problem: problem))
+                                     target: target.value, stopTarget: stop.value, problem: problem))
     }
 
     static func credentials(from request: Request) async -> Result<CpCredentials, InputRefusal> {

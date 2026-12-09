@@ -8,10 +8,18 @@ extension APIInput {
     static let minutesOnlySnooze = "minutes is only for snooze"
     static let targetRule = "target must name a waitlist phase, and stationIds (at most "
         + "\(CommandTarget.maxStations) whole numbers), deviceId (a whole number or null) or both; "
-        + "port, startMs and sessionId are whole numbers or null"
-    static let targetOnlyOffers = "target is only for accept, snooze, rejoin, still, done and stop"
-    static let targetRequired = "stop needs a target: the session it stops"
-    static let targetKeys: Set<String> = ["phase", "stationIds", "deviceId", "port", "startMs", "sessionId"]
+        + "port and startMs are whole numbers or null"
+    static let targetOnlyOffers = "target is only for accept, snooze, rejoin, still and done"
+    static let stopTargetRule = "stop needs target {sessionId}: the charging session it stops"
+
+    /// `stop`'s target, kept apart from an offer's: exactly `{"sessionId": n}`, n a positive whole
+    /// number (the snapshot's `stopTarget`). Missing, null or anything else is the rule.
+    static func stopTarget(_ raw: Any?) -> Field<StopTarget> {
+        guard let object = raw as? [String: Any], Set(object.keys) == ["sessionId"],
+              let raw = object["sessionId"], let id = positiveId(raw) else { return (nil, stopTargetRule) }
+        return (StopTarget(sessionId: id), nil)
+    }
+    static let targetKeys: Set<String> = ["phase", "stationIds", "deviceId", "port", "startMs"]
     /// A ChargePoint waitlist phase: capitals and underscores (`ACCEPT_PENDING`).
     nonisolated(unsafe) static let phaseShape = #/[A-Z][A-Z_]{0,39}/#
 
@@ -37,7 +45,7 @@ extension APIInput {
             return (nil, targetRule)
         }
         let rawIds = object["stationIds"].flatMap { $0 is NSNull ? nil : $0 }
-        guard rawIds != nil || object["deviceId"] != nil || object["sessionId"] != nil else { return (nil, targetRule) }
+        guard rawIds != nil || object["deviceId"] != nil else { return (nil, targetRule) }
         var stationIds: [Int64]?
         if let rawIds {
             guard let list = rawIds as? [Any], list.count <= CommandTarget.maxStations else { return (nil, targetRule) }
@@ -47,10 +55,9 @@ extension APIInput {
         }
         guard let deviceId = part(object["deviceId"], positiveId),
               let port = part(object["port"], { positiveId($0).flatMap { Int(exactly: $0) } }),
-              let startMs = part(object["startMs"], positiveId),
-              let sessionId = part(object["sessionId"], positiveId) else { return (nil, targetRule) }
+              let startMs = part(object["startMs"], positiveId) else { return (nil, targetRule) }
         return (CommandTarget(phase: phase, stationIds: stationIds, deviceId: deviceId, port: port,
-                              startMs: startMs, sessionId: sessionId), nil)
+                              startMs: startMs), nil)
     }
 
     /// One nullable part: left out is unchecked, null is absent; nil when the value is not valid.

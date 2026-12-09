@@ -13,12 +13,10 @@ import HearthCore
 final class CpReplyTap: @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: (data: Data, response: HTTPURLResponse)?
-    private var firstRecorded: (data: Data, response: HTTPURLResponse)?
     private var handedOver = false
 
     var reply: (data: Data, response: HTTPURLResponse)? { lock.withLock { recorded } }
-    /// The first reply, when the call made several (stop, then its acknowledgement).
-    var first: (data: Data, response: HTTPURLResponse)? { lock.withLock { firstRecorded } }
+
     /// Whether the request was handed to the transport. False only when it provably never left
     /// (it could not be built): an action with no reply is then refused, never uncertain
     /// (`CpActionDelivery.neverLeft`).
@@ -32,10 +30,7 @@ final class CpReplyTap: @unchecked Sendable {
             if let cookie { sent.setValue(cookie.isEmpty ? nil : cookie, forHTTPHeaderField: "Cookie") }
             lock.withLock { handedOver = true }
             let (data, response) = try await base(sent)
-            lock.withLock {
-                recorded = (data, response)
-                if firstRecorded == nil { firstRecorded = (data, response) }
-            }
+            lock.withLock { recorded = (data, response) }
             return (data, response)
         }
     }

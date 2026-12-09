@@ -224,20 +224,26 @@ enum BrainPhone {
         return PhoneReading(observation: observation, observedAt: now)
     }
 
-    /// The entry the owner is shown, as an acting command names it (`CommandTarget`): built from
-    /// the same identity the preflight compares (`CommandTarget.matches`), with the charger, port,
-    /// offer start and session always named (null when ChargePoint names none). Nil only when
-    /// nothing is actionable: no live queue entry naming a charger, and no session this account
-    /// may stop. More station ids than a command may carry are not named (null).
+    /// The entry the owner is shown, as an acting command names it (`CommandTarget`, exactly the
+    /// five keys of 0.2.3 that the iPhone's `HaBrainTarget` reads): built from the same identity
+    /// the preflight compares (`CommandTarget.matches`), with the charger, port and offer start
+    /// always named (null when ChargePoint names none). Nil when nothing is actionable: not in
+    /// line, or no live entry naming a charger. More station ids than a command may carry are not
+    /// named (null). A session is never part of it (`stopTarget`).
     static func target(_ reading: PhoneReading) -> CommandTarget? {
         let identity = reading.observation.identity
-        // A queue entry naming a charger, or a session this account may stop (the Stop key).
-        let stoppable = identity.sessionID != nil && reading.observation.provider.charging?.canStop == true
-        guard stoppable || (identity.queued && cpHasActionableQueue(reading.observation)) else { return nil }
+        guard identity.queued, cpHasActionableQueue(reading.observation) else { return nil }
         let ids = Array(Set(identity.stationIDs)).sorted()
         return CommandTarget(phase: identity.phase, stationIds: ids.count <= CommandTarget.maxStations ? ids : nil,
                              deviceId: TargetPart(identity.deviceID), port: TargetPart(identity.port),
-                             startMs: TargetPart(identity.startMs), sessionId: TargetPart(identity.sessionID))
+                             startMs: TargetPart(identity.startMs))
+    }
+
+    /// The session `stop` may name (`stopTarget`): one ChargePoint lets this account stop.
+    static func stopTarget(_ reading: PhoneReading) -> StopTarget? {
+        guard let session = reading.observation.identity.sessionID,
+              reading.observation.provider.charging?.canStop == true else { return nil }
+        return StopTarget(sessionId: session)
     }
 
     /// The reading with the checked plug counts in it, when it has none of its own and its card

@@ -43,14 +43,29 @@ extension BrainRuntime {
     /// Runs an accepted command under the gate and finishes its row: an acting command through
     /// `perform`, then what it means for the run (`followCommand`); `autoOn` / `autoOff` through
     /// `setAuto`. Auto takes no step while an owner command waits (`AutoState.ownerPending`).
+    ///
+    /// A stop ChargePoint took is finished outside the gate: its acknowledgement is polled for at
+    /// most `stopAckLimit` (`awaitStopAck`), so the gate is held for one stopSession call only.
     public func runCommand(_ command: BrainCommand) async {
-        await exclusively {
+        let ack: Int64? = await exclusively {
             // The location a join is sent for: its run starts only while it is still the saved one.
             let location = settings.location
+            stopAck = nil
             let outcome = BrainCommandKind.auto.contains(command.kind) ? await setAuto(command) : await perform(command)
+            if command.kind == .stop, case .finished = outcome, let ack = stopAck {
+                stopAck = nil
+                return ack
+            }
             await finishRequest(command.requestId, outcome)
             await tellOutcome(command, outcome)
             await followCommand(command, outcome, location: location)
+            ownerCommandDone(command)
+            return nil
+        }
+        if let ack {
+            let outcome = await awaitStopAck(ack, requestId: command.requestId)
+            await finishRequest(command.requestId, outcome)
+            await tellOutcome(command, outcome)
             ownerCommandDone(command)
         }
         wakeEarly()
@@ -74,6 +89,7 @@ extension BrainRuntime {
         actionPreflight = nil
         guard let action = command.kind.action else { return .failed(ActionNotes.notAction) }
         guard actsAllowed else { return await refuseWatchOnly(command) }
+        if action == .stop, command.stopTarget == nil { return .failed(APIInput.stopTargetRule) }
         var snoozeSeconds = CP_AUTO_SNOOZE_SECONDS
         if action == .snooze {
             guard let minutes = command.minutes, BrainCommand.snoozeMinutes.contains(minutes) else {
@@ -126,6 +142,9 @@ extension BrainRuntime {
             }
             if let offer = command.offer, offer.sameTargetKey != observation.identity.sameTargetKey {
                 return .failed(ActionNotes.offerChanged)
+            }
+            if let stop = command.stopTarget, !stop.matches(observation.identity) {
+                return .failed(ActionNotes.sessionChanged)
             }
             actionPreflight = observation.identity
             // The iPhone's gate: a live entry naming a charger (stop needs a session instead, as on
@@ -272,25 +291,34 @@ extension BrainRuntime {
             return (.refused(CP_ACTION_NOT_SENT), nil)
         }
         let tap = CpReplyTap()
-        let client = CpClient(token: token, userId: userId, transport: tap.wrapping(transport, cookie: session.jar.header))
+        let tapped = tap.wrapping(transport, cookie: session.jar.header)
+        let client = CpClient(token: token, userId: userId, transport: tapped)
         let started = ContinuousClock.now
         var failure: Error?
         do {
-            try await call.send(client)
+            if let raw = call.raw {
+                _ = try await tapped(try raw(token))
+            } else {
+                try await call.send(client)
+            }
         } catch {
             // Classified from the raw reply below; `CpClient`'s own error text is not needed.
             failure = error
         }
         let ms = cpElapsedMs(since: started)
         if tap.started { actionCallSent = true }
-        // Stop is judged on its own stopSession reply (the first); the acknowledgement polls after.
-        let reply = call.action == .stop ? tap.first : tap.reply
-        if let last = tap.reply { await absorbCookies(from: last.response) }
+        let reply = tap.reply
+        if let reply { await absorbCookies(from: reply.response) }
         let code = reply?.response.statusCode
         var verdict = cpClassifyActionReply(call.action, status: code, body: reply?.data,
                                             delivery: tap.started ? .mayHaveReached : .neverLeft)
-        // Sent and taken, but ChargePoint never acknowledged it (the iPhone's rule): uncertain.
-        if call.action == .stop, case .confirmed = verdict, failure != nil { verdict = .uncertain(CP_ACTION_UNCERTAIN) }
+        // A stop ChargePoint took names the acknowledgement to poll for (outside the gate); one
+        // with no such id cannot be confirmed: uncertain at once (the iPhone's rule).
+        if call.action == .stop, case .confirmed = verdict {
+            if let ack = reply.flatMap({ StopAck.id(in: $0.data) }) { stopAck = ack } else {
+                verdict = .uncertain(CP_ACTION_UNCERTAIN)
+            }
+        }
         let blocked = reply.map { $0.response.statusCode == 403 && cpIsDataDomeBlock(data: $0.data, response: $0.response) }
         await record(blocked == true ? .callBlocked(host: call.host, name: call.name, ms: ms)
             : .call(host: call.host, name: call.name, code: code, ms: ms), at: clock.now())
