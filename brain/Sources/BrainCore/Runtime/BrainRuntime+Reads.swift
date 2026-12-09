@@ -13,7 +13,8 @@ extension BrainRuntime {
         await perform(await drive(at: now) { $0.machine.scheduledSignInDue(at: now) })
     }
 
-    /// Map host `user_status`, every 5 min. A 401 signs in at once and retries the read once on
+    /// Map host `user_status`, every 5 min with no run, and at the run's cadence while one is
+    /// active (`planRunReads`). A 401 signs in at once and retries the read once on
     /// the new session (spec §5.2). A 401 on that retry (the map host refuses even a brand-new
     /// session) starts no second sign-in: it is recorded, and the map read backs off (10, 20, 40,
     /// then 60 min) until a read succeeds, so a broken host cannot burn the hourly cap.
@@ -22,10 +23,10 @@ extension BrainRuntime {
         guard let schedule, schedule.mapDue(at: now), session.isLive else { return }
         self.schedule = schedule.afterMap(at: now)
         let first = await read(.userStatus)
-        guard first == .unauthorized else { return await observe(first) }
+        guard first == .unauthorized else { return await observeAndPlan(first, readAt: now) }
         guard await lapse(.map), !Task.isCancelled else { return }
         let retry = await read(.userStatus)
-        guard retry == .unauthorized else { return await observe(retry) }
+        guard retry == .unauthorized else { return await observeAndPlan(retry, readAt: now) }
         // Ruling R15: back off rather than "sign in at once"; the lockout anti-goal outranks it.
         freshSessionRefusals += 1
         let period = ReadPolicy.mapBackoff(refusals: freshSessionRefusals)
@@ -167,18 +168,50 @@ extension BrainRuntime {
         }
     }
 
-    /// Updates the waitlist the map read shows. In phase 1 a place in line is only ever "seen,
-    /// not owned": shown and logged, never acted on. While in line, the account host's place in
-    /// line is read too (ruling R13), once per map read.
+    private func observeAndPlan(_ outcome: CpReadOutcome, readAt now: Date) async {
+        await observe(outcome)
+        planRunReads(after: outcome, readAt: now)
+    }
+
+    /// Updates the waitlist the map read shows, and hands the reading to Auto (`advanceRun`).
+    /// With no run a place in line is only "seen, not owned": shown and logged, never acted on.
+    /// While in line, the account host's place in line is read too (ruling R13): once per map
+    /// read with no run, and during a run (whose reads are far more frequent) when the state
+    /// changes or at most every `ReadPolicy.mapEvery`.
     func observe(_ outcome: CpReadOutcome) async {
-        guard case .ok(_, let body) = outcome else { return }
+        guard case .ok(_, let body) = outcome else {
+            phone = phone.markedStale()
+            return
+        }
         freshSessionRefusals = 0
+        let now = clock.now()
         var inline: String?
-        if case .inLine = cpWaitlistFrom(body, nil) { inline = await readPlaceInLine() }
+        var placeSkipped = false
+        if case .inLine(_, let state, _, _, _) = cpWaitlistFrom(body, nil) {
+            if placeInLineDue(state: state, at: now) {
+                inline = await readPlaceInLine()
+                auto.placeInLineReadAt = now
+            } else {
+                placeSkipped = true
+            }
+        }
         let next = SeenSpot.from(statusJson: body, inlineJson: inline, previous: spot, at: clock.now())
         if next?.state != spot?.state {
-            await log.info(next.map { "Waitlist seen, not owned: \($0.state)" } ?? "Not in line")
+            let seen = runRecord == nil ? "Waitlist seen, not owned" : "Run waitlist"
+            await log.info(next.map { "\(seen): \($0.state)" } ?? "Not in line")
         }
         spot = next
+        // `try?`: a reply the shared mapping refuses is no state to act on (Auto waits for the
+        // next reading); its reason is not needed and its text could quote the body.
+        let observation = try? cpOwnedObservation(statusJson: body)
+        auto.lastIdentity = observation?.identity
+        auto.lastIdentityAt = now
+        auto.pending = observation
+        await observePhone(statusJson: body, inline: inline, placeSkipped: placeSkipped)
+    }
+
+    private func placeInLineDue(state: String, at now: Date) -> Bool {
+        guard runRecord != nil, let last = auto.placeInLineReadAt, now >= last else { return true }
+        return state != spot?.state || now.timeIntervalSince(last) >= ReadPolicy.mapEvery
     }
 }

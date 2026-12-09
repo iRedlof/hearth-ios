@@ -79,7 +79,7 @@ let runtime = BrainRuntime.production(
     http: http,
     config: BrainRuntimeConfig(dataDirectory: dataDirectory, timeZone: options.timeZone,
                                retentionDays: options.retentionDays, logLevel: options.logLevel,
-                               watchOnlySince: identity.createdAt))
+                               watchOnlySince: identity.createdAt, runCadence: options.runCadence))
 
 let discovery = SupervisorDiscovery.fromEnvironment(environment, host: BrainHost.containerName(),
                                                     secret: secret.value, http: http, log: log)

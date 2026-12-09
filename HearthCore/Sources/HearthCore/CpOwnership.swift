@@ -267,26 +267,13 @@ public struct CpStoreSnapshot: Sendable, Equatable {
 
     /// Without a reading, notQueued is only the existing setup projection, not proof of an empty queue.
     /// Display projection below suppresses provider Join/Resume until an owned reading exists.
+    /// Shared with Hearth Brain (`cpViewState`).
     public var viewState: CpState {
         get throws {
-            let provider = reading?.provider
-            return CpState(signedOut: !session.isSignedIn,
-                account: cpAccount(hasSession: session.hasCredential,
-                    expired: session.expired, joinExpired: joinNeedsSignIn),
-                location: location, now: provider?.availability, waitlist: provider?.waitlist ?? .notQueued,
-                charging: provider?.charging, autoOn: run.armed,
-                floors: provider?.floors ?? [], snoozesLeft: provider?.snoozesLeft)
+            cpViewState(reading: reading?.provider, signedIn: session.isSignedIn,
+                        hasCredential: session.hasCredential, expired: session.expired,
+                        joinExpired: session.joinExpired, location: location, autoOn: run.armed)
         }
-    }
-
-    /// The account host refused Join and there is nothing in line to show instead: the card asks
-    /// for a sign-in. While in line or charging the card keeps showing that (Android `cantJoin`
-    /// only replaces the idle card), since the offer's answers do not need the account host.
-    private var joinNeedsSignIn: Bool {
-        guard session.joinExpired, let provider = reading?.provider else { return session.joinExpired }
-        if provider.charging != nil { return false }
-        if case .inLine = provider.waitlist { return false }
-        return true
     }
 
     /// The plug counts the signed-out card may show: from this account's own read when only joining
@@ -334,32 +321,10 @@ public struct CpStoreSnapshot: Sendable, Equatable {
             display.keys = []
             display.autoControl = run.armed ? .stop : .disabled
         }
-        if let aged = agedPlace(now: now), display.bigAnswer == "#\(aged.place)" {
-            // The line moves. A place nobody has confirmed for this long is not shown as today's.
-            display.bigAnswer = "In line"; display.unit = ""
-            display.sub = "Last checked \(cpClockString(aged.checked))"
-            display.statusDescription = "Place in line not confirmed since \(cpClockString(aged.checked)). Refresh to check."
-        }
-        if let failure {
-            // Keep what failed: show the real reason instead of a generic "Couldn't check".
-            display.stale = true
-            display.sub = failure.presentation.line
-            display.statusDescription = failure.presentation.statusDescription
-        }
-        if providerActionable != nil, reading?.provider.charging == nil,
-           case .inLine(_, _, _, let offer?, _) = reading?.provider.waitlist,
-           offer.untilMs > 0, Double(offer.untilMs) <= now.timeIntervalSince1970 * 1_000 {
-            display.deadline = nil; display.goTo = nil; display.keys = []
-            display.bigAnswer = "—"; display.unit = ""
-            display.railNotes = []; display.sub = "Time\nelapsed"
-            display.statusDescription = "Time elapsed. Refresh to check."
-            if !run.armed { display.autoControl = .disabled }
-        }
-        if providerActionable == false || operation != nil {
-            display.keys = []
-            if display.actionLabel == "Join" { display.actionLabel = "Open"; display.showOpen = false }
-            if !run.armed, session.isSignedIn { display.autoControl = .disabled }
-        }
+        // The reading's own overlays, shared with Hearth Brain (`cpApplyReadingOverlays`).
+        display = cpApplyReadingOverlays(display, reading: reading, failure: failure,
+            providerActionable: providerActionable, operationPending: operation != nil,
+            autoArmed: run.armed, signedIn: session.isSignedIn, now: now)
         if let operation {
             display.working = operation.stage != .uncertain
             if operation.stage == .uncertain {
@@ -400,9 +365,7 @@ public let CP_PLACE_STALE_SECONDS: TimeInterval = 3 * CP_RELOAD_IDLE_SECONDS
 public extension CpStoreSnapshot {
     /// The kept reading's place in line and when it was read, once it is too old to repeat.
     internal func agedPlace(now: Date) -> (place: Int, checked: Date)? {
-        guard let reading, case .inLine(let place?, _, _, _, _) = reading.provider.waitlist,
-              now.timeIntervalSince(reading.observedAt) >= CP_PLACE_STALE_SECONDS else { return nil }
-        return (place, reading.observedAt)
+        cpAgedPlace(reading, now: now)
     }
 
     /// The later moments at which this same stored state reads differently with no new check: an

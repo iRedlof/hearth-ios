@@ -55,6 +55,9 @@ extension BrainRuntime {
         wakeEarly()
     }
 
+    /// Why a run ends when its account goes (new credentials applied, or Forget).
+    static let accountChangedNote = "the ChargePoint account changed"
+
     /// Saves the owner's credentials and returns as soon as they are on disk. Only credentials
     /// that differ from the saved ones reach the machine (`credentialsChanged`, carry-forward item
     /// 7): the loop's next step, woken at once, picks them up and signs in, so the caller never
@@ -117,8 +120,10 @@ extension BrainRuntime {
         }
         saved = loaded.credentials
         // The kept session is the old details' account: it ends before anything else can use it,
-        // during a hold too (the end of the hold signs in with the new ones).
+        // during a hold too (the end of the hold signs in with the new ones). Its phone view goes
+        // with it: the new account shows nothing until its own first map read.
         await dropSessionOfOldCredentials()
+        await resetAccount()
         guard signInState != nil, signInState?.holdUntil == nil else { return }
         await reconcile(at: now, revision: loaded.revision)
     }
@@ -135,6 +140,17 @@ extension BrainRuntime {
         if wasLive {
             await log.info("The ChargePoint session of the earlier details is ended; signing in with the new ones")
         }
+    }
+
+    /// Everything read or kept for the account whose credentials are no longer the saved ones
+    /// goes with it: the waitlist shown, Auto's last reading and per-offer memory, the phone view,
+    /// and the run (run.json is not tied to an account, so an armed run would let Auto answer the
+    /// next account's offers). Called when new credentials are applied (at boot too) and on Forget.
+    func resetAccount() async {
+        spot = nil
+        auto.forgetAccount()
+        phone = PhoneTrack()
+        await finishRun(Self.accountChangedNote)
     }
 
     /// Test seam (see `credentialsReadHook`).
@@ -161,6 +177,7 @@ extension BrainRuntime {
         try await credentials.forget()
         saved = nil
         session = .empty
+        await resetAccount()
         clearSignInAlert()
         do {
             try await landed("session.json") {

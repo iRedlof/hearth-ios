@@ -28,15 +28,33 @@ import Testing
         #expect(h.runtime.stub.actionRequests.isEmpty)
     }
 
-    @Test func autoCommandsAre409NotYet() async throws {
+    /// Auto's commands are queued (202) and run in order; they call no ChargePoint endpoint.
+    @Test func autoCommandsAreQueuedAndRun() async throws {
         let h = try await actingAPI()
         defer { h.cleanup() }
-        for word in ["autoOn", "autoOff"] {
-            let (status, text) = try await post(h, body(word))
-            #expect(status == .conflict)
-            #expect(text == #"{"error":"not-yet"}"#)
-        }
+        let consumer = consume(h)
+        defer { consumer.cancel() }
+        let before = h.runtime.stub.requests.count
+        let on = UUID(), off = UUID()
+        #expect(try await post(h, body("autoOn", id: on.uuidString)).0 == .accepted)
+        #expect(try await post(h, body("autoOff", id: off.uuidString)).0 == .accepted)
+        let refused = try await runQueued(h, on)
+        #expect(refused.outcome == "failed", "the last reading shows no place in line")
+        #expect(refused.note == AutoNotes.notInLine)
+        let offRow = try await runQueued(h, off)
+        #expect(offRow.outcome == "finished")
+        #expect(offRow.note == AutoNotes.alreadyOff)
+        #expect(h.runtime.stub.requests.count == before, "no ChargePoint call")
+    }
+
+    @Test func autoOnWithNoLocationIs409NoLocation() async throws {
+        let h = try await actingAPI(location: nil)
+        defer { h.cleanup() }
+        let (status, text) = try await post(h, body("autoOn"))
+        #expect(status == .conflict)
+        #expect(text == #"{"error":"no-location"}"#)
         #expect(try await rows(h).isEmpty)
+        #expect(try await post(h, body("autoOff")).0 == .accepted, "off needs no location")
     }
 
     @Test func joinWithNoLocationIs409NoLocation() async throws {

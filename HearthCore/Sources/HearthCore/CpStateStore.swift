@@ -451,9 +451,9 @@ public struct CpStateStore: Sendable {
                observation.identity.queueKnown || observation.identity.sessionID != nil {
                 journal.operation = nil
             }
+            // Shared with Hearth Brain (`cpReadingActionable`).
             journal.actionable = journal.operation == nil &&
-                ((observation.identity.queueKnown && selectedQueue(stored, observation: observation)) ||
-                    observation.provider.charging?.canStop == true)
+                cpReadingActionable(observation, hasLocation: stored.location != nil)
             // When idle (no pending operation), roll the action nonce only if the thing the user is
             // acting on changed: keeping it stable across an unchanged read is what lets a drawn
             // button still claim.

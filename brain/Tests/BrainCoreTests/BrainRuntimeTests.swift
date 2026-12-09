@@ -78,7 +78,9 @@ import Testing
 
         let actions = h.stub.requests.filter { StubChargePoint.actions.contains($0.kind) }
         #expect(actions.isEmpty)
-        #expect(Set(h.stub.requests.map(\.kind)).isSubset(of: [.login, .userStatus, .inlineStatus, .profile]))
+        // Reads only: the snoozes-left read is the phone view's (ruling R22).
+        #expect(Set(h.stub.requests.map(\.kind)).isSubset(of: [.login, .userStatus, .inlineStatus, .profile,
+                                                                .snoozeDetail]))
         #expect(h.stub.count(.userStatus) == 288)
         #expect(h.stub.count(.inlineStatus) == 288)
         #expect(h.stub.count(.profile) == 48)

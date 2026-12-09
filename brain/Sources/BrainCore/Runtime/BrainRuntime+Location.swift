@@ -105,13 +105,22 @@ extension BrainRuntime {
     /// a 401 here is not a lapse (there is no session to lapse), and the reply's cookies are not
     /// kept.
     private func readPublicStations(_ bounds: CpBounds) async -> [CpStation]? {
+        if case .stations(let stations) = await publicStations(bounds) { return stations }
+        return nil
+    }
+
+    /// How one public stations call went: its stations, a DataDome block, or nothing usable.
+    enum PublicStationsRead: Sendable { case stations([CpStation]), blocked, failed }
+
+    /// The public stations call behind `readPublicStations`, telling a DataDome block apart.
+    func publicStations(_ bounds: CpBounds) async -> PublicStationsRead {
         let what = "map host · \(LocationPolicy.callName)"
         let request: URLRequest
         do {
             request = try cpPublicStationsRequest(bounds)
         } catch {
             await log.error("\(what): the request could not be built (\(type(of: error)))")
-            return nil
+            return .failed
         }
         await stationsCallHook?()
         let started = ContinuousClock.now
@@ -130,17 +139,25 @@ extension BrainRuntime {
         let body: String
         switch outcome {
         case .ok(_, let text): body = text
-        case .unauthorized: await log.warning("\(what): ChargePoint replied 401"); return nil
-        case .blocked: await log.warning("\(what): blocked by DataDome"); return nil
-        case .refused(let code): await log.warning("\(what): ChargePoint replied \(code)"); return nil
-        case .unreachable(let reason): await log.warning("\(what): ChargePoint \(reason)"); return nil
-        case .cancelled: return nil
+        case .unauthorized: await log.warning("\(what): ChargePoint replied 401"); return .failed
+        case .blocked: await log.warning("\(what): blocked by DataDome"); return .blocked
+        case .refused(let code): await log.warning("\(what): ChargePoint replied \(code)"); return .failed
+        case .unreachable(let reason): await log.warning("\(what): ChargePoint \(reason)"); return .failed
+        case .cancelled: return .failed
         }
-        do {
-            return try cpOwnedStations(body)
-        } catch {
-            await log.warning("\(what): the reply is not a station list")
-            return nil
+        switch PublicStationList.parse(body) {
+        case .success(let parsed):
+            if parsed.skipped > 0 {
+                await log.warning("\(what): \(parsed.skipped) of \(parsed.total) stations in the reply were malformed "
+                    + "or repeated; skipped")
+            }
+            return .stations(parsed.stations)
+        case .failure(.notAList(let detail)):
+            await log.warning("\(what): the reply is not a station list (\(detail))")
+            return .failed
+        case .failure(.noUsableStation(let total)):
+            await log.warning("\(what): none of the \(total) stations in the reply is usable")
+            return .failed
         }
     }
 

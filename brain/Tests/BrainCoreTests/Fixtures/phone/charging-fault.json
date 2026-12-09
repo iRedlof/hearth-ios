@@ -1,0 +1,91 @@
+{
+  "display" : {
+    "account" : "person",
+    "accountName" : "person",
+    "actionLabel" : "Open",
+    "autoControl" : "resume",
+    "autoOn" : false,
+    "bigAnswer" : "Not charging",
+    "checkedAt" : "9:05 AM",
+    "deadline" : "2026-12-08T09:19:00-08:00",
+    "floors" : [
+
+    ],
+    "freeDetail" : [
+
+    ],
+    "goTo" : "MG1 P2",
+    "goToLabel" : "Go to level",
+    "goToLabelIsStatus" : false,
+    "keys" : [
+      {
+        "command" : "still",
+        "label" : "Keep charging"
+      },
+      {
+        "command" : "done",
+        "label" : "I'm done"
+      }
+    ],
+    "railHeadline" : "Not charging",
+    "railNotes" : [
+
+    ],
+    "showOpen" : false,
+    "site" : "MG1",
+    "stale" : false,
+    "stats" : [
+
+    ],
+    "sub" : "Still need to charge?",
+    "subIsDeadline" : false,
+    "tone" : "orange",
+    "unit" : "to answer",
+    "working" : false
+  },
+  "observedAt" : "2026-12-08T09:05:00-08:00",
+  "state" : {
+    "account" : {
+      "needsReauth" : false,
+      "signedIn" : true,
+      "text" : "Signed in · Join & charging expire ~2h after sign-in"
+    },
+    "autoOn" : false,
+    "floors" : [
+
+    ],
+    "location" : {
+      "address" : "1 Main St",
+      "bounds" : {
+        "neLat" : 37.4016,
+        "neLon" : -122.0306,
+        "swLat" : 37.400600000000004,
+        "swLon" : -122.0316
+      },
+      "city" : "Sunnyvale",
+      "deviceIds" : [
+        101,
+        102
+      ],
+      "label" : "",
+      "name" : "MG1",
+      "state" : "California"
+    },
+    "signedOut" : false,
+    "waitlist" : {
+      "auto" : false,
+      "kind" : "inLine",
+      "offer" : {
+        "charger" : "MG1 P2",
+        "deviceId" : 102,
+        "port" : 1,
+        "startMs" : 1796749140000,
+        "untilMs" : 1796750340000
+      },
+      "place" : 3,
+      "state" : "CHARGING_FAULT",
+      "stations" : 2
+    }
+  },
+  "version" : 1
+}

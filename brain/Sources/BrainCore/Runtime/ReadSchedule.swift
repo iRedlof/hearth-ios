@@ -62,6 +62,11 @@ struct ReadSchedule: Equatable, Sendable {
         ReadSchedule(nextMap: now + period, nextAccount: nextAccount, nextPrune: nextPrune, mapPeriod: period)
     }
 
+    /// The same schedule with the next map read at `next` (the run's cadence, `RunCadence`).
+    func withNextMap(_ next: Date) -> ReadSchedule {
+        ReadSchedule(nextMap: next, nextAccount: nextAccount, nextPrune: nextPrune, mapPeriod: mapPeriod)
+    }
+
     func afterAccount(at now: Date) -> ReadSchedule {
         ReadSchedule(nextMap: nextMap, nextAccount: now + ReadPolicy.accountEvery, nextPrune: nextPrune,
                      mapPeriod: mapPeriod)
@@ -70,5 +75,41 @@ struct ReadSchedule: Equatable, Sendable {
     func afterPrune(at now: Date, days: LocalDays) -> ReadSchedule {
         ReadSchedule(nextMap: nextMap, nextAccount: nextAccount,
                      nextPrune: days.next(hour: ReadPolicy.pruneHour, after: now), mapPeriod: mapPeriod)
+    }
+}
+
+/// The map read's cadence while the brain has a run (spec §5.3, Global Constraints): every
+/// `active` seconds while in line (or charging), and every `deadline` seconds from
+/// `deadlineLead` before a known deadline until it passes. With no run, or a run with no
+/// waitlist, Phase 1's `ReadPolicy.mapEvery` applies. Both rates are add-on options
+/// (`active_read_seconds`, `deadline_read_seconds`).
+public struct RunCadence: Sendable, Equatable {
+    public static let activeRange: ClosedRange<Int> = 5...300
+    public static let deadlineRange: ClosedRange<Int> = 2...60
+    public static let defaultActiveSeconds = 30
+    public static let defaultDeadlineSeconds = 5
+    /// The fast reads start this long before a known deadline.
+    public static let deadlineLead: TimeInterval = 180
+
+    public let active: TimeInterval
+    public let deadline: TimeInterval
+
+    /// Values outside the ranges are clamped into them; the deadline rate is never slower than
+    /// the active one.
+    public init(activeSeconds: Int = defaultActiveSeconds, deadlineSeconds: Int = defaultDeadlineSeconds) {
+        let active = min(max(activeSeconds, Self.activeRange.lowerBound), Self.activeRange.upperBound)
+        let deadline = min(max(deadlineSeconds, Self.deadlineRange.lowerBound), Self.deadlineRange.upperBound)
+        self.active = TimeInterval(active)
+        self.deadline = TimeInterval(min(deadline, active))
+    }
+
+    /// When the map read after one at `now` is due. `tracking`: a run is active and the account
+    /// is in line or charging; `deadline`: the offer's (or hold's) deadline, when one is known.
+    func nextMapRead(after now: Date, tracking: Bool, deadline due: Date?) -> Date {
+        guard tracking else { return now + ReadPolicy.mapEvery }
+        guard let due, now < due else { return now + active }
+        let windowStart = due - Self.deadlineLead
+        if now >= windowStart { return now + deadline }
+        return min(now + active, windowStart)
     }
 }
