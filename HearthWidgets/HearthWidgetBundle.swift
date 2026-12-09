@@ -560,6 +560,8 @@ struct ChargePointWidget: Widget {
             CardStyledContent(beacon: .chargePoint) {
                 ParityWidgetContent(prefix: "chargepoint") { CpBeaconView(entry.snap, drawnFor: entry.date) }
             }
+            // The site, the account and the rail open the ChargePoint details sheet (Android).
+            .widgetURL(cpDetailsLink)
         }
         .configurationDisplayName("ChargePoint")
         .description("Your ChargePoint site, waitlist, and charging at a glance.")

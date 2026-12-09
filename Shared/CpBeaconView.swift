@@ -222,19 +222,37 @@ public struct CpBeaconView: View {
         .background(ink.opacity(0.14), in: Capsule())
     }
 
+    /// The pill asks first, as Android's does: "Start / Resume / Stop auto-run?" in Hearth.
     @ViewBuilder private var autoPill: some View {
-        if snap.autoControl == .disabled || (snap.working && !snap.autoOn) || (!hasKeyOrigin && snap.autoControl != .signin) {
+        let route = cpAutoPillRoute(snap, origin: hasKeyOrigin ? keyOrigin : "")
+        if route == .off {
             autoLabel.accessibilityLabel(!hasKeyOrigin && snap.account == "Unavailable"
                 ? "Auto status unavailable" : snap.autoOn ? "Auto on. Command in progress" : "Auto off. Unavailable")
         } else if snap.autoControl == .signin {
-            Button(intent: CpSetupIntent("signin")) { autoLabel }
-                .buttonStyle(.plain).accessibilityLabel("Auto off. Sign in to start Auto")
+            routed(route) { autoLabel }.accessibilityLabel("Auto off. Sign in to start Auto")
         } else {
-            Button(intent: CpControlIntent(snap.autoControl == .stop ? "pause" : snap.autoControl == .join ? "join" : "resume",
-                                          origin: keyOrigin)) { autoLabel }
-                .buttonStyle(.plain)
+            routed(route) { autoLabel }
                 .accessibilityLabel(snap.autoOn ? "Auto on. Stop Auto" :
                     snap.autoControl == .join ? "Auto off. Join and start Auto" : "Auto off. Resume Auto")
+        }
+    }
+
+    /// One key, wired as Android's widget wires it (`cpKeyRoute`): a key Android confirms opens
+    /// Hearth's sheet; Keep charging and I'm done act at once; a key that is off is only drawn.
+    @ViewBuilder private func routed(_ route: CpKeyRoute, @ViewBuilder label: () -> some View) -> some View {
+        switch route {
+        case .confirm(let url): Link(destination: url) { label() }
+        case .command(let command):
+            Button(intent: CpCommandIntent(command, origin: keyOrigin)) { label() }.buttonStyle(.plain)
+        case .openApp:
+            Link(destination: URL(string: "chargepoint://")!) { label() }.accessibilityLabel(cpOpenAppKeySpokenLabel)
+        case .checkAgain: Button(intent: WidgetRefreshIntent(Self.kind)) { label() }.buttonStyle(.plain)
+        case .signIn: Button(intent: CpSetupIntent("signin")) { label() }.buttonStyle(.plain)
+        case .location: Button(intent: CpSetupIntent("location")) { label() }.buttonStyle(.plain)
+        // The Hearth Brain page in Home Assistant, by way of the app (`hearth://brain-page`).
+        case .brainPage: Link(destination: cpBrainPageLink) { label() }
+        case .openHearth: Link(destination: cpHearthHomeLink) { label() }
+        case .off: label()
         }
     }
 
@@ -256,8 +274,10 @@ public struct CpBeaconView: View {
             // The account sits at the foot of the rail now (Android's place for it).
             BeaconPanelHeader(title: snap.site, kind: Self.kind, checked: panelCheckedTime(snap.checkedAt),
                               ink: surfaceInk)
-                .freshness(inFlight: snap.working, shown: snap.showsFreshness)
-            detail(floorRows: floorRows)
+                .freshness(inFlight: snap.working, shown: snap.showsFreshness,
+                           checkFailed: snap.stale && snap.setupSentence == nil)
+            // A container even when there is no detail (an elapsed offer), so the keys stay at the foot.
+            VStack(alignment: .leading, spacing: 0) { detail(floorRows: floorRows) }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: snap.setupSentence == nil ? .leading : .topLeading)
                 .padding(.vertical, Self.detailGap)
             if snap.keys.isEmpty {
@@ -273,12 +293,9 @@ public struct CpBeaconView: View {
     /// "Join + Auto": join the waitlist and let Hearth accept and snooze. The same control the Auto
     /// pill runs when you are not in line, given the same weight as plain "Join".
     private var joinAutoKey: some View {
-        Button(intent: CpControlIntent("join", origin: keyOrigin)) {
-            toneKey("Join + Auto")
-        }
-        .buttonStyle(.plain)
-        .disabled(snap.working || snap.stale || !hasKeyOrigin)
-        .accessibilityLabel("Join and start Auto")
+        let route = cpJoinAutoKeyRoute(snap, origin: hasKeyOrigin ? keyOrigin : "")
+        return routed(route) { toneKey("Join + Auto").opacity(route == .off ? PanelMetrics.keyPendingOpacity : 1) }
+            .accessibilityLabel("Join and start Auto")
     }
 
     /// A narrow key beside the primary action, deep-linking to ChargePoint (Android idle parity).
@@ -406,47 +423,28 @@ public struct CpBeaconView: View {
     /// as Android's key does.
     private static let actionTitles = ["Open": cpOpenAppKeyLabel, "Sign in": "Sign in to ChargePoint"]
 
-    /// "Open" deep-links to the ChargePoint app; "Sign in"/"Join" are plain (the card's default tap
-    /// opens Hearth, where sign-in / join live).
-    @ViewBuilder private var actionButton: some View {
-        let label = toneKey(Self.actionTitles[snap.actionLabel] ?? snap.actionLabel)
-        if snap.bigAnswer == "Set up" {
-            Button(intent: CpSetupIntent("location")) { label }.buttonStyle(.plain)
-        } else if snap.actionLabel == cpBrainPageActionLabel {
-            // The Hearth Brain page in Home Assistant, by way of the app (`hearth://brain-page`).
-            Link(destination: cpBrainPageLink) { label }
-        } else if snap.actionLabel == "Open" {
-            Link(destination: URL(string: "chargepoint://")!) { label }
-                .accessibilityLabel(cpOpenAppKeySpokenLabel)
-        } else if snap.actionLabel == "Join" {
-            Button(intent: CpJoinIntent(origin: keyOrigin)) { label }.buttonStyle(.plain)
-                .disabled(snap.working || snap.stale || !hasKeyOrigin)
-        } else if snap.actionLabel == "Sign in" {
-            Button(intent: CpSetupIntent("signin")) { label }.buttonStyle(.plain)
-        } else {
-            label
+    /// The primary key (`cpPrimaryKeyRoute`): Join opens Android's "Join & auto-run / Just join"
+    /// sheet; Sign in and Choose location open ChargePoint's setup, or in brain mode the Hearth
+    /// Brain page; Open goes to ChargePoint's app.
+    private var actionButton: some View {
+        let route = cpPrimaryKeyRoute(snap, origin: hasKeyOrigin ? keyOrigin : "")
+        let dimmed = route == .off && snap.actionLabel == "Join"
+        return routed(route) {
+            toneKey(Self.actionTitles[snap.actionLabel] ?? snap.actionLabel)
+                .opacity(dimmed ? PanelMetrics.keyPendingOpacity : 1)
         }
     }
 
-    /// State-specific manual commands (Accept / Snooze / Leave / Rejoin) when the waitlist offers them.
-    /// While a command runs no key is a control: the pressed one shows its state at full strength
-    /// ("Accepting…"), the others dim.
+    /// State-specific keys (Accept / Snooze / Leave / Rejoin / Stop / Keep charging / I'm done).
+    /// While a command runs only Open app takes a tap: the pressed key shows its state at full
+    /// strength ("Accepting…"), the others dim (Android `cpKeyTappable`). A failed check leaves
+    /// every key live; the runtime refuses a tap on a card that has changed.
     private var keyRow: some View {
         HStack(spacing: PanelMetrics.keySpacing) {
             ForEach(snap.keys, id: \.command) { key in
-                if snap.working {
-                    keyLabel(key.label).opacity(key.label.hasSuffix("…") ? 1 : PanelMetrics.keyPendingOpacity)
-                } else if key.command == cpCheckAgainCommand {
-                    Button(intent: WidgetRefreshIntent(Self.kind)) { keyLabel(key.label) }.buttonStyle(.plain)
-                } else if key.command == "open" {
-                    Link(destination: URL(string: "chargepoint://")!) { keyLabel(key.label) }
-                        .accessibilityLabel(cpOpenAppKeySpokenLabel)
-                } else if key.command == "snooze" {
-                    Button(intent: CpSnoozeIntent(origin: keyOrigin)) { keyLabel(key.label) }.buttonStyle(.plain)
-                        .disabled(snap.stale || !hasKeyOrigin || !snap.brainKeyIsLive(key.command))
-                } else {
-                    Button(intent: CpCommandIntent(key.command, origin: keyOrigin)) { keyLabel(key.label) }.buttonStyle(.plain)
-                        .disabled(snap.stale || !hasKeyOrigin || !snap.brainKeyIsLive(key.command))
+                let route = cpKeyRoute(key.command, in: snap, origin: hasKeyOrigin ? keyOrigin : "")
+                routed(route) {
+                    keyLabel(key.label).opacity(route == .off && !key.label.hasSuffix("…") ? PanelMetrics.keyPendingOpacity : 1)
                 }
             }
         }
