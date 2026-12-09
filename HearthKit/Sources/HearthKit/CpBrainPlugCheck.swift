@@ -57,3 +57,24 @@ public enum CpBrainPlugCheck {
         return age < freshFor && age > -freshFor
     }
 }
+
+/// One plug ask at a time in a process (Simulator QA M2). A cold launch asked twice at once (the
+/// app appearing and the scene turning active): both read the last-asked stamp before either wrote
+/// it, so two `checkPlugs` went out. An ask that arrives while one runs waits for it and shares its
+/// answer; the next ask after it sees its stamp (`CpBrainPlugCheck.due`).
+public actor CpBrainPlugAskGate {
+    public static let shared = CpBrainPlugAskGate()
+    private var inFlight: Task<Bool, Never>?
+
+    public init() {}
+
+    /// True when `ask` (or the ask it joined) asked the brain.
+    public func run(_ ask: @escaping @Sendable () async -> Bool) async -> Bool {
+        if let inFlight { return await inFlight.value }
+        let task = Task { await ask() }
+        inFlight = task
+        let asked = await task.value
+        inFlight = nil
+        return asked
+    }
+}

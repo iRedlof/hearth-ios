@@ -74,6 +74,30 @@ import Testing
         #expect(calls.events == ["asked", "checkPlugs", "reread", "reload"])
     }
 
+    // MARK: - One ask at a time (Simulator QA M2)
+
+    /// A cold launch asked twice at the same moment (app appear and the scene turning active):
+    /// both read `cp.brain.plugsAskedAt` before either stamped it, so two `checkPlugs` went out
+    /// with two requestIds. Both asks here read before either records; the gate lets one through.
+    @Test func twoConcurrentAsksSendOnce() async {
+        let gate = CpBrainPlugAskGate()
+        let shared = SharedAsk(readers: 2)
+        async let first = ask(through: gate, shared: shared)
+        async let second = ask(through: gate, shared: shared)
+        let results = await [first, second]
+        #expect(shared.sends == 1, "one checkPlugs, one requestId")
+        #expect(results == [true, true], "the joining ask shares the first one's answer")
+    }
+
+    @Test func theGateOpensAgainOnceTheAskIsDone() async {
+        let gate = CpBrainPlugAskGate()
+        let shared = SharedAsk(readers: 1)
+        #expect(await ask(through: gate, shared: shared))
+        #expect(!(await ask(through: gate, shared: shared)), "within 2 minutes: not due, nothing sent")
+        #expect(await ask(through: gate, shared: shared, now: Self.t0.addingTimeInterval(121)), "after 2 minutes, again")
+        #expect(shared.sends == 2)
+    }
+
     // MARK: - What is sent
 
     @Test func checkPlugsIsTheBrainsReadOnlyWordWithNoTarget() async throws {
@@ -124,6 +148,21 @@ import Testing
                                    reread: { calls.add("reread") }, reload: { calls.add("reload") })
     }
 
+    /// The app's ask through `gate`: read the stamp, wait until `shared.readers` asks have read it
+    /// (or 300 ms: a gated ask never meets its partner), then run, as two racing threads would.
+    private func ask(through gate: CpBrainPlugAskGate, shared: SharedAsk,
+                     now: Date = CpBrainPlugCheckTests.t0) async -> Bool {
+        await gate.run {
+            let lastAsked = shared.lastAsked
+            await shared.readAndWait()
+            return await CpBrainPlugCheck.run(trigger: .foreground, brainMode: true, plugsCheckedAt: nil,
+                                              lastAsked: lastAsked, now: now,
+                                              recordAsked: { shared.lastAsked = $0 },
+                                              send: { shared.sent(); return .done },
+                                              reread: {}, reload: {})
+        }
+    }
+
     /// A snapshot body with the phone view for `state`, `watchOnly` and the location's plug time.
     static func snapshot(_ state: CpState, watchOnly: Bool, plugsCheckedAt: Date?) throws -> Data {
         guard var object = try JSONSerialization.jsonObject(with: try F.body(state)) as? [String: Any] else {
@@ -155,4 +194,27 @@ private final class SentWords: @unchecked Sendable {
     private var list: [String] = []
     func add(_ word: String) { lock.withLock { list.append(word) } }
     var all: [String] { lock.withLock { list } }
+}
+
+/// The App Group stamp both asks read, the sends, and a meeting point for asks that have read it.
+private final class SharedAsk: @unchecked Sendable {
+    private let lock = NSLock()
+    private let readers: Int
+    private var stamp: Date?
+    private var count = 0
+    private var arrived = 0
+    init(readers: Int) { self.readers = readers }
+    var lastAsked: Date? {
+        get { lock.withLock { stamp } }
+        set { lock.withLock { stamp = newValue } }
+    }
+    var sends: Int { lock.withLock { count } }
+    func sent() { lock.withLock { count += 1 } }
+    func readAndWait() async {
+        lock.withLock { arrived += 1 }
+        let deadline = Date().addingTimeInterval(0.3)
+        while lock.withLock({ arrived < readers }), Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+    }
 }

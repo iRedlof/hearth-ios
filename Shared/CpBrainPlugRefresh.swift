@@ -18,9 +18,16 @@ enum CpBrainPlugRefresh {
             return
         }
         #endif
-        guard let config = HaConfigStore.context()?.config else { return }
+        // One ask at a time: a second one (launch and foreground together) waits and sends nothing.
+        let asked = await CpBrainPlugAskGate.shared.run { await askNow(trigger, bumpApp: bumpApp) }
+        if !asked { logger.debug("checkPlugs not due") }
+    }
+
+    /// Reads the stamp, and when due stamps it and asks (`CpBrainPlugCheck.run`).
+    private static func askNow(_ trigger: CpBrainPlugCheck.Trigger, bumpApp: Bool) async -> Bool {
+        guard let config = HaConfigStore.context()?.config else { return false }
         let defaults = UserDefaults(suiteName: HaConfigStore.appGroup)
-        let asked = await CpBrainPlugCheck.run(
+        return await CpBrainPlugCheck.run(
             trigger: trigger, brainMode: CpBrainModeCache.runsChargePoint,
             plugsCheckedAt: CpBrainViewCache.current()?.plugsCheckedAt,
             lastAsked: defaults?.object(forKey: askedKey) as? Date, now: Date(),
@@ -35,6 +42,5 @@ enum CpBrainPlugRefresh {
                 WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.chargepoint")
                 if bumpApp { Task { @MainActor in RefreshSignal.shared.bump() } }
             })
-        if !asked { logger.debug("checkPlugs not due") }
     }
 }

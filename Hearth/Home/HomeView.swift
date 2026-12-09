@@ -37,6 +37,9 @@ struct HomeView: View {
     @State private var widgetPlaced: Bool?
     /// Non-nil while Hearth Brain runs ChargePoint (the cached verdict); the Connections row says so.
     @State private var cpBrain = CpBrainModeCache.status()
+    /// Home Assistant set up and no brain-mode verdict yet (first launch): the ChargePoint card says
+    /// "Checking" until Home's first read after the probe, never the phone path (`CpHomeCheck`).
+    @State private var cpChecking = Self.cpCheckNeeded()
     @ObservedObject private var refreshSignal = RefreshSignal.shared
 
     @Environment(\.colorScheme) private var scheme
@@ -184,7 +187,9 @@ struct HomeView: View {
             readings[.thermostat] = WidgetReading(health: health, stateLine: stateLine)
         }
 
-        if let cp {
+        if cpChecking {
+            readings[.chargePoint] = WidgetReading(health: .ok, stateLine: CpHomeCheck.stateLine)
+        } else if let cp {
             // CP snapshot uses `stale` for error state, no separate error field. The tile agrees with
             // the Connections row and the widget by deriving needs-sign-in from the same status.
             let needsSignIn = cpHomeNeedsSignIn(phone: currentCpStatus(), brain: cpBrain)
@@ -209,7 +214,8 @@ struct HomeView: View {
         var data = preview.data
         if let car { data[.car] = .car(car) }
         if let alarm { data[.alarm] = .alarm(alarm) }
-        if let cp { data[.chargePoint] = .chargePoint(cp) }
+        if cpChecking { data[.chargePoint] = .chargePoint(CpHomeCheck.card) }
+        else if let cp { data[.chargePoint] = .chargePoint(cp) }
         return data.filter { kinds.contains($0.key) }
     }
 
@@ -242,16 +248,27 @@ struct HomeView: View {
         loadID = requestID
         loading = true
         let now = Date(), selected = config
+        // No verdict yet: ask Hearth Brain first (shared with the app's own probe, at most
+        // `CpSettingsLoad.probeLimit`) so the read goes the right way; "Checking" meanwhile.
+        let probeFirst = Self.cpCheckNeeded()
+        cpChecking = probeFirst
         await withTaskGroup(of: CardResult.self) { group in
             group.addTask { .car(await CarLiveSnapshot.fetch(now: now)) }
             group.addTask { .alarm(selected.isComplete ? await AlarmLiveSnapshot.fetch(now: now) : nil) }
-            group.addTask { .chargePoint(await CpLiveSnapshot.fetch(now: now)) }
+            group.addTask {
+                if probeFirst { await CpSettingsLoad.probe { _ = await CpBrainModeCache.refresh() } }
+                return .chargePoint(await CpLiveSnapshot.fetch(now: now))
+            }
             for await result in group {
                 guard !Task.isCancelled, loadID == requestID else { group.cancelAll(); return }
                 switch result {
                 case .car(let snapshot): car = snapshot
                 case .alarm(let snapshot): alarm = snapshot.map { AlarmLiveSnapshot.currentFeedback($0) }
-                case .chargePoint(let snapshot): cp = snapshot
+                case .chargePoint(let snapshot):
+                    cp = snapshot
+                    // After the probe: the verdict with the card it chose, so a brain card is never
+                    // drawn as the phone's, nor the reverse.
+                    if probeFirst { cpBrain = CpBrainModeCache.status(); cpChecking = false }
                 }
             }
         }
@@ -294,6 +311,16 @@ struct HomeView: View {
         for kind in kinds where ![.car, .alarm, .chargePoint, .thermostat].contains(kind) {
             await preview.load(kind, config: config)
         }
+    }
+
+    private static func cpCheckNeeded() -> Bool {
+        #if DEBUG
+        // The DEBUG harnesses' Home Assistant is made up: nothing to ask (as `CpLiveSnapshot`).
+        if CpSessionStore.fixtureActive || CpSessionStore.demoTransportProvider != nil || CpSessionStore.demoAccountsStored {
+            return false
+        }
+        #endif
+        return CpHomeCheck.needed(haConfigured: HaConfigStore.context()?.config != nil, verdict: CpBrainModeCache.current())
     }
 
     private static func allowsNotifications(_ status: UNAuthorizationStatus) -> Bool {
