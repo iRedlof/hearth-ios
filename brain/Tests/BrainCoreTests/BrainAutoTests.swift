@@ -197,6 +197,70 @@ import Testing
         #expect(await h.runtime.runRecord?.run.failedReason == AutoNotes.noRetry)
     }
 
+    /// A 401 is a refusal: nothing happened at ChargePoint. When the sign-in after it is refused
+    /// too, the step sent nothing, so the offer is not answered: once the session is back and the
+    /// offer still open, Auto accepts it, exactly once.
+    /// `capped`: the hourly sign-in cap refuses the new sign-in; otherwise ChargePoint fails it.
+    @Test(arguments: [false, true]) func anAcceptRefusedWith401IsAcceptedOnceTheSessionIsBack(capped: Bool) async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        if capped {
+            // Up to the cap: the boot's sign-in, then one per lapse.
+            while h.stub.count(.login) < SignInPolicy.hourlyCap { _ = await h.runtime.lapse(.portal) }
+        } else {
+            h.stub.script(.login, [.http(500, body: "{}")])
+        }
+        h.stub.script(.accept, [.http(401, body: "{}")])
+        let wait = capped ? SignInPolicy.capWindow + 300 : 300
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(),
+                                                                             secondsLeft: Int(wait) + 600)))
+
+        await h.runFor(40)
+        #expect(h.stub.count(.accept) == 1, "the refused accept")
+        let refused = try #require(try await h.autoRows().first)
+        #expect(refused.note == ActionNotes.signInFailed)
+        #expect(await h.runtime.runRecord?.run.failedReason != AutoNotes.noRetry, "not parked as sent")
+
+        await h.runFor(wait)
+        #expect(h.stub.count(.accept) == 2, "one accept reached ChargePoint, after the refused one")
+        #expect(try await h.autoRows().map(\.outcome) == ["failed", "finished"])
+        #expect(await h.runtime.runRecord?.run.failedReason == AutoNotes.acted)
+    }
+
+    /// The owner's accept refused with a 401 (and no new session) answered nothing: Auto may
+    /// still accept that offer once the session is back.
+    @Test func aManualAcceptRefusedWith401DoesNotBlockAuto() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        h.stub.script(.accept, [.http(401, body: "{}")])
+        h.stub.script(.login, [.http(500, body: "{}")])
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)))
+
+        let manual = try await h.command(.accept)
+        #expect(manual.outcome == "failed")
+        #expect(manual.note == ActionNotes.signInFailed)
+
+        await h.runFor(300)
+        #expect(h.stub.count(.accept) == 2, "the owner's refused accept, then Auto's one")
+        #expect(try await h.autoRows().map(\.outcome) == ["finished"])
+    }
+
+    /// A 401, a new sign-in at once and the retry confirmed: one accept, and no more after it.
+    @Test func a401ThenANewSignInIsStillOneAccept() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        h.stub.script(.accept, [.http(401, body: "{}")])
+        let logins = h.stub.count(.login)
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)))
+
+        await h.runFor(300)
+
+        #expect(h.stub.count(.accept) == 2, "the refused accept, then its one retry")
+        #expect(h.stub.count(.login) == logins + 1)
+        #expect(try await h.autoRows().map(\.outcome) == ["finished"])
+        #expect(await h.runtime.runRecord?.run.failedReason == AutoNotes.acted)
+    }
+
     /// A run that ends while an Auto step is in flight stays ended: the step's result is merged
     /// at its turn in the write order and finds no run, so it never brings one back.
     @Test func aRunEndedDuringAStepIsNotBroughtBack() async throws {

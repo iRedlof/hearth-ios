@@ -15,7 +15,8 @@ import HearthCore
 //   it; the next reading decides. The send itself goes only to the very offer decided on
 //   (`BrainCommand.offer`: the preflight must show the same `sameTargetKey`).
 // - A step that may have reached ChargePoint and failed (refused or uncertain) is never retried
-//   for that offer (the iPhone's `parkAutomaticFailure`). One that never left the brain is tried
+//   for that offer (the iPhone's `parkAutomaticFailure`). One that never left the brain, or was
+//   refused with a 401 (nothing happened), is tried
 //   again at the next reading, at most `RunPolicy.unsentLimit` times.
 // - Runs only inside the loop's step, under the gate.
 extension BrainRuntime {
@@ -213,7 +214,8 @@ extension BrainRuntime {
             let reason = note == ActionNotes.uncertain ? AutoNotes.uncertain : AutoNotes.noRetry
             change = { $0.with(run: cpRecordAutoFailure($0.run, phase, deadline, reason)) }
         case .failed(let note):
-            // Nothing left the brain: the offer was not answered after all.
+            // Nothing reached ChargePoint (never sent, or refused with a 401): the offer was not
+            // answered after all.
             let counted = ![ActionNotes.watchOnly, ActionNotes.ownerFirst].contains(note)
             let tries = (auto.unsent?.target == key ? auto.unsent?.value ?? 0 : 0) + (counted ? 1 : 0)
             auto.unsent = AutoState.ForTarget(target: key, value: tries)

@@ -171,7 +171,10 @@ extension BrainRuntime {
             guard session.isLive, !Task.isCancelled else { return .failed(ActionNotes.notSignedIn) }
             let (verdict, code) = await sendAction(call)
             if code == 401 {
-                // Refused by the shared rules: nothing happened at ChargePoint.
+                // Refused by the shared rules: nothing happened at ChargePoint, so nothing was sent
+                // (`sendAction` never marks a 401; cleared here, before the retry or the
+                // sign-in failure, so neither inherits a mark).
+                actionCallSent = false
                 if signedInAgain {
                     // On the new session too: the machine hears it; no further retry.
                     await reportRepeatedLapse(call.host)
@@ -310,10 +313,11 @@ extension BrainRuntime {
             failure = error
         }
         let ms = cpElapsedMs(since: started)
-        if tap.started { actionCallSent = true }
         let reply = tap.reply
         if let reply { await absorbCookies(from: reply.response) }
         let code = reply?.response.statusCode
+        // Sent means it may have reached ChargePoint: a 401 is a refusal, so nothing happened.
+        if tap.started, code != 401 { actionCallSent = true }
         var verdict = cpClassifyActionReply(call.action, status: code, body: reply?.data,
                                             delivery: tap.started ? .mayHaveReached : .neverLeft)
         // A stop ChargePoint took names the acknowledgement to poll for (outside the gate); one

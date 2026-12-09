@@ -123,6 +123,9 @@ enum ActionAlerts {
     /// plain words, else "check the ChargePoint app" (an unconfirmed reply, or a status code).
     static func failed(_ action: CpOwnedAction, note: String, sent: Bool) -> String {
         let verb = verb(action)
+        // A reply's status code never reaches the owner, sent or not: a 401 on the new session
+        // counts as not sent (nothing happened at ChargePoint) but still names its code.
+        guard !note.hasPrefix("ChargePoint replied ") else { return "Couldn’t \(verb) — check the ChargePoint app" }
         guard sent else { return "Couldn’t \(verb): \(sentenceCase(note))" }
         guard note != ActionNotes.uncertain, !note.contains(where: \.isNumber) else {
             return "Couldn’t \(verb) — check the ChargePoint app"

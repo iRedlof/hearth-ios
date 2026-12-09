@@ -168,7 +168,8 @@ public actor BrainRuntime {
     var actionRequest: UUID?
     /// Test seam: awaited right before an action call's last watch-only check and its send.
     var actionSendHook: (@Sendable () async -> Void)?
-    /// Whether the running action's own call left the brain (it may have reached ChargePoint).
+    /// Whether the running action's own call may have reached ChargePoint: it left the brain and
+    /// was not refused with a 401 (a 401 means nothing happened).
     var actionCallSent = false
     /// The offer the running action's last preflight showed (what its call answered).
     var actionPreflight: CpObservedIdentity?
