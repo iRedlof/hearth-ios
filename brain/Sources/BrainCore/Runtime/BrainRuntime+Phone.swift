@@ -9,6 +9,11 @@ extension BrainRuntime {
         phone.evidence.flatMap { BrainPhone.target($0.reading) }
     }
 
+    /// The session `stop` may name now; nil unless a stoppable session was read.
+    func currentStopTarget() -> StopTarget? {
+        phone.evidence.flatMap { BrainPhone.stopTarget($0.reading) }
+    }
+
     /// The phone view now; nil until a map read has been mapped.
     func phoneView(at now: Date) -> BrainPhoneView? {
         let plugs = plugCounts().flatMap { PlugCheckPolicy.shown($0, at: now) ? $0 : nil }

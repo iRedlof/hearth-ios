@@ -123,7 +123,7 @@ extension BrainRuntime {
         // during a hold too (the end of the hold signs in with the new ones). Its phone view goes
         // with it: the new account shows nothing until its own first map read.
         await dropSessionOfOldCredentials()
-        await resetAccount()
+        await resetAccount(.credentialsChanged)
         guard signInState != nil, signInState?.holdUntil == nil else { return }
         await reconcile(at: now, revision: loaded.revision)
     }
@@ -146,7 +146,8 @@ extension BrainRuntime {
     /// goes with it: the waitlist shown, Auto's last reading and per-offer memory, the phone view,
     /// and the run (run.json is not tied to an account, so an armed run would let Auto answer the
     /// next account's offers). Called when new credentials are applied (at boot too) and on Forget.
-    func resetAccount() async {
+    func resetAccount(_ why: SessionEndReason) async {
+        await record(.sessionEnded(reason: why), at: clock.now())
         spot = nil
         auto.forgetAccount()
         phone = PhoneTrack()
@@ -177,7 +178,7 @@ extension BrainRuntime {
         try await credentials.forget()
         saved = nil
         session = .empty
-        await resetAccount()
+        await resetAccount(.forgotten)
         clearSignInAlert()
         do {
             try await landed("session.json") {

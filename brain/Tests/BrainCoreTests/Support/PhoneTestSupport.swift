@@ -56,8 +56,16 @@ enum PhoneStub {
         PhonePhase(fixture: "charging", status: chargingStatus, charging: chargingDetail),
     ]
 
+    /// A live session beside a still-need-to-charge prompt (CHARGING_FAULT): not a golden phase.
+    static let chargingPrompt = PhonePhase(
+        fixture: "charging-prompt",
+        status: #"{"user_status":{"charging":{"state":"in_use","sessionId":\#(sessionId)},"waitlist":{"state":{"#
+            + #""state":"CHARGING_FAULT","startTimeUTC":\#(start),"duration":1200,"deviceId":102,"portNo":1,"#
+            + #""token":"prompt-token"},\#(stations)}}}"#,
+        charging: chargingDetail)
+
     static func phase(_ name: String) throws -> PhonePhase {
-        try #require(phases.first { $0.fixture == name })
+        try #require((phases + [chargingPrompt]).first { $0.fixture == name })
     }
 
     static func stub(_ phase: PhonePhase) -> StubChargePoint {

@@ -67,11 +67,29 @@ public struct RequestTotals: Sendable, Codable, Equatable {
 public struct SessionSpanRow: Sendable, Codable, Equatable {
     public let start: Date
     public let end: Date?
+    /// Why it ended (`endReason` on the wire: plain words); nil while alive, or when the store
+    /// did not keep it (a session that ended before the reason was recorded).
+    public let endReason: SessionEndReason?
+
+    public init(start: Date, end: Date?, endReason: SessionEndReason? = nil) {
+        self.start = start; self.end = end; self.endReason = endReason
+    }
+
+    private enum CodingKeys: String, CodingKey { case start, end, endReason }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        start = try c.decode(Date.self, forKey: .start)
+        end = try c.decodeIfPresent(Date.self, forKey: .end)
+        endReason = try c.decodeIfPresent(String.self, forKey: .endReason)
+            .flatMap { text in SessionEndReason.allCases.first { $0.text == text } }
+    }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(start, forKey: .start)
         try c.encodeExplicitly(end, forKey: .end)
+        try c.encodeExplicitly(endReason?.text, forKey: .endReason)
     }
 }
 

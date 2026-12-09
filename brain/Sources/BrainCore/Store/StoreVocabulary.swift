@@ -8,6 +8,8 @@ public enum EventStoreError: Error, Equatable, Sendable {
     case invalidOutcome(String)
     case invalidFilter(String)
     case invalidLimit(Int)
+    /// `before` names a request the store does not have.
+    case unknownRequest
     /// The database file could not be created.
     case cannotCreateFile(path: String)
     /// SQLite would not switch the database to WAL; carries the journal mode it reported.
@@ -27,7 +29,7 @@ extension EventStoreError {
         case let .invalidOutcome(value): return .invalidOutcome(scrub(value))
         case let .invalidFilter(value): return .invalidFilter(scrub(value))
         case let .corruptRequestID(value): return .corruptRequestID(scrub(value))
-        case .invalidLimit, .cannotCreateFile, .walUnavailable: return self
+        case .invalidLimit, .cannotCreateFile, .walUnavailable, .unknownRequest: return self
         }
     }
 }
@@ -75,6 +77,7 @@ enum StoreVocabulary {
         "watchOnlyOn": "Watch-only on",
         "watchOnlyOff": "Watch-only off",
         "checkPlugs": "Check plugs",
+        "stop": "Stop charging",
         "saveCredentials": "Saved ChargePoint sign-in",
         "forgetCredentials": "Forgot ChargePoint sign-in",
         "saveSettings": "Saved settings",
@@ -96,7 +99,7 @@ enum StoreVocabulary {
             guard tones.contains(tone) else { throw EventStoreError.invalidTone(tone) }
         case let .requestFinished(_, outcome, _):
             guard outcomes.contains(outcome) else { throw EventStoreError.invalidOutcome(outcome) }
-        case .login, .logout, .call, .callBlocked, .error:
+        case .login, .logout, .call, .callBlocked, .error, .sessionEnded:
             return
         }
     }

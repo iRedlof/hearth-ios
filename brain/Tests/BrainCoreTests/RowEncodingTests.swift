@@ -26,7 +26,7 @@ import Testing
     @Test func liveSessionEncodesNullEnd() throws {
         let json = try object(SessionSpanRow(start: at, end: nil))
         #expect(json["end"] is NSNull)
-        #expect(Set(json.keys) == ["start", "end"])
+        #expect(Set(json.keys) == ["start", "end", "endReason"])
     }
 
     @Test func neverSignedInEncodesNullLastSignIn() throws {

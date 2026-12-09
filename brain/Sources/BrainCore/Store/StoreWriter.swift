@@ -59,7 +59,7 @@ struct StoreWriter {
         case let .logout(host, _):
             try bump([.logouts], day: day)
             // An account-host 401 alone does not end the session: map and portal still work.
-            if host != .account { try closeOpenSession(at: at) }
+            if host != .account { try closeOpenSession(at: at, reason: .signedOut) }
         case let .call(_, name, code, _):
             try bump([.calls] + Self.callCounters(code: code, sessionless: StoreVocabulary.sessionlessCalls.contains(name)),
                      day: day)
@@ -73,6 +73,8 @@ struct StoreWriter {
             try finish(id: id, outcome: outcome, note: note, at: at)
         case .error:
             return
+        case let .sessionEnded(reason):
+            try closeOpenSession(at: at, reason: reason)
         }
     }
 
@@ -173,14 +175,15 @@ struct StoreWriter {
 
     /// A successful sign-in ends whatever session was still open and starts a new one.
     private func openSession(at: Date) throws {
-        try closeOpenSession(at: at)
+        try closeOpenSession(at: at, reason: .signedInAgain)
         try db.run(SessionsTable.table.insert(SessionsTable.startAt <- at.unixMs))
     }
 
-    private func closeOpenSession(at: Date) throws {
+    private func closeOpenSession(at: Date, reason: SessionEndReason) throws {
         // Never end a session before it began, even after a backward clock step.
         try db.run(
-            "UPDATE sessions SET end_at = MAX(start_at, ?) WHERE end_at IS NULL", at.unixMs)
+            "UPDATE sessions SET end_at = MAX(start_at, ?), end_reason = ? WHERE end_at IS NULL",
+            at.unixMs, reason.rawValue)
     }
 
     // MARK: - Daily totals

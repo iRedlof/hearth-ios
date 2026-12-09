@@ -325,10 +325,11 @@ import Testing
         #expect(stats.typicalMin == 120)
         #expect(stats.lastSignIn == at("06:11:00"))
         #expect(stats.sessions == [
-            SessionSpanRow(start: yesterday, end: at("00:12:00")),
-            SessionSpanRow(start: at("00:12:00"), end: at("02:16:00")),
-            SessionSpanRow(start: at("02:16:20"), end: at("04:13:00")),
-            SessionSpanRow(start: at("04:13:00"), end: at("06:11:00")),
+            SessionSpanRow(start: yesterday, end: at("00:12:00"), endReason: .signedOut),
+            SessionSpanRow(start: at("00:12:00"), end: at("02:16:00"), endReason: .signedOut),
+            // The account-host 401 left it open: the next sign-in ended it.
+            SessionSpanRow(start: at("02:16:20"), end: at("04:13:00"), endReason: .signedInAgain),
+            SessionSpanRow(start: at("04:13:00"), end: at("06:11:00"), endReason: .signedOut),
             SessionSpanRow(start: at("06:11:00"), end: nil),
         ])
         #expect(stats.marks == [
