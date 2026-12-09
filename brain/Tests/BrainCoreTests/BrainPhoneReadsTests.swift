@@ -205,7 +205,7 @@ import Testing
         #expect(!noCharger.matches(offer), "null deviceId means no charger, not unchecked")
         let unchecked = try #require(APIInput.commandTarget(["phase": "ACCEPT_PENDING", "stationIds": [101, 102]],
                                                             kind: .accept).value)
-        #expect(unchecked.matches(offer), "a left-out deviceId (an older client) is not checked")
+        #expect(unchecked.matches(offer), "a deviceId left out inside a target is not checked")
         let same: [String: Any] = ["phase": "ACCEPT_PENDING", "stationIds": [101, 102], "deviceId": 102,
                                    "port": 1, "startMs": S.start * 1000]
         #expect(try #require(APIInput.commandTarget(same, kind: .accept).value).matches(offer))
