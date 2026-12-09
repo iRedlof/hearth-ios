@@ -77,6 +77,18 @@ public enum CpPushSendOutcome: Sendable, Equatable {
     case registered
     /// The owner's line (no HTTP code, no token).
     case failed(String)
+    /// Home Assistant has no push route (a Hearth Brain from before pushes, or none at all): it
+    /// holds nothing of this phone.
+    case notSupported
+
+    /// The Settings row's line for a send that did not register.
+    public var line: String? {
+        switch self {
+        case .registered: nil
+        case .failed(let line): line
+        case .notSupported: HaBrainText.pushNeedsUpdate
+        }
+    }
 
     /// The outcome of one `HaClient.brainRegisterPush` call. The brain's own rule for a refusal is
     /// not the owner's to read; the plain line stands for it.
@@ -86,6 +98,8 @@ public enum CpPushSendOutcome: Sendable, Equatable {
             case .registered: return .registered
             case .refused: return .failed(HaBrainText.pushRefused)
             }
+        } catch let error as HaError where error.code == 404 {
+            return .notSupported
         } catch {
             return .failed(friendlyError(error))
         }
@@ -132,6 +146,7 @@ public actor CpPushRegistrar {
     private let context: @Sendable () -> CpPushContext?
     private let send: @Sendable (CpPushRegistration) async -> CpPushSendOutcome
     private let rememberSent: @Sendable (CpPushSentRecord?) -> Void
+    private let outcomeChanged: @Sendable (CpPushSendOutcome?) -> Void
     private let now: @Sendable () -> Date
     private let sleep: Sleep
 
@@ -144,16 +159,20 @@ public actor CpPushRegistrar {
     private var pending: Task<Void, Never>?
     private var flushing = false
     private var flushAgain = false
-    /// The last registration's outcome, for the Settings row; nil before the first.
-    public private(set) var lastOutcome: CpPushSendOutcome?
+    /// The last registration's outcome, for the Settings row; nil before the first. Each change is
+    /// announced (`outcomeChanged`), so the row follows it.
+    public private(set) var lastOutcome: CpPushSendOutcome? {
+        didSet { if lastOutcome != oldValue { outcomeChanged(lastOutcome) } }
+    }
 
     public init(context: @escaping @Sendable () -> CpPushContext?,
                 send: @escaping @Sendable (CpPushRegistration) async -> CpPushSendOutcome,
                 sent: CpPushSentRecord?, rememberSent: @escaping @Sendable (CpPushSentRecord?) -> Void,
+                outcomeChanged: @escaping @Sendable (CpPushSendOutcome?) -> Void = { _ in },
                 now: @escaping @Sendable () -> Date = Date.init,
                 sleep: @escaping Sleep = CpBrainCommandRun.realSleep) {
         self.context = context; self.send = send; self.sent = sent
-        self.rememberSent = rememberSent; self.now = now; self.sleep = sleep
+        self.rememberSent = rememberSent; self.outcomeChanged = outcomeChanged; self.now = now; self.sleep = sleep
     }
 
     public func setAlertToken(_ token: String?) {
@@ -220,12 +239,21 @@ public actor CpPushRegistrar {
         if body.forgetsDevice {
             guard sent != nil else { return }   // the brain holds nothing of this phone
         } else if sent?.covers(body, now: now()) == true {
+            // The brain took this very body (this launch or an earlier one): pushes are on.
+            lastOutcome = .registered
             return
         }
         let outcome = await send(body)
         lastOutcome = outcome
-        guard outcome == .registered else { return }
-        sent = body.forgetsDevice ? nil : CpPushSentRecord(body, at: now())
+        switch outcome {
+        case .registered:
+            sent = body.forgetsDevice ? nil : CpPushSentRecord(body, at: now())
+        case .notSupported where body.forgetsDevice:
+            // No push route: nothing there to forget, so the forget is not tried again.
+            sent = nil
+        case .notSupported, .failed:
+            return
+        }
         rememberSent(sent)
     }
 
@@ -244,9 +272,12 @@ public struct CpPushRow: Sendable, Equatable {
     public let title: String
     public let subtitle: String
     public let warn: Bool
+    /// The fix is a switch on this iPhone (notifications, Live Activities): a tap opens Hearth's
+    /// Settings.
+    public let opensSettings: Bool
 
-    public init(title: String, subtitle: String, warn: Bool) {
-        self.title = title; self.subtitle = subtitle; self.warn = warn
+    public init(title: String, subtitle: String, warn: Bool, opensSettings: Bool = false) {
+        self.title = title; self.subtitle = subtitle; self.warn = warn; self.opensSettings = opensSettings
     }
 
     /// "Pushes: on", or "Pushes: off" with what to change first: the phone's own switches, then
@@ -256,11 +287,12 @@ public struct CpPushRow: Sendable, Equatable {
         let reasons = [notificationsAllowed ? nil : CpPushText.allowNotifications,
                        activitiesEnabled ? nil : CpPushText.activitiesOff].compactMap { $0 }
         if !reasons.isEmpty {
-            return CpPushRow(title: CpPushText.off, subtitle: reasons.joined(separator: " · "), warn: true)
+            return CpPushRow(title: CpPushText.off, subtitle: reasons.joined(separator: " · "), warn: true,
+                             opensSettings: true)
         }
         switch outcome {
         case .registered?: return CpPushRow(title: CpPushText.on, subtitle: CpPushText.onSubtitle, warn: false)
-        case .failed(let line)?: return CpPushRow(title: CpPushText.off, subtitle: line, warn: true)
+        case let failed?: return CpPushRow(title: CpPushText.off, subtitle: failed.line ?? "", warn: true)
         case nil: return CpPushRow(title: CpPushText.off, subtitle: CpPushText.registering, warn: false)
         }
     }

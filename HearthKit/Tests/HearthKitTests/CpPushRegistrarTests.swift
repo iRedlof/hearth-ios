@@ -159,6 +159,21 @@ import Testing
         await relaunched.registrar.setAlertToken(Self.alert)
         await relaunched.settle()
         #expect(await relaunched.log.sent.isEmpty)
+        // Review I-3: the brain holds this body, so Settings says "Pushes: on", and is told so.
+        #expect(await relaunched.registrar.lastOutcome == .registered)
+        #expect(relaunched.outcomes.value == [.registered])
+    }
+
+    /// A 404 to the forget: no push route, so the brain holds nothing of this phone. It stops trying.
+    @Test func aForgetAnsweredByNoPushRouteStopsTrying() async throws {
+        let harness = Harness(Self.context(brainMode: false), record: CpPushSentRecord(digest: "earlier", at: Self.now),
+                              outcome: .notSupported)
+        await harness.registrar.nudge()
+        await harness.settle()
+        #expect(harness.record.value == nil)
+        await harness.registrar.nudge()
+        await harness.settle()
+        #expect(await harness.log.sent.count == 1)
     }
 
     /// Once a day the same body goes again, so a brain that lost its file hears from the phone.
@@ -239,19 +254,26 @@ import Testing
         #expect(await CpPushSendOutcome.of { .refused("scope must be 1 to 128 printable characters") }
                 == .failed(HaBrainText.pushRefused), "the brain's rule is for the log, not the owner")
         #expect(await CpPushSendOutcome.of { throw URLError(.timedOut) } == .failed("Can't reach Home Assistant"))
+        #expect(await CpPushSendOutcome.of { throw HaError(HaBrainText.pushNeedsUpdate, code: 404) } == .notSupported)
+        let row = CpPushRow.make(notificationsAllowed: true, activitiesEnabled: true, outcome: .notSupported)
+        #expect(row.subtitle == HaBrainText.pushNeedsUpdate)
+        #expect(row.warn)
     }
 
     @Test func settingsRowSaysWhyPushesAreOff() {
         #expect(CpPushRow.make(notificationsAllowed: true, activitiesEnabled: true, outcome: .registered)
                 == CpPushRow(title: CpPushText.on, subtitle: CpPushText.onSubtitle, warn: false))
         #expect(CpPushRow.make(notificationsAllowed: false, activitiesEnabled: true, outcome: .registered)
-                == CpPushRow(title: CpPushText.off, subtitle: "Allow notifications", warn: true))
+                == CpPushRow(title: CpPushText.off, subtitle: "Allow notifications", warn: true, opensSettings: true))
         #expect(CpPushRow.make(notificationsAllowed: true, activitiesEnabled: false, outcome: .registered)
-                == CpPushRow(title: CpPushText.off, subtitle: "Live Activities off", warn: true))
+                == CpPushRow(title: CpPushText.off, subtitle: "Live Activities off", warn: true, opensSettings: true))
         #expect(CpPushRow.make(notificationsAllowed: false, activitiesEnabled: false, outcome: nil).subtitle
                 == "Allow notifications · Live Activities off")
         #expect(CpPushRow.make(notificationsAllowed: true, activitiesEnabled: true, outcome: nil)
                 == CpPushRow(title: CpPushText.off, subtitle: CpPushText.registering, warn: false))
+        // Only a switch on this iPhone opens Settings; the brain's answer does not.
+        #expect(!CpPushRow.make(notificationsAllowed: true, activitiesEnabled: true,
+                                outcome: .failed(HaBrainText.notAllowed)).opensSettings)
     }
 }
 
@@ -261,6 +283,8 @@ import Testing
 private struct Harness {
     let context: Box<CpPushContext?>
     let record: Box<CpPushSentRecord?>
+    /// Every outcome the registrar announced (`outcomeChanged`), for the Settings row.
+    let outcomes: Box<[CpPushSendOutcome?]>
     let log: SentLog
     let sleeper: ManualSleep
     let registrar: CpPushRegistrar
@@ -270,10 +294,12 @@ private struct Harness {
     init(_ context: CpPushContext, record: CpPushSentRecord? = nil, outcome: CpPushSendOutcome = .registered,
          now: Date = CpPushRegistrarTests.now) {
         let box = Box<CpPushContext?>(context), recordBox = Box(record), log = SentLog(outcome)
-        let sleeper = ManualSleep(), slept = Box<[TimeInterval]>([])
+        let sleeper = ManualSleep(), slept = Box<[TimeInterval]>([]), outcomes = Box<[CpPushSendOutcome?]>([])
         self.context = box; self.record = recordBox; self.log = log; self.sleeper = sleeper; self.slept = slept
+        self.outcomes = outcomes
         registrar = CpPushRegistrar(context: { box.value }, send: { await log.record($0) },
-                                    sent: record, rememberSent: { recordBox.set($0) }, now: { now },
+                                    sent: record, rememberSent: { recordBox.set($0) },
+                                    outcomeChanged: { outcomes.set(outcomes.value + [$0]) }, now: { now },
                                     sleep: { seconds in
                                         slept.set(slept.value + [seconds])
                                         await sleeper.sleep()

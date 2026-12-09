@@ -19,7 +19,13 @@ enum CpPushCenter {
     private static let sentKey = "cp.push.sentRecord"
 
     static let registrar = CpPushRegistrar(
-        context: { context() }, send: { await register($0) }, sent: loadSent(), rememberSent: { saveSent($0) })
+        context: { context() }, send: { await register($0) }, sent: loadSent(), rememberSent: { saveSent($0) },
+        outcomeChanged: { _ in
+            Task { @MainActor in NotificationCenter.default.post(name: outcomeDidChange, object: nil) }
+        })
+
+    /// Posted on the main thread when the registration's outcome changes (the Settings row).
+    static let outcomeDidChange = Notification.Name("com.rohit.hearth.cpPushOutcomeDidChange")
 
     private static let state = CpPushCenterState()
 
@@ -66,8 +72,9 @@ enum CpPushCenter {
                 let id = activity.id
                 logger.notice("push: an activity started (by the app or by push)")
                 observe(id)
-                // One shows: a push start beside the app's own is ended (`endDuplicates`).
-                await CpLiveActivityController.syncFromStore()
+                // One shows (a push start beside the app's own ends), and an old cached answer
+                // never marks the brain's newer push stale.
+                await CpLiveActivityController.adoptArrival()
             }
         }
         Task { await trackActivities() }
@@ -130,9 +137,13 @@ enum CpPushCenter {
 
     // MARK: - Registration
 
+    /// Brain mode first: outside it with nothing ever registered there is nothing to say, so the
+    /// install id is not even made.
     private static func context() -> CpPushContext? {
+        let brainMode = CpBrainModeCache.runsChargePoint
+        guard brainMode || loadSent() != nil else { return nil }
         guard let ha = HaConfigStore.context(), ha.config != nil, let deviceId = CpPushIdentity.installId else { return nil }
-        return CpPushContext(brainMode: CpBrainModeCache.runsChargePoint, deviceId: deviceId,
+        return CpPushContext(brainMode: brainMode, deviceId: deviceId,
                              environment: CpPushIdentity.environment, scope: ha.scope)
     }
 
@@ -145,7 +156,8 @@ enum CpPushCenter {
               + "\(registration.activityTokens.count) activities, \(registration.environment.rawValue)"
         switch outcome {
         case .registered: logger.notice("push registration (\(what, privacy: .public)): taken")
-        case .failed(let line): logger.error("push registration (\(what, privacy: .public)): \(line, privacy: .public)")
+        case .failed, .notSupported:
+            logger.error("push registration (\(what, privacy: .public)): \(outcome.line ?? "", privacy: .public)")
         }
         return outcome
     }

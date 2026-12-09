@@ -17,10 +17,23 @@ enum CpPushIdentity {
         let storage = CpBrainModeFileStorage(directory: container.appendingPathComponent(folder),
                                              name: CpPushInstallId.recordName)
         do {
-            return try CpPushInstallId.resolve(storage)
+            let id = try CpPushInstallId.resolve(storage)
+            excludeFromBackup(container.appendingPathComponent(folder).appendingPathComponent(CpPushInstallId.recordName + ".json"))
+            return id
         } catch {
             logger.error("install id unavailable: \(error.localizedDescription, privacy: .public)")
             return nil
+        }
+    }
+
+    /// A backup restored to another iPhone must not bring this one's id along: that phone makes
+    /// its own. Best effort: a failure only leaves the id in backups, and is logged.
+    private static func excludeFromBackup(_ file: URL) {
+        var url = file
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        do { try url.setResourceValues(values) } catch {
+            logger.error("install id not excluded from backup: \(error.localizedDescription, privacy: .public)")
         }
     }
 

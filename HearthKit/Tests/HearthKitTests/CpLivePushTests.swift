@@ -72,10 +72,57 @@ import Testing
                                  alert: false))
         #expect(cpLiveDecide(state, origin: origin, current: pushed, canStart: true, offerAlert: false,
                              checkedAt: F.t0.addingTimeInterval(-60)) == .none)
-        // Started by push while the app started its own at the same moment: one is kept.
-        #expect(CpLiveAdoption.duplicates(showing: ["pushed", "local"]) == ["local"])
-        #expect(CpLiveAdoption.duplicates(showing: ["pushed"]).isEmpty)
-        #expect(CpLiveAdoption.duplicates(showing: [String]()).isEmpty)
+    }
+
+    // MARK: - One activity (review I-2)
+
+    private typealias Shown = CpLiveAdoption.Shown
+
+    /// Started by push while the app started its own: the one the brain can update is kept, even
+    /// when the other is listed first or newer.
+    @Test func theActivityTheBrainCanUpdateIsKept() {
+        let t = F.t0
+        let local = Shown(id: "local", hasPushToken: false, checkedAt: t.addingTimeInterval(60))
+        let pushed = Shown(id: "pushed", hasPushToken: true, checkedAt: t)
+        #expect(CpLiveAdoption.duplicates(showing: [local, pushed]) == ["local"])
+        #expect(CpLiveAdoption.duplicates(showing: [pushed, local]) == ["local"])
+    }
+
+    @Test func amongActivitiesWithTokensTheNewestIsKept() {
+        let t = F.t0
+        let older = Shown(id: "older", hasPushToken: true, checkedAt: t)
+        let newer = Shown(id: "newer", hasPushToken: true, checkedAt: t.addingTimeInterval(60))
+        let unknown = Shown(id: "unknown", hasPushToken: true, checkedAt: nil)
+        #expect(CpLiveAdoption.duplicates(showing: [newer, older, unknown]) == ["older", "unknown"])
+    }
+
+    @Test func withNoTokenTheFirstIsKept() {
+        let a = Shown(id: "a", hasPushToken: false, checkedAt: nil)
+        let b = Shown(id: "b", hasPushToken: false, checkedAt: F.t0)
+        #expect(CpLiveAdoption.duplicates(showing: [a, b]) == ["b"])
+        #expect(CpLiveAdoption.duplicates(showing: [a]).isEmpty)
+        #expect(CpLiveAdoption.duplicates(showing: []).isEmpty)
+    }
+
+    // MARK: - An old cache never marks a newer pushed activity stale (review I-1)
+
+    @Test func aPushedActivityNewerThanTheCacheIsNotMarkedStale() {
+        let t = F.t0
+        #expect(!CpLiveAdoption.marksStale(shownCheckedAt: t.addingTimeInterval(60), cachedCheckedAt: t),
+                "the brain pushed a newer reading than the phone's cache holds")
+        #expect(!CpLiveAdoption.marksStale(shownCheckedAt: t, cachedCheckedAt: nil), "no cache: the push is newest")
+        #expect(CpLiveAdoption.marksStale(shownCheckedAt: t, cachedCheckedAt: t))
+        #expect(CpLiveAdoption.marksStale(shownCheckedAt: t.addingTimeInterval(-60), cachedCheckedAt: t))
+        #expect(CpLiveAdoption.marksStale(shownCheckedAt: nil, cachedCheckedAt: t))
+        #expect(CpLiveAdoption.marksStale(shownCheckedAt: nil, cachedCheckedAt: nil))
+    }
+
+    /// An activity arriving (the app's start, or the brain's push start) syncs from the cache only
+    /// when the cache can drive it; otherwise only the duplicate check runs.
+    @Test func anArrivalTheCacheCannotDriveOnlyEndsDuplicates() {
+        #expect(CpLiveAdoption.onArrival(brainMode: true, cacheDrives: false) == .endDuplicatesOnly)
+        #expect(CpLiveAdoption.onArrival(brainMode: true, cacheDrives: true) == .sync)
+        #expect(CpLiveAdoption.onArrival(brainMode: false, cacheDrives: false) == .sync)
     }
 
     /// In brain mode a local start asks for an update token, so the brain can update and end it;
@@ -93,8 +140,12 @@ import Testing
         for alert in [CpAlert.secondOffer, .accepted, .snoozed, .driveNow, .failed, .done, .doneCharging] {
             #expect(!CpBrainPushAlerts.postsLocally(id: cpAlertContent(alert, who: "x", by: "y").id, brainMode: true))
         }
-        // The phone's own nudges are not the brain's.
+        // The brain's own ids beyond `cpAlertContent`.
+        #expect(!CpBrainPushAlerts.postsLocally(id: "cp.signIn", brainMode: true))
+        #expect(!CpBrainPushAlerts.postsLocally(id: "cp.runMoved", brainMode: true))
+        // The phone's own nudges, and any id the brain never sends, are not the brain's.
         #expect(CpBrainPushAlerts.postsLocally(id: "commute-signin", brainMode: true))
+        #expect(CpBrainPushAlerts.postsLocally(id: "cp.somethingElse", brainMode: true))
     }
 
     @Test func outsideBrainModeLocalAlertsStay() {

@@ -12,7 +12,7 @@ struct CpPushStatusRow: View {
 
     var body: some View {
         Group {
-            if let row, opensSettings(row) {
+            if let row, row.opensSettings {
                 Button { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } } label: {
                     content(row) { HearthChevron() }
                 }
@@ -28,15 +28,15 @@ struct CpPushStatusRow: View {
             guard phase == .active else { return }
             Task { row = await CpPushCenter.row() }
         }
+        // A registration finishing while the page is open (the first one, or a failure).
+        .onReceive(NotificationCenter.default.publisher(for: CpPushCenter.outcomeDidChange)) { _ in
+            Task { row = await CpPushCenter.row() }
+        }
     }
 
     private func content<Trailing: View>(_ row: CpPushRow?, @ViewBuilder trailing: @escaping () -> Trailing) -> some View {
         HearthRow(icon: "bell.badge", hue: .red, title: row?.title ?? CpPushText.off,
                   subtitle: row?.subtitle ?? CpPushText.registering, subtitleWarn: row?.warn ?? false,
                   trailing: trailing)
-    }
-
-    private func opensSettings(_ row: CpPushRow) -> Bool {
-        row.subtitle.contains(CpPushText.allowNotifications) || row.subtitle.contains(CpPushText.activitiesOff)
     }
 }

@@ -62,8 +62,9 @@ enum CpLiveActivityController {
         do {
             guard case .read(let read) = try source(now: now) else {
                 // Brain mode with no view, an old answer, or a failed read since: never start or
-                // update from it; an activity already showing is marked stale at once.
-                await markShowingStale(now: now)
+                // update from it; an activity already showing is marked stale at once, unless the
+                // brain pushed it a newer reading than that answer.
+                await markShowingStale(now: now, unlessNewerThan: brainCachedCheckedAt())
                 CpLiveOfferAlerts.flushAsNotification()
                 return
             }
@@ -110,16 +111,41 @@ enum CpLiveActivityController {
     /// read's own sync brings it in line.
     static func markStaleOnLeavingBrainMode(now: Date = .now) async {
         guard enabledHere else { return }
-        await markShowingStale(now: now)
+        await markShowingStale(now: now, unlessNewerThan: nil)
+    }
+
+    /// An activity arrived (the app's start, or Hearth Brain's by push). In brain mode with a
+    /// cached answer too old to drive it, only the duplicate check runs: that answer must not mark
+    /// the brain's newer push stale. Otherwise the usual sync.
+    static func adoptArrival(now: Date = .now) async {
+        guard enabledHere, !inExtension else { return }
+        let brainMode = CpBrainModeCache.runsChargePoint
+        let drives = cpLiveBrainStep(CpBrainViewCache.current(), now: now) != .markStale
+        switch CpLiveAdoption.onArrival(brainMode: brainMode, cacheDrives: drives) {
+        case .sync: await syncFromStore(now: now)
+        case .endDuplicatesOnly: await endDuplicates()
+        }
+    }
+
+    /// The reading the brain's cached answer holds, as the activity's `checkedAt` would carry it.
+    private static func brainCachedCheckedAt() -> Date? {
+        CpBrainViewCache.current().map { $0.observedAt ?? $0.brainNow }
     }
 
     /// Keeps the activity's last content but makes it stale now, so the Lock Screen stops
-    /// presenting it as current.
-    private static func markShowingStale(now: Date) async {
+    /// presenting it as current. In brain mode (`cachedCheckedAt` from the brain's cached answer)
+    /// content read after that answer came by push and is left alone (`CpLiveAdoption.marksStale`).
+    private static func markShowingStale(now: Date, unlessNewerThan cachedCheckedAt: Date?) async {
         let seen = Activity<CpLiveActivityAttributes>.activities.count
         guard let live = showing else {
             log.notice("Live Activity: old Hearth Brain answer, no activity showing")
             if inExtension { CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .staleSkipped, at: now, activitiesSeen: seen)) }
+            return
+        }
+        if CpBrainModeCache.runsChargePoint,
+           !CpLiveAdoption.marksStale(shownCheckedAt: live.content.state.checkedAt, cachedCheckedAt: cachedCheckedAt) {
+            log.notice("Live Activity not marked stale: Hearth Brain pushed a newer reading than the cached answer")
+            if inExtension { CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .unchanged, at: now, activitiesSeen: seen)) }
             return
         }
         log.notice("Live Activity marked stale: the brain answer has no view, is old or its last read failed")
@@ -212,10 +238,13 @@ enum CpLiveActivityController {
     }
 
     /// Brain mode: Hearth Brain may start the activity by push at the moment the app requested
-    /// its own. The first showing is kept (`showing`) and any other ends at once, so one shows.
+    /// its own. The one the brain can update is kept (`CpLiveAdoption.duplicates`) and any other
+    /// ends at once, so one shows.
     private static func endDuplicates() async {
         let shown = Activity<CpLiveActivityAttributes>.activities.filter { [.active, .stale].contains($0.activityState) }
-        let extra = CpLiveAdoption.duplicates(showing: shown.map(\.id))
+        let extra = CpLiveAdoption.duplicates(showing: shown.map {
+            CpLiveAdoption.Shown(id: $0.id, hasPushToken: $0.pushToken != nil, checkedAt: $0.content.state.checkedAt)
+        })
         guard !extra.isEmpty else { return }
         log.notice("Live Activity: \(extra.count, privacy: .public) duplicate ended, one kept")
         for activity in shown where extra.contains(activity.id) {
