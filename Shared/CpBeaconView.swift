@@ -224,7 +224,7 @@ public struct CpBeaconView: View {
 
     /// The pill asks first, as Android's does: "Start / Resume / Stop auto-run?" in Hearth.
     @ViewBuilder private var autoPill: some View {
-        let route = cpAutoPillRoute(snap, origin: hasKeyOrigin ? keyOrigin : "")
+        let route = cpAutoPillRoute(snap, origin: hasKeyOrigin ? keyOrigin : "", brainMode: CpBrainModeCache.runsChargePoint)
         if route == .off {
             autoLabel.accessibilityLabel(!hasKeyOrigin && snap.account == "Unavailable"
                 ? "Auto status unavailable" : snap.autoOn ? "Auto on. Command in progress" : "Auto off. Unavailable")
@@ -427,7 +427,7 @@ public struct CpBeaconView: View {
     /// sheet; Sign in and Choose location open ChargePoint's setup, or in brain mode the Hearth
     /// Brain page; Open goes to ChargePoint's app.
     private var actionButton: some View {
-        let route = cpPrimaryKeyRoute(snap, origin: hasKeyOrigin ? keyOrigin : "")
+        let route = cpPrimaryKeyRoute(snap, origin: hasKeyOrigin ? keyOrigin : "", brainMode: CpBrainModeCache.runsChargePoint)
         let dimmed = route == .off && snap.actionLabel == "Join"
         return routed(route) {
             toneKey(Self.actionTitles[snap.actionLabel] ?? snap.actionLabel)

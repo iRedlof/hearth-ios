@@ -35,7 +35,8 @@ import HearthKit
         CpConfirmContext(site: card?.location?.title ?? card?.display.site ?? "ChargePoint",
                          address: card?.location?.fullAddress ?? "",
                          chargers: card?.location?.deviceIds.count ?? 0,
-                         snoozesLeft: card?.state?.snoozesLeft, autoArmed: card?.autoArmed ?? false)
+                         snoozesLeft: card?.state?.snoozesLeft, autoArmed: card?.autoArmed ?? false,
+                         charger: card?.display.goTo)
     }
 
     /// Sends the sheet's answer with the origin the key was drawn with; the runtime (or the

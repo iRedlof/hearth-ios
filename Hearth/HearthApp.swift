@@ -688,10 +688,9 @@ struct ContentView: View {
             let parts = args[index + 1].split(separator: ":").map(String.init)
             if let kind = CpConfirmKind(rawValue: parts[0]),
                let request = CpConfirmRequest(kind: kind, origin: "render-fixture",
-                                              autoMode: parts.count > 1 ? CpDesiredAutoAction(rawValue: parts[1]) : nil,
-                                              charger: "SEA41-29") {
+                                              autoMode: parts.count > 1 ? CpDesiredAutoAction(rawValue: parts[1]) : nil) {
                 let context = CpConfirmContext(site: "Amazon Day 1", address: "2121 7th Ave, Seattle, WA",
-                                               chargers: 43, snoozesLeft: 1, autoArmed: false)
+                                               chargers: 43, snoozesLeft: 1, autoArmed: false, charger: "SEA41-29")
                 presentedSheet = .chargePointConfirm(request, cpConfirmContent(request, context: context, now: Date()), UUID())
             }
         } else if args.contains("-devicePicks") {

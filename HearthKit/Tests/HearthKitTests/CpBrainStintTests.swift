@@ -141,8 +141,8 @@ final class CpBrainStintTests: XCTestCase {
             XCTAssertEqual(result.state, state, "the state is the brain's")
             let card = CpBrainCard.actionable(result, scope: F.scope, feedback: nil, now: t0)
             XCTAssertEqual(card.actionLabel, "Sign in")
-            XCTAssertEqual(cpPrimaryKeyRoute(card, origin: card.brainOrigin ?? ""), .brainPage)
-            XCTAssertEqual(cpAutoPillRoute(card, origin: card.brainOrigin ?? ""), .brainPage)
+            XCTAssertEqual(cpPrimaryKeyRoute(card, origin: card.brainOrigin ?? "", brainMode: true), .brainPage)
+            XCTAssertEqual(cpAutoPillRoute(card, origin: card.brainOrigin ?? "", brainMode: true), .brainPage)
         }
     }
 
@@ -152,7 +152,7 @@ final class CpBrainStintTests: XCTestCase {
         XCTAssertEqual(result.display.bigAnswer, "Set up")
         XCTAssertEqual(result.display.actionLabel, "Choose location")
         let card = CpBrainCard.actionable(result, scope: F.scope, feedback: nil, now: t0)
-        XCTAssertEqual(cpPrimaryKeyRoute(card, origin: card.brainOrigin ?? ""), .brainPage)
+        XCTAssertEqual(cpPrimaryKeyRoute(card, origin: card.brainOrigin ?? "", brainMode: true), .brainPage)
     }
 
     func testTheBrainPageLink() {

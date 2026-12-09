@@ -15,44 +15,44 @@ public struct CpConfirmRequest: Equatable, Sendable {
     public static let host = "chargepoint"
     /// The longest origin carried (the phone's and the brain's are far shorter).
     static let maximumOriginBytes = 4_096
-    static let maximumChargerLength = 64
+    /// The only query keys a link may carry. Anything shown on the sheet (the charger's name)
+    /// comes from the card Hearth reads when it opens, never from the link.
+    static let queryKeys: Set<String> = ["origin", "mode"]
 
     public let kind: CpConfirmKind
     /// The encoded origin the key was drawn with: the phone's rendered origin or the brain's.
     public let origin: String
     /// The Auto pill's change (`auto` only).
     public let autoMode: CpDesiredAutoAction?
-    /// The charger the card names, for "Accept SEA41-29?".
-    public let charger: String?
 
-    public init?(kind: CpConfirmKind, origin: String, autoMode: CpDesiredAutoAction?, charger: String?) {
+    public init?(kind: CpConfirmKind, origin: String, autoMode: CpDesiredAutoAction?) {
         guard !origin.isEmpty, origin.utf8.count <= Self.maximumOriginBytes,
-              (kind == .auto) == (autoMode != nil),
-              (charger?.count ?? 0) <= Self.maximumChargerLength else { return nil }
+              (kind == .auto) == (autoMode != nil) else { return nil }
         self.kind = kind; self.origin = origin; self.autoMode = autoMode
-        self.charger = charger.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
     }
 
-    /// Reads `hearth://chargepoint/<kind>?origin=…[&mode=…][&charger=…]`; nil for anything else.
+    /// Reads `hearth://chargepoint/<kind>?origin=…[&mode=…]`; nil for anything else, a repeated or
+    /// unknown query key included.
     public init?(url: URL) {
         guard url.scheme == "hearth", url.host == Self.host,
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let kind = CpConfirmKind(rawValue: String(parts.path.dropFirst())), parts.path == "/" + kind.rawValue else { return nil }
         var values: [String: String] = [:]
         for item in parts.percentEncodedQueryItems ?? [] {
-            guard values[item.name] == nil, let value = item.value?.removingPercentEncoding else { return nil }
+            guard Self.queryKeys.contains(item.name), values[item.name] == nil,
+                  let value = item.value?.removingPercentEncoding else { return nil }
             values[item.name] = value
         }
         let mode = values["mode"].map(CpDesiredAutoAction.init(rawValue:))
         if case .some(.none) = mode { return nil }
-        self.init(kind: kind, origin: values["origin"] ?? "", autoMode: mode ?? nil, charger: values["charger"])
+        self.init(kind: kind, origin: values["origin"] ?? "", autoMode: mode ?? nil)
     }
 
     /// The key's link.
     public var url: URL? {
         var parts = URLComponents()
         parts.scheme = "hearth"; parts.host = Self.host; parts.path = "/" + kind.rawValue
-        parts.percentEncodedQueryItems = [("origin", origin), ("mode", autoMode?.rawValue), ("charger", charger)]
+        parts.percentEncodedQueryItems = [("origin", origin), ("mode", autoMode?.rawValue)]
             .compactMap { name, value in value.map { URLQueryItem(name: name, value: Self.encode($0)) } }
         return parts.url
     }
@@ -78,10 +78,12 @@ public struct CpConfirmContext: Equatable, Sendable {
     /// As ChargePoint last said it; nil when it didn't.
     public var snoozesLeft: Int?
     public var autoArmed: Bool
+    /// The charger the card shows, for "Accept SEA41-29?"; nil when it names none.
+    public var charger: String?
 
-    public init(site: String, address: String, chargers: Int, snoozesLeft: Int?, autoArmed: Bool) {
+    public init(site: String, address: String, chargers: Int, snoozesLeft: Int?, autoArmed: Bool, charger: String? = nil) {
         self.site = site; self.address = address; self.chargers = chargers
-        self.snoozesLeft = snoozesLeft; self.autoArmed = autoArmed
+        self.snoozesLeft = snoozesLeft; self.autoArmed = autoArmed; self.charger = charger
     }
 }
 
@@ -148,7 +150,8 @@ public func cpConfirmContent(_ request: CpConfirmRequest, context: CpConfirmCont
                        CpConfirmChoice(title: "Join & start auto", step: .setAuto(.join)))
         }
     case .accept:
-        return ask("It's your turn to charge", "Accept \(request.charger ?? "the charger")?",
+        let charger = context.charger.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+        return ask("It's your turn to charge", "Accept \(charger ?? "the charger")?",
                    "Once you accept, it's held for you while you go and plug in.", cancel: "Not yet",
                    CpConfirmChoice(title: "Accept", step: .perform("accept")))
     case .snooze:

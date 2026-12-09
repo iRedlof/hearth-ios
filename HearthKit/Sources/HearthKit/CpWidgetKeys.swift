@@ -35,11 +35,6 @@ let cpConfirmedCommands: [String: CpConfirmKind] = [
 /// Opens Hearth on Home (the link Hearth itself takes no further).
 public let cpHearthHomeLink = URL(string: "hearth://home")!
 
-public extension CpSnapshot {
-    /// A brain card's keys carry Hearth Brain's origin; the phone's never do.
-    var inBrainMode: Bool { brainOrigin != nil }
-}
-
 /// A key in the card's key row. `origin` is the encoded origin the keys send (empty: none).
 /// While a command runs only Open app takes a tap (Android `cpKeyTappable`); a failed check never
 /// turns a key off by itself: the runtime's own origin check refuses a tap on a changed card.
@@ -50,17 +45,19 @@ public func cpKeyRoute(_ command: String, in snap: CpSnapshot, origin: String) -
     guard !origin.isEmpty, snap.brainKeyIsLive(command) else { return .off }
     if cpDirectCommands.contains(command) { return .command(command) }
     guard let kind = cpConfirmedCommands[command] else { return .off }
-    return confirm(kind, origin: origin, charger: snap.goTo)
+    return confirm(kind, origin: origin)
 }
 
 /// The card's primary key when it has no key row: Join, Sign in, Choose location, Open app.
-public func cpPrimaryKeyRoute(_ snap: CpSnapshot, origin: String) -> CpKeyRoute {
-    if snap.bigAnswer == "Set up" { return snap.inBrainMode ? .brainPage : .location }
+/// `brainMode`: Hearth Brain runs ChargePoint here (the App Group verdict, not the card's origin),
+/// so sign-in and location are the Hearth Brain page's, never the phone's own.
+public func cpPrimaryKeyRoute(_ snap: CpSnapshot, origin: String, brainMode: Bool) -> CpKeyRoute {
+    if snap.bigAnswer == "Set up" { return brainMode ? .brainPage : .location }
     switch snap.actionLabel {
     case cpBrainPageActionLabel: return .brainPage
     case CpBrainNotice.openHearth: return .openHearth
     case "Open": return .openApp
-    case "Sign in": return snap.inBrainMode ? .brainPage : .signIn
+    case "Sign in": return brainMode ? .brainPage : .signIn
     case "Join": return snap.working || origin.isEmpty ? .off : confirm(.join, origin: origin)
     default: return .off
     }
@@ -72,11 +69,11 @@ public func cpJoinAutoKeyRoute(_ snap: CpSnapshot, origin: String) -> CpKeyRoute
 }
 
 /// The Auto pill: Android's "Start / Resume / Stop auto-run?" sheet, or sign-in when that is what
-/// Auto waits for (the Hearth Brain page in brain mode).
-public func cpAutoPillRoute(_ snap: CpSnapshot, origin: String) -> CpKeyRoute {
+/// Auto waits for (the Hearth Brain page in brain mode, as `cpPrimaryKeyRoute` decides it).
+public func cpAutoPillRoute(_ snap: CpSnapshot, origin: String, brainMode: Bool) -> CpKeyRoute {
     switch snap.autoControl {
     case .disabled: return .off
-    case .signin: return snap.inBrainMode ? .brainPage : .signIn
+    case .signin: return brainMode ? .brainPage : .signIn
     case .stop, .resume, .join:
         guard !origin.isEmpty, !(snap.working && !snap.autoOn) else { return .off }
         let mode: CpDesiredAutoAction = snap.autoControl == .stop ? .pause : snap.autoControl == .join ? .join : .resume
@@ -84,10 +81,7 @@ public func cpAutoPillRoute(_ snap: CpSnapshot, origin: String) -> CpKeyRoute {
     }
 }
 
-private func confirm(_ kind: CpConfirmKind, origin: String, autoMode: CpDesiredAutoAction? = nil,
-                     charger: String? = nil) -> CpKeyRoute {
-    // A name too long to carry is left out: the sheet then says "the charger".
-    let named = charger.flatMap { $0.count <= CpConfirmRequest.maximumChargerLength ? $0 : nil }
-    guard let url = CpConfirmRequest(kind: kind, origin: origin, autoMode: autoMode, charger: named)?.url else { return .off }
+private func confirm(_ kind: CpConfirmKind, origin: String, autoMode: CpDesiredAutoAction? = nil) -> CpKeyRoute {
+    guard let url = CpConfirmRequest(kind: kind, origin: origin, autoMode: autoMode)?.url else { return .off }
     return .confirm(url)
 }

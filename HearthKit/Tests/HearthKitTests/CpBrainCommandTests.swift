@@ -456,7 +456,7 @@ import Testing
                                    probe: read.probe, state: read.state, failure: read.failure, target: nil)
         let card = CpBrainCard.actionable(signIn, scope: Self.scope, feedback: nil, now: Self.t0)
         #expect(card.autoControl == .signin)
-        #expect(cpAutoPillRoute(card, origin: card.brainOrigin ?? "") == .brainPage, "never the phone's own sign-in")
+        #expect(cpAutoPillRoute(card, origin: card.brainOrigin ?? "", brainMode: true) == .brainPage, "never the phone's own sign-in")
     }
 
     // MARK: - Feedback on the card

@@ -27,7 +27,7 @@ struct CpWidgetKeyRouteTests {
         #expect(Self.request(cpKeyRoute("snooze", in: stale, origin: Self.origin))?.kind == .snooze)
         var idle = Self.idle
         idle.stale = true
-        #expect(Self.request(cpPrimaryKeyRoute(idle, origin: Self.origin))?.kind == .join)
+        #expect(Self.request(cpPrimaryKeyRoute(idle, origin: Self.origin, brainMode: false))?.kind == .join)
         #expect(Self.request(cpJoinAutoKeyRoute(idle, origin: Self.origin))?.autoMode == .join)
     }
 
@@ -48,9 +48,26 @@ struct CpWidgetKeyRouteTests {
         #expect(request.origin == Self.origin)
     }
 
-    @Test func theOfferSheetNamesTheCharger() throws {
-        let request = try #require(Self.request(cpKeyRoute("accept", in: Self.offer, origin: Self.origin)))
-        #expect(request.charger == "MG-29 P3")
+    @Test func theKeyLinkCarriesOnlyTheOriginAndTheAutoChange() throws {
+        guard case .confirm(let url) = cpKeyRoute("accept", in: Self.offer, origin: Self.origin) else {
+            Issue.record("not a sheet"); return
+        }
+        let names = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.map(\.name)
+        #expect(names == ["origin"], "the charger's name comes from the card, never the link")
+    }
+
+    @Test func inBrainModeSetupNeverReachesThePhonesSignInEvenOnARawCard() {
+        // Brain mode as the App Group verdict says it, whatever the card carries: a raw card, or
+        // one whose origin couldn't be encoded, has no brainOrigin.
+        let signedOut = Self.card(F.state(.notQueued, signedOut: true))
+        #expect(signedOut.brainOrigin == nil)
+        #expect(cpPrimaryKeyRoute(signedOut, origin: "", brainMode: true) == .brainPage)
+        #expect(cpAutoPillRoute(signedOut, origin: "", brainMode: true) == .brainPage)
+        let noLocation = Self.card(F.state(.notQueued, location: nil))
+        #expect(cpPrimaryKeyRoute(noLocation, origin: "", brainMode: true) == .brainPage)
+        // And outside brain mode a stale brain card's sign-in is the phone's own.
+        let (stale, origin) = Self.brain(signedOut)
+        #expect(cpPrimaryKeyRoute(stale, origin: origin, brainMode: false) == .signIn)
     }
 
     @Test(arguments: ["still", "done"])
@@ -59,7 +76,7 @@ struct CpWidgetKeyRouteTests {
     }
 
     @Test func joinOpensTheJoinSheetAndJoinWithAutoTheStartSheet() throws {
-        #expect(Self.request(cpPrimaryKeyRoute(Self.idle, origin: Self.origin))?.kind == .join)
+        #expect(Self.request(cpPrimaryKeyRoute(Self.idle, origin: Self.origin, brainMode: false))?.kind == .join)
         let joinAuto = try #require(Self.request(cpJoinAutoKeyRoute(Self.idle, origin: Self.origin)))
         #expect(joinAuto.kind == .auto)
         #expect(joinAuto.autoMode == .join)
@@ -70,7 +87,7 @@ struct CpWidgetKeyRouteTests {
         var card = Self.idle
         card.autoControl = control
         card.autoOn = control == .stop
-        let request = try #require(Self.request(cpAutoPillRoute(card, origin: Self.origin)))
+        let request = try #require(Self.request(cpAutoPillRoute(card, origin: Self.origin, brainMode: false)))
         #expect(request.kind == .auto)
         #expect(request.autoMode == mode)
     }
@@ -78,18 +95,18 @@ struct CpWidgetKeyRouteTests {
     @Test func withoutAnOriginNoCommandKeyActs() {
         #expect(cpKeyRoute("accept", in: Self.offer, origin: "") == .off)
         #expect(cpKeyRoute("still", in: Self.offer, origin: "") == .off)
-        #expect(cpPrimaryKeyRoute(Self.idle, origin: "") == .off)
+        #expect(cpPrimaryKeyRoute(Self.idle, origin: "", brainMode: false) == .off)
         #expect(cpKeyRoute("open", in: Self.offer, origin: "") == .openApp)
     }
 
     @Test func onThePhoneSetupKeysOpenChargePointsOwnScreens() {
         let signedOut = Self.card(F.state(.notQueued, signedOut: true))
-        #expect(cpPrimaryKeyRoute(signedOut, origin: Self.origin) == .signIn)
+        #expect(cpPrimaryKeyRoute(signedOut, origin: Self.origin, brainMode: false) == .signIn)
         let noLocation = Self.card(F.state(.notQueued, location: nil))
-        #expect(cpPrimaryKeyRoute(noLocation, origin: Self.origin) == .location)
+        #expect(cpPrimaryKeyRoute(noLocation, origin: Self.origin, brainMode: false) == .location)
         var pill = Self.idle
         pill.autoControl = .signin
-        #expect(cpAutoPillRoute(pill, origin: "") == .signIn)
+        #expect(cpAutoPillRoute(pill, origin: "", brainMode: false) == .signIn)
     }
 
     // MARK: Brain mode
@@ -105,10 +122,10 @@ struct CpWidgetKeyRouteTests {
 
     @Test func inBrainModeSignInLocationAndThePillGoToTheHearthBrainPage() {
         let (signedOut, origin) = Self.brain(Self.card(F.state(.notQueued, signedOut: true)))
-        #expect(cpPrimaryKeyRoute(signedOut, origin: origin) == .brainPage)
-        #expect(cpAutoPillRoute(signedOut, origin: origin) == .brainPage)
+        #expect(cpPrimaryKeyRoute(signedOut, origin: origin, brainMode: true) == .brainPage)
+        #expect(cpAutoPillRoute(signedOut, origin: origin, brainMode: true) == .brainPage)
         let (noLocation, other) = Self.brain(Self.card(F.state(.notQueued, location: nil)))
-        #expect(cpPrimaryKeyRoute(noLocation, origin: other) == .brainPage)
+        #expect(cpPrimaryKeyRoute(noLocation, origin: other, brainMode: true) == .brainPage)
     }
 
     @Test func inBrainModeStopWaitsForTheBrainsStop() throws {
@@ -136,7 +153,7 @@ struct CpConfirmLinkTests {
     func everyKindRoundTrips(kind: CpConfirmKind) throws {
         let origin = #"cp-fixture-v1:{"a":"b&c=d e+f/?#"}"#
         let request = try #require(CpConfirmRequest(kind: kind, origin: origin,
-                                                    autoMode: kind == .auto ? .resume : nil, charger: "SEA41 - 29 P3"))
+                                                    autoMode: kind == .auto ? .resume : nil))
         let url = try #require(request.url)
         #expect(url.scheme == "hearth")
         #expect(url.host == "chargepoint")
@@ -148,15 +165,15 @@ struct CpConfirmLinkTests {
         "hearth://brain-page", "https://chargepoint/accept?origin=x", "hearth://chargepoint/start?origin=x",
         "hearth://chargepoint/accept", "hearth://chargepoint/accept?origin=", "hearth://chargepoint/auto?origin=x",
         "hearth://chargepoint/auto?origin=x&mode=sideways", "hearth://chargepoint/accept?origin=x&mode=join",
-        "hearth://chargepoint/accept/extra?origin=x",
+        "hearth://chargepoint/accept/extra?origin=x", "hearth://chargepoint/accept?origin=x&charger=Free%20EV",
+        "hearth://chargepoint/accept?origin=x&origin=y", "hearth://chargepoint/accept?origin=x&utm=1",
     ])
     func anythingElseIsNotARequest(link: String) throws {
         #expect(CpConfirmRequest(url: try #require(URL(string: link))) == nil)
     }
 
-    @Test func anOversizedOriginOrChargerIsRefused() {
-        #expect(CpConfirmRequest(kind: .accept, origin: String(repeating: "x", count: 4_097), autoMode: nil, charger: nil) == nil)
-        #expect(CpConfirmRequest(kind: .accept, origin: "x", autoMode: nil, charger: String(repeating: "c", count: 200)) == nil)
+    @Test func anOversizedOriginIsRefused() {
+        #expect(CpConfirmRequest(kind: .accept, origin: String(repeating: "x", count: 4_097), autoMode: nil) == nil)
     }
 
     @Test func theDetailsLinkIsItsOwn() {
@@ -168,12 +185,13 @@ struct CpConfirmLinkTests {
 
 @Suite("ChargePoint confirm sheets (Android ChargePointConfirmActivity)")
 struct CpConfirmContentTests {
-    static let context = CpConfirmContext(site: "Main garage", address: "1 Main St", chargers: 4, snoozesLeft: 1, autoArmed: false)
+    static let context = CpConfirmContext(site: "Main garage", address: "1 Main St", chargers: 4, snoozesLeft: 1,
+                                          autoArmed: false, charger: "SEA41-29")
     static let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    static func content(_ kind: CpConfirmKind, mode: CpDesiredAutoAction? = nil, charger: String? = "SEA41-29",
+    static func content(_ kind: CpConfirmKind, mode: CpDesiredAutoAction? = nil,
                         context: CpConfirmContext = context) throws -> CpConfirmContent {
-        let request = try #require(CpConfirmRequest(kind: kind, origin: "o", autoMode: mode, charger: charger))
+        let request = try #require(CpConfirmRequest(kind: kind, origin: "o", autoMode: mode))
         return cpConfirmContent(request, context: context, now: now)
     }
 
@@ -213,8 +231,11 @@ struct CpConfirmContentTests {
         #expect(sheet.message == "Once you accept, it's held for you while you go and plug in.")
         #expect(sheet.cancelTitle == "Not yet")
         #expect(sheet.choices == [CpConfirmChoice(title: "Accept", step: .perform("accept"))])
-        #expect(try Self.content(.accept, charger: nil).title == "Accept the charger?")
-        #expect(try Self.content(.accept, charger: "  ").title == "Accept the charger?")
+        for name in [nil, "  "] as [String?] {
+            var unnamed = Self.context
+            unnamed.charger = name
+            #expect(try Self.content(.accept, context: unnamed).title == "Accept the charger?")
+        }
     }
 
     @Test func snoozeOffersChargePointsThreeLengths() throws {
@@ -346,7 +367,7 @@ struct CpBrainAndroidParityTests {
         #expect(signedOut.display.actionLabel == "Sign in")
         let card = CpBrainCard.actionable(signedOut, scope: F.scope, feedback: nil, now: F.t0)
         #expect(card.autoControl == .signin, "the pill opens the Hearth Brain page")
-        #expect(cpPrimaryKeyRoute(card, origin: card.brainOrigin ?? "") == .brainPage)
+        #expect(cpPrimaryKeyRoute(card, origin: card.brainOrigin ?? "", brainMode: true) == .brainPage)
         let noLocation = await F.read(try Self.snapshot(F.state(.notQueued, location: nil)), store: nil)
         #expect(noLocation.display.bigAnswer == "Set up")
         #expect(noLocation.display.actionLabel == "Choose location")
@@ -375,9 +396,9 @@ struct CpBrainAndroidParityTests {
         let failed = await F.failing(HaError(HaBrainText.unreachable, code: 503), store: nil)
         #expect(failed.display.setupSentence == CpBrainText.unreachable)
         #expect(CpBrainCard.actionable(failed, scope: F.scope, feedback: nil, now: F.t0).brainOrigin == nil)
-        #expect(cpPrimaryKeyRoute(failed.display, origin: "") == .openApp)
+        #expect(cpPrimaryKeyRoute(failed.display, origin: "", brainMode: true) == .openApp)
         let haSignIn = await F.failing(HaError("Signed out: sign in again", code: 401), store: nil)
-        #expect(cpPrimaryKeyRoute(haSignIn.display, origin: "") == .openHearth)
+        #expect(cpPrimaryKeyRoute(haSignIn.display, origin: "", brainMode: true) == .openHearth)
     }
 
     static func request(_ route: CpKeyRoute) -> CpConfirmRequest? {
