@@ -95,12 +95,16 @@ protocol SettingsRuntime: AnyObject {
     func brainStatus() -> CpBrainStatus?
     /// The same, after one read of the brain's snapshot for its own ChargePoint sign-in.
     func readBrainStatus() async -> CpBrainStatus?
+    /// The ChargePoint page hero's live read on the phone path (`CpLiveSnapshot.fetch`). The page
+    /// never calls it in brain mode (`CpSettingsLoad`).
+    func loadLiveCp() async -> CpSnapshot
 }
 
 extension SettingsRuntime {
     func refreshBrainMode() async {}
     func brainStatus() -> CpBrainStatus? { nil }
     func readBrainStatus() async -> CpBrainStatus? { nil }
+    func loadLiveCp() async -> CpSnapshot { await CpLiveSnapshot.fetch() }
 }
 
 /// A fixture installs a recorder here before its Settings tree exists. Live adapter entry points

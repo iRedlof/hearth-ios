@@ -14,41 +14,28 @@ public enum CpBrainSignInRead: Sendable, Equatable {
     case health(CpBrainSignIn)
 }
 
-/// The parts of `GET /api/hearth_brain/snapshot` that Settings shows. Kept minimal: Task 3's phone
-/// view decoder replaces the version check when the branches meet.
+/// The parts of `GET /api/hearth_brain/snapshot` Settings shows beyond Task 3's phone view: the
+/// brain's own sign-in health, and whether the phone view is a version this Hearth cannot read
+/// (decided by `CpBrainViewDecoder`, the one decoder of the phone view).
 public struct CpBrainSnapshotRead: Sendable, Equatable {
-    /// The only `phone` view version this Hearth reads (plan Global Constraints).
-    public static let phoneVersion = 1
-
     /// The brain's sign-in health; `.unread` when missing or a state this Hearth does not know.
     public let signIn: CpBrainSignInRead
-    /// The brain's own time when it built the snapshot (`now`); nil when unreadable.
-    public let taken: Date?
-    /// The snapshot carries a `phone` view of another version: this Hearth must be updated. A
-    /// snapshot without a `phone` view says nothing about the version.
+    /// The snapshot's `phone` view is of another version: this Hearth must be updated.
     public let phoneUnsupported: Bool
 
     public init(json: Data) {
-        guard let object = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any] else {
-            signIn = .unread; taken = nil; phoneUnsupported = false; return
+        if case .unsupportedVersion = CpBrainViewDecoder.decode(json) {
+            phoneUnsupported = true
+        } else {
+            phoneUnsupported = false
         }
-        taken = (object["now"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
+        guard let object = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any] else {
+            signIn = .unread; return
+        }
         switch object["health"] {
         case is NSNull: signIn = .startingUp
         case let raw as String: signIn = CpBrainSignIn(rawValue: raw).map(CpBrainSignInRead.health) ?? .unread
         default: signIn = .unread
         }
-        if let phone = object["phone"] as? [String: Any] {
-            phoneUnsupported = Self.version(phone["version"]) != Self.phoneVersion
-        } else {
-            phoneUnsupported = false
-        }
-    }
-
-    /// A whole-number JSON version; nil for a fraction, a Boolean, a string or nothing.
-    private static func version(_ value: Any?) -> Int? {
-        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
-        let double = number.doubleValue
-        return double == double.rounded() ? Int(exactly: double) : nil
     }
 }

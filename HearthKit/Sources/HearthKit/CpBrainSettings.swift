@@ -5,13 +5,12 @@ import Foundation
 /// the existing ChargePoint rows stay exactly as they are. No line carries an id, an HTTP code or
 /// an ellipsis; every one wraps rather than truncates.
 public struct CpBrainStatus: Sendable, Equatable {
-    static let brainPagePath = "/dashboard/brain"
-
     public let verdict: CpBrainVerdict
     public let signIn: CpBrainSignInRead
     /// The brain's `phone` view is a version this Hearth cannot read.
     public let phoneUnsupported: Bool
-    /// When Hearth last heard from the brain (`CpBrainHeard`), in any mode; nil when it never has.
+    /// The brain's own `now` on its last answer in this brain-mode stint (`CpBrainViewRecord`,
+    /// kept through failed reads), in any mode; nil when Hearth has not heard from it yet.
     public let lastSync: Date?
     public let brainPage: URL?
 
@@ -22,7 +21,7 @@ public struct CpBrainStatus: Sendable, Equatable {
         self.signIn = signIn
         self.phoneUnsupported = phoneUnsupported
         self.lastSync = lastSync
-        brainPage = Self.brainPage(haBaseUrl: haBaseUrl)
+        brainPage = cpBrainPageURL(baseUrl: haBaseUrl.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     public var runsOnTitle: String { CpBrainSettingsText.runsOn }
@@ -84,16 +83,6 @@ public struct CpBrainStatus: Sendable, Equatable {
         case .noCredentials: return State(line: T.noCredentials, pill: T.pillSignInIssue, tone: .warn)
         }
     }
-
-    /// `<Home Assistant address>/dashboard/brain`; nil without an http(s) address with a host.
-    static func brainPage(haBaseUrl: String) -> URL? {
-        var base = haBaseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
-        while base.hasSuffix("/") { base.removeLast() }
-        guard let url = URL(string: base + brainPagePath),
-              let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
-              url.host?.isEmpty == false else { return nil }
-        return url
-    }
 }
 
 /// The brain-mode Settings and Home copy, in one place.
@@ -120,7 +109,7 @@ public enum CpBrainSettingsText {
     /// The Runs-on row's short form of `HaBrainText.unreachable`; "Open the ChargePoint app" is
     /// the row right below it.
     static let unreachableShort = "Hearth Brain isn’t answering"
-    static let updateHearth = "Update Hearth to use this Hearth Brain"
+    static let updateHearth = CpBrainText.updateHearth
     static let haSignIn = "Sign in to Home Assistant again"
     static let pillSignInIssue = "Sign-in issue"
     static let pillNotAllowed = "Not allowed"

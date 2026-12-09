@@ -73,14 +73,18 @@ struct ChargePointPage: View {
                 .accessibilityLabel("Help and diagnostics")
             }
         }
-        .task { await loadLive() }
-        // Separate from the load so the existing path never waits on the brain probe. A setup
-        // route (sign-in, place) opens only once the probe has said this is not brain mode.
+        // The brain probe first, then one read path (CpSettingsLoad): in brain mode the phone's own
+        // ChargePoint read never starts. A setup route (sign-in, place) opens only on the phone path.
         .task {
-            await runtime.refreshBrainMode()
-            brain = runtime.brainStatus()
-            if brain == nil { openInitialRoute() }
-            brain = await runtime.readBrainStatus()
+            await CpSettingsLoad.run(
+                probe: { await runtime.refreshBrainMode() },
+                runsOnBrain: { runtime.brainStatus() != nil },
+                decided: { path in
+                    brain = runtime.brainStatus()
+                    if path == .phone { openInitialRoute() }
+                },
+                phone: { await loadLive() },
+                brain: { brain = await runtime.readBrainStatus() })
         }
         // Brain mode arrived (or came back) while a ChargePoint sign-in or account sheet was open:
         // close it, the brain owns ChargePoint now.
@@ -327,11 +331,12 @@ struct ChargePointPage: View {
 
     /// One read for the hero's facts. A failed read leaves them out; the page still works.
     private func loadLive() async {
-        guard cp.session.isSignedIn else { return }
+        // Never the phone's ChargePoint read while Hearth Brain owns ChargePoint.
+        guard brain == nil, cp.session.isSignedIn else { return }
         if CpPlugStore.carSetUp(HaConfigStore.load()) {
             carName = await fetchCarReadings(HaConfigStore.load()).currentCar?.name
         }
-        let snapshot = await CpLiveSnapshot.fetch()
+        let snapshot = await runtime.loadLiveCp()
         live = snapshot
         if !snapshot.stale { lastChecked = Date() }
     }

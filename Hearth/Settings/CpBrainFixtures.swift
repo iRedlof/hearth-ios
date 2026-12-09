@@ -51,6 +51,7 @@ class MockCpBrainRuntime: SettingsRuntime {
     func refreshBrainMode() async {}
     func brainStatus() -> CpBrainStatus? { status }
     func readBrainStatus() async -> CpBrainStatus? { status }
+    func loadLiveCp() async -> CpSnapshot { await CpLiveSnapshot.fetch() }
 }
 
 /// Brain mode learned late, with the page opened on its sign-in route. `afterProbe`: the cached
@@ -69,6 +70,19 @@ final class MockCpBrainLateRuntime: MockCpBrainRuntime {
 
     override func refreshBrainMode() async { probed = true }
     override func brainStatus() -> CpBrainStatus? { probed && !afterRead ? status : nil }
+    /// Signed in on the phone too, so the page's phone read would run if the load path let it.
+    override func loadCp() -> SettingsCpState {
+        SettingsCpState(session: CpSession(token: "mock-token", userId: 1, email: "user@example.com"),
+                        location: nil, auto: false, alerts: CpAlertPrefs())
+    }
+
+    /// Codex P1 on PR #90: in brain mode (`afterProbe`) the page must never reach the phone's
+    /// ChargePoint read. Reaching it stops the app, so the UI test fails.
+    override func loadLiveCp() async -> CpSnapshot {
+        precondition(afterRead, "the ChargePoint page reached the phone read (CpOwnedRuntime.refresh) in brain mode")
+        return await CpLiveSnapshot.fetch()
+    }
+
     override func readBrainStatus() async -> CpBrainStatus? {
         guard afterRead else { return brainStatus() }
         try? await Task.sleep(for: Self.readDelay) // fixture only: lets the sheet open first

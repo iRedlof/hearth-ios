@@ -1,0 +1,36 @@
+import Foundation
+import os
+import HearthKit
+
+/// The App Group copy of Hearth Brain's last answer (`CpBrainViewRecord`), beside the brain-mode
+/// verdict. The app and the widget extension both fetch and write it (newer wins by the brain's
+/// `now`); the Live Activity and the widget's timeline read it.
+enum CpBrainViewCache {
+    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpBrainView")
+    private static let folder = "Library/Application Support/CPBrain"
+
+    static var store: CpBrainViewStore? {
+        guard let container = FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: HaConfigStore.appGroup) else { return nil }
+        return CpBrainViewStore(storage: CpBrainModeFileStorage(directory: container.appendingPathComponent(folder),
+            name: CpBrainViewStore.recordName, maximumBytes: CpBrainViewStore.maximumBytes))
+    }
+
+    /// The signed-in Home Assistant account's last brain answer from this brain-mode stint; nil
+    /// when there is none or Hearth is not in brain mode (`CpBrainSession.view`).
+    static func current() -> CpBrainViewRecord? {
+        guard let context = HaConfigStore.context(), context.config != nil else { return nil }
+        return CpBrainModeCache.session?.view(scope: context.scope)
+    }
+
+    /// Reads ChargePoint from Hearth Brain and brings the verdict in line with the answer
+    /// (`CpBrainSession.read`). Nil when that answer took Hearth out of brain mode, so the caller
+    /// runs today's path. It never touches ChargePoint itself.
+    static func read() async -> CpBrainReadResult? {
+        guard let context = HaConfigStore.context(), let config = context.config,
+              let session = CpBrainModeCache.session else { return nil }
+        let result = await session.read(scope: context.scope, calls: CpBrainModeCache.calls(HaClient(config)))
+        logger.info("brain read \(result.map { $0.failure ?? "ok" } ?? "left brain mode", privacy: .public)")
+        return result
+    }
+}

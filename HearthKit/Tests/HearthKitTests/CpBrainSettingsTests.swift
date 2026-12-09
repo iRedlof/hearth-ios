@@ -167,94 +167,78 @@ final class CpBrainSettingsTests: XCTestCase {
     }
 }
 
-/// The snapshot fields Settings reads: health, the brain's own time, and the phone view version.
+/// The snapshot fields Settings reads beyond the phone view: health, and the phone view version
+/// (decided by Task 3's `CpBrainViewDecoder`).
 final class CpBrainSnapshotReadTests: XCTestCase {
+    private let now = #""now":"2026-12-08T09:00:00-08:00""#
+
     private func read(_ json: String) -> CpBrainSnapshotRead { CpBrainSnapshotRead(json: Data(json.utf8)) }
 
-    func testSnapshotHealthAndTimeAreRead() {
-        let snapshot = read(#"{"now":"2026-12-08T09:00:00-08:00","health":"rejected","phone":{"version":1}}"#)
-        XCTAssertEqual(snapshot.signIn, .health(.rejected))
-        XCTAssertEqual(snapshot.taken, ISO8601DateFormatter().date(from: "2026-12-08T17:00:00Z"))
-        XCTAssertFalse(snapshot.phoneUnsupported)
+    func testSnapshotHealthIsRead() {
+        XCTAssertEqual(read("{\(now),\"health\":\"rejected\",\"phone\":null}").signIn, .health(.rejected))
     }
 
     func testSnapshotWithNullHealthIsStartingUp() {
-        XCTAssertEqual(read(#"{"now":"2026-12-08T09:00:00+00:00","health":null}"#).signIn, .startingUp)
+        XCTAssertEqual(read("{\(now),\"health\":null}").signIn, .startingUp)
     }
 
     func testUnreadableSnapshotSaysNothing() {
         XCTAssertEqual(read("nope").signIn, .unread)
-        XCTAssertNil(read("nope").taken)
         XCTAssertFalse(read("nope").phoneUnsupported)
         XCTAssertEqual(read(#"{"health":"someNewState"}"#).signIn, .unread)
         XCTAssertEqual(read(#"{"health":7}"#).signIn, .unread)
         XCTAssertEqual(read(#"{}"#).signIn, .unread)
-        XCTAssertNil(read(#"{"now":"yesterday"}"#).taken)
     }
 
-    func testOnlyPhoneViewVersionOneIsRead() {
-        XCTAssertFalse(read(#"{"phone":{"version":1}}"#).phoneUnsupported)
-        XCTAssertFalse(read(#"{"phone":{"version":1.0}}"#).phoneUnsupported)
-        for other in [#"2"#, #"0"#, #"1.5"#, #""1""#, #"true"#, #"null"#] {
-            XCTAssertTrue(read(#"{"phone":{"version":"# + other + "}}").phoneUnsupported, other)
-        }
-        XCTAssertTrue(read(#"{"phone":{}}"#).phoneUnsupported, "a phone view without a version")
+    func testAnotherPhoneViewVersionAsksForAnUpdate() {
+        XCTAssertTrue(read("{\(now),\"phone\":{\"version\":2}}").phoneUnsupported)
+        XCTAssertTrue(read("{\(now),\"phone\":{\"version\":0}}").phoneUnsupported)
     }
 
-    func testNoPhoneViewSaysNothingAboutTheVersion() {
-        XCTAssertFalse(read(#"{"health":"signedIn"}"#).phoneUnsupported)
-        XCTAssertFalse(read(#"{"phone":null}"#).phoneUnsupported)
+    func testVersionOneNoViewOrNoAnswerIsNotAnUpdate() {
+        XCTAssertFalse(read("{\(now),\"phone\":null}").phoneUnsupported, "not read yet")
+        XCTAssertFalse(read("{\(now),\"health\":\"signedIn\"}").phoneUnsupported, "an older brain")
+        XCTAssertFalse(read(#"{"phone":{"version":2}}"#).phoneUnsupported, "no now: not a snapshot")
     }
 }
 
-/// `CpBrainHeard`: when Hearth last heard from the brain, kept through later failed probes.
-final class CpBrainHeardTests: XCTestCase {
-    private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+/// Codex P1 on PR #90: the ChargePoint page's load never reaches the phone's ChargePoint read
+/// (`CpLiveSnapshot.fetch` → `CpOwnedRuntime.refresh`) in brain mode.
+@MainActor
+final class CpSettingsLoadTests: XCTestCase {
+    private final class Log { var steps: [String] = [] }
 
-    private func store() -> CpBrainHeardStore {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("cp-brain-heard-\(UUID().uuidString)", isDirectory: true)
-        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
-        return CpBrainHeardStore(storage: CpBrainModeFileStorage(directory: url))
+    private func load(brainAfterProbe: Bool, brainBefore: Bool = false) async -> (CpSettingsLoad.Path, [String]) {
+        let log = Log()
+        var brainMode = brainBefore
+        let path = await CpSettingsLoad.run(
+            probe: { log.steps.append("probe"); brainMode = brainAfterProbe },
+            runsOnBrain: { brainMode },
+            decided: { log.steps.append("decided \($0)") },
+            phone: {
+                log.steps.append("phone")
+                XCTAssertFalse(brainMode, "CpOwnedRuntime.refresh reached in brain mode")
+            },
+            brain: { log.steps.append("brain") })
+        return (path, log.steps)
     }
 
-    func testNewerWinsAndOlderIsKept() {
-        let stored = CpBrainHeard(scope: "a", at: t0)
-        XCTAssertEqual(CpBrainHeardRule.next(stored: stored, heard: t0.addingTimeInterval(60), scope: "a")?.at,
-                       t0.addingTimeInterval(60))
-        XCTAssertNil(CpBrainHeardRule.next(stored: stored, heard: t0.addingTimeInterval(-60), scope: "a"))
-        XCTAssertNil(CpBrainHeardRule.next(stored: stored, heard: t0, scope: "a"))
-        XCTAssertEqual(CpBrainHeardRule.next(stored: nil, heard: t0, scope: "a"), CpBrainHeard(scope: "a", at: t0))
+    func testBrainModeNeverReachesThePhoneRead() async {
+        let (path, steps) = await load(brainAfterProbe: true)
+        XCTAssertEqual(path, .brain)
+        XCTAssertEqual(steps, ["probe", "decided brain", "brain"])
     }
 
-    func testAnotherAccountsRecordIsNeitherShownNorKept() {
-        let other = CpBrainHeard(scope: "b", at: t0.addingTimeInterval(3600))
-        XCTAssertNil(CpBrainHeardRule.lastHeard(other, scope: "a"))
-        XCTAssertEqual(CpBrainHeardRule.next(stored: other, heard: t0, scope: "a"), CpBrainHeard(scope: "a", at: t0))
+    func testTheProbeDecidesEvenWhenTheCacheSaidPhone() async {
+        // The cached verdict said "not brain mode" when the page opened; the probe found the brain.
+        let (path, steps) = await load(brainAfterProbe: true, brainBefore: false)
+        XCTAssertEqual(path, .brain)
+        XCTAssertFalse(steps.contains("phone"))
     }
 
-    func testStoreSurvivesAndNeverGoesBack() throws {
-        let heard = store()
-        XCTAssertNil(heard.lastHeard(scope: "a"))
-        XCTAssertEqual(try heard.record(heard: t0, scope: "a"), t0)
-        // A later read with an older brain time (or none at all) leaves the newest one.
-        XCTAssertEqual(try heard.record(heard: t0.addingTimeInterval(-600), scope: "a"), t0)
-        XCTAssertEqual(heard.lastHeard(scope: "a"), t0)
-        XCTAssertNil(heard.lastHeard(scope: "b"))
-        XCTAssertEqual(try heard.record(heard: t0.addingTimeInterval(120), scope: "a"), t0.addingTimeInterval(120))
-        XCTAssertEqual(heard.lastHeard(scope: "a"), t0.addingTimeInterval(120))
-    }
-
-    func testBrainModeVerdictChangesDoNotTouchIt() throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("cp-brain-both-\(UUID().uuidString)", isDirectory: true)
-        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
-        let heard = CpBrainHeardStore(storage: CpBrainModeFileStorage(directory: dir.appendingPathComponent("heard")))
-        let modes = CpBrainModeStore(storage: CpBrainModeFileStorage(directory: dir))
-        try heard.record(heard: t0, scope: "a")
-        try modes.apply(probe: .unreachable, configJson: #"{"components":["hearth_brain"]}"#, scope: "a",
-                        now: t0.addingTimeInterval(600))
-        try modes.apply(probe: .notAllowed, configJson: nil, scope: "a", now: t0.addingTimeInterval(1200))
-        XCTAssertEqual(heard.lastHeard(scope: "a"), t0)
+    func testOutsideBrainModeOnlyThePhoneIsRead() async {
+        let (path, steps) = await load(brainAfterProbe: false, brainBefore: true)
+        XCTAssertEqual(path, .phone)
+        XCTAssertEqual(steps, ["probe", "decided phone", "phone"])
     }
 }
