@@ -26,6 +26,11 @@ enum CpBrainModeCache {
                               reloadWidgets: {
                                   WidgetCenter.shared.reloadTimelines(ofKind: HomeWidgetKind.chargePoint.widgetKitKind)
                               },
+                              // The app's Home reads again from the new path (the extension has none).
+                              refreshApp: {
+                                  guard !CpLiveActivityController.inExtension else { return }
+                                  Task { @MainActor in RefreshSignal.shared.bump() }
+                              },
                               syncLiveActivity: {
                                   Task { await CpLiveActivityController.syncFromStore() }
                                   CpPushHooks.brainModeChanged?()
