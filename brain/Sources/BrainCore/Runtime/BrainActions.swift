@@ -33,17 +33,25 @@ extension BrainRuntime {
     /// before the API answers 202. Returns false when the store already has this id: the caller
     /// must not run it again.
     public func acceptCommand(_ command: BrainCommand) async throws -> Bool {
-        try await store.receive(id: command.requestId, source: command.source.rawValue,
-                                command: command.kind.rawValue, label: "Received from \(command.source.title)",
-                                at: clock.now())
+        let fresh = try await store.receive(id: command.requestId, source: command.source.rawValue,
+                                            command: command.kind.rawValue,
+                                            label: "Received from \(command.source.title)", at: clock.now())
+        if fresh { ownerCommandReceived(command) }
+        return fresh
     }
 
-    /// Runs an accepted command under the gate and finishes its row.
+    /// Runs an accepted command under the gate and finishes its row: an acting command through
+    /// `perform`, then what it means for the run (`followCommand`); `autoOn` / `autoOff` through
+    /// `setAuto`. Auto takes no step while an owner command waits (`AutoState.ownerPending`).
     public func runCommand(_ command: BrainCommand) async {
         await exclusively {
-            let outcome = await perform(command)
+            // The location a join is sent for: its run starts only while it is still the saved one.
+            let location = settings.location
+            let outcome = BrainCommandKind.auto.contains(command.kind) ? await setAuto(command) : await perform(command)
             await finishRequest(command.requestId, outcome)
             await tellOutcome(command, outcome)
+            await followCommand(command, outcome, location: location)
+            ownerCommandDone(command)
         }
         wakeEarly()
     }
@@ -63,6 +71,7 @@ extension BrainRuntime {
     func perform(_ command: BrainCommand) async -> RequestOutcome {
         // First, so a gate refusal below never inherits the previous command's sent call.
         actionCallSent = false
+        actionPreflight = nil
         guard let action = command.kind.action else { return .failed(ActionNotes.notAction) }
         guard actsAllowed else { return await refuseWatchOnly(command) }
         var snoozeSeconds = CP_AUTO_SNOOZE_SECONDS
@@ -110,10 +119,15 @@ extension BrainRuntime {
                 continue
             case .read(let read): observation = read
             }
-            // What the owner was shown must still be what ChargePoint shows (iPhone parity).
+            // What the owner was shown must still be what ChargePoint shows (iPhone parity); for
+            // Auto, the very offer it decided on.
             if let target = command.target, !target.matches(observation.identity) {
                 return .failed(ActionNotes.offerChanged)
             }
+            if let offer = command.offer, offer.sameTargetKey != observation.identity.sameTargetKey {
+                return .failed(ActionNotes.offerChanged)
+            }
+            actionPreflight = observation.identity
             // The iPhone's gate: a live entry naming a charger, then the phase rules.
             guard cpHasActionableQueue(observation) else { return .failed(ActionNotes.noLiveEntry) }
             guard cpPermits(action, observation: observation, now: clock.now()) else {
@@ -125,8 +139,10 @@ extension BrainRuntime {
             }
             await actionSendHook?()
             // The last check, with no suspension before the send: watch-only may have been
-            // turned on, new credentials saved, or the session lost, while the preflight ran.
+            // turned on, new credentials saved, the session lost, or (for Auto) an owner command
+            // received, while the preflight ran. The owner's command goes first.
             guard actsAllowed else { return await refuseWatchOnly(command) }
+            if command.source == .auto, !auto.ownerPending.isEmpty { return .failed(ActionNotes.ownerFirst) }
             guard !credentialsChanged else { return .failed(ActionNotes.newCredentials) }
             guard session.isLive, !Task.isCancelled else { return .failed(ActionNotes.notSignedIn) }
             let (verdict, code) = await sendAction(call)
@@ -275,13 +291,15 @@ extension BrainRuntime {
     /// above all). A map 401 here is a lapse like any other.
     private func reReadAfterAction() async {
         guard session.isLive, !Task.isCancelled else { return }
+        let readAt = clock.now()
         let outcome = await read(.userStatus)
-        schedule = schedule?.afterMap(at: clock.now())
+        schedule = schedule?.afterMap(at: readAt)
         if outcome == .unauthorized {
             _ = await lapse(.map)
             return
         }
         await observe(outcome)
+        planRunReads(after: outcome, readAt: readAt)
     }
 
     /// One ChargePoint call made for `actionRequest`, as its step: "map host · user status · 200 ·

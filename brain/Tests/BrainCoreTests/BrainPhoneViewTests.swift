@@ -26,7 +26,7 @@ import Testing
         #expect(phone.display == app.display)
         // The brain made the iPhone's reads: the snoozes left only while offered or held, the
         // session's numbers while charging, the plug counts only where the card shows them.
-        #expect(served.stub.count(.snoozeDetail) == (phase.allowance == nil ? 0 : 2))
+        #expect(served.stub.count(.snoozeDetail) == (phase.allowance == nil ? 0 : 1), "once per offer")
         #expect(served.stub.count(.chargingDetail) == (phase.charging == nil ? 0 : 2))
         #expect(served.stub.count(.stations) == (stationsRead ? 2 : 1), "the search, then the plug counts if shown")
     }

@@ -98,7 +98,8 @@ import Testing
         #expect(try h.count("SELECT COUNT(*) FROM events WHERE kind = 'logout' AND host = 'account'") == 1)
 
         await h.runFor(5 * 60)
-        #expect(h.stub.requests.map(\.kind).suffix(4) == [.userStatus, .login, .inlineStatus, .snoozeDetail])
+        // The offer's snoozes left were read once, with the first reading of it (ruling R22).
+        #expect(h.stub.requests.map(\.kind).suffix(3) == [.userStatus, .login, .inlineStatus])
         let inline = try #require(h.stub.requests(.inlineStatus).last)
         #expect(inline.cookie?.contains("coulomb_sess=\(StubChargePoint.coulomb(2))") == true)
     }

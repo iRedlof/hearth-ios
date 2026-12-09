@@ -82,7 +82,8 @@ enum PhoneStub {
 
     /// Boots, saves the first site a search offers, starts a run and lets the next map read go.
     /// The caller cleans the harness up.
-    static func prepare(_ phase: PhonePhase, stub: StubChargePoint, run: Bool = true) async throws -> RuntimeHarness {
+    static func prepare(_ phase: PhonePhase, stub: StubChargePoint, run: Bool = true,
+                        record: CpRun? = nil) async throws -> RuntimeHarness {
         let h = try await RuntimeHarness.make(stub: stub)
         await h.runtime.tick()
         guard case .found(let offers) = await h.runtime.discoverLocations(lat: 37.4, lon: -122.03),
@@ -90,8 +91,8 @@ enum PhoneStub {
         _ = try await h.runtime.changeSettings(SettingsChange(location: .offered(id: first.id), acceptMode: nil,
                                                               alerts: nil))
         if run {
-            try await h.runtime.saveRun(RunRecord(run: CpRun(armed: phase.autoOn), startedAt: t0, source: "dashboard",
-                                                  device: "dashboard"))
+            try await h.runtime.saveRun(RunRecord(run: record ?? CpRun(armed: phase.autoOn), startedAt: t0,
+                                                  source: "dashboard", device: "dashboard"))
         }
         h.clock.advance(ReadPolicy.mapEvery)
         await h.runtime.tick()

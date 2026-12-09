@@ -48,6 +48,7 @@ extension BrainRuntime {
         }
 
         await keptFilesLoadedHook?()
+        await removeExpiredOwnerAnswer(at: now)
         await report(settingsLoad, file: paths.settings, aside: paths.settingsAside, at: now,
                      fallback: "the brain is watch-only with the default settings")
         await report(runLoad, file: paths.run, aside: paths.runAside, at: now,
@@ -298,6 +299,19 @@ extension BrainRuntime {
     /// flush after it is on disk, so the run is adopted (with a warning).
     func saveRun(_ new: RunRecord) async throws {
         try await keptFilesExclusively { try await saveRunInOrder(new) }
+    }
+
+    /// Changes the run from the record in force at its turn in the write order: `change` gets the
+    /// current record (nil: no run) and returns the one to save, or nil to save nothing. So a
+    /// change built before a suspension can never bring back a run that ended meanwhile.
+    /// Returns the record saved, or nil when nothing was saved. Throws as `saveRun`.
+    @discardableResult
+    func updateRun(_ change: (RunRecord?) -> RunRecord?) async throws -> RunRecord? {
+        try await keptFilesExclusively {
+            guard let new = change(runRecord) else { return nil }
+            try await saveRunInOrder(new)
+            return new
+        }
     }
 
     private func saveRunInOrder(_ new: RunRecord) async throws {

@@ -32,16 +32,26 @@ struct PhoneEvidence: Sendable, Equatable {
     func markedStale() -> PhoneEvidence { PhoneEvidence(reading: reading, stale: true) }
 }
 
-/// The phone view's memory in the runtime: the evidence, and the side reads held back.
-struct PhoneTrack: Sendable, Equatable {
+/// The phone view's memory in the runtime: the evidence, the side reads held back, and the side
+/// replies kept between reads. During a run the map is read every few seconds; the side reads
+/// are not: the snoozes left once per offer (shared with Auto, `AutoState.snoozes`), the
+/// session's numbers and the plug counts at most every `ReadPolicy.mapEvery`, and the place in
+/// line as often as Auto reads it.
+struct PhoneTrack: Sendable {
     /// A side-read host that answered 401, and the session it refused (by when that session
     /// began): its side read is skipped until another sign-in is adopted.
     struct Refusal: Sendable, Equatable { let sessionStart: Date? }
+    struct Charging: Sendable, Equatable { let sessionId: Int64; let json: String; let readAt: Date }
+    struct Stations: Sendable { let location: CpLocation; let stations: [CpStation]; let readAt: Date }
 
     var evidence: PhoneEvidence?
     var refused: [CpHost: Refusal] = [:]
     /// The public stations read was blocked (DataDome): the next one is skipped.
     var stationsBlocked = false
+    /// The last place-in-line reply, used while Auto skips that read.
+    var inline: String?
+    var charging: Charging?
+    var stations: Stations?
 
     func markedStale() -> PhoneTrack {
         var copy = self
@@ -88,6 +98,10 @@ enum BrainPhone {
         /// The public station map at the saved location; nil when it was not read.
         var stations: [CpStation]?
     }
+
+    /// A snoozes-left reply carrying only the count, for an offer whose count is already known
+    /// (its token changes on every read; the count does not).
+    static func allowanceJSON(_ left: Int) -> String { #"{"response":{"remainingSnoozeCount":\#(left)}}"# }
 
     /// The token to read snoozes left for, as the iPhone decides: an offered or held charger.
     static func allowanceToken(_ initial: CpObservation) -> String? {

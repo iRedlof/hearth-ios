@@ -1,13 +1,15 @@
 import Foundation
 
 /// The add-on options (`/data/options.json`, written by the Supervisor from config.yaml's
-/// `options`/`schema`): `time_zone`, `retention_days`, `log_level`.
+/// `options`/`schema`): `time_zone`, `retention_days`, `log_level`, and the run's read rates
+/// `active_read_seconds` and `deadline_read_seconds`.
 ///
 /// Every value is validated; a missing, damaged or out-of-range value falls back to a safe
 /// default with a warning (the brain still starts):
 /// - `time_zone`: an IANA identifier; else the Supervisor's `TZ` (HA's own time zone); else UTC.
 /// - `retention_days`: 1...3650; else 90.
 /// - `log_level`: `debug | info | warning | error`; else `info`.
+/// - `active_read_seconds`: 5...300; else 30. `deadline_read_seconds`: 2...60; else 5 (`RunCadence`).
 public struct BrainOptions: Sendable, Equatable {
     public static let retentionRange = 1...3650
     /// The options file is a few dozen bytes; anything past this is not the Supervisor's.
@@ -19,11 +21,14 @@ public struct BrainOptions: Sendable, Equatable {
     public let timeZone: TimeZone
     public let retentionDays: Int
     public let logLevel: BrainLog.Level
+    public let runCadence: RunCadence
 
-    public init(timeZone: TimeZone, retentionDays: Int, logLevel: BrainLog.Level) {
+    public init(timeZone: TimeZone, retentionDays: Int, logLevel: BrainLog.Level,
+                runCadence: RunCadence = RunCadence()) {
         self.timeZone = timeZone
         self.retentionDays = retentionDays
         self.logLevel = logLevel
+        self.runCadence = runCadence
     }
 
     /// The options when nothing usable was given.
@@ -58,7 +63,18 @@ public struct BrainOptions: Sendable, Equatable {
                                        "log_level must be debug, info, warning or error; using info") {
             levels[$0.lowercased()]
         }
-        return (BrainOptions(timeZone: zone, retentionDays: days, logLevel: level), warnings)
+        let active = raw.activeRead.value(default: RunCadence.defaultActiveSeconds, warnings: &warnings,
+                                          "active_read_seconds must be a whole number from 5 to 300; using "
+                                              + "\(RunCadence.defaultActiveSeconds)") {
+            RunCadence.activeRange.contains($0) ? $0 : nil
+        }
+        let deadline = raw.deadlineRead.value(default: RunCadence.defaultDeadlineSeconds, warnings: &warnings,
+                                              "deadline_read_seconds must be a whole number from 2 to 60; using "
+                                                  + "\(RunCadence.defaultDeadlineSeconds)") {
+            RunCadence.deadlineRange.contains($0) ? $0 : nil
+        }
+        return (BrainOptions(timeZone: zone, retentionDays: days, logLevel: level,
+                             runCadence: RunCadence(activeSeconds: active, deadlineSeconds: deadline)), warnings)
     }
 
     /// The Supervisor gives every add-on HA's time zone as `TZ`.
@@ -91,17 +107,22 @@ private enum OptionField<T: Decodable>: Sendable where T: Sendable {
 private struct RawOptions: Decodable {
     enum Key: String, CodingKey {
         case timeZone = "time_zone", retentionDays = "retention_days", logLevel = "log_level"
+        case activeRead = "active_read_seconds", deadlineRead = "deadline_read_seconds"
     }
 
     let timeZone: OptionField<String>
     let retentionDays: OptionField<Int>
     let logLevel: OptionField<String>
+    let activeRead: OptionField<Int>
+    let deadlineRead: OptionField<Int>
 
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
         timeZone = Self.field(c, .timeZone)
         retentionDays = Self.field(c, .retentionDays)
         logLevel = Self.field(c, .logLevel)
+        activeRead = Self.field(c, .activeRead)
+        deadlineRead = Self.field(c, .deadlineRead)
     }
 
     private static func field<T: Decodable & Sendable>(_ c: KeyedDecodingContainer<Key>, _ key: Key) -> OptionField<T> {

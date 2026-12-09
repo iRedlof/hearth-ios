@@ -101,6 +101,8 @@ enum ActionNotes {
     static let uncertain = CP_ACTION_UNCERTAIN
     /// The target the owner was shown is not what ChargePoint shows now.
     static let offerChanged = "The offer changed — check again"
+    /// Auto's step gave way to an owner command received while it was being checked.
+    static let ownerFirst = "An owner command came first; nothing was sent"
     /// New credentials are saved but not yet signed in with: the session is the old account's.
     static let newCredentials = "Signing in with the new ChargePoint details — try again in a moment"
 

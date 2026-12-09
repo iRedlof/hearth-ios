@@ -59,6 +59,54 @@ import Testing
         #expect(try #require(await h.runtime.snapshot().phone).state.snoozesLeft == nil)
     }
 
+    // MARK: - During a run
+
+    /// A run reads the map every few seconds; the phone's side reads stay at their own pace:
+    /// the snoozes left once per offer, the place in line as Auto reads it (its last reply kept).
+    @Test func fastRunReadsDoNotMultiplyTheSideReads() async throws {
+        let waiting = try S.phase("waiting-3")
+        let stub = S.stub(waiting)
+        let h = try await S.prepare(waiting, stub: stub)
+        defer { h.cleanup() }
+        await h.runFor(4 * 60)
+        #expect(stub.count(.userStatus) > 6, "the run's fast reads")
+        #expect(stub.count(.inlineStatus) < stub.count(.userStatus))
+        #expect(stub.count(.stations) <= 2, "the search and one plug-count read in five minutes")
+        let view = try #require(await h.runtime.snapshot().phone)
+        #expect(view.display.bigAnswer == "#3", "the kept place in line, not \"In line\"")
+
+        let offer = try S.phase("accept-pending")
+        let offerStub = S.stub(offer)
+        let o = try await S.prepare(offer, stub: offerStub)
+        defer { o.cleanup() }
+        await o.runFor(4 * 60)
+        #expect(offerStub.count(.userStatus) > 6)
+        // Once before the run, once in it (a run starts Auto's per-offer cache afresh), never per read.
+        #expect(offerStub.count(.snoozeDetail) == 2, "once for this offer in the run")
+        let held = try #require(await o.runtime.snapshot().phone)
+        #expect(held.state.snoozesLeft == 1)
+        #expect(held.display.keys.map(\.command) == ["accept", "snooze"])
+    }
+
+    /// Auto's park notes on the run ("acted", "in flight") are not failures on the phone: the
+    /// view is the same as with no note, and not stale.
+    @Test func autoParkNotesAreNeutralOnThePhone() async throws {
+        let phase = try S.phase("accept-pending")
+        let deadline = Int64(S.start + 1200) * 1000
+        var views: [CpSnapshot] = []
+        for reason in ["", AutoNotes.acted, AutoNotes.inFlight] {
+            let plain = CpRun(armed: true, startedAt: 1)
+            let run = reason.isEmpty ? plain : cpRecordAutoFailure(plain, "ACCEPT_PENDING", deadline, reason)
+            let h = try await S.prepare(phase, stub: S.stub(phase), record: run)
+            defer { h.cleanup() }
+            let view = try #require(await h.runtime.snapshot().phone)
+            #expect(view.display.stale == false, "\(reason)")
+            #expect(!(view.display.statusLine ?? "").contains("Auto"), "\(reason)")
+            views.append(view.display)
+        }
+        #expect(views.allSatisfy { $0 == views[0] })
+    }
+
     // MARK: - Plug counts
 
     @Test func plugCountsAreReadOnlyWhileARunIsActive() async throws {
@@ -73,7 +121,7 @@ import Testing
     }
 
     @Test func aBlockedPlugCountReadSkipsTheNextOne() async throws {
-        let phase = try S.phase("not-queued")
+        let phase = try S.phase("waiting-3")
         let stub = S.stub(phase)
         // The search, then the first plug-count read is blocked.
         stub.script(.stations, [.http(200, body: LocationTests.nearby), .http(403, body: StubBodies.dataDomeBlock)])
@@ -87,7 +135,7 @@ import Testing
         h.clock.advance(ReadPolicy.mapEvery)
         await h.runtime.tick()
         #expect(stub.count(.stations) == 3)
-        #expect(try #require(await h.runtime.snapshot().phone).display.plugsFree == "1 of 2 free")
+        #expect(try #require(await h.runtime.snapshot().phone).display.floors.count == 2)
     }
 
     // MARK: - Target

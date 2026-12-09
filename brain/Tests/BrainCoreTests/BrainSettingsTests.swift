@@ -89,6 +89,8 @@ import Testing
 
         try await h.runtime.saveRun(record)
         #expect(try permissions(of: h.file("run.json").path) == 0o600)
+        // No reading yet: the first one judges a restored run (Task 5 ends one ChargePoint does not show).
+        h.stub.setDefault(.userStatus, .offline(.notConnectedToInternet))
         let after = try await h.restarted()
         await after.runtime.tick()
         #expect(await after.runtime.runRecord == record)
@@ -209,6 +211,8 @@ import Testing
         defer { h.cleanup() }
         let json = #"{"version":1,"runWire":"1|0|0|5|0|||","startedAt":0,"source":"auto"}"#
         try Data(json.utf8).write(to: h.file("run.json"))
+        // No reading yet: the first one judges a restored run (Task 5 ends one ChargePoint does not show).
+        h.stub.setDefault(.userStatus, .offline(.notConnectedToInternet))
         await h.runtime.tick()
         let record = try #require(await h.runtime.runRecord)
         #expect(record.run == CpRun(armed: true, startedAt: 5))

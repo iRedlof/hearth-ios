@@ -54,6 +54,7 @@ struct SnapshotJSON: Encodable {
         case now, spot, sessionStart, watchOnlySince, runDevice, totals, signIn, calls, requests
         case health, watchOnly, clockSynced, alert, nextSignInAt, signInHeldUntil, storeProblem
         case location, acceptMode, run, phone, target
+        case capabilities
     }
 
     private struct Totals: Encodable {
@@ -85,6 +86,7 @@ struct SnapshotJSON: Encodable {
         try c.encode(RunJSON(run: dto.run), forKey: .run)
         try c.encodeExplicitly(dto.phone.map(PhoneJSON.init), forKey: .phone)
         try c.encodeExplicitly(dto.target.map(TargetJSON.init), forKey: .target)
+        try c.encode(CapabilitiesJSON.current, forKey: .capabilities)
     }
 }
 
@@ -132,6 +134,15 @@ struct PhoneJSON: Encodable {
         try c.encode(view.display, forKey: .display)
         try c.encode(view.observedAt, forKey: .observedAt)
     }
+}
+
+/// What this brain supports, so a client enables a control only when the brain has it. Older
+/// brains send no `capabilities`, which a client reads as none.
+struct CapabilitiesJSON: Encodable, Equatable {
+    /// Auto: `autoOn` / `autoOff` arm and disarm the run (Phase 2 Task 5).
+    let auto: Bool
+
+    static let current = CapabilitiesJSON(auto: true)
 }
 
 /// The saved location: what the card calls it (the owner's label, else ChargePoint's name), its
