@@ -53,6 +53,18 @@ public enum CpBrainViewDecoder {
         (try? decoder.decode(TargetBody.self, from: data))?.target
     }
 
+    /// The snapshot's `location.plugs.checkedAt`: when the brain last read the plug counts. nil
+    /// with no location, counts never read, or a body this Hearth cannot read.
+    public static func plugsCheckedAt(_ data: Data) -> Date? {
+        (try? decoder.decode(PlugsBody.self, from: data))?.location?.plugs?.checkedAt
+    }
+
+    private struct PlugsBody: Decodable {
+        struct Location: Decodable { let plugs: Plugs? }
+        struct Plugs: Decodable { let checkedAt: Date }
+        let location: Location?
+    }
+
     private struct TargetBody: Decodable {
         let target: HaBrainTarget?
 
@@ -136,18 +148,23 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
     /// sends with accept, snooze, rejoin, still and done. nil when nothing is actionable (and in a
     /// record written before commands went through the brain).
     public let target: HaBrainTarget?
+    /// When the brain last read the location's plug counts (`location.plugs.checkedAt`); nil when
+    /// it never has (and in a record written before the counts were read on request).
+    public let plugsCheckedAt: Date?
 
     public init(scope: String, brainNow: Date, state: CpState?, display: CpSnapshot, observedAt: Date? = nil,
-                requestedAt: Date, receivedAt: Date, failedAt: Date? = nil, target: HaBrainTarget? = nil) {
+                requestedAt: Date, receivedAt: Date, failedAt: Date? = nil, target: HaBrainTarget? = nil,
+                plugsCheckedAt: Date? = nil) {
         version = Self.currentVersion
         self.scope = scope; self.brainNow = brainNow; self.state = state; self.display = display
         self.observedAt = observedAt; self.requestedAt = requestedAt; self.receivedAt = receivedAt
-        self.failedAt = failedAt; self.target = target
+        self.failedAt = failedAt; self.target = target; self.plugsCheckedAt = plugsCheckedAt
     }
 
     func failed(at date: Date) -> CpBrainViewRecord {
         CpBrainViewRecord(scope: scope, brainNow: brainNow, state: state, display: display, observedAt: observedAt,
-                          requestedAt: requestedAt, receivedAt: receivedAt, failedAt: date, target: target)
+                          requestedAt: requestedAt, receivedAt: receivedAt, failedAt: date, target: target,
+                          plugsCheckedAt: plugsCheckedAt)
     }
 
     /// When the widget should next ask: just past the view's deadline when one is coming, the

@@ -19,6 +19,8 @@ public struct SeenSpot: Sendable, Equatable {
     public let offerCharger: String?
     /// When the offer runs out, while a charger is offered.
     public let offerUntil: Date?
+    /// When the offer's window opened, when ChargePoint says.
+    public let offerStart: Date?
     /// Whether the brain owns the run. Always false in phase 1.
     public let owned: Bool
 
@@ -35,6 +37,7 @@ public struct SeenSpot: Sendable, Equatable {
             state: state, position: place, building: cpWaitlistSite(statusJson), chargers: stations,
             seenSince: previous?.seenSince ?? now, offerCharger: charger,
             offerUntil: untilMs > 0 ? Date(timeIntervalSince1970: TimeInterval(untilMs) / 1000) : nil,
+            offerStart: (offer?.startMs ?? 0) > 0 ? Date(timeIntervalSince1970: TimeInterval(offer?.startMs ?? 0) / 1000) : nil,
             owned: false)
     }
 }
@@ -96,10 +99,25 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     /// The current actionable entry, for acting commands to name (`CommandTarget`); nil while
     /// nothing is actionable.
     public let target: CommandTarget?
+    /// The session `stop` may name (`{sessionId}`); nil unless a stoppable session was read.
+    public let stopTarget: StopTarget?
     /// The saved site's last plug counts (an owner's check or a run's read), dated; nil before any.
     public let plugs: PlugCounts?
+    /// When the brain last had a good ChargePoint reading (map or account host); nil before one.
+    public let lastReadAt: Date?
+    /// The saved account's email, masked (`AccountHint`); nil with no saved credentials.
+    public let accountHint: String?
+    /// The add-on's `retention_days`: how many days of history the brain keeps.
+    public let historyDays: Int
+    /// When each client last read the snapshot (this process only).
+    public let clients: [SnapshotClient: Date]
     /// Whether the APNs key is set, and how many phones registered for pushes (Phase 3b).
     public let push: PushStatus
+}
+
+/// A client that names itself when it reads the snapshot (`GET /v1/snapshot?client=`).
+public enum SnapshotClient: String, Sendable, CaseIterable {
+    case iphone, dashboard
 }
 
 /// The run as the snapshot shows it. With no run, `active` is false and the rest is nil.
@@ -126,9 +144,11 @@ public struct RunStatus: Sendable, Equatable {
 }
 
 extension BrainRuntime {
-    /// The dashboard's view of the brain now. Reads only; never calls ChargePoint.
-    public func snapshot() async -> BrainSnapshotDTO {
+    /// The dashboard's view of the brain now. Reads only; never calls ChargePoint. `client`, when
+    /// given, is remembered as having read it now (the owner can see the iPhone is connected).
+    public func snapshot(client: SnapshotClient? = nil) async -> BrainSnapshotDTO {
         let now = clock.now()
+        if let client { clientReads[client] = now }
         let machine = signInState?.machine
         let figures: StoreFigures
         var problem: String?
@@ -148,7 +168,9 @@ extension BrainRuntime {
             signInHeldUntil: signInState?.holdUntil, clockSynced: signInState != nil,
             alert: visibleAlert(health: machine?.health) ?? actionAlert, storeProblem: problem,
             settings: settings, run: .from(runRecord, spot: spot), phone: phoneView(at: now),
-            target: currentTarget(), plugs: plugCounts(), push: await pushes.status)
+            target: currentTarget(), stopTarget: currentStopTarget(), plugs: plugCounts(), lastReadAt: lastReadAt,
+            accountHint: saved.map { AccountHint.mask($0.email) }, historyDays: config.retentionDays,
+            clients: clientReads, push: await pushes.status)
     }
 }
 

@@ -227,7 +227,7 @@ import Testing
         let charging = try await S.serve(try S.phase("charging"))
         let chargingObject = try #require(try JSONSerialization.jsonObject(with: Data(charging.json.utf8))
             as? [String: Any])
-        #expect(chargingObject["target"] is NSNull, "a session is not a queue entry")
+        #expect(chargingObject["target"] is NSNull, "a session is not a queue entry (stop has its own stopTarget)")
     }
 
     @Test func aTargetMustNameAChargerPart() {

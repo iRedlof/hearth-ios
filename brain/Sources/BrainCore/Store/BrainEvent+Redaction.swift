@@ -23,6 +23,8 @@ extension BrainEvent {
             return .error(scrub(message))
         case let .push(kind, ok, note):
             return .push(kind: scrub(kind), ok: ok, note: scrub(note))
+        case .sessionEnded:
+            return self
         }
     }
 
@@ -38,6 +40,7 @@ extension BrainEvent {
         case .requestFinished: "requestFinished"
         case .error: "error"
         case .push: "push"
+        case .sessionEnded: "sessionEnded"
         }
     }
 

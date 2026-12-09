@@ -39,7 +39,7 @@ enum StubBodies {
 final class StubChargePoint: @unchecked Sendable {
     enum Kind: String, CaseIterable, Sendable {
         case login, userStatus, stations, profile, inlineStatus
-        case join, leave, accept, snooze, unsnooze, still, done, snoozeDetail, chargingDetail, startStop, other
+        case join, leave, accept, snooze, unsnooze, still, done, snoozeDetail, chargingDetail, startStop, ack, other
     }
 
     enum Reply: Sendable {
@@ -62,6 +62,7 @@ final class StubChargePoint: @unchecked Sendable {
     private var sent: [Sent] = []
     private var logins = 0
     private var hook: (@Sendable (Kind) -> Void)?
+    private var hanging: Set<Kind> = []
 
     init() {
         defaults[.userStatus] = .http(200, body: StubBodies.idle)
@@ -98,7 +99,18 @@ final class StubChargePoint: @unchecked Sendable {
     static let dataDome = "stub-datadome-SECRET"
 
     var transport: CpClient.Transport {
-        { [self] request in try answer(request) }
+        { [self] request in
+            if lock.withLock({ hanging.contains(Self.kind(of: request)) }) {
+                _ = try answer(request) // recorded as sent
+                try await Task.sleep(nanoseconds: 3_600_000_000_000) // until cancelled
+            }
+            return try answer(request)
+        }
+    }
+
+    /// Requests of `kind` never answer (until their task is cancelled).
+    func hang(_ kind: Kind) {
+        lock.withLock { _ = hanging.insert(kind) }
     }
 
     private func answer(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
@@ -156,6 +168,7 @@ final class StubChargePoint: @unchecked Sendable {
         if path.contains("/process_rehold/1/") || path.hasPrefix("/fr/1/") { return .still }
         if path.contains("/process_rehold/0/") || path.hasPrefix("/fr/0/") { return .done }
         if path.hasSuffix("/stopSession") || path.hasSuffix("/startsession") { return .startStop }
+        if path.hasSuffix("/session/ack") { return .ack }
         return .other
     }
 }

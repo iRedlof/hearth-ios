@@ -28,8 +28,10 @@ public enum BrainAPIPolicy {
 /// The brain's internal JSON API (spec §5.4), reached only by the `hearth_brain` integration over
 /// the add-on network. Every route except `GET /v1/health` requires the shared bearer.
 ///
-/// - `GET /v1/snapshot`: the dashboard's `BrainSnapshot` (`SnapshotJSON`).
-/// - `GET /v1/requests?filter=all|failed|dropped&limit=1..500`: `{"requests": [BrainRequest]}`.
+/// - `GET /v1/snapshot`: the dashboard's `BrainSnapshot` (`SnapshotJSON`). `?client=iphone` or
+///   `dashboard` names the reader (`clients` in the snapshot); any other value is 400.
+/// - `GET /v1/requests?filter=all|failed|dropped&limit=1..500&before=<id>`: `{"requests": [BrainRequest]}`,
+///   newest first; `before` pages back from that request ("Show earlier"; 400 for an id the log lacks).
 /// - `POST /v1/command` `{"command", "source", "requestId", "minutes"?, "target"?}` takes a
 ///   postable command (`StoreVocabulary.postable`; any other word is 400). Each one run answers
 ///   202 `{"requestId"}` once its request row is in the store; an id the store already has is 202
@@ -106,7 +108,7 @@ public struct BrainAPI: Sendable {
         router.get("/v1/health") { _, _ in
             await self.json(.ok, HealthJSON(ok: true, version: BrainVersion.current))
         }
-        router.get("/v1/snapshot") { _, _ in await self.snapshot() }
+        router.get("/v1/snapshot") { request, _ in await self.snapshot(request) }
         router.get("/v1/requests") { request, _ in await self.requests(request) }
         router.post("/v1/command") { request, _ in await self.command(request) }
         router.post("/v1/credentials") { request, _ in await self.saveCredentials(request) }
@@ -121,8 +123,15 @@ public struct BrainAPI: Sendable {
 
     // MARK: - Routes
 
-    private func snapshot() async -> Response {
-        await json(.ok, SnapshotJSON(dto: await runtime.snapshot()))
+    private func snapshot(_ request: Request) async -> Response {
+        var client: SnapshotClient?
+        if let text = request.uri.queryParameters["client"] {
+            guard let named = SnapshotClient(rawValue: String(text)) else {
+                return await refusal(.badRequest, "client must be iphone or dashboard")
+            }
+            client = named
+        }
+        return await json(.ok, SnapshotJSON(dto: await runtime.snapshot(client: client)))
     }
 
     private func requests(_ request: Request) async -> Response {
@@ -140,9 +149,18 @@ public struct BrainAPI: Sendable {
         } else {
             limit = BrainAPIPolicy.defaultRequestsLimit
         }
+        var before: UUID?
+        if let text = query["before"] {
+            guard let id = UUID(uuidString: String(text)) else {
+                return await refusal(.badRequest, "before must be a request id")
+            }
+            before = id
+        }
         do {
-            let rows = try await store.requests(filter: filter, limit: limit)
+            let rows = try await store.requests(filter: filter, limit: limit, before: before)
             return await json(.ok, RequestsJSON(requests: rows.map(RequestJSON.init)))
+        } catch EventStoreError.unknownRequest {
+            return await refusal(.badRequest, "before names no request in the log")
         } catch {
             await log.error("The request log could not be read: \(error)")
             return await refusal(.internalServerError, "The request log could not be read")

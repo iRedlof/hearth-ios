@@ -51,6 +51,7 @@ from .const import (
     REQUESTS_QUERY_KEYS,
     SETTINGS_PATH,
     SNAPSHOT_PATH,
+    SNAPSHOT_QUERY_KEYS,
 )
 from .coordinator import HearthBrainCoordinator
 
@@ -209,17 +210,18 @@ class BrainView(HomeAssistantView):
 
 
 class SnapshotView(BrainView):
-    """`GET /api/hearth_brain/snapshot`: the dashboard's BrainSnapshot."""
+    """`GET /api/hearth_brain/snapshot?client=iphone|dashboard`: the dashboard's BrainSnapshot."""
 
     url = "/api/hearth_brain/snapshot"
     name = "api:hearth_brain:snapshot"
 
     async def get(self, request: web.Request) -> web.Response:
-        return await self.forward(request, "GET", SNAPSHOT_PATH)
+        query = {key: request.query[key] for key in SNAPSHOT_QUERY_KEYS if key in request.query}
+        return await self.forward(request, "GET", SNAPSHOT_PATH, query=query)
 
 
 class RequestsView(BrainView):
-    """`GET /api/hearth_brain/requests?filter=all|failed|dropped&limit=1..500`."""
+    """`GET /api/hearth_brain/requests?filter=all|failed|dropped&limit=1..500&before=<id>`."""
 
     url = "/api/hearth_brain/requests"
     name = "api:hearth_brain:requests"

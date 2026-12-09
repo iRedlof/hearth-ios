@@ -16,6 +16,7 @@ final class CpReplyTap: @unchecked Sendable {
     private var handedOver = false
 
     var reply: (data: Data, response: HTTPURLResponse)? { lock.withLock { recorded } }
+
     /// Whether the request was handed to the transport. False only when it provably never left
     /// (it could not be built): an action with no reply is then refused, never uncertain
     /// (`CpActionDelivery.neverLeft`).

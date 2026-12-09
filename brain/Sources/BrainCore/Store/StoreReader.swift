@@ -14,8 +14,17 @@ struct StoreReader {
     }
 
     /// Newest first. `filter` is nil, "all", or an outcome (`finished | failed | dropped`).
-    func requests(filter: String?, limit: Int) throws -> [RequestRow] {
-        let newest = RequestsTable.table.order(RequestsTable.at.desc, RequestsTable.id).limit(limit)
+    /// `before`: only those after that request in this order (older, or as old and listed later);
+    /// throws `EventStoreError.unknownRequest` when the store has no such request.
+    func requests(filter: String?, limit: Int, before: UUID? = nil) throws -> [RequestRow] {
+        var newest = RequestsTable.table.order(RequestsTable.at.desc, RequestsTable.id).limit(limit)
+        if let before {
+            guard let mark = try db.pluck(RequestsTable.table.filter(RequestsTable.id == before.uuidString)) else {
+                throw EventStoreError.unknownRequest
+            }
+            let at = mark[RequestsTable.at], id = mark[RequestsTable.id]
+            newest = newest.filter(RequestsTable.at < at || (RequestsTable.at == at && RequestsTable.id > id))
+        }
         let outcome = filter.flatMap { $0 == StoreVocabulary.all ? nil : $0 }
         let query = outcome.map { newest.filter(RequestsTable.outcome == $0) } ?? newest
         let rows = Array(try db.prepare(query))
@@ -115,7 +124,8 @@ struct StoreReader {
         return try db.prepare(query).map { row in
             SessionSpanRow(
                 start: Date(unixMs: row[SessionsTable.startAt]),
-                end: row[SessionsTable.endAt].map(Date.init(unixMs:))
+                end: row[SessionsTable.endAt].map(Date.init(unixMs:)),
+                endReason: row[SessionsTable.endReason].flatMap(SessionEndReason.init(rawValue:))
             )
         }
     }

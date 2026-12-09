@@ -172,14 +172,29 @@ async def test_view_proxies_requests_with_only_known_query_parameters(
     loaded.get(REQUESTS_URL, json=body)
     client = await hass_client()
 
+    before = "0b9f6f2e-6a51-4c27-9d0e-2f1b2a3c4d5e"
     response = await client.get(
-        "/api/hearth_brain/requests", params={"filter": "failed", "limit": "20", "x": "y"}
+        "/api/hearth_brain/requests",
+        params={"filter": "failed", "limit": "20", "before": before, "x": "y"},
     )
 
     assert response.status == 200
     assert await response.json() == body
     url = loaded.mock_calls[0][1]
-    assert dict(url.query) == {"filter": "failed", "limit": "20"}
+    assert dict(url.query) == {"filter": "failed", "limit": "20", "before": before}
+
+
+async def test_view_proxies_snapshot_with_only_its_client(
+    hass: HomeAssistant, hass_client: Any, loaded: AiohttpClientMocker
+) -> None:
+    loaded.get(SNAPSHOT_URL, json=snapshot())
+    client = await hass_client()
+
+    response = await client.get("/api/hearth_brain/snapshot", params={"client": "iphone", "x": "y"})
+
+    assert response.status == 200
+    url = loaded.mock_calls[0][1]
+    assert dict(url.query) == {"client": "iphone"}
 
 
 async def test_view_proxies_command(

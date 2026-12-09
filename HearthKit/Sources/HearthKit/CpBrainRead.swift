@@ -64,10 +64,12 @@ public enum CpBrainRead {
         }
         let receivedAt = clock()
         let last = cached?.display
+        let plugsCheckedAt = CpBrainViewDecoder.plugsCheckedAt(data)
         func record(_ now: Date, _ state: CpState?, _ display: CpSnapshot, _ observedAt: Date? = nil,
                     target: HaBrainTarget? = nil) -> CpBrainViewRecord {
             CpBrainViewRecord(scope: scope, brainNow: now, state: state, display: display, observedAt: observedAt,
-                              requestedAt: requestedAt, receivedAt: receivedAt, target: target)
+                              requestedAt: requestedAt, receivedAt: receivedAt, target: target,
+                              plugsCheckedAt: plugsCheckedAt)
         }
         let answer: CpBrainViewRecord
         switch CpBrainViewDecoder.decode(data) {

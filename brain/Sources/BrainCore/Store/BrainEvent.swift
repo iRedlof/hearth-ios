@@ -21,4 +21,7 @@ public enum BrainEvent: Sendable, Codable, Equatable {
     /// with `note`. Counted as `pushes_sent` / `pushes_failed`. Never carries a token: the device
     /// is named by its last four characters.
     case push(kind: String, ok: Bool, note: String)
+    /// The brain ended the open session itself (new sign-in details, Forget, a restart with none
+    /// to keep). ChargePoint's own end is a `logout`.
+    case sessionEnded(reason: SessionEndReason)
 }

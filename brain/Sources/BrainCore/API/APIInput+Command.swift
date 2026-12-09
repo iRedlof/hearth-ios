@@ -10,6 +10,15 @@ extension APIInput {
         + "\(CommandTarget.maxStations) whole numbers), deviceId (a whole number or null) or both; "
         + "port and startMs are whole numbers or null"
     static let targetOnlyOffers = "target is only for accept, snooze, rejoin, still and done"
+    static let stopTargetRule = "stop needs target {sessionId}: the charging session it stops"
+
+    /// `stop`'s target, kept apart from an offer's: exactly `{"sessionId": n}`, n a positive whole
+    /// number (the snapshot's `stopTarget`). Missing, null or anything else is the rule.
+    static func stopTarget(_ raw: Any?) -> Field<StopTarget> {
+        guard let object = raw as? [String: Any], Set(object.keys) == ["sessionId"],
+              let raw = object["sessionId"], let id = positiveId(raw) else { return (nil, stopTargetRule) }
+        return (StopTarget(sessionId: id), nil)
+    }
     static let targetKeys: Set<String> = ["phase", "stationIds", "deviceId", "port", "startMs"]
     /// A ChargePoint waitlist phase: capitals and underscores (`ACCEPT_PENDING`).
     nonisolated(unsafe) static let phaseShape = #/[A-Z][A-Z_]{0,39}/#
