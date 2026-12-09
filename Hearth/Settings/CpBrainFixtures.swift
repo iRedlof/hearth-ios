@@ -6,7 +6,6 @@ import HearthKit
 /// (`-cpPageBrain <state>`, `-cpPageBrainLate <when>`) and Home's Connections row
 /// (`-connectionsBrain`). Inert without their launch arguments.
 enum CpBrainFixture {
-    static let states = ["on", "rejected", "unreachable", "notAllowed", "haSignIn", "startingUp", "update"]
 
     /// The brain status a fixture state shows. Hearth last heard from the brain 4 minutes ago in
     /// every state (last sync shows in every mode).
@@ -26,6 +25,7 @@ enum CpBrainFixture {
         let verdict = CpBrainVerdict(scope: "mock-scope", mode: mode, checkedAt: now,
                                      haSignInNeeded: state == "haSignIn")
         return CpBrainStatus(verdict: verdict, signIn: signIn, phoneUnsupported: state == "update",
+                             lastReadFailed: state == "failedRead",
                              lastSync: now.addingTimeInterval(-4 * 60), haBaseUrl: "https://home.example.com")
     }
 }
@@ -49,42 +49,67 @@ class MockCpBrainRuntime: SettingsRuntime {
     func openSetupRoute(_ route: SettingsSetupRoute) -> SettingsSetupDestination { .fixture }
     func refreshWidgets(kinds: Set<String>) {}
     func refreshBrainMode() async {}
+    var brainProbeNeeded: Bool { false }
+    var brainProbeLimit: Duration { CpSettingsLoad.probeLimit }
     func brainStatus() -> CpBrainStatus? { status }
     func readBrainStatus() async -> CpBrainStatus? { status }
     func loadLiveCp() async -> CpSnapshot { await CpLiveSnapshot.fetch() }
 }
 
-/// Brain mode learned late, with the page opened on its sign-in route. `afterProbe`: the cached
-/// verdict says brain mode only once the page's probe returns (the route must never open).
-/// `afterRead`: only the later snapshot read says so (the open sign-in sheet must close).
+/// The page opened on its sign-in route while the brain probe decides, signed in on the phone too
+/// (so any phone ChargePoint read or control would run if the page let it):
+/// - `afterProbe`: the probe answers at once: brain mode (the route never opens).
+/// - `afterRead`: the probe says phone; a later snapshot read says brain (the open sheet closes).
+/// - `checking`: the probe never answers within a long fixture limit (the neutral Checking state).
+/// - `hungProbe`: the probe never answers; the real limit passes and the cached verdict (phone)
+///   decides.
 @MainActor
 final class MockCpBrainLateRuntime: MockCpBrainRuntime {
-    private let afterRead: Bool
+    enum Mode: String { case afterProbe, afterRead, checking, hungProbe }
+
+    private let mode: Mode
     private var probed = false
     private static let readDelay: Duration = .seconds(5)
+    private static let hang: Duration = .seconds(120)
+    private static let checkingLimit: Duration = .seconds(60)
 
-    init(afterRead: Bool) {
-        self.afterRead = afterRead
+    init(mode: Mode) {
+        self.mode = mode
         super.init(state: "on")
     }
 
-    override func refreshBrainMode() async { probed = true }
-    override func brainStatus() -> CpBrainStatus? { probed && !afterRead ? status : nil }
-    /// Signed in on the phone too, so the page's phone read would run if the load path let it.
+    override var brainProbeNeeded: Bool { true }
+    override var brainProbeLimit: Duration { mode == .checking ? Self.checkingLimit : CpSettingsLoad.probeLimit }
+
+    override func refreshBrainMode() async {
+        // Fixture only: a probe that never answers in time.
+        if mode == .checking || mode == .hungProbe { try? await Task.sleep(for: Self.hang) }
+        probed = true
+    }
+
+    override func brainStatus() -> CpBrainStatus? { probed && mode == .afterProbe ? status : nil }
+
     override func loadCp() -> SettingsCpState {
         SettingsCpState(session: CpSession(token: "mock-token", userId: 1, email: "user@example.com"),
                         location: nil, auto: false, alerts: CpAlertPrefs())
     }
 
-    /// Codex P1 on PR #90: in brain mode (`afterProbe`) the page must never reach the phone's
-    /// ChargePoint read. Reaching it stops the app, so the UI test fails.
+    /// Codex P1 on PR #90: in brain mode, or before the path is decided, the page must never reach
+    /// the phone's ChargePoint read. Reaching it stops the app, so the UI test fails.
     override func loadLiveCp() async -> CpSnapshot {
-        precondition(afterRead, "the ChargePoint page reached the phone read (CpOwnedRuntime.refresh) in brain mode")
+        precondition(mode == .afterRead || mode == .hungProbe,
+                     "the ChargePoint page reached the phone read (CpOwnedRuntime.refresh) in brain mode")
         return await CpLiveSnapshot.fetch()
     }
 
+    /// Stand-in review on PR #90: no phone ChargePoint change before the path is decided.
+    override func performCpEdit(_ edit: SettingsCpEdit, expected: CpSettingsOrigin?) async throws -> SettingsCpState {
+        precondition(mode == .afterRead || mode == .hungProbe, "a phone ChargePoint edit ran before the path was decided")
+        return loadCp()
+    }
+
     override func readBrainStatus() async -> CpBrainStatus? {
-        guard afterRead else { return brainStatus() }
+        guard mode == .afterRead else { return brainStatus() }
         try? await Task.sleep(for: Self.readDelay) // fixture only: lets the sheet open first
         return status
     }
@@ -92,7 +117,7 @@ final class MockCpBrainLateRuntime: MockCpBrainRuntime {
 
 /// Home's Connections row in each brain state, one under another, with the state named above.
 struct CpBrainConnectionsFixture: View {
-    private let states = ["on", "startingUp", "haSignIn", "rejected", "unreachable", "update"]
+    private let states = ["on", "startingUp", "failedRead", "haSignIn", "rejected", "unreachable", "update"]
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {

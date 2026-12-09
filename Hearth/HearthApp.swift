@@ -99,8 +99,8 @@ struct HearthApp: App {
         if args.contains("-cpAlerts") { return .cpAlerts }
         // `-cpPageBrain <on|rejected|unreachable|notAllowed>`: the page while Hearth Brain runs ChargePoint.
         if let i = args.firstIndex(of: "-cpPageBrain"), i + 1 < args.count { return .cpBrain(args[i + 1]) }
-        // `-cpPageBrainLate <afterProbe|afterRead>`: brain mode learned only after the page opened
-        // on its sign-in route; no ChargePoint sign-in may stay open.
+        // `-cpPageBrainLate <afterProbe|afterRead|checking|hungProbe>`: the page opened on its sign-in
+        // route while the brain probe decides (MockCpBrainLateRuntime).
         if let i = args.firstIndex(of: "-cpPageBrainLate"), i + 1 < args.count { return .cpBrainLate(args[i + 1]) }
         // `-connectionsBrain`: Home's Connections row in each brain state, stacked.
         if args.contains("-connectionsBrain") { return .connectionsBrain }
@@ -806,7 +806,7 @@ private struct Phase3PageFixture: View {
             case .cpBrain(let state):
                 ChargePointPage(initialRoute: nil, runtime: MockCpBrainRuntime(state: state))
             case .cpBrainLate(let when):
-                ChargePointPage(initialRoute: .signin, runtime: MockCpBrainLateRuntime(afterRead: when == "afterRead"))
+                ChargePointPage(initialRoute: .signin, runtime: MockCpBrainLateRuntime(mode: .init(rawValue: when) ?? .afterProbe))
             case .connectionsBrain:
                 CpBrainConnectionsFixture()
             }

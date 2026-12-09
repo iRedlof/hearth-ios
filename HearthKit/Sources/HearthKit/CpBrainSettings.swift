@@ -9,19 +9,35 @@ public struct CpBrainStatus: Sendable, Equatable {
     public let signIn: CpBrainSignInRead
     /// The brain's `phone` view is a version this Hearth cannot read.
     public let phoneUnsupported: Bool
+    /// The last brain read failed after the answer shown (`CpBrainViewRecord.failedAt`).
+    public let lastReadFailed: Bool
     /// The brain's own `now` on its last answer in this brain-mode stint (`CpBrainViewRecord`,
     /// kept through failed reads), in any mode; nil when Hearth has not heard from it yet.
     public let lastSync: Date?
     public let brainPage: URL?
 
     public init?(verdict: CpBrainVerdict?, signIn: CpBrainSignInRead, phoneUnsupported: Bool = false,
-                 lastSync: Date?, haBaseUrl: String) {
+                 lastReadFailed: Bool = false, lastSync: Date?, haBaseUrl: String) {
         guard let verdict, verdict.runsChargePoint else { return nil }
         self.verdict = verdict
         self.signIn = signIn
         self.phoneUnsupported = phoneUnsupported
+        self.lastReadFailed = lastReadFailed
         self.lastSync = lastSync
         brainPage = cpBrainPageURL(baseUrl: haBaseUrl.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// The status from what the App Group keeps: the verdict, this stint's last brain answer
+    /// (Task 3's view record: last sync and a failed read since) and the health stored with that
+    /// answer. Health from an older answer or another account is not shown.
+    public static func make(verdict: CpBrainVerdict?, view: CpBrainViewRecord?, health: CpBrainHealthRecord?,
+                            haBaseUrl: String) -> CpBrainStatus? {
+        let current = view.flatMap { view in
+            health.flatMap { $0.scope == view.scope && $0.brainNow >= view.brainNow ? $0 : nil }
+        }
+        return CpBrainStatus(verdict: verdict, signIn: current?.signIn ?? .unread,
+                             phoneUnsupported: current?.phoneUnsupported ?? false,
+                             lastReadFailed: view?.failedAt != nil, lastSync: view?.brainNow, haBaseUrl: haBaseUrl)
     }
 
     public var runsOnTitle: String { CpBrainSettingsText.runsOn }
@@ -37,6 +53,9 @@ public struct CpBrainStatus: Sendable, Equatable {
     public var pillTone: StatusTone { state.tone }
     /// The hero's note: the full owner line when something is wrong, what the brain does otherwise.
     public var heroNote: String { state.tone == .warn ? state.fullLine : CpBrainSettingsText.heroNote }
+    /// A sign-in the owner must fix (Home Assistant's, or the brain's ChargePoint sign-in): the
+    /// Home tile shows it as needing sign-in.
+    public var signInIssue: Bool { state.pill == CpBrainSettingsText.pillSignInIssue }
     /// The Home Connections row's subtitle: where ChargePoint runs, or what is wrong.
     public var homeSubtitle: String { state.tone == .warn ? state.fullLine : CpBrainSettingsText.homeRunsOn }
 
@@ -63,9 +82,11 @@ public struct CpBrainStatus: Sendable, Equatable {
         case .unreachable:
             return State(line: T.unreachableShort, pill: T.pillNotAnswering, tone: .warn, full: HaBrainText.unreachable)
         }
+        if lastReadFailed { return State(line: T.lastReadFailed, pill: T.pillNotChecked, tone: .neutral) }
         if phoneUnsupported { return State(line: T.updateHearth, pill: T.pillUpdate, tone: .warn) }
         switch signIn {
-        case .unread: return State(line: T.connected, pill: T.connected, tone: .ok)
+        // The brain answered the probe, but its health is unknown: never the ok tone.
+        case .unread: return State(line: T.connected, pill: T.connected, tone: .neutral)
         case .startingUp: return State(line: T.startingUp, pill: T.startingUp, tone: .neutral)
         case .health(let health): return Self.state(health)
         }
@@ -94,6 +115,8 @@ public enum CpBrainSettingsText {
     public static let heroNote = "Hearth Brain in Home Assistant signs in and runs the waitlist."
     public static let openChargePoint = "Open the ChargePoint app"
     public static let openChargePointSubtitle = "Join or leave there until Hearth Brain answers"
+    public static let checkingTitle = "Checking"
+    public static let checkingSubtitle = "Whether Hearth Brain runs ChargePoint for this home"
     public static let waitlistFootnote = "Auto-waitlist, accept mode and alerts are set on the Hearth Brain page."
     static let homeRunsOn = "Runs on Hearth Brain"
     static let notYet = "Not yet"
@@ -117,4 +140,71 @@ public enum CpBrainSettingsText {
     static let pillBlocked = "Blocked"
     static let pillNeedsAttention = "Needs attention"
     static let pillUpdate = "Update"
+    static let lastReadFailed = "Hearth Brain didn’t answer the last check"
+    static let pillNotChecked = "Not checked"
+}
+
+/// The brain's own sign-in health and phone view version from one snapshot, kept in the App Group
+/// beside Task 3's view record (which keeps neither), so Home and Settings show the last read's
+/// health. Stamped with the brain's `now`; newer wins.
+public struct CpBrainHealthRecord: Codable, Sendable, Equatable {
+    public static let currentVersion = 1
+    public static let recordName = "cp-brain-health"
+
+    public let version: Int
+    public let scope: String
+    public let brainNow: Date
+    /// nil: unread or not known to this Hearth; `startingUp` is stored as `startingUp`.
+    private let health: String?
+    public let phoneUnsupported: Bool
+
+    private static let startingUp = "startingUp"
+
+    /// Nil when the body has no brain `now` (not a snapshot).
+    public init?(scope: String, json: Data) {
+        let decoded = CpBrainViewDecoder.decode(json)
+        let now: Date
+        switch decoded {
+        case .view(let at, _), .notReadYet(let at), .unsupportedVersion(let at), .brainTooOld(let at): now = at
+        case .malformed: return nil
+        }
+        let read = CpBrainSnapshotRead(json: json)
+        version = Self.currentVersion
+        self.scope = scope; brainNow = now; phoneUnsupported = read.phoneUnsupported
+        switch read.signIn {
+        case .unread: health = nil
+        case .startingUp: health = Self.startingUp
+        case .health(let value): health = value.rawValue
+        }
+    }
+
+    public var signIn: CpBrainSignInRead {
+        guard let health else { return .unread }
+        if health == Self.startingUp { return .startingUp }
+        return CpBrainSignIn(rawValue: health).map(CpBrainSignInRead.health) ?? .unread
+    }
+
+    /// The record to store: `incoming` when it is newer or another account's; nil keeps `stored`.
+    public static func newer(stored: CpBrainHealthRecord?, incoming: CpBrainHealthRecord) -> CpBrainHealthRecord? {
+        guard let stored, stored.scope == incoming.scope else { return incoming }
+        return incoming.brainNow > stored.brainNow ? incoming : nil
+    }
+
+    public static func decode(_ data: Data?) -> CpBrainHealthRecord? {
+        guard let data, let record = try? JSONDecoder().decode(CpBrainHealthRecord.self, from: data),
+              record.version == currentVersion else { return nil }
+        return record
+    }
+}
+
+/// Home's ChargePoint widget counts as set up while Hearth Brain runs ChargePoint (the phone is
+/// signed out of ChargePoint then); outside brain mode it follows the phone's sign-in.
+public func cpHomeChargePointSignedIn(phoneSignedIn: Bool, brain: CpBrainStatus?) -> Bool {
+    brain != nil || phoneSignedIn
+}
+
+/// Home's ChargePoint tile needs sign-in: in brain mode only for a sign-in the owner must fix
+/// (`CpBrainStatus.signInIssue`), never for the phone's own ChargePoint sign-in.
+public func cpHomeNeedsSignIn(phone: CpConnectionStatus, brain: CpBrainStatus?) -> Bool {
+    brain.map(\.signInIssue) ?? (phone == .needsSignIn)
 }

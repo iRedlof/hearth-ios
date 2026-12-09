@@ -98,6 +98,11 @@ protocol SettingsRuntime: AnyObject {
     /// The ChargePoint page hero's live read on the phone path (`CpLiveSnapshot.fetch`). The page
     /// never calls it in brain mode (`CpSettingsLoad`).
     func loadLiveCp() async -> CpSnapshot
+    /// Whether the ChargePoint page must wait for the brain probe (Home Assistant is set up).
+    /// Fixtures keep the default (no), so their pages draw at once.
+    var brainProbeNeeded: Bool { get }
+    /// How long the ChargePoint page waits for that probe.
+    var brainProbeLimit: Duration { get }
 }
 
 extension SettingsRuntime {
@@ -105,6 +110,8 @@ extension SettingsRuntime {
     func brainStatus() -> CpBrainStatus? { nil }
     func readBrainStatus() async -> CpBrainStatus? { nil }
     func loadLiveCp() async -> CpSnapshot { await CpLiveSnapshot.fetch() }
+    var brainProbeNeeded: Bool { false }
+    var brainProbeLimit: Duration { CpSettingsLoad.probeLimit }
 }
 
 /// A fixture installs a recorder here before its Settings tree exists. Live adapter entry points
@@ -241,6 +248,8 @@ final class LiveSettingsRuntime: SettingsRuntime {
     }
 
     func brainStatus() -> CpBrainStatus? { CpBrainModeCache.status() }
+
+    var brainProbeNeeded: Bool { HaConfigStore.context()?.config != nil }
 
     func readBrainStatus() async -> CpBrainStatus? {
         SettingsEffectAudit.reached("transport")

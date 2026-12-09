@@ -28,10 +28,36 @@ enum CpBrainModeCache {
                               syncLiveActivity: { Task { await CpLiveActivityController.syncFromStore() } })
     }
 
-    /// Home Assistant's calls for this account's client.
+    /// Home Assistant's calls for this account's client. Every snapshot read (app and widget) also
+    /// keeps the brain's sign-in health beside the view record (`CpBrainHealthRecord`).
     static func calls(_ client: HaClient) -> CpBrainCalls {
         CpBrainCalls(probe: { await client.brainProbe() }, configJson: { try await client.configJson() },
-                     snapshotJson: { try await client.brainSnapshotJson() })
+                     snapshotJson: {
+                         let data = try await client.brainSnapshotJson()
+                         keepHealth(data)
+                         return data
+                     })
+    }
+
+    private static var healthStorage: CpBrainModeFileStorage? {
+        guard let container = FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: HaConfigStore.appGroup) else { return nil }
+        return CpBrainModeFileStorage(directory: container.appendingPathComponent(folder),
+                                      name: CpBrainHealthRecord.recordName)
+    }
+
+    private static func keepHealth(_ data: Data) {
+        guard let scope = HaConfigStore.context()?.scope,
+              let incoming = CpBrainHealthRecord(scope: scope, json: data), let storage = healthStorage else { return }
+        do {
+            try storage.update { stored in
+                guard let next = CpBrainHealthRecord.newer(stored: CpBrainHealthRecord.decode(stored),
+                                                           incoming: incoming) else { return nil }
+                return try JSONEncoder().encode(next)
+            }
+        } catch {
+            logger.error("brain health not kept: \(error.localizedDescription, privacy: .private)")
+        }
     }
 
     /// The verdict for the signed-in Home Assistant account; nil (not brain mode) when there is
@@ -44,36 +70,26 @@ enum CpBrainModeCache {
     /// True only while a cached verdict says Hearth Brain owns ChargePoint for this home.
     static var runsChargePoint: Bool { current()?.runsChargePoint ?? false }
 
-    /// Settings' brain status from the cached verdict and the last brain answer of this stint
-    /// (no network); nil outside brain mode. Last sync is that answer's own brain `now`.
+    /// Settings' and Home's brain status from what the App Group keeps (no network): the verdict,
+    /// this stint's last brain answer and the health read with it. Nil outside brain mode.
     static func status() -> CpBrainStatus? {
         guard let context = HaConfigStore.context(), let config = context.config else { return nil }
         let session = session
-        return CpBrainStatus(verdict: session?.verdict(scope: context.scope), signIn: .unread,
-                             lastSync: session?.view(scope: context.scope)?.brainNow, haBaseUrl: config.baseUrl)
+        let health = CpBrainHealthRecord.decode(try? healthStorage?.read())  // unreadable: health unknown
+        return CpBrainStatus.make(verdict: session?.verdict(scope: context.scope),
+                                  view: session?.view(scope: context.scope), health: health,
+                                  haBaseUrl: config.baseUrl)
     }
 
-    /// The same, after one brain read (`CpBrainSession.read`: the shared view record and the
-    /// verdict, as every fetch does). The read's body also gives the brain's own sign-in health
-    /// and the phone view version. Only a brain that answered is asked; nil when the read took
+    /// The same, after one brain read (`CpBrainSession.read`, as every fetch does: the view record,
+    /// the verdict and the health). Only a brain that answered is asked; nil when the read took
     /// Hearth out of brain mode.
     static func readStatus() async -> CpBrainStatus? {
         guard let cached = status(), cached.verdict.mode == .on, !cached.verdict.haSignInNeeded,
               let context = HaConfigStore.context(), let config = context.config,
               let session else { return status() }
-        let body = CpBrainBodyTap()
-        let base = calls(HaClient(config))
-        let tapped = CpBrainCalls(probe: base.probe, configJson: base.configJson, snapshotJson: {
-            let data = try await base.snapshotJson()
-            body.keep(data)
-            return data
-        })
-        _ = await session.read(scope: context.scope, calls: tapped)
-        guard let fresh = status() else { return nil }
-        let read = body.data.map(CpBrainSnapshotRead.init(json:))
-        return CpBrainStatus(verdict: fresh.verdict, signIn: read?.signIn ?? .unread,
-                             phoneUnsupported: read?.phoneUnsupported ?? false,
-                             lastSync: fresh.lastSync, haBaseUrl: config.baseUrl)
+        _ = await session.read(scope: context.scope, calls: calls(HaClient(config)))
+        return status()
     }
 
     /// Probes Home Assistant and records the result. Concurrent callers in one process share one probe.
@@ -101,13 +117,4 @@ private actor CpBrainModeRefreshGate {
         inFlight = nil
         return verdict
     }
-}
-
-/// Keeps the body of the one snapshot read Settings makes, for the fields the view record omits.
-private final class CpBrainBodyTap: @unchecked Sendable {
-    private let lock = NSLock()
-    private var kept: Data?
-
-    var data: Data? { lock.withLock { kept } }
-    func keep(_ data: Data) { lock.withLock { kept = data } }
 }

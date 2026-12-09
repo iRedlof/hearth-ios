@@ -31,6 +31,8 @@ struct ChargePointPage: View {
     @State private var liveActivitiesOff = !CpLiveActivityController.activitiesEnabled
     /// Hearth Brain runs ChargePoint for this home: the page shows where it runs, never a sign-in.
     @State private var brain: CpBrainStatus?
+    /// Which read path the brain probe chose; nil while it runs (`CpSettingsLoad.Phase.checking`).
+    @State private var loadPath: CpSettingsLoad.Path?
     @FocusState private var nameFocused: Bool
     @Environment(\.openURL) private var openURL
 
@@ -60,6 +62,9 @@ struct ChargePointPage: View {
                 brainWaitlistGroup
                 if liveActivitiesOff { liveActivitiesOffNote }
                 widgetGroup
+            } else if phase == .checking {
+                // Until the probe says who owns ChargePoint, nothing here touches ChargePoint.
+                checkingGroup
             } else {
                 hero
                 phoneContent
@@ -77,10 +82,11 @@ struct ChargePointPage: View {
         // ChargePoint read never starts. A setup route (sign-in, place) opens only on the phone path.
         .task {
             await CpSettingsLoad.run(
-                probe: { await runtime.refreshBrainMode() },
+                probe: { await runtime.refreshBrainMode() }, limit: runtime.brainProbeLimit,
                 runsOnBrain: { runtime.brainStatus() != nil },
                 decided: { path in
                     brain = runtime.brainStatus()
+                    loadPath = path
                     if path == .phone { openInitialRoute() }
                 },
                 phone: { await loadLive() },
@@ -94,6 +100,9 @@ struct ChargePointPage: View {
             showSignInAgain = false
             showAccount = false
             showLocation = false
+            showAcceptOffers = false
+            showSignOutConfirm = false
+            showFasterOffers = false
         }
         .sheet(isPresented: $showHelp) {
             CpHelpSheet(diagnostics: cpDiagnosticsText(diagnosticsInput))
@@ -218,6 +227,22 @@ struct ChargePointPage: View {
         case .signin?: showSignIn = true
         case .location?: showLocation = true
         case nil: break
+        }
+    }
+
+    /// What the page draws now (`CpSettingsLoad.Phase`).
+    private var phase: CpSettingsLoad.Phase {
+        CpSettingsLoad.phase(probeNeeded: runtime.brainProbeNeeded, decided: loadPath)
+    }
+
+    /// The neutral state while the brain probe runs (at most `CpSettingsLoad.probeLimit`).
+    private var checkingGroup: some View {
+        HearthGroup("ChargePoint") {
+            HearthRow(icon: "c.circle.fill", hue: .orange, title: CpBrainSettingsText.checkingTitle,
+                      subtitle: CpBrainSettingsText.checkingSubtitle) {
+                ProgressView()
+            }
+            .accessibilityIdentifier("cp.checking")
         }
     }
 

@@ -241,9 +241,9 @@ final class HearthCaseRenderTests: XCTestCase {
         brainPages(["on", "rejected", "unreachable", "notAllowed"])
     }
 
-    /// B: the remaining states (6 launches) and Home's Connections row in each state (2 launches).
+    /// B: the remaining states (8 launches) and Home's Connections row in each state (2 launches).
     func testBrainModeChargePointPageB() {
-        brainPages(["haSignIn", "startingUp", "update"])
+        brainPages(["haSignIn", "startingUp", "update", "failedRead"])
         for appearance in [Render.Appearance.light, .dark] {
             let args = ["-connectionsBrain"]
             let app = Render.launch(args, appearance: appearance, demoHouse: false)
@@ -276,6 +276,31 @@ final class HearthCaseRenderTests: XCTestCase {
                         shows: "ChargePoint page, brain mode learned \(when)", source: "fixture (mock runtime)")
             app.terminate()
         }
+    }
+
+    /// Stand-in review on PR #90: while the brain probe runs the page shows Checking with no
+    /// ChargePoint control (`checking`; the fixture stops the app on any phone read or edit), and a
+    /// probe that never answers gives way to the cached verdict within the short limit
+    /// (`hungProbe`). 2 launches.
+    func testBrainModeProbeWindow() {
+        let checkingArgs = ["-cpPageBrainLate", "checking"]
+        let app = Render.launch(checkingArgs, appearance: .dark, demoHouse: false)
+        XCTAssertTrue(app.descendants(matching: .any)["cp.checking"].waitForExistence(timeout: 5), "Checking shows")
+        XCTAssertEqual(app.switches.count, 0, "no Auto switch during the probe")
+        XCTAssertFalse(app.buttons["Cancel"].exists, "no ChargePoint sign-in during the probe")
+        XCTAssertFalse(app.buttons["Sign in"].exists, "no Sign in key during the probe")
+        Render.shot("cp-brain-checking-dark", group: "21 Hearth Brain", reached: "launch " + checkingArgs.joined(separator: " "),
+                    shows: "ChargePoint page while the brain probe runs", source: "fixture (mock runtime)")
+        app.terminate()
+
+        let hungArgs = ["-cpPageBrainLate", "hungProbe"]
+        let started = Date()
+        let hung = Render.launch(hungArgs, appearance: .dark, demoHouse: false)
+        // The probe never answers; past the 2.5 s limit the cached verdict (phone) decides and the
+        // page's sign-in route opens.
+        XCTAssertTrue(hung.buttons["Cancel"].waitForExistence(timeout: 10), "the phone path follows the limit")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 12, "the page did not wait for the hung probe")
+        hung.terminate()
     }
 
     private func brainPages(_ states: [String]) {
