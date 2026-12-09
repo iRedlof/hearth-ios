@@ -9,8 +9,9 @@ import HearthCore
 /// never hides every site. The stations kept are then parsed by `cpOwnedStations` itself, so the
 /// iPhone's parser stays the only one.
 ///
-/// A reply that is not a station list at all (no `map_data.stations` array, a provider error, not
-/// JSON) is still refused, with HearthCore's structural description (`cpParseFaultDetail`: key
+/// An empty `map_data` (ChargePoint's reply for an area with no stations) is an empty list. A reply
+/// that is not a station list at all (no `map_data.stations` array, a provider error, not JSON) is
+/// still refused, with HearthCore's structural description (`cpParseFaultDetail`: key
 /// paths and type names only, never a value).
 enum PublicStationList {
     struct Parsed: Sendable {
@@ -47,12 +48,17 @@ enum PublicStationList {
     }
 
     /// `map_data.stations` when the reply is an object with no provider error; nil otherwise.
+    /// ChargePoint answers an area with no stations as `{"map_data":{}}`, with no `stations` key
+    /// (captured live, 2026-12-09): an empty `map_data` is an empty list. Any other `map_data`
+    /// without a `stations` array is still not a list, so a new shape is never read as "none here".
     private static func stationEntries(_ body: String) -> [Any]? {
         guard let root = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any],
               root["error"] == nil, root["error_message"] == nil,
-              let map = root["map_data"] as? [String: Any], map["error"] == nil, map["error_message"] == nil,
-              let stations = map["stations"] as? [Any] else { return nil }
-        return stations
+              let map = root["map_data"] as? [String: Any], map["error"] == nil, map["error_message"] == nil else {
+            return nil
+        }
+        if map.isEmpty { return [] }
+        return map["stations"] as? [Any]
     }
 
     /// The station's id when HearthCore's gate accepts it alone (`try?`: a refusal only means
