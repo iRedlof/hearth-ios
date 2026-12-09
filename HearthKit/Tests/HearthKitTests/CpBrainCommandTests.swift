@@ -507,7 +507,26 @@ import Testing
         try store.reconcile(with: Self.rows("failed", note: note), at: Self.t0.addingTimeInterval(60))
         let feedback = try #require(store.current(scope: Self.scope))
         #expect(feedback.failure == shown)
-        #expect(feedback.endedAt == Self.t0.addingTimeInterval(60))
+        #expect(feedback.endedAt == Self.t0.addingTimeInterval(60), "the timeout was overturned by the brain's row")
+        try store.reconcile(with: Self.rows("failed", note: note), at: Self.t0.addingTimeInterval(120))
+        #expect(store.current(scope: Self.scope)?.endedAt == Self.t0.addingTimeInterval(60), "settled once")
+    }
+
+    /// A failure the brain gave never has its time moved by later reads, so it stops showing.
+    @Test func aFailedCommandsLineExpiresWhateverTheReads() throws {
+        let folder = Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Self.feedbackStore(folder)
+        let display = F.iPhoneDisplay(F.offered)
+        try store.begin(scope: Self.scope, command: "accept", requestId: Self.requestId, at: Self.t0)
+        try store.finish(requestId: Self.requestId, result: .failed("ChargePoint said no"), at: Self.t0)
+        let row = Self.rows("failed", note: "ChargePoint said no")
+        try store.reconcile(with: row, at: Self.t0.addingTimeInterval(60))
+        try store.reconcile(with: row, at: Self.t0.addingTimeInterval(240))
+        let feedback = try #require(store.current(scope: Self.scope))
+        #expect(feedback.endedAt == Self.t0, "endedAt keeps its first value")
+        let later = Self.t0.addingTimeInterval(CpBrainCommandFeedback.failureShownFor + 1)
+        #expect(feedback.applied(to: display, now: later) == display, "the line stops showing")
     }
 
     @Test func aFinishedCommandLeavesNoFeedback() throws {

@@ -21,9 +21,11 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     public let done: Bool
 
     /// How the brain's `requests` row says this command ended; self when it is not there or still
-    /// running. A command the phone gave up on (a timeout, a lost answer) is settled this way.
+    /// running. A command the phone gave up on (a timeout, a lost answer) is settled this way. One
+    /// that already ended any other way is final, so a later read never moves its time.
     func settled(by data: Data, at date: Date) -> CpBrainCommandFeedback {
-        switch CpBrainRequestRow.outcome(of: requestId, in: data) {
+        if endedAt != nil, failure != CpBrainCommandText.timeout { return self }
+        return switch CpBrainRequestRow.outcome(of: requestId, in: data) {
         case nil, .running?: self
         case .finished?: ended(.done, at: date)
         case .ended(let note)?: ended(.failed(CpBrainRequestRow.ownerLine(note)), at: date)
