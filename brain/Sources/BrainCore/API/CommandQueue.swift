@@ -26,7 +26,7 @@ public enum BrainCommandKind: String, Sendable, CaseIterable {
     /// The commands that answer what the owner was shown, so they may name it (`CommandTarget`).
     public static let targeted: Set<BrainCommandKind> = [.accept, .snooze, .rejoin, .still, .done]
 
-    /// Auto's commands: not run until Auto exists (Phase 2 Task 5).
+    /// Auto's commands: they arm or disarm the run, and call no ChargePoint endpoint.
     public static let auto: Set<BrainCommandKind> = [.autoOn, .autoOff]
 
     /// The owner's watch-only switch.
@@ -73,14 +73,24 @@ public struct BrainCommand: Sendable, Equatable {
     public let minutes: Int?
     /// What the owner was shown (`BrainCommandKind.targeted` only); nil from an older client.
     public let target: CommandTarget?
+    /// Auto's own steps only (never from the wire): the offer decided on. The preflight must show
+    /// the very same offer (`sameTargetKey`, as the iPhone's `validatePreflight`), else nothing is
+    /// sent.
+    let offer: CpObservedIdentity?
 
     public init(requestId: UUID, source: BrainRequestSource, kind: BrainCommandKind, minutes: Int? = nil,
                 target: CommandTarget? = nil) {
+        self.init(requestId: requestId, source: source, kind: kind, minutes: minutes, target: target, offer: nil)
+    }
+
+    init(requestId: UUID, source: BrainRequestSource, kind: BrainCommandKind, minutes: Int?,
+         target: CommandTarget?, offer: CpObservedIdentity?) {
         self.requestId = requestId
         self.source = source
         self.kind = kind
         self.minutes = minutes
         self.target = target
+        self.offer = offer
     }
 }
 

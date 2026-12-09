@@ -132,6 +132,8 @@ struct RuntimePaths: Sendable {
     let runEnded: URL
     /// Where a newer brain's run.json is kept before this brain first saves over it.
     let runNewer: URL
+    /// The offer the owner answered while there was no run (`OwnerAnswer`).
+    let ownerAnswer: URL
 
     init(directory: URL) {
         session = directory.appendingPathComponent("session.json")
@@ -145,6 +147,7 @@ struct RuntimePaths: Sendable {
         runAside = directory.appendingPathComponent("run.json.corrupt")
         runEnded = directory.appendingPathComponent("run.json.ended")
         runNewer = directory.appendingPathComponent("run.json.newer")
+        ownerAnswer = directory.appendingPathComponent("owner-answer.json")
     }
 }
 

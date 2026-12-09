@@ -17,8 +17,6 @@ public enum BrainAPIPolicy {
     public static let watchOnly = "watch-only"
     public static let noLocation = "no-location"
     public static let notSignedIn = "not-signed-in"
-    /// Auto's commands, until Auto exists.
-    public static let notYet = "not-yet"
     /// Where a command may come from (an "auto" request is the brain's own, never the API's).
     public static let commandSources: Set<BrainRequestSource> = [.iphone, .dashboard]
     /// Any failed public stations read: no HTTP code or ChargePoint text is passed on.
@@ -47,7 +45,11 @@ public enum BrainAPIPolicy {
 ///   - `watchOnlyOn` / `watchOnlyOff` are applied at once, before the reply. Off needs the brain
 ///     booted (else 503 `{"error":"brain starting"}`) and signed in with saved credentials
 ///     (else 409 `{"error":"not-signed-in"}`); on before boot is remembered.
-///   - `autoOn` / `autoOff` are 409 `{"error":"not-yet"}` until Auto exists.
+///   - `autoOn` / `autoOff` are queued with the acting commands and call no ChargePoint endpoint.
+///     They are taken while watch-only is on too (Auto then takes no step). Before boot they are
+///     503 `{"error":"brain starting"}`; `autoOn` with no saved location is 409
+///     `{"error":"no-location"}`. autoOn arms the run, or starts one when the last reading shows a
+///     place in line at the saved location; autoOff disarms it, and ends it with no place in line.
 /// - `POST /v1/credentials` saves the ChargePoint email and password and answers 204 at once; the
 ///   runtime's loop then signs in with them. `DELETE /v1/credentials` forgets them (204). Each is
 ///   logged as a `saveCredentials` / `forgetCredentials` request row. Neither ever echoes or logs
@@ -145,10 +147,6 @@ public struct BrainAPI: Sendable {
         case .success(let input): parsed = input
         }
         let kind = parsed.kind
-        if BrainCommandKind.auto.contains(kind) {
-            await log.info("Refused \(kind.rawValue) from the API: Auto isn't available yet")
-            return await refusal(.conflict, BrainAPIPolicy.notYet)
-        }
         // A retry of an id already received (its 202 was lost) is 202 again before any gate that
         // may have closed since: a full queue, watch-only turned on, the brain restarting.
         if let command = parsed.command, await alreadyReceived(command) {
@@ -162,6 +160,14 @@ public struct BrainAPI: Sendable {
             return await refusal(.badRequest, parsed.problem ?? "Invalid command")
         }
         if BrainCommandKind.watchOnly.contains(kind) { return await watchOnly(command) }
+        if BrainCommandKind.auto.contains(kind), await !runtime.keptFilesLoaded {
+            await log.info("Refused \(kind.rawValue) \(wire(command.requestId)): the brain is starting")
+            return await refusal(.serviceUnavailable, BrainAPIPolicy.brainStarting)
+        }
+        if kind == .autoOn, await runtime.runRecord == nil, await runtime.settings.location == nil {
+            await log.info("Refused autoOn \(wire(command.requestId)): no location is saved")
+            return await refusal(.conflict, BrainAPIPolicy.noLocation)
+        }
         if kind == .join, await runtime.settings.location == nil {
             await log.info("Refused join \(wire(command.requestId)): no location is saved")
             return await refusal(.conflict, BrainAPIPolicy.noLocation)

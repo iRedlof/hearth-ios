@@ -97,6 +97,8 @@ The add-on's **Configuration** tab has three settings:
 | `time_zone` | `America/Los_Angeles` | Your time zone. It decides when a day starts and ends in the daily totals. |
 | `retention_days` | `90` | How many days of detailed history to keep, from 1 to 3650. Daily totals are kept forever. |
 | `log_level` | `info` | How much goes in the log: `debug`, `info`, `warning` or `error`. |
+| `active_read_seconds` | `30` | During a run, how often the brain reads your place in line, from 5 to 300 seconds. |
+| `deadline_read_seconds` | `5` | During a run, how often it reads from 3 minutes before an offer's deadline until it passes, from 2 to 60 seconds. |
 
 Restart the add-on after you change a setting.
 
