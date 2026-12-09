@@ -1,0 +1,331 @@
+import Foundation
+import Testing
+@testable import HearthCore
+@testable import HearthKit
+
+/// The phone's push registration (Phase 3b, I2–I4): the install id, the tokens' format and
+/// environment, and when a registration goes to Hearth Brain (on a change, debounced, never twice
+/// for the same body, and an empty one on leaving brain mode). No ActivityKit, no network.
+@Suite struct CpPushRegistrarTests {
+    private static let installId = "5f0c3d1e-8a2b-4c6d-9e7f-102938475600"
+    static let now = Date(timeIntervalSince1970: 1_800_000_000)
+    /// Inert stand-ins in the tokens' shape: never a real device's.
+    private static let alert = String(repeating: "ab", count: 32)
+    private static let alert2 = String(repeating: "ac", count: 32)
+    private static let start = String(repeating: "cd", count: 40)
+    private static let activity = String(repeating: "ef", count: 40)
+
+    private static func context(brainMode: Bool, scope: String = "scope-home") -> CpPushContext {
+        CpPushContext(brainMode: brainMode, deviceId: installId, environment: .sandbox, scope: scope)
+    }
+
+    // MARK: - Format
+
+    @Test func tokensAreLowercaseHex() {
+        #expect(cpPushTokenHex(Data([0xAB, 0x01, 0xFF, 0x00])) == "ab01ff00")
+        #expect(cpPushTokenHex(Data()) == "")
+    }
+
+    // MARK: - Install id (I2)
+
+    @Test func installIdIsARandomLowercaseUuidKeptAcrossReads() throws {
+        let storage = MemoryStorage()
+        let first = try CpPushInstallId.resolve(storage)
+        #expect(UUID(uuidString: first) != nil)
+        #expect(first == first.lowercased())
+        #expect(try CpPushInstallId.resolve(storage) == first, "kept, never made again")
+    }
+
+    @Test(arguments: ["", "not-a-uuid", "5F0C3D1E-8A2B-4C6D-9E7F-102938475600"])
+    func aDamagedInstallIdIsReplaced(stored: String) throws {
+        let storage = MemoryStorage(Data(stored.utf8))
+        let id = try CpPushInstallId.resolve(storage, make: { UUID(uuidString: Self.installId)! })
+        #expect(id == Self.installId)
+        #expect(try storage.read() == Data(Self.installId.utf8))
+    }
+
+    /// Every brain command the app sends goes through `CpBrainCommandCalls`: each names this install.
+    @Test func commandCallsCarryTheInstallId() async throws {
+        let requestId = "0b7c6a52-3f0e-4c1a-9d6e-2a8f1e4b5c90"
+        let seen = Box<Data?>(nil)
+        let client = HaClient(HaConfig(baseUrl: "https://home.invalid/", token: "", entityId: "", refreshToken: "inert"),
+                              tokenProvider: { "inert-bearer" }, transport: { request in
+            seen.set(request.httpBody)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 202, httpVersion: nil, headerFields: nil)!
+            return (Data(#"{"requestId":"\#(requestId)"}"#.utf8), response)
+        })
+        let calls = CpBrainCommandCalls(client, deviceId: Self.installId)
+        _ = try await calls.send("join", requestId, nil, nil)
+        let object = try JSONSerialization.jsonObject(with: try #require(seen.value)) as? [String: Any]
+        #expect(object?["deviceId"] as? String == Self.installId)
+    }
+
+    // MARK: - Environment
+
+    @Test func environmentComesFromHowTheBuildIsSigned() {
+        let profile = { (value: String) in
+            Data("garbage\u{0}<plist><dict><key>Entitlements</key><dict><key>aps-environment</key>\n\t<string>\(value)</string></dict></dict></plist>".utf8)
+        }
+        #expect(CpPushEnvironmentRule.environment(embeddedProfile: nil, simulator: false) == .production,
+                "TestFlight and the App Store embed no profile")
+        #expect(CpPushEnvironmentRule.environment(embeddedProfile: profile("development"), simulator: false) == .sandbox)
+        #expect(CpPushEnvironmentRule.environment(embeddedProfile: profile("production"), simulator: false) == .production)
+        #expect(CpPushEnvironmentRule.environment(embeddedProfile: Data("no key".utf8), simulator: false) == .sandbox)
+        #expect(CpPushEnvironmentRule.environment(embeddedProfile: nil, simulator: true) == .sandbox)
+    }
+
+    // MARK: - When to send (I4)
+
+    @Test func registrationSentOnTokenChange() async throws {
+        let harness = Harness(Self.context(brainMode: true))
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.settle()
+        let sent = await harness.log.sent
+        #expect(sent == [CpPushRegistration(deviceId: Self.installId, environment: .sandbox, scope: "scope-home",
+                                            alertToken: Self.alert, pushToStartToken: nil, activityTokens: [])])
+        await harness.registrar.setAlertToken(Self.alert2)
+        await harness.settle()
+        #expect(await harness.log.sent.last?.alertToken == Self.alert2)
+        #expect(await harness.registrar.lastOutcome == .registered)
+        #expect(harness.record.value != nil, "the brain holds this phone now")
+    }
+
+    @Test func noResendWhenUnchanged() async throws {
+        let harness = Harness(Self.context(brainMode: true))
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.settle()
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.registrar.nudge()
+        await harness.settle()
+        #expect(await harness.log.sent.count == 1, "the same body after a 204 is not sent again")
+    }
+
+    @Test func changesWithinTheDebounceAreOneRegistration() async throws {
+        let harness = Harness(Self.context(brainMode: true))
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.registrar.setPushToStartToken(Self.start)
+        await harness.registrar.setActivityToken(Self.activity, for: "activity-1")
+        await harness.settle(sleeps: 3)
+        let sent = await harness.log.sent
+        #expect(sent.count == 1)
+        #expect(sent.first?.pushToStartToken == Self.start)
+        #expect(sent.first?.activityTokens == [Self.activity])
+        #expect(harness.sleeps.allSatisfy { $0 == CpPushRegistrar.debounce })
+    }
+
+    @Test func anEndedActivityLeavesTheRegistration() async throws {
+        let harness = Harness(Self.context(brainMode: true))
+        await harness.registrar.setActivityToken(Self.activity, for: "activity-1")
+        await harness.settle()
+        await harness.registrar.setActivityToken(nil, for: "activity-1")
+        await harness.settle()
+        #expect(await harness.log.sent.map(\.activityTokens) == [[Self.activity], []])
+    }
+
+    @Test func leavingBrainModeForgetsDevice() async throws {
+        let harness = Harness(Self.context(brainMode: true))
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.settle()
+        harness.context.set(Self.context(brainMode: false))
+        await harness.registrar.nudge()
+        await harness.settle()
+        let last = try #require(await harness.log.sent.last)
+        #expect(last.forgetsDevice)
+        #expect(last.deviceId == Self.installId)
+        #expect(harness.record.value == nil)
+        // Forgotten once: later nudges outside brain mode send nothing.
+        await harness.registrar.nudge()
+        await harness.settle()
+        #expect(await harness.log.sent.count == 2)
+    }
+
+    /// The brain may still hold the phone from an earlier launch: the forget goes out after a
+    /// relaunch outside brain mode too.
+    @Test func aPhoneTheBrainKnowsIsForgottenAfterARelaunch() async throws {
+        let harness = Harness(Self.context(brainMode: false),
+                              record: CpPushSentRecord(digest: "earlier", at: Self.now))
+        await harness.registrar.nudge()
+        await harness.settle()
+        #expect(await harness.log.sent.map(\.forgetsDevice) == [true])
+    }
+
+    /// A relaunch with the same tokens sends nothing: the brain took this body already.
+    @Test func noResendAfterARelaunchWhenUnchanged() async throws {
+        let first = Harness(Self.context(brainMode: true))
+        await first.registrar.setAlertToken(Self.alert)
+        await first.settle()
+        let kept = try #require(first.record.value)
+        let relaunched = Harness(Self.context(brainMode: true), record: kept, now: Self.now.addingTimeInterval(3600))
+        await relaunched.registrar.setAlertToken(Self.alert)
+        await relaunched.settle()
+        #expect(await relaunched.log.sent.isEmpty)
+    }
+
+    /// Once a day the same body goes again, so a brain that lost its file hears from the phone.
+    @Test func theSameBodyGoesAgainAfterADay() async throws {
+        let first = Harness(Self.context(brainMode: true))
+        await first.registrar.setAlertToken(Self.alert)
+        await first.settle()
+        let kept = try #require(first.record.value)
+        let later = Harness(Self.context(brainMode: true), record: kept,
+                            now: Self.now.addingTimeInterval(CpPushRegistrar.refreshAfter + 1))
+        await later.registrar.setAlertToken(Self.alert)
+        await later.settle()
+        #expect(await later.log.sent.count == 1)
+    }
+
+    /// Brain mode with no token yet, and nothing ever registered: nothing to tell the brain.
+    @Test func noTokenAndNothingRegisteredSendsNothing() async throws {
+        let harness = Harness(Self.context(brainMode: true))
+        await harness.registrar.nudge()
+        await harness.settle()
+        #expect(await harness.log.sent.isEmpty)
+    }
+
+    /// The record keeps a digest of what was sent, never a token.
+    @Test func theRecordKeepsNoToken() throws {
+        let registration = CpPushRegistration(deviceId: Self.installId, environment: .sandbox, scope: "scope-home",
+                                              alertToken: Self.alert, pushToStartToken: Self.start,
+                                              activityTokens: [Self.activity])
+        let record = CpPushSentRecord(registration, at: Self.now)
+        let text = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
+        for token in [Self.alert, Self.start, Self.activity] { #expect(!text.contains(token)) }
+        #expect(record.digest.count == 64)
+    }
+
+    /// Outside brain mode nothing changes: tokens are never sent.
+    @Test func outsideBrainModeNothingIsSent() async throws {
+        let harness = Harness(Self.context(brainMode: false))
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.registrar.nudge()
+        await harness.settle(sleeps: 2)
+        #expect(await harness.log.sent.isEmpty)
+    }
+
+    @Test func aFailedRegistrationIsTriedAgainAtTheNextNudge() async throws {
+        let harness = Harness(Self.context(brainMode: true), outcome: .failed(HaBrainText.unreachable))
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.settle()
+        await harness.log.set(.registered)
+        await harness.registrar.nudge()
+        await harness.settle()
+        #expect(await harness.log.sent.count == 2)
+        #expect(await harness.registrar.lastOutcome == .registered)
+    }
+
+    @Test func aNewAccountRegistersAgain() async throws {
+        let harness = Harness(Self.context(brainMode: true))
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.settle()
+        harness.context.set(Self.context(brainMode: true, scope: "scope-other"))
+        await harness.registrar.nudge()
+        await harness.settle()
+        #expect(await harness.log.sent.map(\.scope) == ["scope-home", "scope-other"])
+    }
+
+    // MARK: - What a send came to, and the Settings row (I4, I7)
+
+    @Test("403ShowsHaUserCopy") func forbiddenShowsHaUserCopy() async {
+        let outcome = await CpPushSendOutcome.of { throw HaError(HaBrainText.notAllowed, code: 403) }
+        #expect(outcome == .failed(HaBrainText.notAllowed))
+        let row = CpPushRow.make(notificationsAllowed: true, activitiesEnabled: true, outcome: outcome)
+        #expect(row.title == CpPushText.off)
+        #expect(row.subtitle == HaBrainText.notAllowed)
+        #expect(row.warn)
+    }
+
+    @Test func outcomeOfEachReply() async {
+        #expect(await CpPushSendOutcome.of { .registered } == .registered)
+        #expect(await CpPushSendOutcome.of { .refused("scope must be 1 to 128 printable characters") }
+                == .failed(HaBrainText.pushRefused), "the brain's rule is for the log, not the owner")
+        #expect(await CpPushSendOutcome.of { throw URLError(.timedOut) } == .failed("Can't reach Home Assistant"))
+    }
+
+    @Test func settingsRowSaysWhyPushesAreOff() {
+        #expect(CpPushRow.make(notificationsAllowed: true, activitiesEnabled: true, outcome: .registered)
+                == CpPushRow(title: CpPushText.on, subtitle: CpPushText.onSubtitle, warn: false))
+        #expect(CpPushRow.make(notificationsAllowed: false, activitiesEnabled: true, outcome: .registered)
+                == CpPushRow(title: CpPushText.off, subtitle: "Allow notifications", warn: true))
+        #expect(CpPushRow.make(notificationsAllowed: true, activitiesEnabled: false, outcome: .registered)
+                == CpPushRow(title: CpPushText.off, subtitle: "Live Activities off", warn: true))
+        #expect(CpPushRow.make(notificationsAllowed: false, activitiesEnabled: false, outcome: nil).subtitle
+                == "Allow notifications · Live Activities off")
+        #expect(CpPushRow.make(notificationsAllowed: true, activitiesEnabled: true, outcome: nil)
+                == CpPushRow(title: CpPushText.off, subtitle: CpPushText.registering, warn: false))
+    }
+}
+
+// MARK: - Support
+
+/// Runs a registrar against a fake brain, with the debounce held until the test lets it pass.
+private struct Harness {
+    let context: Box<CpPushContext?>
+    let record: Box<CpPushSentRecord?>
+    let log: SentLog
+    let sleeper: ManualSleep
+    let registrar: CpPushRegistrar
+    private let slept: Box<[TimeInterval]>
+    var sleeps: [TimeInterval] { slept.value }
+
+    init(_ context: CpPushContext, record: CpPushSentRecord? = nil, outcome: CpPushSendOutcome = .registered,
+         now: Date = CpPushRegistrarTests.now) {
+        let box = Box<CpPushContext?>(context), recordBox = Box(record), log = SentLog(outcome)
+        let sleeper = ManualSleep(), slept = Box<[TimeInterval]>([])
+        self.context = box; self.record = recordBox; self.log = log; self.sleeper = sleeper; self.slept = slept
+        registrar = CpPushRegistrar(context: { box.value }, send: { await log.record($0) },
+                                    sent: record, rememberSent: { recordBox.set($0) }, now: { now },
+                                    sleep: { seconds in
+                                        slept.set(slept.value + [seconds])
+                                        await sleeper.sleep()
+                                    })
+    }
+
+    /// Lets every waiting debounce pass once at least `sleeps` have started, then waits for the send.
+    func settle(sleeps: Int = 1) async {
+        while await sleeper.waiting < sleeps { await Task.yield() }
+        await sleeper.releaseAll()
+        await registrar.idle()
+    }
+}
+
+private actor SentLog {
+    private(set) var sent: [CpPushRegistration] = []
+    private var outcome: CpPushSendOutcome
+    init(_ outcome: CpPushSendOutcome) { self.outcome = outcome }
+    func set(_ next: CpPushSendOutcome) { outcome = next }
+    func record(_ registration: CpPushRegistration) -> CpPushSendOutcome {
+        sent.append(registration)
+        return outcome
+    }
+}
+
+private actor ManualSleep {
+    private var continuations: [CheckedContinuation<Void, Never>] = []
+    var waiting: Int { continuations.count }
+    func sleep() async { await withCheckedContinuation { continuations.append($0) } }
+    func releaseAll() {
+        let all = continuations
+        continuations = []
+        all.forEach { $0.resume() }
+    }
+}
+
+private final class Box<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value
+    init(_ value: Value) { stored = value }
+    var value: Value { lock.withLock { stored } }
+    func set(_ next: Value) { lock.withLock { stored = next } }
+}
+
+/// The App Group record, in memory.
+private final class MemoryStorage: CpBrainModeStorage, @unchecked Sendable {
+    private let lock = NSLock()
+    private var data: Data?
+    init(_ data: Data? = nil) { self.data = data }
+    func read() throws -> Data? { lock.withLock { data } }
+    func update(_ body: (Data?) throws -> Data?) throws {
+        try lock.withLock { if let next = try body(data) { data = next } }
+    }
+    func remove() throws { lock.withLock { data = nil } }
+}

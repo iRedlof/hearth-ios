@@ -39,7 +39,7 @@ enum CpBrainCommands {
         record("begin") { try $0.begin(scope: context.scope, command: request.feedbackName, requestId: requestId, at: Date()) }
         await CpWidgetOperation.reload()
         let result = await CpBrainCommandRun.run(request, target: target, requestId: requestId,
-                                                 calls: CpBrainCommandCalls(HaClient(config)))
+                                                 calls: CpBrainCommandCalls(HaClient(config), deviceId: CpPushIdentity.installId))
         record("finish") { try $0.finish(requestId: requestId, result: result, at: Date()) }
         logger.notice("brain command \(request.word, privacy: .public): \(result == .done ? "done" : "failed", privacy: .public)")
         await refreshAfterCommand()
@@ -61,7 +61,7 @@ enum CpBrainCommands {
     /// and no reload, so it can never start another timeline. Each step still waits for its outcome.
     static func sendQuietly(steps: [CpBrainCommandRequest]) async -> CpBrainCommandResult {
         guard let config = HaConfigStore.context()?.config else { return .failed(CpBrainText.unreachable) }
-        let result = await CpBrainCommandRun.runSteps(steps, calls: CpBrainCommandCalls(HaClient(config)))
+        let result = await CpBrainCommandRun.runSteps(steps, calls: CpBrainCommandCalls(HaClient(config), deviceId: CpPushIdentity.installId))
         logger.notice("commute arm \(steps.map(\.word).joined(separator: "+"), privacy: .public): \(result == .done ? "done" : "failed", privacy: .public)")
         return result
     }

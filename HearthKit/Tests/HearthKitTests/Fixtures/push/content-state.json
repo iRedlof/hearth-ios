@@ -1,0 +1,12 @@
+{
+  "autoOn": true,
+  "charger": "MG-29",
+  "checkedAt": 817999400,
+  "deadline": 818000000,
+  "level": "P3",
+  "origin": "hearth-brain-v1:{\"scope\":\"scope-home\",\"target\":{\"deviceId\":16235001,\"phase\":\"ACCEPT_PENDING\"}}",
+  "phase": "offer",
+  "site": "Building 3",
+  "snoozesLeft": 1,
+  "word": "You're up"
+}
