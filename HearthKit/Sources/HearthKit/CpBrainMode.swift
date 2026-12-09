@@ -226,9 +226,11 @@ public enum CpBrainModeEffects {
     /// refresh. Entering syncs the activity from the brain (`syncLiveActivity`). Leaving only marks
     /// it stale (`markLiveActivityStale`, never a start): the phone read nothing while the brain
     /// ran, and its next read brings the activity in line. Each runs after the stand-down, on its own.
+    /// The app's Home reads again too (`refreshApp`, Simulator QA M1): a card it drew from the
+    /// other path would otherwise stay until the next launch.
     public static func run(_ change: CpBrainModeChange, views: CpBrainViewStore?, disarm: () throws -> Bool,
-                           log: (String) -> Void, reloadWidgets: () -> Void, syncLiveActivity: () -> Void,
-                           markLiveActivityStale: () -> Void) {
+                           log: (String) -> Void, reloadWidgets: () -> Void, refreshApp: () -> Void,
+                           syncLiveActivity: () -> Void, markLiveActivityStale: () -> Void) {
         if change.after?.runsChargePoint != true {
             do { try views?.clear() } catch { log("brain view not cleared: \(error.localizedDescription)") }
         }
@@ -239,6 +241,7 @@ public enum CpBrainModeEffects {
             log("phone Auto not turned off: \(error.localizedDescription)")
         }
         reloadWidgets()
+        refreshApp()
         if change.entered { syncLiveActivity() } else { markLiveActivityStale() }
     }
 }

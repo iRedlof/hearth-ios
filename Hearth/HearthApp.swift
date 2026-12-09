@@ -243,7 +243,9 @@ struct ContentView: View {
             if let sheet = presentedSheet, case .thermostat = sheet { return }
             thermostatModel?.close(); thermostatModel = nil; thermostatAdmission.close()
         }
-        .onChange(of: scenePhase) { _, newPhase in
+        // `initial`: a cold launch already active runs this once on appear; one still inactive runs
+        // it when it turns active. Either way once per launch (QA M2: no second appear-time ask).
+        .onChange(of: scenePhase, initial: true) { _, newPhase in
             guard !inertTabs else { return }
             // Leaving the app: ask iOS to bring ChargePoint back at auto-run's next action time.
             if newPhase == .background { CpBackgroundRefresh.schedule() }
@@ -267,17 +269,6 @@ struct ContentView: View {
             if let config { DemoHousePickerHost(picker: picker, config: config) }
         }
         #endif
-        .onAppear {
-            if !inertTabs {
-                Task { await CpLiveActivityController.syncFromStore() }
-                Task {
-                    await CpBrainModeCache.refresh()
-                    CpPushCenter.refresh()
-                    await CpBrainPlugRefresh.ask(.foreground, bumpApp: true)
-                }
-                HouseScheduler.refreshScheduleIfNeeded()
-            }
-        }
         .sheet(item: $presentedSheet) { sheet in
             switch sheet {
             case .reconnect(_, let original):

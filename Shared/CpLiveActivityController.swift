@@ -29,6 +29,12 @@ enum CpLiveActivityController {
     /// (`syncFromStore`'s app branch). The widget extension never writes or reads it.
     nonisolated(unsafe) static var afterAppSync: (@Sendable () -> Void)?
 
+    /// Set by the app at launch, beside `afterAppSync` and with the same safety: whether the app is
+    /// in the foreground. ActivityKit refuses a start from a prewarmed background launch ("Target
+    /// is not foreground"), so the app's sync only updates or ends there (QA LA-2). Nil reads as
+    /// foreground.
+    nonisolated(unsafe) static var appInForeground: (@Sendable @MainActor () -> Bool)?
+
     /// The activity on screen. Past its stale date (the deadline) it is still the one showing:
     /// it is updated, never doubled by a second start.
     private static var showing: Activity<CpLiveActivityAttributes>? {
@@ -53,8 +59,13 @@ enum CpLiveActivityController {
         return true
     }
 
-    /// Reads the stored ChargePoint state and brings the activity in line with it.
+    /// Reads the stored ChargePoint state and brings the activity in line with it. One sync at a
+    /// time (`CpLiveSyncGate`): two at once each saw no activity and each started one (QA LA-2).
     static func syncFromStore(now: Date = .now) async {
+        await CpLiveSyncGate.shared.run { await syncNow(now: now) }
+    }
+
+    private static func syncNow(now: Date) async {
         guard enabledHere else {
             CpLiveOfferAlerts.flushAsNotification()
             return
@@ -178,6 +189,8 @@ enum CpLiveActivityController {
     /// The app's path: start, update or end, with the offer alert when one rides on it.
     private static func sync(_ read: CpLiveRead) async {
         let pending = CpLiveOfferAlerts.take()
+        let canStart = await appInForeground?() ?? true
+        if !canStart { log.notice("Live Activity: the app is not in the foreground; no start") }
         if CpBrainModeCache.runsChargePoint { await endDuplicates() }
         var live = showing
         // A different account is a different activity: the old one goes at once.
@@ -186,8 +199,8 @@ enum CpLiveActivityController {
             live = nil
         }
         let action = cpLiveDecide(read.state, origin: read.origin, current: live?.content.state,
-                                  canStart: true, offerAlert: pending != nil, checkedAt: read.checkedAt)
-        if let showing = cpLiveAlreadyShowingRecord(read.state, current: live?.content.state, canStart: true, at: Date()) {
+                                  canStart: canStart, offerAlert: pending != nil, checkedAt: read.checkedAt)
+        if let showing = cpLiveAlreadyShowingRecord(read.state, current: live?.content.state, canStart: canStart, at: Date()) {
             CpLiveDiagnostics.recordStart(showing)
         }
         if let pending, cpOfferAlertFallsBack(action) { CpNotify.post(title: pending.title, body: pending.body, id: pending.id) }

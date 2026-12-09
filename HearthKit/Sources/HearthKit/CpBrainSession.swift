@@ -27,6 +27,8 @@ public struct CpBrainSession: Sendable {
     /// the Live Activity from the brain; on leaving, only mark it stale (`CpBrainModeEffects`).
     /// Required, so the app's wiring cannot be dropped silently; the app starts each unawaited.
     private let reloadWidgets: @Sendable () -> Void
+    /// After the same move: the app's Home reads again (Simulator QA M1).
+    private let refreshApp: @Sendable () -> Void
     private let syncLiveActivity: @Sendable () -> Void
     private let markLiveActivityStale: @Sendable () -> Void
 
@@ -34,10 +36,11 @@ public struct CpBrainSession: Sendable {
                 phoneStore: @escaping @Sendable () throws -> CpStateStore,
                 log: @escaping @Sendable (String) -> Void,
                 reloadWidgets: @escaping @Sendable () -> Void,
+                refreshApp: @escaping @Sendable () -> Void,
                 syncLiveActivity: @escaping @Sendable () -> Void,
                 markLiveActivityStale: @escaping @Sendable () -> Void) {
         self.modes = modes; self.views = views; self.phoneStore = phoneStore; self.log = log
-        self.reloadWidgets = reloadWidgets; self.syncLiveActivity = syncLiveActivity
+        self.reloadWidgets = reloadWidgets; self.refreshApp = refreshApp; self.syncLiveActivity = syncLiveActivity
         self.markLiveActivityStale = markLiveActivityStale
     }
 
@@ -83,7 +86,7 @@ public struct CpBrainSession: Sendable {
         let phoneStore = phoneStore, log = log
         CpBrainModeEffects.run(change, views: views, disarm: {
             try CpBrainAutoStandDown.disarm(phoneStore(), log: log)
-        }, log: log, reloadWidgets: reloadWidgets, syncLiveActivity: syncLiveActivity,
+        }, log: log, reloadWidgets: reloadWidgets, refreshApp: refreshApp, syncLiveActivity: syncLiveActivity,
            markLiveActivityStale: markLiveActivityStale)
     }
 }

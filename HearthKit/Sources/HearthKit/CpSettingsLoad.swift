@@ -50,8 +50,14 @@ public enum CpSettingsLoad {
         return path
     }
 
+    /// The probe alone, as Home runs it before its ChargePoint read (`CpHomeCheck`): returns when
+    /// `probe` finishes or `limit` passes, whichever is first; the probe is not cancelled.
+    public static func probe(_ probe: @escaping @Sendable () async -> Void, limit: Duration = probeLimit,
+                             sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }) async {
+        await waitAtMost(limit, sleep: sleep, for: Task { await probe() })
+    }
+
     /// Returns when `task` finishes or `limit` passes, whichever is first; `task` is not cancelled.
-    @MainActor
     private static func waitAtMost(_ limit: Duration, sleep: @escaping @Sendable (Duration) async -> Void,
                                    for task: Task<Void, Never>) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in

@@ -1,4 +1,5 @@
 import BackgroundTasks
+import UIKit
 import WidgetKit
 import os
 import HearthKit
@@ -21,6 +22,8 @@ enum CpBackgroundRefresh {
         }
         // After every Live Activity sync in the app: ask again, as early as allowed while it shows.
         CpLiveActivityController.afterAppSync = { schedule() }
+        // A prewarmed launch is not in the foreground: ActivityKit would refuse a start.
+        CpLiveActivityController.appInForeground = { UIApplication.shared.applicationState != .background }
     }
 
     /// Schedules the next wake while Auto is armed, a Live Activity is showing, or ChargePoint is
