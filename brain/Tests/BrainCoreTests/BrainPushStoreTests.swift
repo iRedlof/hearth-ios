@@ -51,9 +51,9 @@ import Testing
         // A reinstall: a new install id, the same alert token.
         try await h.center.register(PushFixtures.device(PushFixtures.deviceB, start: nil))
 
-        #expect(await h.center.device(PushFixtures.deviceA)?.alertToken == nil)
-        #expect(await h.center.device(PushFixtures.deviceA)?.pushToStartToken == PushFixtures.start)
+        #expect(await h.center.device(PushFixtures.deviceA) == nil, "the same phone: the old install goes (0.2.8)")
         #expect(await h.center.device(PushFixtures.deviceB)?.alertToken == PushFixtures.alert)
+        #expect(!(await h.secrets.all()).contains(PushFixtures.start), "the old install's tokens are dead")
     }
 
     /// I3: a phone opening Hearth again (the same tokens) is not "newer" than one that first

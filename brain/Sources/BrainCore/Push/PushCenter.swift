@@ -20,9 +20,14 @@ public actor PushCenter {
     /// The pause between retries (a seam: tests do not wait).
     let pause: @Sendable (Duration) async throws -> Void
     let directorySync: OwnerOnlyFile.DirectorySync
+    /// The run's phone, never forgotten or evicted (set by the runtime).
+    nonisolated let runPhone: RunPhone
 
     private var loaded = false
     var book = PushBook()
+    /// Each phone's last command time as push-tokens.json has it (`noteCommand` writes it at most
+    /// once a day while the phone stays the latest commander).
+    private var storedCommandAt: [String: Date] = [:]
     var key: ApnsKey?
     /// One client per environment, made on first use, for `key`.
     var live: [PushEnvironment: any APNSClientProtocol] = [:]
@@ -42,7 +47,8 @@ public actor PushCenter {
     init(directory: URL, secrets: SecretRegistry, store: EventStore, log: BrainLog, clock: any BrainClock,
                 clients: ApnsClients = .production,
                 pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-                directorySync: @escaping OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync) {
+                directorySync: @escaping OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync,
+                runPhone: RunPhone = RunPhone()) {
         tokensFile = directory.appendingPathComponent("push-tokens.json")
         keyFile = directory.appendingPathComponent("apns-key.json")
         self.secrets = secrets
@@ -52,6 +58,7 @@ public actor PushCenter {
         self.clients = clients
         self.pause = pause
         self.directorySync = directorySync
+        self.runPhone = runPhone
         (wakes, wake) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
     }
 
@@ -85,12 +92,27 @@ public actor PushCenter {
     }
 
     /// The registered phone `deviceId` sent a brain command now: it is the phone in the owner's
-    /// hand. Kept in push-tokens.json; a phone not registered is not kept. A file that cannot be
-    /// written is logged and the time kept until the next write: the command goes on.
+    /// hand. Memory has every command; push-tokens.json is written when the phone was not already
+    /// the latest commander, or its stored time is over `PushBook.commandWriteAfter` old (a phone
+    /// tapping away does not write on every tap). A phone not registered is not kept. A file that
+    /// cannot be written is logged and the time kept until the next write: the command goes on.
     func noteCommand(from deviceId: String) async {
+        // Pruned after the command counts: a phone sending one is not silent.
+        await ensureLoaded()
+        await recordCommand(from: deviceId)
         await current()
+    }
+
+    private func recordCommand(from deviceId: String) async {
         guard book.device(deviceId) != nil else { return }
-        let next = book.commanded(by: deviceId, at: clock.now())
+        let now = clock.now()
+        let wasLatest = book.latestCommander?.deviceId == deviceId
+        let storedAge = storedCommandAt[deviceId].map { now.timeIntervalSince($0) }
+        let next = book.commanded(by: deviceId, at: now)
+        guard !wasLatest || (storedAge ?? .infinity) > PushBook.commandWriteAfter else {
+            await adopt(next)
+            return
+        }
         // Adopted before anything awaits, so a registration meanwhile is never overwritten.
         let saved = Result { try writeBook(next) }
         await adopt(next)
@@ -102,12 +124,22 @@ public actor PushCenter {
     /// Keeps `device`'s tokens (replacing its earlier ones; none at all forgets it). The tokens are
     /// secrets before anything is written or logged.
     public func register(_ device: PushDevice) async throws {
-        await current()
+        // Pruned after the registration counts: a phone registering again is not silent.
+        await ensureLoaded()
         await secrets.add(credentials: device.tokens)
         let before = book.device(device.deviceId)
-        let next = book.registering(device)
+        let reinstalled = book.reinstalls(of: device)
+        let next = book.registering(device, keeping: runPhone.value)
         try writeBook(next)
         await adopt(next)
+        for old in reinstalled {
+            await log.info("\(old.label) is \(device.label) now: the same phone, reinstalled (its alert token)")
+        }
+        await logRegistration(device, before: before)
+        await current()
+    }
+
+    private func logRegistration(_ device: PushDevice, before: PushDevice?) async {
         guard before.map({ !Self.sameTokens($0, device) }) ?? !device.hasNoTokens else { return }
         if device.hasNoTokens {
             await log.info("\(device.label) unregistered from pushes")
@@ -208,6 +240,12 @@ public actor PushCenter {
     func writeBook(_ next: PushBook) throws {
         try OwnerOnlyFile.write(try Self.encoder.encode(PushTokenFile(devices: next.devices)), to: tokensFile,
                                 directorySync: directorySync)
+        storedCommandAt = Self.commandTimes(next)
+    }
+
+    private static func commandTimes(_ book: PushBook) -> [String: Date] {
+        Dictionary(book.devices.compactMap { device in device.lastCommandAt.map { (device.deviceId, $0) } },
+                   uniquingKeysWith: { first, _ in first })
     }
 
     /// Reads both files once. A file that does not load is logged and treated as absent: no phone
@@ -217,7 +255,8 @@ public actor PushCenter {
         loaded = true
         if let file: PushTokenFile = await loadFile(tokensFile, what: "push-tokens.json",
                                                     fix: "no phone gets pushes until it registers again") {
-            book = PushBook(loaded: file.devices, at: clock.now())
+            book = PushBook(loaded: file.devices, at: clock.now(), keeping: runPhone.value)
+            storedCommandAt = Self.commandTimes(PushBook(devices: file.devices))
             await secrets.add(credentials: book.allTokens)
             // A file from before 0.2.8 gets its registration times written at once.
             if book.devices != file.devices { await saveAfterLoad() }
@@ -228,11 +267,12 @@ public actor PushCenter {
         }
     }
 
-    /// Loaded, without the phones silent for `PushBook.staleAfter` (each logged once, as it goes).
+    /// Loaded, with no time after now, and without the phones silent for `PushBook.staleAfter`
+    /// (never the run's phone, nor the last one left; each logged once, as it goes).
     func current() async {
         await ensureLoaded()
-        let (next, gone) = book.pruning(at: clock.now())
-        guard !gone.isEmpty else { return }
+        let (next, gone) = book.pruning(at: clock.now(), keeping: runPhone.value)
+        guard next != book else { return }
         let saved = Result { try writeBook(next) }
         await adopt(next)
         if case .failure(let error) = saved {

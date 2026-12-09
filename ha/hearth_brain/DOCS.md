@@ -94,9 +94,11 @@ During a run, the brain keeps the ChargePoint Live Activity on your iPhone's Loc
 date, and sends its alerts (your turn, accepted, snoozed, charging complete), even with Hearth
 closed. It sends them through Apple's push service, and only to the iPhone that started the run.
 A run you start on the Hearth Brain page (or one Auto starts) goes to the iPhone you last used
-Hearth's controls on, else to the iPhone that first registered last. Installing Hearth again, or
-on another phone, doesn't take your pushes. An iPhone that hasn't opened Hearth or sent a
-command for 30 days is forgotten. Your alert settings decide which alerts you get.
+Hearth's controls on, else to the iPhone that first registered last. Installing Hearth on
+another phone doesn't take your pushes; reinstalling it on the same iPhone keeps them there. The
+brain forgets an iPhone that hasn't opened Hearth or used its controls for 30 days, but never the
+one a run is using, and never the last iPhone left. Your alert settings decide which alerts you
+get.
 
 It needs your APNs key, the `.p8` file Apple gave you for "Hearth Brain push". **Set it once**,
 from a Mac, in a Terminal:

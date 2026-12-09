@@ -176,6 +176,11 @@ extension BrainRuntime {
                              location: location)
     }
 
+    /// Why an off-phone run was given `device`, for the log.
+    static func whyChosen(_ device: PushDevice) -> String {
+        device.lastCommandAt == nil ? "the phone that registered last" : "the phone that last sent a command"
+    }
+
     /// The phone a command came from: the iPhone's own install id, never a dashboard's.
     static func phoneId(_ command: BrainCommand) -> String? {
         command.source == .iphone ? command.deviceId : nil
@@ -187,6 +192,9 @@ extension BrainRuntime {
     /// `deviceId` the initiating phone (never a push token: those stay in push-tokens.json).
     private func saveNewRun(_ run: CpRun, source: BrainRequestSource, deviceId: String?, at now: Date,
                             location: CpLocation?) async -> Bool {
+        // A run started off the phone is given its phone as it starts (`PushBook.offPhoneTarget`).
+        let offPhone = deviceId == nil && source != .iphone ? await pushes.offPhoneDevice() : nil
+        let deviceId = deviceId ?? offPhone?.deviceId
         var moved = false
         do {
             let started = try await updateRun { current in
@@ -211,6 +219,7 @@ extension BrainRuntime {
         auto.resetRun(verified: now)
         await dropOwnerAnswer()
         await log.info("Run started from \(source.rawValue); Auto \(run.armed ? "on" : "off")")
+        if let offPhone { await log.info("The run's pushes go to \(offPhone.label), \(Self.whyChosen(offPhone))") }
         planRunReads(readAt: now)
         return true
     }

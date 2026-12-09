@@ -68,6 +68,14 @@ public struct PushDevice: Codable, Sendable, Equatable {
                    lastRegisteredAt: lastRegisteredAt, lastCommandAt: lastCommandAt)
     }
 
+    /// The same device with no time after `now` (a clock stepped back must not keep a phone, or
+    /// show a time to come).
+    func clamped(to now: Date) -> PushDevice {
+        guard max(registeredAt, lastSeenAt) > now else { return self }
+        return timed(registeredAt: min(registeredAt, now), lastRegisteredAt: lastRegisteredAt.map { min($0, now) },
+                     lastCommandAt: lastCommandAt.map { min($0, now) })
+    }
+
     /// The same tokens, with these times.
     func timed(registeredAt: Date, lastRegisteredAt: Date?, lastCommandAt: Date?) -> PushDevice {
         PushDevice(deviceId: deviceId, environment: environment, scope: scope, alertToken: alertToken,
@@ -78,11 +86,15 @@ public struct PushDevice: Codable, Sendable, Equatable {
 
 /// The registered phones, oldest registration first. A value: each change returns a new book.
 struct PushBook: Sendable, Equatable {
-    /// More than this many phones is not the owner's household; the oldest registration goes.
+    /// More than this many phones is not the owner's household; the one seen least recently goes
+    /// (never the run's phone, nor the one registering).
     static let maxDevices = 4
     /// A phone that has neither registered nor sent a command for this long is forgotten (a
-    /// reinstall's old id, a phone sold, a test simulator): 30 days.
+    /// reinstall's old id, a phone sold, a test simulator): 30 days. Never the run's phone, and
+    /// never the last phone left.
     static let staleAfter: TimeInterval = 30 * 24 * 60 * 60
+    /// The latest commander's command time is written at most this often (memory has every one).
+    static let commandWriteAfter: TimeInterval = 24 * 60 * 60
 
     private(set) var devices: [PushDevice] = []
 
@@ -91,32 +103,43 @@ struct PushBook: Sendable, Equatable {
     /// The book as the file keeps it, in its order (first registration first). A phone from a
     /// file written before 0.2.8 has no latest registration: it counts as registered `now`, so
     /// the upgrade never forgets the owner's phone because it first registered long ago.
-    init(loaded: [PushDevice], at now: Date) {
+    init(loaded: [PushDevice], at now: Date, keeping keep: String?) {
         let kept = loaded.filter { !$0.hasNoTokens }.map { device in
             guard device.lastRegisteredAt == nil else { return device }
             return device.timed(registeredAt: device.registeredAt, lastRegisteredAt: now,
                                 lastCommandAt: device.lastCommandAt)
         }
-        devices = Array(kept.suffix(Self.maxDevices))
+        self = PushBook(devices: kept).evicting(keeping: [keep].compactMap { $0 })
     }
 
     /// `device` replaces that phone's tokens as a whole (a registration is the phone's whole push
     /// state); one with no tokens at all forgets the phone.
-    /// A token now registered by `device` leaves any other phone that held it (a reinstall gets a
-    /// new install id but can keep its alert token), so no phone hears twice. A phone registering
-    /// again keeps its place, its first registration time and its last command: opening Hearth
-    /// again does not make it "newer" than a phone that first registered after it.
-    func registering(_ device: PushDevice) -> PushBook {
+    /// Another install holding `device`'s alert token is the same phone reinstalled (APNs keeps a
+    /// phone's alert token across installs): it goes, and its last command carries over. Any
+    /// other token now registered by `device` leaves the phone that held it, so no phone hears
+    /// twice. A phone registering again keeps its place, its first registration time and its last
+    /// command: opening Hearth again does not make it "newer" than a phone that first registered
+    /// after it. Over `maxDevices`, the phone seen least recently goes, never `keep` (the run's).
+    func registering(_ device: PushDevice, keeping keep: String? = nil) -> PushBook {
         let before = self.device(device.deviceId)
+        let reinstalled = reinstalls(of: device)
+        let lastCommand = ([before].compactMap { $0 } + reinstalled).compactMap(\.lastCommandAt).max()
         let kept = device.timed(registeredAt: before?.registeredAt ?? device.registeredAt,
-                                lastRegisteredAt: device.registeredAt, lastCommandAt: before?.lastCommandAt)
-        let next = devices.compactMap { other -> PushDevice? in
+                                lastRegisteredAt: device.registeredAt, lastCommandAt: lastCommand)
+        let gone = Set(reinstalled.map(\.deviceId))
+        let next = devices.filter { !gone.contains($0.deviceId) }.compactMap { other -> PushDevice? in
             if other.deviceId == device.deviceId { return device.hasNoTokens ? nil : kept }
             let cleared = device.tokens.reduce(other) { $0.dropping($1) }
             return cleared.hasNoTokens ? nil : cleared
         }
         let added = next.contains { $0.deviceId == device.deviceId } || device.hasNoTokens ? next : next + [kept]
-        return PushBook(devices: Array(added.suffix(Self.maxDevices)))
+        return PushBook(devices: added).evicting(keeping: [keep, device.deviceId].compactMap { $0 })
+    }
+
+    /// The other installs holding `device`'s alert token: the same phone, reinstalled.
+    func reinstalls(of device: PushDevice) -> [PushDevice] {
+        guard let alert = device.alertToken else { return [] }
+        return devices.filter { $0.deviceId != device.deviceId && $0.alertToken == alert }
     }
 
     /// The book with `deviceId`'s last command at `now`; unchanged for a phone not registered.
@@ -128,11 +151,23 @@ struct PushBook: Sendable, Equatable {
         })
     }
 
-    /// The book without the phones silent for `staleAfter`, and those phones.
-    func pruning(at now: Date) -> (book: PushBook, gone: [PushDevice]) {
-        let stale = { (device: PushDevice) in now.timeIntervalSince(device.lastSeenAt) > Self.staleAfter }
-        let gone = devices.filter(stale)
-        return gone.isEmpty ? (self, []) : (PushBook(devices: devices.filter { !stale($0) }), gone)
+    /// The book with no time after `now`, without the phones silent for `staleAfter` (never
+    /// `keep`, the run's phone; with every phone silent, the one seen last stays), and those phones.
+    func pruning(at now: Date, keeping keep: String?) -> (book: PushBook, gone: [PushDevice]) {
+        let clamped = devices.map { $0.clamped(to: now) }
+        let fresh = clamped.filter { $0.deviceId == keep || now.timeIntervalSince($0.lastSeenAt) <= Self.staleAfter }
+        let kept = fresh.isEmpty ? clamped.max { $0.lastSeenAt < $1.lastSeenAt }.map { [$0] } ?? [] : fresh
+        let keptIds = Set(kept.map(\.deviceId))
+        return (PushBook(devices: kept), clamped.filter { !keptIds.contains($0.deviceId) })
+    }
+
+    /// The book within `maxDevices`: the phones seen least recently go first, never one of `keep`.
+    func evicting(keeping keep: [String]) -> PushBook {
+        let excess = devices.count - Self.maxDevices
+        guard excess > 0 else { return self }
+        let candidates = devices.filter { !keep.contains($0.deviceId) }.sorted { $0.lastSeenAt < $1.lastSeenAt }
+        let dropped = Set(candidates.prefix(excess).map(\.deviceId))
+        return PushBook(devices: devices.filter { !dropped.contains($0.deviceId) })
     }
 
     func device(_ id: String?) -> PushDevice? {
@@ -146,9 +181,12 @@ struct PushBook: Sendable, Equatable {
     /// Where a run started off the phone (the dashboard, Auto) is told: the phone that last sent a
     /// brain command, else the one that first registered last. A snapshot read names no install
     /// (`?client=iphone` only), so it never chooses.
-    var offPhoneTarget: PushDevice? {
+    var offPhoneTarget: PushDevice? { latestCommander ?? newest }
+
+    /// The phone that sent a brain command last, if any did.
+    var latestCommander: PushDevice? {
         let commanded = devices.compactMap { device in device.lastCommandAt.map { (device, $0) } }
-        return commanded.max { $0.1 < $1.1 }?.0 ?? newest
+        return commanded.max { $0.1 < $1.1 }?.0
     }
 
     /// The book without `token`, and the device that held it.
