@@ -104,12 +104,14 @@ by hand. This lane ships **0.2.5**.
 ### B1: APNSwift and the shared key origin
 **Files**
 - `brain/Package.swift`: APNSwift 8.0.x with no default traits, and swift-crypto; macOS 15 for local builds.
-- `HearthCore/Sources/HearthCore/CpBrainKeyOrigin.swift`: moved from `HearthKit/…/CpBrainCommand.swift`, with no
-  change to its API or encoding. HearthKit re-exports HearthCore.
+- `HearthCore/Sources/HearthCore/CpBrainKeyOrigin.swift`: moved from `HearthKit/…/CpBrainCommand.swift`. Its API
+  is unchanged; HearthKit re-exports HearthCore.
+- `encoded` now uses sorted keys. A fresh `JSONEncoder`'s key order changes from one encode to the next, so equal
+  content compared unequal. Readers parse the origin, so the order was never a format.
 
 **Steps**
 - [ ] Build `brain` on macOS and Linux CI.
-- [ ] HearthCore test `keyOriginEncodingIsStable`.
+- [ ] HearthCore tests `keyOriginEncodingIsStable` and `keyOriginEncodingIsDeterministic`.
 - [ ] HearthKit tests pass unchanged.
 
 ### B2: Push token store
@@ -237,6 +239,16 @@ by hand. This lane ships **0.2.5**.
 
 **Takeover**
 - A Join from another phone moves the run to that phone. The old phone's activity gets an immediate `end`.
+- A Join from the phone a dashboard run was already pushing to only ties the run to it by id. That phone is not
+  told the run moved.
+
+**Sign-in gaps**
+- While the session is not live (ChargePoint ended it, and the brain is signing in again), no Live Activity push
+  is made. A momentary "signed out" never ends the activity.
+
+**Dead tokens**
+- After an `end` is delivered, that activity's token is forgotten, so a later run is pushed to start, not
+  "updated".
 
 **Steps**
 - [ ] TDD in `BrainRunPushTests`:
@@ -389,7 +401,7 @@ by hand. This lane ships **0.2.5**.
 2. **Send the key from the Mac.** The key never appears on screen. `HA_URL` is the Home Assistant address;
    `HA_TOKEN` is a long-lived token of the allowlisted user.
    ```sh
-   jq -n --rawfile key /Volumes/xHome/DevCache/secrets/hearth-brain/AuthKey_F7PS4HT2U3.p8 \
+   jq -n --rawfile key /path/to/AuthKey_F7PS4HT2U3.p8 \
      '{keyId:"F7PS4HT2U3", teamId:"5D7M37QQLU", key:$key}' |
    curl -sS -X PUT "$HA_URL/api/hearth_brain/push_key" \
      -H "Authorization: Bearer $HA_TOKEN" -H "Content-Type: application/json" --data-binary @- \
