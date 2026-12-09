@@ -32,9 +32,13 @@ extension BrainRuntime {
         if [.accept, .snooze].contains(command.kind), actionCallSent {
             await recordManualAnswer(command, outcome)
         }
+        // A Join from another phone takes the run over, whatever ChargePoint answered (spec §5.3).
+        if command.kind == .join, let phone = Self.phoneId(command), let record = runRecord, record.deviceId != phone {
+            await takeOver(record, by: phone)
+        }
         guard case .finished = outcome else { return }
         switch command.kind {
-        case .join: await startRun(source: command.source, location: location)
+        case .join: await startRun(source: command.source, deviceId: Self.phoneId(command), location: location)
         case .leave: await finishRun("left the waitlist")
         case .done: await finishRun("told ChargePoint you're done")
         case .rejoin: await foldManual(.unsnooze)
@@ -87,13 +91,14 @@ extension BrainRuntime {
     /// on, Auto takes no step.
     func setAuto(_ command: BrainCommand) async -> RequestOutcome {
         guard keptFilesLoaded else { return .failed(WatchOnlyNotes.starting) }
-        let outcome = command.kind == .autoOn ? await autoOn(source: command.source) : await autoOff()
+        let outcome = command.kind == .autoOn ? await autoOn(source: command.source, deviceId: Self.phoneId(command))
+            : await autoOff()
         await log.info("\(command.kind.rawValue) \(command.requestId.uuidString.lowercased()) "
             + "from \(command.source.rawValue): \(outcome.note)")
         return outcome
     }
 
-    private func autoOn(source: BrainRequestSource) async -> RequestOutcome {
+    private func autoOn(source: BrainRequestSource, deviceId: String?) async -> RequestOutcome {
         let now = clock.now()
         let note = actsAllowed ? AutoNotes.on : AutoNotes.onWatchOnly
         if let record = runRecord {
@@ -114,7 +119,8 @@ extension BrainRuntime {
             return .failed(AutoNotes.staleReading)
         }
         guard identity.queued, Self.withinLocation(identity, location) else { return .failed(AutoNotes.notInLine) }
-        guard await saveNewRun(cpResumeRun(CpRun(), nil, epochMs(now)), source: source, at: now, location: location)
+        guard await saveNewRun(cpResumeRun(CpRun(), nil, epochMs(now)), source: source, deviceId: deviceId, at: now,
+                               location: location)
         else {
             return .failed(AutoNotes.notSaved)
         }
@@ -157,7 +163,7 @@ extension BrainRuntime {
 
     /// A finished Join starts a run (Auto off until `autoOn`). A run already kept, and borne out
     /// by a reading, goes on; a restored one not yet borne out is ended, and a new one starts.
-    private func startRun(source: BrainRequestSource, location: CpLocation?) async {
+    private func startRun(source: BrainRequestSource, deviceId: String?, location: CpLocation?) async {
         let now = clock.now()
         if let record = runRecord {
             guard auto.verifiedRun != record.startedAt else {
@@ -166,14 +172,21 @@ extension BrainRuntime {
             }
             await finishRun("a new join replaced the restored run")
         }
-        _ = await saveNewRun(CpRun(startedAt: epochMs(now)), source: source, at: now, location: location)
+        _ = await saveNewRun(CpRun(startedAt: epochMs(now)), source: source, deviceId: deviceId, at: now,
+                             location: location)
+    }
+
+    /// The phone a command came from: the iPhone's own install id, never a dashboard's.
+    static func phoneId(_ command: BrainCommand) -> String? {
+        command.source == .iphone ? command.deviceId : nil
     }
 
     /// Starts a run, only when at its turn in the write order there is none and `location` is
     /// still the saved one (a location changed while a join was in flight starts no run, so the
-    /// run never belongs to a site it was not joined at; ruling R24). The device is the source:
-    /// commands carry no device id yet, and never a push token.
-    private func saveNewRun(_ run: CpRun, source: BrainRequestSource, at now: Date, location: CpLocation?) async -> Bool {
+    /// run never belongs to a site it was not joined at; ruling R24). `device` is the source;
+    /// `deviceId` the initiating phone (never a push token: those stay in push-tokens.json).
+    private func saveNewRun(_ run: CpRun, source: BrainRequestSource, deviceId: String?, at now: Date,
+                            location: CpLocation?) async -> Bool {
         var moved = false
         do {
             let started = try await updateRun { current in
@@ -184,7 +197,7 @@ extension BrainRuntime {
                 }
                 // What the owner answered before the run counts in it too.
                 return RunRecord(run: run, startedAt: now, source: source.rawValue, device: source.rawValue,
-                                 answered: ownerAnswerInForce(at: now))
+                                 answered: ownerAnswerInForce(at: now), deviceId: deviceId)
             }
             guard started != nil else {
                 await log.warning(moved ? "No run started: the saved location changed while joining"
@@ -283,6 +296,7 @@ extension BrainRuntime {
     /// Ends the run (`endRun`: it is over in memory at once, whatever the file removal does).
     func finishRun(_ why: String) async {
         guard runRecord != nil else { return }
+        await pushRunEnded()
         do {
             try await endRun()
         } catch {

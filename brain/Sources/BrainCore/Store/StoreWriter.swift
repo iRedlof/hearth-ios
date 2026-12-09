@@ -71,6 +71,8 @@ struct StoreWriter {
             try step(id: id, label: label, detail: detail, tone: tone, at: at)
         case let .requestFinished(id, outcome, note):
             try finish(id: id, outcome: outcome, note: note, at: at)
+        case let .push(_, ok, _):
+            try bump([ok ? .pushesSent : .pushesFailed], day: day)
         case .error:
             return
         case let .sessionEnded(reason):

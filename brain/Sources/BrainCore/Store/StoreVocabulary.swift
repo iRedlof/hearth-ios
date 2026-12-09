@@ -8,6 +8,7 @@ public enum EventStoreError: Error, Equatable, Sendable {
     case invalidOutcome(String)
     case invalidFilter(String)
     case invalidLimit(Int)
+    case invalidPushKind(String)
     /// `before` names a request the store does not have.
     case unknownRequest
     /// The database file could not be created.
@@ -29,6 +30,7 @@ extension EventStoreError {
         case let .invalidOutcome(value): return .invalidOutcome(scrub(value))
         case let .invalidFilter(value): return .invalidFilter(scrub(value))
         case let .corruptRequestID(value): return .corruptRequestID(scrub(value))
+        case let .invalidPushKind(value): return .invalidPushKind(scrub(value))
         case .invalidLimit, .cannotCreateFile, .walUnavailable, .unknownRequest: return self
         }
     }
@@ -61,6 +63,8 @@ enum StoreVocabulary {
     /// `requests(filter:)` values; nil and "all" mean every request.
     static let all = "all"
     static let filters: Set<String> = outcomes.union([all])
+    /// What a `push` event can be (`PushMessage.kind`).
+    static let pushKinds: Set<String> = ["liveUpdate", "liveStart", "liveEnd", "alert"]
 
     /// Plain-words titles per `CommandKind`, matching ha-dashboard's `COMMAND_COPY`.
     static let titles: [String: String] = [
@@ -99,6 +103,8 @@ enum StoreVocabulary {
             guard tones.contains(tone) else { throw EventStoreError.invalidTone(tone) }
         case let .requestFinished(_, outcome, _):
             guard outcomes.contains(outcome) else { throw EventStoreError.invalidOutcome(outcome) }
+        case let .push(kind, _, _):
+            guard pushKinds.contains(kind) else { throw EventStoreError.invalidPushKind(kind) }
         case .login, .logout, .call, .callBlocked, .error, .sessionEnded:
             return
         }

@@ -5,10 +5,11 @@ import PackageDescription
 // waitlist. Watch-only in phase 1. It links the Foundation-only HearthCore package by path, never
 // HearthKit (UI) or HearthCoreTestSupport. Server dependencies are added by the tasks that first use them:
 // SQLite.swift (event store, Task 4); Hummingbird, its ServiceLifecycle and swift-log (HTTP API, Task 6);
-// AsyncHTTPClient, swift-nio and swift-nio-extras (the ChargePoint transport, Phase 2 Task 1b).
+// AsyncHTTPClient, swift-nio and swift-nio-extras (the ChargePoint transport, Phase 2 Task 1b);
+// APNSwift (pushes, Phase 3b).
 let package = Package(
     name: "HearthBrain",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v15)],
     products: [
         .executable(name: "HearthBrain", targets: ["HearthBrain"]),
         .library(name: "BrainCore", targets: ["BrainCore"]),
@@ -33,6 +34,13 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-nio.git", .upToNextMinor(from: "2.105.3")),
         // NIOHTTPCompression: the limit on inflated (gzip/deflate) ChargePoint replies.
         .package(url: "https://github.com/apple/swift-nio-extras.git", .upToNextMinor(from: "1.35.4")),
+        // APNs (Phase 3b): Live Activity and alert pushes over HTTP/2 with ES256 JWT, refreshed
+        // every 55 min (APNSwift's own token manager). The default trait is off: the brain runs
+        // the client inside its own service, not as a ServiceLifecycle service.
+        .package(url: "https://github.com/swift-server-community/APNSwift.git", .upToNextMinor(from: "8.0.0"),
+                 traits: []),
+        // P256 for checking the owner's APNs key before it is kept (APNSwift signs with it).
+        .package(url: "https://github.com/apple/swift-crypto.git", "3.0.0"..<"6.0.0"),
     ],
     targets: [
         // The kernel clock-error read behind the NTP gate (Swift's Glibc module has no sys/timex.h).
@@ -49,6 +57,9 @@ let package = Package(
             .product(name: "NIOCore", package: "swift-nio"),
             .product(name: "NIOHTTP1", package: "swift-nio"),
             .product(name: "NIOHTTPCompression", package: "swift-nio-extras"),
+            .product(name: "APNS", package: "APNSwift"),
+            .product(name: "APNSCore", package: "APNSwift"),
+            .product(name: "Crypto", package: "swift-crypto"),
         ]),
         .executableTarget(name: "HearthBrain", dependencies: ["BrainCore"]),
         // Fixtures/ is read from the source tree by the tests (the golden phone views), never bundled.
@@ -62,6 +73,8 @@ let package = Package(
             .product(name: "NIOCore", package: "swift-nio"),
             .product(name: "NIOHTTP1", package: "swift-nio"),
             .product(name: "NIOHTTPCompression", package: "swift-nio-extras"),
+            .product(name: "APNSCore", package: "APNSwift"),
+            .product(name: "Crypto", package: "swift-crypto"),
         ], exclude: ["Fixtures"]),
     ]
 )
