@@ -54,7 +54,9 @@ extension BrainRuntime {
     /// Brings the run's Live Activity in line with the phone view (after each reading and each
     /// command). Nothing without a run.
     func pushRunState() async {
-        guard let record = runRecord, let device = await runPushDevice(record) else { return }
+        // Signed out for a moment (a session ChargePoint ended, being signed in again) is not the
+        // run's end: the activity keeps its last content until the next good reading.
+        guard let record = runRecord, session.isLive, let device = await runPushDevice(record) else { return }
         let now = clock.now()
         guard let view = phoneView(at: now) else { return }
         let pending = pushTrack.offerAlert
@@ -114,18 +116,22 @@ extension BrainRuntime {
         }
     }
 
-    /// A Join from another phone: the run is that phone's now. The old phone's activity ends at
-    /// once, and it is told why.
+    /// A Join from a phone the run is not tied to: the run is that phone's now. Another phone the
+    /// run was pushing to has its activity ended at once, and is told why; the phone the run was
+    /// already pushing to (a dashboard run) is only tied to it by id.
     func takeOver(_ record: RunRecord, by phone: String) async {
-        if let old = await runPushDevice(record) {
-            if pushTrack.pushedActivity, let shown = pushTrack.shown, !old.activityTokens.isEmpty {
+        let old = await runPushDevice(record)
+        let moved = old.map { $0.deviceId != phone } ?? false
+        if let old, moved {
+            if let shown = pushTrack.shown, !old.activityTokens.isEmpty {
                 await pushes.enqueue(.liveEnd(shown, dismissNow: true), for: old.deviceId)
             }
             await pushes.enqueue(.alert(Self.runMoved, timeSensitive: false), for: old.deviceId)
         }
-        pushTrack = PushTrack()
+        if old?.deviceId != phone { pushTrack = PushTrack() }
         guard await keepRecord(started: record.startedAt, { $0.taken(by: phone) }) else { return }
-        await log.info("The run is \(PushDevice.label(phone))'s now: it sent a Join")
+        await log.info(moved ? "The run is \(PushDevice.label(phone))'s now: it sent a Join"
+                             : "The run is tied to \(PushDevice.label(phone)), which sent a Join")
     }
 
     // MARK: - Helpers

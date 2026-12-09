@@ -259,6 +259,35 @@ import Testing
         #expect(sent.last?.event == "update")
     }
 
+    @Test func theRunsOwnPhoneJoiningIsNotATakeover() async throws {
+        let h = try await RuntimeHarness.auto(acceptMode: .lastTwoMinutes, run: false)
+        defer { h.cleanup() }
+        try await h.setUpPushes([Self.phone])
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        #expect(try await h.command(.join).outcome == "finished")
+        await h.runFor(31)
+        #expect(await h.pushesSent().count == 1, "the dashboard's run goes to the phone that registered last")
+
+        _ = try await h.phoneCommand(.join)
+        #expect(await h.runtime.runRecord?.deviceId == PushFixtures.deviceA, "now tied to it by id")
+        let sent = await h.pushesSent()
+        #expect(!sent.contains { $0.event == "end" || $0.pushType == "alert" }, "the same phone is not told it moved")
+    }
+
+    @Test func aSignInGapNeverEndsTheActivity() async throws {
+        let h = try await Self.phoneRun()
+        defer { h.cleanup() }
+        await h.runFor(31)
+        #expect(await h.pushesSent().count == 1)
+        // ChargePoint ends the session and the sign-in cannot reach it for a while.
+        h.stub.script(.userStatus, [.http(401, body: "{}")])
+        h.stub.setDefault(.login, .offline(.timedOut))
+        await h.runFor(120)
+
+        #expect(await h.runtime.runRecord != nil)
+        #expect(!(await h.pushesSent()).contains { $0.event == "end" }, "signed out for a moment is not the run's end")
+    }
+
     // MARK: - Safety
 
     @Test func nothingIsSentWithoutARun() async throws {
