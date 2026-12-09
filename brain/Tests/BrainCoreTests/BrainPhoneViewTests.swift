@@ -139,6 +139,40 @@ import Testing
         #expect(served.json.contains(#""accountName":"person""#), "only the email's local part names the account")
     }
 
+    /// The view is the account's own (Codex P2 on #87): after new credentials sign in, the old
+    /// account's reading is not shown as this one's; the view is "not read yet" until the new
+    /// account's first map read.
+    @Test func newCredentialsForgetTheOldAccountsView() async throws {
+        let phase = try S.phase("accept-pending")
+        let stub = S.stub(phase)
+        let h = try await RuntimeHarness.make(stub: stub)
+        defer { h.cleanup() }
+        await h.runtime.tick()
+        #expect(await h.runtime.snapshot().phone != nil)
+        try await h.runtime.saveCredentials(CpCredentials(email: "other@example.invalid", password: "other-pass-SECRET"))
+        await h.runtime.tick() // applies them and signs in; the next map read is not due yet
+        #expect(stub.count(.login) == 2)
+        #expect(stub.count(.userStatus) == 1)
+        let object = try await S.snapshotObject(h)
+        #expect(object["phone"] is NSNull)
+        #expect(object["target"] is NSNull)
+        h.clock.advance(ReadPolicy.mapEvery)
+        await h.runtime.tick()
+        let view = try #require(await h.runtime.snapshot().phone)
+        #expect(view.display.accountName == "other")
+    }
+
+    @Test func forgottenCredentialsForgetTheView() async throws {
+        let phase = try S.phase("waiting-3")
+        let h = try await RuntimeHarness.make(stub: S.stub(phase))
+        defer { h.cleanup() }
+        await h.runtime.tick()
+        #expect(await h.runtime.snapshot().phone != nil)
+        try await h.runtime.forgetCredentials()
+        #expect(await h.runtime.snapshot().phone == nil)
+        #expect(await h.runtime.snapshot().target == nil)
+    }
+
     @Test func aFailedMapReadKeepsTheLastViewMarkedStale() async throws {
         let phase = try S.phase("waiting-3")
         let stub = S.stub(phase)

@@ -9,6 +9,12 @@ extension BrainRuntime {
         phone.evidence.flatMap { BrainPhone.target($0.reading) }
     }
 
+    /// Drops the phone view and its held-back side reads: they belong to an account whose
+    /// credentials are no longer the saved ones.
+    func forgetPhoneView() {
+        phone = PhoneTrack()
+    }
+
     /// The phone view now; nil until a map read has been mapped.
     func phoneView(at now: Date) -> BrainPhoneView? {
         phone.evidence.map {

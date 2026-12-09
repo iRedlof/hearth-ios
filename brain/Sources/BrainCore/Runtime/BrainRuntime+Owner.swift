@@ -117,8 +117,10 @@ extension BrainRuntime {
         }
         saved = loaded.credentials
         // The kept session is the old details' account: it ends before anything else can use it,
-        // during a hold too (the end of the hold signs in with the new ones).
+        // during a hold too (the end of the hold signs in with the new ones). Its phone view goes
+        // with it: the new account shows nothing until its own first map read.
         await dropSessionOfOldCredentials()
+        forgetPhoneView()
         guard signInState != nil, signInState?.holdUntil == nil else { return }
         await reconcile(at: now, revision: loaded.revision)
     }
@@ -161,6 +163,7 @@ extension BrainRuntime {
         try await credentials.forget()
         saved = nil
         session = .empty
+        forgetPhoneView()
         clearSignInAlert()
         do {
             try await landed("session.json") {
