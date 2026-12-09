@@ -55,6 +55,11 @@ struct CpRead: Sendable {
     static func snoozeDetail(offerToken: String) -> CpRead {
         CpRead(host: .portal, name: "snooze detail") { try await $0.snoozeDetail(offerToken: offerToken) }
     }
+    /// A live charging session's numbers (power, energy, time): read with each map read while
+    /// ChargePoint shows a session, as the iPhone does.
+    static func chargingDetail(sessionId: Int64) -> CpRead {
+        CpRead(host: .driver, name: "charging detail") { try await $0.chargingDetail(sessionId: sessionId) }
+    }
 }
 
 /// How one read went, from the raw reply (never from `CpClient`'s error text).

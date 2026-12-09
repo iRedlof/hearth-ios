@@ -51,6 +51,7 @@ let package = Package(
             .product(name: "NIOHTTPCompression", package: "swift-nio-extras"),
         ]),
         .executableTarget(name: "HearthBrain", dependencies: ["BrainCore"]),
+        // Fixtures/ is read from the source tree by the tests (the golden phone views), never bundled.
         .testTarget(name: "BrainCoreTests", dependencies: [
             "BrainCore",
             .product(name: "SQLite", package: "SQLite.swift"),
@@ -61,6 +62,6 @@ let package = Package(
             .product(name: "NIOCore", package: "swift-nio"),
             .product(name: "NIOHTTP1", package: "swift-nio"),
             .product(name: "NIOHTTPCompression", package: "swift-nio-extras"),
-        ]),
+        ], exclude: ["Fixtures"]),
     ]
 )

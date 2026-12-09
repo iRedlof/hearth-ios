@@ -179,13 +179,21 @@ extension BrainRuntime {
     /// read with no run, and during a run (whose reads are far more frequent) when the state
     /// changes or at most every `ReadPolicy.mapEvery`.
     func observe(_ outcome: CpReadOutcome) async {
-        guard case .ok(_, let body) = outcome else { return }
+        guard case .ok(_, let body) = outcome else {
+            phone = phone.markedStale()
+            return
+        }
         freshSessionRefusals = 0
         let now = clock.now()
         var inline: String?
-        if case .inLine(_, let state, _, _, _) = cpWaitlistFrom(body, nil), placeInLineDue(state: state, at: now) {
-            inline = await readPlaceInLine()
-            auto.placeInLineReadAt = now
+        var placeSkipped = false
+        if case .inLine(_, let state, _, _, _) = cpWaitlistFrom(body, nil) {
+            if placeInLineDue(state: state, at: now) {
+                inline = await readPlaceInLine()
+                auto.placeInLineReadAt = now
+            } else {
+                placeSkipped = true
+            }
         }
         let next = SeenSpot.from(statusJson: body, inlineJson: inline, previous: spot, at: clock.now())
         if next?.state != spot?.state {
@@ -199,6 +207,7 @@ extension BrainRuntime {
         auto.lastIdentity = observation?.identity
         auto.lastIdentityAt = now
         auto.pending = observation
+        await observePhone(statusJson: body, inline: inline, placeSkipped: placeSkipped)
     }
 
     private func placeInLineDue(state: String, at now: Date) -> Bool {

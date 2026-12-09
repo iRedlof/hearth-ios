@@ -90,6 +90,12 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     /// The owner's settings (the defaults, so watch-only, before boot).
     public let settings: BrainSettings
     public let run: RunStatus
+    /// The iPhone's own view models, built with its mapping (ruling R22); nil until the first
+    /// map read has been mapped.
+    public let phone: BrainPhoneView?
+    /// The current actionable entry, for acting commands to name (`CommandTarget`); nil while
+    /// nothing is actionable.
+    public let target: CommandTarget?
 }
 
 /// The run as the snapshot shows it. With no run, `active` is false and the rest is nil.
@@ -137,7 +143,8 @@ extension BrainRuntime {
             health: machine?.health, nextSignInAt: machine?.nextSignInAt,
             signInHeldUntil: signInState?.holdUntil, clockSynced: signInState != nil,
             alert: visibleAlert(health: machine?.health) ?? actionAlert, storeProblem: problem,
-            settings: settings, run: .from(runRecord, spot: spot))
+            settings: settings, run: .from(runRecord, spot: spot), phone: phoneView(at: now),
+            target: currentTarget())
     }
 }
 
