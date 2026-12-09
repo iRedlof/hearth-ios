@@ -35,6 +35,8 @@ struct HomeView: View {
     @State private var haOffline = false
     /// Whether a Hearth widget is on the Home Screen; nil until iOS says (or when it can't).
     @State private var widgetPlaced: Bool?
+    /// Non-nil while Hearth Brain runs ChargePoint (the cached verdict); the Connections row says so.
+    @State private var cpBrain = CpBrainModeCache.status()
     @ObservedObject private var refreshSignal = RefreshSignal.shared
 
     @Environment(\.colorScheme) private var scheme
@@ -49,7 +51,7 @@ struct HomeView: View {
 
                 // First-run Get-started OR Sign-in banner
                 let ha = haConnectionStatus(config)
-                let kinds = configuredWidgets(config: config, chargePointSignedIn: cpSignedIn)
+                let kinds = configuredWidgets(config: config, chargePointSignedIn: chargePointSignedIn)
                 // Single source of truth: the stored session drives the Connections row and the tile.
                 let cpStatus = currentCpStatus()
 
@@ -80,6 +82,7 @@ struct HomeView: View {
                                                pausedSince: pausedSince, now: Date()),
                     cpSubtitle: cpConnectionSubtitle(cpStatus, site: cp?.site, plugsFree: cp?.plugsFree),
                     haOffline: haOffline && ha == .connected,
+                    cpBrain: cpBrain,
                     onTap: onRoute
                 )
 
@@ -139,6 +142,9 @@ struct HomeView: View {
         }
     }
 
+    /// The ChargePoint widget counts as set up: the phone's sign-in, or Hearth Brain running it.
+    private var chargePointSignedIn: Bool { cpHomeChargePointSignedIn(phoneSignedIn: cpSignedIn, brain: cpBrain) }
+
     /// The one ChargePoint status all Home surfaces read, from the current stored session.
     private func currentCpStatus() -> CpConnectionStatus {
         guard let session = try? CpSessionStore.context().session else { return .notSetUp }
@@ -146,7 +152,7 @@ struct HomeView: View {
     }
 
     private func builtItems() -> [HomeWidgetItem] {
-        let kinds = configuredWidgets(config: config, chargePointSignedIn: cpSignedIn)
+        let kinds = configuredWidgets(config: config, chargePointSignedIn: chargePointSignedIn)
         var readings: [HomeWidgetKind: WidgetReading] = [:]
 
         if let car {
@@ -181,7 +187,7 @@ struct HomeView: View {
         if let cp {
             // CP snapshot uses `stale` for error state, no separate error field. The tile agrees with
             // the Connections row and the widget by deriving needs-sign-in from the same status.
-            let needsSignIn = currentCpStatus() == .needsSignIn
+            let needsSignIn = cpHomeNeedsSignIn(phone: currentCpStatus(), brain: cpBrain)
             let health = widgetHealth(stale: cp.stale, error: false, needsSettings: false, needsSignIn: needsSignIn)
             let stateLine = cpTileStateLine(bigAnswer: cp.bigAnswer, unit: cp.unit, stale: cp.stale)
             readings[.chargePoint] = WidgetReading(health: health, stateLine: stateLine)
@@ -217,7 +223,7 @@ struct HomeView: View {
     private func signInBanner() -> some View {
         let haStatus = haConnectionStatus(config)
         if haStatus == .needsSignIn {
-            let detail = pausedWidgetsLine(configuredWidgets(config: config, chargePointSignedIn: cpSignedIn))
+            let detail = pausedWidgetsLine(configuredWidgets(config: config, chargePointSignedIn: chargePointSignedIn))
             SignInBanner(
                 title: "Home Assistant needs sign-in",
                 detail: detail
@@ -251,6 +257,7 @@ struct HomeView: View {
         await loadPlacement()
         if loadID == requestID {
             loading = false
+            cpBrain = CpBrainModeCache.status()
             // A background refresh may have set `expired`; keep the signed-in flag honest so the
             // Connections row and the widget configuration match what the widget now shows.
             cpSignedIn = (try? CpSessionStore.context().session.isSignedIn) == true
@@ -281,7 +288,7 @@ struct HomeView: View {
         homeName = HaContactStore.homeName()
         lastContact = HaContactStore.lastContact()
         notificationsAllowed = Self.allowsNotifications(await HouseNotify.authorizationStatus())
-        let kinds = configuredWidgets(config: config, chargePointSignedIn: cpSignedIn)
+        let kinds = configuredWidgets(config: config, chargePointSignedIn: chargePointSignedIn)
         for kind in kinds where ![.car, .alarm, .chargePoint, .thermostat].contains(kind) {
             await preview.load(kind, config: config)
         }

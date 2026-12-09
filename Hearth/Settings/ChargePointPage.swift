@@ -29,7 +29,12 @@ struct ChargePointPage: View {
     /// Live Activities turned off for Hearth: the note under Waitlist. Read again on coming back
     /// from Settings.
     @State private var liveActivitiesOff = !CpLiveActivityController.activitiesEnabled
+    /// Hearth Brain runs ChargePoint for this home: the page shows where it runs, never a sign-in.
+    @State private var brain: CpBrainStatus?
+    /// Which read path the brain probe chose; nil while it runs (`CpSettingsLoad.Phase.checking`).
+    @State private var loadPath: CpSettingsLoad.Path?
     @FocusState private var nameFocused: Bool
+    @Environment(\.openURL) private var openURL
 
     let runtime: any SettingsRuntime
     let initialRoute: CpSetupRoute?
@@ -45,22 +50,24 @@ struct ChargePointPage: View {
         self.onRoute = onRoute
         let initial = runtime.loadCp()
         _cp = State(initialValue: initial)
+        _brain = State(initialValue: runtime.brainStatus())
     }
 
     var body: some View {
         HearthPage("ChargePoint") {
-            hero
-
-            if !cp.session.isSignedIn {
-                // Not set up / needs sign in
-                setupCard
-                HearthFootnote("Waitlist and alerts appear after setup.")
-            } else {
-                // Connected. Sign out is in the Sign-in row's sheet; diagnostics behind the ? key.
-                accountGroup
-                waitlistGroup
+            if let brain {
+                // Hearth Brain runs ChargePoint: no sign-in, no on-device Auto on this phone.
+                brainHero(brain)
+                brainGroup(brain)
+                brainWaitlistGroup
                 if liveActivitiesOff { liveActivitiesOffNote }
                 widgetGroup
+            } else if phase == .checking {
+                // Until the probe says who owns ChargePoint, nothing here touches ChargePoint.
+                checkingGroup
+            } else {
+                hero
+                phoneContent
             }
         }
         .toolbar {
@@ -71,7 +78,32 @@ struct ChargePointPage: View {
                 .accessibilityLabel("Help and diagnostics")
             }
         }
-        .task { await loadLive() }
+        // The brain probe first, then one read path (CpSettingsLoad): in brain mode the phone's own
+        // ChargePoint read never starts. A setup route (sign-in, place) opens only on the phone path.
+        .task {
+            await CpSettingsLoad.run(
+                probe: { await runtime.refreshBrainMode() }, limit: runtime.brainProbeLimit,
+                runsOnBrain: { runtime.brainStatus() != nil },
+                decided: { path in
+                    brain = runtime.brainStatus()
+                    loadPath = path
+                    if path == .phone { openInitialRoute() }
+                },
+                phone: { await loadLive() },
+                brain: { brain = await runtime.readBrainStatus() })
+        }
+        // Brain mode arrived (or came back) while a ChargePoint sign-in or account sheet was open:
+        // close it, the brain owns ChargePoint now.
+        .onChange(of: brain != nil) { _, runsOnBrain in
+            guard runsOnBrain else { return }
+            showSignIn = false
+            showSignInAgain = false
+            showAccount = false
+            showLocation = false
+            showAcceptOffers = false
+            showSignOutConfirm = false
+            showFasterOffers = false
+        }
         .sheet(isPresented: $showHelp) {
             CpHelpSheet(diagnostics: cpDiagnosticsText(diagnosticsInput))
         }
@@ -94,6 +126,7 @@ struct ChargePointPage: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             cp = runtime.loadCp()
             liveActivitiesOff = !CpLiveActivityController.activitiesEnabled
+            Task { brain = await runtime.readBrainStatus() }
         }
         .onAppear {
             editID = UUID()
@@ -107,20 +140,10 @@ struct ChargePointPage: View {
             if ProcessInfo.processInfo.arguments.contains("-cpShowShortcutGuide") { showShortcutGuide = true }
             if ProcessInfo.processInfo.arguments.contains("-cpShowPlace") { showLocation = true }
             #endif
-
-            // Auto-show sheet based on initialRoute
-            if let route = initialRoute {
-                switch route {
-                case .signin:
-                    showSignIn = true
-                case .location:
-                    showLocation = true
-                }
-            }
         }
         // Signed in with no place yet: Pick your place opens next by itself (step 2 of 2).
         .sheet(isPresented: $showSignIn, onDismiss: {
-            if cp.session.isSignedIn && cp.location == nil { showLocation = true }
+            if brain == nil && cp.session.isSignedIn && cp.location == nil { showLocation = true }
         }) {
             NavigationStack {
                 CpSignInView(expected: cp.origin) {
@@ -182,6 +205,108 @@ struct ChargePointPage: View {
         }
     }
 
+    /// The page without Hearth Brain: today's sign-in, waitlist and widget sections.
+    @ViewBuilder
+    private var phoneContent: some View {
+        if !cp.session.isSignedIn {
+            // Not set up / needs sign in
+            setupCard
+            HearthFootnote("Waitlist and alerts appear after setup.")
+        } else {
+            // Connected. Sign out is in the Sign-in row's sheet; diagnostics behind the ? key.
+            accountGroup
+            waitlistGroup
+            if liveActivitiesOff { liveActivitiesOffNote }
+            widgetGroup
+        }
+    }
+
+    /// The setup sheet `initialRoute` asks for (sign-in or place). Only outside brain mode.
+    private func openInitialRoute() {
+        switch initialRoute {
+        case .signin?: showSignIn = true
+        case .location?: showLocation = true
+        case nil: break
+        }
+    }
+
+    /// What the page draws now (`CpSettingsLoad.Phase`).
+    private var phase: CpSettingsLoad.Phase {
+        CpSettingsLoad.phase(probeNeeded: runtime.brainProbeNeeded, decided: loadPath)
+    }
+
+    /// The neutral state while the brain probe runs (at most `CpSettingsLoad.probeLimit`).
+    private var checkingGroup: some View {
+        HearthGroup("ChargePoint") {
+            HearthRow(icon: "c.circle.fill", hue: .orange, title: CpBrainSettingsText.checkingTitle,
+                      subtitle: CpBrainSettingsText.checkingSubtitle) {
+                ProgressView()
+            }
+            .accessibilityIdentifier("cp.checking")
+        }
+    }
+
+    // MARK: - Hearth Brain
+
+    /// The orange split card in brain mode: the brain's state on the rail, what it does (or what
+    /// is wrong) on the panel.
+    private func brainHero(_ brain: CpBrainStatus) -> some View {
+        SplitStatusHero(tone: .orange, icon: "c.circle.fill", word: brain.pill, detail: "Hearth Brain",
+                        title: "ChargePoint",
+                        note: brain.heroNote) { EmptyView() }
+    }
+
+    /// Replaces the Sign-in row: where ChargePoint runs and its health, the last sync, and the
+    /// Hearth Brain page (where its sign-in and place are changed).
+    private func brainGroup(_ brain: CpBrainStatus) -> some View {
+        HearthGroup("Account") {
+            HearthRow(icon: "server.rack", hue: .purple, title: brain.runsOnTitle, subtitle: brain.health,
+                      subtitleWarn: brain.healthWarn) { EmptyView() }
+                .accessibilityIdentifier("cp.brain.runsOn")
+            HearthRow(icon: "arrow.triangle.2.circlepath", hue: .neutral, title: CpBrainSettingsText.lastSyncTitle,
+                      subtitle: brain.lastSyncText(now: Date())) { EmptyView() }
+            if let page = brain.brainPage {
+                Button { openURL(page) } label: {
+                    HearthRow(icon: "safari", hue: .blue, title: brain.brainPageTitle,
+                              subtitle: brain.brainPageSubtitle) { HearthChevron() }
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens in Safari")
+            }
+            if brain.verdict.mode == .unreachable {
+                // The way out while the brain is silent (spec §5.5): ChargePoint's own app.
+                Button { openChargePointApp() } label: {
+                    HearthRow(icon: "c.circle.fill", hue: .orange, title: CpBrainSettingsText.openChargePoint,
+                              subtitle: CpBrainSettingsText.openChargePointSubtitle) { HearthChevron() }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    /// Morning commute stays: Hearth sends its Auto on/off to the brain, so the owner can still
+    /// turn it off here. Everything else about Auto lives on the Hearth Brain page.
+    @ViewBuilder
+    private var brainWaitlistGroup: some View {
+        HearthGroup("Waitlist") {
+            NavigationLink {
+                MorningCommutePage()
+            } label: {
+                HearthRow(icon: "figure.walk", hue: .blue, title: "Morning commute",
+                          subtitle: commuteRowSubtitle(enabled: CommuteStore.enabled, place: cp.location?.title)) {
+                    HearthChevron()
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        HearthFootnote(CpBrainSettingsText.waitlistFootnote)
+    }
+
+    private func openChargePointApp() {
+        guard let url = URL(string: "\(cpAppScheme)://"), let targets = cpExternalOpenTargets(for: url) else { return }
+        openFirst(targets)
+    }
+
     // MARK: - Connection Status
 
     private var connectionStatus: CpConnectionStatus {
@@ -231,11 +356,12 @@ struct ChargePointPage: View {
 
     /// One read for the hero's facts. A failed read leaves them out; the page still works.
     private func loadLive() async {
-        guard cp.session.isSignedIn else { return }
+        // Never the phone's ChargePoint read while Hearth Brain owns ChargePoint.
+        guard brain == nil, cp.session.isSignedIn else { return }
         if CpPlugStore.carSetUp(HaConfigStore.load()) {
             carName = await fetchCarReadings(HaConfigStore.load()).currentCar?.name
         }
-        let snapshot = await CpLiveSnapshot.fetch()
+        let snapshot = await runtime.loadLiveCp()
         live = snapshot
         if !snapshot.stale { lastChecked = Date() }
     }

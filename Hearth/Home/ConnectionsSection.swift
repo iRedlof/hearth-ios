@@ -11,6 +11,8 @@ struct ConnectionsSection: View {
     private let cpSubtitle: String
     /// Home Assistant did not answer the last check: the row says Offline, as the page does.
     private let haOffline: Bool
+    /// Hearth Brain runs ChargePoint: the row says so, with the brain's state on the pill.
+    private let cpBrain: CpBrainStatus?
     private let onTap: (HomeRoute) -> Void
 
     init(
@@ -19,6 +21,7 @@ struct ConnectionsSection: View {
         haSubtitle: String? = nil,
         cpSubtitle: String? = nil,
         haOffline: Bool = false,
+        cpBrain: CpBrainStatus? = nil,
         onTap: @escaping (HomeRoute) -> Void
     ) {
         self.ha = ha
@@ -26,6 +29,7 @@ struct ConnectionsSection: View {
         self.haSubtitle = haSubtitle ?? haConnectionSubtitle(ha, homeName: nil, lastContact: nil, pausedSince: nil, now: Date())
         self.cpSubtitle = cpSubtitle ?? cpConnectionSubtitle(cp, site: nil, plugsFree: nil)
         self.haOffline = haOffline
+        self.cpBrain = cpBrain
         self.onTap = onTap
     }
 
@@ -56,10 +60,14 @@ struct ConnectionsSection: View {
                     icon: "c.circle.fill",
                     hue: .orange,
                     title: "ChargePoint",
-                    subtitle: cpSubtitle,
-                    subtitleWarn: cp == .needsSignIn
+                    subtitle: cpBrain?.homeSubtitle ?? cpSubtitle,
+                    subtitleWarn: cpBrain?.healthWarn ?? (cp == .needsSignIn)
                 ) {
-                    StatusPill(cp.label, tone: cp.tone)
+                    if let cpBrain {
+                        StatusPill(cpBrain.pill, tone: cpBrain.pillTone)
+                    } else {
+                        StatusPill(cp.label, tone: cp.tone)
+                    }
                 }
             }
             .buttonStyle(.plain)

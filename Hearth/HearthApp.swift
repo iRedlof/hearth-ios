@@ -97,6 +97,13 @@ struct HearthApp: App {
         if args.contains("-cpPage") { return .cpConnected }
         if args.contains("-cpPageNotSetUp") { return .cpNotSetUp }
         if args.contains("-cpAlerts") { return .cpAlerts }
+        // `-cpPageBrain <on|rejected|unreachable|notAllowed>`: the page while Hearth Brain runs ChargePoint.
+        if let i = args.firstIndex(of: "-cpPageBrain"), i + 1 < args.count { return .cpBrain(args[i + 1]) }
+        // `-cpPageBrainLate <afterProbe|afterRead|checking|hungProbe>`: the page opened on its sign-in
+        // route while the brain probe decides (MockCpBrainLateRuntime).
+        if let i = args.firstIndex(of: "-cpPageBrainLate"), i + 1 < args.count { return .cpBrainLate(args[i + 1]) }
+        // `-connectionsBrain`: Home's Connections row in each brain state, stacked.
+        if args.contains("-connectionsBrain") { return .connectionsBrain }
         return nil
     }
     #endif
@@ -180,6 +187,11 @@ struct ContentView: View {
                 openFirst(targets)
                 return
             }
+            // "Open Hearth Brain" on a ChargePoint card: Home Assistant's Hearth Brain page.
+            if cpIsBrainPageLink(url) {
+                if let page = HaConfigStore.load().flatMap({ cpBrainPageURL(baseUrl: $0.baseUrl) }) { openFirst([page]) }
+                return
+            }
             if let destination = thermostatDestination(from: url) {
                 presentThermostat(destination)
                 return
@@ -215,6 +227,8 @@ struct ContentView: View {
             // First: the Live Activity from the freshest stored state, so opening Hearth fixes a
             // stale one at once (the widget extension may have read since the app last ran).
             Task { await CpLiveActivityController.syncFromStore() }
+            // Whether Hearth Brain runs ChargePoint here: re-asked on every return to the app.
+            Task { await CpBrainModeCache.refresh() }
             HouseScheduler.refreshScheduleIfNeeded()
         }
         #if DEBUG
@@ -226,6 +240,7 @@ struct ContentView: View {
         .onAppear {
             if !inertTabs {
                 Task { await CpLiveActivityController.syncFromStore() }
+                Task { await CpBrainModeCache.refresh() }
                 HouseScheduler.refreshScheduleIfNeeded()
             }
         }
@@ -737,6 +752,9 @@ private enum HomePreviewCase {
 
 private enum Phase3PageCase {
     case haConnected, haNeedsSignIn, cpConnected, cpNotSetUp, cpAlerts
+    case cpBrain(String)
+    case cpBrainLate(String)
+    case connectionsBrain
 }
 
 /// DEBUG-only fixture for rendering HomeView states without signing in.
@@ -785,6 +803,12 @@ private struct Phase3PageFixture: View {
                 ChargePointPage(initialRoute: nil, runtime: MockPhase3RuntimeNotSetUp())
             case .cpAlerts:
                 ChargePointAlertsPage(runtime: MockPhase3Runtime())
+            case .cpBrain(let state):
+                ChargePointPage(initialRoute: nil, runtime: MockCpBrainRuntime(state: state))
+            case .cpBrainLate(let when):
+                ChargePointPage(initialRoute: .signin, runtime: MockCpBrainLateRuntime(mode: .init(rawValue: when) ?? .afterProbe))
+            case .connectionsBrain:
+                CpBrainConnectionsFixture()
             }
         }
     }
@@ -888,7 +912,7 @@ private final class MockPhase3RuntimeNotSetUp: SettingsRuntime {
 
 /// Opens the first link another app accepts: ChargePoint's app, else its App Store page.
 @MainActor
-private func openFirst(_ urls: [URL]) {
+func openFirst(_ urls: [URL]) {
     guard let url = urls.first else { return }
     UIApplication.shared.open(url, options: [:]) { opened in
         if !opened { Task { @MainActor in openFirst(Array(urls.dropFirst())) } }

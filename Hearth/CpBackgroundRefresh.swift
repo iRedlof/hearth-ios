@@ -27,8 +27,13 @@ enum CpBackgroundRefresh {
     /// signed in with a saved site (so a join made in ChargePoint's own app starts the activity
     /// without opening Hearth); cancels the request when none is. While an activity shows, the wake is asked for a minute from now
     /// (`cpBackgroundRefreshEarliest`), so iOS can run the app to update it as soon as it permits.
-    /// Submitting again replaces the pending request.
+    /// Submitting again replaces the pending request. In brain mode the request is cancelled.
     static func schedule(now: Date = .now) {
+        // Hearth Brain runs ChargePoint: nothing on this phone needs waking for it.
+        if CpBrainModeCache.runsChargePoint {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+            return
+        }
         let snapshot: CpStoreSnapshot
         do { snapshot = try CpSessionStore.repository().store.snapshot(now: now) }
         catch {

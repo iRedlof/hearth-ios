@@ -1,0 +1,122 @@
+import Foundation
+import os
+import WidgetKit
+import HearthKit
+
+/// The App Group copy of the brain-mode verdict (`CpBrainVerdict`) that the app, the widget
+/// extension and the Live Activity intents all read. Refreshed on app foreground, on Settings open
+/// and on every ChargePoint fetch; it never changes the iPhone's path by itself.
+enum CpBrainModeCache {
+    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpBrainMode")
+    private static let folder = "Library/Application Support/CPBrain"
+
+    static var store: CpBrainModeStore? {
+        guard let container = FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: HaConfigStore.appGroup) else { return nil }
+        return CpBrainModeStore(storage: CpBrainModeFileStorage(directory: container.appendingPathComponent(folder)))
+    }
+
+    /// The App Group's brain session: the verdict, the brain view, and the phone store the Auto
+    /// stand-down pauses. Every verdict update goes through it, so its effects always run.
+    static var session: CpBrainSession? {
+        guard let store else { return nil }
+        return CpBrainSession(modes: store, views: CpBrainViewCache.store,
+                              phoneStore: { try CpSessionStore.repository().store },
+                              log: { logger.notice("\($0, privacy: .public)") },
+                              reloadWidgets: {
+                                  WidgetCenter.shared.reloadTimelines(ofKind: HomeWidgetKind.chargePoint.widgetKitKind)
+                              },
+                              syncLiveActivity: { Task { await CpLiveActivityController.syncFromStore() } },
+                              markLiveActivityStale: { Task { await CpLiveActivityController.markStaleOnLeavingBrainMode() } })
+    }
+
+    /// Home Assistant's calls for this account's client. Every snapshot read (app and widget) also
+    /// keeps the brain's sign-in health beside the view record (`CpBrainHealthRecord`).
+    static func calls(_ client: HaClient) -> CpBrainCalls {
+        CpBrainCalls(probe: { await client.brainProbe() }, configJson: { try await client.configJson() },
+                     snapshotJson: {
+                         let data = try await client.brainSnapshotJson()
+                         keepHealth(data)
+                         return data
+                     })
+    }
+
+    private static var healthStorage: CpBrainModeFileStorage? {
+        guard let container = FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: HaConfigStore.appGroup) else { return nil }
+        return CpBrainModeFileStorage(directory: container.appendingPathComponent(folder),
+                                      name: CpBrainHealthRecord.recordName)
+    }
+
+    private static func keepHealth(_ data: Data) {
+        guard let scope = HaConfigStore.context()?.scope,
+              let incoming = CpBrainHealthRecord(scope: scope, json: data), let storage = healthStorage else { return }
+        do {
+            try storage.update { stored in
+                guard let next = CpBrainHealthRecord.newer(stored: CpBrainHealthRecord.decode(stored),
+                                                           incoming: incoming) else { return nil }
+                return try JSONEncoder().encode(next)
+            }
+        } catch {
+            logger.error("brain health not kept: \(error.localizedDescription, privacy: .private)")
+        }
+    }
+
+    /// The verdict for the signed-in Home Assistant account; nil (not brain mode) when there is
+    /// none, it belongs to another account, or Home Assistant is not set up.
+    static func current() -> CpBrainVerdict? {
+        guard let context = HaConfigStore.context(), context.config != nil else { return nil }
+        return store?.current(scope: context.scope)
+    }
+
+    /// True only while a cached verdict says Hearth Brain owns ChargePoint for this home.
+    static var runsChargePoint: Bool { current()?.runsChargePoint ?? false }
+
+    /// Settings' and Home's brain status from what the App Group keeps (no network): the verdict,
+    /// this stint's last brain answer and the health read with it. Nil outside brain mode.
+    static func status() -> CpBrainStatus? {
+        guard let context = HaConfigStore.context(), let config = context.config else { return nil }
+        let session = session
+        let health = CpBrainHealthRecord.decode(try? healthStorage?.read())  // unreadable: health unknown
+        return CpBrainStatus.make(verdict: session?.verdict(scope: context.scope),
+                                  view: session?.view(scope: context.scope), health: health,
+                                  haBaseUrl: config.baseUrl)
+    }
+
+    /// The same, after one brain read (`CpBrainSession.read`, as every fetch does: the view record,
+    /// the verdict and the health). Only a brain that answered is asked; nil when the read took
+    /// Hearth out of brain mode.
+    static func readStatus() async -> CpBrainStatus? {
+        guard let cached = status(), cached.verdict.mode == .on, !cached.verdict.haSignInNeeded,
+              let context = HaConfigStore.context(), let config = context.config,
+              let session else { return status() }
+        _ = await session.read(scope: context.scope, calls: calls(HaClient(config)))
+        return status()
+    }
+
+    /// Probes Home Assistant and records the result. Concurrent callers in one process share one probe.
+    @discardableResult
+    static func refresh() async -> CpBrainVerdict? {
+        await CpBrainModeRefreshGate.shared.run {
+            guard let context = HaConfigStore.context(), let config = context.config, let session else { return nil }
+            let verdict = await session.refresh(scope: context.scope, now: Date(), calls: calls(HaClient(config)))
+            logger.info("brain mode \(verdict?.mode.rawValue ?? "unknown", privacy: .public)")
+            return verdict
+        }
+    }
+}
+
+/// Coalesces overlapping refreshes (foreground and Settings open can land together).
+private actor CpBrainModeRefreshGate {
+    static let shared = CpBrainModeRefreshGate()
+    private var inFlight: Task<CpBrainVerdict?, Never>?
+
+    func run(_ work: @escaping @Sendable () async -> CpBrainVerdict?) async -> CpBrainVerdict? {
+        if let inFlight { return await inFlight.value }
+        let task = Task { await work() }
+        inFlight = task
+        let verdict = await task.value
+        inFlight = nil
+        return verdict
+    }
+}
