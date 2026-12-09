@@ -42,8 +42,9 @@ enum CpLiveActivityController {
     /// Hearth's notification.
     static var activityCanAlert: Bool { enabledHere && !inExtension && showing != nil }
 
-    /// Off in the DEBUG harnesses, whose made-up accounts must never put a card on the Lock Screen.
-    private static var enabledHere: Bool {
+    /// Off in the DEBUG harnesses, whose made-up accounts must never put a card on the Lock Screen
+    /// (nor register a push token, `CpPushCenter`).
+    static var enabledHere: Bool {
         #if DEBUG
         if CpSessionStore.fixtureActive || CpSessionStore.demoTransportProvider != nil || CpSessionStore.demoAccountsStored {
             return false
@@ -72,6 +73,7 @@ enum CpLiveActivityController {
             } else {
                 await sync(read)
                 afterAppSync?()
+                CpPushHooks.activitiesChanged?()
             }
         } catch {
             log.error("Live Activity not synced, no ChargePoint state: \(error.localizedDescription, privacy: .public)")
@@ -150,6 +152,7 @@ enum CpLiveActivityController {
     /// The app's path: start, update or end, with the offer alert when one rides on it.
     private static func sync(_ read: CpLiveRead) async {
         let pending = CpLiveOfferAlerts.take()
+        if CpBrainModeCache.runsChargePoint { await endDuplicates() }
         var live = showing
         // A different account is a different activity: the old one goes at once.
         if let current = live, current.attributes.accountName != read.accountName {
@@ -208,9 +211,22 @@ enum CpLiveActivityController {
                                                        sentPhase: content.phase, shownPhase: shown))
     }
 
+    /// Brain mode: Hearth Brain may start the activity by push at the moment the app requested
+    /// its own. The first showing is kept (`showing`) and any other ends at once, so one shows.
+    private static func endDuplicates() async {
+        let shown = Activity<CpLiveActivityAttributes>.activities.filter { [.active, .stale].contains($0.activityState) }
+        let extra = CpLiveAdoption.duplicates(showing: shown.map(\.id))
+        guard !extra.isEmpty else { return }
+        log.notice("Live Activity: \(extra.count, privacy: .public) duplicate ended, one kept")
+        for activity in shown where extra.contains(activity.id) {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
+    }
+
     /// Requests a new activity and returns what happened, for Diagnostics. With Live Activities
     /// turned off for Hearth nothing starts; the widget and the notifications still carry the
-    /// waitlist, and the ChargePoint page says how to turn them on.
+    /// waitlist, and the ChargePoint page says how to turn them on. In brain mode it asks for an
+    /// update token, so Hearth Brain can keep it current and end it with Hearth closed.
     @discardableResult
     static func start(_ content: CpLiveContent, accountName: String?) -> CpLiveStartRecord {
         let attempt = { (outcome: CpLiveStartRecord.Outcome, error: String?) in
@@ -221,14 +237,30 @@ enum CpLiveActivityController {
             return attempt(.activitiesOff, nil)
         }
         do {
-            _ = try Activity.request(attributes: CpLiveActivityAttributes(accountName: accountName),
-                                     content: ActivityContent(state: content, staleDate: content.staleDate),
-                                     pushType: nil)
+            try request(content, accountName: accountName,
+                        forPush: CpLiveAdoption.startsForPush(brainMode: CpBrainModeCache.runsChargePoint))
             log.notice("Started the ChargePoint Live Activity (\(content.phase.rawValue, privacy: .public), Auto \(content.autoOn ? "on" : "off", privacy: .public))")
             return attempt(.started, nil)
         } catch {
             log.error("Couldn't start the ChargePoint Live Activity: \(error.localizedDescription, privacy: .public)")
             return attempt(.failed, error.localizedDescription)
+        }
+    }
+
+    /// `forPush`: with an update token; refused (no push entitlement in this build), it starts
+    /// without one rather than not at all, and the brain pushes alerts instead.
+    private static func request(_ content: CpLiveContent, accountName: String?, forPush: Bool) throws {
+        let attributes = CpLiveActivityAttributes(accountName: accountName)
+        let state = ActivityContent(state: content, staleDate: content.staleDate)
+        guard forPush else {
+            _ = try Activity.request(attributes: attributes, content: state, pushType: nil)
+            return
+        }
+        do {
+            _ = try Activity.request(attributes: attributes, content: state, pushType: .token)
+        } catch {
+            log.error("Live Activity for push refused (\(error.localizedDescription, privacy: .public)); starting without")
+            _ = try Activity.request(attributes: attributes, content: state, pushType: nil)
         }
     }
 
