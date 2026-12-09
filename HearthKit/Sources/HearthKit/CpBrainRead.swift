@@ -11,6 +11,9 @@ public enum CpBrainText {
     public static let haSignIn = "Home Assistant signed out: sign in again in Hearth"
     public static let brainSignedOut = "Hearth Brain is signed out of ChargePoint — sign in on the Hearth Brain page"
     public static let brainNoLocation = "Choose a location on the Hearth Brain page first"
+    /// The rail's line on the last card when the brain can't be read (the phone's failed check).
+    public static let unreachableLine = "No answer · Refresh to retry"
+    public static let notAllowedLine = "Not allowed · Refresh to retry"
 
     /// Every notice line: those cards keep the "Checked" time in their header.
     public static let notices: Set<String> = [unreachable, notAllowed, updateHearth, updateBrain, notReadYet,
@@ -38,10 +41,15 @@ public struct CpBrainReadResult: Sendable, Equatable {
     public let failure: String?
     /// The offer the card shows, for its keys to send (`CpBrainViewRecord.target`).
     public let target: HaBrainTarget?
+    /// The brain takes `stop` (`capabilities.stop`).
+    public let canStop: Bool
+    /// The session Stop names (the snapshot's `stopTarget`); nil when none is stoppable.
+    public let stopTarget: HaBrainStopTarget?
 
     public init(display: CpSnapshot, probe: HaBrainProbe, state: CpState?, failure: String?,
-                target: HaBrainTarget? = nil) {
+                target: HaBrainTarget? = nil, canStop: Bool = false, stopTarget: HaBrainStopTarget? = nil) {
         self.display = display; self.probe = probe; self.state = state; self.failure = failure; self.target = target
+        self.canStop = canStop; self.stopTarget = stopTarget
     }
 }
 
@@ -66,16 +74,18 @@ public enum CpBrainRead {
         let last = cached?.display
         let plugsCheckedAt = CpBrainViewDecoder.plugsCheckedAt(data)
         func record(_ now: Date, _ state: CpState?, _ display: CpSnapshot, _ observedAt: Date? = nil,
-                    target: HaBrainTarget? = nil) -> CpBrainViewRecord {
+                    target: HaBrainTarget? = nil, canStop: Bool? = nil,
+                    stopTarget: HaBrainStopTarget? = nil) -> CpBrainViewRecord {
             CpBrainViewRecord(scope: scope, brainNow: now, state: state, display: display, observedAt: observedAt,
                               requestedAt: requestedAt, receivedAt: receivedAt, target: target,
-                              plugsCheckedAt: plugsCheckedAt)
+                              plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget)
         }
         let answer: CpBrainViewRecord
         switch CpBrainViewDecoder.decode(data) {
         case .view(let now, let view):
             answer = record(now, view.state, CpBrainNotice.card(for: view, checkedAt: receivedAt), view.observedAt,
-                            target: CpBrainViewDecoder.target(data))
+                            target: CpBrainViewDecoder.target(data), canStop: CpBrainViewDecoder.canStop(data),
+                            stopTarget: HaBrainStopTarget(snapshot: data))
         case .notReadYet(let now):
             answer = record(now, nil, CpBrainNotice.notReadYet(from: last, checkedAt: receivedAt))
         case .unsupportedVersion(let now):
@@ -96,11 +106,13 @@ public enum CpBrainRead {
             inForce = answer
         }
         return CpBrainReadResult(display: inForce.display, probe: .present, state: inForce.state,
-                                 failure: inForce.state == nil ? CpBrainFailure.noView : nil, target: inForce.target)
+                                 failure: inForce.state == nil ? CpBrainFailure.noView : nil, target: inForce.target,
+                                 canStop: inForce.canStop == true, stopTarget: inForce.stopTarget)
     }
 
     /// A failed read never falls back to the phone: whatever the answer, the card says so. Leaving
-    /// brain mode is the verdict's decision alone.
+    /// brain mode is the verdict's decision alone. Unreachable or refused, the last card of this
+    /// stint stays with Android's failed-check look and its keys (the brain refuses anything stale).
     private static func failed(_ probe: HaBrainProbe, cached: CpBrainViewRecord?, checkedAt: Date) -> CpBrainReadResult {
         let last = cached?.display
         let (display, failure): (CpSnapshot, String) = switch probe {
@@ -109,39 +121,50 @@ public enum CpBrainRead {
         case .unreachable, .noAnswer, .notInstalled, .present:
             (CpBrainNotice.unreachable(from: last, checkedAt: checkedAt), CpBrainFailure.unreachable)
         }
-        return CpBrainReadResult(display: display, probe: probe, state: cached?.state, failure: failure)
+        return CpBrainReadResult(display: display, probe: probe, state: cached?.state, failure: failure,
+                                 target: cached?.target, canStop: cached?.canStop == true, stopTarget: cached?.stopTarget)
     }
 }
 
-/// The cards for a brain answer the phone must not act on. Each keeps the last site and account
-/// names and the "Checked" time, and drops everything that could be acted on: no keys, no offer,
-/// no countdown, no Auto control.
+/// The cards for a brain answer the phone can't draw as a ChargePoint view. Each keeps the last
+/// site and account names and the "Checked" time, and drops everything that could be acted on: no
+/// keys, no offer, no countdown, no Auto control. An unreachable or refusing brain keeps its last
+/// real card instead, as Android keeps its card after a failed check.
 public enum CpBrainNotice {
     /// The card's "Open" action links to ChargePoint's own app (`chargepoint://`).
     static let openChargePoint = "Open"
     /// A plain label: the card's tap opens Hearth, where Home Assistant's sign-in lives.
     static let openHearth = "Open Hearth"
 
-    /// The brain's view, unless it would ask the phone to sign in to ChargePoint or choose a
-    /// location: in brain mode both are done on the Hearth Brain page.
+    /// The brain's view, as Android draws it: signed out and with no location too keep their
+    /// own cards ("Sign in", "Set up"); in brain mode those keys open the Hearth Brain page
+    /// (`cpPrimaryKeyRoute`), where the brain's sign-in and location live.
     public static func card(for view: CpBrainPhoneView, checkedAt: Date) -> CpSnapshot {
-        let state = view.state
-        if state.signedOut || state.account.needsReauth {
-            return notice(CpBrainText.brainSignedOut, hero: "Signed out", action: cpBrainPageActionLabel,
-                          from: view.display, checkedAt: checkedAt)
-        }
-        if state.location == nil {
-            return notice(CpBrainText.brainNoLocation, hero: "No location", action: cpBrainPageActionLabel,
-                          from: view.display, checkedAt: checkedAt)
-        }
-        return view.display
+        view.display
     }
 
     public static func unreachable(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
-        notice(CpBrainText.unreachable, hero: "No answer", action: openChargePoint, from: last, checkedAt: checkedAt)
+        if let last, last.isBrainCard {
+            return checkFailed(last, line: CpBrainText.unreachableLine, sentence: CpBrainText.unreachable)
+        }
+        return notice(CpBrainText.unreachable, hero: "No answer", action: openChargePoint, from: last, checkedAt: checkedAt)
     }
     public static func notAllowed(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
-        notice(CpBrainText.notAllowed, hero: "Not allowed", action: openChargePoint, from: last, checkedAt: checkedAt)
+        if let last, last.isBrainCard {
+            return checkFailed(last, line: CpBrainText.notAllowedLine, sentence: CpBrainText.notAllowed)
+        }
+        return notice(CpBrainText.notAllowed, hero: "Not allowed", action: openChargePoint, from: last, checkedAt: checkedAt)
+    }
+
+    /// The last card with the phone's failed-check look (`cpApplyReadingOverlays`): kept data,
+    /// its reading's time, the reason on the rail, keys and Auto as they were.
+    static func checkFailed(_ last: CpSnapshot, line: String, sentence: String) -> CpSnapshot {
+        var card = last
+        card.stale = true
+        card.sub = line
+        card.subIsDeadline = false
+        card.statusDescription = sentence
+        return card
     }
     public static func updateHearth(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
         notice(CpBrainText.updateHearth, hero: "Update", action: openChargePoint, from: last, checkedAt: checkedAt)
@@ -191,6 +214,9 @@ public extension CpSnapshot {
     /// Whether the header shows the "Checked" time and the reload: hidden on the phone's own setup
     /// cards (nothing to check yet), shown on a brain notice (the time Hearth last asked).
     var showsFreshness: Bool { setupSentence.map { CpBrainText.notices.contains($0) } ?? true }
+
+    /// A ChargePoint card drawn from a view, not one of `CpBrainNotice`'s notices.
+    var isBrainCard: Bool { !(setupSentence.map { CpBrainText.notices.contains($0) } ?? false) }
 }
 
 /// The one switch between the brain and today's path. In brain mode only the brain is read; the

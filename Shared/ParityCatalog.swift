@@ -199,7 +199,7 @@ struct ParityWidgetSelection: Sendable {
             ("working_accept", "ACCEPT_PENDING", 1, true), ("failed_accept", "ACCEPT_PENDING", 1, true),
             ("auto_waiting", "WAITING", nil, true), ("auto_snoozed", "PASS", nil, true)
         ]
-        return rows.map { id, status, allowance, auto in
+        let catalog: [(String, AnyView)] = rows.map { id, status, allowance, auto in
             let location = ["signed_out", "no_location"].contains(id) ? nil :
                 CpLocation(name: CpParityData.site, address: "", deviceIds: Array(1...43).map(Int64.init),
                            bounds: cpBounds(lat: 0, lon: 0))
@@ -233,6 +233,8 @@ struct ParityWidgetSelection: Sendable {
                 : id == "failed_accept" ? CpOperation(command: "accept", startedAt: now, error: "Offer expired") : nil
             return ("chargepoint-\(id)", AnyView(CpBeaconView(cpApplyingOperation(snapshot, operation, now: now))))
         }
+        // The live widget's overlays and brain-mode cards, drawn through the widget's own functions.
+        return catalog + CpParityLiveStates.extras(now: now)
     }
 }
 

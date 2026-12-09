@@ -69,8 +69,9 @@ import Testing
         let read = h.clock.now()
         h.clock.advance(1200) // past the deadline, with no new read
         let view = try #require(await h.runtime.snapshot().phone)
-        #expect(view.display.sub == "Time\nelapsed")
-        #expect(view.display.keys.isEmpty)
+        #expect(view.display.sub == "Time elapsed")
+        // Android's elapsed card: Open app and Leave (parity review A3).
+        #expect(view.display.keys == cpElapsedKeys)
         #expect(view.display.deadline == nil)
         // The same kept reading drawn later: only `now` moves.
         let app = try Self.appLater(phase, location: location, read: read, now: h.clock.now())

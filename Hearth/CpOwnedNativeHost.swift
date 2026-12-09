@@ -170,8 +170,8 @@ struct CpOwnedNativeHost: View {
                     check("Admitted failure sends one mutation", ledger.mutations == 1)
                     check("Local Pause preserves uncertain manual operation", !after.run.armed && after.operation?.stage == .uncertain && after.operation?.owner == uncertain.operation?.owner)
                 case "snooze-pause":
-                    ledger.effect("intent", fields: ["type": "CpSnoozeIntent", "action": "snooze"])
-                    _ = try await CpSnoozeIntent(origin: encoded).perform()
+                    ledger.effect("intent", fields: ["type": "CpCommandIntent", "action": "snooze"])
+                    _ = try await CpCommandIntent("snooze", origin: encoded).perform()
                     let snoozed = try store.snapshot(); snapshot("snoozed", snoozed)
                     ledger.effect("intent", fields: ["type": "CpControlIntent", "action": "pause"])
                     _ = try await CpControlIntent("pause", origin: try origin(snoozed)).perform()

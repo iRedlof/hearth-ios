@@ -22,6 +22,9 @@ struct BeaconPanelHeader<Subtitle: View>: View {
     var inFlight = false
     /// False while there is nothing to check yet (not signed in, no site): no stamp, no reload.
     var showsFreshness = true
+    /// The last check failed and the card shows kept data: an amber dot on the reload (Android's
+    /// ChargePoint card).
+    var checkFailed = false
     let subtitle: Subtitle
     @Environment(\.cardTextScale) private var textScale
 
@@ -54,14 +57,26 @@ struct BeaconPanelHeader<Subtitle: View>: View {
                 BeaconFreshness(checkedAt: checked ?? "", kind: kind, ink: ink,
                                 interactionsEnabled: interactionsEnabled, thermostatSelection: thermostatSelection,
                                 showsStamp: showsStamp, inFlight: inFlight)
+                    .overlay(alignment: .topTrailing) {
+                        if checkFailed && !inFlight {
+                            Circle().fill(Color(argb: Self.checkFailedDot))
+                                .frame(width: Self.checkFailedDotSize, height: Self.checkFailedDotSize)
+                                .accessibilityLabel("Last check failed")
+                        }
+                    }
             }
         }
     }
 
-    /// The same header with its freshness cluster changed (`inFlight`, `showsFreshness`).
-    func freshness(inFlight: Bool, shown: Bool) -> Self {
-        var copy = self; copy.inFlight = inFlight; copy.showsFreshness = shown; return copy
+    /// The same header with its freshness cluster changed (`inFlight`, `showsFreshness`, `checkFailed`).
+    func freshness(inFlight: Bool, shown: Bool, checkFailed: Bool = false) -> Self {
+        var copy = self; copy.inFlight = inFlight; copy.showsFreshness = shown; copy.checkFailed = checkFailed
+        return copy
     }
+
+    /// Android's failed-check dot (`cp_dot`, 0xFFFFB547), 6 dp.
+    private static var checkFailedDot: UInt32 { 0xFFFFB547 }
+    private static var checkFailedDotSize: CGFloat { 6 }
 
     private func titleText(_ step: CGFloat) -> some View {
         Text(title).font(.system(size: PanelMetrics.titleSize * textScale * step, weight: .bold))

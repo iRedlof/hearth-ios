@@ -214,6 +214,29 @@ import FoundationNetworking
         #expect(sent["port"] is NSNull, "null: ChargePoint names none")
     }
 
+    /// Stop sends the snapshot's `stopTarget` as its target, copied exactly (brain 0.2.4).
+    @Test func stopCarriesTheStopTargetCopiedExactly() async throws {
+        let snapshot = Data(#"{"stopTarget":{"sessionId":4815162342,"extra":"kept"},"target":null}"#.utf8)
+        let stop = try #require(HaBrainStopTarget(snapshot: snapshot))
+        #expect(stop.sessionId == 4_815_162_342)
+        let replies = BrainReplies([.status(202, #"{"requestId":"\#(Self.requestId)"}"#)])
+        _ = try await client(replies).brainCommand("stop", requestId: Self.requestId, minutes: nil, stopTarget: stop)
+        let body = try #require(await replies.sent.first?.httpBody)
+        let object = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let sent = try #require(object["target"] as? [String: Any])
+        #expect(Set(sent.keys) == ["sessionId", "extra"])
+        #expect((sent["sessionId"] as? NSNumber)?.int64Value == 4_815_162_342)
+        #expect(sent["extra"] as? String == "kept")
+        let again = try JSONDecoder().decode(HaBrainStopTarget.self, from: JSONEncoder().encode(stop))
+        #expect(again == stop)
+    }
+
+    @Test(arguments: [#"{}"#, #"{"stopTarget":null}"#, #"{"stopTarget":{}}"#, #"{"stopTarget":{"sessionId":"9"}}"#,
+                      #"{"stopTarget":{"sessionId":true}}"#, #"{"stopTarget":{"sessionId":0}}"#, #"{"stopTarget":[9]}"#, "not json"])
+    func anAbsentOrUnreadableStopTargetIsNone(json: String) {
+        #expect(HaBrainStopTarget(snapshot: Data(json.utf8)) == nil)
+    }
+
     @Test(arguments: [
         #"{"phase":"ACCEPT_PENDING","stationIds":[101,102],"deviceId":102,"port":1,"startMs":1796749140000}"#,
         #"{"phase":"PASS","stationIds":null,"deviceId":null,"port":null,"startMs":null}"#,

@@ -71,6 +71,8 @@ public struct CpOwnedOperation: Codable, Sendable, Equatable {
     public var reconciliationAfter: Date?
     public var mutationAdmissionID: String?
     public var acknowledgementID: Int64?
+    /// A manual snooze's chosen length (`CP_SNOOZE_CHOICE_MINUTES`); nil: Auto's hour.
+    public var snoozeSeconds: Int? = nil
 }
 
 public enum CpClaimResult: Sendable, Equatable {
@@ -132,6 +134,8 @@ public struct CpRequestCredential: Sendable, Equatable {
     public let location: CpLocation?
     public let udid: String
     public let target: CpObservedIdentity?
+    /// The operation's snooze length, for its snooze request; nil: Auto's hour.
+    public var snoozeSeconds: Int? = nil
 }
 
 public struct CpDispatchAdmission: Codable, Sendable, Equatable {

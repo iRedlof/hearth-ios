@@ -187,6 +187,17 @@ struct ContentView: View {
                 openFirst(targets)
                 return
             }
+            // A ChargePoint widget key Android confirms: its confirm or picker sheet.
+            if let request = CpConfirmRequest(url: url) {
+                presentChargePointConfirm(request)
+                return
+            }
+            // The ChargePoint card's own tap: its details sheet.
+            if cpIsDetailsLink(url) {
+                retireThermostat()
+                presentedSheet = .chargePointDetails(UUID())
+                return
+            }
             // "Open Hearth Brain" on a ChargePoint card: Home Assistant's Hearth Brain page.
             if cpIsBrainPageLink(url) {
                 if let page = HaConfigStore.load().flatMap({ cpBrainPageURL(baseUrl: $0.baseUrl) }) { openFirst([page]) }
@@ -344,6 +355,26 @@ struct ContentView: View {
                         }
                 }
                 .id(sheet.id)
+            case .chargePointConfirm(let request, let content, _):
+                CpConfirmSheet(content: content) { step in
+                    guard presentedSheet?.id == sheet.id else { return }
+                    presentedSheet = nil
+                    guard let step, !inertTabs else { return }
+                    Task { await CpCardSource.send(step, origin: request.origin) }
+                }
+                .id(sheet.id)
+            case .chargePointDetails(_):
+                NavigationStack {
+                    CpDetailsSheet(card: inertTabs ? nil : CpCardSource.current()) {
+                        guard presentedSheet?.id == sheet.id else { return }
+                        presentedSheet = .chargePointPage(nil, UUID())
+                    }
+                    .hearthCloseButton {
+                        guard presentedSheet?.id == sheet.id else { return }
+                        presentedSheet = nil
+                    }
+                }
+                .id(sheet.id)
             case .widgetPage(let kind, _):
                 NavigationStack {
                     WidgetPage(kind: kind, config: config, onRoute: handleHomeRoute) { next in
@@ -457,6 +488,14 @@ struct ContentView: View {
                 .interactiveDismissDisabled()
             }
         }
+    }
+
+    /// A widget key's sheet, in Android's words for the card as it stands now.
+    private func presentChargePointConfirm(_ request: CpConfirmRequest) {
+        let card = inertTabs ? nil : CpCardSource.current()
+        let content = cpConfirmContent(request, context: CpCardSource.confirmContext(card), now: Date())
+        retireThermostat()
+        presentedSheet = .chargePointConfirm(request, content, UUID())
     }
 
     /// URL delivery remains local to this scene; compatible intent delivery shares this sink.
@@ -643,6 +682,17 @@ struct ContentView: View {
             presentedSheet = .routines(UUID())
         } else if args.contains("-houseConfirm") {
             presentedSheet = .houseConfirm(UUID())
+        } else if let index = args.firstIndex(of: "-cpConfirm"), index + 1 < args.count {
+            // Render harness: `-cpConfirm <kind>[:<auto mode>]`, a widget key's sheet over a fixed
+            // site; its answer sends nothing (the fixture origin matches no card).
+            let parts = args[index + 1].split(separator: ":").map(String.init)
+            if let kind = CpConfirmKind(rawValue: parts[0]),
+               let request = CpConfirmRequest(kind: kind, origin: "render-fixture",
+                                              autoMode: parts.count > 1 ? CpDesiredAutoAction(rawValue: parts[1]) : nil) {
+                let context = CpConfirmContext(site: "Amazon Day 1", address: "2121 7th Ave, Seattle, WA",
+                                               chargers: 43, snoozesLeft: 1, autoArmed: false, charger: "SEA41-29")
+                presentedSheet = .chargePointConfirm(request, cpConfirmContent(request, context: context, now: Date()), UUID())
+            }
         } else if args.contains("-devicePicks") {
             presentedSheet = .devicePicks(UUID())
         } else if DemoHouse.isActive {
@@ -677,6 +727,8 @@ private enum HearthSheet: Identifiable {
     case thermostatReconnect(ThermostatRecoveryReturn)
     case homeAssistantPage(UUID)
     case chargePointPage(CpSetupRoute?, UUID)
+    case chargePointConfirm(CpConfirmRequest, CpConfirmContent, UUID)
+    case chargePointDetails(UUID)
     case widgetPage(HomeWidgetKind, UUID)
     case addWidgetGallery(UUID)
     case cardStylePage(HomeWidgetKind?, UUID)
@@ -696,6 +748,8 @@ private enum HearthSheet: Identifiable {
         case .thermostatReconnect(let returning): "thermostatReconnect:\(returning.transitionID)"
         case .homeAssistantPage(let id): "homeAssistantPage:\(id)"
         case .chargePointPage(_, let id): "chargePointPage:\(id)"
+        case .chargePointConfirm(let request, _, let id): "chargePointConfirm:\(request.kind.rawValue):\(id)"
+        case .chargePointDetails(let id): "chargePointDetails:\(id)"
         case .widgetPage(let kind, let id): "widgetPage:\(kind.rawValue):\(id)"
         case .addWidgetGallery(let id): "addWidgetGallery:\(id)"
         case .cardStylePage(let kind, let id): "cardStylePage:\(kind?.rawValue ?? "global"):\(id)"

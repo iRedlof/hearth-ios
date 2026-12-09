@@ -118,12 +118,15 @@ extension HaClient {
     /// offer the owner was shown (`HaBrainTarget`, copied exactly from the snapshot); nil sends none.
     /// Refusals the brain explains are a reply; no brain to ask (403/404/503/5xx) throws.
     public func brainCommand(_ command: String, requestId: String, minutes: Int?,
-                             target: HaBrainTarget? = nil) async throws -> HaBrainCommandReply {
+                             target: HaBrainTarget? = nil,
+                             stopTarget: HaBrainStopTarget? = nil) async throws -> HaBrainCommandReply {
         guard UUID(uuidString: requestId) != nil else { throw HaError(HaBrainText.badRequestId) }
         let id = requestId.lowercased()
         var payload: [String: Any] = ["command": command, "source": HaBrainPath.source, "requestId": id]
         if let minutes { payload["minutes"] = minutes }
         if let target { payload["target"] = target.jsonObject }
+        // Stop names its session, never an offer (`HaBrainStopTarget`).
+        if let stopTarget { payload["target"] = stopTarget.jsonObject }
         let body = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
         let (data, code) = try await send("POST", HaBrainPath.command, body)
         return try Self.commandReply(code: code, data: data, requestId: id)

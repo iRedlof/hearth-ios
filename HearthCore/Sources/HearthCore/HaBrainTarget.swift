@@ -129,3 +129,53 @@ extension HaBrainTarget.Part {
         }
     }
 }
+
+
+/// The session Stop names: the snapshot's top-level `stopTarget` (brain 0.2.4), present only while
+/// a stoppable session exists. Read leniently, apart from the strict offer `target`: anything
+/// other than an object with a positive whole `sessionId` is no stop target, and Stop stays off.
+/// It goes out exactly as the snapshot wrote it (`jsonObject`), every key kept.
+public struct HaBrainStopTarget: Sendable, Equatable, Codable {
+    public let sessionId: Int64
+    /// The object as the snapshot wrote it, re-encoded with sorted keys.
+    let json: String
+
+    /// The `stopTarget` of a snapshot body; nil when it is absent, null or unreadable.
+    public init?(snapshot: Data) {
+        guard let body = (try? JSONSerialization.jsonObject(with: snapshot)) as? [String: Any],
+              let object = body["stopTarget"] as? [String: Any] else { return nil }
+        self.init(object: object)
+    }
+
+    init?(object: [String: Any]) {
+        guard let number = object["sessionId"] as? NSNumber, !number.isJSONBoolean,
+              number.int64Value > 0, Double(number.int64Value) == number.doubleValue,
+              let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return nil }
+        sessionId = number.int64Value
+        json = String(decoding: data, as: UTF8.self)
+    }
+
+    /// What `POST /api/hearth_brain/command` takes as Stop's `target`.
+    public var jsonObject: [String: Any] {
+        (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? ["sessionId": sessionId]
+    }
+
+    private enum Keys: String, CodingKey { case sessionId, json }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: Keys.self)
+        let json = try container.decode(String.self, forKey: .json)
+        guard let object = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any],
+              let value = Self(object: object),
+              value.sessionId == (try container.decode(Int64.self, forKey: .sessionId)) else {
+            throw DecodingError.dataCorruptedError(forKey: .json, in: container, debugDescription: "not a stop target")
+        }
+        self = value
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: Keys.self)
+        try container.encode(sessionId, forKey: .sessionId)
+        try container.encode(json, forKey: .json)
+    }
+}

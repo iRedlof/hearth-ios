@@ -17,6 +17,9 @@ public func cpChargerKnown(deviceId: Int64?, port: Int?) -> Bool {
     (deviceId ?? 0) > 0 && (port ?? 0) > 0
 }
 public let CP_AUTO_SNOOZE_SECONDS = 3600           // auto-snooze length (60 min)
+/// The snooze lengths ChargePoint's own app offers, in minutes: the picker's choices (Android
+/// `ChargePointConfirmActivity`).
+public let CP_SNOOZE_CHOICE_MINUTES = [10, 30, 60]
 public let CP_HELD: Set<String> = ["PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN"]
 
 /// A command the user or engine can issue. Carries the snooze length where relevant.

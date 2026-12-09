@@ -62,8 +62,8 @@ import Testing
         #expect(await calls.sent.map(\.word) == ["join"])
     }
 
-    @Test(arguments: ["stop", "open", "legacy", "resume", "", "Accept"])
-    func stopAndOpenHaveNoBrainWord(name: String) {
+    @Test(arguments: ["open", "legacy", "resume", "", "Accept"])
+    func openAndOthersHaveNoBrainWord(name: String) {
         #expect(CpBrainCommandRequest.action(name) == nil)
     }
 
@@ -339,12 +339,13 @@ import Testing
         #expect(CpBrainCard.keyOrigin(targeted).flatMap(CpBrainKeyOrigin.decode)?.target == Self.offerTarget)
     }
 
-    @Test func theCardsOfferKeysAreOffWithoutATarget() async throws {
+    @Test func theCardsOfferKeysStayLiveWithoutATargetForTheRouteToRefuse() async throws {
         let read = await F.read(try Self.snapshot(F.offered, target: nil), store: nil)
         let card = CpBrainCard.actionable(read, scope: Self.scope, feedback: nil, now: Self.t0)
         #expect(card.brainOrigin != nil, "Join and Auto still work")
-        #expect(!card.brainKeyIsLive("accept"))
-        #expect(!card.brainKeyIsLive("snooze"))
+        // Android's keys stay live; `CpCommandRoute` says "The offer changed" (parity review B1).
+        #expect(card.brainKeyIsLive("accept"))
+        #expect(card.brainKeyIsLive("snooze"))
         #expect(card.brainKeyIsLive("join"))
         #expect(card.brainKeyIsLive("leave"))
         let withTarget = CpBrainCard.actionable(await F.read(try Self.snapshot(F.offered, target: Self.offerTarget),
@@ -374,8 +375,8 @@ import Testing
         #expect(refused.all == [CpBrainCommandText.cardChanged])
     }
 
-    @Test(arguments: ["stop", "open"])
-    func stopAndOpenNeverActInBrainMode(name: String) async {
+    @Test(arguments: ["open"])
+    func openNeverActsInBrainMode(name: String) async {
         let origin = CpBrainKeyOrigin(scope: Self.scope, target: Self.offerTarget).encoded ?? ""
         let refused = Lines()
         await CpCommandRoute.perform(name, origin: origin, scope: Self.scope, brainMode: true,
@@ -425,19 +426,20 @@ import Testing
         #expect(read.target == Self.offerTarget)
         let card = CpBrainCard.actionable(read, scope: Self.scope, feedback: nil, now: Self.t0)
         let origin = try #require(card.brainOrigin.flatMap(CpBrainKeyOrigin.decode))
-        #expect(origin == CpBrainKeyOrigin(scope: Self.scope, target: Self.offerTarget))
+        #expect(origin == CpBrainKeyOrigin(scope: Self.scope, target: Self.offerTarget, canStop: false))
         #expect(card.keys.map(\.command) == ["accept", "snooze"])
         #expect(card.origin == nil, "never the phone's own origin")
     }
 
-    @Test func stopBecomesTheChargePointAppKey() async throws {
+    @Test func stopStaysAndroidsStop() async throws {
         let charging = F.state(.inLine(place: nil, state: "CHARGING", stations: 4, offer: nil, auto: false),
                                charging: CpCharging(sessionId: 9, powerKw: 7.4, energyKwh: 3.25, minutes: 41, canStop: true,
                                                     miles: 12.5, seconds: 2460, vehicle: "Car", charger: "MG-29 P3"))
         let read = await F.read(try Self.snapshot(charging, target: nil), store: nil)
         #expect(read.display.keys.map(\.command) == ["stop"], "the brain's card offers Stop")
         let card = CpBrainCard.actionable(read, scope: Self.scope, feedback: nil, now: Self.t0)
-        #expect(card.keys == [CpKey(command: "open", label: cpOpenAppKeyLabel)])
+        #expect(card.keys == [CpKey(command: "stop", label: "Stop")], "drawn off until the brain has stop")
+        #expect(!card.brainKeyIsLive("stop"))
     }
 
     @Test func aNoticeIsNeverActionable() async {
@@ -447,12 +449,14 @@ import Testing
         #expect(card == read.display)
     }
 
-    @Test func theAutoPillNeverAsksForThePhonesSignIn() async throws {
+    @Test func theAutoPillsSignInOpensTheHearthBrainPage() async throws {
         let read = await F.read(try Self.snapshot(F.state(.notQueued), target: nil), store: nil)
         var signIn = read
         signIn = CpBrainReadResult(display: { var d = read.display; d.autoControl = .signin; return d }(),
                                    probe: read.probe, state: read.state, failure: read.failure, target: nil)
-        #expect(CpBrainCard.actionable(signIn, scope: Self.scope, feedback: nil, now: Self.t0).autoControl == .disabled)
+        let card = CpBrainCard.actionable(signIn, scope: Self.scope, feedback: nil, now: Self.t0)
+        #expect(card.autoControl == .signin)
+        #expect(cpAutoPillRoute(card, origin: card.brainOrigin ?? "", brainMode: true) == .brainPage, "never the phone's own sign-in")
     }
 
     // MARK: - Feedback on the card
