@@ -102,6 +102,14 @@ enum CpLiveActivityController {
                           checkedAt: snapshot.reading?.observedAt)
     }
 
+    /// Brain mode just ended: the phone's own store holds only what it read before brain mode, so
+    /// nothing is started or updated from it. An activity showing is marked stale; the next phone
+    /// read's own sync brings it in line.
+    static func markStaleOnLeavingBrainMode(now: Date = .now) async {
+        guard enabledHere else { return }
+        await markShowingStale(now: now)
+    }
+
     /// Keeps the activity's last content but makes it stale now, so the Lock Screen stops
     /// presenting it as current.
     private static func markShowingStale(now: Date) async {

@@ -223,9 +223,12 @@ public enum CpBrainModeEffects {
     ///
     /// A move into or out of brain mode also redraws what is already on screen, so a widget or
     /// Live Activity drawn from the other source is replaced at once, not at WidgetKit's next
-    /// refresh: `reloadWidgets` and `syncLiveActivity` run after the stand-down, each on its own.
+    /// refresh. Entering syncs the activity from the brain (`syncLiveActivity`). Leaving only marks
+    /// it stale (`markLiveActivityStale`, never a start): the phone read nothing while the brain
+    /// ran, and its next read brings the activity in line. Each runs after the stand-down, on its own.
     public static func run(_ change: CpBrainModeChange, views: CpBrainViewStore?, disarm: () throws -> Bool,
-                           log: (String) -> Void, reloadWidgets: () -> Void = {}, syncLiveActivity: () -> Void = {}) {
+                           log: (String) -> Void, reloadWidgets: () -> Void, syncLiveActivity: () -> Void,
+                           markLiveActivityStale: () -> Void) {
         if change.after?.runsChargePoint != true {
             do { try views?.clear() } catch { log("brain view not cleared: \(error.localizedDescription)") }
         }
@@ -236,7 +239,7 @@ public enum CpBrainModeEffects {
             log("phone Auto not turned off: \(error.localizedDescription)")
         }
         reloadWidgets()
-        syncLiveActivity()
+        if change.entered { syncLiveActivity() } else { markLiveActivityStale() }
     }
 }
 
