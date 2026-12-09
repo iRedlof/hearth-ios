@@ -90,6 +90,8 @@ public actor BrainRuntime {
     var spot: SeenSpot?
     /// The phone view's evidence and held-back side reads (ruling R22).
     var phone = PhoneTrack()
+    /// The owner's plug check waiting or running (`checkPlugs`); another one joins it.
+    var plugCheck: UUID?
     /// The owner's settings (settings.json). The defaults, so watch-only, until boot loads them.
     var settings = BrainSettings()
     /// The run the brain owns (run.json); nil: no run.

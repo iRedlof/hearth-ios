@@ -172,6 +172,11 @@ public struct BrainAPI: Sendable {
             await log.info("Refused join \(wire(command.requestId)): no location is saved")
             return await refusal(.conflict, BrainAPIPolicy.noLocation)
         }
+        // A plug check asked for while one waits or runs joins it: one read answers both.
+        if kind == .checkPlugs, let waiting = await runtime.joinPlugCheck(command.requestId) {
+            await log.info("checkPlugs \(wire(command.requestId)) joins \(wire(waiting))")
+            return await json(.accepted, AcceptedJSON(requestId: waiting))
+        }
         return await receiveAndQueue(command)
     }
 
@@ -194,6 +199,7 @@ public struct BrainAPI: Sendable {
     private func receiveAndQueue(_ command: BrainCommand) async -> Response {
         let name = "\(command.kind.rawValue) \(wire(command.requestId))"
         guard await commands.reserve() else {
+            await runtime.releasePlugCheck(command.requestId)
             await log.warning("Refused \(name): too many commands waiting")
             return await refusal(.tooManyRequests, "Too many commands waiting; try again shortly")
         }
@@ -202,6 +208,7 @@ public struct BrainAPI: Sendable {
             fresh = try await runtime.acceptCommand(command)
         } catch {
             await commands.release()
+            await runtime.releasePlugCheck(command.requestId)
             await log.error("Could not record \(name): \(error)")
             return await refusal(.internalServerError, "The request could not be recorded")
         }
@@ -210,6 +217,7 @@ public struct BrainAPI: Sendable {
             await log.info("Accepted \(name) from \(command.source.rawValue)")
         } else {
             await commands.release()
+            await runtime.releasePlugCheck(command.requestId)
             await log.info("\(name) was already received; not run again")
         }
         return await json(.accepted, AcceptedJSON(requestId: command.requestId))

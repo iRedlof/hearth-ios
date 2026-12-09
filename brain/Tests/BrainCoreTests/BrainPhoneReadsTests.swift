@@ -153,11 +153,14 @@ import Testing
 
     // MARK: - Plug counts
 
-    @Test func plugCountsAreReadOnlyWhileARunIsActive() async throws {
+    /// Idle (signed in, a saved site, no run), the brain never polls the plug counts: they are
+    /// read only when asked (`checkPlugs`).
+    @Test func idleReadsNoPlugCountsByItself() async throws {
         let phase = try S.phase("not-queued")
         let stub = S.stub(phase)
         let h = try await S.prepare(phase, stub: stub, run: false)
         defer { h.cleanup() }
+        await h.runFor(30 * 60)
         #expect(stub.count(.stations) == 1, "the search only")
         let phone = try #require(await h.runtime.snapshot().phone)
         #expect(phone.state.now == nil)

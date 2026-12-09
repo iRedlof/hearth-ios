@@ -11,10 +11,18 @@ extension BrainRuntime {
 
     /// The phone view now; nil until a map read has been mapped.
     func phoneView(at now: Date) -> BrainPhoneView? {
-        phone.evidence.map {
+        let plugs = plugCounts().flatMap { PlugCheckPolicy.shown($0, at: now) ? $0 : nil }
+        return phone.evidence.map {
             BrainPhone.view($0, signedIn: session.isLive, email: saved?.email, location: settings.location,
-                            autoOn: runRecord?.run.armed ?? false, now: now)
+                            autoOn: runRecord?.run.armed ?? false, now: now, plugs: plugs)
         }
+    }
+
+    /// The saved site's last good plug counts (an owner's check or a run's read), with when they
+    /// were read; nil before any, or for another site.
+    func plugCounts() -> PlugCounts? {
+        guard let location = settings.location, let last = phone.stations.lastGood(location) else { return nil }
+        return PlugCounts.from(last.value, at: location, checkedAt: last.at)
     }
 
     /// The reads the phone view needs beside `user_status` and the place in line: the snoozes left
