@@ -209,15 +209,15 @@ extension BrainRuntime {
             change = { $0.with(run: cpRecordAutoFailure($0.run, phase, deadline, reason)) }
         case .failed(let note):
             // Nothing left the brain: the offer was not answered after all.
-            let counted = note != ActionNotes.watchOnly
+            let counted = ![ActionNotes.watchOnly, ActionNotes.ownerFirst].contains(note)
             let tries = (auto.unsent?.target == key ? auto.unsent?.value ?? 0 : 0) + (counted ? 1 : 0)
             auto.unsent = AutoState.ForTarget(target: key, value: tries)
             if tries >= RunPolicy.unsentLimit {
                 await log.warning("Auto stops trying this offer: \(tries) steps ended with nothing sent")
                 change = { $0.with(run: cpRecordAutoFailure($0.run, phase, deadline, AutoNotes.noRetry)) }
             } else {
-                // Back to the run as it was, so the next reading decides. A watch-only refusal
-                // does not count toward the limit.
+                // Back to the run as it was, so the next reading decides. A watch-only refusal, or
+                // giving way to an owner command, does not count toward the limit.
                 auto.parkedTarget = nil
                 change = { current in
                     var next = run

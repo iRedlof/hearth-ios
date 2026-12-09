@@ -319,6 +319,30 @@ import Testing
                 "an answer with its start is the very offer: no expiry needed")
     }
 
+    /// An owner command received while an Auto step is between its preflight and its send stops
+    /// that send (Codex P2): the owner's command goes first, and Auto sends nothing.
+    @Test func anOwnerCommandDuringAnAutoPreflightStopsTheSend() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        let runtime = h.runtime
+        let manual = BrainCommand(requestId: UUID(), source: .dashboard, kind: .accept)
+        await runtime.setActionSendHook {
+            _ = try? await runtime.acceptCommand(manual)
+            await runtime.setActionSendHook(nil)
+        }
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)))
+
+        await h.runFor(40)
+        #expect(h.stub.count(.accept) == 0, "Auto sent nothing")
+        #expect(try await h.autoRows().map(\.outcome) == ["failed"])
+        #expect(await runtime.runRecord?.run.failedState.isEmpty == true, "no park")
+
+        await runtime.runCommand(manual)
+        #expect(h.stub.count(.accept) == 1, "the owner's")
+        await h.runFor(120)
+        #expect(h.stub.count(.accept) == 1)
+    }
+
     // MARK: - Safety minors
 
     /// M5: a step refused because watch-only came on never counts toward giving up on the offer.

@@ -139,8 +139,10 @@ extension BrainRuntime {
             }
             await actionSendHook?()
             // The last check, with no suspension before the send: watch-only may have been
-            // turned on, new credentials saved, or the session lost, while the preflight ran.
+            // turned on, new credentials saved, the session lost, or (for Auto) an owner command
+            // received, while the preflight ran. The owner's command goes first.
             guard actsAllowed else { return await refuseWatchOnly(command) }
+            if command.source == .auto, !auto.ownerPending.isEmpty { return .failed(ActionNotes.ownerFirst) }
             guard !credentialsChanged else { return .failed(ActionNotes.newCredentials) }
             guard session.isLive, !Task.isCancelled else { return .failed(ActionNotes.notSignedIn) }
             let (verdict, code) = await sendAction(call)
