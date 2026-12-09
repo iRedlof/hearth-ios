@@ -113,20 +113,25 @@ public struct BrainCommand: Sendable, Equatable {
     /// the very same offer (`sameTargetKey`, as the iPhone's `validatePreflight`), else nothing is
     /// sent.
     let offer: CpObservedIdentity?
+    /// The phone that sent it (its install id, lowercase), `iphone` source only: a run it starts
+    /// is tied to that phone, and only that phone is pushed to (spec §5.3, §5.4).
+    public let deviceId: String?
 
     public init(requestId: UUID, source: BrainRequestSource, kind: BrainCommandKind, minutes: Int? = nil,
-                target: CommandTarget? = nil) {
-        self.init(requestId: requestId, source: source, kind: kind, minutes: minutes, target: target, offer: nil)
+                target: CommandTarget? = nil, deviceId: String? = nil) {
+        self.init(requestId: requestId, source: source, kind: kind, minutes: minutes, target: target, offer: nil,
+                  deviceId: deviceId)
     }
 
     init(requestId: UUID, source: BrainRequestSource, kind: BrainCommandKind, minutes: Int?,
-         target: CommandTarget?, offer: CpObservedIdentity?) {
+         target: CommandTarget?, offer: CpObservedIdentity?, deviceId: String? = nil) {
         self.requestId = requestId
         self.source = source
         self.kind = kind
         self.minutes = minutes
         self.target = target
         self.offer = offer
+        self.deviceId = deviceId
     }
 }
 

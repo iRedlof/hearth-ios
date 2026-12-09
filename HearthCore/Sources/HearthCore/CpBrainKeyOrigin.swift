@@ -15,8 +15,12 @@ public struct CpBrainKeyOrigin: Codable, Sendable, Equatable {
 
     public init(scope: String, target: HaBrainTarget?) { self.scope = scope; self.target = target }
 
+    /// Sorted keys: one origin is always one string, so content carrying it (the Live Activity's)
+    /// compares equal from one read to the next. Readers parse it, so the order is not a format.
     public var encoded: String? {
-        guard let data = try? JSONEncoder().encode(self) else { return nil }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(self) else { return nil }
         let value = Self.prefix + String(decoding: data, as: UTF8.self)
         return value.utf8.count <= Self.maximumBytes ? value : nil
     }

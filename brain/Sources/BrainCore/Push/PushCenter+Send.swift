@@ -47,6 +47,8 @@ extension PushCenter {
             sends[token, default: []].append(now)
             switch Self.classify(await attemptSend(message, client: client, token: token, at: now)) {
             case .sent:
+                // An ended activity takes no more updates: its token is done with.
+                if case .liveEnd = message { await forget(token) }
                 return await finish(message, device, ok: true, note: "sent")
             case .invalidToken(let why):
                 await dropToken(token, of: device)
@@ -131,6 +133,12 @@ extension PushCenter {
     }
 
     private func dropToken(_ token: String, of device: PushDevice) async {
+        await forget(token)
+        await log.warning("Dropped a token of \(device.label): APNs says it is no longer valid")
+    }
+
+    /// Removes `token` from the book and the file.
+    private func forget(_ token: String) async {
         let next = book.dropping(token).book
         do {
             try writeBook(next)
@@ -140,7 +148,6 @@ extension PushCenter {
         book = next
         sends[token] = nil
         heldUntil[token] = nil
-        await log.warning("Dropped a token of \(device.label): APNs says it is no longer valid")
     }
 
     private func finish(_ message: PushMessage, _ device: PushDevice, ok: Bool, note: String) async {

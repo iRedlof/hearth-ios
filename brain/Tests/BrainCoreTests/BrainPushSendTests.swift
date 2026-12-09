@@ -116,6 +116,16 @@ import Testing
         #expect((push.aps["dismissal-date"] as? Int) == (dismissNow ? 0 : nil))
     }
 
+    @Test func anEndedActivitysTokenIsForgotten() async throws {
+        let h = try await Self.ready(Self.phone)
+        defer { h.cleanup() }
+        await h.center.enqueue(.liveEnd(Self.inLine, dismissNow: true), for: PushFixtures.deviceA)
+        await h.center.drain()
+        // The activity is over: a later run's activity is started by push, not "updated".
+        #expect(await h.center.device(PushFixtures.deviceA)?.activityTokens == [])
+        #expect(await h.center.device(PushFixtures.deviceA)?.pushToStartToken == PushFixtures.start)
+    }
+
     @Test func alertUsesAppTopicAndCollapseId() async throws {
         let h = try await Self.ready(Self.phone)
         defer { h.cleanup() }

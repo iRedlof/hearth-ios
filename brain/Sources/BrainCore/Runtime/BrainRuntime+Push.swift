@@ -1,0 +1,192 @@
+import Foundation
+import HearthCore
+
+// What the brain pushes, and when (Phase 3b plan, B7). Only during a run, only to the run's
+// phone, and only from state the runtime already read: nothing here calls ChargePoint.
+//
+// - The run's phone is the one that started it (`RunRecord.deviceId`). A run started off the
+//   phone (the dashboard, or a phone before 0.2.5) goes to the phone that registered last, pinned
+//   for the run.
+// - The Live Activity follows the iPhone's own rules (`cpLiveDecide` against what was last
+//   pushed): content from `cpLiveContent` of the brain's phone view, the keys carrying the
+//   phone's brain origin (`CpBrainKeyOrigin`). Its own activity is updated; a run the phone did
+//   not start is pushed to start once. A change of the "Checked" time alone waits
+//   `PushPolicy.refreshAfter`.
+// - The run's end sends one `end`: the Complete card stays, anything else goes at once.
+// - Alerts follow the owner's alert settings (`cpAlertAllowed`); an offer rides on the Live
+//   Activity when the phone has one (`cpOfferAlertRoute`), else it is an alert push.
+
+/// What the run's phone was last pushed, for one run.
+struct PushTrack: Sendable, Equatable {
+    /// The run (its start) and the phone these belong to.
+    var run: Date?
+    var device: String?
+    /// The Live Activity content last pushed, and when.
+    var shown: CpLiveContent?
+    var shownAt: Date?
+    /// Push-to-start was sent for this run.
+    var startSent = false
+    /// The waitlist phase of the run's last reading (for "charging complete").
+    var lastPhase: String?
+    /// An offer alert routed to the Live Activity, for the next update to carry.
+    var offerAlert: CpAlertContent?
+
+    /// Whether anything reached the phone's activity for this run.
+    var pushedActivity: Bool { shown != nil || startSent }
+}
+
+extension BrainRuntime {
+    // MARK: - Hooks
+
+    /// A reading for the run (before its end rules): "charging complete" when the session just
+    /// reached it, as the iPhone says it on every charge.
+    func pushAfterReading(_ identity: CpObservedIdentity) async {
+        guard let record = runRecord else { return }
+        trackRun(record)
+        let previous = pushTrack.lastPhase
+        pushTrack.lastPhase = identity.phase
+        guard cpDoneChargingReached(previousPhase: previous, phase: identity.phase),
+              cpAlertAllowed(.doneCharging, prefs: settings.alerts.cpPrefs) else { return }
+        let subjects = alertSubjects(identity)
+        await pushAlert(.doneCharging, cpAlertContent(.doneCharging, who: subjects.who, by: subjects.by))
+    }
+
+    /// Brings the run's Live Activity in line with the phone view (after each reading and each
+    /// command). Nothing without a run.
+    func pushRunState() async {
+        guard let record = runRecord, let device = await runPushDevice(record) else { return }
+        let now = clock.now()
+        guard let view = phoneView(at: now) else { return }
+        let pending = pushTrack.offerAlert
+        pushTrack.offerAlert = nil
+        let action = cpLiveDecide(view.state, origin: liveOrigin(scope: device.scope), current: pushTrack.shown,
+                                  canStart: true, offerAlert: pending != nil, checkedAt: view.observedAt)
+        var carried = false
+        switch action {
+        case .none:
+            break
+        case .start(let content):
+            if !device.activityTokens.isEmpty {
+                await send(.liveUpdate(content, alert: nil, urgent: true), to: device, showing: content, at: now)
+            } else if record.source != BrainRequestSource.iphone.rawValue, device.pushToStartToken != nil,
+                      !pushTrack.startSent {
+                // The phone did not start this run, so its activity is started by push (once).
+                pushTrack.startSent = true
+                await send(.liveStart(content, accountName: view.display.accountName), to: device, showing: content, at: now)
+            }
+        case .update(let content, let alert):
+            guard !device.activityTokens.isEmpty, alert || !onlyCheckedChanged(content, at: now) else { break }
+            carried = alert
+            let urgent = alert || content.phase != pushTrack.shown?.phase
+            await send(.liveUpdate(content, alert: alert ? pending : nil, urgent: urgent), to: device, showing: content,
+                 at: now)
+        case .end(let final):
+            if let shown = pushTrack.shown, !device.activityTokens.isEmpty {
+                await pushes.enqueue(.liveEnd(final ?? shown, dismissNow: final == nil), for: device.deviceId)
+            }
+            pushTrack.shown = nil
+        }
+        // An offer the activity could not carry is never lost: it is the alert push.
+        if let pending, !carried { await pushes.enqueue(.alert(pending, timeSensitive: true), for: device.deviceId) }
+    }
+
+    /// The run is ending: one `end` for the activity this run pushed to. The Complete card stays a
+    /// while; anything else goes at once (`cpLiveDecide`'s rule). Called before the run is gone.
+    func pushRunEnded() async {
+        guard let record = runRecord, let device = await runPushDevice(record) else { return }
+        defer { pushTrack = PushTrack() }
+        guard pushTrack.pushedActivity, !device.activityTokens.isEmpty else { return }
+        let latest = phoneView(at: clock.now()).flatMap { cpLiveContent($0.state, checkedAt: $0.observedAt) }
+        let final = [latest, pushTrack.shown].compactMap { $0 }.first { $0.phase == .done }
+        guard let content = final ?? pushTrack.shown ?? latest else { return }
+        await pushes.enqueue(.liveEnd(content, dismissNow: final == nil), for: device.deviceId)
+    }
+
+    /// Tells the run's phone `alert` (already allowed by the owner's settings): on its Live
+    /// Activity's next update when it is an offer and the phone has one, else as an alert push.
+    func pushAlert(_ alert: CpAlert, _ content: CpAlertContent) async {
+        guard let record = runRecord, let device = await runPushDevice(record) else { return }
+        switch cpOfferAlertRoute(alert, allowed: true, activityCanAlert: !device.activityTokens.isEmpty) {
+        case .activity: pushTrack.offerAlert = content
+        case .notification: await pushes.enqueue(.alert(content, timeSensitive: Self.timeSensitive(alert)),
+                                               for: device.deviceId)
+        case .none: break
+        }
+    }
+
+    /// A Join from another phone: the run is that phone's now. The old phone's activity ends at
+    /// once, and it is told why.
+    func takeOver(_ record: RunRecord, by phone: String) async {
+        if let old = await runPushDevice(record) {
+            if pushTrack.pushedActivity, let shown = pushTrack.shown, !old.activityTokens.isEmpty {
+                await pushes.enqueue(.liveEnd(shown, dismissNow: true), for: old.deviceId)
+            }
+            await pushes.enqueue(.alert(Self.runMoved, timeSensitive: false), for: old.deviceId)
+        }
+        pushTrack = PushTrack()
+        guard await keepRecord(started: record.startedAt, { $0.taken(by: phone) }) else { return }
+        await log.info("The run is \(PushDevice.label(phone))'s now: it sent a Join")
+    }
+
+    // MARK: - Helpers
+
+    static let runMoved = CpAlertContent(title: "ChargePoint run moved",
+                                         body: "Another iPhone took over this run.", id: "cp.runMoved")
+
+    /// Alerts that break through Focus: the owner has to act on them soon.
+    static func timeSensitive(_ alert: CpAlert) -> Bool {
+        switch alert {
+        case .accepted, .snoozed, .done: false
+        case .offer, .secondOffer, .driveNow, .failed, .signedOut, .doneCharging, .pluggedIn: true
+        }
+    }
+
+    /// The charger and the time an alert names (`cpAlertContent`'s `who` and `by`).
+    func alertSubjects(_ identity: CpObservedIdentity?) -> (who: String, by: String) {
+        let who = spot?.offerCharger.map(cpChargerShort).flatMap { $0.isEmpty ? nil : $0 } ?? "your charger"
+        let by = identity?.deadlineMs.map { ActionAlerts.clockTime(Self.date(ms: $0), in: config.timeZone) }
+            ?? CP_ALERT_UNKNOWN_DEADLINE
+        return (who, by)
+    }
+
+    /// Starts a fresh track when the run (or its phone) changed.
+    private func trackRun(_ record: RunRecord) {
+        let otherPhone = record.deviceId != nil && pushTrack.device != nil && record.deviceId != pushTrack.device
+        if pushTrack.run != record.startedAt || otherPhone { pushTrack = PushTrack(run: record.startedAt) }
+    }
+
+    /// The run's phone, pinned for the run once known.
+    private func runPushDevice(_ record: RunRecord) async -> PushDevice? {
+        trackRun(record)
+        if pushTrack.device == nil {
+            let offPhone = record.source != BrainRequestSource.iphone.rawValue
+            let newest = offPhone ? await pushes.newestDevice()?.deviceId : nil
+            pushTrack.device = record.deviceId ?? newest
+        }
+        return await pushes.device(pushTrack.device)
+    }
+
+    /// The keys' origin, as the phone's own card gives them in brain mode
+    /// (`CpBrainCard.keyOrigin`): the phone's scope and the snapshot's target, decoded exactly as
+    /// the phone decodes it; empty with nothing actionable.
+    private func liveOrigin(scope: String) -> String {
+        guard let target = currentTarget(),
+              let data = try? JSONEncoder().encode(TargetJSON(target: target)),
+              let shown = try? JSONDecoder().decode(HaBrainTarget.self, from: data) else { return "" }
+        return CpBrainKeyOrigin(scope: scope, target: shown).encoded ?? ""
+    }
+
+    /// Only the "Checked" time differs from what was pushed, and the last push is recent.
+    private func onlyCheckedChanged(_ content: CpLiveContent, at now: Date) -> Bool {
+        guard var shown = pushTrack.shown else { return false }
+        shown.checkedAt = content.checkedAt
+        let recent = pushTrack.shownAt.map { now.timeIntervalSince($0) < PushPolicy.refreshAfter } ?? false
+        return shown == content && recent
+    }
+
+    private func send(_ message: PushMessage, to device: PushDevice, showing content: CpLiveContent, at now: Date) async {
+        await pushes.enqueue(message, for: device.deviceId)
+        pushTrack.shown = content
+        pushTrack.shownAt = now
+    }
+}

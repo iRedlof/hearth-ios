@@ -52,6 +52,7 @@ extension BrainRuntime {
             await tellOutcome(command, outcome)
             await followCommand(command, outcome, location: location)
             ownerCommandDone(command)
+            await pushRunState()
         }
         wakeEarly()
     }

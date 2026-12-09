@@ -21,6 +21,16 @@ import Testing
         #expect(CpBrainKeyOrigin.decode(origin) == CpBrainKeyOrigin(scope: "scope-a", target: Self.target))
     }
 
+    /// The same origin is always the same string: Live Activity content carrying it compares equal
+    /// across reads (a fresh encoder's key order is not stable from one encode to the next).
+    @Test func keyOriginEncodingIsDeterministic() throws {
+        let origin = CpBrainKeyOrigin(scope: "scope-a", target: Self.target)
+        let first = try #require(origin.encoded)
+        for _ in 0..<50 { #expect(origin.encoded == first) }
+        #expect(first == #"hearth-brain-v1:{"scope":"scope-a","target":{"deviceId":16235001,"phase":"ACCEPT_PENDING","#
+            + #""port":1,"startMs":null,"stationIds":[13104611,16235001]}}"#)
+    }
+
     @Test func anOriginWithoutTheBrainPrefixIsNotOne() {
         #expect(CpBrainKeyOrigin.decode(#"{"scope":"a","target":null}"#) == nil)
     }

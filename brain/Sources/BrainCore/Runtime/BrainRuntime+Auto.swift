@@ -25,6 +25,7 @@ extension BrainRuntime {
         auto.pending = nil
         guard let record = runRecord else { return }
         let now = clock.now()
+        await pushAfterReading(observation.identity)
         if let why = runOver(record, observation.identity, at: now) { return await finishRun(why) }
         // A restored run not yet borne out by a reading takes no step.
         guard auto.verifiedRun == record.startedAt else { return }
@@ -182,6 +183,7 @@ extension BrainRuntime {
         let answeredOffer = actionPreflight ?? identity
         await finishRequest(command.requestId, outcome)
         await tellOutcome(command, outcome)
+        await pushStepOutcome(kind, outcome, on: sent ? answeredOffer : identity)
         await settle(step, before: run, parked: parked, started: started, answered: answered,
                      on: sent ? answeredOffer : identity, outcome: outcome, sent: sent)
     }
@@ -240,9 +242,12 @@ extension BrainRuntime {
         var pushed = run
         pushed.offerPushed = true
         guard await keepRun(started: started, { [pushed] _ in pushed }) else { return }
-        guard cpAlertAllowed(run.snoozeUsed ? .secondOffer : .offer, prefs: settings.alerts.cpPrefs) else { return }
+        let alert: CpAlert = run.snoozeUsed ? .secondOffer : .offer
+        guard cpAlertAllowed(alert, prefs: settings.alerts.cpPrefs) else { return }
         actionAlert = AutoNotes.ownersTurn
         await log.info("Auto alert: \(AutoNotes.ownersTurn)")
+        let by = alertSubjects(identity).by
+        await pushAlert(alert, CpAlertContent(title: "Your turn", body: "Accept it in the app by \(by).", id: "cp.offer"))
     }
 
     /// Tells the owner what Auto did or wants, in the iPhone's words (`cpAlertContent`), when the
@@ -256,6 +261,22 @@ extension BrainRuntime {
         let text = "\(content.title): \(content.body)"
         actionAlert = text
         await log.info("Auto alert: \(text)")
+        await pushAlert(alert, content)
+    }
+
+    /// Auto's step ended: accepted or snoozed (as the iPhone tells it after its own step), or it
+    /// failed for a reason the owner must act on (not watch-only, not giving way to their command).
+    private func pushStepOutcome(_ kind: BrainCommandKind, _ outcome: RequestOutcome,
+                                 on identity: CpObservedIdentity) async {
+        let alert: CpAlert
+        switch outcome {
+        case .finished: alert = kind == .accept ? .accepted : .snoozed
+        case .failed(let note) where ![ActionNotes.watchOnly, ActionNotes.ownerFirst].contains(note): alert = .failed
+        case .failed: return
+        }
+        guard cpAlertAllowed(alert, prefs: settings.alerts.cpPrefs) else { return }
+        let subjects = alertSubjects(auto.lastIdentity ?? identity)
+        await pushAlert(alert, cpAlertContent(alert, who: subjects.who, by: subjects.by))
     }
 
     static func charging(_ identity: CpObservedIdentity) -> Bool {
