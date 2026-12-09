@@ -121,13 +121,31 @@ import Testing
         var push = try await Self.snapshotPush(h)
         #expect(push["configured"] as? Bool == false)
         #expect(push["devices"] as? Int == 0)
+        #expect(push["target"] is NSNull, "an explicit null with no phone")
 
         try await h.runtime.runtime.pushes.saveKey(try PushFixtures.key())
         _ = try await Self.send(h, "/v1/push/register", .post, Self.registration())
         push = try await Self.snapshotPush(h)
         #expect(push["configured"] as? Bool == true)
         #expect(push["devices"] as? Int == 1)
-        #expect(Set(push.keys) == ["configured", "devices"])
+        #expect(Set(push.keys) == ["configured", "devices", "target"])
+    }
+
+    /// `push.target` names the phone an off-phone run would be pushed to by its last 4 only, and
+    /// when it was last seen; never the whole id or a token.
+    @Test func theSnapshotNamesThePushTargetByItsLastFour() async throws {
+        let h = try await APIHarness.make()
+        defer { h.cleanup() }
+        _ = try await Self.send(h, "/v1/push/register", .post, Self.registration())
+        let (_, text) = try await Self.send(h, "/v1/snapshot", .get, nil)
+        let body = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        let target = try #require((body["push"] as? [String: Any])?["target"] as? [String: Any])
+        #expect(Set(target.keys) == ["deviceId", "lastSeenAt"])
+        #expect(target["deviceId"] as? String == "4f2a")
+        #expect((target["lastSeenAt"] as? String)?.hasSuffix("-08:00") == true, "an ISO date in the HA time zone")
+        for secret in [PushFixtures.deviceA, PushFixtures.alert, PushFixtures.start, PushFixtures.activity] {
+            #expect(!text.lowercased().contains(secret))
+        }
     }
 
     static func snapshotPush(_ h: APIHarness) async throws -> [String: Any] {

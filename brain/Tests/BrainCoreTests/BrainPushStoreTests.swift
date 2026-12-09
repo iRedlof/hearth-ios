@@ -17,7 +17,8 @@ import Testing
         #expect(device.alertToken == nil)
         #expect(device.pushToStartToken == nil)
         #expect(device.activityTokens == [PushFixtures.otherActivity])
-        #expect(await h.center.status == PushStatus(configured: false, devices: 1))
+        #expect(await h.center.status == PushStatus(configured: false, devices: 1,
+                                                   target: PushTarget(deviceId: "4f2a", lastSeenAt: t0)))
     }
 
     @Test func emptyRegistrationForgetsTheDevice() async throws {
@@ -40,7 +41,7 @@ import Testing
         }
         #expect(await h.center.device(ids[0]) == nil, "the oldest registration goes")
         #expect(await h.center.status.devices == PushBook.maxDevices)
-        #expect(await h.center.newestDevice()?.deviceId == ids[4])
+        #expect(await h.center.offPhoneDevice()?.deviceId == ids[4])
     }
 
     @Test func aTokenMovesToThePhoneThatRegistersItLast() async throws {
@@ -50,9 +51,9 @@ import Testing
         // A reinstall: a new install id, the same alert token.
         try await h.center.register(PushFixtures.device(PushFixtures.deviceB, start: nil))
 
-        #expect(await h.center.device(PushFixtures.deviceA)?.alertToken == nil)
-        #expect(await h.center.device(PushFixtures.deviceA)?.pushToStartToken == PushFixtures.start)
+        #expect(await h.center.device(PushFixtures.deviceA) == nil, "the same phone: the old install goes (0.2.8)")
         #expect(await h.center.device(PushFixtures.deviceB)?.alertToken == PushFixtures.alert)
+        #expect(!(await h.secrets.all()).contains(PushFixtures.start), "the old install's tokens are dead")
     }
 
     /// I3: a phone opening Hearth again (the same tokens) is not "newer" than one that first
@@ -64,7 +65,7 @@ import Testing
         try await h.center.register(PushFixtures.device(PushFixtures.deviceB, alert: PushFixtures.token("e"),
                                                          start: nil, at: t0 + 1))
         try await h.center.register(PushFixtures.device(PushFixtures.deviceA, at: t0 + 2))
-        #expect(await h.center.newestDevice()?.deviceId == PushFixtures.deviceB)
+        #expect(await h.center.offPhoneDevice()?.deviceId == PushFixtures.deviceB)
         #expect(await h.center.device(PushFixtures.deviceA)?.registeredAt == t0, "first registration kept")
     }
 

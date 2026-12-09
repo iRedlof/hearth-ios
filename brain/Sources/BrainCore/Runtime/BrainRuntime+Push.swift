@@ -5,8 +5,9 @@ import HearthCore
 // phone, and only from state the runtime already read: nothing here calls ChargePoint.
 //
 // - The run's phone is the one that started it (`RunRecord.deviceId`). A run started off the
-//   phone (the dashboard, or a phone before 0.2.5) goes to the phone that registered last, pinned
-//   for the run.
+//   phone (the dashboard, Auto) goes to the phone that last sent a brain command, else the one
+//   that registered last (`PushBook.offPhoneTarget`), pinned for the run. A new install
+//   registering never takes it from the phone in the owner's hand.
 // - The Live Activity follows the iPhone's own rules (`cpLiveDecide` against what was last
 //   pushed): content from `cpLiveContent` of the brain's phone view, the keys carrying the
 //   phone's brain origin (`CpBrainKeyOrigin`). Its own activity is updated; a run the phone did
@@ -26,6 +27,9 @@ struct PushTrack: Sendable, Equatable {
     var shownAt: Date?
     /// Push-to-start was sent for this run.
     var startSent = false
+    /// The run was given another phone (its own was gone): that phone's activity is pushed to
+    /// start, as for a run started off the phone.
+    var retied = false
     /// The waitlist phase of the run's last reading (for "charging complete").
     var lastPhase: String?
     /// An offer alert routed to the Live Activity, for the next update to carry.
@@ -77,8 +81,8 @@ extension BrainRuntime {
         case .start(let content):
             if !device.activityTokens.isEmpty {
                 await send(.liveUpdate(content, alert: nil, urgent: true), to: device, showing: content, at: now)
-            } else if record.source != BrainRequestSource.iphone.rawValue, device.pushToStartToken != nil,
-                      !pushTrack.startSent {
+            } else if record.source != BrainRequestSource.iphone.rawValue || pushTrack.retied,
+                      device.pushToStartToken != nil, !pushTrack.startSent {
                 // The phone did not start this run, so its activity is started by push (once).
                 pushTrack.startSent = true
                 await send(.liveStart(content, accountName: view.display.accountName), to: device, showing: content, at: now)
@@ -170,23 +174,38 @@ extension BrainRuntime {
         if pushTrack.run != record.startedAt || otherPhone { pushTrack = PushTrack(run: record.startedAt) }
     }
 
-    /// The run's phone. A run started off the phone is given the phone that first registered
-    /// last, once, and it is kept in run.json (`RunRecord.deviceId`), so a restart or a newer
-    /// phone never moves the run's pushes.
+    /// The run's phone: the one it is tied to (`RunRecord.deviceId`, kept in run.json, so a
+    /// restart or a newer phone never moves the run's pushes). A run with no phone yet (started
+    /// off the phone before any registered) or whose phone is gone (reinstalled, unregistered,
+    /// its tokens refused) is given the off-phone choice and tied to it. An iPhone run from
+    /// before 0.2.5, with no phone named, has none.
     private func runPushDevice(_ record: RunRecord) async -> PushDevice? {
         trackRun(record)
-        if pushTrack.device == nil {
-            if let id = record.deviceId {
-                pushTrack.device = id
-            } else if record.source != BrainRequestSource.iphone.rawValue,
-                      let chosen = await pushes.newestDevice()?.deviceId {
-                pushTrack.device = chosen
-                if await keepRecord(started: record.startedAt, { $0.tied(to: chosen) }) {
-                    await log.info("The run's pushes go to \(PushDevice.label(chosen)), the phone that registered last")
-                }
-            }
+        let tied = pushTrack.device ?? record.deviceId
+        if let tied, let device = await pushes.device(tied) {
+            pushTrack.device = tied
+            return device
         }
-        return await pushes.device(pushTrack.device)
+        guard tied != nil || record.source != BrainRequestSource.iphone.rawValue,
+              let chosen = await pushes.offPhoneDevice() else { return nil }
+        if tied != nil { pushTrack = PushTrack(run: record.startedAt, retied: true) }
+        pushTrack.device = chosen.deviceId
+        guard await keepRecord(started: record.startedAt, { $0.tied(to: chosen.deviceId) }) else { return chosen }
+        let gone = tied.map { "\(PushDevice.label($0)) is no longer registered; " } ?? ""
+        await log.info("\(gone)The run's pushes go to \(chosen.label), \(Self.whyChosen(chosen))")
+        return chosen
+    }
+
+    /// The snapshot's `push`: its target the run's phone during a run (as `runPushDevice` gives
+    /// it, without choosing), else where a run started off the phone would go.
+    func pushStatus() async -> PushStatus {
+        guard let record = runRecord else { return await pushes.status(.offPhone) }
+        if let id = record.deviceId {
+            let tied = await pushes.status(.device(id))
+            // A phone that is gone is replaced at the next push (`runPushDevice`): show that one.
+            return tied.target == nil ? await pushes.status(.offPhone) : tied
+        }
+        return await pushes.status(record.source == BrainRequestSource.iphone.rawValue ? .nobody : .offPhone)
     }
 
     /// The results of the Live Activity pushes sent for this run: one that did not reach the phone

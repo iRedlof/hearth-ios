@@ -111,8 +111,11 @@ public actor BrainRuntime {
     var clientReads: [SnapshotClient: Date] = [:]
     /// The owner's settings (settings.json). The defaults, so watch-only, until boot loads them.
     var settings = BrainSettings()
-    /// The run the brain owns (run.json); nil: no run.
-    var runRecord: RunRecord?
+    /// The run the brain owns (run.json); nil: no run. Its phone is the one the pushes never
+    /// forget or evict (`PushCenter.runPhone`).
+    var runRecord: RunRecord? {
+        didSet { pushes.runPhone.set(runRecord?.deviceId) }
+    }
     /// Whether boot has loaded settings.json and run.json; until then they are not changed.
     var keptFilesLoaded = false
     /// Watch-only on was asked for before boot: applied right after the files are loaded.

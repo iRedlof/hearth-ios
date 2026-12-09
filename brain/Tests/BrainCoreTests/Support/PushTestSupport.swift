@@ -129,6 +129,8 @@ struct PushHarness {
     let logs: LogCapture
     let apns: StubAPNs
     let center: PushCenter
+    /// How many owner-only file writes the center made (each flushes the directory once).
+    let writes: WriteCount
 
     func file(_ name: String) -> URL { dir.appendingPathComponent(name) }
 
@@ -149,16 +151,25 @@ struct PushHarness {
         let logs = LogCapture()
         let log = BrainLog(secrets: secrets, clock: clock, sink: logs.sink, minimumLevel: .debug)
         let apns = StubAPNs()
+        let writes = WriteCount()
         let center = PushCenter(directory: dir, secrets: secrets, store: store, log: log, clock: clock,
-                                clients: apns.factory, pause: pause)
+                                clients: apns.factory, pause: pause, directorySync: writes.sync)
         return PushHarness(dir: dir, clock: clock, secrets: secrets, store: store, logs: logs, apns: apns,
-                           center: center)
+                           center: center, writes: writes)
     }
 
     /// The same files in a new process.
     func restarted() async throws -> PushHarness { try await Self.open(dir: dir, clock: clock) }
 
     func cleanup() { try? FileManager.default.removeItem(at: dir) }
+}
+
+/// Counts directory flushes: one per owner-only file write or removal.
+final class WriteCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept = 0
+    var count: Int { lock.withLock { kept } }
+    var sync: OwnerOnlyFile.DirectorySync { { [self] fd in lock.withLock { kept += 1 }; return fsync(fd) == 0 ? 0 : errno } }
 }
 
 /// The retry pauses a center asked for.
