@@ -4,7 +4,8 @@ import HearthKit
 
 /// Snooze the ChargePoint offer **in place** (no app launch) for the standard hour the auto-engine
 /// uses. (The length picker used to open the app; one tap is the widget-native behaviour.)
-struct CpSnoozeIntent: AppIntent {
+/// A LiveActivityIntent, as `CpCommandIntent` is, so it runs in the app's process.
+struct CpSnoozeIntent: LiveActivityIntent {
     static var title: LocalizedStringResource { "Snooze ChargePoint offer" }
     static var isDiscoverable: Bool { false }
     @Parameter(title: "Rendered origin", default: "") var origin: String
