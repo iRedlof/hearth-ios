@@ -52,6 +52,8 @@ VIEWS = [
     ("post", "/api/hearth_brain/command"),
     ("post", "/api/hearth_brain/credentials"),
     ("delete", "/api/hearth_brain/credentials"),
+    ("get", "/api/hearth_brain/locations"),
+    ("put", "/api/hearth_brain/settings"),
 ]
 POLL = timedelta(seconds=15)
 
@@ -340,3 +342,51 @@ async def test_an_unknown_health_value_reads_unknown(
     health = hass.states.get("sensor.hearth_brain_health")
     assert health is not None
     assert health.state == STATE_UNKNOWN
+
+
+async def test_waitlist_carries_the_run(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    run = {
+        "active": True,
+        "startedAt": "2026-12-08T09:00:00-08:00",
+        "source": "dashboard",
+        "state": "ACCEPT_PENDING",
+        "deadline": "2026-12-08T09:35:00-08:00",
+        "auto": True,
+    }
+    await set_up(hass, hass_admin_user, aioclient_mock, run=run)
+
+    state = hass.states.get("sensor.hearth_brain_waitlist")
+    assert state is not None
+    assert state.attributes["run_active"] is True
+    assert state.attributes["run_state"] == "ACCEPT_PENDING"
+    assert state.attributes["run_deadline"] == "2026-12-08T09:35:00-08:00"
+    assert state.attributes["run_source"] == "dashboard"
+    assert state.attributes["run_auto"] is True
+    assert "startedAt" not in state.attributes
+
+
+async def test_waitlist_shows_no_run_attributes_without_a_run_in_the_snapshot(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A Phase 1 brain has no `run`."""
+    aioclient_mock.get(SNAPSHOT_URL, json={k: v for k, v in snapshot().items() if k != "run"})
+    await setup_entry(hass, make_entry([hass_admin_user.id]))
+
+    state = hass.states.get("sensor.hearth_brain_waitlist")
+    assert state is not None
+    assert not any(key.startswith("run_") for key in state.attributes)
+
+
+async def test_a_malformed_run_reads_unknown(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    run = {"active": "yes", "state": 3, "deadline": None, "source": None, "auto": 1}
+    await set_up(hass, hass_admin_user, aioclient_mock, run=run)
+
+    state = hass.states.get("sensor.hearth_brain_waitlist")
+    assert state is not None
+    assert state.attributes["run_active"] is None
+    assert state.attributes["run_state"] is None
+    assert state.attributes["run_auto"] is None

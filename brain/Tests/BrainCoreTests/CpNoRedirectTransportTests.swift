@@ -5,8 +5,8 @@ import FoundationNetworking
 import Testing
 @testable import BrainCore
 
-/// Proves on the real URLSession stack (Darwin Foundation and swift-corelibs on Linux) that the
-/// sign-in transport never follows a redirect: the password body must reach only the URL it was
+/// Proves on the real transport (AsyncHTTPClient on swift-nio, macOS and Linux) that the sign-in
+/// transport never follows a redirect: the password body must reach only the URL it was
 /// addressed to. A followed redirect would show up as a second path on the loopback server.
 @Suite(.serialized) struct CpNoRedirectTransportTests {
     private static func redirectingServer(_ status: Int) throws -> LoopbackHTTPServer {
@@ -32,9 +32,12 @@ import Testing
         let server = try Self.redirectingServer(status)
         defer { server.stop() }
 
-        let (_, response) = try await cpNoRedirectTransport(Self.loginRequest(server.port))
+        let response = try await withCpHTTP { http in
+            try await cpNoRedirectTransport(http)(Self.loginRequest(server.port)).1
+        }
 
         #expect(response.statusCode == status)
+        #expect(response.url == Self.loginRequest(server.port).url, "the reply is the login URL's own")
         #expect(server.paths == ["/login"])
     }
 
@@ -43,8 +46,10 @@ import Testing
         defer { server.stop() }
         let login = URL(string: "http://127.0.0.1:\(server.port)/login")!
 
-        let result = await cpPasswordSignIn(CpCredentials(email: "person@example.invalid", password: "fake-password"),
-                                            udid: "fake-udid", loginURL: login, transport: cpNoRedirectTransport)
+        let result = try await withCpHTTP { http in
+            await cpPasswordSignIn(CpCredentials(email: "person@example.invalid", password: "fake-password"),
+                                   udid: "fake-udid", loginURL: login, transport: cpNoRedirectTransport(http))
+        }
 
         guard case .failed = result else { Issue.record("expected .failed, got \(result)"); return }
         #expect(server.paths == ["/login"])
@@ -59,8 +64,10 @@ import Testing
         defer { server.stop() }
         let login = URL(string: "http://127.0.0.1:\(server.port)/login")!
 
-        let result = await cpPasswordSignIn(CpCredentials(email: "person@example.invalid", password: "fake-password"),
-                                            udid: "fake-udid", loginURL: login, transport: cpNoRedirectTransport)
+        let result = try await withCpHTTP { http in
+            await cpPasswordSignIn(CpCredentials(email: "person@example.invalid", password: "fake-password"),
+                                   udid: "fake-udid", loginURL: login, transport: cpNoRedirectTransport(http))
+        }
 
         #expect(result == .signedIn(session: "S", userId: 42,
                                     cookies: ["coulomb_sess": "fake-coulomb", "datadome": "fake-dd"]))
@@ -72,18 +79,19 @@ import Testing
         let server = try LoopbackHTTPServer { _, _ in .init(status: 200) }
         let port = server.port
         server.stop()
-        await #expect(throws: (any Error).self) {
-            _ = try await cpNoRedirectTransport(Self.loginRequest(port))
+        try await withCpHTTP { http in
+            await #expect(throws: (any Error).self) {
+                _ = try await cpNoRedirectTransport(http)(Self.loginRequest(port))
+            }
         }
     }
 }
 
 /// Cancellation, deadline, size cap and server robustness of the real transport.
 @Suite(.serialized, .timeLimit(.minutes(1))) struct CpNoRedirectTransportLimitTests {
-    private static func request(_ port: UInt16, timeout: TimeInterval = 20) -> URLRequest {
+    private static func request(_ port: UInt16) -> URLRequest {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/login")!)
         request.httpMethod = "POST"
-        request.timeoutInterval = timeout
         request.httpBody = Data(#"{"username":"person@example.invalid","password":"fake-password"}"#.utf8)
         return request
     }
@@ -107,18 +115,26 @@ import Testing
         let server = try LoopbackHTTPServer { _, _ in .init(status: 200, body: "{}", delay: 3) }
         defer { server.stop() }
         let port = server.port
-        #expect(try await Self.returnsAfterCancel(cancelAfter: 0, within: 2) {
-            _ = try await cpNoRedirectTransport(Self.request(port))
-        })
+        let returned = try await withCpHTTP { http in
+            let transport = cpNoRedirectTransport(http)
+            return try await Self.returnsAfterCancel(cancelAfter: 0, within: 2) {
+                _ = try await transport(Self.request(port))
+            }
+        }
+        #expect(returned)
     }
 
     @Test func aCallCancelledInFlightReturns() async throws {
         let server = try LoopbackHTTPServer { _, _ in .init(status: 200, body: "{}", delay: 3) }
         defer { server.stop() }
         let port = server.port
-        #expect(try await Self.returnsAfterCancel(cancelAfter: 0.3, within: 1.5) {
-            _ = try await cpNoRedirectTransport(Self.request(port))
-        })
+        let returned = try await withCpHTTP { http in
+            let transport = cpNoRedirectTransport(http)
+            return try await Self.returnsAfterCancel(cancelAfter: 0.3, within: 1.5) {
+                _ = try await transport(Self.request(port))
+            }
+        }
+        #expect(returned)
     }
 
     @Test func aReplyOverTheCapIsRefused() async throws {
@@ -126,8 +142,10 @@ import Testing
             .init(status: 200, body: String(repeating: "a", count: CpNoRedirect.maxReplyBytes + 1))
         }
         defer { server.stop() }
-        await #expect(throws: CpNoRedirectTransportError.replyTooLarge) {
-            _ = try await cpNoRedirectTransport(Self.request(server.port))
+        try await withCpHTTP { http in
+            await #expect(throws: CpNoRedirectTransportError.replyTooLarge) {
+                _ = try await cpNoRedirectTransport(http)(Self.request(server.port))
+            }
         }
     }
 
@@ -136,7 +154,9 @@ import Testing
             .init(status: 200, body: String(repeating: "a", count: CpNoRedirect.maxReplyBytes))
         }
         defer { server.stop() }
-        let (data, response) = try await cpNoRedirectTransport(Self.request(server.port))
+        let (data, response) = try await withCpHTTP { http in
+            try await cpNoRedirectTransport(http)(Self.request(server.port))
+        }
         #expect(response.statusCode == 200)
         #expect(data.count == CpNoRedirect.maxReplyBytes)
     }
@@ -146,20 +166,22 @@ import Testing
     }
 
     @Test func aTricklingReplyHitsTheOverallDeadline() async throws {
-        // One byte every 0.2 s keeps every idle timer alive (request timeout 5 s); the body would
+        // One byte every 0.2 s keeps the client's idle read timer alive; the body would
         // take 12 s. Only the overall deadline (1 s here) can end the call.
         let server = try LoopbackHTTPServer { _, _ in
             .init(status: 200, body: String(repeating: "a", count: 60), trickle: 0.2)
         }
         defer { server.stop() }
-        let started = Date()
-        do {
-            _ = try await cpNoRedirectTransport(deadline: 1)(Self.request(server.port, timeout: 5))
-            Issue.record("a trickling reply should time out")
-        } catch let error as URLError {
-            #expect(error.code == .timedOut)
+        try await withCpHTTP { http in
+            let started = Date()
+            do {
+                _ = try await cpNoRedirectTransport(http, deadline: 1)(Self.request(server.port))
+                Issue.record("a trickling reply should time out")
+            } catch let error as URLError {
+                #expect(error.code == .timedOut)
+            }
+            #expect(Date().timeIntervalSince(started) < 4)
         }
-        #expect(Date().timeIntervalSince(started) < 4)
     }
 
     @Test func aReplyWithinTheDeadlineIsRead() async throws {
@@ -167,7 +189,9 @@ import Testing
             .init(status: 200, body: String(repeating: "a", count: 3), trickle: 0.1)
         }
         defer { server.stop() }
-        let (data, response) = try await cpNoRedirectTransport(deadline: 5)(Self.request(server.port))
+        let (data, response) = try await withCpHTTP { http in
+            try await cpNoRedirectTransport(http, deadline: 5)(Self.request(server.port))
+        }
         #expect(response.statusCode == 200)
         #expect(data.count == 3)
     }
@@ -184,9 +208,10 @@ import Testing
         ])!)
         let login = URL(string: "http://127.0.0.1:\(server.port)/login")!
 
-        let result = await cpPasswordSignIn(CpCredentials(email: "person@example.invalid", password: "fake-password"),
-                                            udid: "fake-udid", loginURL: login, transport: cpNoRedirectTransport,
-                                            jar: jar)
+        let result = try await withCpHTTP { http in
+            await cpPasswordSignIn(CpCredentials(email: "person@example.invalid", password: "fake-password"),
+                                   udid: "fake-udid", loginURL: login, transport: cpNoRedirectTransport(http), jar: jar)
+        }
 
         #expect(result == .signedIn(session: "S", userId: 42, cookies: [:]))
         let head = try #require(server.heads.only)
@@ -202,34 +227,93 @@ import Testing
         let idle = try LoopbackHTTPServer.connectIdle(port: server.port)
         defer { LoopbackHTTPServer.closeIdle(idle) }
         // The server takes the idle connection first; its 2 s receive timeout frees it for this request.
-        let (_, response) = try await cpNoRedirectTransport(Self.request(server.port, timeout: 8))
+        let response = try await withCpHTTP { http in
+            try await cpNoRedirectTransport(http)(Self.request(server.port)).1
+        }
         #expect(response.statusCode == 200)
     }
 }
 
-/// The one-shot outcome box behind the transport: whichever of completion and waiting comes first,
-/// the waiter is resumed exactly once.
-@Suite(.timeLimit(.minutes(1))) struct CpOneShotTests {
-    @Test func aCompletionBeforeTheWaitIsDelivered() async throws {
-        let box = CpOneShot<Int>()
-        box.complete(.success(7))
-        #expect(try await box.wait() == 7)
+/// What the transport adds on the wire, and compressed replies.
+@Suite(.serialized, .timeLimit(.minutes(1))) struct CpNoRedirectTransportWireTests {
+    private static func request(_ port: UInt16, userAgent: String? = nil, language: String? = nil) -> URLRequest {
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v2")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let userAgent { request.setValue(userAgent, forHTTPHeaderField: "User-Agent") }
+        if let language { request.setValue(language, forHTTPHeaderField: "Accept-Language") }
+        request.httpBody = Data("{}".utf8)
+        return request
     }
 
-    @Test func aCompletionAfterTheWaitIsDelivered() async throws {
-        let box = CpOneShot<Int>()
-        async let value = box.wait()
-        try await Task.sleep(nanoseconds: 50_000_000)
-        box.complete(.success(8))
-        #expect(try await value == 8)
+    private static func headerLines(_ head: String, _ name: String) -> [String] {
+        head.components(separatedBy: "\r\n").filter { $0.lowercased().hasPrefix(name.lowercased() + ":") }
+            .map { $0.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces) }
     }
 
-    @Test func onlyTheFirstCompletionCounts() async throws {
-        let box = CpOneShot<Int>()
-        box.complete(.failure(CancellationError()))
-        box.complete(.success(9))
-        await #expect(throws: CancellationError.self) { _ = try await box.wait() }
+    @Test func aRequestWithoutAUserAgentCarriesTheChargePointAppsAndAcceptsCompression() async throws {
+        let server = try LoopbackHTTPServer { _, _ in .init(status: 200, body: "{}") }
+        defer { server.stop() }
+
+        _ = try await withCpHTTP { http in try await cpNoRedirectTransport(http)(Self.request(server.port)) }
+
+        let head = try #require(server.heads.only)
+        #expect(Self.headerLines(head, "User-Agent") == [CpSignIn.userAgent])
+        #expect(Self.headerLines(head, "Accept-Encoding") == ["deflate, gzip"])
+        #expect(Self.headerLines(head, "Accept-Language") == ["en-US,en;q=0.9"])
+        #expect(Self.headerLines(head, "Accept") == ["application/json"])
     }
+
+    @Test func aCallersOwnUserAgentAndLanguageAreKept() async throws {
+        let server = try LoopbackHTTPServer { _, _ in .init(status: 200, body: "{}") }
+        defer { server.stop() }
+
+        _ = try await withCpHTTP { http in
+            try await cpNoRedirectTransport(http)(Self.request(server.port, userAgent: "caller/1.0", language: "fr-CA"))
+        }
+
+        let head = try #require(server.heads.only)
+        #expect(Self.headerLines(head, "User-Agent") == ["caller/1.0"])
+        #expect(Self.headerLines(head, "Accept-Language") == ["fr-CA"])
+    }
+
+    @Test func aGzipReplyIsDecompressed() async throws {
+        let server = try LoopbackHTTPServer { _, _ in
+            .init(status: 200, headers: [("Content-Encoding", "gzip")], bytes: GzipFixtures.hello)
+        }
+        defer { server.stop() }
+
+        let (data, response) = try await withCpHTTP { http in try await cpNoRedirectTransport(http)(Self.request(server.port)) }
+
+        #expect(response.statusCode == 200)
+        #expect(String(decoding: data, as: UTF8.self) == #"{"hello":"hearth"}"#)
+        // The body handed back is the inflated one: no header still describes the compressed bytes.
+        #expect(response.value(forHTTPHeaderField: "Content-Encoding") == nil)
+        #expect(response.value(forHTTPHeaderField: "Content-Length") == nil)
+    }
+
+    @Test func aGzipReplyThatInflatesOverTheCapIsRefused() async throws {
+        // 1052 bytes on the wire, 1 MB + 1 once inflated.
+        let server = try LoopbackHTTPServer { _, _ in
+            .init(status: 200, headers: [("Content-Encoding", "gzip")], bytes: GzipFixtures.overTheCap)
+        }
+        defer { server.stop() }
+
+        try await withCpHTTP { http in
+            await #expect(throws: CpNoRedirectTransportError.replyTooLarge) {
+                _ = try await cpNoRedirectTransport(http)(Self.request(server.port))
+            }
+        }
+    }
+}
+
+/// gzip bodies made with Python's `gzip.compress(..., mtime=0)`.
+enum GzipFixtures {
+    /// `{"hello":"hearth"}`
+    static let hello = [UInt8](Data(base64Encoded: "H4sIAAAAAAACE6tWykjNyclXsgLSiUUlGUq1AAIy9EYSAAAA")!)
+    /// 1,048,577 × "a" (`CpNoRedirect.maxReplyBytes + 1`), compresslevel 9.
+    static let overTheCap = [UInt8](Data(base64Encoded: "H4sIAAAAAAACE+3BMQEAAADCoKzrX8IQvkAB"
+        + String(repeating: "A", count: 1353) + "JwGBWNrVgEAEAA=")!)
 }
 
 private final class CallDoneFlag: @unchecked Sendable {

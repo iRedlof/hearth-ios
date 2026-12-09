@@ -1,0 +1,176 @@
+import Foundation
+import HearthCore
+
+/// One offer an accept or snooze was sent for during the run (confirmed or not), by the parts of
+/// the offer that do not change between readings: its charger, port and start (never the token,
+/// which ChargePoint issues anew at every read). Auto never sends the same action for a matching
+/// offer again, whatever phases come between (`matches`).
+public struct AnsweredOffer: Codable, Sendable, Equatable {
+    /// `accept` or `snooze`.
+    public let action: String
+    public let deviceId: Int64?
+    public let port: Int?
+    public let startMs: Int64?
+    /// When an answer that names no start stops matching (an owner answer copied into a run, or
+    /// the offer showing when that answer could not be read); nil: for the whole run.
+    public let until: Date?
+
+    static let actions: Set<String> = ["accept", "snooze"]
+    /// At most this many are kept (the oldest go first).
+    static let limit = 32
+
+    public init(action: String, identity: CpObservedIdentity, until: Date? = nil) {
+        self.action = action
+        deviceId = identity.deviceID
+        port = identity.port
+        startMs = identity.startMs
+        self.until = until
+    }
+
+    /// `offer` with its own expiry.
+    init(action: String, offer: AnsweredOffer, until: Date?) {
+        self.action = action
+        deviceId = offer.deviceId
+        port = offer.port
+        startMs = offer.startMs
+        self.until = until
+    }
+
+    /// Whether `identity` may be this offer: every part both know is the same. A part either one
+    /// lacks (an offer shown without its window, say) cannot tell them apart, so it matches; an
+    /// answer that names no start matches only until its `until` (at `now`, when given).
+    public func matches(_ action: String, _ identity: CpObservedIdentity, at now: Date? = nil) -> Bool {
+        if startMs == nil, let until, let now, now > until { return false }
+        func same<T: Equatable>(_ a: T?, _ b: T?) -> Bool { a == nil || b == nil || a == b }
+        return action == self.action && same(deviceId, identity.deviceID) && same(port, identity.port)
+            && same(startMs, identity.startMs)
+    }
+}
+
+/// The run the brain owns, in `/data/run.json` (0600, kept in backups): the shared engine's
+/// `CpRun` in its wire form (`cpRunToWire`, as the iPhone keeps it), plus who started it.
+/// No file means no run. A damaged, unreadable or newer file also means no run, so Auto is off
+/// (`BrainRuntime.loadSettingsAndRun`): the next read shows the waitlist as seen, and nothing
+/// acts on it.
+public struct RunRecord: Codable, Sendable, Equatable {
+    static let currentVersion = 1
+
+    /// `cpRunToWire` of the run; always one `cpRunFromWire` reads back exactly.
+    public let runWire: String
+    public let startedAt: Date
+    /// Who started the run: a request source (`StoreVocabulary.sources`).
+    public let source: String
+    /// The initiating device (the snapshot's `runDevice`); nil when not known.
+    public let device: String?
+    /// The offers this run already sent an accept or snooze for (`AnsweredOffer`), oldest first.
+    public let answered: [AnsweredOffer]
+
+    public init(run: CpRun, startedAt: Date, source: String, device: String?, answered: [AnsweredOffer] = []) {
+        runWire = cpRunToWire(run)
+        self.startedAt = startedAt
+        self.source = source
+        self.device = device
+        self.answered = Array(answered.suffix(AnsweredOffer.limit))
+    }
+
+    /// The same run with `run` as its engine run.
+    func with(run: CpRun) -> RunRecord {
+        RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered)
+    }
+
+    /// The same run with `offer` answered too.
+    func answering(_ offer: AnsweredOffer) -> RunRecord {
+        RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered + [offer])
+    }
+
+    /// The same run without the newest `offer` (a step that, after all, sent nothing).
+    func unanswering(_ offer: AnsweredOffer) -> RunRecord {
+        var kept = answered
+        if let index = kept.lastIndex(of: offer) { kept.remove(at: index) }
+        return RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: kept)
+    }
+
+    /// Whether `action` was already sent for an offer that may be `identity`.
+    func hasAnswered(_ action: String, _ identity: CpObservedIdentity, at now: Date? = nil) -> Bool {
+        answered.contains { $0.matches(action, identity, at: now) }
+    }
+
+    /// The engine's run.
+    public var run: CpRun { cpRunFromWire(runWire) }
+
+    /// What makes the record unusable, or nil when it is sound. Names no contents.
+    var problem: String? {
+        // `cpRunFromWire` reads anything it cannot parse as a fresh, unarmed run: a wire that does
+        // not come back unchanged is not one the engine wrote.
+        if cpRunToWire(cpRunFromWire(runWire)) != runWire { return "not a run" }
+        if !StoreVocabulary.sources.contains(source) { return "unknown source" }
+        if let device, device.isEmpty { return "empty device" }
+        if answered.count > AnsweredOffer.limit || answered.contains(where: { !AnsweredOffer.actions.contains($0.action) }) {
+            return "bad answered offers"
+        }
+        return nil
+    }
+
+    private enum CodingKeys: String, CodingKey { case version, runWire, startedAt, source, device, answered }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        try KeptFileVersion.check(c.decode(Int.self, forKey: .version), current: Self.currentVersion)
+        runWire = try c.decode(String.self, forKey: .runWire)
+        startedAt = try c.decode(Date.self, forKey: .startedAt)
+        source = try c.decode(String.self, forKey: .source)
+        device = try c.decodeIfPresent(String.self, forKey: .device)
+        // A file from before answered offers were kept has none.
+        answered = try c.decodeIfPresent([AnsweredOffer].self, forKey: .answered) ?? []
+        if let problem { throw KeptFileError(description: problem) }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(Self.currentVersion, forKey: .version)
+        try c.encode(runWire, forKey: .runWire)
+        try c.encode(startedAt, forKey: .startedAt)
+        try c.encode(source, forKey: .source)
+        try c.encodeExplicitly(device, forKey: .device)
+        try c.encode(answered, forKey: .answered)
+    }
+}
+
+/// A run the brain refused to save (it would read back as damaged).
+public struct RunRecordInvalid: Error, Equatable, Sendable {
+    public let reason: String
+}
+
+/// The offer the owner sent an accept or snooze for while the brain had no run, in
+/// `/data/owner-answer.json` (0600; no secret): a run started before `until` counts it as
+/// answered, across a restart too. Dropped once a run has it, or once `until` has passed.
+public struct OwnerAnswer: Codable, Sendable, Equatable {
+    static let currentVersion = 1
+
+    public let answered: [AnsweredOffer]
+    /// The offer's deadline plus the late-accept grace (`CP_ACCEPT_LATE_GRACE_MS`).
+    public let until: Date
+
+    public init(answered: [AnsweredOffer], until: Date) {
+        self.answered = answered
+        self.until = until
+    }
+
+    private enum CodingKeys: String, CodingKey { case version, answered, until }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        try KeptFileVersion.check(c.decode(Int.self, forKey: .version), current: Self.currentVersion)
+        answered = try c.decode([AnsweredOffer].self, forKey: .answered)
+        until = try c.decode(Date.self, forKey: .until)
+        guard answered.count <= AnsweredOffer.limit, answered.allSatisfy({ AnsweredOffer.actions.contains($0.action) })
+        else { throw KeptFileError(description: "bad answered offers") }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(Self.currentVersion, forKey: .version)
+        try c.encode(answered, forKey: .answered)
+        try c.encode(until, forKey: .until)
+    }
+}

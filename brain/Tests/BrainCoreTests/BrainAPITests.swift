@@ -83,6 +83,8 @@ import Testing
         #expect(Set(step.keys) == DashboardSnapshot.stepKeys)
         #expect(step["detail"] is NSNull, "a missing optional is an explicit null")
         #expect(json["runDevice"] is NSNull)
+        // What this brain supports, so a client enables Auto only when the brain has it.
+        #expect(json["capabilities"] as? [String: Bool] == ["auto": true])
     }
 
     @Test func snapshotBeforeBootHasExplicitNulls() async throws {
@@ -97,10 +99,12 @@ import Testing
         let object = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
         #expect(Set(object.keys) == DashboardSnapshot.keys)
         for key in ["health", "spot", "sessionStart", "runDevice", "alert", "nextSignInAt", "signInHeldUntil",
-                    "storeProblem"] {
+                    "storeProblem", "location"] {
             #expect(object[key] is NSNull, "\(key) is an explicit null before boot")
         }
         #expect(object["clockSynced"] as? Bool == false)
+        #expect(object["watchOnly"] as? Bool == true, "before boot the brain is watch-only")
+        #expect((object["run"] as? [String: Any])?["active"] as? Bool == false)
         #expect((object["signIn"] as? [String: Any])?["lastSignIn"] is NSNull)
     }
 
@@ -120,18 +124,22 @@ import Testing
         #expect(snapshot.totals.week == .init(requests: 2, finished: 1, failed: 1, dropped: 0))
     }
 
-    @Test func nonSignInCommandIs409WatchOnly() async throws {
+    /// Before boot the brain is watch-only: every acting command is 409 watch-only and Auto is
+    /// 503 brain starting, whatever else the body holds; nothing is recorded or sent.
+    @Test func actingCommandsBeforeBootAre409WatchOnly() async throws {
         let h = try await APIHarness.make()
         defer { h.cleanup() }
-        let others = ["join", "leave", "accept", "snooze", "still", "done", "rejoin", "autoOn", "autoOff",
-                      "watchOnlyOn", "watchOnlyOff"]
+        let refusals = ["join": "watch-only", "leave": "watch-only", "accept": "watch-only",
+                        "snooze": "watch-only", "still": "watch-only", "done": "watch-only",
+                        "rejoin": "watch-only", "autoOn": "brain starting", "autoOff": "brain starting"]
         try await h.test { client in
-            for command in others {
+            for (command, error) in refusals {
                 let body = jsonBody(["command": command, "source": "dashboard", "requestId": UUID().uuidString])
                 try await client.execute(uri: "/v1/command", method: .post, headers: authorized(),
                                          body: body) { response in
-                    #expect(response.status == .conflict, "\(command)")
-                    #expect(response.text == #"{"error":"watch-only"}"#)
+                    #expect(response.status == (error == "brain starting" ? .serviceUnavailable : .conflict),
+                            "\(command)")
+                    #expect(response.text == #"{"error":"\#(error)"}"#, "\(command)")
                 }
             }
             try await client.execute(uri: "/v1/command", method: .post, headers: authorized(),
@@ -143,6 +151,25 @@ import Testing
         await h.runtime.runtime.tick()
         #expect(StubChargePoint.actions.allSatisfy { h.runtime.stub.count($0) == 0 })
         #expect(try await h.runtime.store.requests(filter: nil, limit: 50).isEmpty)
+    }
+
+    /// The credential words are logged, never posted: /v1/command answers them as unknown (400),
+    /// not as watch-only, and records nothing.
+    @Test func loggedOnlyWordsAreNotCommands() async throws {
+        let h = try await APIHarness.make()
+        defer { h.cleanup() }
+        try await h.test { client in
+            for command in ["saveCredentials", "forgetCredentials"] {
+                let body = jsonBody(["command": command, "source": "dashboard", "requestId": UUID().uuidString])
+                try await client.execute(uri: "/v1/command", method: .post, headers: authorized(),
+                                         body: body) { response in
+                    #expect(response.status == .badRequest, "\(command)")
+                    #expect(response.text == #"{"error":"Unknown command"}"#, "\(command)")
+                }
+            }
+        }
+        #expect(try await h.runtime.store.requests(filter: nil, limit: 50).isEmpty)
+        #expect(try await h.runtime.credentials.load()?.password == StubAccount.password, "nothing saved or forgotten")
     }
 
     @Test func signInCommandIs202AndRuns() async throws {
@@ -196,6 +223,8 @@ import Testing
             #expect(!everything.contains { $0.contains(secret) }, "never echoed or logged")
         }
         #expect(bodies.first?.contains(#""health":"signedIn""#) == true)
+        let requestsBody = try #require(bodies.count > 1 ? bodies[1] : nil, "the /v1/requests body")
+        #expect(requestsBody.contains(#""command":"saveCredentials""#), "the save is a request row on the wire")
 
         try await h.test { client in
             try await client.execute(uri: "/v1/credentials", method: .delete, headers: authorized()) { response in
@@ -203,6 +232,9 @@ import Testing
             }
         }
         #expect(try await h.runtime.credentials.load() == nil)
+        let rows = try await h.runtime.store.requests(filter: nil, limit: 10)
+        // Rows at one instant are ordered by id, so look the row up rather than take the first.
+        #expect(rows.contains { $0.command == "forgetCredentials" && $0.outcome == "finished" })
     }
 
     @Test func requestsFilterFailed() async throws {

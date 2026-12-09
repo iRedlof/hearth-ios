@@ -105,6 +105,7 @@ extension BrainRuntime {
         await record(result == .blocked
             ? .callBlocked(host: .login, name: "sign in", ms: ms)
             : .call(host: .login, name: "sign in", code: reply?.response.statusCode, ms: ms), at: now)
+        await recordCallStep(host: .login, name: "sign in", code: reply?.response.statusCode, ms: ms)
         let next = await drive(at: now) { $0.machine.result(result, attempt: attempt, at: now) }
         let adopted = await adoptSignIn(result, ids: signInIds, unless: next == .discardResult)
         if adopted { clearSignInAlert() }
@@ -162,6 +163,18 @@ extension BrainRuntime {
         } catch {
             await log.error("Could not save the session: \(error)")
             await record(.error("Session could not be saved"), at: clock.now())
+        }
+    }
+
+    /// Runs a rename or removal under /data. One whose only failure is the directory flush after
+    /// it has happened: that is a warning (it may not survive a power cut), not a failure. Any
+    /// other error is thrown.
+    func landed(_ name: String, _ change: () throws -> OwnerOnlyFile.WriteReport) async throws {
+        do {
+            await note(try change())
+        } catch BrainFileError.notFlushed(_, let code) {
+            await log.warning("\(name) is changed, but the data directory could not be flushed (errno \(code)); "
+                + "the change may not survive a power cut")
         }
     }
 

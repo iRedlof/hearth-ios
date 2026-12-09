@@ -7,7 +7,7 @@
 # - `init` is `true`: Docker's init (tini) is PID 1 and forwards the Supervisor's SIGTERM to the
 #   brain, which drains within about 9 s, inside the Supervisor's 10 s stop timeout.
 name: "Hearth Brain"
-version: "0.1.0"
+version: "0.2.2"
 slug: hearth_brain
 description: "Watches your ChargePoint waitlist for the Hearth app (watch-only)."
 url: "https://github.com/iRedlof/hearth-ios"
@@ -22,14 +22,19 @@ options:
   time_zone: "America/Los_Angeles"
   retention_days: 90
   log_level: info
+  active_read_seconds: 30
+  deadline_read_seconds: 5
 schema:
   time_zone: "match(^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$)"
   retention_days: "int(1,3650)"
   log_level: "list(debug|info|warning|error)"
+  active_read_seconds: "int(5,300)"
+  deadline_read_seconds: "int(2,60)"
 # The ChargePoint password and session, the shared secret and the event database stay out of
 # backups. signin.json (the sign-in attempt history behind the 5-per-hour lockout guard) and
 # device.json (the brain's stable device id) are kept in, so a restore cannot reset the guard
-# or make ChargePoint see a new device.
+# or make ChargePoint see a new device. settings.json (watch-only, location, accept mode, alerts)
+# and run.json (the brain's run) hold no secret and are kept in too (BrainSettingsTests checks).
 backup_exclude:
   - "credentials.json"
   - "credentials.json.tmp-*"

@@ -2,7 +2,8 @@ import Foundation
 
 /// The ChargePoint hosts the brain talks to. Each host's 401 is its own kind of logout (spec §5.2).
 public enum CpHost: String, Sendable, Codable {
-    case map, account, portal, login
+    /// `driver`: the driver API's charging session detail (the phone view's charging numbers).
+    case map, account, portal, login, driver
 }
 
 /// What the dashboard shows about the ChargePoint sign-in.

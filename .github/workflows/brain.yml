@@ -6,8 +6,9 @@ name: Hearth Brain
 # policy, Home Assistant client) that HearthKit re-exports and `brain/` links by path
 # (`.package(path: "../HearthCore")`). It must keep building and passing its tests on Linux, so
 # any change to it, to HearthKit (which could pull UI code back into it) or to brain/ runs these
-# jobs. `brain-test` runs the brain/ package tests (BrainCore), including the loopback proof that
-# the sign-in transport never follows a redirect on Linux Foundation, and the SQLite event store.
+# jobs. `brain-test` runs the brain/ package tests (BrainCore), including the loopback proofs that
+# the ChargePoint transport (AsyncHTTPClient) never follows a redirect and survives 200 randomly
+# cancelled calls on Linux, and the SQLite event store.
 # SQLite.swift is built with its SwiftToolchainCSQLite trait (SQLite compiled from source), so no
 # libsqlite3-dev is needed.
 #

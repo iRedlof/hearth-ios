@@ -1,4 +1,4 @@
-"""The four allowlisted views that proxy to the add-on."""
+"""The six allowlisted views that proxy to the add-on."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 from aiohttp import ClientConnectionError
 from homeassistant.auth.const import GROUP_ID_USER
 from homeassistant.auth.models import TOKEN_TYPE_SYSTEM, User
-from homeassistant.config_entries import ConfigEntryDisabler
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
@@ -20,10 +20,12 @@ from .helpers import (
     COMMAND_URL,
     CREDENTIALS_URL,
     EMAIL,
+    LOCATIONS_URL,
     PASSWORD,
     REQUEST_ID,
     REQUESTS_URL,
     SECRET,
+    SETTINGS_URL,
     SNAPSHOT_URL,
     AiohttpClientMocker,
     MockConfigEntry,
@@ -37,6 +39,8 @@ from .helpers import (
 UNREACHABLE = {"error": "brain unreachable"}
 COMMAND = {"command": "signIn", "source": "dashboard", "requestId": REQUEST_ID}
 CREDENTIALS = {"email": EMAIL, "password": PASSWORD}
+LOCATION_ID = "loc-0123456789abcdef"
+SETTINGS = {"location": {"id": LOCATION_ID}, "acceptMode": "rightAway"}
 
 # (method, view path, upstream URL, JSON body)
 ROUTES: list[tuple[str, str, str, dict[str, Any] | None]] = [
@@ -45,6 +49,8 @@ ROUTES: list[tuple[str, str, str, dict[str, Any] | None]] = [
     ("post", "/api/hearth_brain/command", COMMAND_URL, COMMAND),
     ("post", "/api/hearth_brain/credentials", CREDENTIALS_URL, CREDENTIALS),
     ("delete", "/api/hearth_brain/credentials", CREDENTIALS_URL, None),
+    ("get", "/api/hearth_brain/locations", LOCATIONS_URL, None),
+    ("put", "/api/hearth_brain/settings", SETTINGS_URL, SETTINGS),
 ]
 
 
@@ -163,6 +169,7 @@ async def test_view_proxies_command(
     hass: HomeAssistant, hass_client: Any, loaded: AiohttpClientMocker
 ) -> None:
     loaded.post(COMMAND_URL, status=202, json={"requestId": REQUEST_ID})
+    loaded.get(SNAPSHOT_URL, json=snapshot())
     client = await hass_client()
 
     response = await client.post("/api/hearth_brain/command", json=COMMAND)
@@ -344,7 +351,10 @@ async def test_no_view_ever_logs_the_bearer(
         for method, path, url, body in ROUTES:
             loaded.clear_requests()
             loaded.request(method, url, **outcome)
+            # An accepted command or settings change polls the snapshot straight after.
+            loaded.get(SNAPSHOT_URL, json=snapshot())
             await call(client, method, path, body)
+            await hass.async_block_till_done()
 
     assert_never_logged(caplog, SECRET, PASSWORD, EMAIL)
 
@@ -406,3 +416,237 @@ async def test_views_answer_503_when_the_entry_is_disabled_or_removed(
     assert response.status == 503
     assert await response.json() == UNREACHABLE
     assert aioclient_mock.call_count == 0
+
+
+LOCATIONS = {
+    "locations": [
+        {
+            "id": LOCATION_ID,
+            "name": "MG",
+            "address": "1 Main St",
+            "chargers": 4,
+            "deviceIds": [1, 2, 3, 4],
+            "bounds": {"neLat": 1.0, "neLon": 2.0, "swLat": 0.5, "swLon": 1.5},
+        }
+    ]
+}
+SETTINGS_REPLY = {
+    "watchOnly": True,
+    "location": {"name": "MG", "address": "1 Main St", "chargers": 4},
+    "acceptMode": "rightAway",
+    "alerts": {"offer": True, "accepted": True, "snoozed": True, "second": True, "move": True},
+}
+
+
+def snapshot_calls(mock: AiohttpClientMocker) -> int:
+    return sum(1 for call_ in mock.mock_calls if str(call_[1]) == SNAPSHOT_URL)
+
+
+async def test_view_proxies_locations_with_only_lat_and_lon(
+    hass: HomeAssistant, hass_client: Any, loaded: AiohttpClientMocker
+) -> None:
+    loaded.get(LOCATIONS_URL, json=LOCATIONS)
+    client = await hass_client()
+
+    response = await client.get(
+        "/api/hearth_brain/locations", params={"lat": "37.39", "lon": "-122.03", "x": "y"}
+    )
+
+    assert response.status == 200
+    assert await response.json() == LOCATIONS
+    assert response.headers["Cache-Control"] == "no-store"
+    method, url, _, _ = loaded.mock_calls[0]
+    assert method.lower() == "get"
+    assert dict(url.query) == {"lat": "37.39", "lon": "-122.03"}
+    assert bearer_of(loaded.mock_calls[0]) == f"Bearer {SECRET}"
+    # A search changes nothing: no refresh.
+    await hass.async_block_till_done()
+    assert snapshot_calls(loaded) == 0
+
+
+async def test_view_proxies_settings_and_refreshes_the_entities(
+    hass: HomeAssistant, hass_client: Any, loaded: AiohttpClientMocker
+) -> None:
+    loaded.put(SETTINGS_URL, json=SETTINGS_REPLY)
+    loaded.get(SNAPSHOT_URL, json=snapshot(health="retrying"))
+    client = await hass_client()
+
+    response = await client.put("/api/hearth_brain/settings", json=SETTINGS)
+    await hass.async_block_till_done()
+
+    assert response.status == 200
+    assert await response.json() == SETTINGS_REPLY
+    method, url, data, _ = loaded.mock_calls[0]
+    assert method.lower() == "put"
+    assert str(url) == SETTINGS_URL
+    assert json.loads(data) == SETTINGS
+    assert bearer_of(loaded.mock_calls[0]) == f"Bearer {SECRET}"
+    assert snapshot_calls(loaded) == 1
+    health = hass.states.get("sensor.hearth_brain_health")
+    assert health is not None
+    assert health.state == "retrying"
+
+
+async def test_an_accepted_command_refreshes_the_entities_at_once(
+    hass: HomeAssistant, hass_client: Any, loaded: AiohttpClientMocker
+) -> None:
+    loaded.post(COMMAND_URL, status=202, json={"requestId": REQUEST_ID})
+    loaded.get(SNAPSHOT_URL, json=snapshot(spot=None))
+    client = await hass_client()
+
+    response = await client.post("/api/hearth_brain/command", json=COMMAND)
+    await hass.async_block_till_done()
+
+    assert response.status == 202
+    assert snapshot_calls(loaded) == 1
+    waitlist = hass.states.get("sensor.hearth_brain_waitlist")
+    assert waitlist is not None
+    assert waitlist.state == "Not in line"
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "url", "body"),
+    [
+        ("post", "/api/hearth_brain/command", COMMAND_URL, COMMAND),
+        ("put", "/api/hearth_brain/settings", SETTINGS_URL, SETTINGS),
+    ],
+)
+async def test_a_refused_change_does_not_refresh(
+    hass: HomeAssistant,
+    hass_client: Any,
+    loaded: AiohttpClientMocker,
+    method: str,
+    path: str,
+    url: str,
+    body: dict[str, Any],
+) -> None:
+    loaded.request(method, url, status=409, json={"error": "watch-only"})
+    client = await hass_client()
+
+    response = await call(client, method, path, body)
+    await hass.async_block_till_done()
+
+    assert response.status == 409
+    assert snapshot_calls(loaded) == 0
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (400, {"error": "watchOnly is changed only by the watchOnlyOn and watchOnlyOff commands"}),
+        (409, {"error": "unknown-location"}),
+        (409, {"error": "run-active"}),
+        (503, {"error": "brain starting"}),
+    ],
+)
+async def test_settings_refusals_pass_through(
+    hass: HomeAssistant,
+    hass_client: Any,
+    loaded: AiohttpClientMocker,
+    status: int,
+    body: dict[str, str],
+) -> None:
+    loaded.put(SETTINGS_URL, status=status, json=body)
+    client = await hass_client()
+
+    response = await client.put("/api/hearth_brain/settings", json={"watchOnly": False})
+
+    assert response.status == status
+    assert await response.json() == body
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (400, {"error": "lat must be a number from -90 to 90"}),
+        (429, {"error": "A search is already running; try again shortly"}),
+        (502, {"error": "chargepoint unavailable"}),
+    ],
+)
+async def test_locations_refusals_pass_through(
+    hass: HomeAssistant,
+    hass_client: Any,
+    loaded: AiohttpClientMocker,
+    status: int,
+    body: dict[str, str],
+) -> None:
+    loaded.get(LOCATIONS_URL, status=status, json=body)
+    client = await hass_client()
+
+    response = await client.get("/api/hearth_brain/locations", params={"lat": "x", "lon": "0"})
+
+    assert response.status == status
+    assert await response.json() == body
+
+
+@pytest.mark.parametrize(
+    ("status", "reply"),
+    [
+        (502, {"json": {"error": "upstream said something else"}}),
+        (502, {"text": "<html>proxy</html>"}),
+        (503, {"json": {"error": "brain starting", "detail": "extra"}}),
+        (503, {"text": "Service Unavailable"}),
+    ],
+)
+async def test_other_brain_outages_are_a_brain_error(
+    hass: HomeAssistant,
+    hass_client: Any,
+    loaded: AiohttpClientMocker,
+    status: int,
+    reply: dict[str, Any],
+) -> None:
+    """Only the brain's exact outage reasons pass through; anything else is a 502."""
+    loaded.get(LOCATIONS_URL, status=status, **reply)
+    client = await hass_client()
+
+    response = await client.get("/api/hearth_brain/locations", params={"lat": "0", "lon": "0"})
+
+    assert response.status == 502
+    assert await response.json() == {"error": "brain error"}
+
+
+async def test_an_accepted_change_while_the_entry_retries_does_not_refresh(
+    hass: HomeAssistant,
+    hass_client: Any,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """The entry waits to retry (the first poll failed): its own retry polls, not the view."""
+    aioclient_mock.get(SNAPSHOT_URL, exc=TimeoutError())
+    entry = make_entry([hass_admin_user.id])
+    await setup_entry(hass, entry)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(COMMAND_URL, status=202, json={"requestId": REQUEST_ID})
+    client = await hass_client()
+
+    response = await client.post("/api/hearth_brain/command", json=COMMAND)
+    await hass.async_block_till_done()
+
+    assert response.status == 202
+    assert snapshot_calls(aioclient_mock) == 0
+
+
+async def test_settings_and_locations_never_log_the_body_or_the_bearer(
+    hass: HomeAssistant,
+    hass_client: Any,
+    loaded: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = await hass_client()
+    for outcome in (
+        {"status": 200, "json": SETTINGS_REPLY},
+        {"status": 409, "json": {"error": "unknown-location"}},
+        {"status": 500, "text": f"{LOCATION_ID} Bearer {SECRET}"},
+        {"exc": ClientConnectionError(f"{LOCATION_ID} Bearer {SECRET}")},
+    ):
+        loaded.clear_requests()
+        loaded.put(SETTINGS_URL, **outcome)
+        loaded.get(LOCATIONS_URL, **outcome)
+        loaded.get(SNAPSHOT_URL, json=snapshot())
+        await client.put("/api/hearth_brain/settings", json=SETTINGS)
+        await client.get("/api/hearth_brain/locations", params={"lat": "1", "lon": "2"})
+        await hass.async_block_till_done()
+
+    assert_never_logged(caplog, SECRET, LOCATION_ID)

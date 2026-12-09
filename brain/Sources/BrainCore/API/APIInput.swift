@@ -6,19 +6,32 @@ import Hummingbird
 struct InputRefusal: Error {
     let status: HTTPResponse.Status
     let message: String
+    /// The note a logged refusal carries, when it differs from `message`.
+    var note: String?
 
-    static func bad(_ message: String) -> InputRefusal { InputRefusal(status: .badRequest, message: message) }
+    static func bad(_ message: String, note: String? = nil) -> InputRefusal {
+        InputRefusal(status: .badRequest, message: message, note: note)
+    }
     static let tooLarge = InputRefusal(status: .contentTooLarge, message: "The request body is too large")
 }
 
-/// A parsed `POST /v1/command` body. `command` is always a known `CommandKind`; `source` and
-/// `requestId` are nil when they are missing or invalid (`problem` says which), so the watch-only
-/// refusal can be given for any known command first.
+/// A parsed `POST /v1/command` body. `kind` is always a word in `StoreVocabulary.postable`.
+/// `problem` names the first invalid or missing field (`source`, `requestId`, `minutes`,
+/// `target`); the other fields are then not to be used. It is kept apart so the 409 refusals
+/// (watch-only, not yet) can be given for any postable command first.
 struct CommandInput {
-    let command: String
+    let kind: BrainCommandKind
     let source: BrainRequestSource?
     let requestId: UUID?
+    let minutes: Int?
+    let target: CommandTarget?
     let problem: String?
+
+    /// The command to run; nil while `problem` stands.
+    var command: BrainCommand? {
+        guard problem == nil, let source, let requestId else { return nil }
+        return BrainCommand(requestId: requestId, source: source, kind: kind, minutes: minutes, target: target)
+    }
 }
 
 /// Reads and validates request bodies (carry-forward items 11 and 12). Bodies are capped at
@@ -34,14 +47,20 @@ enum APIInput {
         case .failure(let refused): return .failure(refused)
         case .success(let value): object = value
         }
-        guard let command = object["command"] as? String else { return .failure(.bad("command is required")) }
-        guard StoreVocabulary.titles[command] != nil else { return .failure(.bad("Unknown command")) }
+        guard let word = object["command"] as? String else { return .failure(.bad("command is required")) }
+        guard StoreVocabulary.postable.contains(word), let kind = BrainCommandKind(rawValue: word) else {
+            return .failure(.bad("Unknown command"))
+        }
         let source = (object["source"] as? String).flatMap(BrainRequestSource.init(rawValue:))
             .flatMap { BrainAPIPolicy.commandSources.contains($0) ? $0 : nil }
         let requestId = (object["requestId"] as? String).flatMap(UUID.init(uuidString:))
+        let minutes = commandMinutes(object["minutes"], kind: kind)
+        let target = commandTarget(object["target"], kind: kind)
         let problem = source == nil ? "source must be iphone or dashboard"
-            : requestId == nil ? "requestId must be a UUID" : nil
-        return .success(CommandInput(command: command, source: source, requestId: requestId, problem: problem))
+            : requestId == nil ? "requestId must be a UUID"
+            : minutes.problem ?? target.problem
+        return .success(CommandInput(kind: kind, source: source, requestId: requestId, minutes: minutes.value,
+                                     target: target.value, problem: problem))
     }
 
     static func credentials(from request: Request) async -> Result<CpCredentials, InputRefusal> {
@@ -75,7 +94,7 @@ enum APIInput {
     }
 
     /// The body as a JSON object, at most `maxBodyBytes`.
-    private static func jsonObject(_ request: Request) async -> Result<[String: Any], InputRefusal> {
+    static func jsonObject(_ request: Request) async -> Result<[String: Any], InputRefusal> {
         let buffer: ByteBuffer
         do {
             buffer = try await request.body.collect(upTo: BrainAPIPolicy.maxBodyBytes)

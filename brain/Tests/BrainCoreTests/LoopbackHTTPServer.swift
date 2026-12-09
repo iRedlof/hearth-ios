@@ -5,9 +5,10 @@ import Glibc
 import Darwin
 #endif
 
-/// A tiny HTTP/1.1 server on 127.0.0.1 with an OS-picked port, for proving what a real URLSession
-/// transport sends over the wire (Linux and macOS). One connection at a time, `Connection: close`.
-/// It records the path of every request it receives, so a test can see whether a redirect was followed.
+/// A tiny HTTP/1.1 server on 127.0.0.1 with an OS-picked port, for proving what a real transport
+/// sends over the wire (Linux and macOS). One connection at a time (or, `concurrent`, each on its
+/// own thread), `Connection: close`. It records the path of every request it receives, so a test
+/// can see whether a redirect was followed.
 final class LoopbackHTTPServer: @unchecked Sendable {
     struct Reply: Sendable {
         var status: Int
@@ -17,11 +18,14 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         var delay: TimeInterval = 0
         /// When set, the body is written one byte at a time, this many seconds apart.
         var trickle: TimeInterval?
+        /// When set, sent as the body instead of `body` (binary, e.g. gzip).
+        var bytes: [UInt8]?
     }
 
     let port: UInt16
     private let listener: Int32
     private let route: @Sendable (_ path: String, _ port: UInt16) -> Reply
+    private let concurrent: Bool
     private let lock = NSLock()
     private var seen: [String] = []
     private var seenHeads: [String] = []
@@ -29,7 +33,7 @@ final class LoopbackHTTPServer: @unchecked Sendable {
     private var stopped = false
     private let finished = DispatchSemaphore(value: 0)
 
-    init(route: @escaping @Sendable (_ path: String, _ port: UInt16) -> Reply) throws {
+    init(concurrent: Bool = false, route: @escaping @Sendable (_ path: String, _ port: UInt16) -> Reply) throws {
         signal(SIGPIPE, SIG_IGN)
         #if canImport(Glibc)
         let fd = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
@@ -47,13 +51,14 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         var length = socklen_t(MemoryLayout<sockaddr_in>.size)
         let bound = withUnsafeMutablePointer(to: &addr) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
-                bind(fd, address, length) == 0 && listen(fd, 8) == 0 && getsockname(fd, address, &length) == 0
+                bind(fd, address, length) == 0 && listen(fd, concurrent ? 128 : 8) == 0 && getsockname(fd, address, &length) == 0
             }
         }
         guard bound else { close(fd); throw LoopbackError("bind/listen") }
         listener = fd
         port = UInt16(bigEndian: addr.sin_port)
         self.route = route
+        self.concurrent = concurrent
         Thread.detachNewThread { [self] in serve() }
     }
 
@@ -93,8 +98,12 @@ final class LoopbackHTTPServer: @unchecked Sendable {
             let connection = accept(listener, nil, nil)
             guard connection >= 0 else { continue }
             Self.limitBlocking(connection)
-            handle(connection)
-            close(connection)
+            if concurrent {
+                Thread.detachNewThread { [self] in handle(connection); close(connection) }
+            } else {
+                handle(connection)
+                close(connection)
+            }
         }
     }
 
@@ -142,6 +151,11 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         if reply.delay > 0 { Thread.sleep(forTimeInterval: reply.delay) }
         var text = "HTTP/1.1 \(reply.status) Test\r\n"
         for (name, value) in reply.headers { text += "\(name): \(value)\r\n" }
+        if let bytes = reply.bytes {
+            text += "Content-Length: \(bytes.count)\r\nConnection: close\r\n\r\n"
+            if write(connection, text) { write(connection, bytes: bytes) }
+            return
+        }
         text += "Content-Length: \(reply.body.utf8.count)\r\nConnection: close\r\n\r\n"
         guard let trickle = reply.trickle else { write(connection, text + reply.body); return }
         guard write(connection, text) else { return }
@@ -154,7 +168,11 @@ final class LoopbackHTTPServer: @unchecked Sendable {
     /// Send all of `text`; false once the peer has gone (or a send timed out).
     @discardableResult
     private func write(_ connection: Int32, _ text: String) -> Bool {
-        let bytes = Array(text.utf8)
+        write(connection, bytes: Array(text.utf8))
+    }
+
+    @discardableResult
+    private func write(_ connection: Int32, bytes: [UInt8]) -> Bool {
         var sent = 0
         while sent < bytes.count {
             let count = bytes[sent...].withUnsafeBytes { send(connection, $0.baseAddress, $0.count, 0) }

@@ -180,6 +180,58 @@ final class CpOwnedRuntimeTests: XCTestCase {
         }
     }
 
+    /// The catch path after an admitted mutation: a 401 or 403 answer to the mutation itself is a
+    /// refusal (nothing happened at ChargePoint), and any other non-2xx stays uncertain.
+    func testAdmittedAcceptAnswered403IsRefusedNotUncertain() async throws {
+        let (store, directory) = try configured()
+        let clock = CpFixtureClock()
+        let transport = CpRuntimeTransport()
+        transport.status = CpRuntimeTransport.offer
+        transport.mutationStatus = 403
+        let runtime = CpOwnedRuntime(store: store, directory: directory, transport: transport, now: { clock.now })
+        _ = try await runtime.refresh(runAuto: false)
+        _ = try await runtime.perform(origin: XCTUnwrap(store.snapshot(now: clock.now).renderedOrigin), action: .accept)
+        let current = try store.snapshot(now: clock.now)
+        XCTAssertEqual(transport.mutations, 1)
+        XCTAssertNil(current.operation, "A refusal clears the operation; it is not parked as uncertain")
+        XCTAssertEqual(current.ownershipFeedback, .unavailable)
+        XCTAssertEqual(current.lastAction?.outcome, cpActionOutcomeText(.refused(CP_REFUSED), action: .accept))
+        XCTAssertEqual(current.lastAction?.status, 403)
+        XCTAssertEqual(current.lastAction?.requestSent, true)
+    }
+
+    func testAdmittedJoinAnswered401IsRefusedNotUncertain() async throws {
+        let (store, directory) = try configured()
+        let clock = CpFixtureClock()
+        let transport = CpRuntimeTransport()
+        transport.status = CpRuntimeTransport.empty
+        transport.mutationStatus = 401
+        let runtime = CpOwnedRuntime(store: store, directory: directory, transport: transport, now: { clock.now })
+        _ = try await runtime.refresh(runAuto: false)
+        _ = try await runtime.perform(origin: XCTUnwrap(store.snapshot(now: clock.now).renderedOrigin), action: .join)
+        let current = try store.snapshot(now: clock.now)
+        XCTAssertEqual(transport.mutations, 1)
+        XCTAssertNil(current.operation, "Join's 401 means nothing was joined")
+        XCTAssertEqual(current.ownershipFeedback, .unavailable)
+        XCTAssertEqual(current.lastAction?.outcome,
+                       cpActionOutcomeText(.refused("ChargePoint replied 401"), action: .join))
+        XCTAssertEqual(current.lastAction?.status, 401)
+    }
+
+    func testAdmittedMutationAnsweredWithOtherFailureStatusStaysUncertain() async throws {
+        let (store, directory) = try configured()
+        let clock = CpFixtureClock()
+        let transport = CpRuntimeTransport()
+        transport.status = CpRuntimeTransport.offer
+        transport.mutationStatus = 500
+        let runtime = CpOwnedRuntime(store: store, directory: directory, transport: transport, now: { clock.now })
+        _ = try await runtime.refresh(runAuto: false)
+        _ = try await runtime.perform(origin: XCTUnwrap(store.snapshot(now: clock.now).renderedOrigin), action: .accept)
+        XCTAssertEqual(transport.mutations, 1)
+        XCTAssertEqual(try store.snapshot(now: clock.now).operation?.stage, .uncertain)
+        XCTAssertEqual(try store.snapshot(now: clock.now).ownershipFeedback, .noResponse)
+    }
+
     func testErrorBearingStopReceiptCannotEstablishACommandResult() async throws {
         let (store, directory) = try configured()
         let clock = CpFixtureClock()
@@ -288,12 +340,14 @@ private final class CpRuntimeTransport: CpOwnedTransport, @unchecked Sendable {
     private var reply = "{\"result\":true,\"response\":{\"success\":true}}"
     private var left: Int?
     private var ackStatus = 200
+    private var replyStatus = 200
     var status: String { get { lock.withLock { raw } } set { lock.withLock { raw = newValue } } }
     var failMutation: Bool { get { lock.withLock { failing } } set { lock.withLock { failing = newValue } } }
     var mutations: Int { lock.withLock { count } }
     var mutationBody: String { get { lock.withLock { reply } } set { lock.withLock { reply = newValue } } }
     var allowance: Int? { get { lock.withLock { left } } set { lock.withLock { left = newValue } } }
     var acknowledgementStatus: Int { get { lock.withLock { ackStatus } } set { lock.withLock { ackStatus = newValue } } }
+    var mutationStatus: Int { get { lock.withLock { replyStatus } } set { lock.withLock { replyStatus = newValue } } }
     func prepare(_ request: URLRequest) throws -> any CpPreparedRequest {
         let path = request.url!.path
         let mutates = path.hasSuffix("/join") || path.contains("V2") || path.hasSuffix("/leave") || path.hasSuffix("/stopSession")
@@ -309,7 +363,7 @@ private final class CpRuntimeTransport: CpOwnedTransport, @unchecked Sendable {
             body = object?["user_status"] != nil ? status : "{}"
         }
         return CpRuntimePrepared(url: request.url!, body: body, fail: mutates && failMutation,
-            status: path.hasSuffix("/ack") ? acknowledgementStatus : 200) { [self] in
+            status: path.hasSuffix("/ack") ? acknowledgementStatus : mutates ? mutationStatus : 200) { [self] in
             if mutates { lock.withLock { count += 1 } }
         }
     }

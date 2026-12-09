@@ -26,11 +26,19 @@ extension BrainRuntime {
         saved = await loadCredentials(at: now)
         let revision = await credentialsRevision(at: now)
         await loadSession(at: now)
+        await loadSettingsAndRun(at: now)
         let state = await loadSignInState(at: now, revision: revision)
+        if saved != nil, state.machine.health == .noCredentials || state.credentialsRevision != revision {
+            // Saved by an earlier process that stopped before applying them: session.json is the
+            // old details' account, never to be acted on; nor is its run.
+            await dropSessionOfOldCredentials()
+            await resetAccount()
+        }
         signInState = state
         signInTimer = state.machine.nextSignInAt
         await log.info("Booted: sign-in \(state.machine.health.rawValue), "
-            + "credentials \(saved == nil ? "not saved" : "saved"), session \(session.isLive ? "kept" : "none")")
+            + "credentials \(saved == nil ? "not saved" : "saved"), session \(session.isLive ? "kept" : "none"), "
+            + "watch-only \(settings.watchOnly ? "on" : "off"), run \(runRecord == nil ? "none" : "active")")
         if state.holdUntil == nil { await reconcile(at: now) }
     }
 
@@ -158,7 +166,9 @@ extension BrainRuntime {
             return state
         case .damaged(let reason):
             do {
-                try OwnerOnlyFile.moveAside(paths.signIn, to: paths.signInAside)
+                try await landed("signin.json") {
+                    try OwnerOnlyFile.moveAside(paths.signIn, to: paths.signInAside, directorySync: config.directorySync)
+                }
             } catch {
                 await log.error("Could not keep the damaged sign-in state aside: \(error)")
             }

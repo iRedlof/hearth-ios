@@ -21,13 +21,15 @@
   "options": {
     "step": {
       "init": {
-        "title": "Who may use Hearth Brain",
-        "description": "The people whose Home Assistant sign-in may read the brain, send it commands and set the ChargePoint password, from the Hearth app or the dashboard.",
+        "title": "Who may use Hearth Brain, and where its alerts go",
+        "description": "The people whose Home Assistant sign-in may read the brain, send it commands and set the ChargePoint password, from the Hearth app or the dashboard. Every brain alert is also a Home Assistant notification.",
         "data": {
-          "allowed_users": "Allowed people"
+          "allowed_users": "Allowed people",
+          "notify_service": "Also send alerts with"
         },
         "data_description": {
-          "allowed_users": "Admins and non-admins can be chosen. System users are never allowed."
+          "allowed_users": "Admins and non-admins can be chosen. System users are never allowed.",
+          "notify_service": "Optional: a notify service, such as your phone's mobile app, that gets each new alert's text. Leave it empty for notifications only."
         }
       }
     },
@@ -56,6 +58,21 @@
           },
           "joined_at": {
             "name": "In line since"
+          },
+          "run_active": {
+            "name": "Run active"
+          },
+          "run_state": {
+            "name": "Run state"
+          },
+          "run_deadline": {
+            "name": "Offer deadline"
+          },
+          "run_source": {
+            "name": "Run started from"
+          },
+          "run_auto": {
+            "name": "Auto armed"
           }
         }
       },

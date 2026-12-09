@@ -1,19 +1,136 @@
 import Foundation
+import HearthCore
 
-/// One accepted owner command. Phase 1 accepts only "Sign in now".
+/// The owner commands, by their wire names (`StoreVocabulary.postable`, ha-dashboard's
+/// `CommandKind`).
+public enum BrainCommandKind: String, Sendable, CaseIterable {
+    case signIn, join, leave, accept, snooze, rejoin, still, done, autoOn, autoOff, watchOnlyOn, watchOnlyOff
+
+    /// The ChargePoint action this command makes; nil for commands that act on the brain only.
+    public var action: CpOwnedAction? {
+        switch self {
+        case .join: .join
+        case .leave: .leave
+        case .accept: .accept
+        case .snooze: .snooze
+        case .rejoin: .unsnooze
+        case .still: .still
+        case .done: .done
+        case .signIn, .autoOn, .autoOff, .watchOnlyOn, .watchOnlyOff: nil
+        }
+    }
+
+    /// The commands that act on ChargePoint (every one is refused while watch-only is on).
+    public static let acting: [BrainCommandKind] = allCases.filter { $0.action != nil }
+
+    /// The commands that answer what the owner was shown, so they may name it (`CommandTarget`).
+    public static let targeted: Set<BrainCommandKind> = [.accept, .snooze, .rejoin, .still, .done]
+
+    /// Auto's commands: they arm or disarm the run, and call no ChargePoint endpoint.
+    public static let auto: Set<BrainCommandKind> = [.autoOn, .autoOff]
+
+    /// The owner's watch-only switch.
+    public static let watchOnly: Set<BrainCommandKind> = [.watchOnlyOn, .watchOnlyOff]
+}
+
+/// One part of a `CommandTarget`: left out (not checked: an older client, or too many station
+/// ids to name), `null` (ChargePoint named none, and must still name none), or a value (and
+/// ChargePoint must still name exactly it).
+public enum TargetPart<Value: Sendable & Equatable>: Sendable, Equatable {
+    case unchecked
+    case absent
+    case value(Value)
+
+    init(_ value: Value?) { self = value.map(TargetPart.value) ?? .absent }
+
+    func accepts(_ actual: Value?) -> Bool {
+        switch self {
+        case .unchecked: true
+        case .absent: actual == nil
+        case .value(let expected): actual == expected
+        }
+    }
+
+    /// The value, nil when absent or unchecked.
+    var given: Value? {
+        if case .value(let value) = self { return value }
+        return nil
+    }
+}
+
+/// What the dashboard or the iPhone showed when the owner pressed accept, snooze, rejoin, still
+/// or done: the waitlist phase, its chargers and the offer (the iPhone's `sameTargetKey`, without
+/// the parts a client is not shown: the deadline and the session). An action is sent only while
+/// ChargePoint still shows it.
+public struct CommandTarget: Sendable, Equatable {
+    /// At most this many station ids are accepted.
+    public static let maxStations = 50
+
+    public let phase: String
+    /// Sorted and unique; nil when not given (not checked).
+    public let stationIds: [Int64]?
+    /// The offered charger.
+    public let deviceId: TargetPart<Int64>
+    /// The offered port.
+    public let port: TargetPart<Int>
+    /// When the offer's window began (ms), which tells one offer of a charger from the next.
+    public let startMs: TargetPart<Int64>
+
+    public init(phase: String, stationIds: [Int64]? = nil, deviceId: TargetPart<Int64> = .unchecked,
+                port: TargetPart<Int> = .unchecked, startMs: TargetPart<Int64> = .unchecked) {
+        self.phase = phase
+        self.stationIds = stationIds.map { Array(Set($0)).sorted() }
+        self.deviceId = deviceId
+        self.port = port
+        self.startMs = startMs
+    }
+
+    /// Whether `identity` (the preflight read) is still what the owner was shown: the same phase,
+    /// and the same value (or the same absence) for each part the target names, as the iPhone's
+    /// `sameTargetKey` compares them.
+    public func matches(_ identity: CpObservedIdentity) -> Bool {
+        guard phase == identity.phase else { return false }
+        if let stationIds, stationIds != Array(Set(identity.stationIDs)).sorted() { return false }
+        return deviceId.accepts(identity.deviceID) && port.accepts(identity.port) && startMs.accepts(identity.startMs)
+    }
+}
+
+/// One accepted owner command.
 public struct BrainCommand: Sendable, Equatable {
+    /// The snooze lengths the owner can pick (Global Constraints).
+    public static let snoozeMinutes: Set<Int> = [15, 30, 60]
+
     public let requestId: UUID
     public let source: BrainRequestSource
+    public let kind: BrainCommandKind
+    /// `snooze` only: 15, 30 or 60.
+    public let minutes: Int?
+    /// What the owner was shown (`BrainCommandKind.targeted` only); nil from an older client.
+    public let target: CommandTarget?
+    /// Auto's own steps only (never from the wire): the offer decided on. The preflight must show
+    /// the very same offer (`sameTargetKey`, as the iPhone's `validatePreflight`), else nothing is
+    /// sent.
+    let offer: CpObservedIdentity?
 
-    public init(requestId: UUID, source: BrainRequestSource) {
+    public init(requestId: UUID, source: BrainRequestSource, kind: BrainCommandKind, minutes: Int? = nil,
+                target: CommandTarget? = nil) {
+        self.init(requestId: requestId, source: source, kind: kind, minutes: minutes, target: target, offer: nil)
+    }
+
+    init(requestId: UUID, source: BrainRequestSource, kind: BrainCommandKind, minutes: Int?,
+         target: CommandTarget?, offer: CpObservedIdentity?) {
         self.requestId = requestId
         self.source = source
+        self.kind = kind
+        self.minutes = minutes
+        self.target = target
+        self.offer = offer
     }
 }
 
 /// Hands commands the API accepted (202) to the runtime, one at a time, in order.
 ///
-/// Every command is already recorded in the event store (`BrainRuntime.acceptSignIn`) before it
+/// Every command is already recorded in the event store (`BrainRuntime.acceptCommand`) before it
 /// is queued, so a queued command shows as running, survives as `dropped` across a restart, and
 /// a replayed id is refused by the store, not by this queue's memory.
 ///
@@ -58,7 +175,11 @@ public actor CommandQueue {
         for await command in stream {
             guard !Task.isCancelled else { break }
             release()
-            await runtime.runSignIn(requestId: command.requestId)
+            switch command.kind {
+            case .signIn: await runtime.runSignIn(requestId: command.requestId)
+            case .watchOnlyOn, .watchOnlyOff: await runtime.runWatchOnly(command)
+            default: await runtime.runCommand(command)
+            }
         }
     }
 }

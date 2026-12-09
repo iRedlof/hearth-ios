@@ -1,9 +1,10 @@
 import Foundation
+import HearthCore
 
 // The API's wire shapes. `SnapshotJSON` has every key of ha-dashboard's `BrainSnapshot`
 // (src/pages/brain/brainTypes.ts), none renamed, plus `health`, `watchOnly`, `clockSynced`
-// (carry-forward item 5) and `alert`, `nextSignInAt`, `signInHeldUntil`, `storeProblem` (ruling
-// R17). Every optional is written as an explicit `null`, never left out; every date is ISO-8601
+// (carry-forward item 5), `alert`, `nextSignInAt`, `signInHeldUntil`, `storeProblem` (ruling
+// R17) and, from phase 2, `location`, `acceptMode`, `run`, `target` and `phone` (ruling R22; its `display` keeps HearthCore's own encoding). Every other optional is written as an explicit `null`, never left out; every date is ISO-8601
 // with the HA time zone's numeric offset (`2026-12-08T09:00:00-08:00`, `+00:00` in UTC, never
 // `Z`), set on the encoder by `BrainJSON.encoder(timeZone:)`; request ids are lowercase.
 
@@ -52,6 +53,8 @@ struct SnapshotJSON: Encodable {
     private enum CodingKeys: String, CodingKey {
         case now, spot, sessionStart, watchOnlySince, runDevice, totals, signIn, calls, requests
         case health, watchOnly, clockSynced, alert, nextSignInAt, signInHeldUntil, storeProblem
+        case location, acceptMode, run, phone, target
+        case capabilities
     }
 
     private struct Totals: Encodable {
@@ -71,14 +74,107 @@ struct SnapshotJSON: Encodable {
         try c.encode(dto.calls, forKey: .calls)
         try c.encode(dto.requests.map(RequestJSON.init), forKey: .requests)
         try c.encodeExplicitly(dto.health?.rawValue, forKey: .health)
-        // Phase 1 is watch-only: the brain never acts, so this is always true.
-        try c.encode(true, forKey: .watchOnly)
+        try c.encode(dto.settings.watchOnly, forKey: .watchOnly)
         try c.encode(dto.clockSynced, forKey: .clockSynced)
         // Owner-facing text, e.g. "Sign-in rejected — update the password" (ruling R17).
         try c.encodeExplicitly(dto.alert, forKey: .alert)
         try c.encodeExplicitly(dto.nextSignInAt, forKey: .nextSignInAt)
         try c.encodeExplicitly(dto.signInHeldUntil, forKey: .signInHeldUntil)
         try c.encodeExplicitly(dto.storeProblem, forKey: .storeProblem)
+        try c.encodeExplicitly(dto.settings.location.map(LocationJSON.init), forKey: .location)
+        try c.encode(dto.settings.acceptMode.rawValue, forKey: .acceptMode)
+        try c.encode(RunJSON(run: dto.run), forKey: .run)
+        try c.encodeExplicitly(dto.phone.map(PhoneJSON.init), forKey: .phone)
+        try c.encodeExplicitly(dto.target.map(TargetJSON.init), forKey: .target)
+        try c.encode(CapabilitiesJSON.current, forKey: .capabilities)
+    }
+}
+
+/// The current actionable entry, in the shape `POST /v1/command`'s `target` takes:
+/// `{"phase", "stationIds": [ids] | null, "deviceId": id | null, "port": n | null,
+/// "startMs": ms | null}`. A null `stationIds` is not checked (too many to name); a null
+/// `deviceId`, `port` or `startMs` means ChargePoint names none, and must still name none.
+struct TargetJSON: Encodable {
+    let target: CommandTarget
+
+    private enum CodingKeys: String, CodingKey { case phase, stationIds, deviceId, port, startMs }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(target.phase, forKey: .phase)
+        try c.encodeExplicitly(target.stationIds, forKey: .stationIds)
+        try encode(target.deviceId, forKey: .deviceId, in: &c)
+        try encode(target.port, forKey: .port, in: &c)
+        try encode(target.startMs, forKey: .startMs, in: &c)
+    }
+
+    /// An unchecked part is left out; an absent one is an explicit null.
+    private func encode<Value: Encodable>(_ part: TargetPart<Value>, forKey key: CodingKeys,
+                                          in c: inout KeyedEncodingContainer<CodingKeys>) throws {
+        switch part {
+        case .unchecked: break
+        case .absent: try c.encodeNil(forKey: key)
+        case .value(let value): try c.encode(value, forKey: key)
+        }
+    }
+}
+
+/// The phone view (ruling R22): `version` (1), `state` (HearthCore's `CpState` wire), `display`
+/// (HearthCore's `CpSnapshot`, in its own Codable shape: an unset optional is left out) and
+/// `observedAt`. The iPhone decodes `state` and `display` with HearthCore itself.
+struct PhoneJSON: Encodable {
+    let view: BrainPhoneView
+
+    private enum CodingKeys: String, CodingKey { case version, state, display, observedAt }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(BrainPhoneView.version, forKey: .version)
+        try c.encode(view.state, forKey: .state)
+        try c.encode(view.display, forKey: .display)
+        try c.encode(view.observedAt, forKey: .observedAt)
+    }
+}
+
+/// What this brain supports, so a client enables a control only when the brain has it. Older
+/// brains send no `capabilities`, which a client reads as none.
+struct CapabilitiesJSON: Encodable, Equatable {
+    /// Auto: `autoOn` / `autoOff` arm and disarm the run (Phase 2 Task 5).
+    let auto: Bool
+
+    static let current = CapabilitiesJSON(auto: true)
+}
+
+/// The saved location: what the card calls it (the owner's label, else ChargePoint's name), its
+/// full address and how many chargers it has.
+struct LocationJSON: Encodable {
+    let location: CpLocation
+
+    private enum CodingKeys: String, CodingKey { case name, address, chargers }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(location.title, forKey: .name)
+        try c.encode(location.fullAddress, forKey: .address)
+        try c.encode(location.deviceIds.count, forKey: .chargers)
+    }
+}
+
+/// The run: always present, `active` false and every other value an explicit null (or false)
+/// with no run.
+struct RunJSON: Encodable {
+    let run: RunStatus
+
+    private enum CodingKeys: String, CodingKey { case active, startedAt, source, state, deadline, auto }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(run.active, forKey: .active)
+        try c.encodeExplicitly(run.startedAt, forKey: .startedAt)
+        try c.encodeExplicitly(run.source, forKey: .source)
+        try c.encodeExplicitly(run.state, forKey: .state)
+        try c.encodeExplicitly(run.deadline, forKey: .deadline)
+        try c.encode(run.auto, forKey: .auto)
     }
 }
 

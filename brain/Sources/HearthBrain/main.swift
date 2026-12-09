@@ -2,9 +2,10 @@ import BrainCore
 import Foundation
 
 // The Hearth Brain add-on: reads /data, registers every secret before anything logs, wires the
-// runtime through `BrainRuntime.production` (the no-redirect ChargePoint transport and the wall
-// clock), publishes Supervisor discovery and serves the internal API on 0.0.0.0:8099 until the
-// Supervisor's SIGTERM. Exits 0 after a requested stop, 1 when it could not start or a part failed.
+// runtime through `BrainRuntime.production` (the no-redirect ChargePoint transport over one shared
+// HTTP client, and the wall clock), publishes Supervisor discovery and serves the internal API on
+// 0.0.0.0:8099 until the Supervisor's SIGTERM. Exits 0 after a requested stop, 1 when it could
+// not start or a part failed.
 
 let dataDirectory = URL(fileURLWithPath: "/data", isDirectory: true)
 let environment = ProcessInfo.processInfo.environment
@@ -37,7 +38,7 @@ do {
 }
 await registry.add(credentials: [secret.value])
 
-await log.info("Hearth Brain \(BrainVersion.current) starting (watch-only); time zone \(options.timeZone.identifier), "
+await log.info("Hearth Brain \(BrainVersion.current) starting; time zone \(options.timeZone.identifier), "
     + "retention \(options.retentionDays) days")
 for warning in optionWarnings { await log.warning(warning) }
 switch sweep {
@@ -67,21 +68,25 @@ do {
     await fail(BrainDataDirectory.cannotOpenLine(file: "brain.sqlite", error: error), log)
 }
 
+// The process's one HTTP client (ChargePoint and Supervisor discovery), made once nothing above
+// can fail. BrainServer shuts it down after every part of the brain has stopped.
+let http = CpHTTPClient()
 let runtime = BrainRuntime.production(
     store: store,
     credentials: CredentialStore(path: dataDirectory.appendingPathComponent("credentials.json"), secrets: registry),
     udid: identity.udid,
     secrets: registry,
+    http: http,
     config: BrainRuntimeConfig(dataDirectory: dataDirectory, timeZone: options.timeZone,
                                retentionDays: options.retentionDays, logLevel: options.logLevel,
-                               watchOnlySince: identity.createdAt))
+                               watchOnlySince: identity.createdAt, runCadence: options.runCadence))
 
 let discovery = SupervisorDiscovery.fromEnvironment(environment, host: BrainHost.containerName(),
-                                                    secret: secret.value, log: log)
+                                                    secret: secret.value, http: http, log: log)
 if discovery == nil {
     await log.warning("No \(SupervisorDiscovery.tokenVariable): not running under the Supervisor, so no discovery")
 }
 
 let code = await BrainServer(runtime: runtime, store: store, secret: secret.value, log: log,
-                             timeZone: options.timeZone, discovery: discovery).run()
+                             timeZone: options.timeZone, discovery: discovery, http: http).run()
 exit(code)

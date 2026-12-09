@@ -72,8 +72,7 @@ public struct CpOwnedHTTP: Sendable {
                     throw CpFeedback.detailsChanged
                 }
                 guard (200..<300).contains(response.statusCode) else {
-                    throw HaError(response.statusCode == 403 ? CP_REFUSED : "ChargePoint replied \(response.statusCode)",
-                        code: response.statusCode, host: host)
+                    throw HaError(cpReplyStatusMessage(response.statusCode), code: response.statusCode, host: host)
                 }
                 try Task.checkCancellation()
                 guard let body = String(data: data, encoding: .utf8) else { throw CpObservationError.malformed }

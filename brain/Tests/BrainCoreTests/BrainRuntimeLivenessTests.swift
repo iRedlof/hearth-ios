@@ -65,7 +65,8 @@ import Testing
 
         await h.runFor(10 * 60)
 
-        #expect(h.stub.requests.map(\.kind).prefix(4) == [.login, .userStatus, .inlineStatus, .profile])
+        // The offer's snoozes left are read for the phone view (ruling R22).
+        #expect(h.stub.requests.map(\.kind).prefix(5) == [.login, .userStatus, .inlineStatus, .snoozeDetail, .profile])
         #expect(h.stub.count(.inlineStatus) == h.stub.count(.userStatus))
         #expect(try h.count("SELECT COUNT(*) FROM events WHERE kind = 'call' AND host = 'account'") == 3)
         #expect(await h.runtime.snapshot().spot?.position == 3)
@@ -92,10 +93,12 @@ import Testing
         defer { h.cleanup() }
 
         await h.runFor(5 * 60 + 1) // the boot read, then +5 min in line: the session is 5 min old
-        #expect(h.stub.requests.map(\.kind) == [.login, .userStatus, .profile, .userStatus, .inlineStatus])
+        #expect(h.stub.requests.map(\.kind) == [.login, .userStatus, .profile, .userStatus, .inlineStatus,
+                                                 .snoozeDetail])
         #expect(try h.count("SELECT COUNT(*) FROM events WHERE kind = 'logout' AND host = 'account'") == 1)
 
         await h.runFor(5 * 60)
+        // The offer's snoozes left were read once, with the first reading of it (ruling R22).
         #expect(h.stub.requests.map(\.kind).suffix(3) == [.userStatus, .login, .inlineStatus])
         let inline = try #require(h.stub.requests(.inlineStatus).last)
         #expect(inline.cookie?.contains("coulomb_sess=\(StubChargePoint.coulomb(2))") == true)

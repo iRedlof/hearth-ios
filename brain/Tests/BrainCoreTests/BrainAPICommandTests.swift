@@ -155,6 +155,128 @@ import Testing
     }
 }
 
+/// `watchOnlyOn` / `watchOnlyOff`: through `setWatchOnly`, applied before the 202, logged as
+/// request rows; off needs the brain booted and signed in.
+@Suite struct BrainAPIWatchOnlyTests {
+    private func post(_ h: APIHarness, _ word: String, id: UUID = UUID()) async throws
+        -> (HTTPResponse.Status, String) {
+        let buffer = jsonBody(["command": word, "source": "dashboard", "requestId": id.uuidString])
+        return try await h.test { client in
+            try await client.execute(uri: "/v1/command", method: .post, headers: authorized(),
+                                     body: buffer) { ($0.status, $0.text) }
+        }
+    }
+
+    private func row(_ h: APIHarness, _ id: UUID) async throws -> RequestRow {
+        try #require(try await h.runtime.store.requests(filter: nil, limit: 50).first { $0.id == id })
+    }
+
+    @Test func offThenOnChangeTheSettingsAndAreLogged() async throws {
+        let h = try await APIHarness.make()
+        defer { h.cleanup() }
+        await h.runtime.runtime.tick() // booted and signed in
+        let off = UUID()
+        let (status, text) = try await post(h, "watchOnlyOff", id: off)
+        #expect(status == .accepted)
+        #expect(text == #"{"requestId":"\#(off.uuidString.lowercased())"}"#)
+        #expect(await h.runtime.runtime.settings.watchOnly == false, "applied before the reply")
+        let offRow = try await row(h, off)
+        #expect(offRow.command == "watchOnlyOff" && offRow.outcome == "finished")
+        #expect(offRow.note == "Watch-only is off; the brain acts when asked")
+        #expect(await h.runtime.runtime.snapshot().settings.watchOnly == false)
+        let saved = try JSONDecoder().decode(BrainSettings.self, from: Data(contentsOf: h.runtime.file("settings.json")))
+        #expect(saved.watchOnly == false)
+
+        let on = UUID()
+        #expect(try await post(h, "watchOnlyOn", id: on).0 == .accepted)
+        #expect(await h.runtime.runtime.settings.watchOnly)
+        #expect(try await row(h, on).note == "Watch-only is on; the brain won't act on ChargePoint")
+        #expect(h.allLogs.contains { $0.contains("watchOnlyOn \(on.uuidString.lowercased()) from dashboard") })
+        #expect(try await post(h, "join").0 == .conflict, "acting is refused again")
+    }
+
+    @Test func replayedWatchOnlyIdIsNotRunAgain() async throws {
+        let h = try await APIHarness.make()
+        defer { h.cleanup() }
+        await h.runtime.runtime.tick()
+        let id = UUID()
+        #expect(try await post(h, "watchOnlyOff", id: id).0 == .accepted)
+        try await h.runtime.runtime.setWatchOnly(true)
+        #expect(try await post(h, "watchOnlyOff", id: id).0 == .accepted)
+        #expect(await h.runtime.runtime.settings.watchOnly, "the replay changed nothing")
+        #expect(try await h.runtime.store.requests(filter: nil, limit: 50).count == 1)
+    }
+
+    @Test func offBeforeBootIs503AndOnIsRemembered() async throws {
+        let h = try await APIHarness.make()
+        defer { h.cleanup() }
+        let (status, text) = try await post(h, "watchOnlyOff")
+        #expect(status == .serviceUnavailable)
+        #expect(text == #"{"error":"brain starting"}"#)
+        #expect(try await h.runtime.store.requests(filter: nil, limit: 50).isEmpty)
+
+        // settings.json says off; an on asked for before boot holds from the load.
+        try JSONEncoder().encode(BrainSettingsFailSafeTests.off).write(to: h.runtime.file("settings.json"))
+        let on = UUID()
+        #expect(try await post(h, "watchOnlyOn", id: on).0 == .accepted)
+        let onRow = try await row(h, on)
+        #expect(onRow.outcome == "finished" && onRow.note == "Watch-only is on; it holds as the brain starts")
+        await h.runtime.runtime.tick()
+        #expect(await h.runtime.runtime.settings.watchOnly)
+    }
+
+    @Test func offNeedsCredentialsAndASignIn() async throws {
+        let none = try await APIHarness.make(saved: nil)
+        defer { none.cleanup() }
+        await none.runtime.runtime.tick() // booted, nothing to sign in with
+        let (status, text) = try await post(none, "watchOnlyOff")
+        #expect(status == .conflict)
+        #expect(text == #"{"error":"not-signed-in"}"#)
+
+        let stub = StubChargePoint()
+        stub.script(.login, [.http(401, body: #"{"error":"invalid credentials"}"#)])
+        let rejected = try await APIHarness.make(stub: stub)
+        defer { rejected.cleanup() }
+        await rejected.runtime.runtime.tick() // booted, the sign-in is rejected
+        #expect(try await post(rejected, "watchOnlyOff").0 == .conflict)
+        #expect(await rejected.runtime.runtime.settings.watchOnly)
+        #expect(try await rejected.runtime.store.requests(filter: nil, limit: 50).isEmpty)
+    }
+
+    /// Watch-only on that cannot be saved still holds now; when settings.json is set aside for it,
+    /// the row says the other settings reset on the next restart.
+    @Test func onThatCannotBeSavedSaysTheSettingsReset() async throws {
+        let h = try await APIHarness.make(keptFiles: BrainSettingsFailSafeTests.faults(write: ["settings.json"]))
+        defer { h.cleanup() }
+        try JSONEncoder().encode(BrainSettingsFailSafeTests.off).write(to: h.runtime.file("settings.json"))
+        await h.runtime.runtime.tick()
+        #expect(await h.runtime.runtime.settings.watchOnly == false)
+        let id = UUID()
+        #expect(try await post(h, "watchOnlyOn", id: id).0 == .accepted)
+        #expect(await h.runtime.runtime.settings.watchOnly)
+        let onRow = try await row(h, id)
+        #expect(onRow.outcome == "finished")
+        #expect(onRow.note.contains("the other settings reset to defaults on the next restart"))
+    }
+
+    /// The queue routes the watch-only kinds to `setWatchOnly` too.
+    @Test func theQueueRoutesWatchOnlyCommands() async throws {
+        let h = try await APIHarness.make()
+        defer { h.cleanup() }
+        await h.runtime.runtime.tick()
+        let command = BrainCommand(requestId: UUID(), source: .iphone, kind: .watchOnlyOff)
+        #expect(try await h.runtime.runtime.acceptCommand(command))
+        #expect(await h.commands.reserve())
+        await h.commands.enqueue(command)
+        let consumer = Task { await h.commands.run(on: h.runtime.runtime) }
+        defer { consumer.cancel() }
+        #expect(await eventually { await h.runtime.runtime.settings.watchOnly == false })
+        #expect(await eventually {
+            (try? await h.runtime.store.requests(filter: "finished", limit: 5))?.first?.id == command.requestId
+        })
+    }
+}
+
 final class Flag: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false

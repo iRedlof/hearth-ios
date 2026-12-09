@@ -66,7 +66,7 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     /// When the current ChargePoint session began; nil when signed out.
     public let sessionStart: Date?
     public let watchOnlySince: Date
-    /// The run's initiating device. Always nil in phase 1 (no runs).
+    /// The run's initiating device; nil with no run, or when the run does not know it.
     public let runDevice: String?
     public let totals: Totals
     public let signIn: SignInStatsRow
@@ -82,10 +82,43 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     public let signInHeldUntil: Date?
     /// False until the system clock is NTP-synchronized (no ChargePoint call is made before).
     public let clockSynced: Bool
-    /// The last alert the sign-in manager raised (phase 1 has no push).
+    /// The last alert the brain raised (phase 1 has no push), else how the owner's last action
+    /// ended ("Joined MG1", "Couldn’t accept — check the ChargePoint app").
     public let alert: String?
     /// Set when the event store could not be read; the store's figures are then zero.
     public let storeProblem: String?
+    /// The owner's settings (the defaults, so watch-only, before boot).
+    public let settings: BrainSettings
+    public let run: RunStatus
+    /// The iPhone's own view models, built with its mapping (ruling R22); nil until the first
+    /// map read has been mapped.
+    public let phone: BrainPhoneView?
+    /// The current actionable entry, for acting commands to name (`CommandTarget`); nil while
+    /// nothing is actionable.
+    public let target: CommandTarget?
+}
+
+/// The run as the snapshot shows it. With no run, `active` is false and the rest is nil.
+public struct RunStatus: Sendable, Equatable {
+    public let active: Bool
+    public let startedAt: Date?
+    /// Who started it (a request source).
+    public let source: String?
+    /// ChargePoint's waitlist state at the last read (e.g. `WAITING`, `ACCEPT_PENDING`); nil while
+    /// not in line.
+    public let state: String?
+    /// When the current offer runs out; nil without one.
+    public let deadline: Date?
+    /// Whether Auto is armed for the run.
+    public let auto: Bool
+
+    static let none = RunStatus(active: false, startedAt: nil, source: nil, state: nil, deadline: nil, auto: false)
+
+    static func from(_ record: RunRecord?, spot: SeenSpot?) -> RunStatus {
+        guard let record else { return .none }
+        return RunStatus(active: true, startedAt: record.startedAt, source: record.source, state: spot?.state,
+                         deadline: spot?.offerUntil, auto: record.run.armed)
+    }
 }
 
 extension BrainRuntime {
@@ -104,12 +137,14 @@ extension BrainRuntime {
         }
         return BrainSnapshotDTO(
             now: now, spot: spot, sessionStart: machine?.sessionStartedAt,
-            watchOnlySince: config.watchOnlySince ?? bootedAt ?? now, runDevice: nil,
+            watchOnlySince: config.watchOnlySince ?? bootedAt ?? now, runDevice: runRecord?.device,
             totals: .init(today: figures.today, week: figures.week), signIn: figures.signIn,
             calls: figures.calls, requests: figures.requests,
             health: machine?.health, nextSignInAt: machine?.nextSignInAt,
             signInHeldUntil: signInState?.holdUntil, clockSynced: signInState != nil,
-            alert: visibleAlert(health: machine?.health), storeProblem: problem)
+            alert: visibleAlert(health: machine?.health) ?? actionAlert, storeProblem: problem,
+            settings: settings, run: .from(runRecord, spot: spot), phone: phoneView(at: now),
+            target: currentTarget())
     }
 }
 

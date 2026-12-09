@@ -47,6 +47,15 @@ enum StoreVocabulary {
     static let restartNote = "Brain restarted"
     /// The one command phase 1 runs ("Sign in now").
     static let signIn = "signIn"
+    /// The owner saved, or forgot, the ChargePoint credentials. Their rows never carry either value.
+    static let saveCredentials = "saveCredentials"
+    static let forgetCredentials = "forgetCredentials"
+    /// The owner changed the location, accept mode or alerts (`PUT /v1/settings`; never watch-only,
+    /// which is a command).
+    static let saveSettings = "saveSettings"
+    /// Calls that carry no session (`call` event names): their 401 is never "refused signed out".
+    static let publicStations = "public stations"
+    static let sessionlessCalls: Set<String> = [publicStations]
     /// `requests(filter:)` values; nil and "all" mean every request.
     static let all = "all"
     static let filters: Set<String> = outcomes.union([all])
@@ -65,7 +74,16 @@ enum StoreVocabulary {
         "signIn": "Sign in now",
         "watchOnlyOn": "Watch-only on",
         "watchOnlyOff": "Watch-only off",
+        "saveCredentials": "Saved ChargePoint sign-in",
+        "forgetCredentials": "Forgot ChargePoint sign-in",
+        "saveSettings": "Saved settings",
     ]
+
+    /// Words only the brain logs (the owner's credential and settings entries have their own
+    /// routes); they are never commands.
+    static let loggedOnly: Set<String> = [saveCredentials, forgetCredentials, saveSettings]
+    /// The words `POST /v1/command` knows: every logged word except `loggedOnly`.
+    static let postable: Set<String> = Set(titles.keys).subtracting(loggedOnly)
 
     /// Throws when an event carries a word the dashboard would not understand.
     static func validate(_ event: BrainEvent) throws {

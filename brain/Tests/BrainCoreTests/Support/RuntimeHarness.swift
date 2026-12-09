@@ -81,7 +81,8 @@ struct RuntimeHarness {
 
     static func make(
         start: Date = t0, saved: CpCredentials? = StubAccount.credentials, synced: Bool = true,
-        stub: StubChargePoint = StubChargePoint(), directorySync: OwnerOnlyFile.DirectorySync? = nil
+        stub: StubChargePoint = StubChargePoint(), directorySync: OwnerOnlyFile.DirectorySync? = nil,
+        keptFiles: KeptFileOps? = nil
     ) async throws -> RuntimeHarness {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("brain-runtime-\(UUID().uuidString)", isDirectory: true)
@@ -90,12 +91,14 @@ struct RuntimeHarness {
         let credentials = CredentialStore(path: dir.appendingPathComponent("credentials.json"), secrets: secrets)
         if let saved { _ = try await credentials.save(saved) }
         return try await open(dir: dir, stub: stub, clock: ManualClock(start), sync: ManualClockSync(synced),
-                              secrets: secrets, credentials: credentials, directorySync: directorySync)
+                              secrets: secrets, credentials: credentials, directorySync: directorySync,
+                              keptFiles: keptFiles)
     }
 
     private static func open(
         dir: URL, stub: StubChargePoint, clock: ManualClock, sync: ManualClockSync,
-        secrets: SecretRegistry, credentials: CredentialStore, directorySync: OwnerOnlyFile.DirectorySync? = nil
+        secrets: SecretRegistry, credentials: CredentialStore, directorySync: OwnerOnlyFile.DirectorySync? = nil,
+        keptFiles: KeptFileOps? = nil
     ) async throws -> RuntimeHarness {
         let store = try await EventStore(path: dir.appendingPathComponent("brain.sqlite").path,
                                          timeZone: losAngeles, secrets: { await secrets.all() }, now: clock.now())
@@ -103,6 +106,7 @@ struct RuntimeHarness {
         var config = BrainRuntimeConfig(dataDirectory: dir, timeZone: losAngeles, retentionDays: 90,
                                         clockSync: sync, logSink: logs.sink)
         if let directorySync { config.directorySync = directorySync }
+        if let keptFiles { config.keptFiles = keptFiles }
         let runtime = BrainRuntime(store: store, credentials: credentials, transport: stub.transport,
                                    clock: clock, udid: StubAccount.udid, secrets: secrets, config: config)
         return RuntimeHarness(dir: dir, stub: stub, clock: clock, sync: sync, secrets: secrets, store: store,
@@ -111,11 +115,11 @@ struct RuntimeHarness {
 
     /// The brain restarted: a new process (fresh registry, store, credential store and runtime)
     /// on the same files, the same stub and the same clock.
-    func restarted() async throws -> RuntimeHarness {
+    func restarted(directorySync: OwnerOnlyFile.DirectorySync? = nil) async throws -> RuntimeHarness {
         let secrets = SecretRegistry()
         let credentials = CredentialStore(path: file("credentials.json"), secrets: secrets)
         return try await Self.open(dir: dir, stub: stub, clock: clock, sync: sync, secrets: secrets,
-                                   credentials: credentials)
+                                   credentials: credentials, directorySync: directorySync)
     }
 
     /// Drives the runtime the way `run()` does, from now until `seconds` later (exclusive):

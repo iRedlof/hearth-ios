@@ -1,0 +1,98 @@
+{
+  "display" : {
+    "account" : "person",
+    "accountName" : "person",
+    "actionLabel" : "Join",
+    "autoControl" : "join",
+    "autoOn" : false,
+    "bigAnswer" : "1",
+    "checkedAt" : "9:05 AM",
+    "floors" : [
+      {
+        "free" : 1,
+        "level" : "P1",
+        "total" : 1
+      },
+      {
+        "free" : 0,
+        "level" : "P2",
+        "total" : 1
+      }
+    ],
+    "freeDetail" : [
+      "of 2 plugs",
+      "1 in use",
+      "0 offline"
+    ],
+    "goToLabel" : "Go to level",
+    "goToLabelIsStatus" : false,
+    "keys" : [
+
+    ],
+    "plugsFree" : "1 of 2 free",
+    "railHeadline" : "Join",
+    "railNotes" : [
+
+    ],
+    "showOpen" : true,
+    "site" : "MG1",
+    "stale" : false,
+    "stats" : [
+
+    ],
+    "sub" : "",
+    "subIsDeadline" : false,
+    "tone" : "orange",
+    "unit" : "plugs free",
+    "working" : false
+  },
+  "observedAt" : "2026-12-08T09:05:00-08:00",
+  "state" : {
+    "account" : {
+      "needsReauth" : false,
+      "signedIn" : true,
+      "text" : "Signed in · Join & charging expire ~2h after sign-in"
+    },
+    "autoOn" : false,
+    "availability" : {
+      "free" : 1,
+      "inUse" : 1,
+      "offline" : 0,
+      "stations" : 2
+    },
+    "floors" : [
+      {
+        "free" : 1,
+        "level" : "P1",
+        "total" : 1
+      },
+      {
+        "free" : 0,
+        "level" : "P2",
+        "total" : 1
+      }
+    ],
+    "location" : {
+      "address" : "1 Main St",
+      "bounds" : {
+        "neLat" : 37.4016,
+        "neLon" : -122.0306,
+        "swLat" : 37.400600000000004,
+        "swLon" : -122.0316
+      },
+      "city" : "Sunnyvale",
+      "deviceIds" : [
+        101,
+        102
+      ],
+      "label" : "",
+      "name" : "MG1",
+      "state" : "California"
+    },
+    "signedOut" : false,
+    "waitlist" : {
+      "kind" : "notQueued"
+    }
+  },
+  "version" : 1
+}
