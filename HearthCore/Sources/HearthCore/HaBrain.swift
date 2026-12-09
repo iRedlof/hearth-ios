@@ -53,7 +53,8 @@ public enum HaBrainText {
 }
 
 enum HaBrainPath {
-    static let snapshot = "/api/hearth_brain/snapshot"
+    /// The probe and every read name the iPhone, so the brain keeps `clients.iphone.lastReadAt`.
+    static let snapshot = "/api/hearth_brain/snapshot?client=iphone"
     static let command = "/api/hearth_brain/command"
     static let push = "/api/hearth_brain/push"
     /// Every command Hearth on iPhone sends says it came from the iPhone.
@@ -123,14 +124,18 @@ extension HaClient {
     /// offer the owner was shown (`HaBrainTarget`, copied exactly from the snapshot); nil sends none.
     /// Refusals the brain explains are a reply; no brain to ask (403/404/503/5xx) throws.
     /// `deviceId` is this install's id (`CpPushInstallId`), so a run knows the phone that started
-    /// it and pushes only to it (Phase 3b); one that is not a UUID is left out, never sent.
+    /// it and pushes only to it (Phase 3b); one that is not a UUID is left out, never sent. It has
+    /// no default, so no command path can leave it out by accident (nil is a deliberate "none").
     public func brainCommand(_ command: String, requestId: String, minutes: Int?,
-                             target: HaBrainTarget? = nil, deviceId: String? = nil) async throws -> HaBrainCommandReply {
+                             target: HaBrainTarget? = nil, stopTarget: HaBrainStopTarget? = nil,
+                             deviceId: String?) async throws -> HaBrainCommandReply {
         guard UUID(uuidString: requestId) != nil else { throw HaError(HaBrainText.badRequestId) }
         let id = requestId.lowercased()
         var payload: [String: Any] = ["command": command, "source": HaBrainPath.source, "requestId": id]
         if let minutes { payload["minutes"] = minutes }
         if let target { payload["target"] = target.jsonObject }
+        // Stop names its session, never an offer (`HaBrainStopTarget`).
+        if let stopTarget { payload["target"] = stopTarget.jsonObject }
         if let deviceId, UUID(uuidString: deviceId) != nil { payload["deviceId"] = deviceId.lowercased() }
         let body = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
         let (data, code) = try await send("POST", HaBrainPath.command, body)

@@ -60,6 +60,25 @@ import Testing
         #expect(object?["deviceId"] as? String == Self.installId)
     }
 
+    /// Stop goes through its own call (#100's `sendStop`): it names this install too.
+    @Test func theStopBodyCarriesTheInstallId() async throws {
+        let requestId = "0b7c6a52-3f0e-4c1a-9d6e-2a8f1e4b5c90"
+        let seen = Box<Data?>(nil)
+        let client = HaClient(HaConfig(baseUrl: "https://home.invalid/", token: "", entityId: "", refreshToken: "inert"),
+                              tokenProvider: { "inert-bearer" }, transport: { request in
+            seen.set(request.httpBody)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 202, httpVersion: nil, headerFields: nil)!
+            return (Data(#"{"requestId":"\#(requestId)"}"#.utf8), response)
+        })
+        let stop = try #require(HaBrainStopTarget(snapshot: Data(#"{"stopTarget":{"sessionId":42}}"#.utf8)))
+        let sendStop = try #require(CpBrainCommandCalls(client, deviceId: Self.installId).sendStop)
+        _ = try await sendStop(requestId, stop)
+        let object = try JSONSerialization.jsonObject(with: try #require(seen.value)) as? [String: Any]
+        #expect(object?["command"] as? String == "stop")
+        #expect((object?["target"] as? [String: Any])?["sessionId"] as? Int == 42)
+        #expect(object?["deviceId"] as? String == Self.installId)
+    }
+
     // MARK: - Environment
 
     @Test func environmentComesFromHowTheBuildIsSigned() {

@@ -11,20 +11,26 @@ public struct CpBrainCommandRequest: Sendable, Equatable {
     public let minutes: Int?
     /// The phone's name for the command (`accept`, `rejoin`, `auto`, …): the card's feedback words.
     public let feedbackName: String
+    /// Stop's target: the session the card showed (the snapshot's `stopTarget`, copied exactly).
+    public var stopTarget: HaBrainStopTarget? = nil
 
     /// The brain checks the offer for these, and refuses a target on any other.
     static let targetedWords: Set<String> = ["accept", "snooze", "rejoin", "still", "done"]
 
     public var takesTarget: Bool { Self.targetedWords.contains(word) }
 
-    /// A card, widget or Live Activity key. `stop` and `open` (and anything else) have no brain
-    /// word: nil, so they can never be sent.
-    public static func action(_ name: String) -> CpBrainCommandRequest? {
+    /// A card, widget or Live Activity key. `open` (and anything else) has no brain word: nil, so
+    /// it can never be sent. `stop` is sent only to a brain that says it has it (`CpCommandRoute`).
+    /// `snoozeMinutes`: the picker's length (`CP_SNOOZE_CHOICE_MINUTES`), for a snooze only; nil
+    /// is Auto's hour.
+    public static func action(_ name: String, snoozeMinutes: Int? = nil) -> CpBrainCommandRequest? {
+        if let snoozeMinutes, name != "snooze" || !CP_SNOOZE_CHOICE_MINUTES.contains(snoozeMinutes) { return nil }
         switch name {
-        case "join", "leave", "accept", "still", "done":
+        case "join", "leave", "accept", "still", "done", "stop":
             return CpBrainCommandRequest(word: name, minutes: nil, feedbackName: name)
         case "snooze":
-            return CpBrainCommandRequest(word: "snooze", minutes: CP_AUTO_SNOOZE_SECONDS / 60, feedbackName: name)
+            return CpBrainCommandRequest(word: "snooze", minutes: snoozeMinutes ?? CP_AUTO_SNOOZE_SECONDS / 60,
+                                         feedbackName: name)
         case "unsnooze", "rejoin":
             return CpBrainCommandRequest(word: "rejoin", minutes: nil, feedbackName: "rejoin")
         default:
@@ -68,6 +74,8 @@ public enum CpBrainCommandText {
     /// A key from a card Hearth no longer shows (drawn before brain mode, for another account, or
     /// a command the brain has no word for).
     public static let cardChanged = CpFeedback.detailsChanged.message
+    /// Stop on a brain that has no `stop` yet (its snapshot's `capabilities.stop`).
+    public static let stopUnavailable = "Update Hearth Brain to stop charging from here — use the ChargePoint app"
 
     /// The 409 words the brain explains (ruling S2); any other refusal is the plain line, never the word.
     static let refusalWords: [String: String] = [
@@ -100,18 +108,25 @@ public struct CpBrainCommandCalls: Sendable {
     public let send: @Sendable (_ word: String, _ requestId: String, _ minutes: Int?, _ target: HaBrainTarget?)
         async throws -> HaBrainCommandReply
     public let snapshotJson: @Sendable () async throws -> Data
+    /// `stop` with its session (`stopTarget`); nil where there is none to send it with, and then
+    /// Stop is never sent.
+    public let sendStop: (@Sendable (_ requestId: String, _ stopTarget: HaBrainStopTarget) async throws -> HaBrainCommandReply)?
 
     public init(send: @escaping @Sendable (String, String, Int?, HaBrainTarget?) async throws -> HaBrainCommandReply,
-                snapshotJson: @escaping @Sendable () async throws -> Data) {
-        self.send = send; self.snapshotJson = snapshotJson
+                snapshotJson: @escaping @Sendable () async throws -> Data,
+                sendStop: (@Sendable (String, HaBrainStopTarget) async throws -> HaBrainCommandReply)? = nil) {
+        self.send = send; self.snapshotJson = snapshotJson; self.sendStop = sendStop
     }
 
-    /// `deviceId`: this install's id (`CpPushInstallId`), named on every command so the brain
-    /// pushes a run to the phone that started it. Required, so no command path can leave it out.
+    /// `deviceId`: this install's id (`CpPushInstallId`), named on every command, Stop included, so
+    /// the brain pushes a run to the phone that started it. Required, so no path can leave it out.
     public init(_ client: HaClient, deviceId: String?) {
         self.init(send: { word, id, minutes, target in
             try await client.brainCommand(word, requestId: id, minutes: minutes, target: target, deviceId: deviceId)
-        }, snapshotJson: { try await client.brainSnapshotJson() })
+        }, snapshotJson: { try await client.brainSnapshotJson() }, sendStop: { id, stopTarget in
+            try await client.brainCommand("stop", requestId: id, minutes: nil, stopTarget: stopTarget,
+                                          deviceId: deviceId)
+        })
     }
 }
 
@@ -131,8 +146,12 @@ public enum CpBrainCommandRun {
                            window: TimeInterval = ackWindow, clock: @escaping Clock = Date.init,
                            sleep: @escaping Sleep = realSleep, timer: @escaping Sleep = realSleep)
         async -> CpBrainCommandResult {
-        // Fail closed: without the offer the owner saw, an offer command is never sent.
+        // Fail closed: without the offer the owner saw, an offer command is never sent; nor Stop
+        // without the session it stops.
         if request.takesTarget, target == nil { return .failed(CpBrainCommandText.offerChanged) }
+        if request.word == "stop", request.stopTarget == nil || calls.sendStop == nil {
+            return .failed(CpBrainCommandText.stopUnavailable)
+        }
         return await withTaskGroup(of: CpBrainCommandResult?.self) { group in
             group.addTask {
                 await send(request, target: target, requestId: requestId, calls: calls, window: window,
@@ -172,8 +191,12 @@ public enum CpBrainCommandRun {
         async -> CpBrainCommandResult {
         let start = clock()
         do {
-            let reply = try await calls.send(request.word, requestId, request.minutes,
-                                             request.takesTarget ? target : nil)
+            let reply: HaBrainCommandReply
+            if request.word == "stop", let stopTarget = request.stopTarget, let sendStop = calls.sendStop {
+                reply = try await sendStop(requestId, stopTarget)
+            } else {
+                reply = try await calls.send(request.word, requestId, request.minutes, request.takesTarget ? target : nil)
+            }
             if let line = CpBrainCommandText.line(for: reply) { return .failed(line) }
         } catch {
             // No answer at all: the brain may still have taken it (a lost 202), so its row is
@@ -250,12 +273,19 @@ public enum CpBrainRequestRow {
 /// alone; in brain mode the brain alone, and only for a key drawn from this account's brain card.
 public enum CpCommandRoute {
     public static func perform(_ name: String, origin: String, scope: String?, brainMode: Bool,
+                               snoozeMinutes: Int? = nil,
                                brain: @Sendable (CpBrainCommandRequest, HaBrainTarget?) async -> Void,
                                refuse: @Sendable (_ name: String, _ line: String) async -> Void,
                                phone: @Sendable () async -> Void) async {
         guard brainMode else { return await phone() }
-        guard let key = brainKey(origin, scope: scope), let request = CpBrainCommandRequest.action(name) else {
+        guard let key = brainKey(origin, scope: scope),
+              var request = CpBrainCommandRequest.action(name, snoozeMinutes: snoozeMinutes) else {
             return await refuse(name, CpBrainCommandText.cardChanged)
+        }
+        if request.word == "stop" {
+            // Stop goes only to a brain whose card said it can stop, with the session it showed.
+            guard key.stopIsLive else { return await refuse(name, CpBrainCommandText.stopUnavailable) }
+            request.stopTarget = key.stopTarget
         }
         // Fail closed: an offer command is only ever sent with the offer the owner saw.
         if request.takesTarget, key.target == nil { return await refuse(name, CpBrainCommandText.offerChanged) }

@@ -142,8 +142,9 @@ public struct CpOwnedRuntime: Sendable {
             CpLog.renewFailed(reason: "ChargePoint storage unavailable")
         }
     }
-    public func perform(origin: CpRenderedOrigin, action: CpOwnedAction) async throws -> CpSnapshot {
-        try await act(origin: origin, claim: store.claim(origin: origin, action: action, now: now()))
+    /// `snoozeSeconds`: a manual snooze's chosen length (`CP_SNOOZE_CHOICE_MINUTES`); nil: the hour.
+    public func perform(origin: CpRenderedOrigin, action: CpOwnedAction, snoozeSeconds: Int? = nil) async throws -> CpSnapshot {
+        try await act(origin: origin, claim: store.claim(origin: origin, action: action, snoozeSeconds: snoozeSeconds, now: now()))
     }
     public func setAuto(origin: CpRenderedOrigin, desired: CpDesiredAutoAction) async throws -> CpAutoResult {
         let claim = try store.claimAuto(origin: origin, desired: desired, now: now())

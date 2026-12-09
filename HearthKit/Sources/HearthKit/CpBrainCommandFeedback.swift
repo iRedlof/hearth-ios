@@ -103,21 +103,18 @@ public struct CpBrainCommandFeedbackStore: Sendable {
     }
 }
 
-/// The brain's card as Hearth on iPhone draws it in brain mode: its keys carry the brain origin
-/// (so they are live, and go to the brain), keys and controls with no brain word are replaced,
-/// and the running or failed command is drawn on it.
+/// The brain's card as Hearth on iPhone draws it in brain mode: Android's card, its keys carrying
+/// the brain origin (so they are live, and go to the brain), and the running or failed command
+/// drawn on it. Its sign-in and location keys open the Hearth Brain page (`CpKeyRoute.brainPage`).
 public enum CpBrainCard {
-    /// `read`'s card for this account. A notice (no current view) is returned unchanged: it has
-    /// nothing to act on.
+    /// `read`'s card for this account. A notice (no view to draw) is returned unchanged: it has
+    /// nothing to act on. A failed read's last card keeps its keys: the brain refuses anything stale.
     public static func actionable(_ read: CpBrainReadResult, scope: String, feedback: CpBrainCommandFeedback?,
                                   now: Date) -> CpSnapshot {
-        guard read.failure == nil, read.state != nil else { return read.display }
+        guard read.state != nil, read.display.isBrainCard else { return read.display }
         var display = read.display
-        display.brainOrigin = CpBrainKeyOrigin(scope: scope, target: read.target).encoded
-        // Stop has no brain word: the charger is managed in ChargePoint's own app.
-        display.keys = display.keys.map { $0.command == "stop" ? CpKey(command: "open", label: cpOpenAppKeyLabel) : $0 }
-        // The brain signs in to ChargePoint itself: never the phone's sign-in from the Auto pill.
-        if display.autoControl == .signin { display.autoControl = .disabled }
+        display.brainOrigin = CpBrainKeyOrigin(scope: scope, target: read.target, canStop: read.canStop,
+                                               stopTarget: read.stopTarget).encoded
         return feedback?.applied(to: display, now: now) ?? display
     }
 
@@ -131,12 +128,13 @@ public enum CpBrainCard {
 
 public extension CpSnapshot {
     /// Whether a key may be pressed as far as brain mode goes. Outside brain mode (no brain origin)
-    /// always. In brain mode an offer key (accept, snooze, rejoin, still, done) needs the offer the
-    /// card shows; without it the key stays off, as `CpCommandRoute` would refuse it.
+    /// always. In brain mode Stop needs a brain that has it (`capabilities.stop`) and the session
+    /// to stop (`stopTarget`); until then it
+    /// is drawn off, in Android's words. An offer key without the offer named still sends, and
+    /// `CpCommandRoute` says "The offer changed" rather than the key sitting greyed out.
     func brainKeyIsLive(_ command: String) -> Bool {
         guard let brainOrigin else { return true }
         guard let origin = CpBrainKeyOrigin.decode(brainOrigin) else { return false }
-        guard let request = CpBrainCommandRequest.action(command), request.takesTarget else { return true }
-        return origin.target != nil
+        return command != "stop" || origin.stopIsLive
     }
 }
