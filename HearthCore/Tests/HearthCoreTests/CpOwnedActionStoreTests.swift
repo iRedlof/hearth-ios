@@ -233,7 +233,10 @@ final class CpOwnedActionStoreTests: XCTestCase {
         let expired = try value.snapshot(now: now.addingTimeInterval(121))
         XCTAssertEqual(expired.operation?.stage, .uncertain)
         XCTAssertEqual(expired.reading?.observedAt, initial.reading?.observedAt)
-        XCTAssertTrue(try expired.displaySnapshot(now: now.addingTimeInterval(121)).keys.isEmpty)
+        // The keys stay, as Android's do; the uncertain operation refuses every tap until reconciled.
+        XCTAssertFalse(try expired.displaySnapshot(now: now.addingTimeInterval(121)).keys.isEmpty)
+        XCTAssertEqual(try value.claim(origin: XCTUnwrap(expired.renderedOrigin), action: .accept,
+                                       now: now.addingTimeInterval(121)), .rejected(.detailsChanged))
     }
 
     func testReadAuthorityCannotAdmitMutationAndPreparedCookieCannotSurviveRoll() throws {
@@ -367,7 +370,8 @@ final class CpOwnedActionStoreTests: XCTestCase {
         _ = try value.commitOutcome(owner: operation, outcome: .uncertain, now: now.addingTimeInterval(1))
         let unknown = try observed(value, observation("FUTURE_PHASE"), at: now.addingTimeInterval(2))
         XCTAssertEqual(unknown.operation?.stage, .uncertain)
-        XCTAssertTrue(try unknown.displaySnapshot(now: now.addingTimeInterval(2)).keys.isEmpty)
+        XCTAssertEqual(try value.claim(origin: XCTUnwrap(unknown.renderedOrigin), action: .leave,
+                                       now: now.addingTimeInterval(2)), .rejected(.detailsChanged))
     }
 
     func testCurrent401RetainsChosenModeAndHistoryButDeniesProviderActions() throws {
@@ -421,7 +425,9 @@ final class CpOwnedActionStoreTests: XCTestCase {
         let read = try XCTUnwrap(value.beginRead(expected: initial.context, now: now))
         let failed = try XCTUnwrap(value.failRead(owner: read, message: "fixture failure", now: now))
         XCTAssertEqual(failed.reading?.observedAt, initial.reading?.observedAt)
-        XCTAssertTrue(try failed.displaySnapshot(now: now).keys.isEmpty)
+        // Android keeps every key after a failed check; the retired authority refuses them.
+        XCTAssertFalse(try failed.displaySnapshot(now: now).keys.isEmpty)
+        XCTAssertEqual(try value.claim(origin: XCTUnwrap(failed.renderedOrigin), action: .accept, now: now), .rejected(.detailsChanged))
         XCTAssertEqual(try value.claim(origin: XCTUnwrap(initial.renderedOrigin), action: .accept, now: now), .rejected(.detailsChanged))
     }
 
@@ -536,19 +542,22 @@ final class CpOwnedActionStoreTests: XCTestCase {
         let initial = try observed(value, observation(token: "A"))
         let operation = try owner(value.claim(origin: XCTUnwrap(initial.renderedOrigin), action: .accept, now: now))
         XCTAssertFalse(try value.validatePreflight(owner: operation, observation: observation(token: "B", device: 2), now: now))
-        let display = try value.snapshot(now: now).displaySnapshot(now: now)
+        let current = try value.snapshot(now: now)
+        let display = try current.displaySnapshot(now: now)
         XCTAssertNil(display.deadline)
         XCTAssertNil(display.goTo)
-        XCTAssertTrue(display.keys.isEmpty)
+        // The keys stay (Android drops a changed card's tap rather than hiding it); the runtime refuses.
+        XCTAssertEqual(try value.claim(origin: XCTUnwrap(current.renderedOrigin), action: .accept, now: now),
+                       .rejected(.detailsChanged))
     }
 
-    func testElapsedOfferHidesProviderControlsAndInstructionButRetainsLocalPause() throws {
+    func testElapsedOfferHidesInstructionOffersOpenAppAndLeaveAndRetainsLocalPause() throws {
         let value = try store()
         _ = try observed(value, observation(allowance: 1))
         let display = try value.snapshot(now: now.addingTimeInterval(301)).displaySnapshot(now: now.addingTimeInterval(301))
         XCTAssertNil(display.deadline)
         XCTAssertNil(display.goTo)
-        XCTAssertTrue(display.keys.isEmpty)
+        XCTAssertEqual(display.keys, cpElapsedKeys)
         XCTAssertEqual(display.autoControl, .stop)
     }
 

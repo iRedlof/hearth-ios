@@ -245,7 +245,7 @@ func cpOwnedRequest(_ credential: CpRequestCredential, purpose: CpRequestPurpose
         case .accept:
             path = CpClient.PORTAL + "backend.php/community/acceptV2"; form = ""
         case .snooze:
-            path = CpClient.PORTAL + "backend.php/community/snoozeV2"; form = "snoozeTime=\(CP_AUTO_SNOOZE_SECONDS)"
+            path = CpClient.PORTAL + "backend.php/community/snoozeV2"; form = "snoozeTime=\(credential.snoozeSeconds ?? CP_AUTO_SNOOZE_SECONDS)"
         case .unsnooze:
             path = CpClient.PORTAL + "backend.php/community/unsnoozeTheDriver"; form = ""
         case .stop:

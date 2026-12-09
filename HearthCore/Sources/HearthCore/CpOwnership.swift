@@ -315,29 +315,30 @@ public struct CpStoreSnapshot: Sendable, Equatable {
             // Local completed history can be newer than retained provider allowance evidence.
             display.railNotes = [display.bigAnswer, "Snooze used"]
         }
-        if reading == nil, session.isSignedIn, !session.joinExpired, location != nil {
-            display.actionLabel = "Open"
-            display.showOpen = false
-            display.keys = []
-            display.autoControl = run.armed ? .stop : .disabled
-        }
+        // Before the first reading the card still offers Join and Join + Auto, as Android's
+        // "Checking…" card does; the runtime refuses them until there is a reading to act on.
         // The reading's own overlays, shared with Hearth Brain (`cpApplyReadingOverlays`).
         display = cpApplyReadingOverlays(display, reading: reading, failure: failure,
             providerActionable: providerActionable, operationPending: operation != nil,
             autoArmed: run.armed, signedIn: session.isSignedIn, now: now)
+        if autoSnoozeFailed { display.keys = cpSnoozeNowFirst(display.keys) }
         if let operation {
             display.working = operation.stage != .uncertain
+            let label = Self.workingLabels[operation.action] ?? "Working…"
             if operation.stage == .uncertain {
                 display.sub = CpFeedback.noResponse.caption
                 display.statusDescription = CpFeedback.noResponse.message
-            } else if operation.stage == .claimed || operation.stage == .preflighted {
-                display.sub = "Waiting\nto send"
-                display.statusDescription = "Waiting to send \(operation.action.rawValue)."
             } else {
-                let labels: [CpOwnedAction: String] = [.join: "Joining…", .accept: "Accepting…", .snooze: "Snoozing…",
-                    .unsnooze: "Rejoining…", .leave: "Leaving…", .stop: "Stopping…", .still: "Answering…", .done: "Answering…"]
-                display.sub = labels[operation.action] ?? "Working…"
-                display.statusDescription = display.sub
+                // The pressed key says what it is doing; the others wait, dimmed (Android `cpView`).
+                display.keys = display.keys.map { $0.command == operation.action.rawValue ? CpKey(command: $0.command, label: label) : $0 }
+                if operation.action == .join, display.actionLabel == "Join" { display.actionLabel = label }
+                if operation.stage == .claimed || operation.stage == .preflighted {
+                    display.sub = "Waiting\nto send"
+                    display.statusDescription = "Waiting to send \(operation.action.rawValue)."
+                } else {
+                    display.sub = label
+                    display.statusDescription = display.sub
+                }
             }
             display.railNotes = []
         } else if let ownershipFeedback {
@@ -357,6 +358,30 @@ public struct CpStoreSnapshot: Sendable, Equatable {
         display.origin = renderedOrigin
         return display
     }
+}
+
+extension CpStoreSnapshot {
+    /// What the pressed key reads while its command runs.
+    static let workingLabels: [CpOwnedAction: String] = [.join: "Joining…", .accept: "Accepting…", .snooze: "Snoozing…",
+        .unsnooze: "Rejoining…", .leave: "Leaving…", .stop: "Stopping…", .still: "Answering…", .done: "Answering…"]
+
+    /// Auto is on and its snooze of this very hold failed (`parkAutomaticFailure`): in a hold,
+    /// snoozing is the only step Auto takes, so a failure kept for it is the snooze's.
+    var autoSnoozeFailed: Bool {
+        guard run.armed, !run.failedReason.isEmpty,
+              case .inLine(_, let phase, _, let offer?, _) = reading?.provider.waitlist,
+              CP_HELD.contains(phase), run.failedState == phase, run.failedUntil == offer.untilMs else { return false }
+        return true
+    }
+}
+
+/// After Auto's snooze failed, Snooze comes first and says to do it now (Android `cpBeaconView`):
+/// "Snooze now", then Open app, then the rest. Keys without a Snooze are left as they are.
+public func cpSnoozeNowFirst(_ keys: [CpKey]) -> [CpKey] {
+    guard keys.contains(where: { $0.command == "snooze" }) else { return keys }
+    func rank(_ key: CpKey) -> Int { key.command == "snooze" ? 0 : key.command == "open" ? 1 : 2 }
+    return keys.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+        .map { $0.element.command == "snooze" ? CpKey(command: "snooze", label: "Snooze now") : $0.element }
 }
 
 /// A place in line older than this is no longer shown as a number: three idle refreshes missed.

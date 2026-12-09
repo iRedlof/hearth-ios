@@ -487,12 +487,19 @@ public struct CpStateStore: Sendable {
     }
 
     public func claim(origin: CpRenderedOrigin, action: CpOwnedAction, cause: CpOperationCause = .manual,
-                      now: Date = .now) throws -> CpClaimResult {
+                      snoozeSeconds: Int? = nil, now: Date = .now) throws -> CpClaimResult {
         try requireFinite(now)
+        // A length is a manual snooze's, and only one of ChargePoint's own.
+        if let snoozeSeconds {
+            guard action == .snooze, CP_SNOOZE_CHOICE_MINUTES.map({ $0 * 60 }).contains(snoozeSeconds) else {
+                return .rejected(.detailsChanged)
+            }
+        }
         return try locked {
             var stored = try read()
             _ = expireOperation(&stored, now: now)
             let result = claim(&stored, origin: origin, action: action, cause: cause, now: now)
+            if case .claimed = result, let snoozeSeconds { stored.journal!.operation!.snoozeSeconds = snoozeSeconds }
             try write(stored)
             return result
         }
@@ -996,12 +1003,14 @@ public struct CpStateStore: Sendable {
             guard case .read = authority, case .status = purpose else { return nil }
         }
         var target: CpObservedIdentity?
+        var snoozeSeconds: Int?
         switch authority {
         case .read(let owner):
             guard matches(stored, owner: owner, now: now), readPurpose(purpose) else { return nil }
         case .operation(let owner):
             guard validOperation(stored, owner: owner, now: now), let operation = stored.journal?.operation else { return nil }
             target = operation.target
+            snoozeSeconds = operation.snoozeSeconds
             switch purpose {
             case .mutation(let action):
                 guard action == operation.action, action != .resume, operation.stage == .preflighted,
@@ -1024,7 +1033,8 @@ public struct CpStateStore: Sendable {
         case .signIn: return nil
         }
         return CpRequestCredential(authority: authority, revision: stored.journal!.credentialRevision,
-            token: stored.session.token, userID: stored.session.userId, location: stored.location, udid: stored.udid, target: target)
+            token: stored.session.token, userID: stored.session.userId, location: stored.location, udid: stored.udid, target: target,
+            snoozeSeconds: snoozeSeconds)
     }
 
     private func readPurpose(_ purpose: CpRequestPurpose) -> Bool {

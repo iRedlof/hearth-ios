@@ -77,8 +77,10 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
     // An offer whose deadline can't be read offers a fresh check, not an Accept that may be stale.
     if unknownOffer { keys = [CpKey(command: cpCheckAgainCommand, label: "Check again"), CpKey(command: "leave", label: "Leave")] }
     // An offer whose deadline has passed can't be accepted here; ChargePoint's app is the way on (Android parity).
-    if configured && status == "ACCEPT_PENDING" && expired {
-        keys = [CpKey(command: "open", label: cpOpenAppKeyLabel), CpKey(command: "leave", label: "Leave")]
+    if configured && status == "ACCEPT_PENDING" && expired { keys = cpElapsedKeys }
+    // While Auto runs, Accept takes the offer now rather than at Auto's time (Android "Accept now").
+    if configured && !charging && state.autoOn {
+        keys = keys.map { $0.command == "accept" ? CpKey(command: "accept", label: "Accept now") : $0 }
     }
     var snapshot = CpSnapshot(
         site: state.location?.title ?? "ChargePoint",
@@ -94,7 +96,9 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
         goTo: goTo,
         floors: configured && !charging && !assigned ? state.floors : [],
         checkedAt: checkedAt,
-        freeDetail: freeDetail, showOpen: showPlugs,
+        // Charging when the session lapsed: Sign in, and ChargePoint's own app to manage the
+        // charge meanwhile (Android's expired-charging keys).
+        freeDetail: freeDetail, showOpen: showPlugs || (needsSignIn && charging),
         railNotes: notes, stats: stats,
         tone: .orange, autoControl: cpAutoControl(state)).withAccountName(accountName)
         .withRailHeadline(worded ? cpRailHeadline(status)

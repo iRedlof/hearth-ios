@@ -3,8 +3,7 @@ import Foundation
 // The parts of the iPhone's card that come from a kept reading alone, shared with Hearth Brain
 // (ruling R22): the state assembled from a reading (`CpStoreSnapshot.viewState`), whether the
 // reading names something to act on, and the overlays `CpStoreSnapshot.displaySnapshot` puts on
-// the drawn card for it (an aged place in line, a failed check, an elapsed offer, keys cleared
-// while nothing is actionable). The brain calls these same functions, so its `phone` view is
+// the drawn card for it (an aged place in line, a failed check, an elapsed offer). The brain calls these same functions, so its `phone` view is
 // drawn as the app draws its own.
 
 public extension CpStoredReading {
@@ -47,6 +46,8 @@ public func cpAgedPlace(_ reading: CpStoredReading?, now: Date) -> (place: Int, 
 
 /// The reading's overlays on a signed-in card, in `displaySnapshot`'s order. `providerActionable`
 /// is nil before the first observation, else `cpReadingActionable` with no operation pending.
+/// `operationPending`, `autoArmed` and `signedIn` no longer change the card (Android keeps its
+/// keys and its Auto pill in those cases); they stay in the signature Hearth Brain calls.
 public func cpApplyReadingOverlays(_ drawn: CpSnapshot, reading: CpStoredReading?, failure: CpStateFailure?,
                                    providerActionable: Bool?, operationPending: Bool, autoArmed: Bool,
                                    signedIn: Bool, now: Date) -> CpSnapshot {
@@ -66,16 +67,18 @@ public func cpApplyReadingOverlays(_ drawn: CpSnapshot, reading: CpStoredReading
     if providerActionable != nil, reading?.provider.charging == nil,
        case .inLine(_, _, _, let offer?, _) = reading?.provider.waitlist,
        offer.untilMs > 0, Double(offer.untilMs) <= now.timeIntervalSince1970 * 1_000 {
-        display.deadline = nil; display.goTo = nil; display.keys = []
+        // Android's elapsed card (`cpBeaconView`, unavailableTime): the body clears, and the way on
+        // is ChargePoint's app or leaving the line. Its Auto pill does not look at the clock.
+        display.deadline = nil; display.goTo = nil; display.keys = cpElapsedKeys
         display.bigAnswer = "—"; display.unit = ""
         display.railNotes = []; display.sub = "Time\nelapsed"
         display.statusDescription = "Time elapsed. Refresh to check."
-        if !autoArmed { display.autoControl = .disabled }
     }
-    if providerActionable == false || operationPending {
-        display.keys = []
-        if display.actionLabel == "Join" { display.actionLabel = "Open"; display.showOpen = false }
-        if !autoArmed, signedIn { display.autoControl = .disabled }
-    }
+    // A reading that can't be acted on, or a command still running, keeps its keys, as Android's
+    // card does: the runtime's own origin check refuses a tap on a card that has changed, and
+    // records it (Android's "ChargePoint changed — refresh to check").
     return display
 }
+
+/// The keys of an offer, a hold or a snooze whose deadline has passed (Android `cpBeaconView`).
+public let cpElapsedKeys = [CpKey(command: "open", label: cpOpenAppKeyLabel), CpKey(command: "leave", label: "Leave")]

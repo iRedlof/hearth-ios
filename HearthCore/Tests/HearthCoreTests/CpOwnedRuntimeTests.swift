@@ -29,7 +29,10 @@ final class CpOwnedRuntimeTests: XCTestCase {
         let failed = try await runtime.refresh(runAuto: false)
         XCTAssertTrue(failed.stale)
         XCTAssertEqual(try store.snapshot(now: clock.now).reading?.observedAt, observedAt)
-        XCTAssertNotEqual(failed.actionLabel, "Join")
+        // Android keeps Join on a failed check; the runtime refuses the stale card's tap.
+        XCTAssertEqual(failed.actionLabel, "Join")
+        let origin = try XCTUnwrap(try store.snapshot(now: clock.now).renderedOrigin)
+        XCTAssertEqual(try store.claim(origin: origin, action: .join, now: clock.now), .rejected(.detailsChanged))
     }
 
     func testDuplicateManualJoinDoesNotDispatchAgainAndDoesNotArmAuto() async throws {
