@@ -69,9 +69,25 @@ final class CpAndroidParityTests: XCTestCase {
             XCTAssertNil(display.deadline, phase)
             XCTAssertNil(display.goTo, phase)
             XCTAssertEqual(display.bigAnswer, "—", phase)
+            // Android's elapsed rail: ChargePoint's state word, the dash, then "Time elapsed".
+            XCTAssertEqual(display.railHeadline, ["ACCEPT_PENDING": "You're up", "PENDING_PLUG_IN": "On hold",
+                                                  "PASS": "Snoozed"][phase], phase)
+            XCTAssertEqual(display.sub, "Time elapsed", phase)
             // Android's pill does not look at the clock: it still resumes a paused run.
             XCTAssertEqual(display.autoControl, .resume, phase)
         }
+    }
+
+    // MARK: A1 — a failed check on a timed rail
+
+    func testAFailedCheckOnAnOfferKeepsItsKeysAndWrapsItsReason() {
+        let state = offerState("ACCEPT_PENDING")
+        let display = cpApplyReadingOverlays(cpSnapshot(state, email: nil, checkedAt: "9:41 AM", now: now),
+            reading: reading(state), failure: CpStateFailure(message: "No connection", attemptedAt: now, kind: .network),
+            providerActionable: true, operationPending: false, autoArmed: false, signedIn: true, now: now)
+        XCTAssertTrue(display.stale)
+        XCTAssertEqual(display.keys.map(\.command), ["accept", "snooze"])
+        XCTAssertFalse(display.subIsDeadline, "the reason is not drawn as a deadline")
     }
 
     // MARK: A15 — Accept while Auto is on

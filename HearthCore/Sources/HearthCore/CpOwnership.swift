@@ -323,24 +323,7 @@ public struct CpStoreSnapshot: Sendable, Equatable {
             autoArmed: run.armed, signedIn: session.isSignedIn, now: now)
         if autoSnoozeFailed { display.keys = cpSnoozeNowFirst(display.keys) }
         if let operation {
-            display.working = operation.stage != .uncertain
-            let label = Self.workingLabels[operation.action] ?? "Working…"
-            if operation.stage == .uncertain {
-                display.sub = CpFeedback.noResponse.caption
-                display.statusDescription = CpFeedback.noResponse.message
-            } else {
-                // The pressed key says what it is doing; the others wait, dimmed (Android `cpView`).
-                display.keys = display.keys.map { $0.command == operation.action.rawValue ? CpKey(command: $0.command, label: label) : $0 }
-                if operation.action == .join, display.actionLabel == "Join" { display.actionLabel = label }
-                if operation.stage == .claimed || operation.stage == .preflighted {
-                    display.sub = "Waiting\nto send"
-                    display.statusDescription = "Waiting to send \(operation.action.rawValue)."
-                } else {
-                    display.sub = label
-                    display.statusDescription = display.sub
-                }
-            }
-            display.railNotes = []
+            display = cpOwnedOperationDisplay(display, action: operation.action, stage: operation.stage)
         } else if let ownershipFeedback {
             display.sub = ownershipFeedback.caption
             display.statusDescription = ownershipFeedback.message
@@ -360,11 +343,35 @@ public struct CpStoreSnapshot: Sendable, Equatable {
     }
 }
 
-extension CpStoreSnapshot {
-    /// What the pressed key reads while its command runs.
-    static let workingLabels: [CpOwnedAction: String] = [.join: "Joining…", .accept: "Accepting…", .snooze: "Snoozing…",
-        .unsnooze: "Rejoining…", .leave: "Leaving…", .stop: "Stopping…", .still: "Answering…", .done: "Answering…"]
+/// What the pressed key reads while its command runs.
+let cpWorkingLabels: [CpOwnedAction: String] = [.join: "Joining…", .accept: "Accepting…", .snooze: "Snoozing…",
+    .unsnooze: "Rejoining…", .leave: "Leaving…", .stop: "Stopping…", .still: "Answering…", .done: "Answering…"]
 
+/// The card while the phone's own command runs (`displaySnapshot`): the pressed key says what it is
+/// doing and the others wait, dimmed (Android `cpView`); the rail says where it has got to.
+public func cpOwnedOperationDisplay(_ drawn: CpSnapshot, action: CpOwnedAction, stage: CpOperationStage) -> CpSnapshot {
+    var display = drawn
+    display.working = stage != .uncertain
+    let label = cpWorkingLabels[action] ?? "Working…"
+    if stage == .uncertain {
+        display.sub = CpFeedback.noResponse.caption
+        display.statusDescription = CpFeedback.noResponse.message
+    } else {
+        display.keys = display.keys.map { $0.command == action.rawValue ? CpKey(command: $0.command, label: label) : $0 }
+        if action == .join, display.actionLabel == "Join" { display.actionLabel = label }
+        if stage == .claimed || stage == .preflighted {
+            display.sub = "Waiting\nto send"
+            display.statusDescription = "Waiting to send \(action.rawValue)."
+        } else {
+            display.sub = label
+            display.statusDescription = display.sub
+        }
+    }
+    display.railNotes = []
+    return display
+}
+
+extension CpStoreSnapshot {
     /// Auto is on and its snooze of this very hold failed (`parkAutomaticFailure`): in a hold,
     /// snoozing is the only step Auto takes, so a failure kept for it is the snooze's.
     var autoSnoozeFailed: Bool {

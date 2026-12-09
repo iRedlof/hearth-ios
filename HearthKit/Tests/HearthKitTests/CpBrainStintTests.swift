@@ -132,28 +132,27 @@ final class CpBrainStintTests: XCTestCase {
         XCTAssertFalse(try CpBrainAutoStandDown.disarm(store, now: CpStoreFixture.now), "nothing to turn off")
     }
 
-    // MARK: - Item 3: the brain's own setup cards point to the Hearth Brain page
+    // MARK: - Item 3: the brain's own setup cards keep Android's card; their keys open the Hearth Brain page
 
-    func testASignedOutBrainNeverOffersThePhonesChargePointSignIn() async throws {
+    func testASignedOutBrainKeepsAndroidsSignInCardAndNeverThePhonesSignIn() async throws {
         for state in [F.state(.notQueued, signedOut: true), F.state(.notQueued, needsReauth: true)] {
-            XCTAssertEqual(F.iPhoneDisplay(state).actionLabel, "Sign in", "the phone's own card would ask")
             let result = await F.read(try F.body(state), store: nil, at: t0.addingTimeInterval(5))
-            let card = result.display
-            XCTAssertEqual(card.setupSentence, "Hearth Brain is signed out of ChargePoint — sign in on the Hearth Brain page")
-            XCTAssertEqual(card.actionLabel, cpBrainPageActionLabel)
-            XCTAssertEqual(card.checkedAt, HearthTimeFormatter.shortTime(t0.addingTimeInterval(5)))
-            F.assertNothingActionable(card)
+            XCTAssertEqual(result.display, F.iPhoneDisplay(state), "Android's own Sign in card")
             XCTAssertEqual(result.state, state, "the state is the brain's")
+            let card = CpBrainCard.actionable(result, scope: F.scope, feedback: nil, now: t0)
+            XCTAssertEqual(card.actionLabel, "Sign in")
+            XCTAssertEqual(cpPrimaryKeyRoute(card, origin: card.brainOrigin ?? ""), .brainPage)
+            XCTAssertEqual(cpAutoPillRoute(card, origin: card.brainOrigin ?? ""), .brainPage)
         }
     }
 
-    func testABrainWithNoLocationNeverOffersThePhonesLocationSetup() async throws {
+    func testABrainWithNoLocationKeepsAndroidsSetUpCardAndNeverThePhonesLocationSetup() async throws {
         let state = F.state(.notQueued, location: nil)
-        XCTAssertEqual(F.iPhoneDisplay(state).bigAnswer, "Set up", "the phone's own card would ask")
         let result = await F.read(try F.body(state), store: nil)
-        XCTAssertEqual(result.display.setupSentence, "Choose a location on the Hearth Brain page first")
-        XCTAssertEqual(result.display.actionLabel, cpBrainPageActionLabel)
-        F.assertNothingActionable(result.display)
+        XCTAssertEqual(result.display.bigAnswer, "Set up")
+        XCTAssertEqual(result.display.actionLabel, "Choose location")
+        let card = CpBrainCard.actionable(result, scope: F.scope, feedback: nil, now: t0)
+        XCTAssertEqual(cpPrimaryKeyRoute(card, origin: card.brainOrigin ?? ""), .brainPage)
     }
 
     func testTheBrainPageLink() {

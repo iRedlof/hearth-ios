@@ -1,0 +1,174 @@
+import Foundation
+
+// The ChargePoint widget's confirm and picker sheets, ported from Android's
+// `ChargePointConfirmActivity`. The widget can't ask, so each key Android confirms opens Hearth on
+// `hearth://chargepoint/<kind>?origin=…`; the sheet asks in Android's words, and only its answer
+// sends the command, with the origin the key was drawn with (the runtime refuses a changed card).
+
+/// Which sheet a key opens (Android's `what`).
+public enum CpConfirmKind: String, Sendable, CaseIterable {
+    case join, auto, accept, snooze, leave, unsnooze, stop
+}
+
+/// One sheet request, as the widget's key link carries it.
+public struct CpConfirmRequest: Equatable, Sendable {
+    public static let host = "chargepoint"
+    /// The longest origin carried (the phone's and the brain's are far shorter).
+    static let maximumOriginBytes = 4_096
+    static let maximumChargerLength = 64
+
+    public let kind: CpConfirmKind
+    /// The encoded origin the key was drawn with: the phone's rendered origin or the brain's.
+    public let origin: String
+    /// The Auto pill's change (`auto` only).
+    public let autoMode: CpDesiredAutoAction?
+    /// The charger the card names, for "Accept SEA41-29?".
+    public let charger: String?
+
+    public init?(kind: CpConfirmKind, origin: String, autoMode: CpDesiredAutoAction?, charger: String?) {
+        guard !origin.isEmpty, origin.utf8.count <= Self.maximumOriginBytes,
+              (kind == .auto) == (autoMode != nil),
+              (charger?.count ?? 0) <= Self.maximumChargerLength else { return nil }
+        self.kind = kind; self.origin = origin; self.autoMode = autoMode
+        self.charger = charger.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+    }
+
+    /// Reads `hearth://chargepoint/<kind>?origin=…[&mode=…][&charger=…]`; nil for anything else.
+    public init?(url: URL) {
+        guard url.scheme == "hearth", url.host == Self.host,
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let kind = CpConfirmKind(rawValue: String(parts.path.dropFirst())), parts.path == "/" + kind.rawValue else { return nil }
+        var values: [String: String] = [:]
+        for item in parts.percentEncodedQueryItems ?? [] {
+            guard values[item.name] == nil, let value = item.value?.removingPercentEncoding else { return nil }
+            values[item.name] = value
+        }
+        let mode = values["mode"].map(CpDesiredAutoAction.init(rawValue:))
+        if case .some(.none) = mode { return nil }
+        self.init(kind: kind, origin: values["origin"] ?? "", autoMode: mode ?? nil, charger: values["charger"])
+    }
+
+    /// The key's link.
+    public var url: URL? {
+        var parts = URLComponents()
+        parts.scheme = "hearth"; parts.host = Self.host; parts.path = "/" + kind.rawValue
+        parts.percentEncodedQueryItems = [("origin", origin), ("mode", autoMode?.rawValue), ("charger", charger)]
+            .compactMap { name, value in value.map { URLQueryItem(name: name, value: Self.encode($0)) } }
+        return parts.url
+    }
+
+    /// Everything but the unreserved characters is escaped, so `&`, `=`, `+` and `#` never split a value.
+    private static func encode(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+    }
+    private static let unreserved = CharacterSet(charactersIn:
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+}
+
+/// The card's own tap: the ChargePoint details sheet (Android's site title and rail).
+public let cpDetailsLink = URL(string: "hearth://chargepoint-details")!
+
+public func cpIsDetailsLink(_ url: URL) -> Bool { url.absoluteString == cpDetailsLink.absoluteString }
+
+/// What the sheet needs beyond the key: the saved site, and the run, read when it opens.
+public struct CpConfirmContext: Equatable, Sendable {
+    public var site: String
+    public var address: String
+    public var chargers: Int
+    /// As ChargePoint last said it; nil when it didn't.
+    public var snoozesLeft: Int?
+    public var autoArmed: Bool
+
+    public init(site: String, address: String, chargers: Int, snoozesLeft: Int?, autoArmed: Bool) {
+        self.site = site; self.address = address; self.chargers = chargers
+        self.snoozesLeft = snoozesLeft; self.autoArmed = autoArmed
+    }
+}
+
+/// What an answer sends: a command (`CpWidgetOperation.perform`) or an Auto change (`setAuto`).
+public enum CpConfirmStep: Equatable, Sendable {
+    case perform(String, snoozeMinutes: Int? = nil)
+    case setAuto(CpDesiredAutoAction)
+}
+
+/// One answer on the sheet: a confirm button, or one of Join's and Snooze's options.
+public struct CpConfirmChoice: Equatable, Sendable {
+    public let title: String
+    public let detail: String?
+    public let step: CpConfirmStep
+    /// Android's dangerous button (Leave, Stop).
+    public let destructive: Bool
+
+    public init(title: String, detail: String? = nil, step: CpConfirmStep, destructive: Bool = false) {
+        self.title = title; self.detail = detail; self.step = step; self.destructive = destructive
+    }
+}
+
+/// The sheet, in Android's words: the small line over the title, the question, what it means,
+/// and its answers. `listsChoices`: options to pick (Join, Snooze) rather than one confirm button.
+public struct CpConfirmContent: Equatable, Sendable {
+    public let eyebrow: String
+    public let title: String
+    public let message: String
+    public let cancelTitle: String
+    public let choices: [CpConfirmChoice]
+    public let listsChoices: Bool
+}
+
+/// Android `ChargePointConfirmActivity`'s sheet for `request`. `now` sets Snooze's "back in line at".
+public func cpConfirmContent(_ request: CpConfirmRequest, context: CpConfirmContext, now: Date) -> CpConfirmContent {
+    let site = "ChargePoint · \(context.site)"
+    func ask(_ eyebrow: String, _ title: String, _ message: String, cancel: String = "Cancel",
+             _ choice: CpConfirmChoice) -> CpConfirmContent {
+        CpConfirmContent(eyebrow: eyebrow, title: title, message: message, cancelTitle: cancel, choices: [choice],
+                         listsChoices: false)
+    }
+    switch request.kind {
+    case .join:
+        let place = context.address.isEmpty ? context.site : context.address
+        return CpConfirmContent(eyebrow: site, title: "Join the waitlist?",
+            message: "One waitlist for all \(context.chargers) chargers at \(place): the first one to free up is held for you, and ChargePoint tells you when it's yours.",
+            cancelTitle: "Cancel", choices: [
+                CpConfirmChoice(title: "Join & auto-run", detail: "Hearth accepts, snoozes once, then alerts you to drive — hands-off",
+                                step: .setAuto(.join)),
+                CpConfirmChoice(title: "Just join", detail: "You handle the offer and snooze yourself", step: .perform("join")),
+            ], listsChoices: true)
+    case .auto:
+        switch request.autoMode ?? .join {
+        case .pause:
+            return ask(site, "Stop auto-run?",
+                       "Keep your place, charger and snooze history. Future automatic actions stop; a request already sent may finish.",
+                       CpConfirmChoice(title: "Stop auto", step: .setAuto(.pause)))
+        case .resume:
+            return ask(site, "Resume auto-run?", "Continue from the current phase. Your deadline, place and used snooze stay unchanged.",
+                       CpConfirmChoice(title: "Resume auto", step: .setAuto(.resume)))
+        case .join:
+            return ask(site, "Start auto-run?",
+                       "You are not in the waitlist. Join, accept offers near their deadline, snooze once when allowed, then get an alert to plug in.",
+                       CpConfirmChoice(title: "Join & start auto", step: .setAuto(.join)))
+        }
+    case .accept:
+        return ask("It's your turn to charge", "Accept \(request.charger ?? "the charger")?",
+                   "Once you accept, it's held for you while you go and plug in.", cancel: "Not yet",
+                   CpConfirmChoice(title: "Accept", step: .perform("accept")))
+    case .snooze:
+        let eyebrow = context.snoozesLeft.map { "\($0) \($0 == 1 ? "snooze" : "snoozes") left" } ?? site
+        return CpConfirmContent(eyebrow: eyebrow, title: "Snooze for",
+            message: "The next person gets this one while your place in line is kept. When the snooze ends, you're next for the first charger that frees up.",
+            cancelTitle: "Cancel", choices: CP_SNOOZE_CHOICE_MINUTES.map { minutes in
+                CpConfirmChoice(title: "\(minutes) min",
+                                detail: "back in line at " + HearthTimeFormatter.shortTime(now.addingTimeInterval(Double(minutes) * 60)),
+                                step: .perform("snooze", snoozeMinutes: minutes))
+            }, listsChoices: true)
+    case .unsnooze:
+        return ask(site, "Rejoin the line now?", "Your snooze ends now: you're next for the first charger that frees up.",
+                   CpConfirmChoice(title: "Rejoin", step: .perform("unsnooze")))
+    case .stop:
+        return ask(site, "Stop charging?", "Your session ends; unplug and move your car when you're ready.",
+                   CpConfirmChoice(title: "Stop", step: .perform("stop"), destructive: true))
+    case .leave:
+        return ask(site, "Leave the waitlist?",
+                   context.autoArmed ? "You'll lose your place in line, and the auto-run ends with it." : "You'll lose your place in line.",
+                   CpConfirmChoice(title: "Leave", step: .perform("leave"), destructive: true))
+    }
+}

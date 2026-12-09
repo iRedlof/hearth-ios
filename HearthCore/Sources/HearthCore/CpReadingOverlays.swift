@@ -62,16 +62,20 @@ public func cpApplyReadingOverlays(_ drawn: CpSnapshot, reading: CpStoredReading
         // Keep what failed: show the real reason instead of a generic "Couldn't check".
         display.stale = true
         display.sub = failure.presentation.line
+        // The reason takes the deadline's line, wrapped as a reason, not set as a deadline.
+        display.subIsDeadline = false
         display.statusDescription = failure.presentation.statusDescription
     }
     if providerActionable != nil, reading?.provider.charging == nil,
-       case .inLine(_, _, _, let offer?, _) = reading?.provider.waitlist,
+       case .inLine(_, let phase, _, let offer?, _) = reading?.provider.waitlist,
        offer.untilMs > 0, Double(offer.untilMs) <= now.timeIntervalSince1970 * 1_000 {
         // Android's elapsed card (`cpBeaconView`, unavailableTime): the body clears, and the way on
         // is ChargePoint's app or leaving the line. Its Auto pill does not look at the clock.
         display.deadline = nil; display.goTo = nil; display.keys = cpElapsedKeys
         display.bigAnswer = "—"; display.unit = ""
-        display.railNotes = []; display.sub = "Time\nelapsed"
+        display.railNotes = []; display.sub = cpTimeElapsedLine
+        // The rail keeps ChargePoint's state word over the dash ("You're up / — / Time elapsed").
+        display.railHeadline = cpRailHeadline(phase); display.subIsDeadline = false
         display.statusDescription = "Time elapsed. Refresh to check."
     }
     // A reading that can't be acted on, or a command still running, keeps its keys, as Android's
@@ -79,6 +83,9 @@ public func cpApplyReadingOverlays(_ drawn: CpSnapshot, reading: CpStoredReading
     // records it (Android's "ChargePoint changed — refresh to check").
     return display
 }
+
+/// The rail's line once an offer's, hold's or snooze's deadline has passed (Android).
+let cpTimeElapsedLine = "Time elapsed"
 
 /// The keys of an offer, a hold or a snooze whose deadline has passed (Android `cpBeaconView`).
 public let cpElapsedKeys = [CpKey(command: "open", label: cpOpenAppKeyLabel), CpKey(command: "leave", label: "Leave")]

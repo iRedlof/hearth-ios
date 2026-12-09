@@ -161,11 +161,14 @@ final class CpBrainViewTests: XCTestCase {
                 return CpSnapshot.sample
             })
             XCTAssertFalse(phoneRan, "\(error)")
-            XCTAssertEqual(display.setupSentence, "Hearth Brain isn’t answering — open the ChargePoint app")
-            XCTAssertEqual(display.actionLabel, "Open", "the chargepoint:// link")
+            // Android's failed check: the last card stays, its keys live, its reading's time kept.
+            XCTAssertNil(display.setupSentence)
+            XCTAssertTrue(display.stale)
+            XCTAssertEqual(display.sub, CpBrainText.unreachableLine)
+            XCTAssertEqual(display.statusDescription, CpBrainText.unreachable)
             XCTAssertEqual(display.site, "Main garage")
-            XCTAssertEqual(display.checkedAt, HearthTimeFormatter.shortTime(t0.addingTimeInterval(60)))
-            F.assertNothingActionable(display)
+            XCTAssertEqual(display.keys, F.iPhoneDisplay(F.offered).keys)
+            XCTAssertEqual(display.checkedAt, F.iPhoneDisplay(F.offered).checkedAt)
         }
         let result = await F.failing(HaError(HaBrainText.unreachable, code: 503), store: store)
         XCTAssertEqual(result.probe, .unreachable)
