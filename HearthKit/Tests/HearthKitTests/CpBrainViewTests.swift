@@ -51,6 +51,10 @@ final class CpBrainViewTests: XCTestCase {
     /// brain/Tests/BrainCoreTests/Fixtures/phone). Each state is put through today's own path —
     /// a stored reading of it, drawn by `CpStoreSnapshot.displaySnapshot` — and the brain's card
     /// must be exactly that card. Nothing in the expected card is copied from the brain's.
+    private static var fixtureZone: Bool {
+        TimeZone.current.identifier == "America/Los_Angeles" && Locale.current.identifier.hasPrefix("en_US")
+    }
+
     func testGoldenPhoneViewsRenderWhatTodaysPathRenders() async throws {
         let folder = try XCTUnwrap(Bundle.module.resourceURL?.appendingPathComponent("Fixtures/phone"))
         let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
@@ -67,7 +71,11 @@ final class CpBrainViewTests: XCTestCase {
             let observedAt = try XCTUnwrap(view.observedAt, name)
             let today = Self.todaysPath(view.state, email: "person@example.invalid", observedAt: observedAt)
             XCTAssertEqual(try today.viewState, view.state, name)
-            XCTAssertEqual(view.display, try today.displaySnapshot(now: observedAt), name)
+            // The brain's fixture cards were drawn in America/Los_Angeles, en_US. Times on the card
+            // follow the device's zone, so the card itself can only match there (CI runs in UTC).
+            if Self.fixtureZone {
+                XCTAssertEqual(view.display, try today.displaySnapshot(now: observedAt), name)
+            }
             let result = await F.read(data, store: nil)
             XCTAssertEqual(result.display, view.display, name)
             XCTAssertEqual(result.state, view.state, name)
