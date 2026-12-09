@@ -123,6 +123,8 @@ public enum CpBrainCommandRun {
                            clock: () -> Date = Date.init,
                            sleep: (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds($0)) })
         async -> CpBrainCommandResult {
+        // Fail closed: without the offer the owner saw, an offer command is never sent.
+        if request.takesTarget, target == nil { return .failed(CpBrainCommandText.offerChanged) }
         let reply: HaBrainCommandReply
         do {
             reply = try await calls.send(request.word, requestId, request.minutes,
@@ -217,6 +219,8 @@ public enum CpCommandRoute {
         guard let key = brainKey(origin, scope: scope), let request = CpBrainCommandRequest.action(name) else {
             return await refuse(name, CpBrainCommandText.cardChanged)
         }
+        // Fail closed: an offer command is only ever sent with the offer the owner saw.
+        if request.takesTarget, key.target == nil { return await refuse(name, CpBrainCommandText.offerChanged) }
         await brain(request, key.target)
     }
 

@@ -13,7 +13,7 @@ import Testing
     private static let t0 = CpBrainFixture.t0
     private static let requestId = "0b7c6a52-3f0e-4c1a-9d6e-2a8f1e4b5c90"
     /// The offer the brain's snapshot names while `F.offered` shows.
-    private static let offerTarget = HaBrainTarget(phase: "ACCEPT_PENDING", stationIds: .value([101, 102, 103, 104]),
+    static let offerTarget = HaBrainTarget(phase: "ACCEPT_PENDING", stationIds: .value([101, 102, 103, 104]),
                                                    deviceId: .value(101), port: .value(1),
                                                    startMs: .value(1_799_999_985_000))
 
@@ -85,7 +85,7 @@ import Testing
     @Test func noOutcomeIn15SecondsIsTheTimeout() async {
         let calls = FakeBrain(polls: Array(repeating: running(), count: 40))
         let clock = FakeClock(Self.t0)
-        let result = await CpBrainCommandRun.run(.action("accept")!, target: nil, requestId: Self.requestId,
+        let result = await CpBrainCommandRun.run(.action("accept")!, target: Self.offerTarget, requestId: Self.requestId,
                                                  calls: calls.calls, clock: { clock.now }, sleep: { clock.advance($0) })
         #expect(result == .failed(CpBrainCommandText.timeout))
         #expect(CpBrainCommandText.timeout == "Hearth Brain didn’t answer — check the ChargePoint app")
@@ -121,6 +121,13 @@ import Testing
         #expect(sent.minutes == 60)
         #expect(sent.target == Self.offerTarget)
         #expect(sent.requestId == Self.requestId)
+    }
+
+    @Test func acceptWithANilTargetSendsNothing() async {
+        let calls = FakeBrain(polls: [outcome("finished")])
+        #expect(await run(.action("accept")!, target: nil, calls: calls) == .failed(CpBrainCommandText.offerChanged))
+        #expect(await calls.sent.isEmpty)
+        #expect(await calls.polls == 0)
     }
 
     @Test(arguments: ["join", "leave"])
@@ -207,6 +214,52 @@ import Testing
         #expect(sent.word == "accept")
         #expect(sent.target == Self.offerTarget, "the offer the owner saw")
         #expect(phone.count == 0, "never ChargePoint")
+    }
+
+    /// C1: an offer command must name the offer the owner saw. Without a target (an unreadable
+    /// `target`, a record from before targets, an older brain) nothing is sent.
+    @Test(arguments: ["accept", "snooze", "unsnooze", "rejoin", "still", "done"])
+    func anOfferCommandWithNoTargetSendsNothing(name: String) async {
+        let origin = CpBrainKeyOrigin(scope: Self.scope, target: nil).encoded ?? ""
+        let refused = Lines()
+        await CpCommandRoute.perform(name, origin: origin, scope: Self.scope, brainMode: true,
+                                     brain: { _, _ in Issue.record("sent without the offer the owner saw") },
+                                     refuse: { _, line in refused.add(line) }, phone: { Issue.record("phone") })
+        #expect(refused.all == [CpBrainCommandText.offerChanged])
+    }
+
+    @Test(arguments: ["join", "leave"])
+    func joinAndLeaveNeedNoTarget(name: String) async {
+        let origin = CpBrainKeyOrigin(scope: Self.scope, target: nil).encoded ?? ""
+        let words = Lines()
+        await CpCommandRoute.perform(name, origin: origin, scope: Self.scope, brainMode: true,
+                                     brain: { request, _ in words.add(request.word) },
+                                     refuse: { _, line in Issue.record(Comment(rawValue: line)) },
+                                     phone: { Issue.record("phone") })
+        #expect(words.all == [name])
+    }
+
+    @Test func aLiveActivityWithNoTargetHasNoLiveKeys() {
+        let record = F.record(F.offered)
+        #expect(record.target == nil)
+        #expect(CpBrainCard.keyOrigin(record) == nil, "no target: Accept, Snooze and Leave stay off")
+        let targeted = CpBrainViewRecord(scope: Self.scope, brainNow: Self.t0, state: F.offered, display: record.display,
+                                         requestedAt: Self.t0, receivedAt: Self.t0, target: Self.offerTarget)
+        #expect(CpBrainCard.keyOrigin(targeted).flatMap(CpBrainKeyOrigin.decode)?.target == Self.offerTarget)
+    }
+
+    @Test func theCardsOfferKeysAreOffWithoutATarget() async throws {
+        let read = await F.read(try Self.snapshot(F.offered, target: nil), store: nil)
+        let card = CpBrainCard.actionable(read, scope: Self.scope, feedback: nil, now: Self.t0)
+        #expect(card.brainOrigin != nil, "Join and Auto still work")
+        #expect(!card.brainKeyIsLive("accept"))
+        #expect(!card.brainKeyIsLive("snooze"))
+        #expect(card.brainKeyIsLive("join"))
+        #expect(card.brainKeyIsLive("leave"))
+        let withTarget = CpBrainCard.actionable(await F.read(try Self.snapshot(F.offered, target: Self.offerTarget),
+                                                             store: nil), scope: Self.scope, feedback: nil, now: Self.t0)
+        #expect(withTarget.brainKeyIsLive("accept"))
+        #expect(F.iPhoneDisplay(F.offered).brainKeyIsLive("accept"), "outside brain mode nothing changes")
     }
 
     @Test func aKeyDrawnBeforeBrainModeNeverActsInBrainMode() async {
@@ -419,7 +472,7 @@ import Testing
 
     // MARK: - Helpers
 
-    private func run(_ request: CpBrainCommandRequest, target: HaBrainTarget? = nil,
+    private func run(_ request: CpBrainCommandRequest, target: HaBrainTarget? = CpBrainCommandTests.offerTarget,
                      calls: FakeBrain) async -> CpBrainCommandResult {
         await CpBrainCommandRun.run(request, target: target, requestId: Self.requestId, calls: calls.calls,
                                     clock: Date.init, sleep: { _ in })

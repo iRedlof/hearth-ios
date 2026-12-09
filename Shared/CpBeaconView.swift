@@ -443,10 +443,10 @@ public struct CpBeaconView: View {
                         .accessibilityLabel(cpOpenAppKeySpokenLabel)
                 } else if key.command == "snooze" {
                     Button(intent: CpSnoozeIntent(origin: keyOrigin)) { keyLabel(key.label) }.buttonStyle(.plain)
-                        .disabled(snap.stale || !hasKeyOrigin)
+                        .disabled(snap.stale || !hasKeyOrigin || !snap.brainKeyIsLive(key.command))
                 } else {
                     Button(intent: CpCommandIntent(key.command, origin: keyOrigin)) { keyLabel(key.label) }.buttonStyle(.plain)
-                        .disabled(snap.stale || !hasKeyOrigin)
+                        .disabled(snap.stale || !hasKeyOrigin || !snap.brainKeyIsLive(key.command))
                 }
             }
         }

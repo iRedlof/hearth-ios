@@ -98,9 +98,22 @@ public enum CpBrainCard {
         return feedback?.applied(to: display, now: now) ?? display
     }
 
-    /// The origin a Live Activity drawn from `record` gives its keys; nil for an answer with no view.
+    /// The origin a Live Activity drawn from `record` gives its keys; nil for an answer with no
+    /// view, or with no offer named (its keys answer an offer, so without one they stay off).
     public static func keyOrigin(_ record: CpBrainViewRecord) -> String? {
-        guard record.state != nil else { return nil }
-        return CpBrainKeyOrigin(scope: record.scope, target: record.target).encoded
+        guard record.state != nil, let target = record.target else { return nil }
+        return CpBrainKeyOrigin(scope: record.scope, target: target).encoded
+    }
+}
+
+public extension CpSnapshot {
+    /// Whether a key may be pressed as far as brain mode goes. Outside brain mode (no brain origin)
+    /// always. In brain mode an offer key (accept, snooze, rejoin, still, done) needs the offer the
+    /// card shows; without it the key stays off, as `CpCommandRoute` would refuse it.
+    func brainKeyIsLive(_ command: String) -> Bool {
+        guard let brainOrigin else { return true }
+        guard let origin = CpBrainKeyOrigin.decode(brainOrigin) else { return false }
+        guard let request = CpBrainCommandRequest.action(command), request.takesTarget else { return true }
+        return origin.target != nil
     }
 }
