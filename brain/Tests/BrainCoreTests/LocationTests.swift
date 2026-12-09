@@ -753,3 +753,19 @@ final class RunTaskBox: @unchecked Sendable {
     private var kept: Task<Void, Error>?
     var task: Task<Void, Error>? { get { lock.withLock { kept } } set { lock.withLock { kept = newValue } } }
 }
+
+/// Real public-map replies, parsed on the platform the brain runs on (Linux in CI).
+@Suite struct PublicMapReplyTests {
+    @Test func aRealPublicMapReplyIsAStationList() async throws {
+        let stations = try cpOwnedStations(PublicMapFixtures.mountainView)
+        #expect(stations.count == 4)
+        let h = try await LocationTests.harness(stations: PublicMapFixtures.mountainView)
+        defer { h.cleanup() }
+        let search = await h.runtime.runtime.discoverLocations(lat: 37.3943, lon: -122.0790)
+        guard case .found(let offers) = search else {
+            Issue.record("not found: \(search)")
+            return
+        }
+        #expect(!offers.isEmpty)
+    }
+}
