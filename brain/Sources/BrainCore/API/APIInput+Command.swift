@@ -51,6 +51,14 @@ extension APIInput {
                               startMs: startMs), nil)
     }
 
+    /// The sending phone's install id: left out (an older phone, or the dashboard) is none; only
+    /// the iPhone names one.
+    static func commandDeviceId(_ raw: Any?, source: BrainRequestSource?) -> Field<String> {
+        guard let raw, !(raw is NSNull) else { return (nil, nil) }
+        guard source == .iphone else { return (nil, "deviceId is only for source iphone") }
+        return installId(raw).map { ($0, nil) } ?? (nil, "deviceId must be a UUID")
+    }
+
     /// One nullable part: left out is unchecked, null is absent; nil when the value is not valid.
     private static func part<Value>(_ raw: Any?, _ read: (Any) -> Value?) -> TargetPart<Value>? {
         guard let raw else { return .unchecked }

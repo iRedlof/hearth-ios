@@ -98,6 +98,8 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     public let target: CommandTarget?
     /// The saved site's last plug counts (an owner's check or a run's read), dated; nil before any.
     public let plugs: PlugCounts?
+    /// Whether the APNs key is set, and how many phones registered for pushes (Phase 3b).
+    public let push: PushStatus
 }
 
 /// The run as the snapshot shows it. With no run, `active` is false and the rest is nil.
@@ -146,7 +148,7 @@ extension BrainRuntime {
             signInHeldUntil: signInState?.holdUntil, clockSynced: signInState != nil,
             alert: visibleAlert(health: machine?.health) ?? actionAlert, storeProblem: problem,
             settings: settings, run: .from(runRecord, spot: spot), phone: phoneView(at: now),
-            target: currentTarget(), plugs: plugCounts())
+            target: currentTarget(), plugs: plugCounts(), push: await pushes.status)
     }
 }
 

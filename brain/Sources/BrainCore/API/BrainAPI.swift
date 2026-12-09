@@ -66,6 +66,12 @@ public enum BrainAPIPolicy {
 ///   not change or be cleared (409 `{"error":"run-active"}`). A body naming `watchOnly` is 400:
 ///   that is changed only by its logged commands. Before boot, 503 `{"error":"brain starting"}`.
 ///   Each change, and each refused body, is a `saveSettings` request row.
+/// - `POST /v1/push/register` `{deviceId, environment, scope, alertToken?, pushToStartToken?,
+///   activityTokens?}`: the phone's whole push state (Phase 3b), 204. Ids and tokens are taken in
+///   any case and kept in lowercase; no tokens at all forgets the phone. A bad field is 400 naming
+///   the rule only.
+/// - `PUT /v1/push/key` `{keyId, teamId, key}` keeps the owner's APNs key and answers 200
+///   `{"configured":true,"keyId","teamId"}`, never the key; `DELETE /v1/push/key` forgets it (204).
 /// - `GET /v1/health`: `{"ok":true,"version":...}`.
 ///
 /// Reads go through the `EventStore` actor and the runtime; the API opens no database
@@ -107,6 +113,9 @@ public struct BrainAPI: Sendable {
         router.delete("/v1/credentials") { _, _ in await self.forgetCredentials() }
         router.get("/v1/locations") { request, _ in await self.locations(request) }
         router.put("/v1/settings") { request, _ in await self.changeSettings(request) }
+        router.post("/v1/push/register") { request, _ in await self.registerPush(request) }
+        router.put("/v1/push/key") { request, _ in await self.savePushKey(request) }
+        router.delete("/v1/push/key") { _, _ in await self.forgetPushKey() }
         return router
     }
 
@@ -320,6 +329,48 @@ public struct BrainAPI: Sendable {
         } catch {
             await log.error("The settings from the API could not be saved: \(error)")
             return await refusal(.internalServerError, BrainRuntime.settingsNotSavedNote)
+        }
+    }
+
+    // MARK: - Pushes
+
+    private func registerPush(_ request: Request) async -> Response {
+        let device: PushDevice
+        switch await APIInput.pushRegistration(from: request, at: runtime.clock.now()) {
+        case .failure(let refused): return await refusal(refused.status, refused.message)
+        case .success(let value): device = value
+        }
+        do {
+            try await runtime.pushes.register(device)
+            return Response(status: .noContent)
+        } catch {
+            await log.error("The push tokens of \(device.label) could not be saved: \(error)")
+            return await refusal(.internalServerError, "The push tokens could not be saved")
+        }
+    }
+
+    private func savePushKey(_ request: Request) async -> Response {
+        let key: ApnsKey
+        switch await APIInput.pushKey(from: request) {
+        case .failure(let refused): return await refusal(refused.status, refused.message)
+        case .success(let value): key = value
+        }
+        do {
+            try await runtime.pushes.saveKey(key)
+            return await json(.ok, PushKeyJSON(configured: true, keyId: key.keyId, teamId: key.teamId))
+        } catch {
+            await log.error("The APNs key could not be saved: \(error)")
+            return await refusal(.internalServerError, "The APNs key could not be saved")
+        }
+    }
+
+    private func forgetPushKey() async -> Response {
+        do {
+            try await runtime.pushes.forgetKey()
+            return Response(status: .noContent)
+        } catch {
+            await log.error("The APNs key could not be removed: \(error)")
+            return await refusal(.internalServerError, "The APNs key could not be removed")
         }
     }
 

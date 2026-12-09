@@ -55,6 +55,7 @@ struct SnapshotJSON: Encodable {
         case health, watchOnly, clockSynced, alert, nextSignInAt, signInHeldUntil, storeProblem
         case location, acceptMode, run, phone, target
         case capabilities, settings
+        case push
     }
 
     private struct Totals: Encodable {
@@ -89,6 +90,7 @@ struct SnapshotJSON: Encodable {
         try c.encodeExplicitly(dto.target.map(TargetJSON.init), forKey: .target)
         try c.encode(CapabilitiesJSON.current, forKey: .capabilities)
         try c.encode(SettingsSnapshotJSON(settings: dto.settings), forKey: .settings)
+        try c.encode(PushStatusJSON(dto.push), forKey: .push)
     }
 }
 

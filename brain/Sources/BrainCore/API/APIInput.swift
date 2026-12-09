@@ -25,12 +25,15 @@ struct CommandInput {
     let requestId: UUID?
     let minutes: Int?
     let target: CommandTarget?
+    /// The phone that sent it (`iphone` source only), lowercase.
+    let deviceId: String?
     let problem: String?
 
     /// The command to run; nil while `problem` stands.
     var command: BrainCommand? {
         guard problem == nil, let source, let requestId else { return nil }
-        return BrainCommand(requestId: requestId, source: source, kind: kind, minutes: minutes, target: target)
+        return BrainCommand(requestId: requestId, source: source, kind: kind, minutes: minutes, target: target,
+                            deviceId: deviceId)
     }
 }
 
@@ -56,11 +59,12 @@ enum APIInput {
         let requestId = (object["requestId"] as? String).flatMap(UUID.init(uuidString:))
         let minutes = commandMinutes(object["minutes"], kind: kind)
         let target = commandTarget(object["target"], kind: kind)
+        let device = commandDeviceId(object["deviceId"], source: source)
         let problem = source == nil ? "source must be iphone or dashboard"
             : requestId == nil ? "requestId must be a UUID"
-            : minutes.problem ?? target.problem
+            : minutes.problem ?? target.problem ?? device.problem
         return .success(CommandInput(kind: kind, source: source, requestId: requestId, minutes: minutes.value,
-                                     target: target.value, problem: problem))
+                                     target: target.value, deviceId: device.value, problem: problem))
     }
 
     static func credentials(from request: Request) async -> Result<CpCredentials, InputRefusal> {
