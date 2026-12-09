@@ -35,6 +35,10 @@ public struct CpSnapshot: Sendable, Equatable, Codable {
     public var working: Bool
     public var autoControl: CpAutoControl
     public var origin: CpRenderedOrigin? = nil
+    /// Brain mode: the encoded Hearth Brain origin the keys send in place of `origin` (HearthKit's
+    /// `CpBrainKeyOrigin`). Hearth on iPhone sets it after reading the brain; the brain never
+    /// writes it, so its phone view is unchanged.
+    public var brainOrigin: String? = nil
     public var statusDescription: String? = nil
     /// The account's name ("driver"), signed in or not, for the rail's footer. Nil when unknown.
     public var accountName: String? = nil

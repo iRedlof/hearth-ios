@@ -31,6 +31,8 @@ public enum HaBrainCommandReply: Sendable, Equatable {
     case watchOnly
     /// 409 `no-location`: the owner has not chosen a location on the Hearth Brain page.
     case noLocation
+    /// 409 `offer-changed`: ChargePoint no longer shows the target the command named.
+    case offerChanged
     /// 429: too many commands waiting.
     case tooMany
     /// 400, 413 or another 409: the brain's own reason (`HaBrainText.commandRefused` without one).
@@ -53,6 +55,8 @@ enum HaBrainPath {
     static let command = "/api/hearth_brain/command"
     /// Every command Hearth on iPhone sends says it came from the iPhone.
     static let source = "iphone"
+    /// The 409 word for a command whose target ChargePoint no longer shows.
+    static let offerChanged = "offer-changed"
     /// The longest brain reason passed on in `.refused` (the brain's are one short sentence).
     static let maxReasonLength = 200
     /// `HaError` codes that mean Home Assistant refused the sign-in (see `isSignInRefusal`).
@@ -114,13 +118,16 @@ extension HaClient {
     }
 
     /// Sends one brain command word (`join`, `snooze`, `autoOn`, …) with `source: "iphone"`.
-    /// `requestId` must be a UUID; it goes out lowercase and the 202 must echo it.
+    /// `requestId` must be a UUID; it goes out lowercase and the 202 must echo it. `target` is the
+    /// offer the owner was shown (`HaBrainTarget`, copied exactly from the snapshot); nil sends none.
     /// Refusals the brain explains are a reply; no brain to ask (403/404/503/5xx) throws.
-    public func brainCommand(_ command: String, requestId: String, minutes: Int?) async throws -> HaBrainCommandReply {
+    public func brainCommand(_ command: String, requestId: String, minutes: Int?,
+                             target: HaBrainTarget? = nil) async throws -> HaBrainCommandReply {
         guard UUID(uuidString: requestId) != nil else { throw HaError(HaBrainText.badRequestId) }
         let id = requestId.lowercased()
         var payload: [String: Any] = ["command": command, "source": HaBrainPath.source, "requestId": id]
         if let minutes { payload["minutes"] = minutes }
+        if let target { payload["target"] = target.jsonObject }
         let body = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
         let (data, code) = try await send("POST", HaBrainPath.command, body)
         return try Self.commandReply(code: code, data: data, requestId: id)
@@ -137,6 +144,7 @@ extension HaClient {
             return .accepted(requestId: requestId)
         case 409 where reason == "watch-only": return .watchOnly
         case 409 where reason == "no-location": return .noLocation
+        case 409 where reason == HaBrainPath.offerChanged: return .offerChanged
         case 429: return .tooMany
         case 400, 409, 413: return .refused(reason ?? HaBrainText.commandRefused)
         default: throw brainFailure(code)

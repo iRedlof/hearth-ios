@@ -1,0 +1,521 @@
+import Foundation
+import Testing
+@testable import HearthCore
+@testable import HearthKit
+
+/// Commands through Hearth Brain (plan Task 4): in brain mode every ChargePoint command from the
+/// app, the widget, the Live Activity and Shortcuts goes to `POST /api/hearth_brain/command`,
+/// its outcome is read back from the snapshot, and nothing ever reaches ChargePoint or the
+/// phone's own Auto.
+@Suite struct CpBrainCommandTests {
+    private typealias F = CpBrainFixture
+    private static let scope = CpBrainFixture.scope
+    private static let t0 = CpBrainFixture.t0
+    private static let requestId = "0b7c6a52-3f0e-4c1a-9d6e-2a8f1e4b5c90"
+    /// The offer the brain's snapshot names while `F.offered` shows.
+    private static let offerTarget = HaBrainTarget(phase: "ACCEPT_PENDING", stationIds: .value([101, 102, 103, 104]),
+                                                   deviceId: .value(101), port: .value(1),
+                                                   startMs: .value(1_799_999_985_000))
+
+    // MARK: - Mapping
+
+    @Test(arguments: [
+        ("join", "join", nil, false), ("leave", "leave", nil, false), ("accept", "accept", nil, true),
+        ("snooze", "snooze", 60, true), ("unsnooze", "rejoin", nil, true), ("rejoin", "rejoin", nil, true),
+        ("still", "still", nil, true), ("done", "done", nil, true),
+    ] as [(String, String, Int?, Bool)])
+    func everyCommandMapsToItsBrainWord(name: String, word: String, minutes: Int?, takesTarget: Bool) throws {
+        let request = try #require(CpBrainCommandRequest.action(name))
+        #expect(request.word == word)
+        #expect(request.minutes == minutes)
+        #expect(request.takesTarget == takesTarget)
+    }
+
+    @Test func snoozeIsTheStandardHourInMinutes() throws {
+        #expect(try #require(CpBrainCommandRequest.action("snooze")).minutes == CP_AUTO_SNOOZE_SECONDS / 60)
+    }
+
+    @Test(arguments: [("join", "autoOn"), ("resume", "autoOn"), ("pause", "autoOff")])
+    func autoMapsToAutoOnAndAutoOff(desired: String, word: String) throws {
+        let request = try #require(CpBrainCommandRequest.auto(desired))
+        #expect(request.word == word)
+        #expect(request.minutes == nil)
+        #expect(!request.takesTarget, "Auto names no offer")
+    }
+
+    @Test(arguments: ["stop", "open", "legacy", "resume", "", "Accept"])
+    func stopAndOpenHaveNoBrainWord(name: String) {
+        #expect(CpBrainCommandRequest.action(name) == nil)
+    }
+
+    @Test func requestIdsAreLowercaseVersion4() throws {
+        let id = CpBrainCommandRequest.newRequestId()
+        #expect(id == id.lowercased())
+        let uuid = try #require(UUID(uuidString: id))
+        #expect(uuid.uuidString.lowercased() == id)
+        let versionDigit = id[id.index(id.startIndex, offsetBy: 14)]
+        #expect(versionDigit == "4")
+        #expect(CpBrainCommandRequest.newRequestId() != id)
+    }
+
+    // MARK: - Acknowledgement
+
+    @Test func finishedIsDone() async {
+        let calls = FakeBrain(polls: [running(), outcome("finished")])
+        let result = await run(.action("accept")!, calls: calls)
+        #expect(result == .done)
+        #expect(await calls.polls == 2)
+    }
+
+    @Test func failedShowsItsNote() async {
+        let calls = FakeBrain(polls: [outcome("failed", note: "ChargePoint said no")])
+        #expect(await run(.action("accept")!, calls: calls) == .failed("ChargePoint said no"))
+    }
+
+    @Test func droppedShowsItsNote() async {
+        let calls = FakeBrain(polls: [running(), running(), outcome("dropped", note: "Brain restarted")])
+        #expect(await run(.action("leave")!, calls: calls) == .failed("Brain restarted"))
+    }
+
+    @Test func anEndedRequestWithNoNoteSaysItCouldNotBeDone() async {
+        let calls = FakeBrain(polls: [outcome("failed", note: nil)])
+        #expect(await run(.action("accept")!, calls: calls) == .failed(CpBrainCommandText.notDone))
+    }
+
+    @Test func noOutcomeIn15SecondsIsTheTimeout() async {
+        let calls = FakeBrain(polls: Array(repeating: running(), count: 40))
+        let clock = FakeClock(Self.t0)
+        let result = await CpBrainCommandRun.run(.action("accept")!, target: nil, requestId: Self.requestId,
+                                                 calls: calls.calls, clock: { clock.now }, sleep: { clock.advance($0) })
+        #expect(result == .failed(CpBrainCommandText.timeout))
+        #expect(CpBrainCommandText.timeout == "Hearth Brain didn’t answer — check the ChargePoint app")
+        #expect(await calls.polls == 15, "every 1 s for up to 15 s")
+        #expect(clock.now == Self.t0.addingTimeInterval(15))
+        #expect(clock.sleeps.allSatisfy { $0 == 1 })
+    }
+
+    @Test func aSnapshotThatFailsMidPollKeepsPolling() async {
+        let calls = FakeBrain(polls: [.failure(HaError(HaBrainText.unreachable, code: 503)), "not json",
+                                      outcome("finished")])
+        #expect(await run(.action("join")!, calls: calls) == .done)
+    }
+
+    @Test func anotherRequestsOutcomeIsNotThisOne() async {
+        let other = "11111111-2222-4333-8444-555555555555"
+        let calls = FakeBrain(polls: [outcome("failed", note: "Not you", id: other), outcome("finished")])
+        #expect(await run(.action("join")!, calls: calls) == .done)
+    }
+
+    @Test func theRowIsFoundWhateverTheCaseOfItsId() async {
+        let calls = FakeBrain(polls: [outcome("finished", id: Self.requestId.uppercased())])
+        #expect(await run(.action("join")!, calls: calls) == .done)
+    }
+
+    // MARK: - What is sent
+
+    @Test func targetedCommandsCarryTheTargetTheOwnerSaw() async throws {
+        let calls = FakeBrain(polls: [outcome("finished")])
+        _ = await run(.action("snooze")!, target: Self.offerTarget, calls: calls)
+        let sent = try #require(await calls.sent.first)
+        #expect(sent.word == "snooze")
+        #expect(sent.minutes == 60)
+        #expect(sent.target == Self.offerTarget)
+        #expect(sent.requestId == Self.requestId)
+    }
+
+    @Test(arguments: ["join", "leave"])
+    func joinAndLeaveNameNoTarget(name: String) async throws {
+        let calls = FakeBrain(polls: [outcome("finished")])
+        _ = await run(.action(name)!, target: Self.offerTarget, calls: calls)
+        #expect(try #require(await calls.sent.first).target == nil, "the brain takes a target only for offers")
+    }
+
+    // MARK: - Error copy
+
+    @Test(arguments: [
+        (HaBrainCommandReply.watchOnly, "Watch-only: the brain won’t act on your account yet"),
+        (.noLocation, "Choose a location on the Hearth Brain page first"),
+        (.tooMany, "Too many requests — try again in a moment"),
+        (.offerChanged, "The offer changed — check the card and try again"),
+        (.refused("not-signed-in"), CpBrainText.brainSignedOut),
+        (.refused("offer-changed"), "The offer changed — check the card and try again"),
+        (.refused("run-active"), HaBrainText.commandRefused),
+        (.refused("minutes must be 15, 30 or 60"), HaBrainText.commandRefused),
+    ])
+    func refusalsUseTheDashboardsWording(reply: HaBrainCommandReply, copy: String) async {
+        let calls = FakeBrain(reply: .success(reply), polls: [])
+        #expect(await run(.action("accept")!, calls: calls) == .failed(copy))
+        #expect(await calls.polls == 0, "a refused command is never polled")
+    }
+
+    @Test(arguments: [
+        (HaError(HaBrainText.unreachable, code: 503), HaBrainText.unreachable),
+        (HaError(HaBrainText.notAllowed, code: 403), HaBrainText.notAllowed),
+        (HaError(HaBrainText.notInstalled, code: 404), HaBrainText.unreachable),
+        (HaError(HaBrainText.brainError, code: 502), HaBrainText.unreachable),
+        (HaError("Signed out: sign in again", code: 401), CpBrainText.haSignIn),
+        (HaError("The network connection was lost."), HaBrainText.unreachable),
+    ])
+    func noBrainToAskNeverShowsACodeOrFallsBack(error: HaError, copy: String) async {
+        let calls = FakeBrain(reply: .failure(error), polls: [])
+        #expect(await run(.action("accept")!, calls: calls) == .failed(copy))
+    }
+
+    @Test func noCopyHasACodeOrATruncation() {
+        let lines = [CpBrainCommandText.watchOnly, CpBrainCommandText.noLocation, CpBrainCommandText.tooMany,
+                     CpBrainCommandText.offerChanged, CpBrainCommandText.timeout, CpBrainCommandText.notDone,
+                     CpBrainCommandText.cardChanged]
+        for line in lines {
+            #expect(!line.contains("…"))
+            #expect(line.range(of: #"\d{3}"#, options: .regularExpression) == nil)
+        }
+    }
+
+    // MARK: - The route: brain mode never reaches the phone
+
+    /// Review Focus 4: Accept on the Lock Screen while the app is closed. The Live Activity is
+    /// drawn from Hearth Brain's answer in the App Group; its Accept key (a `LiveActivityIntent`,
+    /// run in the app's process) posts `accept` with the offer the owner saw to the brain, and the
+    /// phone's own ChargePoint path never runs.
+    @Test func liveActivityAcceptRoutesToBrain() async throws {
+        let folder = Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let views = F.viewStore(folder)
+        let body = try Self.snapshot(F.offered, target: Self.offerTarget)
+        _ = await CpBrainRead.read(scope: Self.scope, store: views, since: nil, clock: { Self.t0 },
+                                   snapshotJson: { body })
+        guard case .follow(let record, let state) = cpLiveBrainStep(views.current(scope: Self.scope, since: nil),
+                                                                   now: Self.t0) else {
+            Issue.record("the Live Activity follows the brain's offer")
+            return
+        }
+        let content = try #require(cpLiveContent(state, origin: CpBrainCard.keyOrigin(record) ?? "",
+                                                 checkedAt: record.observedAt))
+        #expect(content.keys.map(\.command) == ["accept", "snooze"])
+        #expect(!content.origin.isEmpty, "the keys are live in brain mode")
+
+        let brain = FakeBrain(polls: [outcome("finished")])
+        let phone = Counter()
+        await CpCommandRoute.perform("accept", origin: content.origin, scope: Self.scope, brainMode: true,
+            brain: { request, target in
+                _ = await CpBrainCommandRun.run(request, target: target, requestId: Self.requestId, calls: brain.calls,
+                                                clock: Date.init, sleep: { _ in })
+            },
+            refuse: { _, line in Issue.record("refused: \(line)") },
+            phone: { phone.add() })
+        let sent = try #require(await brain.sent.first)
+        #expect(sent.word == "accept")
+        #expect(sent.target == Self.offerTarget, "the offer the owner saw")
+        #expect(phone.count == 0, "never ChargePoint")
+    }
+
+    @Test func aKeyDrawnBeforeBrainModeNeverActsInBrainMode() async {
+        let phoneOrigin = #"{"context":{}}"#
+        let phone = Counter()
+        let refused = Lines()
+        await CpCommandRoute.perform("accept", origin: phoneOrigin, scope: Self.scope, brainMode: true,
+                                     brain: { _, _ in Issue.record("no brain origin, nothing is sent") },
+                                     refuse: { name, line in refused.add("\(name): \(line)") },
+                                     phone: { phone.add() })
+        #expect(phone.count == 0)
+        #expect(refused.all == ["accept: \(CpBrainCommandText.cardChanged)"])
+    }
+
+    @Test func anotherAccountsKeyNeverActs() async {
+        let origin = CpBrainKeyOrigin(scope: "scope-b", target: Self.offerTarget).encoded ?? ""
+        let refused = Lines()
+        await CpCommandRoute.perform("accept", origin: origin, scope: Self.scope, brainMode: true,
+                                     brain: { _, _ in Issue.record("another account's card") },
+                                     refuse: { _, line in refused.add(line) }, phone: { Issue.record("phone") })
+        #expect(refused.all == [CpBrainCommandText.cardChanged])
+    }
+
+    @Test(arguments: ["stop", "open"])
+    func stopAndOpenNeverActInBrainMode(name: String) async {
+        let origin = CpBrainKeyOrigin(scope: Self.scope, target: Self.offerTarget).encoded ?? ""
+        let refused = Lines()
+        await CpCommandRoute.perform(name, origin: origin, scope: Self.scope, brainMode: true,
+                                     brain: { _, _ in Issue.record("no brain word") },
+                                     refuse: { _, line in refused.add(line) }, phone: { Issue.record("phone") })
+        #expect(refused.all == [CpBrainCommandText.cardChanged])
+    }
+
+    @Test func outsideBrainModeTheBrainIsNeverAsked() async {
+        let origin = CpBrainKeyOrigin(scope: Self.scope, target: Self.offerTarget).encoded ?? ""
+        let phone = Counter()
+        await CpCommandRoute.perform("accept", origin: origin, scope: Self.scope, brainMode: false,
+                                     brain: { _, _ in Issue.record("brain") },
+                                     refuse: { _, _ in Issue.record("refused") }, phone: { phone.add() })
+        await CpCommandRoute.setAuto("join", origin: origin, scope: Self.scope, brainMode: false,
+                                     brain: { _ in Issue.record("brain") },
+                                     refuse: { _, _ in Issue.record("refused") }, phone: { phone.add() })
+        #expect(phone.count == 2, "today's path, unchanged")
+    }
+
+    @Test func theAutoPillSendsAutoOnAndAutoOffWithNoTarget() async {
+        let origin = CpBrainKeyOrigin(scope: Self.scope, target: Self.offerTarget).encoded ?? ""
+        let words = Lines()
+        for desired in ["join", "resume", "pause"] {
+            await CpCommandRoute.setAuto(desired, origin: origin, scope: Self.scope, brainMode: true,
+                                         brain: { words.add($0.word) },
+                                         refuse: { _, line in Issue.record(Comment(rawValue: line)) },
+                                         phone: { Issue.record("phone") })
+        }
+        #expect(words.all == ["autoOn", "autoOn", "autoOff"])
+    }
+
+    @Test func theKeyOriginRoundTripsAndRefusesAnythingElse() throws {
+        let origin = CpBrainKeyOrigin(scope: Self.scope, target: Self.offerTarget)
+        let encoded = try #require(origin.encoded)
+        #expect(CpBrainKeyOrigin.decode(encoded) == origin)
+        #expect(CpBrainKeyOrigin.decode(String(encoded.dropFirst())) == nil)
+        #expect(CpBrainKeyOrigin.decode("") == nil)
+        #expect(CpBrainKeyOrigin.decode(CpBrainKeyOrigin.prefix + String(repeating: "x", count: 5_000)) == nil)
+        #expect(CpBrainKeyOrigin(scope: Self.scope, target: nil).encoded.flatMap(CpBrainKeyOrigin.decode)?.target == nil)
+    }
+
+    // MARK: - The card in brain mode
+
+    @Test func theBrainCardEnablesItsKeysWithTheOfferItShows() async throws {
+        let read = await F.read(try Self.snapshot(F.offered, target: Self.offerTarget), store: nil)
+        #expect(read.target == Self.offerTarget)
+        let card = CpBrainCard.actionable(read, scope: Self.scope, feedback: nil, now: Self.t0)
+        let origin = try #require(card.brainOrigin.flatMap(CpBrainKeyOrigin.decode))
+        #expect(origin == CpBrainKeyOrigin(scope: Self.scope, target: Self.offerTarget))
+        #expect(card.keys.map(\.command) == ["accept", "snooze"])
+        #expect(card.origin == nil, "never the phone's own origin")
+    }
+
+    @Test func stopBecomesTheChargePointAppKey() async throws {
+        let charging = F.state(.inLine(place: nil, state: "CHARGING", stations: 4, offer: nil, auto: false),
+                               charging: CpCharging(sessionId: 9, powerKw: 7.4, energyKwh: 3.25, minutes: 41, canStop: true,
+                                                    miles: 12.5, seconds: 2460, vehicle: "Car", charger: "MG-29 P3"))
+        let read = await F.read(try Self.snapshot(charging, target: nil), store: nil)
+        #expect(read.display.keys.map(\.command) == ["stop"], "the brain's card offers Stop")
+        let card = CpBrainCard.actionable(read, scope: Self.scope, feedback: nil, now: Self.t0)
+        #expect(card.keys == [CpKey(command: "open", label: cpOpenAppKeyLabel)])
+    }
+
+    @Test func aNoticeIsNeverActionable() async {
+        let read = await F.failing(HaError(HaBrainText.unreachable, code: 503), store: nil)
+        let card = CpBrainCard.actionable(read, scope: Self.scope, feedback: nil, now: Self.t0)
+        #expect(card.brainOrigin == nil)
+        #expect(card == read.display)
+    }
+
+    @Test func theAutoPillNeverAsksForThePhonesSignIn() async throws {
+        let read = await F.read(try Self.snapshot(F.state(.notQueued), target: nil), store: nil)
+        var signIn = read
+        signIn = CpBrainReadResult(display: { var d = read.display; d.autoControl = .signin; return d }(),
+                                   probe: read.probe, state: read.state, failure: read.failure, target: nil)
+        #expect(CpBrainCard.actionable(signIn, scope: Self.scope, feedback: nil, now: Self.t0).autoControl == .disabled)
+    }
+
+    // MARK: - Feedback on the card
+
+    @Test func aRunningCommandShowsOnTheCardThenItsFailure() throws {
+        let folder = Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Self.feedbackStore(folder)
+        let display = F.iPhoneDisplay(F.offered)
+        try store.begin(scope: Self.scope, command: "accept", requestId: Self.requestId, at: Self.t0)
+        let pending = try #require(store.current(scope: Self.scope))
+        let working = pending.applied(to: display, now: Self.t0.addingTimeInterval(2))
+        #expect(working.working)
+        #expect(working.statusLine == "Accepting…")
+
+        try store.finish(requestId: Self.requestId, result: .failed(CpBrainCommandText.offerChanged),
+                         at: Self.t0.addingTimeInterval(3))
+        let failed = try #require(store.current(scope: Self.scope)).applied(to: display, now: Self.t0.addingTimeInterval(4))
+        #expect(!failed.working)
+        #expect(failed.statusLine == "Didn't accept")
+        #expect(failed.railNotes == [CpBrainCommandText.offerChanged])
+        #expect(failed.keys.map(\.command) == ["accept", "snooze"], "the owner can try again")
+
+        let later = Self.t0.addingTimeInterval(CpBrainCommandFeedback.failureShownFor + 10)
+        #expect(try #require(store.current(scope: Self.scope)).applied(to: display, now: later) == display)
+    }
+
+    @Test func aFinishedCommandLeavesNoFeedback() throws {
+        let folder = Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Self.feedbackStore(folder)
+        try store.begin(scope: Self.scope, command: "join", requestId: Self.requestId, at: Self.t0)
+        try store.finish(requestId: "11111111-2222-4333-8444-555555555555", result: .done, at: Self.t0)
+        #expect(store.current(scope: Self.scope) != nil, "another request's outcome is not this one's")
+        try store.finish(requestId: Self.requestId, result: .done, at: Self.t0)
+        #expect(store.current(scope: Self.scope) == nil)
+    }
+
+    @Test func aCommandLostWithItsProcessReadsAsTheTimeout() throws {
+        let folder = Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Self.feedbackStore(folder)
+        try store.begin(scope: Self.scope, command: "accept", requestId: Self.requestId, at: Self.t0)
+        let display = F.iPhoneDisplay(F.offered)
+        let card = try #require(store.current(scope: Self.scope))
+            .applied(to: display, now: Self.t0.addingTimeInterval(CpBrainCommandRun.ackWindow + 30))
+        #expect(!card.working)
+        #expect(card.railNotes == [CpBrainCommandText.timeout])
+        #expect(store.current(scope: "scope-b") == nil, "another account sees none")
+    }
+
+    // MARK: - Morning commute
+
+    @Test func morningCommuteSendsAutoOnToTheBrainNeverSetAutoLocally() async {
+        let action = CpBrainCommute.action(state: F.state(.notQueued), autojoinEnabled: true, chargeNow: true,
+                                           lastArmDay: nil, today: 20_261_208, inWindow: true)
+        #expect(action == .armAuto)
+        let words = Lines()
+        let phone = Counter()
+        let armed = await CpCommuteArm.arm(brainMode: true, brain: { request in
+            words.add(request.word)
+            return .done
+        }, phone: { phone.add() })
+        #expect(armed)
+        #expect(words.all == ["autoOn"])
+        #expect(phone.count == 0, "never setAuto on the phone")
+    }
+
+    @Test func aFailedBrainArmIsNotStampedForToday() async {
+        let armed = await CpCommuteArm.arm(brainMode: true, brain: { _ in .failed(CpBrainCommandText.timeout) },
+                                           phone: { Issue.record("phone") })
+        #expect(!armed)
+    }
+
+    @Test func outsideBrainModeMorningCommuteArmsThePhone() async {
+        let phone = Counter()
+        let armed = await CpCommuteArm.arm(brainMode: false, brain: { _ in Issue.record("brain"); return .done },
+                                           phone: { phone.add() })
+        #expect(armed)
+        #expect(phone.count == 1)
+    }
+
+    @Test func inBrainModeMorningCommuteNeverAsksForAChargePointSignIn() {
+        let signedOut = F.state(.notQueued, signedOut: true)
+        #expect(CpBrainCommute.action(state: signedOut, autojoinEnabled: true, chargeNow: true, lastArmDay: nil,
+                                      today: 20_261_208, inWindow: true) == .none)
+        #expect(CpBrainCommute.action(state: nil, autojoinEnabled: true, chargeNow: true, lastArmDay: nil,
+                                      today: 20_261_208, inWindow: true) == .none, "no view: nothing known")
+    }
+
+    @Test(arguments: [
+        (CpWaitlist.inLine(place: 3, state: "WAITING", stations: 4, offer: nil, auto: true), true),
+        (.notQueued, true),
+    ])
+    func alreadyArmedOrChargingIsLeftAlone(waitlist: CpWaitlist, autoOn: Bool) {
+        let state = F.state(waitlist, autoOn: autoOn)
+        #expect(CpBrainCommute.action(state: state, autojoinEnabled: true, chargeNow: true, lastArmDay: nil,
+                                      today: 20_261_208, inWindow: true) == .none)
+    }
+
+    @Test func brainModeWordingPointsToTheHearthBrainPage() {
+        #expect(CpBrainCommuteText.checkBeforeLeave.contains("Hearth Brain page"))
+        #expect(!CpBrainCommuteText.checkBeforeLeave.localizedCaseInsensitiveContains("sign in"))
+        #expect(CpBrainCommuteText.workplaceTitle(nil) == "Hearth Brain’s location")
+        #expect(CpBrainCommuteText.workplaceTitle(F.location) == F.location.title)
+        #expect(CpBrainCommuteText.workplaceSubtitle == "Set on the Hearth Brain page")
+    }
+
+    // MARK: - Helpers
+
+    private func run(_ request: CpBrainCommandRequest, target: HaBrainTarget? = nil,
+                     calls: FakeBrain) async -> CpBrainCommandResult {
+        await CpBrainCommandRun.run(request, target: target, requestId: Self.requestId, calls: calls.calls,
+                                    clock: Date.init, sleep: { _ in })
+    }
+
+    private func running() -> FakeBrain.Poll { outcome("running") }
+
+    private func outcome(_ word: String, note: String? = nil, id: String = Self.requestId) -> FakeBrain.Poll {
+        var row: [String: Any] = ["id": id, "outcome": word, "source": "iphone", "command": "accept",
+                                  "title": "Accept", "steps": [], "at": "2026-12-08T09:00:00-08:00"]
+        row["note"] = note ?? NSNull()
+        let body: [String: Any] = ["now": "2026-12-08T09:00:00-08:00", "requests": [row]]
+        let data = (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
+        return .body(String(decoding: data, as: UTF8.self))
+    }
+
+    /// A snapshot body with the brain's phone view for `state` and its `target`.
+    static func snapshot(_ state: CpState, target: HaBrainTarget?) throws -> Data {
+        let data = try F.body(state)
+        guard var object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw CocoaError(.coderReadCorrupt)
+        }
+        object["target"] = target.map(\.jsonObject) ?? NSNull()
+        return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    }
+
+    static func folder() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("cp-brain-command-\(UUID().uuidString)",
+                                                                      isDirectory: true)
+    }
+
+    static func feedbackStore(_ folder: URL) -> CpBrainCommandFeedbackStore {
+        CpBrainCommandFeedbackStore(storage: CpBrainModeFileStorage(directory: folder,
+            name: CpBrainCommandFeedbackStore.recordName, maximumBytes: CpBrainCommandFeedbackStore.maximumBytes))
+    }
+}
+
+/// Home Assistant's brain calls, scripted: one command reply, then one snapshot per poll.
+private actor FakeBrain {
+    enum Poll: ExpressibleByStringLiteral {
+        case body(String), failure(HaError)
+        init(stringLiteral value: String) { self = .body(value) }
+    }
+    struct Sent: Sendable { let word: String; let requestId: String; let minutes: Int?; let target: HaBrainTarget? }
+
+    private let reply: Result<HaBrainCommandReply, HaError>
+    private var queue: [Poll]
+    private(set) var sent: [Sent] = []
+    private(set) var polls = 0
+
+    init(reply: Result<HaBrainCommandReply, HaError>? = nil, polls: [Poll]) {
+        self.reply = reply ?? .success(.accepted(requestId: "0b7c6a52-3f0e-4c1a-9d6e-2a8f1e4b5c90"))
+        queue = polls
+    }
+
+    nonisolated var calls: CpBrainCommandCalls {
+        CpBrainCommandCalls(send: { word, id, minutes, target in
+            try await self.send(Sent(word: word, requestId: id, minutes: minutes, target: target))
+        }, snapshotJson: { try await self.poll() })
+    }
+
+    private func send(_ item: Sent) throws -> HaBrainCommandReply {
+        sent.append(item)
+        return try reply.get()
+    }
+
+    private func poll() throws -> Data {
+        polls += 1
+        guard !queue.isEmpty else { throw HaError(HaBrainText.unreachable, code: 503) }
+        switch queue.removeFirst() {
+        case .body(let text): return Data(text.utf8)
+        case .failure(let error): throw error
+        }
+    }
+}
+
+private final class FakeClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Date
+    private var slept: [TimeInterval] = []
+    init(_ start: Date) { value = start }
+    var now: Date { lock.withLock { value } }
+    var sleeps: [TimeInterval] { lock.withLock { slept } }
+    func advance(_ seconds: TimeInterval) { lock.withLock { value = value.addingTimeInterval(seconds); slept.append(seconds) } }
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func add() { lock.withLock { value += 1 } }
+    var count: Int { lock.withLock { value } }
+}
+
+private final class Lines: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    func add(_ line: String) { lock.withLock { lines.append(line) } }
+    var all: [String] { lock.withLock { lines } }
+}

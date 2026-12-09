@@ -23,6 +23,13 @@ enum CpBrainViewCache {
         return CpBrainModeCache.session?.view(scope: context.scope)
     }
 
+    /// The brain's card as the app and the widget draw it in brain mode: keys that go to the
+    /// brain, and the running or failed command on it (`CpBrainCard`).
+    static func card(_ read: CpBrainReadResult) -> CpSnapshot {
+        guard let scope = CpBrainCommands.scope else { return read.display }
+        return CpBrainCard.actionable(read, scope: scope, feedback: CpBrainCommands.feedback(), now: Date())
+    }
+
     /// Reads ChargePoint from Hearth Brain and brings the verdict in line with the answer
     /// (`CpBrainSession.read`). Nil when that answer took Hearth out of brain mode, so the caller
     /// runs today's path. It never touches ChargePoint itself.

@@ -13,6 +13,11 @@ import FoundationNetworking
     private static let config = HaConfig(baseUrl: "https://home.invalid/", token: "", entityId: "",
                                          refreshToken: "inert-refresh")
 
+    /// The same JSON written one way: sorted keys, through `JSONSerialization` both times.
+    private static func canonical(_ data: Data) throws -> Data {
+        try JSONSerialization.data(withJSONObject: try JSONSerialization.jsonObject(with: data), options: [.sortedKeys])
+    }
+
     private func client(_ replies: BrainReplies) -> HaClient {
         HaClient(Self.config, tokenProvider: { Self.bearer }, transport: { try await replies.next($0) })
     }
@@ -157,6 +162,7 @@ import FoundationNetworking
          HaBrainCommandReply.accepted(requestId: "0b7c6a52-3f0e-4c1a-9d6e-2a8f1e4b5c90")),
         (409, #"{"error":"watch-only"}"#, .watchOnly),
         (409, #"{"error":"no-location"}"#, .noLocation),
+        (409, #"{"error":"offer-changed"}"#, .offerChanged),
         (409, #"{"error":"run-active"}"#, .refused("run-active")),
         (429, #"{"error":"Too many commands waiting; try again shortly"}"#, .tooMany),
         (400, #"{"error":"Invalid command"}"#, .refused("Invalid command")),
@@ -189,6 +195,53 @@ import FoundationNetworking
                 .brainCommand("join", requestId: Self.requestId, minutes: nil)
         }
         #expect(error == HaError(HaBrainText.brainError, code: 202))
+    }
+
+    /// The target the owner saw goes out exactly as the snapshot wrote it: a value is that value,
+    /// null is "ChargePoint names none", a key left out is not checked.
+    @Test func commandCarriesTheTargetTheOwnerSaw() async throws {
+        let target = HaBrainTarget(phase: "ACCEPT_PENDING", stationIds: .value([101, 102]), deviceId: .value(102),
+                                   port: .null, startMs: .unchecked)
+        let replies = BrainReplies([.status(202, #"{"requestId":"\#(Self.requestId)"}"#)])
+        _ = try await client(replies).brainCommand("accept", requestId: Self.requestId, minutes: nil, target: target)
+        let body = try #require(await replies.sent.first?.httpBody)
+        let object = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(Set(object.keys) == ["command", "source", "requestId", "target"])
+        let sent = try #require(object["target"] as? [String: Any])
+        #expect(Set(sent.keys) == ["phase", "stationIds", "deviceId", "port"], "startMs left out: not checked")
+        #expect(sent["phase"] as? String == "ACCEPT_PENDING")
+        #expect(sent["stationIds"] as? [Int] == [101, 102])
+        #expect(sent["deviceId"] as? Int == 102)
+        #expect(sent["port"] is NSNull, "null: ChargePoint names none")
+    }
+
+    @Test(arguments: [
+        #"{"phase":"ACCEPT_PENDING","stationIds":[101,102],"deviceId":102,"port":1,"startMs":1796749140000}"#,
+        #"{"phase":"PASS","stationIds":null,"deviceId":null,"port":null,"startMs":null}"#,
+        #"{"phase":"WAITING","stationIds":[7]}"#,
+    ])
+    func targetIsCopiedExactly(json: String) throws {
+        let target = try JSONDecoder().decode(HaBrainTarget.self, from: Data(json.utf8))
+        let again = try JSONEncoder().encode(target)
+        #expect(try Self.canonical(again) == Self.canonical(Data(json.utf8)))
+        #expect(try JSONDecoder().decode(HaBrainTarget.self, from: again) == target)
+    }
+
+    @Test(arguments: [
+        #"{"stationIds":[1]}"#, #"{"phase":"accept_pending","stationIds":[1]}"#, #"{"phase":7}"#,
+        #"{"phase":"PASS","stationIds":[0]}"#, #"{"phase":"PASS","stationIds":[1.5]}"#, #"{"phase":"PASS","deviceId":-3}"#,
+        #"{"phase":"PASS","port":"1"}"#, #"{"phase":"PASS","stationIds":"101"}"#,
+        #"{"phase":"PASS","stationIds":[1],"extra":1}"#,
+    ])
+    func aTargetTheBrainWouldRefuseIsNotRead(json: String) {
+        #expect(throws: (any Error).self) { try JSONDecoder().decode(HaBrainTarget.self, from: Data(json.utf8)) }
+    }
+
+    @Test func moreStationIdsThanTheBrainTakesIsNotRead() {
+        let ids = (1...51).map(String.init).joined(separator: ",")
+        #expect(throws: (any Error).self) {
+            try JSONDecoder().decode(HaBrainTarget.self, from: Data(#"{"phase":"PASS","stationIds":[\#(ids)]}"#.utf8))
+        }
     }
 
     @Test func commandRejectsABadRequestIdBeforeSending() async {

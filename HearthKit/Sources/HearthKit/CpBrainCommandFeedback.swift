@@ -1,0 +1,106 @@
+import Foundation
+
+/// The command the card is showing in brain mode: running ("Accepting…"), or how it failed
+/// ("Didn't accept" and why). Kept in the App Group beside the brain's answer, so the app, the
+/// widget and the Live Activity's intents all draw the same feedback.
+public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
+    /// How long a failure stays on the card.
+    public static let failureShownFor: TimeInterval = 5 * 60
+    /// A command still running after this was lost with its process: it reads as the timeout.
+    public static let pendingFor: TimeInterval = CpBrainCommandRun.ackWindow + 5
+
+    public let scope: String
+    /// The phone's name for the command (`CpBrainCommandRequest.feedbackName`).
+    public let command: String
+    public let requestId: String
+    public let startedAt: Date
+    /// Set when the command ended; nil while it runs.
+    public let endedAt: Date?
+    /// The failure line; nil while running or once done.
+    public let failure: String?
+    public let done: Bool
+
+    func ended(_ result: CpBrainCommandResult, at date: Date) -> CpBrainCommandFeedback {
+        let failure: String? = if case .failed(let line) = result { line } else { nil }
+        return CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId, startedAt: startedAt,
+                                      endedAt: date, failure: failure, done: result == .done)
+    }
+
+    /// The card with this command's state drawn on it, as the phone's own commands are
+    /// (`cpApplyingOperation`); the card unchanged once the feedback has had its time.
+    public func applied(to display: CpSnapshot, now: Date) -> CpSnapshot {
+        if done { return display }
+        if let failure, let endedAt {
+            guard now.timeIntervalSince(endedAt) < Self.failureShownFor else { return display }
+            return cpApplyingOperation(display, operation(error: failure), now: now)
+        }
+        let age = now.timeIntervalSince(startedAt)
+        if age < Self.pendingFor { return cpApplyingOperation(display, operation(error: nil), now: now) }
+        guard age < Self.pendingFor + Self.failureShownFor else { return display }
+        return cpApplyingOperation(display, operation(error: CpBrainCommandText.timeout), now: now)
+    }
+
+    private func operation(error: String?) -> CpOperation {
+        CpOperation(command: command, startedAt: startedAt, error: error, id: UUID(uuidString: requestId) ?? UUID())
+    }
+}
+
+/// The App Group record of the last brain command (`CpBrainCommandFeedback`).
+public struct CpBrainCommandFeedbackStore: Sendable {
+    public static let recordName = "cp-brain-command"
+    public static let maximumBytes = 8 * 1024
+
+    private let storage: any CpBrainModeStorage
+
+    public init(storage: any CpBrainModeStorage) { self.storage = storage }
+
+    /// This account's last command, unless it is done; nil when there is none.
+    public func current(scope: String) -> CpBrainCommandFeedback? {
+        guard let data = try? storage.read(),
+              let record = try? JSONDecoder().decode(CpBrainCommandFeedback.self, from: data),
+              record.scope == scope, !record.done,
+              record.startedAt.timeIntervalSinceReferenceDate.isFinite else { return nil }
+        return record
+    }
+
+    /// A command is being sent: it takes the place of any earlier one.
+    public func begin(scope: String, command: String, requestId: String, at date: Date) throws {
+        let record = CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId, startedAt: date,
+                                            endedAt: nil, failure: nil, done: false)
+        try storage.update { _ in try JSONEncoder().encode(record) }
+    }
+
+    /// A command ended. Only the command that is showing is changed; a later one keeps its place.
+    public func finish(requestId: String, result: CpBrainCommandResult, at date: Date) throws {
+        try storage.update { data in
+            guard let data, let record = try? JSONDecoder().decode(CpBrainCommandFeedback.self, from: data),
+                  record.requestId == requestId else { return nil }
+            return try JSONEncoder().encode(record.ended(result, at: date))
+        }
+    }
+}
+
+/// The brain's card as Hearth on iPhone draws it in brain mode: its keys carry the brain origin
+/// (so they are live, and go to the brain), keys and controls with no brain word are replaced,
+/// and the running or failed command is drawn on it.
+public enum CpBrainCard {
+    /// `read`'s card for this account. A notice (no current view) is returned unchanged: it has
+    /// nothing to act on.
+    public static func actionable(_ read: CpBrainReadResult, scope: String, feedback: CpBrainCommandFeedback?,
+                                  now: Date) -> CpSnapshot {
+        guard read.failure == nil, read.state != nil else { return read.display }
+        var display = read.display
+        display.brainOrigin = CpBrainKeyOrigin(scope: scope, target: read.target).encoded
+        // Stop has no brain word: the charger is managed in ChargePoint's own app.
+        display.keys = display.keys.map { $0.command == "stop" ? CpKey(command: "open", label: cpOpenAppKeyLabel) : $0 }
+        // The brain signs in to ChargePoint itself: never the phone's sign-in from the Auto pill.
+        if display.autoControl == .signin { display.autoControl = .disabled }
+        return feedback?.applied(to: display, now: now) ?? display
+    }
+
+    /// The origin a Live Activity drawn from `record` gives its keys; nil for an answer with no view.
+    public static func keyOrigin(_ record: CpBrainViewRecord) -> String? {
+        guard record.state != nil else { return nil }
+        return CpBrainKeyOrigin(scope: record.scope, target: record.target).encoded
+    }
+}

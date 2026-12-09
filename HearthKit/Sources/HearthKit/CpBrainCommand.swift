@@ -1,0 +1,238 @@
+import Foundation
+
+// Commands through Hearth Brain (plan Task 4). In brain mode every ChargePoint command — the
+// app's card, the widget, the Live Activity, Shortcuts, the Settings Auto switch and Morning
+// commute — is one brain word sent to `POST /api/hearth_brain/command`; its outcome is read back
+// from the snapshot's `requests`. Nothing here can reach ChargePoint or the phone's own Auto.
+
+/// One brain command: the word, snooze's minutes, and whether it names the offer the owner saw.
+public struct CpBrainCommandRequest: Sendable, Equatable {
+    public let word: String
+    public let minutes: Int?
+    /// The phone's name for the command (`accept`, `rejoin`, `auto`, …): the card's feedback words.
+    public let feedbackName: String
+
+    /// The brain checks the offer for these, and refuses a target on any other.
+    static let targetedWords: Set<String> = ["accept", "snooze", "rejoin", "still", "done"]
+
+    public var takesTarget: Bool { Self.targetedWords.contains(word) }
+
+    /// A card, widget or Live Activity key. `stop` and `open` (and anything else) have no brain
+    /// word: nil, so they can never be sent.
+    public static func action(_ name: String) -> CpBrainCommandRequest? {
+        switch name {
+        case "join", "leave", "accept", "still", "done":
+            return CpBrainCommandRequest(word: name, minutes: nil, feedbackName: name)
+        case "snooze":
+            return CpBrainCommandRequest(word: "snooze", minutes: CP_AUTO_SNOOZE_SECONDS / 60, feedbackName: name)
+        case "unsnooze", "rejoin":
+            return CpBrainCommandRequest(word: "rejoin", minutes: nil, feedbackName: "rejoin")
+        default:
+            return nil
+        }
+    }
+
+    /// The Auto pill and switch (`CpDesiredAutoAction`): join or resume is `autoOn`, pause `autoOff`.
+    public static func auto(_ desired: String) -> CpBrainCommandRequest? {
+        switch CpDesiredAutoAction(rawValue: desired) {
+        case .join, .resume: CpBrainCommandRequest(word: "autoOn", minutes: nil, feedbackName: "auto")
+        case .pause: CpBrainCommandRequest(word: "autoOff", minutes: nil, feedbackName: "autoOff")
+        case nil: nil
+        }
+    }
+
+    /// A fresh request id: a lowercase version 4 UUID.
+    public static func newRequestId() -> String { UUID().uuidString.lowercased() }
+}
+
+/// What a brain command came to.
+public enum CpBrainCommandResult: Sendable, Equatable {
+    case done
+    /// The owner line to show (the brain's note, or one of `CpBrainCommandText`).
+    case failed(String)
+}
+
+/// Owner lines for a command, in the Hearth Brain dashboard's wording. None names an HTTP code,
+/// an id or the phone's own ChargePoint sign-in.
+public enum CpBrainCommandText {
+    public static let watchOnly = "Watch-only: the brain won’t act on your account yet"
+    public static let noLocation = CpBrainText.brainNoLocation
+    public static let tooMany = "Too many requests — try again in a moment"
+    public static let offerChanged = "The offer changed — check the card and try again"
+    public static let timeout = "Hearth Brain didn’t answer — check the ChargePoint app"
+    /// A request the brain ended without saying why.
+    public static let notDone = "Hearth Brain couldn’t do that — check the ChargePoint app"
+    /// A key from a card Hearth no longer shows (drawn before brain mode, for another account, or
+    /// a command the brain has no word for).
+    public static let cardChanged = CpFeedback.detailsChanged.message
+
+    /// The 409 words the brain explains (ruling S2); any other refusal is the plain line, never the word.
+    static let refusalWords: [String: String] = [
+        "watch-only": watchOnly, "no-location": noLocation, "offer-changed": offerChanged,
+        "not-signed-in": CpBrainText.brainSignedOut,
+    ]
+
+    /// The line for a reply that is not a 202; nil for a 202.
+    public static func line(for reply: HaBrainCommandReply) -> String? {
+        switch reply {
+        case .accepted: nil
+        case .watchOnly: watchOnly
+        case .noLocation: noLocation
+        case .tooMany: tooMany
+        case .offerChanged: offerChanged
+        case .refused(let word): refusalWords[word] ?? HaBrainText.commandRefused
+        }
+    }
+
+    /// The line for a call that found no brain to ask, as a snapshot read would say it.
+    public static func line(for error: Error) -> String {
+        switch HaClient.brainProbe(for: error) {
+        case .notAllowed: CpBrainText.notAllowed
+        case .signedOut: CpBrainText.haSignIn
+        case .present, .notInstalled, .unreachable, .noAnswer: CpBrainText.unreachable
+        }
+    }
+}
+
+/// Home Assistant's two brain calls a command makes, as closures (the app passes `HaClient`'s).
+public struct CpBrainCommandCalls: Sendable {
+    public let send: @Sendable (_ word: String, _ requestId: String, _ minutes: Int?, _ target: HaBrainTarget?)
+        async throws -> HaBrainCommandReply
+    public let snapshotJson: @Sendable () async throws -> Data
+
+    public init(send: @escaping @Sendable (String, String, Int?, HaBrainTarget?) async throws -> HaBrainCommandReply,
+                snapshotJson: @escaping @Sendable () async throws -> Data) {
+        self.send = send; self.snapshotJson = snapshotJson
+    }
+
+    public init(_ client: HaClient) {
+        self.init(send: { word, id, minutes, target in
+            try await client.brainCommand(word, requestId: id, minutes: minutes, target: target)
+        }, snapshotJson: { try await client.brainSnapshotJson() })
+    }
+}
+
+/// Sends one command and waits for its outcome (spec §5.4): after the 202, the snapshot is read
+/// every second for up to 15 seconds for the request's row.
+public enum CpBrainCommandRun {
+    public static let pollInterval: TimeInterval = 1
+    public static let ackWindow: TimeInterval = 15
+
+    public static func run(_ request: CpBrainCommandRequest, target: HaBrainTarget?,
+                           requestId: String = CpBrainCommandRequest.newRequestId(), calls: CpBrainCommandCalls,
+                           clock: () -> Date = Date.init,
+                           sleep: (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds($0)) })
+        async -> CpBrainCommandResult {
+        let reply: HaBrainCommandReply
+        do {
+            reply = try await calls.send(request.word, requestId, request.minutes,
+                                         request.takesTarget ? target : nil)
+        } catch {
+            return .failed(CpBrainCommandText.line(for: error))
+        }
+        if let line = CpBrainCommandText.line(for: reply) { return .failed(line) }
+        let start = clock()
+        while clock().timeIntervalSince(start) < ackWindow {
+            await sleep(pollInterval)
+            // A read that fails, or a row not there yet, is asked again until the window closes.
+            guard let data = try? await calls.snapshotJson(),
+                  let outcome = CpBrainRequestRow.outcome(of: requestId, in: data) else { continue }
+            switch outcome {
+            case .running: continue
+            case .finished: return .done
+            case .ended(let note): return .failed(note ?? CpBrainCommandText.notDone)
+            }
+        }
+        return .failed(CpBrainCommandText.timeout)
+    }
+}
+
+/// One row of the snapshot's `requests` (the brain's `BrainRequest`): only its id, outcome and note.
+public enum CpBrainRequestRow {
+    public enum Outcome: Sendable, Equatable {
+        /// `running`: received or started, not ended yet.
+        case running
+        case finished
+        /// `failed` or `dropped`, with the brain's note (nil when it gave none).
+        case ended(String?)
+    }
+
+    /// The longest note passed on (the brain's are one short sentence).
+    static let maxNoteLength = 200
+
+    /// The outcome of `requestId` in a snapshot body; nil when the row is not there or unreadable.
+    public static func outcome(of requestId: String, in data: Data) -> Outcome? {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let rows = object["requests"] as? [[String: Any]] else { return nil }
+        let id = requestId.lowercased()
+        guard let row = rows.first(where: { ($0["id"] as? String)?.lowercased() == id }),
+              let word = row["outcome"] as? String else { return nil }
+        switch word {
+        case "finished": return .finished
+        case "failed", "dropped": return .ended(note(row["note"]))
+        default: return .running
+        }
+    }
+
+    private static func note(_ raw: Any?) -> String? {
+        guard let text = (raw as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
+            return nil
+        }
+        return String(text.prefix(maxNoteLength))
+    }
+}
+
+/// What a brain-mode key carries in place of the phone's rendered origin: the Home Assistant
+/// account the card was drawn for and the offer it showed (the snapshot's `target`).
+public struct CpBrainKeyOrigin: Codable, Sendable, Equatable {
+    public static let prefix = "hearth-brain-v1:"
+    /// The longest origin read, as the phone's own origin.
+    static let maximumBytes = 4_096
+
+    public let scope: String
+    public let target: HaBrainTarget?
+
+    public init(scope: String, target: HaBrainTarget?) { self.scope = scope; self.target = target }
+
+    public var encoded: String? {
+        guard let data = try? JSONEncoder().encode(self) else { return nil }
+        let value = Self.prefix + String(decoding: data, as: UTF8.self)
+        return value.utf8.count <= Self.maximumBytes ? value : nil
+    }
+
+    public static func decode(_ value: String) -> CpBrainKeyOrigin? {
+        guard value.utf8.count <= maximumBytes, value.hasPrefix(prefix) else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: Data(value.dropFirst(prefix.count).utf8))
+    }
+}
+
+/// The one switch for commands, as `CpReadRoute` is for reads: outside brain mode today's path
+/// alone; in brain mode the brain alone, and only for a key drawn from this account's brain card.
+public enum CpCommandRoute {
+    public static func perform(_ name: String, origin: String, scope: String?, brainMode: Bool,
+                               brain: @Sendable (CpBrainCommandRequest, HaBrainTarget?) async -> Void,
+                               refuse: @Sendable (_ name: String, _ line: String) async -> Void,
+                               phone: @Sendable () async -> Void) async {
+        guard brainMode else { return await phone() }
+        guard let key = brainKey(origin, scope: scope), let request = CpBrainCommandRequest.action(name) else {
+            return await refuse(name, CpBrainCommandText.cardChanged)
+        }
+        await brain(request, key.target)
+    }
+
+    public static func setAuto(_ desired: String, origin: String, scope: String?, brainMode: Bool,
+                               brain: @Sendable (CpBrainCommandRequest) async -> Void,
+                               refuse: @Sendable (_ name: String, _ line: String) async -> Void,
+                               phone: @Sendable () async -> Void) async {
+        guard brainMode else { return await phone() }
+        guard brainKey(origin, scope: scope) != nil, let request = CpBrainCommandRequest.auto(desired) else {
+            return await refuse("auto", CpBrainCommandText.cardChanged)
+        }
+        await brain(request)
+    }
+
+    private static func brainKey(_ origin: String, scope: String?) -> CpBrainKeyOrigin? {
+        guard let scope, let key = CpBrainKeyOrigin.decode(origin), key.scope == scope else { return nil }
+        return key
+    }
+}
