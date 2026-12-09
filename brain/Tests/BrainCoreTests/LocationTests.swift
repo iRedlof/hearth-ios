@@ -167,8 +167,12 @@ import Testing
         #expect(Set(first.map(\.id)).count == 2)
     }
 
-    @Test func anEmptyAreaGivesNoLocations() async throws {
-        let h = try await Self.harness(stations: Self.empty)
+    /// ChargePoint's own reply for an area with no stations (captured live near the owner's home,
+    /// 2026-12-09: 15 bytes, `map_data` with no `stations` key at all), and an explicit empty list.
+    static let emptyAreas = [#"{"map_data":{}}"#, empty]
+
+    @Test(arguments: emptyAreas) func anEmptyAreaGivesNoLocations(_ reply: String) async throws {
+        let h = try await Self.harness(stations: reply)
         defer { h.cleanup() }
         try await h.test { client in
             try await client.execute(uri: Self.query, method: .get, headers: authorized()) { response in
