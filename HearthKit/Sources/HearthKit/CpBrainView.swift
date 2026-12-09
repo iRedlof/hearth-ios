@@ -47,6 +47,23 @@ public enum CpBrainViewDecoder {
         }
     }
 
+    /// The snapshot's `target`: the offer the owner is shown, for acting commands to name. nil
+    /// when it is null, left out (a brain before targets) or not a target the brain would take.
+    public static func target(_ data: Data) -> HaBrainTarget? {
+        (try? decoder.decode(TargetBody.self, from: data))?.target
+    }
+
+    private struct TargetBody: Decodable {
+        let target: HaBrainTarget?
+
+        private enum Keys: String, CodingKey { case target }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: Keys.self)
+            target = try? container.decodeIfPresent(HaBrainTarget.self, forKey: .target)
+        }
+    }
+
     /// The brain writes every date as ISO-8601 with the Home Assistant zone's numeric offset
     /// (`2026-12-08T09:00:00-08:00`), whole seconds; `Z` and fractions are read too.
     static let decoder: JSONDecoder = {
@@ -115,18 +132,22 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
     public let receivedAt: Date
     /// Device time of a failed read after this answer; nil while the last read worked.
     public let failedAt: Date?
+    /// The offer this answer shows, as the snapshot's `target` names it: what a key drawn from it
+    /// sends with accept, snooze, rejoin, still and done. nil when nothing is actionable (and in a
+    /// record written before commands went through the brain).
+    public let target: HaBrainTarget?
 
     public init(scope: String, brainNow: Date, state: CpState?, display: CpSnapshot, observedAt: Date? = nil,
-                requestedAt: Date, receivedAt: Date, failedAt: Date? = nil) {
+                requestedAt: Date, receivedAt: Date, failedAt: Date? = nil, target: HaBrainTarget? = nil) {
         version = Self.currentVersion
         self.scope = scope; self.brainNow = brainNow; self.state = state; self.display = display
         self.observedAt = observedAt; self.requestedAt = requestedAt; self.receivedAt = receivedAt
-        self.failedAt = failedAt
+        self.failedAt = failedAt; self.target = target
     }
 
     func failed(at date: Date) -> CpBrainViewRecord {
         CpBrainViewRecord(scope: scope, brainNow: brainNow, state: state, display: display, observedAt: observedAt,
-                          requestedAt: requestedAt, receivedAt: receivedAt, failedAt: date)
+                          requestedAt: requestedAt, receivedAt: receivedAt, failedAt: date, target: target)
     }
 
     /// When the widget should next ask: just past the view's deadline when one is coming, the

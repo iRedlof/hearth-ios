@@ -36,6 +36,13 @@ public struct CpBrainReadResult: Sendable, Equatable {
     public let state: CpState?
     /// Set when this read produced no current view.
     public let failure: String?
+    /// The offer the card shows, for its keys to send (`CpBrainViewRecord.target`).
+    public let target: HaBrainTarget?
+
+    public init(display: CpSnapshot, probe: HaBrainProbe, state: CpState?, failure: String?,
+                target: HaBrainTarget? = nil) {
+        self.display = display; self.probe = probe; self.state = state; self.failure = failure; self.target = target
+    }
 }
 
 /// Reads ChargePoint from Hearth Brain. It never reaches ChargePoint, never signs in to it and
@@ -57,14 +64,16 @@ public enum CpBrainRead {
         }
         let receivedAt = clock()
         let last = cached?.display
-        func record(_ now: Date, _ state: CpState?, _ display: CpSnapshot, _ observedAt: Date? = nil) -> CpBrainViewRecord {
+        func record(_ now: Date, _ state: CpState?, _ display: CpSnapshot, _ observedAt: Date? = nil,
+                    target: HaBrainTarget? = nil) -> CpBrainViewRecord {
             CpBrainViewRecord(scope: scope, brainNow: now, state: state, display: display, observedAt: observedAt,
-                              requestedAt: requestedAt, receivedAt: receivedAt)
+                              requestedAt: requestedAt, receivedAt: receivedAt, target: target)
         }
         let answer: CpBrainViewRecord
         switch CpBrainViewDecoder.decode(data) {
         case .view(let now, let view):
-            answer = record(now, view.state, CpBrainNotice.card(for: view, checkedAt: receivedAt), view.observedAt)
+            answer = record(now, view.state, CpBrainNotice.card(for: view, checkedAt: receivedAt), view.observedAt,
+                            target: CpBrainViewDecoder.target(data))
         case .notReadYet(let now):
             answer = record(now, nil, CpBrainNotice.notReadYet(from: last, checkedAt: receivedAt))
         case .unsupportedVersion(let now):
@@ -85,7 +94,7 @@ public enum CpBrainRead {
             inForce = answer
         }
         return CpBrainReadResult(display: inForce.display, probe: .present, state: inForce.state,
-                                 failure: inForce.state == nil ? CpBrainFailure.noView : nil)
+                                 failure: inForce.state == nil ? CpBrainFailure.noView : nil, target: inForce.target)
     }
 
     /// A failed read never falls back to the phone: whatever the answer, the card says so. Leaving

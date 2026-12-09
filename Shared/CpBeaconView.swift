@@ -200,6 +200,15 @@ public struct CpBeaconView: View {
         BeaconRailDetailLine(line: text, wrapLines: lines, ink: ink)
     }
 
+    /// Whether the card's keys carry an origin: the phone's own, or in brain mode Hearth Brain's
+    /// (`CpSnapshot.brainOrigin`, never set outside brain mode). Without one the keys draw but are off.
+    private var hasKeyOrigin: Bool { snap.origin != nil || snap.brainOrigin != nil }
+
+    /// What the keys send: the phone's encoded rendered origin, else the brain origin.
+    private var keyOrigin: String {
+        snap.origin != nil ? CpSessionStore.encodedActionOrigin(snap.origin) : snap.brainOrigin ?? ""
+    }
+
     private var autoLabel: some View {
         HStack(spacing: 0) {
             Text("Auto").font(HearthFont.footnote.font(scale: textScale).weight(.bold))
@@ -214,15 +223,15 @@ public struct CpBeaconView: View {
     }
 
     @ViewBuilder private var autoPill: some View {
-        if snap.autoControl == .disabled || (snap.working && !snap.autoOn) || (snap.origin == nil && snap.autoControl != .signin) {
-            autoLabel.accessibilityLabel(snap.origin == nil && snap.account == "Unavailable"
+        if snap.autoControl == .disabled || (snap.working && !snap.autoOn) || (!hasKeyOrigin && snap.autoControl != .signin) {
+            autoLabel.accessibilityLabel(!hasKeyOrigin && snap.account == "Unavailable"
                 ? "Auto status unavailable" : snap.autoOn ? "Auto on. Command in progress" : "Auto off. Unavailable")
         } else if snap.autoControl == .signin {
             Button(intent: CpSetupIntent("signin")) { autoLabel }
                 .buttonStyle(.plain).accessibilityLabel("Auto off. Sign in to start Auto")
         } else {
             Button(intent: CpControlIntent(snap.autoControl == .stop ? "pause" : snap.autoControl == .join ? "join" : "resume",
-                                          origin: CpSessionStore.encodedActionOrigin(snap.origin))) { autoLabel }
+                                          origin: keyOrigin)) { autoLabel }
                 .buttonStyle(.plain)
                 .accessibilityLabel(snap.autoOn ? "Auto on. Stop Auto" :
                     snap.autoControl == .join ? "Auto off. Join and start Auto" : "Auto off. Resume Auto")
@@ -264,11 +273,11 @@ public struct CpBeaconView: View {
     /// "Join + Auto": join the waitlist and let Hearth accept and snooze. The same control the Auto
     /// pill runs when you are not in line, given the same weight as plain "Join".
     private var joinAutoKey: some View {
-        Button(intent: CpControlIntent("join", origin: CpSessionStore.encodedActionOrigin(snap.origin))) {
+        Button(intent: CpControlIntent("join", origin: keyOrigin)) {
             toneKey("Join + Auto")
         }
         .buttonStyle(.plain)
-        .disabled(snap.working || snap.stale || snap.origin == nil)
+        .disabled(snap.working || snap.stale || !hasKeyOrigin)
         .accessibilityLabel("Join and start Auto")
     }
 
@@ -410,8 +419,8 @@ public struct CpBeaconView: View {
             Link(destination: URL(string: "chargepoint://")!) { label }
                 .accessibilityLabel(cpOpenAppKeySpokenLabel)
         } else if snap.actionLabel == "Join" {
-            Button(intent: CpJoinIntent(origin: CpSessionStore.encodedActionOrigin(snap.origin))) { label }.buttonStyle(.plain)
-                .disabled(snap.working || snap.stale || snap.origin == nil)
+            Button(intent: CpJoinIntent(origin: keyOrigin)) { label }.buttonStyle(.plain)
+                .disabled(snap.working || snap.stale || !hasKeyOrigin)
         } else if snap.actionLabel == "Sign in" {
             Button(intent: CpSetupIntent("signin")) { label }.buttonStyle(.plain)
         } else {
@@ -433,11 +442,11 @@ public struct CpBeaconView: View {
                     Link(destination: URL(string: "chargepoint://")!) { keyLabel(key.label) }
                         .accessibilityLabel(cpOpenAppKeySpokenLabel)
                 } else if key.command == "snooze" {
-                    Button(intent: CpSnoozeIntent(origin: CpSessionStore.encodedActionOrigin(snap.origin))) { keyLabel(key.label) }.buttonStyle(.plain)
-                        .disabled(snap.stale || snap.origin == nil)
+                    Button(intent: CpSnoozeIntent(origin: keyOrigin)) { keyLabel(key.label) }.buttonStyle(.plain)
+                        .disabled(snap.stale || !hasKeyOrigin || !snap.brainKeyIsLive(key.command))
                 } else {
-                    Button(intent: CpCommandIntent(key.command, origin: CpSessionStore.encodedActionOrigin(snap.origin))) { keyLabel(key.label) }.buttonStyle(.plain)
-                        .disabled(snap.stale || snap.origin == nil)
+                    Button(intent: CpCommandIntent(key.command, origin: keyOrigin)) { keyLabel(key.label) }.buttonStyle(.plain)
+                        .disabled(snap.stale || !hasKeyOrigin || !snap.brainKeyIsLive(key.command))
                 }
             }
         }

@@ -192,6 +192,14 @@ final class LiveSettingsRuntime: SettingsRuntime {
             localEdit = .locationName(name)
         case .signOut:
             localEdit = .signOut
+        case .auto(let desired, _) where CpBrainModeCache.runsChargePoint:
+            // Hearth Brain runs Auto: the switch sends autoOn / autoOff, never the phone's setAuto.
+            SettingsEffectAudit.reached("transport")
+            guard let steps = CpBrainCommandRequest.autoSteps(desired.rawValue) else { throw CpFeedback.detailsChanged }
+            if case .failed(let line) = await CpBrainCommands.send(steps: steps) { throw HaError(line) }
+            var state = try cpState(try repository.store.snapshot())
+            state.auto = desired != .pause
+            return state
         case .auto(let desired, let origin):
             guard let origin, origin.context == expected.context else { throw CpFeedback.detailsChanged }
             SettingsEffectAudit.reached(desired == .pause ? "storeWrites" : "transport")

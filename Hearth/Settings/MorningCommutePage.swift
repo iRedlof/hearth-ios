@@ -15,6 +15,11 @@ struct MorningCommutePage: View {
     /// When (days and hours) and Workplace (the ChargePoint place, read only), as on Android.
     @State private var window = CommuteStore.window
     @State private var workplace: CpLocation? = try? CpSessionStore.context().location
+    /// Hearth Brain runs ChargePoint: the workplace is the brain's location and the brain keeps its
+    /// own ChargePoint sign-in, so both point to the Hearth Brain page.
+    @State private var brainMode = CpBrainModeCache.runsChargePoint
+    @State private var brainLocation = CpBrainViewCache.current()?.state?.location
+    @Environment(\.openURL) private var openURL
 
     init() {
         _autojoinEnabled = State(initialValue: CommuteStore.enabled)
@@ -30,7 +35,8 @@ struct MorningCommutePage: View {
                     icon: "figure.walk",
                     hue: .blue,
                     title: "Auto-join on my commute",
-                    subtitle: commuteRowSubtitle(enabled: autojoinEnabled, place: workplace?.title)
+                    subtitle: commuteRowSubtitle(enabled: autojoinEnabled,
+                                                 place: brainMode ? brainLocation?.title : workplace?.title)
                 ) {
                     HearthSwitch(isOn: Binding(
                         get: { autojoinEnabled },
@@ -55,7 +61,8 @@ struct MorningCommutePage: View {
                     icon: "calendar.badge.clock",
                     hue: .blue,
                     title: "Check before I leave",
-                    subtitle: "At the door, asks you to sign in if Join would run out"
+                    subtitle: brainMode ? CpBrainCommuteText.checkBeforeLeave
+                        : "At the door, asks you to sign in if Join would run out"
                 ) {
                     HearthSwitch(isOn: Binding(
                         get: { checkBeforeLeaveEnabled },
@@ -72,6 +79,7 @@ struct MorningCommutePage: View {
                             }
                         }
                     ))
+                    .disabled(brainMode)
                 }
                 .padding(.leading, HearthMetrics.childRowIndent)
             }
@@ -84,8 +92,8 @@ struct MorningCommutePage: View {
             whenGroup
             workplaceGroup
 
-            // Needed for Check before I leave section
-            if checkBeforeLeaveEnabled {
+            // Needed for Check before I leave section (its reminder is the phone's sign-in)
+            if checkBeforeLeaveEnabled && !brainMode {
                 haConfigSection
             }
         }
@@ -143,7 +151,30 @@ struct MorningCommutePage: View {
 
     /// The charger ChargePoint already has (change it on the ChargePoint page's Place). Drive time
     /// is Home Assistant's: its commute sensors say when the car is about 30 / 45 min from here.
-    private var workplaceGroup: some View {
+    @ViewBuilder private var workplaceGroup: some View {
+        if brainMode { brainWorkplaceGroup } else { phoneWorkplaceGroup }
+    }
+
+    /// Hearth Brain's location, set on the Hearth Brain page in Home Assistant.
+    private var brainWorkplaceGroup: some View {
+        VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
+            HearthGroup("Workplace") {
+                Button {
+                    if let page = HaConfigStore.load().flatMap({ cpBrainPageURL(baseUrl: $0.baseUrl) }) { openURL(page) }
+                } label: {
+                    HearthRow(icon: "mappin.and.ellipse", hue: .orange,
+                              title: CpBrainCommuteText.workplaceTitle(brainLocation),
+                              subtitle: CpBrainCommuteText.workplaceSubtitle) {
+                        HearthChevron()
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            HearthFootnote(commuteDriveTimeNote)
+        }
+    }
+
+    private var phoneWorkplaceGroup: some View {
         VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
             HearthGroup("Workplace") {
                 HearthRow(icon: "mappin.and.ellipse", hue: .orange,

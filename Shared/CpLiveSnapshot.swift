@@ -16,10 +16,12 @@ enum CpLiveSnapshot {
     static func fetchReporting(now nowParam: Date? = nil, advanceAuto: Bool = false)
         async -> (snapshot: CpSnapshot, storeFailed: Bool, brain: CpBrainReadResult?) {
         let result = await CpBrainFetch.run(brainMode: CpBrainModeCache.runsChargePoint, now: Date(),
-                                            check: brainCheck(), brain: {
-            await CpBrainViewCache.read().map { brain in
-                (snapshot: brain.display, storeFailed: false, brain: Optional(brain))
-            }
+                                            check: brainCheck(), brain: { () async -> (snapshot: CpSnapshot, storeFailed: Bool, brain: CpBrainReadResult?)? in
+            guard let brain = await CpBrainViewCache.read() else { return nil }
+            // Morning commute arms Hearth Brain (Join + Auto), never the phone's own Auto; only from
+            // a good read, and started without holding this fetch.
+            if CommuteStore.enabled, brain.failure == nil { await startCommuteOnBrain(brain, now: nowParam ?? Date()) }
+            return (snapshot: CpBrainViewCache.card(brain), storeFailed: false, brain: Optional(brain))
         }, phone: {
             let (snapshot, storeFailed) = await read(now: nowParam, advanceAuto: advanceAuto)
             return (snapshot: snapshot, storeFailed: storeFailed, brain: CpBrainReadResult?.none)
@@ -68,6 +70,24 @@ enum CpLiveSnapshot {
         }
     }
 
+    /// Morning commute in brain mode: the same decision from the brain's view of ChargePoint
+    /// (`CpBrainCommute`), armed on the brain with Join + Auto. The brain signs in to ChargePoint
+    /// by itself, so it never asks the owner to sign in on the phone. The arm is started, never
+    /// waited for, reloads nothing, and is tried at most every 15 minutes (`CpBrainCommuteGate`).
+    private static func startCommuteOnBrain(_ brain: CpBrainReadResult, now: Date) async {
+        let today = commuteDay(from: now, in: .current)
+        guard CpBrainCommuteGate.due(now: now, lastAttempt: CommuteStore.lastBrainArmAttempt,
+                                     lastArmDay: CommuteStore.lastArmDay, today: today),
+              let result = await fetchCommuteSensors(HaConfigStore.load(), now: now) else { return }
+        CommuteStore.lastHeard = result.lastHeard
+        CpBrainCommuteRun.start(read: brain, autojoinEnabled: CommuteStore.enabled, chargeNow: result.chargeNow,
+                                today: today, inWindow: commuteInWindow(now, window: CommuteStore.window), now: now,
+                                lastArmDay: CommuteStore.lastArmDay, lastAttempt: CommuteStore.lastBrainArmAttempt,
+                                recordAttempt: { CommuteStore.lastBrainArmAttempt = $0 },
+                                recordArmed: { CommuteStore.lastArmDay = $0 },
+                                send: { await CpBrainCommands.sendQuietly(steps: $0) })
+    }
+
     private static func checkCommute(runtime: CpOwnedRuntime, now: Date) async {
         // Fetch HA commute sensors
         let config = HaConfigStore.load()
@@ -111,13 +131,14 @@ enum CpLiveSnapshot {
         // Act on the result
         switch action {
         case .armAuto:
-            // Trigger auto-join/arm via setAuto (reuses existing Join with Auto path)
-            do {
-                _ = try await runtime.setAuto(origin: origin, desired: .join)
-                CommuteStore.lastArmDay = today  // only stamp when arm actually succeeded
-            } catch {
-                // leave lastArmDay unset so the next refresh in the window retries
-            }
+            // Trigger auto-join/arm via setAuto (reuses existing Join with Auto path). Should
+            // Hearth Brain have taken over meanwhile, the arm is the brain's `autoOn` instead.
+            let armed = await CpCommuteArm.arm(brainMode: CpBrainModeCache.runsChargePoint,
+                                               state: CpBrainViewCache.current()?.state,
+                                               brain: { await CpBrainCommands.sendQuietly(steps: $0) },
+                                               phone: { _ = try await runtime.setAuto(origin: origin, desired: .join) })
+            // Only stamp when the arm succeeded; otherwise the next refresh in the window retries.
+            if armed { CommuteStore.lastArmDay = today }
         case .notifySignIn:
             // Nudge user to sign in to ChargePoint
             CpNotify.post(title: "ChargePoint Sign-In", body: "Sign in to ChargePoint to enable auto-join for your commute.", id: "commute-signin")

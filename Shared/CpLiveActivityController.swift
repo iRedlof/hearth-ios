@@ -88,7 +88,8 @@ enum CpLiveActivityController {
         case .markStale:
             return .markStale
         case .follow(let record, let state):
-            return .read(CpLiveRead(state: state, origin: CpSessionStore.encodedActionOrigin(record.display.origin),
+            // The keys carry Hearth Brain's origin: Accept, Snooze and Leave go to the brain.
+            return .read(CpLiveRead(state: state, origin: CpBrainCard.keyOrigin(record) ?? "",
                                     accountName: record.display.accountName,
                                     checkedAt: record.observedAt ?? record.brainNow))
         }
