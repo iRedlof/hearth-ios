@@ -123,20 +123,17 @@ extension BrainRuntime {
         }
     }
 
-    /// The saved site's plug counts from the public map, at their own pace (`PacedRead`).
+    /// The saved site's plug counts from the public map, at their own pace (`PacedRead`), under
+    /// the public map's guard (`PublicMapGuard`: no call during a block's back-off, for any site).
     private func plugCounts(at location: CpLocation, now: Date) async -> [CpStation]? {
         guard phone.stations.due(location, at: now) else { return phone.stations.kept(location) }
         let reply: SideReply<[CpStation]>
         switch await publicStations(location.bounds) {
         case .stations(let stations): reply = .ok(stations)
-        case .blocked: reply = .blocked
-        case .failed: reply = .failed
+        case .heldBack: return phone.stations.kept(location)
+        case .blocked, .failed: reply = .failed
         }
         phone.stations = phone.stations.after(reply, for: location, at: now)
-        if case .blocked = reply {
-            await log.info("phone view: plug counts blocked by DataDome; the next try is in "
-                + "\(Int(ReadPolicy.mapBackoff(refusals: phone.stations.blocks) / 60)) min")
-        }
         if case .ok(let stations) = reply { return stations }
         return nil
     }

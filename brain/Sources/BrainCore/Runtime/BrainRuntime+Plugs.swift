@@ -4,6 +4,12 @@ import HearthCore
 /// The owner's plug check (`checkPlugs`): one public plug-count read for the saved site, made only
 /// when asked. The brain never polls the plug counts while idle (owner decision: the DataDome
 /// block risk); during a run, the run's own paced reads keep them.
+enum PublicMapPolicy {
+    /// The owner's public-map calls (checkPlugs and the location search) per rolling hour.
+    static let hourlyCalls = 8
+    static let window: TimeInterval = 3600
+}
+
 enum PlugCheckPolicy {
     /// A check this soon after the last read answers from it, with no call.
     static let cooldown: TimeInterval = 120
@@ -22,6 +28,8 @@ enum PlugCheckNotes {
     static let limitedShowing = "ChargePoint is limiting reads; showing the counts from"
     static let duringRun = "The run reads the plugs; showing its last counts"
     static let failed = "Couldn't read the plugs; try again shortly"
+    static let budgetSpent = "Checked recently — try again later"
+    static let duringRunNotRead = "The run hasn't read the plugs yet"
 
     /// "1 of 2 free", as the card says it; "Checked" when the reply named none of the site's plugs.
     static func counts(_ plugs: PlugCounts?) -> String {
@@ -46,8 +54,9 @@ extension BrainRuntime {
 
     /// Runs an accepted `checkPlugs` under the gate and finishes its row. A read, never an action:
     /// watch-only allows it. Signed in, with a saved site and no run, it makes at most one public
-    /// stations call, paced as the side reads are (`PacedRead`): within `PlugCheckPolicy.cooldown`
-    /// of the last read, or during a DataDome back-off, it answers from the last counts.
+    /// stations call, and none: within `PlugCheckPolicy.cooldown` of the last attempt (that
+    /// attempt answers), during the public map's block back-off, or once the owner's hourly
+    /// budget is spent (`PublicMapGuard`); then the last counts answer, with a plain note.
     public func runPlugCheck(_ command: BrainCommand) async {
         let outcome = await exclusively { await checkPlugs() }
         releasePlugCheck(command.requestId)
@@ -60,28 +69,42 @@ extension BrainRuntime {
     private func checkPlugs() async -> RequestOutcome {
         guard let location = settings.location else { return .failed(ActionNotes.noLocation) }
         guard !credentialsChanged, session.isLive else { return .failed(ActionNotes.notSignedIn) }
-        guard runRecord == nil else { return .finished(PlugCheckNotes.duringRun) }
-        let now = clock.now()
-        if phone.stations.backingOff(at: now) {
-            guard let last = plugCounts() else { return .finished(PlugCheckNotes.limited) }
-            return .finished("\(PlugCheckNotes.limitedShowing) \(ActionAlerts.clockTime(last.checkedAt, in: config.timeZone))")
+        guard runRecord == nil else {
+            return .finished(plugCounts() == nil ? PlugCheckNotes.duringRunNotRead : PlugCheckNotes.duringRun)
         }
+        let now = clock.now()
         if phone.stations.attempted(within: PlugCheckPolicy.cooldown, of: now) {
-            // The last read is this recent: its answer stands, good or not.
+            // The last attempt is this recent: its answer stands, good or not.
             return phone.stations.kept(location) != nil ? .finished(PlugCheckNotes.justNow) : .failed(PlugCheckNotes.failed)
         }
+        if let held = heldBack(at: now) { return held }
         let reply: SideReply<[CpStation]>
-        switch await publicStations(location.bounds) {
+        switch await publicStations(location.bounds, owners: true) {
         case .stations(let stations): reply = .ok(stations)
         case .blocked: reply = .blocked
         case .failed: reply = .failed
+        case .heldBack: return heldBack(at: clock.now()) ?? .failed(PlugCheckNotes.limited)
         }
-        // The site may have changed while the call was out; the counts belong to the one read.
+        // The counts belong to the site they were read for, even if it changed meanwhile.
         phone.stations = phone.stations.after(reply, for: location, at: now)
         switch reply {
         case .ok(let stations): return .finished(PlugCheckNotes.counts(PlugCounts.from(stations, at: location, checkedAt: now)))
         case .blocked: return .failed(PlugCheckNotes.limited)
         case .failed: return .failed(PlugCheckNotes.failed)
         }
+    }
+
+    /// The answer when the public map is held back at `now`: the last counts with a plain note,
+    /// or a failure when there are none. Nil when a call may be made.
+    private func heldBack(at now: Date) -> RequestOutcome? {
+        let last = plugCounts()
+        if publicMap.backingOff(at: now) {
+            guard let last else { return .failed(PlugCheckNotes.limited) }
+            return .finished("\(PlugCheckNotes.limitedShowing) \(ActionAlerts.clockTime(last.checkedAt, in: config.timeZone))")
+        }
+        if publicMap.budgetSpent(at: now) {
+            return last == nil ? .failed(PlugCheckNotes.budgetSpent) : .finished(PlugCheckNotes.budgetSpent)
+        }
+        return nil
     }
 }

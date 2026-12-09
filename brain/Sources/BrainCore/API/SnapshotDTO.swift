@@ -160,21 +160,21 @@ struct LocationJSON: Encodable {
         try c.encode(location.title, forKey: .name)
         try c.encode(location.fullAddress, forKey: .address)
         try c.encode(location.deviceIds.count, forKey: .chargers)
-        try c.encodeExplicitly(plugs.flatMap(PlugsJSON.init), forKey: .plugs)
+        try c.encodeExplicitly(plugs.map(PlugsJSON.init), forKey: .plugs)
     }
 }
 
 /// The site's plug counts: `{free, inUse, offline, total, floors: [{level, free, total}],
-/// checkedAt}`, so a client can say "as of 7:42 PM". Nil (null) when the last reply named none of
-/// the site's chargers.
+/// checkedAt}`, so a client can say "as of 7:42 PM". The location's `plugs` is null only until a
+/// read: a read that named none of the site's chargers is all zeros (`total` 0).
 struct PlugsJSON: Encodable {
     let now: CpNow
     let floors: [CpFloor]
     let checkedAt: Date
 
-    init?(_ plugs: PlugCounts) {
-        guard let now = plugs.now else { return nil }
-        self.now = now; floors = plugs.floors; checkedAt = plugs.checkedAt
+    init(_ plugs: PlugCounts) {
+        now = plugs.now ?? CpNow(free: 0, inUse: 0, offline: 0, stations: 0)
+        floors = plugs.floors; checkedAt = plugs.checkedAt
     }
 
     private enum CodingKeys: String, CodingKey { case free, inUse, offline, total, floors, checkedAt }
@@ -191,8 +191,10 @@ struct PlugsJSON: Encodable {
 }
 
 /// Every setting the phone can change, in one object: `{acceptMode, alerts{offer, accepted,
-/// snoozed, second, move}, location{id, name} | null, watchOnly}`. `location.id` is the id
-/// `PUT /v1/settings` takes back.
+/// snoozed, second, move}, location{id, name} | null, watchOnly}`. `location.id` is the saved
+/// site's stable id (the one a search offers for it). `PUT /v1/settings` takes an id only while
+/// the search that offered it is recent (`LocationPolicy.offerLifetime`, 1 h, and not across a
+/// restart), so a client compares it with a fresh search's ids; it is not a lasting handle.
 struct SettingsSnapshotJSON: Encodable {
     let settings: BrainSettings
 

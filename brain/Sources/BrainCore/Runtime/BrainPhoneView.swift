@@ -106,12 +106,12 @@ struct PacedRead<Key: Sendable & Equatable, Value: Sendable>: Sendable {
         return now.timeIntervalSince(attemptedAt) < seconds
     }
 
-    /// Whether a DataDome block's back-off still holds at `now`.
-    func backingOff(at now: Date) -> Bool { blocks > 0 && attempted(within: wait, of: now) }
-
-    /// Whether a read for `key` should be made at `now` (a new key is always due).
+    /// Whether a read for `key` should be made at `now`. A new key is due at once, unless a block's
+    /// back-off holds: that holds for every key (the host blocked the brain, not one key).
     func due(_ key: Key, at now: Date) -> Bool {
-        guard self.key == key, let attemptedAt, now >= attemptedAt else { return true }
+        guard let attemptedAt else { return true }
+        if blocks > 0, now < attemptedAt || now.timeIntervalSince(attemptedAt) < wait { return false }
+        guard self.key == key, now >= attemptedAt else { return true }
         return now.timeIntervalSince(attemptedAt) >= wait
     }
 
@@ -121,16 +121,18 @@ struct PacedRead<Key: Sendable & Equatable, Value: Sendable>: Sendable {
     /// After an attempt for `key` at `now`.
     func after(_ reply: SideReply<Value>, for key: Key, at now: Date) -> PacedRead {
         let sameKey = self.key == key
-        var next = PacedRead(key: key, value: nil, attemptedAt: now, wait: ReadPolicy.mapEvery, blocks: 0,
+        // The block ladder survives a key change and a failure (a timeout); only a good reply resets it.
+        var next = PacedRead(key: key, value: nil, attemptedAt: now, wait: ReadPolicy.mapEvery, blocks: blocks,
                              good: sameKey ? good : nil, goodAt: sameKey ? goodAt : nil)
         switch reply {
         case .ok(let value):
+            next.blocks = 0
             next.value = value
             next.good = value
             next.goodAt = now
         case .failed: break
         case .blocked:
-            next.blocks = sameKey ? blocks + 1 : 1
+            next.blocks = blocks + 1
             next.wait = ReadPolicy.mapBackoff(refusals: next.blocks)
         }
         return next

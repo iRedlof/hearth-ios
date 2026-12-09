@@ -294,6 +294,8 @@ public struct BrainAPI: Sendable {
             return await refusal(.tooManyRequests, "A search is already running; try again shortly")
         case .tooMany:
             return await refusal(.tooManyRequests, "Too many searches; try again in a minute")
+        case .limited:
+            return await refusal(.tooManyRequests, "ChargePoint is limiting reads; try again later")
         }
     }
 
