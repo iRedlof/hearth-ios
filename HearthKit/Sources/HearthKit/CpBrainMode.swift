@@ -101,10 +101,16 @@ public enum CpBrainModeRule {
         }
     }
 
+    /// Home Assistant's `/api/config` `state` once it has started; until then its components are
+    /// still loading (custom integrations register late), so they say nothing about the brain.
+    static let runningState = "RUNNING"
+
     /// Whether `/api/config`'s `components` lists the integration (or one of its platforms, which
-    /// Home Assistant lists as `hearth_brain.sensor` or `sensor.hearth_brain`). Nil when unreadable.
+    /// Home Assistant lists as `hearth_brain.sensor` or `sensor.hearth_brain`). Nil when unreadable
+    /// or while Home Assistant is not yet `RUNNING` (a restart: the cached verdict stands).
     public static func hasBrainComponent(configJson: String) -> Bool? {
         guard let object = (try? JSONSerialization.jsonObject(with: Data(configJson.utf8))) as? [String: Any],
+              object["state"] as? String == runningState,
               let components = object["components"] as? [String] else { return nil }
         return components.contains { name in
             name == component || name.hasPrefix(component + ".") || name.hasSuffix("." + component)
@@ -212,10 +218,20 @@ public struct CpBrainModeChange: Sendable, Equatable {
 public enum CpBrainModeEffects {
     /// Outside brain mode no brain answer is kept (it would show stale data on the next entry).
     /// Entering brain mode disarms the phone's own Auto (ruling S6), and so does leaving it, so an
-    /// arm from before brain mode never resumes.
-    public static func run(_ change: CpBrainModeChange, views: CpBrainViewStore?, disarm: () throws -> Void) throws {
-        if change.after?.runsChargePoint != true { try views?.clear() }
-        if change.entered || change.left { try disarm() }
+    /// arm from before brain mode never resumes. The two run independently: a failure of one is
+    /// logged and never skips the other.
+    public static func run(_ change: CpBrainModeChange, views: CpBrainViewStore?, disarm: () throws -> Bool,
+                           log: (String) -> Void) {
+        if change.after?.runsChargePoint != true {
+            do { try views?.clear() } catch { log("brain view not cleared: \(error.localizedDescription)") }
+        }
+        if change.entered || change.left {
+            do {
+                if try disarm() { log("phone Auto turned off: Hearth Brain runs ChargePoint") }
+            } catch {
+                log("phone Auto not turned off: \(error.localizedDescription)")
+            }
+        }
     }
 }
 
@@ -224,10 +240,21 @@ public enum CpBrainAutoStandDown {
     /// Turns Auto off in the phone's own ChargePoint store, without a ChargePoint call. Returns
     /// whether an arm was turned off.
     @discardableResult
-    public static func disarm(_ store: CpStateStore, now: Date = .now) throws -> Bool {
-        let before = try store.snapshot(now: now)
-        guard before.run.armed else { return false }
-        let after = try store.edit(expected: before.settingsOrigin, edit: .pause, now: now)
-        return after?.run.armed == false
+    public static func disarm(_ store: CpStateStore, now: Date = .now, log: (String) -> Void = { _ in }) throws -> Bool {
+        try disarm(read: { try store.snapshot(now: now) },
+                   pause: { try store.edit(expected: $0, edit: .pause, now: now) }, log: log)
+    }
+
+    /// The store refuses a pause whose Settings origin changed meanwhile (nil): read again and
+    /// retry once, logging both.
+    static func disarm(read: () throws -> CpStoreSnapshot, pause: (CpSettingsOrigin) throws -> CpStoreSnapshot?,
+                       log: (String) -> Void) throws -> Bool {
+        for attempt in 1...2 {
+            let before = try read()
+            guard before.run.armed else { return false }
+            if let after = try pause(before.settingsOrigin) { return !after.run.armed }
+            log("phone Auto pause refused: the ChargePoint store changed meanwhile (attempt \(attempt))")
+        }
+        return false
     }
 }

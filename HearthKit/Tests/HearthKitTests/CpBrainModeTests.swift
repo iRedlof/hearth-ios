@@ -7,8 +7,8 @@ import XCTest
 final class CpBrainModeTests: XCTestCase {
     private let scope = "scope-a"
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
-    private let withBrain = #"{"components":["http","hearth_brain","sensor.hearth_brain","zone"]}"#
-    private let withoutBrain = #"{"components":["http","zone","sensor"]}"#
+    private let withBrain = #"{"state":"RUNNING","components":["http","hearth_brain","sensor.hearth_brain","zone"]}"#
+    private let withoutBrain = #"{"state":"RUNNING","components":["http","zone","sensor"]}"#
 
     private func verdict(_ mode: CpBrainMode, at date: Date? = nil, signIn: Bool = false,
                          scope: String? = nil) -> CpBrainVerdict {
@@ -157,9 +157,9 @@ final class CpBrainModeTests: XCTestCase {
 
     func testBrainComponentMatchesTheIntegrationAndItsPlatforms() {
         XCTAssertEqual(CpBrainModeRule.hasBrainComponent(configJson: withBrain), true)
-        XCTAssertEqual(CpBrainModeRule.hasBrainComponent(configJson: #"{"components":["hearth_brain.sensor"]}"#), true)
+        XCTAssertEqual(CpBrainModeRule.hasBrainComponent(configJson: #"{"state":"RUNNING","components":["hearth_brain.sensor"]}"#), true)
         XCTAssertEqual(CpBrainModeRule.hasBrainComponent(configJson: withoutBrain), false)
-        XCTAssertEqual(CpBrainModeRule.hasBrainComponent(configJson: #"{"components":["hearth_brainy"]}"#), false)
+        XCTAssertEqual(CpBrainModeRule.hasBrainComponent(configJson: #"{"state":"RUNNING","components":["hearth_brainy"]}"#), false)
         XCTAssertNil(CpBrainModeRule.hasBrainComponent(configJson: #"{"version":"2026.10"}"#))
         XCTAssertNil(CpBrainModeRule.hasBrainComponent(configJson: "not json"))
     }

@@ -15,37 +15,37 @@ enum CpLiveSnapshot {
     /// Morning commute arm. A silent brain says so on the card, never falling back to the phone.
     static func fetchReporting(now nowParam: Date? = nil, advanceAuto: Bool = false)
         async -> (snapshot: CpSnapshot, storeFailed: Bool, brain: CpBrainReadResult?) {
-        let result = await CpReadRoute.run(brainMode: CpBrainModeCache.runsChargePoint, brain: {
+        let result = await CpBrainFetch.run(brainMode: CpBrainModeCache.runsChargePoint, now: Date(),
+                                            check: brainCheck(), brain: {
             await CpBrainViewCache.read().map { brain in
                 (snapshot: brain.display, storeFailed: false, brain: Optional(brain))
             }
-        }, phone: { leftBrainMode in
-            if !leftBrainMode { startBrainCheck() }
+        }, phone: {
             let (snapshot, storeFailed) = await read(now: nowParam, advanceAuto: advanceAuto)
-            return (snapshot, storeFailed, nil)
-        })
+            return (snapshot: snapshot, storeFailed: storeFailed, brain: CpBrainReadResult?.none)
+        }).value
         await CpLiveActivityController.syncFromStore()
         return result
     }
 
     private static let brainCheckKey = "cp.brainMode.lastCheckAttempt"
 
-    /// Outside brain mode a fetch also asks, in the background, whether Hearth Brain has arrived:
-    /// unawaited, so a slow or absent Home Assistant never holds ChargePoint back; in the app only;
-    /// at most once per idle reload interval from the last attempt (foreground and Settings ask
-    /// every time); never in the DEBUG harnesses, whose Home Assistant is made up.
-    private static func startBrainCheck(now: Date = Date()) {
+    /// Outside brain mode a fetch also asks, in the background, whether Hearth Brain has arrived
+    /// (`CpBrainFetch`: never awaited, app only, gated on the last attempt kept in App Group
+    /// defaults); foreground and Settings ask every time. Nil in the DEBUG harnesses, whose Home
+    /// Assistant is made up, and without Home Assistant.
+    private static func brainCheck() -> CpBrainFetch.Check? {
         #if DEBUG
         if CpSessionStore.fixtureActive || CpSessionStore.demoTransportProvider != nil || CpSessionStore.demoAccountsStored {
-            return
+            return nil
         }
         #endif
-        guard HaConfigStore.context()?.config != nil else { return }
+        guard HaConfigStore.context()?.config != nil else { return nil }
         let defaults = UserDefaults(suiteName: HaConfigStore.appGroup)
-        let last = defaults?.object(forKey: brainCheckKey) as? Date
-        CpBrainBackgroundCheck.startIfDue(inExtension: CpLiveActivityController.inExtension, now: now,
-            lastAttempt: last, recordAttempt: { defaults?.set($0, forKey: brainCheckKey) },
-            check: { _ = await CpBrainModeCache.refresh() })
+        return CpBrainFetch.Check(inExtension: CpLiveActivityController.inExtension,
+                                  lastAttempt: defaults?.object(forKey: brainCheckKey) as? Date,
+                                  recordAttempt: { defaults?.set($0, forKey: brainCheckKey) },
+                                  run: { _ = await CpBrainModeCache.refresh() })
     }
 
     private static func read(now nowParam: Date?, advanceAuto: Bool) async -> (snapshot: CpSnapshot, storeFailed: Bool) {

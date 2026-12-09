@@ -72,6 +72,10 @@ public enum CpBrainRead {
         case .brainTooOld(let now):
             answer = record(now, nil, CpBrainNotice.updateBrain(from: last, checkedAt: receivedAt))
         case .malformed:
+            // Unreadable: the stored answer stops driving the Live Activity, as after any failure.
+            do { try store?.markFailed(scope: scope, at: receivedAt) } catch {
+                // Not recorded: the Live Activity also stops following the answer by its age.
+            }
             return CpBrainReadResult(display: CpBrainNotice.updateHearth(from: last, checkedAt: receivedAt),
                                      probe: .present, state: nil, failure: CpBrainFailure.unreadable)
         }

@@ -10,8 +10,8 @@ final class CpBrainStintTests: XCTestCase {
     private typealias F = CpBrainFixture
     private let scope = CpBrainFixture.scope
     private let t0 = CpBrainFixture.t0
-    private let withBrain = #"{"components":["http","hearth_brain"]}"#
-    private let withoutBrain = #"{"components":["http","zone"]}"#
+    private let withBrain = #"{"state":"RUNNING","components":["http","hearth_brain"]}"#
+    private let withoutBrain = #"{"state":"RUNNING","components":["http","zone"]}"#
 
     // MARK: - Item 1: outside brain mode the check never holds a fetch back
 
@@ -62,7 +62,7 @@ final class CpBrainStintTests: XCTestCase {
         func refresh(_ probe: HaBrainProbe, components: String?, at offset: TimeInterval) async -> CpBrainVerdict? {
             await CpBrainModeRefresh.run(store: modes, scope: scope, now: t0.addingTimeInterval(offset),
                                          probe: { probe }, configJson: { components ?? "" },
-                                         effects: { try? CpBrainModeEffects.run($0, views: views, disarm: {}) })
+                                         effects: { CpBrainModeEffects.run($0, views: views, disarm: { false }, log: { _ in }) })
         }
         let first = await refresh(.present, components: nil, at: 0)
         XCTAssertEqual(first?.enteredAt, t0)
@@ -96,11 +96,11 @@ final class CpBrainStintTests: XCTestCase {
         for change in [CpBrainModeChange(before: on, after: off), CpBrainModeChange(before: nil, after: nil),
                        CpBrainModeChange(before: off, after: off)] {
             try views.apply(F.record(F.offered), since: nil, deviceNow: t0)
-            try CpBrainModeEffects.run(change, views: views, disarm: {})
+            CpBrainModeEffects.run(change, views: views, disarm: { false }, log: { _ in })
             XCTAssertNil(views.current(scope: scope, since: nil))
         }
         try views.apply(F.record(F.offered), since: nil, deviceNow: t0)
-        try CpBrainModeEffects.run(CpBrainModeChange(before: on, after: on), views: views, disarm: {})
+        CpBrainModeEffects.run(CpBrainModeChange(before: on, after: on), views: views, disarm: { false }, log: { _ in })
         XCTAssertNotNil(views.current(scope: scope, since: nil), "kept while brain mode holds")
     }
 
@@ -117,7 +117,7 @@ final class CpBrainStintTests: XCTestCase {
             (CpBrainModeChange(before: nil, after: off), false)]
         for (change, disarms) in cases {
             var disarmed = false
-            try CpBrainModeEffects.run(change, views: nil, disarm: { disarmed = true })
+            CpBrainModeEffects.run(change, views: nil, disarm: { disarmed = true; return true }, log: { _ in })
             XCTAssertEqual(disarmed, disarms, "\(change)")
         }
     }

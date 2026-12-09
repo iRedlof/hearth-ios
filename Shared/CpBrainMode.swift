@@ -15,6 +15,21 @@ enum CpBrainModeCache {
         return CpBrainModeStore(storage: CpBrainModeFileStorage(directory: container.appendingPathComponent(folder)))
     }
 
+    /// The App Group's brain session: the verdict, the brain view, and the phone store the Auto
+    /// stand-down pauses. Every verdict update goes through it, so its effects always run.
+    static var session: CpBrainSession? {
+        guard let store else { return nil }
+        return CpBrainSession(modes: store, views: CpBrainViewCache.store,
+                              phoneStore: { try CpSessionStore.repository().store },
+                              log: { logger.notice("\($0, privacy: .public)") })
+    }
+
+    /// Home Assistant's calls for this account's client.
+    static func calls(_ client: HaClient) -> CpBrainCalls {
+        CpBrainCalls(probe: { await client.brainProbe() }, configJson: { try await client.configJson() },
+                     snapshotJson: { try await client.brainSnapshotJson() })
+    }
+
     /// The verdict for the signed-in Home Assistant account; nil (not brain mode) when there is
     /// none, it belongs to another account, or Home Assistant is not set up.
     static func current() -> CpBrainVerdict? {
@@ -29,34 +44,10 @@ enum CpBrainModeCache {
     @discardableResult
     static func refresh() async -> CpBrainVerdict? {
         await CpBrainModeRefreshGate.shared.run {
-            guard let context = HaConfigStore.context(), let config = context.config, let store else { return nil }
-            let client = HaClient(config)
-            let verdict = await CpBrainModeRefresh.run(store: store, scope: context.scope, now: Date(),
-                probe: { await client.brainProbe() }, configJson: { try await client.configJson() },
-                effects: applyEffects)
+            guard let context = HaConfigStore.context(), let config = context.config, let session else { return nil }
+            let verdict = await session.refresh(scope: context.scope, now: Date(), calls: calls(HaClient(config)))
             logger.info("brain mode \(verdict?.mode.rawValue ?? "unknown", privacy: .public)")
             return verdict
-        }
-    }
-
-    /// Applies what a brain snapshot read said (no second call); nil without Home Assistant.
-    static func apply(probe: HaBrainProbe, now: Date) -> CpBrainVerdict? {
-        guard let context = HaConfigStore.context(), context.config != nil, let store else { return nil }
-        return CpBrainModeRefresh.apply(store: store, probe: probe, configJson: nil, scope: context.scope, now: now,
-                                        effects: applyEffects)
-    }
-
-    /// Every verdict change goes through here: outside brain mode no brain answer is kept, and
-    /// entering or leaving brain mode turns the phone's own Auto off (ruling S6).
-    private static func applyEffects(_ change: CpBrainModeChange) {
-        do {
-            try CpBrainModeEffects.run(change, views: CpBrainViewCache.store, disarm: {
-                if try CpBrainAutoStandDown.disarm(CpSessionStore.repository().store) {
-                    logger.notice("phone Auto turned off: Hearth Brain runs ChargePoint")
-                }
-            })
-        } catch {
-            logger.error("brain mode change not fully applied: \(error.localizedDescription, privacy: .public)")
         }
     }
 }
