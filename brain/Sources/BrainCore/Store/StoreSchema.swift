@@ -51,6 +51,8 @@ enum SessionsTable {
     static let id = Column<Int64>("id")
     static let startAt = Column<Int64>("start_at")
     static let endAt = Column<Int64?>("end_at")
+    /// `SessionEndReason`'s word; nil while open, and for sessions ended before version 2.
+    static let endReason = Column<String?>("end_reason")
 }
 
 /// Per-day counters, kept forever (prune never touches them).
@@ -79,7 +81,12 @@ extension Date {
 
 enum StoreSchema {
     /// Each entry moves the database from version `index` to `index + 1` (PRAGMA user_version).
-    static let migrations: [@Sendable (Connection) throws -> Void] = [createVersion1]
+    static let migrations: [@Sendable (Connection) throws -> Void] = [createVersion1, addSessionEndReason]
+
+    /// Version 2: why each session ended (`SessionEndReason`).
+    private static func addSessionEndReason(_ db: Connection) throws {
+        try db.run(SessionsTable.table.addColumn(SessionsTable.endReason))
+    }
 
     static func migrate(_ db: Connection) throws {
         let current = Int(try db.scalar("PRAGMA user_version") as? Int64 ?? 0)

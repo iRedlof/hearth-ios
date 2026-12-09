@@ -144,6 +144,7 @@ extension BrainRuntime {
         if let reply { await absorbCookies(from: reply.response) }
         let outcome = CpReadOutcome.classify(reply: reply, error: failure)
         let now = clock.now()
+        if case .ok = outcome, read.host == .map || read.host == .account { lastReadAt = now }
         if let event = outcome.event(read, ms: ms) { await record(event, at: now) }
         if let code = outcome.stepCode { await recordCallStep(host: read.host, name: read.name, code: code, ms: ms) }
         await report(outcome, of: read, ms: ms, at: now)
