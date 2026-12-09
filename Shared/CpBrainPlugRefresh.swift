@@ -23,6 +23,28 @@ enum CpBrainPlugRefresh {
         if !asked { logger.debug("checkPlugs not due") }
     }
 
+    /// Coming to the foreground (`CpBrainForeground`, QA F13): in brain mode the plug counts when
+    /// due, and every time one brain read (read-only), then Home, the widget and the Live Activity
+    /// redrawn from it. One foreground at a time; outside brain mode nothing runs.
+    static func foreground() async {
+        #if DEBUG
+        if CpSessionStore.fixtureActive || CpSessionStore.demoTransportProvider != nil || CpSessionStore.demoAccountsStored {
+            return
+        }
+        #endif
+        _ = await CpBrainForeground.gate.run {
+            await CpBrainForeground.run(
+                brainMode: CpBrainModeCache.runsChargePoint,
+                askPlugs: { await CpBrainPlugAskGate.shared.run { await askNow(.foreground, bumpApp: false) } },
+                read: { _ = await CpBrainViewCache.read() },
+                redraw: {
+                    await CpLiveActivityController.syncFromStore()
+                    WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.chargepoint")
+                    await MainActor.run { RefreshSignal.shared.bump() }
+                })
+        }
+    }
+
     /// Reads the stamp, and when due stamps it and asks (`CpBrainPlugCheck.run`).
     private static func askNow(_ trigger: CpBrainPlugCheck.Trigger, bumpApp: Bool) async -> Bool {
         guard let config = HaConfigStore.context()?.config else { return false }

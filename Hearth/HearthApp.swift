@@ -254,12 +254,13 @@ struct ContentView: View {
             // stale one at once (the widget extension may have read since the app last ran).
             Task { await CpLiveActivityController.syncFromStore() }
             // Whether Hearth Brain runs ChargePoint here: re-asked on every return to the app; then,
-            // in brain mode, the plug counts when missing or older than 2 minutes.
+            // in brain mode, the plug counts when missing or older than 2 minutes, and always one
+            // brain read that redraws Home and the Live Activity (QA F13).
             Task {
                 await CpBrainModeCache.refresh()
                 // Brain mode: Hearth Brain is told where to push, when anything changed.
                 CpPushCenter.refresh()
-                await CpBrainPlugRefresh.ask(.foreground, bumpApp: true)
+                await CpBrainPlugRefresh.foreground()
             }
             HouseScheduler.refreshScheduleIfNeeded()
         }
