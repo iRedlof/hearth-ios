@@ -9,12 +9,6 @@ extension BrainRuntime {
         phone.evidence.flatMap { BrainPhone.target($0.reading) }
     }
 
-    /// Drops the phone view and its held-back side reads: they belong to an account whose
-    /// credentials are no longer the saved ones.
-    func forgetPhoneView() {
-        phone = PhoneTrack()
-    }
-
     /// The phone view now; nil until a map read has been mapped.
     func phoneView(at now: Date) -> BrainPhoneView? {
         phone.evidence.map {
@@ -67,70 +61,75 @@ extension BrainRuntime {
             await log.warning("phone view: snoozes left not read; the offer token is not usable in a request")
             return nil
         }
-        let body = await sideRead(.snoozeDetail(offerToken: token))
-        if body != nil || phone.refused[.portal] == nil {
+        let reply = await sideRead(.snoozeDetail(offerToken: token))
+        if case .ok(let body) = reply {
             auto.snoozes = AutoState.ForTarget(target: offer, value: cpSnoozesFrom(body))
+            return (token, body)
         }
-        return body.map { (token, $0) }
+        if phone.refused[.portal] == nil {
+            auto.snoozes = AutoState.ForTarget(target: offer, value: nil)
+        }
+        return nil
     }
 
-    /// The live session's numbers: read at most every `ReadPolicy.mapEvery`.
+    /// The live session's numbers, at their own pace (`PacedRead`).
     private func chargingReply(_ sessionId: Int64, at now: Date) async -> (sessionId: Int64, json: String)? {
-        if let kept = phone.charging, kept.sessionId == sessionId, now >= kept.readAt,
-           now.timeIntervalSince(kept.readAt) < ReadPolicy.mapEvery {
-            return (sessionId, kept.json)
+        guard phone.charging.due(sessionId, at: now) else {
+            return phone.charging.kept(sessionId).map { (sessionId, $0) }
         }
-        guard let body = await sideRead(.chargingDetail(sessionId: sessionId)) else { return nil }
-        phone.charging = PhoneTrack.Charging(sessionId: sessionId, json: body, readAt: now)
-        return (sessionId, body)
+        let reply = await sideRead(.chargingDetail(sessionId: sessionId))
+        phone.charging = phone.charging.after(reply, for: sessionId, at: now)
+        if case .ok(let body) = reply { return (sessionId, body) }
+        return nil
     }
 
     /// One side read (portal or driver host). A 401 never lapses the session and never signs in:
     /// it is recorded once, and that host's side read is skipped until another sign-in is adopted
     /// (the next map read finds out whether the session itself has ended).
-    private func sideRead(_ read: CpRead) async -> String? {
+    private func sideRead(_ read: CpRead) async -> SideReply<String> {
         let what = "\(read.host.rawValue) host · \(read.name)"
         let sessionStart = signInState?.machine.sessionStartedAt
-        if let refusal = phone.refused[read.host], refusal.sessionStart == sessionStart {
-            await log.info("phone view: \(what) skipped; the host refused this session")
-            return nil
+        if var refusal = phone.refused[read.host], refusal.sessionStart == sessionStart {
+            if !refusal.skipLogged {
+                refusal.skipLogged = true
+                phone.refused[read.host] = refusal
+                await log.info("phone view: \(what) skipped until the next sign-in; the host refused this session")
+            }
+            return .failed
         }
         let outcome = await self.read(read)
         switch outcome {
         case .ok(_, let body):
             phone.refused[read.host] = nil
-            return body
+            return .ok(body)
         case .unauthorized:
             phone.refused[read.host] = PhoneTrack.Refusal(sessionStart: sessionStart)
             let note = "\(what): refused the session (401); skipped until the next sign-in"
             await log.warning(note)
             await record(.error(note), at: clock.now())
-            return nil
-        case .blocked, .refused, .unreachable, .cancelled:
-            return nil
+            return .failed
+        case .blocked:
+            return .blocked
+        case .refused, .unreachable, .cancelled:
+            return .failed
         }
     }
 
-    /// The saved site's plug counts from the public map: read at most every `ReadPolicy.mapEvery`.
-    /// After a DataDome block the next read is skipped.
+    /// The saved site's plug counts from the public map, at their own pace (`PacedRead`).
     private func plugCounts(at location: CpLocation, now: Date) async -> [CpStation]? {
-        if let kept = phone.stations, kept.location == location, now >= kept.readAt,
-           now.timeIntervalSince(kept.readAt) < ReadPolicy.mapEvery {
-            return kept.stations
-        }
-        if phone.stationsBlocked {
-            phone.stationsBlocked = false
-            await log.info("phone view: plug counts skipped this read; the last one was blocked by DataDome")
-            return nil
-        }
+        guard phone.stations.due(location, at: now) else { return phone.stations.kept(location) }
+        let reply: SideReply<[CpStation]>
         switch await publicStations(location.bounds) {
-        case .stations(let stations):
-            phone.stations = PhoneTrack.Stations(location: location, stations: stations, readAt: now)
-            return stations
-        case .blocked:
-            phone.stationsBlocked = true
-            return nil
-        case .failed: return nil
+        case .stations(let stations): reply = .ok(stations)
+        case .blocked: reply = .blocked
+        case .failed: reply = .failed
         }
+        phone.stations = phone.stations.after(reply, for: location, at: now)
+        if case .blocked = reply {
+            await log.info("phone view: plug counts blocked by DataDome; the next try is in "
+                + "\(Int(ReadPolicy.mapBackoff(refusals: phone.stations.blocks) / 60)) min")
+        }
+        if case .ok(let stations) = reply { return stations }
+        return nil
     }
 }

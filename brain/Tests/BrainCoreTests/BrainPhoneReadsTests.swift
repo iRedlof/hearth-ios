@@ -56,6 +56,8 @@ import Testing
         #expect(stub.count(.snoozeDetail) == 1)
         #expect(stub.count(.login) == 1)
         #expect(try Self.refusals(h, "portal host · snooze detail") == 1)
+        #expect(h.logs.lines.filter { $0.contains("snooze detail skipped until the next sign-in") }.count == 1,
+                "the skip is logged once per session")
         #expect(try #require(await h.runtime.snapshot().phone).state.snoozesLeft == nil)
     }
 
@@ -107,6 +109,48 @@ import Testing
         #expect(views.allSatisfy { $0 == views[0] })
     }
 
+    // MARK: - A side read that fails
+
+    /// A failed charging-detail read waits the full map period before it is tried again, however
+    /// fast the run reads the map (it is never retried every 30 s or 5 s).
+    @Test func aFailedChargingReadWaitsAMapPeriod() async throws {
+        let phase = try S.phase("charging")
+        let stub = S.stub(phase)
+        stub.setDefault(.chargingDetail, .http(403, body: "{}"))
+        let h = try await S.prepare(phase, stub: stub) // reads at t0 and t0 + 5 min
+        defer { h.cleanup() }
+        #expect(stub.count(.chargingDetail) == 2)
+        await h.runFor(4 * 60)
+        #expect(stub.count(.userStatus) > 6, "the run's fast reads")
+        #expect(stub.count(.chargingDetail) == 2, "no retry within the map period")
+        await h.runFor(90)
+        #expect(stub.count(.chargingDetail) == 3)
+        // Blocked by DataDome: a longer back-off (ReadPolicy.mapBackoff).
+        stub.setDefault(.chargingDetail, .http(403, body: StubBodies.dataDomeBlock))
+        await h.runFor(5 * 60)
+        #expect(stub.count(.chargingDetail) == 4)
+        await h.runFor(5 * 60)
+        #expect(stub.count(.chargingDetail) == 4, "backing off after the block")
+    }
+
+    @Test func aFailedPlugCountReadWaitsAMapPeriodAndABlockLonger() async throws {
+        let phase = try S.phase("waiting-3")
+        let stub = S.stub(phase)
+        stub.script(.stations, [.http(200, body: LocationTests.nearby)]) // the search
+        stub.setDefault(.stations, .http(403, body: "{}"))
+        let h = try await S.prepare(phase, stub: stub) // the plug counts at t0 + 5 min fail
+        defer { h.cleanup() }
+        #expect(stub.count(.stations) == 2)
+        await h.runFor(4 * 60)
+        #expect(stub.count(.userStatus) > 6, "the run's fast reads")
+        #expect(stub.count(.stations) == 2, "no retry within the map period")
+        stub.setDefault(.stations, .http(403, body: StubBodies.dataDomeBlock))
+        await h.runFor(90)
+        #expect(stub.count(.stations) == 3, "tried again after the map period, and blocked")
+        await h.runFor(8 * 60)
+        #expect(stub.count(.stations) == 3, "backing off after the block")
+    }
+
     // MARK: - Plug counts
 
     @Test func plugCountsAreReadOnlyWhileARunIsActive() async throws {
@@ -118,24 +162,6 @@ import Testing
         let phone = try #require(await h.runtime.snapshot().phone)
         #expect(phone.state.now == nil)
         #expect(phone.display.bigAnswer == "—")
-    }
-
-    @Test func aBlockedPlugCountReadSkipsTheNextOne() async throws {
-        let phase = try S.phase("waiting-3")
-        let stub = S.stub(phase)
-        // The search, then the first plug-count read is blocked.
-        stub.script(.stations, [.http(200, body: LocationTests.nearby), .http(403, body: StubBodies.dataDomeBlock)])
-        let h = try await S.prepare(phase, stub: stub)
-        defer { h.cleanup() }
-        #expect(stub.count(.stations) == 2)
-        h.clock.advance(ReadPolicy.mapEvery)
-        await h.runtime.tick()
-        #expect(stub.count(.stations) == 2, "skipped after the block")
-        #expect(h.logs.lines.contains { $0.contains("plug counts skipped") })
-        h.clock.advance(ReadPolicy.mapEvery)
-        await h.runtime.tick()
-        #expect(stub.count(.stations) == 3)
-        #expect(try #require(await h.runtime.snapshot().phone).display.floors.count == 2)
     }
 
     // MARK: - Target

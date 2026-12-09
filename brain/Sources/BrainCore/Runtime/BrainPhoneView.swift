@@ -35,28 +35,73 @@ struct PhoneEvidence: Sendable, Equatable {
 /// The phone view's memory in the runtime: the evidence, the side reads held back, and the side
 /// replies kept between reads. During a run the map is read every few seconds; the side reads
 /// are not: the snoozes left once per offer (shared with Auto, `AutoState.snoozes`), the
-/// session's numbers and the plug counts at most every `ReadPolicy.mapEvery`, and the place in
-/// line as often as Auto reads it.
+/// session's numbers and the plug counts at their own pace (`PacedRead`), and the place in line
+/// as often as Auto reads it.
 struct PhoneTrack: Sendable {
     /// A side-read host that answered 401, and the session it refused (by when that session
     /// began): its side read is skipped until another sign-in is adopted.
-    struct Refusal: Sendable, Equatable { let sessionStart: Date? }
-    struct Charging: Sendable, Equatable { let sessionId: Int64; let json: String; let readAt: Date }
-    struct Stations: Sendable { let location: CpLocation; let stations: [CpStation]; let readAt: Date }
+    struct Refusal: Sendable, Equatable {
+        let sessionStart: Date?
+        /// Whether a skip was logged for this refusal (once per session).
+        var skipLogged = false
+    }
 
     var evidence: PhoneEvidence?
     var refused: [CpHost: Refusal] = [:]
-    /// The public stations read was blocked (DataDome): the next one is skipped.
-    var stationsBlocked = false
     /// The last place-in-line reply, used while Auto skips that read.
     var inline: String?
-    var charging: Charging?
-    var stations: Stations?
+    /// The session's numbers, keyed by the session id.
+    var charging = PacedRead<Int64, String>()
+    /// The saved site's stations, keyed by the site.
+    var stations = PacedRead<CpLocation, [CpStation]>()
 
     func markedStale() -> PhoneTrack {
         var copy = self
         copy.evidence = evidence?.markedStale()
         return copy
+    }
+}
+
+/// How one side read went.
+enum SideReply<Value: Sendable>: Sendable {
+    case ok(Value)
+    /// DataDome's bot check.
+    case blocked
+    /// Any other failure (refused, unreachable, or held back after a 401).
+    case failed
+}
+
+/// One side read's pace, whatever the map's: every attempt is timed, and the next one waits the
+/// full `ReadPolicy.mapEvery` after it, success or failure; after DataDome blocks, the wait grows
+/// as the map's does (`ReadPolicy.mapBackoff`: 10, 20, 40, then 60 min). A good reply is kept
+/// for its key (the session, the site) until the read is due again; a failed one keeps nothing.
+struct PacedRead<Key: Sendable & Equatable, Value: Sendable>: Sendable {
+    private(set) var key: Key?
+    private(set) var value: Value?
+    private(set) var attemptedAt: Date?
+    private(set) var wait: TimeInterval = 0
+    private(set) var blocks = 0
+
+    /// Whether a read for `key` should be made at `now` (a new key is always due).
+    func due(_ key: Key, at now: Date) -> Bool {
+        guard self.key == key, let attemptedAt, now >= attemptedAt else { return true }
+        return now.timeIntervalSince(attemptedAt) >= wait
+    }
+
+    /// The kept good reply for `key`, while its read is not due.
+    func kept(_ key: Key) -> Value? { self.key == key ? value : nil }
+
+    /// After an attempt for `key` at `now`.
+    func after(_ reply: SideReply<Value>, for key: Key, at now: Date) -> PacedRead {
+        var next = PacedRead(key: key, value: nil, attemptedAt: now, wait: ReadPolicy.mapEvery, blocks: 0)
+        switch reply {
+        case .ok(let value): next.value = value
+        case .failed: break
+        case .blocked:
+            next.blocks = blocks + 1
+            next.wait = ReadPolicy.mapBackoff(refusals: next.blocks)
+        }
+        return next
     }
 }
 

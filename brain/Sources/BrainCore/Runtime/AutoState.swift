@@ -75,6 +75,16 @@ struct AutoState: Sendable {
     /// Why Auto last took no step (logged when it changes, not at every reading).
     var lastSkip: String?
 
+    /// The account changed (new credentials applied, or Forget): nothing read for the old one is
+    /// kept, so Auto, autoOn and the cadence wait for the new account's first reading.
+    mutating func forgetAccount() {
+        pending = nil
+        lastIdentity = nil
+        lastIdentityAt = nil
+        placeInLineReadAt = nil
+        resetRun(verified: nil)
+    }
+
     /// A new or ended run starts from nothing.
     mutating func resetRun(verified: Date?) {
         verifiedRun = verified
