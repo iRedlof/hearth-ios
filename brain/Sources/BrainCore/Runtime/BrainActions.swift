@@ -128,13 +128,14 @@ extension BrainRuntime {
                 return .failed(ActionNotes.offerChanged)
             }
             actionPreflight = observation.identity
-            // The iPhone's gate: a live entry naming a charger, then the phase rules.
-            guard cpHasActionableQueue(observation) else { return .failed(ActionNotes.noLiveEntry) }
+            // The iPhone's gate: a live entry naming a charger (stop needs a session instead, as on
+            // the iPhone), then the phase rules.
+            guard action == .stop || cpHasActionableQueue(observation) else { return .failed(ActionNotes.noLiveEntry) }
             guard cpPermits(action, observation: observation, now: clock.now()) else {
                 return .failed(ActionNotes.notOpen(action))
             }
             guard let call = CpActionCall.make(action, identity: observation.identity, location: settings.location,
-                                               snoozeSeconds: snoozeSeconds) else {
+                                               snoozeSeconds: snoozeSeconds, udid: udid) else {
                 return await refuseUnusable(command)
             }
             await actionSendHook?()
@@ -186,6 +187,7 @@ extension BrainRuntime {
             // not needed (and its text could quote the body).
             return .failed(ActionNotes.checkFailed)
         }
+        if action == .stop { return await stopPreflight(statusJson: body, first: first) }
         guard action == .snooze, let token = first.identity.token, cpPermitsSnoozePhase(first) else {
             return .read(first)
         }
@@ -200,6 +202,21 @@ extension BrainRuntime {
                   statusJson: body, details: CpDetailEvidence(allowanceToken: token, allowanceJson: detailBody)) else {
             // `try?`: as above; an offer that changed between the two reads is not acted on.
             return .failed(ActionNotes.checkFailed)
+        }
+        return .read(full)
+    }
+
+    /// Stop's preflight: the session's own numbers too, which say whether ChargePoint lets this
+    /// account stop it (`canStop`), read as the iPhone's fetch reads them.
+    private func stopPreflight(statusJson: String, first: CpObservation) async -> Preflight {
+        guard let session = first.identity.sessionID else { return .read(first) }
+        let detail = await read(.chargingDetail(sessionId: session))
+        if detail == .unauthorized { return .read(first) } // no detail: not stoppable, nothing sent
+        guard case .ok(_, let detailBody) = detail,
+              let full = try? cpOwnedObservation(statusJson: statusJson, details: CpDetailEvidence(
+                  chargingSessionID: session, chargingJson: detailBody)) else {
+            // `try?`: as above; a session that changed between the two reads is not stopped.
+            return .read(first)
         }
         return .read(full)
     }
@@ -266,11 +283,14 @@ extension BrainRuntime {
         }
         let ms = cpElapsedMs(since: started)
         if tap.started { actionCallSent = true }
-        let reply = tap.reply
-        if let reply { await absorbCookies(from: reply.response) }
+        // Stop is judged on its own stopSession reply (the first); the acknowledgement polls after.
+        let reply = call.action == .stop ? tap.first : tap.reply
+        if let last = tap.reply { await absorbCookies(from: last.response) }
         let code = reply?.response.statusCode
-        let verdict = cpClassifyActionReply(call.action, status: code, body: reply?.data,
+        var verdict = cpClassifyActionReply(call.action, status: code, body: reply?.data,
                                             delivery: tap.started ? .mayHaveReached : .neverLeft)
+        // Sent and taken, but ChargePoint never acknowledged it (the iPhone's rule): uncertain.
+        if call.action == .stop, case .confirmed = verdict, failure != nil { verdict = .uncertain(CP_ACTION_UNCERTAIN) }
         let blocked = reply.map { $0.response.statusCode == 403 && cpIsDataDomeBlock(data: $0.data, response: $0.response) }
         await record(blocked == true ? .callBlocked(host: call.host, name: call.name, ms: ms)
             : .call(host: call.host, name: call.name, code: code, ms: ms), at: clock.now())

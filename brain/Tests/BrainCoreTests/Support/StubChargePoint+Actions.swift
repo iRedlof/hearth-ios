@@ -56,6 +56,8 @@ extension StubChargePoint {
         setDefault(.still, .http(200, body: "{}"))
         setDefault(.done, .http(200, body: "{}"))
         setDefault(.snoozeDetail, .http(200, body: StubActionBodies.snoozeDetail(left: 2)))
+        setDefault(.startStop, .http(200, body: #"{"ackId":4711}"#))
+        setDefault(.ack, .http(200, body: "{}"))
     }
 
     /// The action requests sent so far.

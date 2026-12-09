@@ -68,7 +68,8 @@ private actor SecretGate {
         await gate.release()
         try await login.value
 
-        #expect(try await store.signInStats(day: start).sessions == [SessionSpanRow(start: start, end: start + 3600)])
+        #expect(try await store.signInStats(day: start).sessions == [SessionSpanRow(start: start, end: start + 3600,
+                                                                                       endReason: .signedOut)])
     }
 
     /// A bad event is refused to its own caller at once and never blocks the queue.

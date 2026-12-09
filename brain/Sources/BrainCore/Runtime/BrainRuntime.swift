@@ -94,6 +94,10 @@ public actor BrainRuntime {
     var plugCheck: UUID?
     /// The public station map's block back-off and the owner's hourly budget (`PublicMapGuard`).
     var publicMap = PublicMapGuard()
+    /// When the brain last had a good ChargePoint reading (the map or account host answered).
+    var lastReadAt: Date?
+    /// When each client last read the snapshot (`GET /v1/snapshot?client=`), in memory only.
+    var clientReads: [SnapshotClient: Date] = [:]
     /// The owner's settings (settings.json). The defaults, so watch-only, until boot loads them.
     var settings = BrainSettings()
     /// The run the brain owns (run.json); nil: no run.

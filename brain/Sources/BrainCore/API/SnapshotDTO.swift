@@ -55,6 +55,7 @@ struct SnapshotJSON: Encodable {
         case health, watchOnly, clockSynced, alert, nextSignInAt, signInHeldUntil, storeProblem
         case location, acceptMode, run, phone, target
         case capabilities, settings
+        case lastReadAt, account, clients
     }
 
     private struct Totals: Encodable {
@@ -88,7 +89,45 @@ struct SnapshotJSON: Encodable {
         try c.encodeExplicitly(dto.phone.map(PhoneJSON.init), forKey: .phone)
         try c.encodeExplicitly(dto.target.map(TargetJSON.init), forKey: .target)
         try c.encode(CapabilitiesJSON.current, forKey: .capabilities)
-        try c.encode(SettingsSnapshotJSON(settings: dto.settings), forKey: .settings)
+        try c.encode(SettingsSnapshotJSON(settings: dto.settings, historyDays: dto.historyDays), forKey: .settings)
+        try c.encodeExplicitly(dto.lastReadAt, forKey: .lastReadAt)
+        try c.encode(AccountJSON(hint: dto.accountHint), forKey: .account)
+        try c.encode(ClientsJSON(reads: dto.clients), forKey: .clients)
+    }
+}
+
+/// The account: `{hint}`, the saved email masked ("r•••@g•••.com"), null with none saved.
+struct AccountJSON: Encodable {
+    let hint: String?
+
+    private enum CodingKeys: String, CodingKey { case hint }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeExplicitly(hint, forKey: .hint)
+    }
+}
+
+/// `{iphone: {lastReadAt}, dashboard: {lastReadAt}}`: when each client last read the snapshot
+/// (`GET /v1/snapshot?client=`), null before it has, since the brain started.
+struct ClientsJSON: Encodable {
+    let reads: [SnapshotClient: Date]
+
+    private struct Read: Encodable {
+        let at: Date?
+        private enum CodingKeys: String, CodingKey { case lastReadAt }
+        func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encodeExplicitly(at, forKey: .lastReadAt)
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case iphone, dashboard }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(Read(at: reads[.iphone]), forKey: .iphone)
+        try c.encode(Read(at: reads[.dashboard]), forKey: .dashboard)
     }
 }
 
@@ -99,7 +138,7 @@ struct SnapshotJSON: Encodable {
 struct TargetJSON: Encodable {
     let target: CommandTarget
 
-    private enum CodingKeys: String, CodingKey { case phase, stationIds, deviceId, port, startMs }
+    private enum CodingKeys: String, CodingKey { case phase, stationIds, deviceId, port, startMs, sessionId }
 
     func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -108,6 +147,7 @@ struct TargetJSON: Encodable {
         try encode(target.deviceId, forKey: .deviceId, in: &c)
         try encode(target.port, forKey: .port, in: &c)
         try encode(target.startMs, forKey: .startMs, in: &c)
+        try encode(target.sessionId, forKey: .sessionId, in: &c)
     }
 
     /// An unchecked part is left out; an absent one is an explicit null.
@@ -143,8 +183,10 @@ struct PhoneJSON: Encodable {
 struct CapabilitiesJSON: Encodable, Equatable {
     /// Auto: `autoOn` / `autoOff` arm and disarm the run (Phase 2 Task 5).
     let auto: Bool
+    /// `stop` ends the charging session (the widgets' Stop).
+    let stop: Bool
 
-    static let current = CapabilitiesJSON(auto: true)
+    static let current = CapabilitiesJSON(auto: true, stop: true)
 }
 
 /// The saved location: what the card calls it (the owner's label, else ChargePoint's name), its
@@ -197,8 +239,10 @@ struct PlugsJSON: Encodable {
 /// restart), so a client compares it with a fresh search's ids; it is not a lasting handle.
 struct SettingsSnapshotJSON: Encodable {
     let settings: BrainSettings
+    /// The add-on's `retention_days` (read-only: an add-on option, not a PUT setting).
+    let historyDays: Int
 
-    private enum CodingKeys: String, CodingKey { case acceptMode, alerts, location, watchOnly }
+    private enum CodingKeys: String, CodingKey { case acceptMode, alerts, location, watchOnly, historyDays }
     private struct Site: Encodable { let id: String; let name: String }
 
     func encode(to encoder: any Encoder) throws {
@@ -208,6 +252,7 @@ struct SettingsSnapshotJSON: Encodable {
         try c.encodeExplicitly(settings.location.map { Site(id: OfferedLocation(location: $0).id, name: $0.title) },
                                forKey: .location)
         try c.encode(settings.watchOnly, forKey: .watchOnly)
+        try c.encode(historyDays, forKey: .historyDays)
     }
 }
 
@@ -234,11 +279,30 @@ struct QueueSpotJSON: Encodable {
     let spot: SeenSpot
 
     private enum CodingKeys: String, CodingKey {
-        case position, building, chargers, joinedAt
+        case position, building, chargers, joinedAt, state, offer
+    }
+
+    /// `{charger, offeredAt, until}`: the charger as the phone names it (null when ChargePoint
+    /// names none, e.g. while snoozed), when the offer's window opened and when it runs out.
+    private struct Offer: Encodable {
+        let charger: String?
+        let offeredAt: Date?
+        let until: Date?
+        private enum CodingKeys: String, CodingKey { case charger, offeredAt, until }
+        func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encodeExplicitly(charger, forKey: .charger)
+            try c.encodeExplicitly(offeredAt, forKey: .offeredAt)
+            try c.encodeExplicitly(until, forKey: .until)
+        }
     }
 
     func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(spot.state, forKey: .state)
+        let known = spot.offerCharger != nil || spot.offerUntil != nil
+        try c.encodeExplicitly(known ? Offer(charger: spot.offerCharger, offeredAt: spot.offerStart,
+                                             until: spot.offerUntil) : nil, forKey: .offer)
         try c.encodeExplicitly(spot.position, forKey: .position)
         try c.encode(spot.building, forKey: .building)
         try c.encode(spot.chargers, forKey: .chargers)

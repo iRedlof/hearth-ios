@@ -179,7 +179,8 @@ import Testing
     func theTargetRoundTripsThroughTheCommandValidator(_ name: String) async throws {
         let phase = try S.phase(name)
         let raw = try Self.target(try await S.serve(phase))
-        #expect(Set(raw.keys) == ["phase", "stationIds", "deviceId", "port", "startMs"])
+        #expect(Set(raw.keys) == ["phase", "stationIds", "deviceId", "port", "startMs", "sessionId"])
+        #expect(raw["sessionId"] is NSNull, "no session while in line")
         let (target, problem) = APIInput.commandTarget(raw, kind: .accept)
         #expect(problem == nil)
         let parsed = try #require(target)
@@ -227,7 +228,8 @@ import Testing
         let charging = try await S.serve(try S.phase("charging"))
         let chargingObject = try #require(try JSONSerialization.jsonObject(with: Data(charging.json.utf8))
             as? [String: Any])
-        #expect(chargingObject["target"] is NSNull, "a session is not a queue entry")
+        let session = try #require(chargingObject["target"] as? [String: Any], "a stoppable session is actionable (stop)")
+        #expect((session["sessionId"] as? NSNumber)?.int64Value == PhoneStub.sessionId)
     }
 
     @Test func aTargetMustNameAChargerPart() {
@@ -251,10 +253,10 @@ import Testing
             + #""duration":1200,"deviceId":7,"portNo":1},"stations":[\#(ids)]}}}"#
         let reading = try BrainPhone.reading(statusJson: wide, replies: .init(), location: nil, at: t0)
         #expect(BrainPhone.target(reading) == CommandTarget(phase: "ACCEPT_PENDING", deviceId: .value(7), port: .value(1),
-                                                            startMs: .value(Int64(S.start) * 1000)))
+                                                            startMs: .value(Int64(S.start) * 1000), sessionId: .absent))
         let waiting = #"{"user_status":{"waitlist":{"state":{"state":"WAITING"},"stations":[\#(ids)]}}}"#
         let line = try BrainPhone.reading(statusJson: waiting, replies: .init(), location: nil, at: t0)
         #expect(BrainPhone.target(line) == CommandTarget(phase: "WAITING", deviceId: .absent, port: .absent,
-                                                         startMs: .absent))
+                                                         startMs: .absent, sessionId: .absent))
     }
 }

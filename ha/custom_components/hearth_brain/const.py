@@ -29,7 +29,9 @@ LOCATIONS_PATH: Final = "/v1/locations"
 SETTINGS_PATH: Final = "/v1/settings"
 # Query parameters `GET /v1/requests` and `GET /v1/locations` understand; nothing else is
 # forwarded.
-REQUESTS_QUERY_KEYS: Final = ("filter", "limit")
+REQUESTS_QUERY_KEYS: Final = ("filter", "limit", "before")
+# The snapshot's reader names itself (iphone | dashboard); the add-on shows when each last read.
+SNAPSHOT_QUERY_KEYS: Final = ("client",)
 LOCATIONS_QUERY_KEYS: Final = ("lat", "lon")
 # The add-on refuses larger bodies with 413; the views refuse them before forwarding.
 MAX_BODY_BYTES: Final = 4096

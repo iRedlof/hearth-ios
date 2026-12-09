@@ -55,7 +55,9 @@ enum APIInput {
             .flatMap { BrainAPIPolicy.commandSources.contains($0) ? $0 : nil }
         let requestId = (object["requestId"] as? String).flatMap(UUID.init(uuidString:))
         let minutes = commandMinutes(object["minutes"], kind: kind)
-        let target = commandTarget(object["target"], kind: kind)
+        var target = commandTarget(object["target"], kind: kind)
+        // Stop ends a session for good: it must name the one the owner was shown.
+        if kind == .stop, target.value == nil, target.problem == nil { target = (nil, targetRequired) }
         let problem = source == nil ? "source must be iphone or dashboard"
             : requestId == nil ? "requestId must be a UUID"
             : minutes.problem ?? target.problem

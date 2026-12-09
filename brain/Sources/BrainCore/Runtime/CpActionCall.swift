@@ -34,6 +34,14 @@ struct CpActionCall: Sendable {
         }
     }
 
+    /// Stop the session, as the iPhone's owned stop sends it (`sessionId` and the device data; no
+    /// charger or port), then ChargePoint's acknowledgement (`CpClient.stop` polls it).
+    static func stop(sessionId: Int64, udid: String) -> CpActionCall {
+        CpActionCall(action: .stop, host: .account, name: "stop") {
+            try await $0.stop(sessionId: sessionId, deviceId: nil, port: nil, udid: udid)
+        }
+    }
+
     /// The host `action` goes to.
     static func host(of action: CpOwnedAction) -> CpHost {
         switch action {
@@ -45,7 +53,7 @@ struct CpActionCall: Sendable {
     /// The call for `action` against the preflight's `identity`; nil when it cannot be built
     /// (still/done with no usable token, or an action the brain does not send).
     static func make(_ action: CpOwnedAction, identity: CpObservedIdentity, location: CpLocation?,
-                     snoozeSeconds: Int) -> CpActionCall? {
+                     snoozeSeconds: Int, udid: String) -> CpActionCall? {
         switch action {
         case .join: return location.map(join)
         case .leave: return leave
@@ -55,7 +63,8 @@ struct CpActionCall: Sendable {
         case .still, .done:
             guard let token = identity.token, isPathSafe(token) else { return nil }
             return answer(still: action == .still, token: token, fault: identity.phase == "CHARGING_FAULT")
-        case .stop, .resume, .legacy: return nil
+        case .stop: return identity.sessionID.map { stop(sessionId: $0, udid: udid) }
+        case .resume, .legacy: return nil
         }
     }
 

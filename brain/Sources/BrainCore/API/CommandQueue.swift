@@ -7,6 +7,8 @@ public enum BrainCommandKind: String, Sendable, CaseIterable {
     case signIn, join, leave, accept, snooze, rejoin, still, done, autoOn, autoOff, watchOnlyOn, watchOnlyOff
     /// Reads the saved site's plug counts once (a read, never an action: watch-only allows it).
     case checkPlugs
+    /// Stops the charging session (the iPhone's and Android's widget Stop).
+    case stop
 
     /// The ChargePoint action this command makes; nil for commands that act on the brain only.
     public var action: CpOwnedAction? {
@@ -18,6 +20,7 @@ public enum BrainCommandKind: String, Sendable, CaseIterable {
         case .rejoin: .unsnooze
         case .still: .still
         case .done: .done
+        case .stop: .stop
         case .signIn, .autoOn, .autoOff, .watchOnlyOn, .watchOnlyOff, .checkPlugs: nil
         }
     }
@@ -26,7 +29,7 @@ public enum BrainCommandKind: String, Sendable, CaseIterable {
     public static let acting: [BrainCommandKind] = allCases.filter { $0.action != nil }
 
     /// The commands that answer what the owner was shown, so they may name it (`CommandTarget`).
-    public static let targeted: Set<BrainCommandKind> = [.accept, .snooze, .rejoin, .still, .done]
+    public static let targeted: Set<BrainCommandKind> = [.accept, .snooze, .rejoin, .still, .done, .stop]
 
     /// Auto's commands: they arm or disarm the run, and call no ChargePoint endpoint.
     public static let auto: Set<BrainCommandKind> = [.autoOn, .autoOff]
@@ -77,14 +80,18 @@ public struct CommandTarget: Sendable, Equatable {
     public let port: TargetPart<Int>
     /// When the offer's window began (ms), which tells one offer of a charger from the next.
     public let startMs: TargetPart<Int64>
+    /// The charging session (what `stop` stops).
+    public let sessionId: TargetPart<Int64>
 
     public init(phase: String, stationIds: [Int64]? = nil, deviceId: TargetPart<Int64> = .unchecked,
-                port: TargetPart<Int> = .unchecked, startMs: TargetPart<Int64> = .unchecked) {
+                port: TargetPart<Int> = .unchecked, startMs: TargetPart<Int64> = .unchecked,
+                sessionId: TargetPart<Int64> = .unchecked) {
         self.phase = phase
         self.stationIds = stationIds.map { Array(Set($0)).sorted() }
         self.deviceId = deviceId
         self.port = port
         self.startMs = startMs
+        self.sessionId = sessionId
     }
 
     /// Whether `identity` (the preflight read) is still what the owner was shown: the same phase,
@@ -94,6 +101,7 @@ public struct CommandTarget: Sendable, Equatable {
         guard phase == identity.phase else { return false }
         if let stationIds, stationIds != Array(Set(identity.stationIDs)).sorted() { return false }
         return deviceId.accepts(identity.deviceID) && port.accepts(identity.port) && startMs.accepts(identity.startMs)
+            && sessionId.accepts(identity.sessionID)
     }
 }
 

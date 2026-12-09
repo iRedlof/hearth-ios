@@ -438,9 +438,11 @@ import Testing
             case .leave: StubActionBodies.waiting
             case .rejoin: StubActionBodies.snoozed
             case .still, .done: StubActionBodies.prompt(fault: false)
+            case .stop: PhoneStub.chargingStatus
             default: StubBodies.acceptPending
             }
             h.stub.setDefault(.userStatus, .http(200, body: status))
+            h.stub.setDefault(.chargingDetail, .http(200, body: PhoneStub.chargingDetail))
             let runtime = h.runtime
             await runtime.setActionSendHook { try? await runtime.setWatchOnly(true) }
 

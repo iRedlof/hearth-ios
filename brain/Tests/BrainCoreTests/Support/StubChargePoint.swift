@@ -39,7 +39,7 @@ enum StubBodies {
 final class StubChargePoint: @unchecked Sendable {
     enum Kind: String, CaseIterable, Sendable {
         case login, userStatus, stations, profile, inlineStatus
-        case join, leave, accept, snooze, unsnooze, still, done, snoozeDetail, chargingDetail, startStop, other
+        case join, leave, accept, snooze, unsnooze, still, done, snoozeDetail, chargingDetail, startStop, ack, other
     }
 
     enum Reply: Sendable {
@@ -156,6 +156,7 @@ final class StubChargePoint: @unchecked Sendable {
         if path.contains("/process_rehold/1/") || path.hasPrefix("/fr/1/") { return .still }
         if path.contains("/process_rehold/0/") || path.hasPrefix("/fr/0/") { return .done }
         if path.hasSuffix("/stopSession") || path.hasSuffix("/startsession") { return .startStop }
+        if path.hasSuffix("/session/ack") { return .ack }
         return .other
     }
 }
