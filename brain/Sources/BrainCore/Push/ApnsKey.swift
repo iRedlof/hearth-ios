@@ -16,7 +16,7 @@ public enum ApnsKeyError: Error, Equatable, Sendable, CustomStringConvertible {
 
 /// The owner's APNs auth key ("Hearth Brain push"), in `/data/apns-key.json` (0600, backup-excluded).
 /// Set once through `PUT /v1/push/key`; its PEM is a registered secret, never logged or echoed.
-public struct ApnsKey: Codable, Sendable, Equatable {
+public struct ApnsKey: Codable, Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible {
     static let idLength = 10
     /// A P-256 PKCS#8 PEM is about 240 bytes; far larger is not a .p8.
     static let maxPEMBytes = 2048
@@ -42,6 +42,15 @@ public struct ApnsKey: Codable, Sendable, Equatable {
         guard pem.utf8.count <= maxPEMBytes, let canonical = canonicalPEM(pem),
               (try? P256.Signing.PrivateKey(pemRepresentation: canonical)) != nil else { throw .notP256 }
         return ApnsKey(keyId: keyId, teamId: teamId, pem: canonical)
+    }
+
+    /// Never the key: a key printed by accident shows its IDs only.
+    public var description: String { "ApnsKey(keyId: \(keyId), teamId: \(teamId), key: <redacted>)" }
+    public var debugDescription: String { description }
+
+    /// Every form the key could be logged in: the PEM, and its body on one line.
+    var secretForms: [String] {
+        [pem, pem.split(separator: "\n").filter { !$0.hasPrefix("-----") }.joined()]
     }
 
     /// The signing key. Throws only for a file changed behind the brain's back.

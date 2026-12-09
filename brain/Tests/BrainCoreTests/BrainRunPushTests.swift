@@ -288,6 +288,123 @@ import Testing
         #expect(!(await h.pushesSent()).contains { $0.event == "end" }, "signed out for a moment is not the run's end")
     }
 
+    // MARK: - Review fixes (PR #99)
+
+    /// I1: an offer update APNs refused is not "shown": its alert still reaches the phone.
+    @Test func aFailedOfferUpdateStillAlerts() async throws {
+        let h = try await Self.phoneRun(auto: true)
+        defer { h.cleanup() }
+        await h.runFor(31)
+        #expect(await h.pushesSent().count == 1)
+        h.apns.reply(.status(503, reason: nil), .status(503, reason: nil), .status(503, reason: nil))
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)))
+        await h.runFor(31)
+
+        let alerts = await h.pushesSent().filter { $0.pushType == "alert" }
+        #expect(alerts.map(\.token) == [PushFixtures.alert])
+        #expect((alerts.first?.aps["alert"] as? [String: Any])?["title"] as? String == "Your turn")
+        // The next reading sends the offer to the activity again.
+        await h.runFor(31)
+        #expect(try await h.pushesSent().last.map { try $0.contentState().phase } == .offer)
+    }
+
+    /// I1: a push-to-start APNs refused is tried again at the next reading.
+    @Test func aFailedPushToStartIsTriedAgain() async throws {
+        let h = try await RuntimeHarness.auto(acceptMode: .lastTwoMinutes, run: false)
+        defer { h.cleanup() }
+        try await h.setUpPushes([PushFixtures.device()])
+        h.apns.reply(.status(500, reason: nil), .status(500, reason: nil), .status(500, reason: nil))
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        #expect(try await h.command(.join).outcome == "finished")
+        await h.runFor(31)
+        _ = await h.pushesSent()
+        await h.runFor(31)
+        let starts = await h.pushesSent().filter { $0.event == "start" }
+        #expect(starts.count == 4, "three refused tries, then a fresh start at the next reading")
+    }
+
+    /// I1: a push-to-start skipped because no APNs key was set yet goes out once the key is set.
+    @Test func aPushToStartSkippedForNoKeyIsTriedAgain() async throws {
+        let h = try await RuntimeHarness.auto(acceptMode: .lastTwoMinutes, run: false)
+        defer { h.cleanup() }
+        try await h.runtime.pushes.register(PushFixtures.device())
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        #expect(try await h.command(.join).outcome == "finished")
+        await h.runFor(31)
+        #expect(await h.pushesSent().isEmpty)
+
+        try await h.runtime.pushes.saveKey(try PushFixtures.key())
+        await h.runFor(31)
+        #expect(await h.pushesSent().map(\.event) == ["start"])
+    }
+
+    /// I2: an Auto step that never left the brain is not "Couldn't do it" until Auto gives up.
+    @Test func anUnsentAutoStepIsNoFailureAlertUntilAutoGivesUp() async throws {
+        let h = try await Self.phoneRun([PushFixtures.device()], acceptMode: .rightAway, auto: true)
+        defer { h.cleanup() }
+        let offer = StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)
+        h.stub.setDefault(.userStatus, .http(200, body: offer))
+        h.stub.script(.userStatus, [.http(200, body: offer), .http(200, body: "not json")])
+        await h.runFor(31)
+        #expect(try await h.autoRows().count == 1)
+        var failed = await h.pushesSent().filter { ($0.aps["alert"] as? [String: Any])?["title"] as? String
+            == "Couldn't do it — your turn" }
+        #expect(failed.isEmpty, "nothing was sent: Auto tries again")
+
+        for _ in 0..<4 { h.stub.script(.userStatus, [.http(200, body: offer), .http(200, body: "not json")]) }
+        await h.runFor(300)
+        #expect(try await h.autoRows().count == RunPolicy.unsentLimit)
+        failed = await h.pushesSent().filter { ($0.aps["alert"] as? [String: Any])?["title"] as? String
+            == "Couldn't do it — your turn" }
+        #expect(failed.count == 1, "told once, when Auto stops trying")
+    }
+
+    /// I3: the phone a dashboard run was given is kept in run.json, so a restart (and a newer
+    /// phone registering meanwhile) never moves the run's pushes.
+    @Test func aRestartMidRunKeepsThePhone() async throws {
+        let h = try await RuntimeHarness.auto(acceptMode: .lastTwoMinutes, run: false)
+        defer { h.cleanup() }
+        try await h.setUpPushes([Self.phone])
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        #expect(try await h.command(.join).outcome == "finished")
+        await h.runFor(31)
+        #expect(await h.pushesSent().count == 1)
+        #expect(await h.runtime.runRecord?.deviceId == PushFixtures.deviceA, "chosen once, and kept")
+
+        let again = try await h.restarted()
+        try await again.runtime.pushes.register(Self.phoneB)
+        again.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: again.clock.now(),
+                                                                                 secondsLeft: 900)))
+        await again.runFor(31)
+        let sent = await again.pushesSent()
+        #expect(!sent.isEmpty)
+        #expect(sent.allSatisfy { $0.token == PushFixtures.activity || $0.token == PushFixtures.alert })
+    }
+
+    /// Minor: the run-moved alert respects the owner's alerts, and goes only to a phone the run
+    /// actually pushed to.
+    @Test func runMovedRespectsAlertsAndNeedsAPushedPhone() async throws {
+        // A has no activity yet and no alert came up: the run has sent A nothing.
+        let h = try await Self.phoneRun([PushFixtures.device(), Self.phoneB])
+        defer { h.cleanup() }
+        await h.runFor(31)
+        #expect(await h.pushesSent().isEmpty)
+        _ = try await h.phoneCommand(.join, from: PushFixtures.deviceB)
+        #expect(await h.pushesSent().allSatisfy { $0.token != PushFixtures.alert }, "A heard nothing: not told")
+
+        let off = try await Self.phoneRun([Self.phone, Self.phoneB])
+        defer { off.cleanup() }
+        var settings = await off.runtime.settings
+        settings.alerts = BrainAlertPrefs(CpAlertPrefs(offer: false, accepted: false, snoozed: false, second: false,
+                                                       move: false))
+        try await off.runtime.saveSettings(settings)
+        await off.runFor(31)
+        _ = try await off.phoneCommand(.join, from: PushFixtures.deviceB)
+        let sent = await off.pushesSent()
+        #expect(sent.contains { $0.event == "end" && $0.token == PushFixtures.activity })
+        #expect(!sent.contains { $0.pushType == "alert" }, "alerts are off")
+    }
+
     // MARK: - Safety
 
     @Test func nothingIsSentWithoutARun() async throws {

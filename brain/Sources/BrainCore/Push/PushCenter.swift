@@ -32,6 +32,8 @@ public actor PushCenter {
     /// Tokens APNs asked to slow down (429), until when.
     var heldUntil: [String: Date] = [:]
     var draining = false
+    /// What became of each ticketed push, until the runtime takes them (`takeOutcomes`).
+    var outcomes: [PushOutcome] = []
     /// The last "nothing sent because" line, logged once until the reason changes.
     var lastSkip: String?
     private let wakes: AsyncStream<Void>
@@ -81,7 +83,7 @@ public actor PushCenter {
         let before = book.device(device.deviceId)
         let next = book.registering(device)
         try writeBook(next)
-        book = next
+        await adopt(next)
         guard before.map({ !Self.sameTokens($0, device) }) ?? !device.hasNoTokens else { return }
         if device.hasNoTokens {
             await log.info("\(device.label) unregistered from pushes")
@@ -96,7 +98,7 @@ public actor PushCenter {
     /// Keeps the owner's APNs key; the clients are made again with it.
     public func saveKey(_ new: ApnsKey) async throws {
         await ensureLoaded()
-        await secrets.add(credentials: [new.pem])
+        await secrets.add(credentials: new.secretForms)
         try OwnerOnlyFile.write(try Self.encoder.encode(new), to: keyFile, directorySync: directorySync)
         key = new
         await closeClients()
@@ -119,12 +121,19 @@ public actor PushCenter {
     // MARK: - The queue
 
     /// Queues `message` for `deviceId`. A Live Activity update still waiting for the same phone is
-    /// replaced by this newer one; an alert never is.
-    func enqueue(_ message: PushMessage, for deviceId: String) {
+    /// replaced by this newer one; an alert never is. A `ticket` asks for the result
+    /// (`takeOutcomes`).
+    func enqueue(_ message: PushMessage, for deviceId: String, ticket: PushTicket? = nil) {
         let replaces = message.supersedable || { if case .liveEnd = message { return true }; return false }()
         let kept = replaces ? queue.filter { !($0.deviceId == deviceId && $0.message.supersedable) } : queue
-        queue = kept + [PushJob(deviceId: deviceId, message: message)]
+        queue = kept + [PushJob(deviceId: deviceId, message: message, ticket: ticket)]
         wake.yield()
+    }
+
+    /// The results of ticketed pushes since the last call, oldest first.
+    func takeOutcomes() -> [PushOutcome] {
+        defer { outcomes = [] }
+        return outcomes
     }
 
     /// The production loop: sends whatever is queued, then waits for more. Returns when cancelled.
@@ -142,7 +151,12 @@ public actor PushCenter {
         defer { draining = false }
         while !queue.isEmpty, !Task.isCancelled {
             let job = queue.removeFirst()
-            await process(job)
+            let ok = await process(job)
+            if let ticket = job.ticket { outcomes.append(PushOutcome(ticket: ticket, kind: job.message.kind, ok: ok)) }
+            // An offer that could not ride on the activity is never lost: it goes as an alert.
+            if !ok, case .liveUpdate(_, let alert?, _) = job.message {
+                queue.insert(PushJob(deviceId: job.deviceId, message: .alert(alert, timeSensitive: true)), at: 0)
+            }
         }
     }
 
@@ -154,6 +168,17 @@ public actor PushCenter {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return encoder
+    }
+
+    /// Makes `next` the book; tokens it no longer holds stop being secrets (they are dead).
+    func adopt(_ next: PushBook) async {
+        let gone = book.allTokens.filter { !next.allTokens.contains($0) }
+        book = next
+        if !gone.isEmpty { await secrets.remove(credentials: gone) }
+        for token in gone {
+            sends[token] = nil
+            heldUntil[token] = nil
+        }
     }
 
     func writeBook(_ next: PushBook) throws {
@@ -168,11 +193,11 @@ public actor PushCenter {
         loaded = true
         if let file: PushTokenFile = await loadFile(tokensFile, what: "push-tokens.json",
                                                     fix: "no phone gets pushes until it registers again") {
-            book = file.devices.reduce(PushBook()) { $0.registering($1) }
+            book = PushBook(loaded: file.devices)
             await secrets.add(credentials: book.allTokens)
         }
         if let saved: ApnsKey = await loadFile(keyFile, what: "apns-key.json", fix: "set the APNs key again") {
-            await secrets.add(credentials: [saved.pem])
+            await secrets.add(credentials: saved.secretForms)
             key = saved
         }
     }

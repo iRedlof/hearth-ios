@@ -15,11 +15,13 @@ enum PushMessage: Sendable, Equatable {
     /// An alert push (`CpAlertContent`, the iPhone's own copy).
     case alert(CpAlertContent, timeSensitive: Bool)
 
+    static let startKind = "liveStart"
+
     /// The `push` event's word.
     var kind: String {
         switch self {
         case .liveUpdate: "liveUpdate"
-        case .liveStart: "liveStart"
+        case .liveStart: Self.startKind
         case .liveEnd: "liveEnd"
         case .alert: "alert"
         }
@@ -101,8 +103,23 @@ struct LiveActivityAttributesWire: Encodable, Sendable {
     let accountName: String?
 }
 
+/// Which Live Activity push of which run a job is (the runtime's `PushTrack.generation`), so its
+/// result can be reported back (`PushCenter.takeOutcomes`).
+struct PushTicket: Sendable, Equatable {
+    let run: Date
+    let generation: Int
+}
+
+/// What became of a ticketed push: sent to at least one token, or not (refused, skipped).
+struct PushOutcome: Sendable, Equatable {
+    let ticket: PushTicket
+    let kind: String
+    let ok: Bool
+}
+
 /// One push waiting in the center's queue.
 struct PushJob: Sendable {
     let deviceId: String
     let message: PushMessage
+    var ticket: PushTicket? = nil
 }

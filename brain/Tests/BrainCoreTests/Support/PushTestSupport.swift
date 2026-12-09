@@ -132,15 +132,17 @@ struct PushHarness {
 
     func file(_ name: String) -> URL { dir.appendingPathComponent(name) }
 
-    static func make(start: Date = t0) async throws -> PushHarness {
+    static func make(start: Date = t0, pause: @escaping @Sendable (Duration) async throws -> Void = { _ in })
+        async throws -> PushHarness {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("brain-push-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let clock = ManualClock(start)
-        return try await open(dir: dir, clock: clock)
+        return try await open(dir: dir, clock: clock, pause: pause)
     }
 
-    static func open(dir: URL, clock: ManualClock) async throws -> PushHarness {
+    static func open(dir: URL, clock: ManualClock,
+                     pause: @escaping @Sendable (Duration) async throws -> Void = { _ in }) async throws -> PushHarness {
         let secrets = SecretRegistry()
         let store = try await EventStore(path: dir.appendingPathComponent("brain.sqlite").path,
                                          timeZone: losAngeles, secrets: { await secrets.all() }, now: clock.now())
@@ -148,7 +150,7 @@ struct PushHarness {
         let log = BrainLog(secrets: secrets, clock: clock, sink: logs.sink, minimumLevel: .debug)
         let apns = StubAPNs()
         let center = PushCenter(directory: dir, secrets: secrets, store: store, log: log, clock: clock,
-                                clients: apns.factory, pause: { _ in })
+                                clients: apns.factory, pause: pause)
         return PushHarness(dir: dir, clock: clock, secrets: secrets, store: store, logs: logs, apns: apns,
                            center: center)
     }
@@ -157,4 +159,12 @@ struct PushHarness {
     func restarted() async throws -> PushHarness { try await Self.open(dir: dir, clock: clock) }
 
     func cleanup() { try? FileManager.default.removeItem(at: dir) }
+}
+
+/// The retry pauses a center asked for.
+final class PauseLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: [Duration] = []
+    var all: [Duration] { lock.withLock { kept } }
+    var record: @Sendable (Duration) async throws -> Void { { [self] in let d = $0; lock.withLock { kept.append(d) } } }
 }

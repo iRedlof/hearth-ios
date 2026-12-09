@@ -187,6 +187,20 @@ import Testing
         #expect(try await h.store.callStats(day: t0).pushesSent == 1)
     }
 
+    /// After a 429 the token gets nothing for a minute: the retry waits out the hold.
+    @Test func a429RetryWaitsOutTheHold() async throws {
+        let pauses = PauseLog()
+        let h = try await PushHarness.make(pause: pauses.record)
+        defer { h.cleanup() }
+        try await h.center.saveKey(try PushFixtures.key())
+        try await h.center.register(Self.phone)
+        h.apns.reply(.status(429, reason: "TooManyRequests"), .ok)
+        await h.center.enqueue(.alert(Self.yourTurn, timeSensitive: true), for: PushFixtures.deviceA)
+        await h.center.drain()
+        #expect(h.apns.sent.count == 2)
+        #expect(pauses.all == [.seconds(60)])
+    }
+
     @Test func a5xxIsRetriedThreeTimesAtMost() async throws {
         let h = try await Self.ready(Self.phone)
         defer { h.cleanup() }
@@ -217,7 +231,8 @@ import Testing
         #expect(h.apns.sent.count == 4)
     }
 
-    @Test(arguments: [(410, "Unregistered"), (410, "ExpiredToken"), (400, "BadDeviceToken")])
+    @Test(arguments: [(410, "Unregistered"), (410, "ExpiredToken"), (400, "BadDeviceToken"),
+                      (400, "DeviceTokenNotForTopic")])
     func anInvalidTokenIsDropped(_ code: Int, _ reason: String) async throws {
         let h = try await Self.ready(Self.phone)
         defer { h.cleanup() }

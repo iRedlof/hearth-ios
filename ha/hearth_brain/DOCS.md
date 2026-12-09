@@ -101,12 +101,13 @@ from a Mac, in a Terminal:
 
 1. In Home Assistant, open your profile, then **Security**, and create a **long-lived access
    token**. It must be for a user on the Hearth Brain allowlist.
-2. Run this, with your Home Assistant address, your token, and the path to your `.p8` file. The
-   key goes straight to the brain and is never shown on screen:
+2. Run this, with your Home Assistant address and the path to your `.p8` file. `read -s` asks
+   for the token without showing it or keeping it in your shell history, and the key goes
+   straight to the brain without being shown on screen:
 
    ```sh
    HA_URL="https://your-home-assistant:8123"
-   HA_TOKEN="paste-the-token-here"
+   printf 'Home Assistant token: '; read -rs HA_TOKEN; echo
    jq -n --rawfile key /path/to/AuthKey_F7PS4HT2U3.p8 \
      '{keyId: "F7PS4HT2U3", teamId: "5D7M37QQLU", key: $key}' |
      curl -sS -X PUT "$HA_URL/api/hearth_brain/push_key" \

@@ -30,8 +30,14 @@ struct PushTrack: Sendable, Equatable {
     var lastPhase: String?
     /// An offer alert routed to the Live Activity, for the next update to carry.
     var offerAlert: CpAlertContent?
+    /// The Live Activity push last queued (update or start); a result for an older one is stale.
+    var generation = 0
+    /// An `end` was queued, and nothing since: a second one would be a double end.
+    var endSent = false
+    /// Something was queued for the run's phone during this run.
+    var told = false
 
-    /// Whether anything reached the phone's activity for this run.
+    /// Whether anything was sent to the phone's activity for this run.
     var pushedActivity: Bool { shown != nil || startSent }
 }
 
@@ -57,6 +63,7 @@ extension BrainRuntime {
         // Signed out for a moment (a session ChargePoint ended, being signed in again) is not the
         // run's end: the activity keeps its last content until the next good reading.
         guard let record = runRecord, session.isLive, let device = await runPushDevice(record) else { return }
+        await applyPushOutcomes()
         let now = clock.now()
         guard let view = phoneView(at: now) else { return }
         let pending = pushTrack.offerAlert
@@ -84,12 +91,12 @@ extension BrainRuntime {
                  at: now)
         case .end(let final):
             if let shown = pushTrack.shown, !device.activityTokens.isEmpty {
-                await pushes.enqueue(.liveEnd(final ?? shown, dismissNow: final == nil), for: device.deviceId)
+                await sendEnd(final ?? shown, dismissNow: final == nil, to: device.deviceId)
             }
             pushTrack.shown = nil
         }
         // An offer the activity could not carry is never lost: it is the alert push.
-        if let pending, !carried { await pushes.enqueue(.alert(pending, timeSensitive: true), for: device.deviceId) }
+        if let pending, !carried { await tell(.alert(pending, timeSensitive: true), device.deviceId) }
     }
 
     /// The run is ending: one `end` for the activity this run pushed to. The Complete card stays a
@@ -97,11 +104,11 @@ extension BrainRuntime {
     func pushRunEnded() async {
         guard let record = runRecord, let device = await runPushDevice(record) else { return }
         defer { pushTrack = PushTrack() }
-        guard pushTrack.pushedActivity, !device.activityTokens.isEmpty else { return }
+        guard !device.activityTokens.isEmpty, !pushTrack.endSent else { return }
         let latest = phoneView(at: clock.now()).flatMap { cpLiveContent($0.state, checkedAt: $0.observedAt) }
         let final = [latest, pushTrack.shown].compactMap { $0 }.first { $0.phase == .done }
         guard let content = final ?? pushTrack.shown ?? latest else { return }
-        await pushes.enqueue(.liveEnd(content, dismissNow: final == nil), for: device.deviceId)
+        await sendEnd(content, dismissNow: final == nil, to: device.deviceId)
     }
 
     /// Tells the run's phone `alert` (already allowed by the owner's settings): on its Live
@@ -110,8 +117,7 @@ extension BrainRuntime {
         guard let record = runRecord, let device = await runPushDevice(record) else { return }
         switch cpOfferAlertRoute(alert, allowed: true, activityCanAlert: !device.activityTokens.isEmpty) {
         case .activity: pushTrack.offerAlert = content
-        case .notification: await pushes.enqueue(.alert(content, timeSensitive: Self.timeSensitive(alert)),
-                                               for: device.deviceId)
+        case .notification: await tell(.alert(content, timeSensitive: Self.timeSensitive(alert)), device.deviceId)
         case .none: break
         }
     }
@@ -122,11 +128,14 @@ extension BrainRuntime {
     func takeOver(_ record: RunRecord, by phone: String) async {
         let old = await runPushDevice(record)
         let moved = old.map { $0.deviceId != phone } ?? false
-        if let old, moved {
+        // Only a phone the run actually pushed to is told, and only while the owner gets alerts.
+        if let old, moved, pushTrack.told {
             if let shown = pushTrack.shown, !old.activityTokens.isEmpty {
-                await pushes.enqueue(.liveEnd(shown, dismissNow: true), for: old.deviceId)
+                await sendEnd(shown, dismissNow: true, to: old.deviceId)
             }
-            await pushes.enqueue(.alert(Self.runMoved, timeSensitive: false), for: old.deviceId)
+            if settings.alerts.anyOn {
+                await pushes.enqueue(.alert(Self.runMoved, timeSensitive: false), for: old.deviceId)
+            }
         }
         if old?.deviceId != phone { pushTrack = PushTrack() }
         guard await keepRecord(started: record.startedAt, { $0.taken(by: phone) }) else { return }
@@ -161,15 +170,47 @@ extension BrainRuntime {
         if pushTrack.run != record.startedAt || otherPhone { pushTrack = PushTrack(run: record.startedAt) }
     }
 
-    /// The run's phone, pinned for the run once known.
+    /// The run's phone. A run started off the phone is given the phone that first registered
+    /// last, once, and it is kept in run.json (`RunRecord.deviceId`), so a restart or a newer
+    /// phone never moves the run's pushes.
     private func runPushDevice(_ record: RunRecord) async -> PushDevice? {
         trackRun(record)
         if pushTrack.device == nil {
-            let offPhone = record.source != BrainRequestSource.iphone.rawValue
-            let newest = offPhone ? await pushes.newestDevice()?.deviceId : nil
-            pushTrack.device = record.deviceId ?? newest
+            if let id = record.deviceId {
+                pushTrack.device = id
+            } else if record.source != BrainRequestSource.iphone.rawValue,
+                      let chosen = await pushes.newestDevice()?.deviceId {
+                pushTrack.device = chosen
+                if await keepRecord(started: record.startedAt, { $0.tied(to: chosen) }) {
+                    await log.info("The run's pushes go to \(PushDevice.label(chosen)), the phone that registered last")
+                }
+            }
         }
         return await pushes.device(pushTrack.device)
+    }
+
+    /// The results of the Live Activity pushes sent for this run: one that did not reach the phone
+    /// (refused, or skipped with no key or token) is not shown, so the next reading sends it again.
+    private func applyPushOutcomes() async {
+        for outcome in await pushes.takeOutcomes() where !outcome.ok {
+            guard outcome.ticket.run == pushTrack.run, outcome.ticket.generation == pushTrack.generation else { continue }
+            pushTrack.shown = nil
+            pushTrack.shownAt = nil
+            if outcome.kind == PushMessage.startKind { pushTrack.startSent = false }
+        }
+    }
+
+    /// Queues an `end`, unless one was queued with nothing since.
+    private func sendEnd(_ content: CpLiveContent, dismissNow: Bool, to deviceId: String) async {
+        guard !pushTrack.endSent else { return }
+        pushTrack.endSent = true
+        await tell(.liveEnd(content, dismissNow: dismissNow), deviceId)
+    }
+
+    /// Queues `message` for the run's phone.
+    private func tell(_ message: PushMessage, _ deviceId: String, ticket: PushTicket? = nil) async {
+        pushTrack.told = true
+        await pushes.enqueue(message, for: deviceId, ticket: ticket)
     }
 
     /// The keys' origin, as the phone's own card gives them in brain mode
@@ -190,8 +231,13 @@ extension BrainRuntime {
         return shown == content && recent
     }
 
+    /// Queues a Live Activity update or start, with a ticket for its result
+    /// (`applyPushOutcomes`). It counts as shown until a result says it did not reach the phone.
     private func send(_ message: PushMessage, to device: PushDevice, showing content: CpLiveContent, at now: Date) async {
-        await pushes.enqueue(message, for: device.deviceId)
+        pushTrack.generation += 1
+        pushTrack.endSent = false
+        let ticket = pushTrack.run.map { PushTicket(run: $0, generation: pushTrack.generation) }
+        await tell(message, device.deviceId, ticket: ticket)
         pushTrack.shown = content
         pushTrack.shownAt = now
     }

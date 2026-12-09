@@ -55,6 +55,46 @@ import Testing
         #expect(await h.center.device(PushFixtures.deviceB)?.alertToken == PushFixtures.alert)
     }
 
+    /// I3: a phone opening Hearth again (the same tokens) is not "newer" than one that first
+    /// registered after it.
+    @Test func aRefreshedRegistrationIsNotNewer() async throws {
+        let h = try await PushHarness.make()
+        defer { h.cleanup() }
+        try await h.center.register(PushFixtures.device(PushFixtures.deviceA, at: t0))
+        try await h.center.register(PushFixtures.device(PushFixtures.deviceB, alert: PushFixtures.token("e"),
+                                                         start: nil, at: t0 + 1))
+        try await h.center.register(PushFixtures.device(PushFixtures.deviceA, at: t0 + 2))
+        #expect(await h.center.newestDevice()?.deviceId == PushFixtures.deviceB)
+        #expect(await h.center.device(PushFixtures.deviceA)?.registeredAt == t0, "first registration kept")
+    }
+
+    @Test func aDroppedTokenIsNoLongerASecret() async throws {
+        let h = try await PushHarness.make()
+        defer { h.cleanup() }
+        try await h.center.register(PushFixtures.device(activities: [PushFixtures.activity]))
+        try await h.center.register(PushFixtures.device(activities: [PushFixtures.otherActivity]))
+        let secrets = await h.secrets.all()
+        #expect(!secrets.contains(PushFixtures.activity), "a replaced token is evicted")
+        #expect(secrets.contains(PushFixtures.otherActivity))
+    }
+
+    @Test func aKeyNeverPrintsItself() throws {
+        let key = try PushFixtures.key()
+        for text in [String(describing: key), String(reflecting: key), "\(key)"] {
+            #expect(!text.contains("PRIVATE KEY"))
+            #expect(text.contains("TESTKEY001"))
+        }
+    }
+
+    @Test func theKeysOneLineBodyIsASecretToo() async throws {
+        let h = try await PushHarness.make()
+        defer { h.cleanup() }
+        let key = try PushFixtures.key()
+        try await h.center.saveKey(key)
+        let body = key.pem.split(separator: "\n").filter { !$0.hasPrefix("-----") }.joined()
+        #expect(await h.secrets.all().contains(body))
+    }
+
     @Test func tokensSurviveARestartInAnOwnerOnlyFile() async throws {
         let h = try await PushHarness.make()
         defer { h.cleanup() }

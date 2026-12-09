@@ -20,28 +20,36 @@ extension PushCenter {
         case retry(String, tooMany: Bool)
     }
 
-    func process(_ job: PushJob) async {
+    /// Sends `job` to each of its tokens; true when at least one took it.
+    func process(_ job: PushJob) async -> Bool {
         guard let device = book.device(job.deviceId) else {
-            return await skip("\(PushDevice.label(job.deviceId)) is not registered; nothing sent")
+            await skip("\(PushDevice.label(job.deviceId)) is not registered; nothing sent")
+            return false
         }
         let tokens = job.message.tokens(of: device)
         guard !tokens.isEmpty else {
-            return await skip("\(device.label) has no token for \(job.message.kind); nothing sent")
+            await skip("\(device.label) has no token for \(job.message.kind); nothing sent")
+            return false
         }
-        guard let key else { return await skip("No APNs key is set; pushes are off (see DOCS.md)") }
-        for token in tokens {
-            await deliver(job.message, to: token, of: device, key: key)
+        guard key != nil else {
+            await skip("No APNs key is set; pushes are off (see DOCS.md)")
+            return false
         }
+        var sent = false
+        for token in tokens where await deliver(job.message, to: token, of: device) { sent = true }
+        return sent
     }
 
-    private func deliver(_ message: PushMessage, to token: String, of device: PushDevice, key: ApnsKey) async {
-        let client: any APNSClientProtocol
-        do {
-            client = try self.client(device.environment, key: key)
-        } catch {
-            return await finish(message, device, ok: false, note: "the APNs key could not be used")
-        }
+    private func deliver(_ message: PushMessage, to token: String, of device: PushDevice) async -> Bool {
         for attempt in 1...PushPolicy.maxAttempts {
+            // Fetched on every attempt: a key saved during a retry is used at once.
+            guard let key else { return await finish(message, device, ok: false, note: "the APNs key was removed") }
+            let client: any APNSClientProtocol
+            do {
+                client = try self.client(device.environment, key: key)
+            } catch {
+                return await finish(message, device, ok: false, note: "the APNs key could not be used")
+            }
             let now = clock.now()
             if let limit = limited(token, at: now) { return await finish(message, device, ok: false, note: limit) }
             sends[token, default: []].append(now)
@@ -61,22 +69,35 @@ extension PushCenter {
                     return await finish(message, device, ok: false, note: "\(why) after \(attempt) tries")
                 }
                 await log.info("Push to \(device.label): \(why); trying again")
+                // After a 429 the retry waits out the whole hold.
+                let wait = tooMany ? Duration.seconds(PushPolicy.holdAfterTooMany)
+                    : PushPolicy.retryPauses[min(attempt - 1, PushPolicy.retryPauses.count - 1)]
                 do {
-                    try await pause(PushPolicy.retryPauses[min(attempt - 1, PushPolicy.retryPauses.count - 1)])
+                    try await pause(wait)
                 } catch {
                     return await finish(message, device, ok: false, note: "stopped before a retry")
                 }
                 if tooMany { heldUntil[token] = nil }
             }
         }
+        return false
     }
 
     /// Why `token` may not be sent to now, or nil.
     private func limited(_ token: String, at now: Date) -> String? {
+        pruneLimits(at: now)
         if let held = heldUntil[token], now < held { return "APNs asked to slow down (429); held for a minute" }
-        let recent = (sends[token] ?? []).filter { now.timeIntervalSince($0) < PushPolicy.tokenWindow && $0 <= now }
-        sends[token] = recent
+        let recent = sends[token] ?? []
         return recent.count >= PushPolicy.tokenLimit ? "rate-limited (\(PushPolicy.tokenLimit) a minute per token)" : nil
+    }
+
+    /// Forgets send times outside the window and holds that have ended, for every token.
+    private func pruneLimits(at now: Date) {
+        sends = sends.compactMapValues { times in
+            let recent = times.filter { now.timeIntervalSince($0) < PushPolicy.tokenWindow && $0 <= now }
+            return recent.isEmpty ? nil : recent
+        }
+        heldUntil = heldUntil.filter { now < $0.value }
     }
 
     /// The client for `environment`, made once per key.
@@ -117,6 +138,10 @@ extension PushCenter {
 
     /// APNs' answer as the rules above read it. Only APNs' own reason words are kept, never the
     /// text of a transport error.
+    /// 400 reasons that mean the token itself is no good for this app.
+    static let invalidTokenReasons: Set<String> = [APNSError.ErrorReason.badDeviceToken.reason,
+                                                   APNSError.ErrorReason.deviceTokenNotForTopic.reason]
+
     static func classify(_ result: Result<Void, any Error>) -> Attempt {
         guard case .failure(let error) = result else { return .sent }
         guard let apns = error as? APNSError else {
@@ -126,7 +151,7 @@ extension PushCenter {
         let status = apns.responseStatus
         let reason = apns.reason?.reason
         let why = "APNs \(status)" + (reason.map { " \($0)" } ?? "")
-        if status == 410 || reason == APNSError.ErrorReason.badDeviceToken.reason { return .invalidToken(why) }
+        if status == 410 || Self.invalidTokenReasons.contains(reason ?? "") { return .invalidToken(why) }
         if status == 429 { return .retry(why, tooMany: true) }
         if (400..<500).contains(status) { return .refused(why) }
         return .retry(why, tooMany: false)
@@ -145,12 +170,11 @@ extension PushCenter {
         } catch {
             await log.error("push-tokens.json could not be saved after dropping a token: \(error)")
         }
-        book = next
-        sends[token] = nil
-        heldUntil[token] = nil
+        await adopt(next)
     }
 
-    private func finish(_ message: PushMessage, _ device: PushDevice, ok: Bool, note: String) async {
+    @discardableResult
+    private func finish(_ message: PushMessage, _ device: PushDevice, ok: Bool, note: String) async -> Bool {
         lastSkip = nil
         let line = "Push \(message.kind) to \(device.label): \(note)"
         if ok {
@@ -163,6 +187,7 @@ extension PushCenter {
         } catch {
             await log.error("Could not record a push event: \(error)")
         }
+        return ok
     }
 
     /// Nothing was sent: said once until the reason changes.

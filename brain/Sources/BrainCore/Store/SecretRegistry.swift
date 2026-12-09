@@ -26,6 +26,12 @@ public actor SecretRegistry {
         credentials = Self.appendingUnique(credentials, new)
     }
 
+    /// Forgets credentials that are no longer anyone's (a push token APNs dropped or a phone
+    /// replaced), so the list does not grow without end.
+    public func remove(credentials gone: [String]) {
+        credentials.removeAll { gone.contains($0) }
+    }
+
     /// A rotating value (a rolled cookie, an older session) for the recent window.
     public func add(session: String) {
         guard !session.isEmpty else { return }

@@ -61,16 +61,31 @@ struct PushBook: Sendable, Equatable {
 
     private(set) var devices: [PushDevice] = []
 
+    init(devices: [PushDevice] = []) { self.devices = devices }
+
+    /// The book as the file keeps it, in its order (first registration first).
+    init(loaded: [PushDevice]) {
+        devices = Array(loaded.filter { !$0.hasNoTokens }.suffix(Self.maxDevices))
+    }
+
     /// `device` replaces that phone's tokens as a whole (a registration is the phone's whole push
     /// state); one with no tokens at all forgets the phone.
     /// A token now registered by `device` leaves any other phone that held it (a reinstall gets a
-    /// new install id but can keep its alert token), so no phone hears twice.
+    /// new install id but can keep its alert token), so no phone hears twice. A phone registering
+    /// again keeps its place and its first registration time: opening Hearth again does not make
+    /// it "newer" than a phone that first registered after it.
     func registering(_ device: PushDevice) -> PushBook {
-        let others = devices.filter { $0.deviceId != device.deviceId }
-            .map { other in device.tokens.reduce(other) { $0.dropping($1) } }
-            .filter { !$0.hasNoTokens }
-        let next = device.hasNoTokens ? others : others + [device]
-        return PushBook(devices: Array(next.suffix(Self.maxDevices)))
+        let first = self.device(device.deviceId)?.registeredAt ?? device.registeredAt
+        let kept = PushDevice(deviceId: device.deviceId, environment: device.environment, scope: device.scope,
+                              alertToken: device.alertToken, pushToStartToken: device.pushToStartToken,
+                              activityTokens: device.activityTokens, registeredAt: first)
+        let next = devices.compactMap { other -> PushDevice? in
+            if other.deviceId == device.deviceId { return device.hasNoTokens ? nil : kept }
+            let cleared = device.tokens.reduce(other) { $0.dropping($1) }
+            return cleared.hasNoTokens ? nil : cleared
+        }
+        let added = next.contains { $0.deviceId == device.deviceId } || device.hasNoTokens ? next : next + [kept]
+        return PushBook(devices: Array(added.suffix(Self.maxDevices)))
     }
 
     func device(_ id: String?) -> PushDevice? {
@@ -78,7 +93,7 @@ struct PushBook: Sendable, Equatable {
         return devices.first { $0.deviceId == id }
     }
 
-    /// The phone that registered last: where a run started off the phone is told.
+    /// The phone that first registered last: where a run started off the phone is told.
     var newest: PushDevice? { devices.last }
 
     /// The book without `token`, and the device that held it.

@@ -183,15 +183,18 @@ extension BrainRuntime {
         let answeredOffer = actionPreflight ?? identity
         await finishRequest(command.requestId, outcome)
         await tellOutcome(command, outcome)
-        await pushStepOutcome(kind, outcome, on: sent ? answeredOffer : identity)
-        await settle(step, before: run, parked: parked, started: started, answered: answered,
-                     on: sent ? answeredOffer : identity, outcome: outcome, sent: sent)
+        let gaveUp = await settle(step, before: run, parked: parked, started: started, answered: answered,
+                                  on: sent ? answeredOffer : identity, outcome: outcome, sent: sent)
+        await pushStepOutcome(kind, outcome, sent: sent, gaveUp: gaveUp, on: sent ? answeredOffer : identity)
     }
 
     /// The run after the step, merged as the iPhone merges a late Auto result
-    /// (`cpMergeAutoResult`) onto the run as it is now.
+    /// (`cpMergeAutoResult`) onto the run as it is now. Returns whether Auto gave up on the offer
+    /// after `RunPolicy.unsentLimit` steps that sent nothing.
+    @discardableResult
     private func settle(_ step: CpAutoStep, before run: CpRun, parked: CpRun, started: Date, answered: AnsweredOffer,
-                        on identity: CpObservedIdentity, outcome: RequestOutcome, sent: Bool) async {
+                        on identity: CpObservedIdentity, outcome: RequestOutcome, sent: Bool) async -> Bool {
+        var gaveUp = false
         let key = identity.sameTargetKey
         let phase = identity.phase, deadline = identity.deadlineMs
         auto.parkedTarget = key
@@ -215,6 +218,7 @@ extension BrainRuntime {
             let tries = (auto.unsent?.target == key ? auto.unsent?.value ?? 0 : 0) + (counted ? 1 : 0)
             auto.unsent = AutoState.ForTarget(target: key, value: tries)
             if tries >= RunPolicy.unsentLimit {
+                gaveUp = true
                 await log.warning("Auto stops trying this offer: \(tries) steps ended with nothing sent")
                 change = { $0.with(run: cpRecordAutoFailure($0.run, phase, deadline, AutoNotes.noRetry)) }
             } else {
@@ -230,6 +234,7 @@ extension BrainRuntime {
         }
         // Merged onto the run as it is at its turn to write; nothing when that run has ended.
         _ = await keepRecord(started: started, change)
+        return gaveUp
     }
 
     // MARK: - Alerts
@@ -247,7 +252,8 @@ extension BrainRuntime {
         actionAlert = AutoNotes.ownersTurn
         await log.info("Auto alert: \(AutoNotes.ownersTurn)")
         let by = alertSubjects(identity).by
-        await pushAlert(alert, CpAlertContent(title: "Your turn", body: "Accept it in the app by \(by).", id: "cp.offer"))
+        await pushAlert(alert, CpAlertContent(title: "Your turn", body: "Accept it in the app by \(by).",
+                                              id: alert == .secondOffer ? "cp.second" : "cp.offer"))
     }
 
     /// Tells the owner what Auto did or wants, in the iPhone's words (`cpAlertContent`), when the
@@ -265,13 +271,14 @@ extension BrainRuntime {
     }
 
     /// Auto's step ended: accepted or snoozed (as the iPhone tells it after its own step), or it
-    /// failed for a reason the owner must act on (not watch-only, not giving way to their command).
-    private func pushStepOutcome(_ kind: BrainCommandKind, _ outcome: RequestOutcome,
+    /// failed and the owner must act: the step was sent and refused, or Auto gave up on an offer it
+    /// could not send to (`gaveUp`). A step that sent nothing is tried again first, in silence.
+    private func pushStepOutcome(_ kind: BrainCommandKind, _ outcome: RequestOutcome, sent: Bool, gaveUp: Bool,
                                  on identity: CpObservedIdentity) async {
         let alert: CpAlert
         switch outcome {
         case .finished: alert = kind == .accept ? .accepted : .snoozed
-        case .failed(let note) where ![ActionNotes.watchOnly, ActionNotes.ownerFirst].contains(note): alert = .failed
+        case .failed where sent || gaveUp: alert = .failed
         case .failed: return
         }
         guard cpAlertAllowed(alert, prefs: settings.alerts.cpPrefs) else { return }

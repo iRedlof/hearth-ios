@@ -99,6 +99,12 @@ public struct RunRecord: Codable, Sendable, Equatable {
                          deviceId: deviceId)
     }
 
+    /// The same run, given to the phone `deviceId` (a run started off the phone), its source kept.
+    func tied(to deviceId: String) -> RunRecord {
+        RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered,
+                  deviceId: deviceId)
+    }
+
     /// The same run, now the phone `deviceId`'s (a Join from another phone took it over).
     func taken(by deviceId: String) -> RunRecord {
         RunRecord(run: run, startedAt: startedAt, source: BrainRequestSource.iphone.rawValue, device: device,

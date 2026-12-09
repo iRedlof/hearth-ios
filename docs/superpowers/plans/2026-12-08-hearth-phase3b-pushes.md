@@ -399,8 +399,10 @@ by hand. This lane ships **0.2.5**.
 ## Owner setup (once, after 0.2.5 is installed)
 1. **Restart.** Update the add-on to 0.2.5 and restart it.
 2. **Send the key from the Mac.** The key never appears on screen. `HA_URL` is the Home Assistant address;
-   `HA_TOKEN` is a long-lived token of the allowlisted user.
+   `HA_TOKEN` is a long-lived token of the allowlisted user, typed at `read -s`, so it is neither shown nor in
+   the shell history.
    ```sh
+   printf 'Home Assistant token: '; read -rs HA_TOKEN; echo
    jq -n --rawfile key /path/to/AuthKey_F7PS4HT2U3.p8 \
      '{keyId:"F7PS4HT2U3", teamId:"5D7M37QQLU", key:$key}' |
    curl -sS -X PUT "$HA_URL/api/hearth_brain/push_key" \
