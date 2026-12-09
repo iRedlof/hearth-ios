@@ -14,7 +14,8 @@ enum PlugCheckPolicy {
     /// A check this soon after the last read answers from it, with no call.
     static let cooldown: TimeInterval = 120
     /// Counts older than this are not drawn on the phone card (the snapshot keeps them, dated).
-    static let shownFor: TimeInterval = 1800
+    /// While drawn, the card's "Checked" time is theirs (`BrainPhone.view`), so their age shows.
+    static let shownFor: TimeInterval = 2 * 3600
 
     static func shown(_ plugs: PlugCounts, at now: Date) -> Bool {
         now >= plugs.checkedAt && now.timeIntervalSince(plugs.checkedAt) < shownFor

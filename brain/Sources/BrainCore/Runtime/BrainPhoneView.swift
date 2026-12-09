@@ -262,14 +262,18 @@ enum BrainPhone {
     /// session is its password sign-in: live, or signed out. `email` names the account (only its
     /// local part is shown).
     /// `plugs`: the site's counts from an owner's check (`checkPlugs`), shown as the app shows its
-    /// own idle reading's when this reading has none and the card can show them.
+    /// own idle reading's when this reading has none and the card can show them. The card's
+    /// "Checked" time is then the counts' own, as the app stamps the public counts it shows
+    /// (`displaySnapshot`), so counts read hours before the last map read are not passed off as new.
     static func view(_ evidence: PhoneEvidence, signedIn: Bool, email: String?, location: CpLocation?,
                      autoOn: Bool, now: Date, plugs: PlugCounts? = nil) -> BrainPhoneView {
         let reading = withPlugs(evidence.reading, plugs)
+        // The card draws something from the checked counts (the merged reading differs).
+        let drawsCounts = reading.provider != evidence.reading.provider
         let state = cpViewState(reading: reading.provider, signedIn: signedIn, hasCredential: signedIn,
                                 expired: false, joinExpired: false, location: location, autoOn: autoOn)
-        var display = cpSnapshot(state, email: email, checkedAt: HearthTimeFormatter.shortTime(reading.observedAt),
-                                 now: now)
+        let checked = drawsCounts ? (plugs?.checkedAt ?? reading.observedAt) : reading.observedAt
+        var display = cpSnapshot(state, email: email, checkedAt: HearthTimeFormatter.shortTime(checked), now: now)
         if signedIn {
             display = cpApplyReadingOverlays(display, reading: reading.kept, failure: nil,
                 providerActionable: cpReadingActionable(reading.observation, hasLocation: location != nil),
