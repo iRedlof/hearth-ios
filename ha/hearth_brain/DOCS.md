@@ -56,7 +56,7 @@ Before you start:
 
 The add-on's **Log** tab should show, in this order:
 
-- `Hearth Brain 0.2.1 starting (watch-only)`.
+- `Hearth Brain 0.2.2 starting (watch-only)`.
 - The rights the brain gives up as it starts. Usually no line is shown: the brain dropped every
   special right. On a Home Assistant whose kernel is newer than the image, you see
   `hearth-brain-start: setpriv cannot drop "all" capabilities here; dropping the N it knows`.
