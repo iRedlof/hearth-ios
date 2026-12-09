@@ -23,14 +23,16 @@ extension BrainRuntime {
         bootedAt = now
         credentialsChanged = false // the boot reads the saved credentials itself
         schedule = .boot(at: now, days: days)
-        saved = await loadCredentials(at: now)
-        let revision = await credentialsRevision(at: now)
+        // Unreadable (nil) is "can't read", never "nothing saved": the machine keeps its state.
+        let read = await loadCredentials(at: now)
+        saved = read?.credentials
+        let revision = read?.revision ?? ""
         await loadSession(at: now)
         // No session to keep: the one the store still has open ended with the last process.
         if !session.isLive { await record(.sessionEnded(reason: .restarted), at: now) }
         await loadSettingsAndRun(at: now)
         let state = await loadSignInState(at: now, revision: revision)
-        if saved != nil, state.machine.health == .noCredentials || state.credentialsRevision != revision {
+        if read != nil, saved != nil, state.machine.health == .noCredentials || state.credentialsRevision != revision {
             // Saved by an earlier process that stopped before applying them: session.json is the
             // old details' account, never to be acted on; nor is its run.
             await dropSessionOfOldCredentials()
@@ -39,7 +41,7 @@ extension BrainRuntime {
         signInState = state
         signInTimer = state.machine.nextSignInAt
         await log.info("Booted: sign-in \(state.machine.health.rawValue), "
-            + "credentials \(saved == nil ? "not saved" : "saved"), session \(session.isLive ? "kept" : "none"), "
+            + "credentials \(read == nil ? "unreadable" : saved == nil ? "not saved" : "saved"), session \(session.isLive ? "kept" : "none"), "
             + "watch-only \(settings.watchOnly ? "on" : "off"), run \(runRecord == nil ? "none" : "active")")
         if state.holdUntil == nil { await reconcile(at: now) }
     }
@@ -48,7 +50,8 @@ extension BrainRuntime {
     /// - credentials gone, machine still has them: `credentialsForgotten`;
     /// - credentials saved that the machine has not heard of (none before, or another revision):
     ///   `credentialsChanged` (carry-forward item 7: only when they actually differ);
-    /// - otherwise `resume`, the boot entry (carry-forward item 6).
+    /// - otherwise `resume`, the boot entry (carry-forward item 6), and also while the saved
+    ///   credentials cannot be read (`credentialsUnreadable`): that is never "no credentials".
     /// A machine that believes it is signed in without a usable saved session then signs in
     /// again (`reviveLostSession`).
     /// `revision`, when given, is the one `saved` was read with (read together, so a later
@@ -59,7 +62,9 @@ extension BrainRuntime {
         if let known { revision = known } else { revision = await credentialsRevision(at: now) }
         let health = state.machine.health
         let action: SignInAction
-        if saved == nil, health != .noCredentials {
+        if credentialsUnreadable {
+            action = await drive(at: now) { $0.machine.resume(at: now) }
+        } else if saved == nil, health != .noCredentials {
             action = await drive(at: now) { state in
                 state.credentialsRevision = revision
                 return state.machine.credentialsForgotten(at: now)
@@ -123,12 +128,18 @@ extension BrainRuntime {
 
     // MARK: - Files
 
-    private func loadCredentials(at now: Date) async -> CpCredentials? {
+    /// The saved credentials and the revision they were saved under, read together; nil when
+    /// the file cannot be read. That is never "nothing saved" (CredentialStore): the machine and
+    /// its revision are left as they are, the owner is told once (`unreadableCredentialsAlert`),
+    /// and each step reads again (`applySavedCredentialsIfChanged`), as after a save.
+    private func loadCredentials(at now: Date) async -> (credentials: CpCredentials?, revision: String)? {
         do {
-            return try await credentials.load()
+            return try await credentials.loadRevisioned()
         } catch {
-            await log.error("The saved credentials could not be read (\(error)); save them again")
-            await record(.error("Saved credentials could not be read; save them again"), at: now)
+            credentialsUnreadable = true
+            credentialsChanged = true
+            await log.error("The saved credentials could not be read (\(error)); keeping the current sign-in")
+            await raise(Self.unreadableCredentialsAlert)
             return nil
         }
     }
@@ -137,7 +148,8 @@ extension BrainRuntime {
         do {
             return try await credentials.revision
         } catch {
-            // Already reported by `loadCredentials`; an unreadable file has no usable revision.
+            // Already reported; an unreadable file has no usable revision (and while it stays
+            // unreadable, `reconcile` does not use one).
             return ""
         }
     }
