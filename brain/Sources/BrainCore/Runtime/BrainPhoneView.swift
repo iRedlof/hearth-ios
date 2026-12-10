@@ -62,6 +62,8 @@ struct PhoneTrack: Sendable {
     var charging = PacedRead<Int64, String>()
     /// The saved site's stations, keyed by the site.
     var stations = PacedRead<CpLocation, [CpStation]>()
+    /// The site and time of the run's own last good plug read (an owner's check is not one).
+    var runPlugRead: (location: CpLocation, at: Date)?
 
     func markedStale() -> PhoneTrack {
         var copy = self
@@ -183,6 +185,13 @@ enum BrainPhone {
         return true
     }
 
+    /// Whether a run at this reading reads the plugs at its own pace: in line, in a phase whose
+    /// card shows the floors. Not in line (a lapsed hold, say), an owner's check reads them itself.
+    static func runReadsPlugs(_ initial: CpObservation) -> Bool {
+        guard case .inLine = initial.provider.waitlist else { return false }
+        return showsFloors(initial)
+    }
+
     /// The extra replies a map read gathers for the view, beside `user_status`.
     struct Replies: Sendable {
         var inline: String?
@@ -246,12 +255,14 @@ enum BrainPhone {
         return StopTarget(sessionId: session)
     }
 
-    /// The reading with the checked plug counts in it, when it has none of its own and its card
-    /// shows them (the app's idle reading carries them).
+    /// The reading with the checked plug counts in it, when its card shows them (the app's idle
+    /// reading carries them) and it has none of its own, or the counts were read after it (an
+    /// owner's check during a run, between the run's map reads).
     static func withPlugs(_ reading: PhoneReading, _ plugs: PlugCounts?) -> PhoneReading {
         let provider = reading.provider
-        guard let plugs, provider.availability == nil, provider.floors.isEmpty,
-              showsFloors(reading.observation) else { return reading }
+        guard let plugs, showsFloors(reading.observation) else { return reading }
+        let ownCounts = provider.availability != nil || !provider.floors.isEmpty
+        guard !ownCounts || plugs.checkedAt > reading.observedAt else { return reading }
         let merged = CpProviderReading(waitlist: provider.waitlist, charging: provider.charging,
                                        availability: plugs.now, floors: plugs.floors,
                                        snoozesLeft: provider.snoozesLeft)

@@ -146,12 +146,18 @@ import Testing
         #expect(plugs["free"] as? Int == 0)
     }
 
-    @Test func duringARunWithNoPlugReadYetSaysSo() async throws {
-        let phase = try S.phase("accept-pending") // a card with no floors: the run reads no plugs
-        let h = try await S.prepare(phase, stub: S.stub(phase))
+    /// 0.2.12: a run that reads no plugs (a held charger's card has no floors) no longer answers
+    /// "the run hasn't read the plugs yet"; the check reads them itself, into `location.plugs`.
+    @Test func duringARunThatReadsNoPlugsTheCheckReadsThem() async throws {
+        let phase = try S.phase("accept-pending")
+        let stub = S.stub(phase)
+        let h = try await S.prepare(phase, stub: stub)
         defer { h.cleanup() }
+        let before = stub.count(.stations)
         let row = try await C.check(h)
         #expect(row.outcome == "finished")
-        #expect(row.note == PlugCheckNotes.duringRunNotRead)
+        #expect(row.note == "1 of 2 free")
+        #expect(stub.count(.stations) == before + 1)
+        #expect(try await C.plugs(h)?["free"] as? Int == 1)
     }
 }

@@ -139,7 +139,8 @@ extension BrainRuntime {
         case .blocked, .failed: reply = .failed
         }
         phone.stations = phone.stations.after(reply, for: location, at: now)
-        if case .ok(let stations) = reply { return stations }
-        return nil
+        guard case .ok(let stations) = reply else { return nil }
+        phone.runPlugRead = (location, now)
+        return stations
     }
 }
