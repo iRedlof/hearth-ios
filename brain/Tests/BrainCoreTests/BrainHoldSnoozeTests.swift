@@ -10,7 +10,7 @@ import Testing
 /// character outside the URL-unreserved set, so the brain refused to read the hold's snoozes left
 /// ("the offer token is not usable in a request"), Auto decided without them and told the owner to
 /// drive now, and the hold lapsed unsnoozed. The token is put in the path as one segment
-/// (`CpActionCall.pathSegment`; ChargePoint's own escapes kept, see `BrainSnoozeTokenTests`).
+/// (`cpTokenPathSegment`; ChargePoint's own escapes kept, see `BrainSnoozeTokenTests`).
 @Suite struct BrainHoldSnoozeTests {
     /// A raw base64-shaped token (`+`, `/`, `=`) and one longer than the old 512-character bound.
     static let tokens: [(raw: String, path: String)] = [

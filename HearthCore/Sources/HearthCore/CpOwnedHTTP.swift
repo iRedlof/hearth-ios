@@ -227,7 +227,9 @@ func cpOwnedRequest(_ credential: CpRequestCredential, purpose: CpRequestPurpose
     case .inline:
         path = CpClient.ACCOUNT + "v1/driver/station/waitlist/inlinestatus"; method = "GET"
     case .allowance(let token):
-        path = CpClient.PORTAL + "community/get_notification_detail/" + cpPathComponent(token); form = ""
+        // The token as ChargePoint gave it (`cpTokenPathSegment`), never encoded again.
+        guard let segment = cpTokenPathSegment(token) else { throw CpObservationError.malformed }
+        path = CpClient.PORTAL + "community/get_notification_detail/" + segment; form = ""
     case .charging(let id):
         path = CpClient.DRIVER + "v1/sessions/\(id)"
         json = ["user_id": credential.userID, "charging_status": ["session_id": id, "mfhs": []]]
@@ -253,9 +255,11 @@ func cpOwnedRequest(_ credential: CpRequestCredential, purpose: CpRequestPurpose
             path = CpClient.ACCOUNT + "v1/driver/station/stopSession"
             json = ["sessionId": id, "deviceData": CpClient.deviceData(credential.udid)]
         case .still, .done:
-            guard let target = credential.target, let token = target.token else { throw CpFeedback.offerChanged }
+            guard let target = credential.target, let segment = target.token.flatMap(cpTokenPathSegment) else {
+                throw CpFeedback.offerChanged
+            }
             path = CpClient.PORTAL + (target.phase == "CHARGING_FAULT" ? "fr" : "community/process_rehold")
-                + "/\(action == .still ? 1 : 0)/" + cpPathComponent(token)
+                + "/\(action == .still ? 1 : 0)/" + segment
             form = ""
         case .resume, .legacy: throw CpFeedback.detailsChanged
         }
@@ -280,8 +284,4 @@ func cpOwnedRequest(_ credential: CpRequestCredential, purpose: CpRequestPurpose
         request.httpBody = Data(form.utf8)
     }
     return request
-}
-
-private func cpPathComponent(_ value: String) -> String {
-    value.addingPercentEncoding(withAllowedCharacters: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_.~"))) ?? ""
 }
