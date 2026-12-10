@@ -90,4 +90,40 @@ import Testing
         #expect(alert.contains("Drive now"), "the owner is still told to drive: \(alert)")
         #expect(h.logs.lines.filter { $0.contains("Auto alert:") && $0.contains("Drive now") }.count == 1, "once")
     }
+
+    // MARK: - A snooze that didn't land is the owner's hold (Android `postFailedNote`)
+
+    /// How the Auto snooze goes wrong: refused by ChargePoint, unconfirmed (it may have landed),
+    /// or never sent because its own re-read of the count failed.
+    enum Miss: String, CaseIterable, Sendable { case refused, uncertain, unread }
+
+    /// The alert titles pushed to the run's phone.
+    private static func titles(_ h: RuntimeHarness) async -> [String] {
+        await h.pushesSent().compactMap { ($0.aps["alert"] as? [String: Any])?["title"] as? String }
+    }
+
+    @Test(arguments: Miss.allCases)
+    func anAutoSnoozeThatDidNotLandSaysDriveNowOnce(miss: Miss) async throws {
+        let h = try await BrainRunPushTests.phoneRun(auto: true)
+        defer { h.cleanup() }
+        switch miss {
+        case .refused:
+            h.stub.setDefault(.snoozeDetail, .http(200, body: StubActionBodies.snoozeDetail(left: 1)))
+            h.stub.setDefault(.snooze, .http(200, body: StubActionBodies.declined))
+        case .uncertain:
+            h.stub.setDefault(.snoozeDetail, .http(200, body: StubActionBodies.snoozeDetail(left: 1)))
+            h.stub.setDefault(.snooze, .offline(.timedOut))
+        case .unread:
+            h.stub.setDefault(.snoozeDetail, .http(500, body: "{}"))
+        }
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.held(now: h.clock.now(), secondsLeft: 600)))
+        await h.runFor(700)
+
+        #expect(h.stub.count(.snooze) == (miss == .unread ? 0 : 1), "a sent snooze is never sent again")
+        let titles = await Self.titles(h)
+        #expect(titles.filter { $0.contains("Drive now") }.count == 1, "Drive now, once: \(titles)")
+        #expect(!titles.contains("Couldn't do it — your turn"), "\(titles)")
+        let alert = try #require(await h.runtime.snapshot().alert)
+        #expect(alert.contains("Drive now"), "\(alert)")
+    }
 }

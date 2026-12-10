@@ -114,8 +114,8 @@ import Testing
 
     /// An unread count is unknown, not 0 (Android `cpAutoDecide`): nothing is said early, and the
     /// snooze is still tried two minutes before the deadline. Its own re-read failing too sends
-    /// nothing; it is tried again (an unread check, as on Android), and the owner is told once
-    /// Auto stops trying, before the deadline.
+    /// nothing; it is tried again (an unread check, as on Android), and once Auto stops trying,
+    /// before the deadline, the owner is told to drive now (Android `postFailedNote`).
     @Test func aFailedSnoozeDetailReadStillDecides() async throws {
         let h = try await RuntimeHarness.auto()
         defer { h.cleanup() }
@@ -131,8 +131,9 @@ import Testing
         #expect(h.stub.count(.snoozeDetail) > 1, "the snooze re-reads it")
         #expect(h.stub.count(.snooze) == 0, "an unproven count sends nothing")
         let alert = try #require(await h.runtime.snapshot().alert)
-        #expect(alert.contains("Couldn’t snooze"), "\(alert)")
+        #expect(alert.contains("Drive now"), "Drive now, as on Android, not Couldn't snooze: \(alert)")
         #expect(h.logs.lines.contains { $0.contains("Auto stops trying this offer") })
+        #expect(h.logs.lines.filter { $0.contains("Auto alert:") && $0.contains("Drive now") }.count == 1, "once")
     }
 
     /// An offer Auto may not answer again (it may be one already answered) is still the owner's
