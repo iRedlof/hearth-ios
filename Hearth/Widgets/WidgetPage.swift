@@ -31,6 +31,7 @@ struct WidgetPage: View {
     @StateObject private var thermostat = ThermostatLiveModel()
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.openURL) private var openURL
 
     init(kind: HomeWidgetKind, config: HaConfig?, runtime: any SettingsRuntime = LiveSettingsRuntime.shared,
          onRoute: @escaping (HomeRoute) -> Void = { _ in },
@@ -273,12 +274,21 @@ struct WidgetPage: View {
         case .chargePoint:
             HearthGroup("Uses") {
                 Button { onRoute(.chargePoint) } label: {
-                    HearthRow(icon: "c.circle.fill", hue: .orange, title: "ChargePoint account",
-                              subtitle: [cp?.site.nilIfBlank, "waitlist & alerts"].compactMap { $0 }.joined(separator: " · ")) {
+                    HearthRow(icon: "c.circle.fill", hue: .orange, title: cpPage.accountTitle,
+                              subtitle: cpPage.accountSubtitle(site: cp?.site.nilIfBlank)) {
                         HearthChevron()
                     }
                 }
                 .buttonStyle(.plain)
+                // Brain mode: the brain's ChargePoint sign-in and place live on the Hearth Brain page.
+                if cpPage.showsBrainPageLink, let page = cpBrainPage {
+                    Button { openURL(page) } label: {
+                        HearthRow(icon: "safari", hue: .blue, title: CpBrainSettingsText.brainPageTitle,
+                                  subtitle: CpBrainSettingsText.brainPageSubtitle) { HearthChevron() }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens in Safari")
+                }
             }
         }
     }
@@ -658,9 +668,18 @@ struct WidgetPage: View {
         case .favourites: return !config.favouriteIds.isEmpty
         // Nothing to pick: they read what Home Assistant already has.
         case .activity, .battery: return config.carReady
-        case .chargePoint: return (try? CpSessionStore.context().session.isSignedIn) == true
+        case .chargePoint: return cpPage.isSetUp
         }
     }
+
+    /// The ChargePoint page's words: in brain mode the brain's card and page, never a phone sign-in.
+    private var cpPage: CpWidgetPageSource {
+        CpWidgetPageSource(brainMode: CpBrainModeCache.runsChargePoint,
+                           phoneSignedIn: (try? CpSessionStore.context().session.isSignedIn) == true)
+    }
+
+    /// `<Home Assistant>/dashboard/brain`; nil without a usable Home Assistant address.
+    private var cpBrainPage: URL? { config.flatMap { cpBrainPageURL(baseUrl: $0.baseUrl) } }
 
     private var health: WidgetHealth {
         if !isSetUp { return .setup }
@@ -688,9 +707,8 @@ struct WidgetPage: View {
         case .chargePoint:
             if let cp {
                 // CP snapshot doesn't have error/needsSettings/needsSignIn - infer from account
-                let needsSignIn = cp.account == "Signed out" || cp.account == "Account unknown"
                 return widgetHealth(stale: cp.stale, error: false,
-                                  needsSettings: false, needsSignIn: needsSignIn)
+                                  needsSettings: false, needsSignIn: cpPage.needsSignIn(account: cp.account))
             }
         default:
             // Other kinds: return ok if set up
@@ -700,8 +718,9 @@ struct WidgetPage: View {
     }
 
     private var statusLine: String {
-        widgetPageStatus(health: health, fresh: freshness, isSetUp: isSetUp,
-                         service: kind == .chargePoint ? "ChargePoint" : "Home Assistant", placed: placed)
+        if kind == .chargePoint { return cpPage.status(health: health, fresh: freshness, placed: placed) }
+        return widgetPageStatus(health: health, fresh: freshness, isSetUp: isSetUp,
+                                service: "Home Assistant", placed: placed)
     }
 
     /// "1 min ago": when this page last read the widget's data (Android's relative time).
@@ -742,7 +761,7 @@ struct WidgetPage: View {
         case .quick: "Choose up to 6 scripts for quick actions."
         case .favourites: "Choose up to 12 tiles for favourites."
         case .activity, .battery: "Connect Home Assistant to get started."
-        case .chargePoint: "Sign in to ChargePoint to get started."
+        case .chargePoint: cpPage.setupInstructions
         }
     }
 
