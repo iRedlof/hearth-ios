@@ -110,9 +110,12 @@ import Testing
         #expect(h.stub.count(.ack) == 0, "no polling for an id ChargePoint never gave")
     }
 
+    /// On a session that is not brand-new (a 401 on a new one is not signed in again,
+    /// `BrainActionsTests.aBrandNewSessionRefusedByTheAccountHostIsNotSignedInAgain`).
     @Test func aRefusedStopSignsInAgainAndTriesOnce() async throws {
         let h = try await Self.charging()
         defer { h.cleanup() }
+        h.clock.advance(ReadPolicy.freshSession + 60)
         h.stub.script(.startStop, [.http(401, body: "{}")])
         let row = try await Self.stop(h)
         #expect(row.outcome == "finished", "\(row.note)")

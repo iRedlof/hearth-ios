@@ -245,6 +245,9 @@ private struct StateFrom64b0bc8: Encodable {
         for _ in 0..<4000 { try run.tick(stepping: true) }
         run.settle()
         let settledAt = run.real
+        // No DataDome block once settled: the liveness below is the cap's (the holds have their
+        // own suite, `SignInBlockHoldTests`). The last hold ends within its 4 h of the settle.
+        run.blocking = false
         for _ in 0..<2000 { try run.tick(stepping: false) }
 
         // Cap: a sixth sign-in starts only when real time plus forward steps since the
@@ -261,7 +264,9 @@ private struct StateFrom64b0bc8: Encodable {
         // Liveness after the clock settles.
         // (`.none` means a sign-in is running, which the press leaves alone.)
         var refusalsChecked = 0
-        for press in run.ownerPresses where press.real >= settledAt + 2 * capWindow + 1200 && press.action != .none {
+        let lastHoldOver = settledAt + (SignInPolicy.blockHolds.max() ?? 0)
+        let live = max(settledAt + 2 * capWindow, lastHoldOver) + 1200
+        for press in run.ownerPresses where press.real >= live && press.action != .none {
             let recent = run.starts[..<press.startsBefore].map(\.real)
                 .filter { $0 > press.real - capWindow && $0 <= press.real }
             if recent.count >= SignInPolicy.hourlyCap {
@@ -303,6 +308,8 @@ private struct ClockStepRun {
     /// Every sign-in: its real start and the forward steps before it.
     var starts: [(real: Date, forward: TimeInterval)] = []
     var ownerPresses: [(real: Date, action: SignInAction, startsBefore: Int)] = []
+    /// Whether a sign-in may be blocked by DataDome.
+    var blocking = true
 
     init(rng: SeededGenerator) { self.rng = rng }
 
@@ -336,7 +343,7 @@ private struct ClockStepRun {
     }
 
     private mutating func deliverResult(of attempt: SignInAttemptID) {
-        let results: [CpSignInResult] = [signedIn, signedIn, timedOut, .blocked]
+        let results: [CpSignInResult] = blocking ? [signedIn, signedIn, timedOut, .blocked] : [signedIn, signedIn, timedOut]
         running = nil
         apply(machine.result(results.randomElement(using: &rng)!, attempt: attempt, at: reading))
     }

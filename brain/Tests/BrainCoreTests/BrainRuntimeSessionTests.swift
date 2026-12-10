@@ -30,7 +30,8 @@ import Testing
         #expect(await h.secrets.all().contains("rolled-coulomb-SECRET"))
     }
 
-    /// A blocked sign-in's `datadome` clearance is kept for the next try (carry item 3).
+    /// A blocked sign-in's `datadome` clearance is kept for the next try (carry item 3), which
+    /// comes after the hour's DataDome hold (`BlockHold`).
     @Test func blockedSignInKeepsItsDataDomeCookie() async throws {
         let stub = StubChargePoint()
         stub.script(.login, [.http(403, body: StubBodies.dataDomeBlock, headers: [
@@ -39,7 +40,7 @@ import Testing
         let h = try await RuntimeHarness.make(stub: stub)
         defer { h.cleanup() }
 
-        await h.runFor(21)
+        await h.runFor(3601)
 
         let logins = h.stub.requests(.login)
         #expect(logins.count == 2)

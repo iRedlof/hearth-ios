@@ -111,6 +111,12 @@ enum ActionNotes {
     /// New credentials are saved but not yet signed in with: the session is the old account's.
     static let newCredentials = "Signing in with the new ChargePoint details — try again in a moment"
 
+    /// The account host refused a brand-new session: no sign-in is made for the action.
+    /// `time` is the local short time the brain tries again ("9:10 AM").
+    static func refusingNewSessions(tryAgainAt time: String) -> String {
+        "ChargePoint is refusing new sessions; the brain will try again at \(time)"
+    }
+
     /// When the preflight read does not permit the action.
     static func notOpen(_ action: CpOwnedAction) -> String {
         switch action {

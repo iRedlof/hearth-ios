@@ -122,9 +122,12 @@ extension BrainRuntime {
     /// At most two attempts; the second only after a 401 and a new sign-in. At most one sign-in is
     /// made for the action itself (a lapse the machine hears after a second 401 is its own).
     private func attempt(_ action: CpOwnedAction, command: BrainCommand, snoozeSeconds: Int) async -> RequestOutcome {
+        let forAccount = CpActionCall.host(of: action) == .account
+        // The account host refuses new sessions: back off as the account reads do.
+        if forAccount, let note = newSessionsRefusedNote() { return .failed(note) }
         // An account host that lapsed earlier signs in now, before the preflight, so no sign-in
         // ever sits between the re-read and the send.
-        var signedInAgain = CpActionCall.host(of: action) == .account ? await signInForAccountIfLapsed() : false
+        var signedInAgain = forAccount ? await signInForAccountIfLapsed() : false
         while true {
             let observation: CpObservation
             switch await preflight(action) {
@@ -175,7 +178,14 @@ extension BrainRuntime {
                 // (`sendAction` never marks a 401; cleared here, before the retry or the
                 // sign-in failure, so neither inherits a mark).
                 actionCallSent = false
-                if signedInAgain {
+                if call.host == .account, sessionIsFresh(at: clock.now()) {
+                    // A brand-new session refused: signing in again is futile (incident
+                    // 2026-12-10). Mark it, as an account read does, and say when.
+                    _ = await lapse(.account)
+                    await markNewSessionRefused(after: call.name)
+                    await reReadAfterAction()
+                    return .failed(newSessionsRefusedNote() ?? ActionNotes.checkFailed)
+                } else if signedInAgain {
                     // On the new session too: the machine hears it; no further retry.
                     await reportRepeatedLapse(call.host)
                 } else if await signInAgain(after: call.host) {
@@ -267,13 +277,18 @@ extension BrainRuntime {
         return await perform(await drive(at: now) { $0.machine.accountCallDue(at: now) })?.adopted == true
     }
 
+    /// While the account host is marked "new session refused" (`markNewSessionRefused`) and
+    /// backing off: the note an account-host action fails with. Nil otherwise.
+    private func newSessionsRefusedNote() -> String? {
+        guard let until = accountBackoffUntil, clock.now() < until else { return nil }
+        return ActionNotes.refusingNewSessions(tryAgainAt: localTime(until))
+    }
+
     /// Before an account-host action: an account host that lapsed earlier is signed in first, as
-    /// before an account read (not while the account reads back off a host that refuses new
-    /// sessions; a 401 then still gets its one sign-in).
+    /// before an account read (never while it backs off; `attempt` refuses the action then).
     /// Returns whether a sign-in was made.
     private func signInForAccountIfLapsed() async -> Bool {
         guard signInState?.holdUntil == nil else { return false }
-        if let until = accountBackoffUntil, clock.now() < until { return false }
         let now = clock.now()
         return await perform(await drive(at: now) { $0.machine.accountCallDue(at: now) }) != nil
     }

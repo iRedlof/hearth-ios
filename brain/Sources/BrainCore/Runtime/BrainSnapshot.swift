@@ -81,7 +81,8 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     /// Nil until the clock is synchronized and the brain has booted.
     public let health: SignInHealth?
     public let nextSignInAt: Date?
-    /// Password sign-ins are held until then after a damaged state file.
+    /// Password sign-ins are held until then: after a damaged state file, or after a sign-in
+    /// blocked by DataDome (`BlockHold`; health is then `blocked`).
     public let signInHeldUntil: Date?
     /// False until the system clock is NTP-synchronized (no ChargePoint call is made before).
     public let clockSynced: Bool
@@ -166,7 +167,7 @@ extension BrainRuntime {
             totals: .init(today: figures.today, week: figures.week), signIn: figures.signIn,
             calls: figures.calls, requests: figures.requests,
             health: machine?.health, nextSignInAt: machine?.nextSignInAt,
-            signInHeldUntil: signInState?.holdUntil, clockSynced: signInState != nil,
+            signInHeldUntil: signInState?.holdUntil ?? machine?.heldUntil(at: now), clockSynced: signInState != nil,
             alert: visibleAlert(health: machine?.health) ?? actionAlert, storeProblem: problem,
             settings: settings, run: .from(runRecord, spot: spot), phone: phoneView(at: now),
             target: currentTarget(), stopTarget: currentStopTarget(), plugs: plugCounts(), lastReadAt: lastReadAt,

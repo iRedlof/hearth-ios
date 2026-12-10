@@ -190,7 +190,7 @@ extension BrainRuntime {
             let state = SignInState(machine: fresh, credentialsRevision: revision, holdUntil: hold)
             _ = await persist(state)
             await log.error("The sign-in state file was damaged (\(reason)); kept as signin.json.corrupt. "
-                + "Password sign-ins are held until \(hold.formatted(.iso8601)) so the hourly cap holds")
+                + "Password sign-ins are held until \(localTime(hold)) so the hourly cap holds")
             await record(.error("Sign-in state was damaged; password sign-ins held for an hour"), at: now)
             return state
         }

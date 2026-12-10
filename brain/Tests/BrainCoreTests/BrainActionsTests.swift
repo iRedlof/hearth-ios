@@ -357,10 +357,12 @@ import Testing
         #expect(h.stub.count(.accept) == 1)
     }
 
-    /// The account host (join, leave) signs in after its 401 too, and retries once.
+    /// The account host (join, leave) signs in after its 401 too, and retries once, when the
+    /// session it refused is not brand-new.
     @Test func accountLapseDuringJoinRetriesOnce() async throws {
         let h = try await actingHarness()
         defer { h.cleanup() }
+        h.clock.advance(ReadPolicy.freshSession + 60)
         h.stub.script(.join, [.http(401, body: "{}")])
         let logins = h.stub.count(.login)
 
@@ -369,6 +371,62 @@ import Testing
         #expect(row.outcome == "finished")
         #expect(h.stub.count(.join) == 2)
         #expect(h.stub.count(.login) == logins + 1)
+    }
+
+    // MARK: - New sessions refused (incident 2026-12-10, brain 0.2.13)
+
+    /// A 401 from the account host on a session signed in under 5 minutes ago: ChargePoint is
+    /// refusing new sessions, so signing in again would only burn the cap and trip DataDome.
+    @Test func aBrandNewSessionRefusedByTheAccountHostIsNotSignedInAgain() async throws {
+        let h = try await actingHarness()
+        defer { h.cleanup() }
+        #expect(ReadPolicy.freshSession == 300)
+        h.stub.script(.join, [.http(401, body: "{}")])
+        let logins = h.stub.count(.login)
+
+        let row = try await run(h, .join)
+
+        #expect(row.outcome == "failed")
+        #expect(row.note == "ChargePoint is refusing new sessions; the brain will try again at 9:10 AM")
+        #expect(h.stub.count(.login) == logins, "no futile re-sign-in")
+        #expect(h.stub.count(.join) == 1)
+
+        // While marked, the next tap fails the same way without calling ChargePoint again.
+        let again = try await run(h, .join)
+        #expect(again.note == row.note)
+        #expect(h.stub.count(.join) == 1)
+        #expect(h.stub.count(.login) == logins)
+    }
+
+    /// The retry's 401 on the session just signed in for it marks the host too: one sign-in, and
+    /// the owner is told when the brain tries again.
+    @Test func aRetryRefusedOnItsNewSessionMarksTheHost() async throws {
+        let h = try await actingHarness()
+        defer { h.cleanup() }
+        h.clock.advance(ReadPolicy.freshSession + 60)
+        h.stub.script(.join, [.http(401, body: "{}"), .http(401, body: "{}")])
+        let logins = h.stub.count(.login)
+
+        let row = try await run(h, .join)
+
+        #expect(row.outcome == "failed")
+        #expect(row.note == "ChargePoint is refusing new sessions; the brain will try again at 9:16 AM")
+        #expect(h.stub.count(.login) == logins + 1)
+        #expect(h.stub.count(.join) == 2)
+    }
+
+    /// The mark clears with the next good account read; actions then go out again.
+    @Test func theMarkClearsOnTheNextGoodAccountRead() async throws {
+        let h = try await actingHarness()
+        defer { h.cleanup() }
+        h.stub.script(.join, [.http(401, body: "{}")])
+        _ = try await run(h, .join)
+
+        await h.runFor(31 * 60) // the account read at +30 min signs in and succeeds
+        #expect(await h.runtime.accountBackoffUntil == nil)
+
+        let row = try await run(h, .join)
+        #expect(row.outcome == "finished")
     }
 
     /// When the sign-in after the 401 fails, nothing more is sent.
