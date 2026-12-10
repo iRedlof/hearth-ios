@@ -521,6 +521,31 @@ final class CpOwnedActionStoreTests: XCTestCase {
         XCTAssertNotNil(try value.autoTick(origin: XCTUnwrap(replacement.renderedOrigin), now: time.addingTimeInterval(3)))
     }
 
+    /// Android's rule: a hold whose count ChargePoint left out is unknown, not 0, so Auto decides
+    /// the snooze; admission still needs a count above 0. Refused for it, the hold is the owner's:
+    /// Drive now, once, and no snooze is claimed.
+    func testHeldSnoozeWithAnUnknownCountIsNotClaimedAndSaysDriveNowOnce() throws {
+        let value = try store()
+        let time = now.addingTimeInterval(181)
+        var alerts: [CpAlert] = []
+        let held = try observed(value, observation("PENDING_PLUG_IN"), at: time)
+        XCTAssertNil(try value.autoTick(origin: XCTUnwrap(held.renderedOrigin), now: time) { alert, _ in alerts.append(alert) })
+        XCTAssertEqual(alerts, [.driveNow])
+        let again = try observed(value, observation("PENDING_PLUG_IN"), at: time.addingTimeInterval(1))
+        XCTAssertNil(try value.autoTick(origin: XCTUnwrap(again.renderedOrigin), now: time.addingTimeInterval(1)) { alert, _ in
+            alerts.append(alert)
+        })
+        XCTAssertEqual(alerts, [.driveNow], "once")
+    }
+
+    /// The same hold with ChargePoint's count above 0 is claimed for the snooze.
+    func testHeldSnoozeWithAProvenCountIsClaimed() throws {
+        let value = try store()
+        let time = now.addingTimeInterval(181)
+        let held = try observed(value, observation("PENDING_PLUG_IN", allowance: 1), at: time)
+        XCTAssertNotNil(try value.autoTick(origin: XCTUnwrap(held.renderedOrigin), now: time))
+    }
+
     /// A reason left by an earlier refusal must not use up the one read a later failure is shown for.
     func testFailureAfterAnEarlierRefusalIsStillShownForOneRead() throws {
         let value = try store()
