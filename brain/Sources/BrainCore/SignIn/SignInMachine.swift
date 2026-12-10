@@ -79,6 +79,9 @@ public enum SignInPolicy {
     public static let rejectedAlert = "Sign-in rejected — update the password"
     public static let cappedNote = "Sign-in paused — 5 sign-ins in the last hour"
     public static let blockedReason = "blocked by DataDome"
+    /// The holds after the 1st, 2nd and 3rd DataDome block in a row (`BlockHold`). Later blocks
+    /// reuse the last one.
+    public static let blockHolds: [TimeInterval] = [3600, 7200, 14400]
     public static let interruptedReason = "interrupted by a restart"
 }
 
@@ -143,6 +146,9 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     /// The account host lapsed and no sign-in has succeeded since.
     private var accountLapsed = false
     private var lastAttemptID = 0
+    /// The hold after DataDome blocks in a row (nil: none since the last successful sign-in).
+    /// Optional, so a state file written before it reads as no hold.
+    private var blockHold: BlockHold?
 
     private struct Running: Sendable, Codable, Equatable {
         let id: SignInAttemptID
@@ -151,10 +157,22 @@ public struct SignInMachine: Sendable, Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case health, sessionStartedAt, nextSignInAt, running, attempts, failuresInARow, accountLapsed, lastAttemptID
+        case blockHold
     }
 
     public init(hasCredentials: Bool) {
         health = hasCredentials ? .signingIn : .noCredentials
+    }
+
+    /// When the DataDome hold ends, while one holds sign-ins at `at`; nil otherwise.
+    public func heldUntil(at: Date) -> Date? {
+        blockHold.flatMap { $0.holds(at: at) ? $0.until : nil }
+    }
+
+    /// While a DataDome hold is on at `at`: from when the owner's "Sign in now" may start its one
+    /// sign-in. Nil when no hold is on or that sign-in has been used.
+    public func ownerOverrideFrom(at: Date) -> Date? {
+        blockHold.flatMap { $0.holds(at: at) ? $0.overrideFrom : nil }
     }
 
     /// Returns the pending events and clears them.
@@ -197,6 +215,10 @@ public struct SignInMachine: Sendable, Codable, Equatable {
         normalize(at: at)
         guard canSignIn, running == nil, let due = nextSignInAt else { return .none }
         if at < due { return .signInAt(due) }
+        if let hold = activeHold(at: at) {
+            wait(until: hold.until, health: .blocked)
+            return .signInAt(hold.until)
+        }
         if let release = capRelease(at: at) {
             wait(until: release, health: .capped)
             return .signInAt(release)
@@ -233,6 +255,7 @@ public struct SignInMachine: Sendable, Codable, Equatable {
             sessionStartedAt = at
             failuresInARow = 0
             accountLapsed = false
+            blockHold = nil
             return .none
         case .rejected(let httpCode):
             pending.append(.login(ok: false, reason: "rejected (HTTP \(httpCode))"))
@@ -241,7 +264,7 @@ public struct SignInMachine: Sendable, Codable, Equatable {
             return .alert(SignInPolicy.rejectedAlert)
         case .blocked:
             pending.append(.login(ok: false, reason: SignInPolicy.blockedReason))
-            return scheduleRetry(at: at, health: .blocked)
+            return holdAfterBlock(at: at)
         case .failed(let reason):
             pending.append(.login(ok: false, reason: reason))
             return scheduleRetry(at: at, health: .retrying)
@@ -255,9 +278,13 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     /// restarts the retry ladder, but it is still held to the hourly cap: when the cap is reached
     /// it returns `.signInAt` the time the oldest sign-in leaves the hour. Returns `.none` when no
     /// credentials are saved or a sign-in is already running.
+    ///
+    /// During a DataDome hold it starts ONE sign-in, once the hold is more than half over (cap
+    /// permitting); otherwise it changes nothing and returns `.signInAt` the hold's end.
     public mutating func signInNow(at: Date) -> SignInAction {
         normalize(at: at)
         guard health != .noCredentials, running == nil else { return .none }
+        if let hold = activeHold(at: at) { return overrideHold(hold, at: at) }
         nextSignInAt = nil
         failuresInARow = 0
         return startSignIn(at: at)
@@ -291,6 +318,34 @@ public struct SignInMachine: Sendable, Codable, Equatable {
 
     private var canSignIn: Bool { health != .rejected && health != .noCredentials }
 
+    private func activeHold(at: Date) -> BlockHold? {
+        blockHold.flatMap { $0.holds(at: at) ? $0 : nil }
+    }
+
+    /// The owner's press during `hold`: its one sign-in once half over and the cap allows;
+    /// otherwise the hold's end (re-armed when nothing waits), the override left unused.
+    private mutating func overrideHold(_ hold: BlockHold, at: Date) -> SignInAction {
+        guard hold.overrideAllowed(at: at), capRelease(at: at) == nil else {
+            if nextSignInAt == nil { wait(until: hold.until, health: .blocked) }
+            return .signInAt(hold.until)
+        }
+        blockHold = hold.usingOverride()
+        failuresInARow = 0
+        return begin(at: at, health: .blocked)
+    }
+
+    /// A DataDome block: hold sign-ins (`BlockHold`) instead of the ladder. Counts as a failure in
+    /// a row, so the third one alerts the owner (once), as on the ladder.
+    private mutating func holdAfterBlock(at: Date) -> SignInAction {
+        failuresInARow += 1
+        let hold = BlockHold.after(blockHold, blockedAt: at)
+        blockHold = hold
+        pending.append(.error(hold.note))
+        wait(until: hold.until, health: .blocked)
+        return failuresInARow == SignInPolicy.alertAfterFailures
+            ? .alertAndSignInAt(SignInPolicy.failingAlert, hold.until) : .signInAt(hold.until)
+    }
+
     private func sessionAge(at: Date) -> TimeInterval {
         sessionStartedAt.map { max(0, at.timeIntervalSince($0)) } ?? 0
     }
@@ -303,9 +358,10 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     ///   sign-ins that no longer count forgotten.
     /// - A kept running start later than `at` is pulled back to `at` (so it can still time out),
     ///   and so is the session start (so ages stay sane).
-    /// - A waiting sign-in is never more than `capWindow` away, so one scheduled on a clock that
-    ///   ran ahead comes back within an hour. No ladder step is longer; a cap wait that is (only
-    ///   after a clock step, see "Liveness") is checked again when it comes.
+    /// - A waiting sign-in is never more than `capWindow` away (during a DataDome hold, than the
+    ///   hold's end, itself never more than its length away), so one scheduled on a clock that ran
+    ///   ahead comes back within an hour (or that length). No ladder step is longer; a cap wait
+    ///   that is (only after a clock step, see "Liveness") is checked again when it comes.
     private mutating func normalize(at: Date, forgetLost: Bool = true) {
         if forgetLost, let current = running,
            at >= current.startedAt + SignInPolicy.attemptTimeout
@@ -314,12 +370,19 @@ public struct SignInMachine: Sendable, Codable, Equatable {
         }
         if let current = running, current.startedAt > at { running = Running(id: current.id, startedAt: at) }
         attempts = attempts.normalized(at: at)
-        if let due = nextSignInAt { nextSignInAt = min(due, at + SignInPolicy.capWindow) }
+        blockHold = blockHold?.normalized(at: at)
+        // Never more than an hour away, or than a DataDome hold's end while one holds.
+        let reach = max(at + SignInPolicy.capWindow, activeHold(at: at)?.until ?? at)
+        if let due = nextSignInAt { nextSignInAt = min(due, reach) }
         if let start = sessionStartedAt { sessionStartedAt = min(start, at) }
     }
 
     /// Starts a sign-in now, or makes it wait until the hourly cap allows one.
     private mutating func startSignIn(at: Date) -> SignInAction {
+        if let hold = activeHold(at: at) {
+            wait(until: hold.until, health: .blocked)
+            return .signInAt(hold.until)
+        }
         if let release = capRelease(at: at) {
             wait(until: release, health: .capped)
             return .signInAt(release)
@@ -344,6 +407,12 @@ public struct SignInMachine: Sendable, Codable, Equatable {
         failuresInARow += 1
         let delays = SignInPolicy.retryDelays
         var due = at + delays[min(failuresInARow, delays.count) - 1]
+        if let hold = activeHold(at: at), due < hold.until {
+            // A failure during a DataDome hold (the owner's one sign-in): wait for the hold's end.
+            wait(until: hold.until, health: .blocked)
+            return failuresInARow == SignInPolicy.alertAfterFailures
+                ? .alertAndSignInAt(SignInPolicy.failingAlert, hold.until) : .signInAt(hold.until)
+        }
         if let release = capRelease(at: due) {
             due = max(due, release)
             wait(until: due, health: .capped)

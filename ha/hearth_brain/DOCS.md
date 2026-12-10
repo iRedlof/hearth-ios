@@ -56,7 +56,7 @@ Before you start:
 
 The add-on's **Log** tab should show, in this order:
 
-- `Hearth Brain 0.2.14 starting (watch-only)`.
+- `Hearth Brain 0.2.15 starting (watch-only)`.
 - The rights the brain gives up as it starts. Usually no line is shown: the brain dropped every
   special right. On a Home Assistant whose kernel is newer than the image, you see
   `hearth-brain-start: setpriv cannot drop "all" capabilities here; dropping the N it knows`.
@@ -85,6 +85,11 @@ session. It is careful about it:
 - If ChargePoint says the password is wrong, it stops trying until you enter a new one, or
   press **Sign in now** on the Hearth Brain page.
 - It never tries more than 5 times in an hour, so it can't get your account locked.
+- If ChargePoint's bot check (DataDome) blocks a sign-in, it waits 1 hour before trying again,
+  then 2, then 4 hours if it keeps being blocked. **Sign in now** can try once, after half the
+  wait.
+- If ChargePoint refuses even a brand-new session, actions say so and the brain tries again
+  later, instead of signing in over and over.
 
 Your password and email never show up in the log or the history.
 

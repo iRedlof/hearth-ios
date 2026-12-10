@@ -253,7 +253,12 @@ extension BrainRuntime {
             return (report.adopted, report.adopted ? "Signed in"
                 : Self.describe(report.result, adopted: false, ms: report.ms))
         case .signInAt(let date):
-            return (false, "\(SignInPolicy.cappedNote); next try at \(localTime(date))")
+            guard let machine = signInState?.machine, machine.heldUntil(at: now) != nil else {
+                return (false, "\(SignInPolicy.cappedNote); next try at \(localTime(date))")
+            }
+            let from = machine.ownerOverrideFrom(at: now).flatMap { $0 > now ? $0 : nil }
+            return (false, "\(Self.heldNote); next try at \(localTime(date))"
+                + (from.map { ". Sign in now works from \(localTime($0))" } ?? ""))
         case .none:
             // The machine refuses only for these two reasons (`SignInMachine.signInNow`).
             return (false, signInState?.machine.health == .noCredentials
@@ -263,7 +268,11 @@ extension BrainRuntime {
         }
     }
 
+    /// "Sign in now" during a DataDome hold (`BlockHold`).
+    static let heldNote = "Sign-in held after a DataDome block"
+
+    /// "1:02 AM" in the brain's time zone: how every owner-facing note says a time, never ISO.
     func localTime(_ date: Date) -> String {
-        Date.ISO8601FormatStyle(timeZone: config.timeZone).format(date)
+        ActionAlerts.clockTime(date, in: config.timeZone)
     }
 }
