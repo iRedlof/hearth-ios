@@ -77,7 +77,9 @@ extension BrainRuntime {
         }
         let reply = await sideRead(.snoozeDetail(encodedToken: segment))
         if case .ok(let body) = reply {
-            auto.snoozes = AutoState.ForTarget(target: offer, value: cpSnoozesFrom(body))
+            let left = cpSnoozesFrom(body)
+            if left == nil { await logUncountedDetail(body, by: "phone view") }
+            auto.snoozes = AutoState.ForTarget(target: offer, value: left)
             return (token, body)
         }
         if phone.refused[.portal] == nil {

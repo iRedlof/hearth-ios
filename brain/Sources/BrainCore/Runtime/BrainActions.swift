@@ -230,6 +230,7 @@ extension BrainRuntime {
             // `try?`: as above; an offer that changed between the two reads is not acted on.
             return .failed(ActionNotes.checkFailed)
         }
+        if full.provider.snoozesLeft == nil { await logUncountedDetail(detailBody, by: "snooze preflight") }
         return .read(full)
     }
 

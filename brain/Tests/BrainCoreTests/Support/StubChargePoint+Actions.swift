@@ -43,6 +43,22 @@ enum StubActionBodies {
     static func snoozeDetail(left: Int, token: String = offerToken) -> String {
         #"{"response":{"token":"\#(token)","remainingSnoozeCount":\#(left)}}"#
     }
+
+    /// An offer token as ChargePoint's `user_status` really gives it: already percent-encoded
+    /// (`%2B` for `+`, `%3D` for `=`; Android's logs, 2026-11-06). An obvious fake.
+    static let encodedToken = "ZmFrZS1vZmZlcg%2BdG9rZW4tZmFrZQ%3D%3D"
+
+    /// ChargePoint's notification detail for a held spot, in the shape of Android's fixtures
+    /// (`ChargePointStateTest`: `status`, then `response` with the queue state, the count and the
+    /// snooze settings, some as strings).
+    static func chargePointDetail(left: Int, phase: String = "PENDING_PLUG_IN") -> String {
+        #"{"status":1,"response":{"subscriberQueueState":"\#(phase)","remainingSnoozeCount":\#(left),"#
+            + #""PortQueueConfigSnoozeMinTime":"600","PortQueueConfigMaxPassCount":1,"subscriberPassCount":0}}"#
+    }
+
+    /// ChargePoint's notification detail for a token it does not know (Android's fake ChargePoint,
+    /// `cpmodel.notification_detail`): a 200 that says nothing, so no snoozes left are known.
+    static let unknownOfferDetail = #"{"status":0,"response":{}}"#
 }
 
 extension StubChargePoint {
@@ -58,6 +74,20 @@ extension StubChargePoint {
         setDefault(.snoozeDetail, .http(200, body: StubActionBodies.snoozeDetail(left: 2)))
         setDefault(.startStop, .http(200, body: #"{"ackId":4711}"#))
         setDefault(.ack, .http(200, body: "{}"))
+    }
+
+    /// `get_notification_detail/{token}` answered as ChargePoint answers it: the offer is found only
+    /// when the path's last segment is the token exactly as `user_status` gave it (Android sends
+    /// `PORTAL + "community/get_notification_detail/" + token`). A token encoded again (`%252B`)
+    /// names no offer: the reply is a 200 without a count.
+    func answerSnoozeDetailAsChargePoint(token: String, left: Int) {
+        respond(.snoozeDetail) { request in
+            let path = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?
+                .percentEncodedPath ?? ""
+            let known = path.hasSuffix("/community/get_notification_detail/" + token)
+            return .http(200, body: known ? StubActionBodies.chargePointDetail(left: left)
+                                          : StubActionBodies.unknownOfferDetail)
+        }
     }
 
     /// The action requests sent so far.
