@@ -3,13 +3,17 @@ import WidgetKit
 import os
 import HearthKit
 
-/// The app side of `CpBrainPlugCheck`: in brain mode a refresh the owner asks for (Check now,
-/// opening the app, pull to refresh) asks Hearth Brain for the plug counts when they are missing
-/// or older than 2 minutes, waits at most 5 seconds, reads the snapshot again and reloads the
-/// widget. The widget's timeline never calls this, and nothing polls.
+/// The app side of `CpBrainPlugCheck`: in brain mode a refresh the owner asks for (Check now, the
+/// widget's refresh key, opening the app, pull to refresh) asks Hearth Brain for the plug counts
+/// when they are missing or older than 2 minutes, waits at most 5 seconds, reads the snapshot
+/// again and reloads the widget. The widget's timeline never calls this, and nothing polls.
 enum CpBrainPlugRefresh {
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpBrainPlugs")
-    private static let askedKey = "cp.brain.plugsAskedAt"
+    /// The last ask and its Home Assistant setup (`CpBrainPlugAskStamp`); the old setup-less
+    /// `cp.brain.plugsAskedAt` is dropped on the first ask.
+    private static let askedKey = "cp.brain.plugsAsked"
+    private static let legacyAskedKey = "cp.brain.plugsAskedAt"
+    private static let widgetKind = "com.rohit.hearth.chargepoint"
 
     /// `bumpApp`: also tell the app's Home to read again (not when its own refresh follows).
     static func ask(_ trigger: CpBrainPlugCheck.Trigger, bumpApp: Bool) async {
@@ -21,6 +25,23 @@ enum CpBrainPlugRefresh {
         // One ask at a time: a second one (launch and foreground together) waits and sends nothing.
         let asked = await CpBrainPlugAskGate.shared.run { await askNow(trigger, bumpApp: bumpApp) }
         if !asked { logger.debug("checkPlugs not due") }
+    }
+
+    /// The ChargePoint widget's refresh key (`CpWidgetRefreshKey`): in brain mode Check now's
+    /// brain path (the plug counts when due, then one brain read), then the widget reloaded.
+    /// Outside brain mode only the reload, whose timeline fetch reads ChargePoint as before.
+    static func widgetRefreshKey() async {
+        #if DEBUG
+        if CpSessionStore.fixtureActive || CpSessionStore.demoTransportProvider != nil || CpSessionStore.demoAccountsStored {
+            WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
+            return
+        }
+        #endif
+        await CpWidgetRefreshKey.run(
+            brainMode: CpBrainModeCache.runsChargePoint,
+            askPlugs: { await CpBrainPlugAskGate.shared.run { await askNow(.checkNow, bumpApp: false) } },
+            read: { _ = await CpBrainViewCache.read() },
+            reload: { WidgetCenter.shared.reloadTimelines(ofKind: widgetKind) })
     }
 
     /// Coming to the foreground (`CpBrainForeground`, QA F13): in brain mode the plug counts when
@@ -50,10 +71,13 @@ enum CpBrainPlugRefresh {
         guard let config = HaConfigStore.context()?.config else { return false }
         let defaults = UserDefaults(suiteName: HaConfigStore.appGroup)
         return await CpBrainPlugCheck.run(
-            trigger: trigger, brainMode: CpBrainModeCache.runsChargePoint,
+            trigger: trigger, brainMode: CpBrainModeCache.runsChargePoint, baseUrl: config.baseUrl,
             plugsCheckedAt: CpBrainViewCache.current()?.plugsCheckedAt,
-            lastAsked: defaults?.object(forKey: askedKey) as? Date, now: Date(),
-            recordAsked: { defaults?.set($0, forKey: askedKey) },
+            stamp: defaults?.data(forKey: askedKey), now: Date(),
+            recordStamp: {
+                defaults?.set($0, forKey: askedKey)
+                defaults?.removeObject(forKey: legacyAskedKey)
+            },
             send: {
                 let result = await CpBrainPlugCheck.send(calls: CpBrainCommandCalls(HaClient(config), deviceId: CpPushIdentity.installId))
                 logger.notice("checkPlugs: \(result == .done ? "done" : "not done", privacy: .public)")
@@ -61,7 +85,7 @@ enum CpBrainPlugRefresh {
             },
             reread: { _ = await CpBrainViewCache.read() },
             reload: {
-                WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.chargepoint")
+                WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
                 if bumpApp { Task { @MainActor in RefreshSignal.shared.bump() } }
             })
     }
