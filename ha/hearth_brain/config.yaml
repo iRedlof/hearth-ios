@@ -7,7 +7,7 @@
 # - `init` is `true`: Docker's init (tini) is PID 1 and forwards the Supervisor's SIGTERM to the
 #   brain, which drains within about 9 s, inside the Supervisor's 10 s stop timeout.
 name: "Hearth Brain"
-version: "0.2.9"
+version: "0.2.10"
 slug: hearth_brain
 description: "Watches your ChargePoint waitlist for the Hearth app (watch-only)."
 url: "https://github.com/iRedlof/hearth-ios"

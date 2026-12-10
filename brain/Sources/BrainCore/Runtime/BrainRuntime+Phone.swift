@@ -70,11 +70,11 @@ extension BrainRuntime {
         if let kept = auto.snoozes, kept.target == offer {
             return kept.value.map { (token, BrainPhone.allowanceJSON($0)) }
         }
-        guard CpActionCall.isPathSafe(token) else {
+        guard let segment = CpActionCall.pathSegment(token) else {
             await log.warning("phone view: snoozes left not read; the offer token is not usable in a request")
             return nil
         }
-        let reply = await sideRead(.snoozeDetail(offerToken: token))
+        let reply = await sideRead(.snoozeDetail(encodedToken: segment))
         if case .ok(let body) = reply {
             auto.snoozes = AutoState.ForTarget(target: offer, value: cpSnoozesFrom(body))
             return (token, body)

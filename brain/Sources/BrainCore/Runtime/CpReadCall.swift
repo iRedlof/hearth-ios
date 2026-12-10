@@ -52,9 +52,10 @@ struct CpRead: Sendable {
     /// The place in line (ruling R13): read only while the map shows the owner in line.
     static let placeInLine = CpRead(host: .account, name: "place in line") { try await $0.inlineStatus() }
     /// The offer's snoozes left (the snooze preflight): a portal-host read keyed by the offer token,
-    /// which is never recorded.
-    static func snoozeDetail(offerToken: String) -> CpRead {
-        CpRead(host: .portal, name: "snooze detail") { try await $0.snoozeDetail(offerToken: offerToken) }
+    /// which is never recorded. `encodedToken` is the token made a path segment
+    /// (`CpActionCall.pathSegment`), as the iPhone sends it.
+    static func snoozeDetail(encodedToken: String) -> CpRead {
+        CpRead(host: .portal, name: "snooze detail") { try await $0.snoozeDetail(offerToken: encodedToken) }
     }
     /// A live charging session's numbers (power, energy, time): read with each map read while
     /// ChargePoint shows a session, as the iPhone does.

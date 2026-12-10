@@ -187,12 +187,43 @@ import Testing
         }
     }
 
-    /// An offer token CpClient could not put in a URL path unchanged is never sent.
-    @Test func anUnusableTokenIsNotSent() async throws {
-        for kind: BrainCommandKind in [.still, .done] {
+    /// An offer token with characters a URL path must escape is sent percent-encoded as one path
+    /// segment, the iPhone's own request (`CpOwnedHTTP`, `cpPathComponent`); it never reaches a log.
+    @Test func aTokenNeedingEncodingIsSentAsTheIPhoneSendsIt() async throws {
+        for (kind, prefix) in [(BrainCommandKind.still, "/community/process_rehold/1/"),
+                               (.done, "/community/process_rehold/0/")] {
             let h = try await actingHarness()
             defer { h.cleanup() }
             h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.prompt(fault: false, token: "a/b?c")))
+
+            let row = try await run(h, kind)
+
+            #expect(row.outcome == "finished", "\(kind): \(row.note)")
+            let sent = try #require(h.stub.actionRequests.first?.request.url)
+            #expect(URLComponents(url: sent, resolvingAgainstBaseURL: false)?.percentEncodedPath
+                .hasSuffix(prefix + "a%2Fb%3Fc") == true, "\(sent.absoluteString.count)")
+            #expect(!h.logs.lines.contains { $0.contains("a/b?c") })
+        }
+        let h = try await actingHarness()
+        defer { h.cleanup() }
+        let offer = StubBodies.acceptPending.replacingOccurrences(of: StubActionBodies.offerToken, with: "x y")
+        h.stub.setDefault(.userStatus, .http(200, body: offer))
+        h.stub.setDefault(.snoozeDetail, .http(200, body: StubActionBodies.snoozeDetail(left: 2, token: "x y")))
+        let row = try await run(h, .snooze, minutes: 15)
+        #expect(row.outcome == "finished", "\(row.note)")
+        #expect(h.stub.count(.snooze) == 1)
+        let detail = try #require(h.stub.requests(.snoozeDetail).last?.request.url)
+        #expect(URLComponents(url: detail, resolvingAgainstBaseURL: false)?.percentEncodedPath
+            .hasSuffix("/get_notification_detail/x%20y") == true)
+    }
+
+    /// A token too long to be a path segment (`CpActionCall.maxTokenLength`) is never sent.
+    @Test func anUnusableTokenIsNotSent() async throws {
+        let long = String(repeating: "a", count: CpActionCall.maxTokenLength + 1)
+        for kind: BrainCommandKind in [.still, .done] {
+            let h = try await actingHarness()
+            defer { h.cleanup() }
+            h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.prompt(fault: false, token: long)))
 
             let row = try await run(h, kind)
 
@@ -200,16 +231,28 @@ import Testing
             #expect(row.note == "Not sent — ChargePoint's reply wasn't usable")
             #expect(h.stub.actionRequests.isEmpty)
             #expect(h.logs.lines.contains { $0.contains("not sent") && $0.contains("token") })
-            #expect(!h.logs.lines.contains { $0.contains("a/b?c") })
+            #expect(!h.logs.lines.contains { $0.contains(long) })
         }
         let h = try await actingHarness()
         defer { h.cleanup() }
-        let offer = StubBodies.acceptPending.replacingOccurrences(of: StubActionBodies.offerToken, with: "x y")
+        let offer = StubBodies.acceptPending.replacingOccurrences(of: StubActionBodies.offerToken, with: long)
         h.stub.setDefault(.userStatus, .http(200, body: offer))
         let row = try await run(h, .snooze, minutes: 15)
         #expect(row.note == "Not sent — ChargePoint's reply wasn't usable")
         #expect(h.stub.count(.snoozeDetail) == 0)
         #expect(h.stub.actionRequests.isEmpty)
+    }
+
+    /// The path segment is the iPhone's `cpPathComponent`: only ASCII letters, digits and `-_.~`
+    /// stay as they are; empty or over-long tokens build nothing.
+    @Test func thePathSegmentIsTheIPhoneEncoding() {
+        #expect(CpActionCall.pathSegment("T0K3N-_.~") == "T0K3N-_.~")
+        #expect(CpActionCall.pathSegment("q1W2+e3R/t4Y5u==") == "q1W2%2Be3R%2Ft4Y5u%3D%3D")
+        #expect(CpActionCall.pathSegment("a b?c#d%e&f") == "a%20b%3Fc%23d%25e%26f")
+        #expect(CpActionCall.pathSegment("é") == "%C3%A9")
+        #expect(CpActionCall.pathSegment("") == nil)
+        #expect(CpActionCall.pathSegment(String(repeating: "a", count: CpActionCall.maxTokenLength)) != nil)
+        #expect(CpActionCall.pathSegment(String(repeating: "a", count: CpActionCall.maxTokenLength + 1)) == nil)
     }
 
     /// A request that provably never reached the transport is refused as not sent, never uncertain.

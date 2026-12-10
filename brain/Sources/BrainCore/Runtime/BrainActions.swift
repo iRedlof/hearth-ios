@@ -195,7 +195,8 @@ extension BrainRuntime {
         }
     }
 
-    /// ChargePoint sent a token `CpClient` cannot put in a URL path unchanged: nothing is sent.
+    /// ChargePoint sent a token that cannot be a URL path segment (`CpActionCall.pathSegment`:
+    /// empty or unreasonably long): nothing is sent.
     private func refuseUnusable(_ command: BrainCommand) async -> RequestOutcome {
         await log.warning("\(command.kind.rawValue) not sent: the token in ChargePoint's reply is not usable in a request")
         return .failed(ActionNotes.unusableReply)
@@ -217,11 +218,11 @@ extension BrainRuntime {
         guard action == .snooze, let token = first.identity.token, cpPermitsSnoozePhase(first) else {
             return .read(first)
         }
-        guard CpActionCall.isPathSafe(token) else {
+        guard let segment = CpActionCall.pathSegment(token) else {
             await log.warning("snooze not sent: the token in ChargePoint's reply is not usable in a request")
             return .failed(ActionNotes.unusableReply)
         }
-        let detail = await read(.snoozeDetail(offerToken: token))
+        let detail = await read(.snoozeDetail(encodedToken: segment))
         if detail == .unauthorized { return .lapsed(.portal) }
         guard case .ok(_, let detailBody) = detail,
               let full = try? cpOwnedObservation(
