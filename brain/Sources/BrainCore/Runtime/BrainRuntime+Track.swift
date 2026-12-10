@@ -1,0 +1,67 @@
+import Foundation
+import HearthCore
+
+// Android's lifecycle step at each reading of a run (ChargePointRepository.kt `advanceAuto`:
+// `trackRun`, then its event), before Auto decides: the reading is followed (`cpTrackPhase`), an
+// unseen pass is spent, an offer or hold that ran out unanswered is told, and leaving the line ends
+// the run once a second reading agrees. Runs under the gate, from `advanceRun`.
+extension BrainRuntime {
+    /// Follows the run through `observation`. Returns whether Auto may step on this reading (it
+    /// may not after a first reading out of line, nor once the run has ended).
+    func trackLine(_ observation: CpObservation, started: Date, at now: Date) async -> Bool {
+        let identity = observation.identity
+        // Android's `line?.state` and `cpShowsOutOfQueue`: the waitlist the reply parsed to (a
+        // session with no waitlist section reads as in line, CHARGING).
+        let live: String?
+        if case .inLine(_, let state, _, _, _) = observation.provider.waitlist { live = state } else { live = nil }
+        let nowMs = epochMs(now)
+        var tracked: CpTrack?
+        let kept = await keepRecord(started: started) { current in
+            let step = cpTrackPhase(current.run, current.track, live: live, liveUntil: identity.deadlineMs,
+                                    liveStart: identity.startMs, outOfQueue: live == nil, now: nowMs)
+            tracked = step
+            return current.with(run: step.run).with(track: step.track)
+        }
+        guard kept, let tracked else { return false }
+        return await follow(tracked.event, after: tracked, live: live, at: now)
+    }
+
+    private func follow(_ event: CpTrackEvent, after tracked: CpTrack, live: String?, at now: Date) async -> Bool {
+        switch event {
+        case .none:
+            return true
+        case .confirmOut:
+            // One empty reply isn't proof: read again shortly, and that read decides.
+            await log.warning("Auto: out of line after \(tracked.track.phase): confirming")
+            if tracked.run.armed, let schedule {
+                let soon = now + TimeInterval(CP_AUTO_OUT_CONFIRM_MS) / 1000
+                self.schedule = schedule.withNextMap(min(schedule.nextMap, soon))
+            }
+            return false
+        case .ended(let cause, let alert, let untilMs):
+            await log.warning("Auto: run ended: out of line (\(cpRunEndName(cause))) alert=\(alert)")
+            if alert { await lineAlert(.ended(cause), untilMs: untilMs) }
+            await finishRun("out of line (\(cpRunEndName(cause)))")
+            return false
+        case .missed(let kind, let untilMs):
+            await log.warning("Auto: \(Self.missedName(kind)): deadline passed unanswered, now \(live ?? "-")")
+            await lineAlert(kind, untilMs: untilMs)
+            return true
+        }
+    }
+
+    /// Tells the run's phone a lifecycle note, in Android's words. These are Android's
+    /// always-sent notes (`cpAutoShouldNotify`): no alert switch turns them off.
+    private func lineAlert(_ alert: BrainLineAlert, untilMs: Int64?) async {
+        let by = untilMs.map { ActionAlerts.clockTime(Self.date(ms: $0), in: config.timeZone) } ?? CP_ALERT_UNKNOWN_DEADLINE
+        let content = alert.content(by: by)
+        let text = "\(content.title): \(content.body)"
+        actionAlert = text
+        await log.info("Auto alert: \(text)")
+        await pushNotice(content)
+    }
+
+    private static func missedName(_ kind: BrainLineAlert) -> String {
+        kind == .missedHold ? "MissedHold" : "MissedOffer"
+    }
+}

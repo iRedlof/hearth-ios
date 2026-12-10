@@ -72,7 +72,11 @@ extension BrainRuntime {
         _ = await keepRecord(started: record.startedAt) { current in
             var run = confirmed ? cpAfterManual(current.run, manual, true) : current.run
             if let still { run = cpRecordAutoFailure(run, still.phase, still.deadlineMs, reason) }
-            return answered.reduce(current.with(run: run)) { $0.answering($1) }
+            // Android `cpAfterManual(Snooze)`: the snooze was sent from this phase.
+            let snoozed = confirmed && command.kind == .snooze
+            let next = current.with(run: run)
+            let tracked = snoozed ? next.with(track: Self.snoozedFrom(next.track)) : next
+            return answered.reduce(tracked) { $0.answering($1) }
         }
     }
 

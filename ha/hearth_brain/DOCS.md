@@ -103,7 +103,10 @@ Hearth's controls on, else to the iPhone that first registered last. Installing 
 another phone doesn't take your pushes; reinstalling it on the same iPhone keeps them there. The
 brain forgets an iPhone that hasn't opened Hearth or used its controls for 30 days, but never the
 one a run is using, and never the last iPhone left. Your alert settings decide which alerts you
-get.
+get. As on Android, a few alerts are always sent: an offer or hold that ran out unanswered
+("Offer missed", "Hold missed"), and the run ending because ChargePoint no longer has you in
+line ("Out of the waitlist", "You lost your place", "Hold ran out"). The run ends once two
+readings in a row show you out of line.
 
 It needs your APNs key, the `.p8` file Apple gave you for "Hearth Brain push". **Set it once**,
 from a Mac, in a Terminal:

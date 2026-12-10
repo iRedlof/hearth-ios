@@ -72,9 +72,10 @@ import Testing
         h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.held(now: h.clock.now(), secondsLeft: 600,
                                                                             deviceId: Self.otherDevice)))
         await h.runFor(120)
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        await h.runFor(60)
+        #expect(endedLines(h).count == 1, "one reading out of line, then the hold again, is not proof")
         h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
-        await h.runFor(30)
-        #expect(endedLines(h).count == 1, "one reading out of line is not proof")
         await h.runFor(900)
         lines = endedLines(h)
         #expect(lines.count == 2, "\(lines)")

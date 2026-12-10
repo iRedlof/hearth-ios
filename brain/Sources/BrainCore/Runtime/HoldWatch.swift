@@ -5,9 +5,9 @@ import HearthCore
 /// replaced a hold with a new offer before its plug-in deadline and the brain said nothing).
 ///
 /// Android (`cpTrackPhase`, `cpPassedUnseen`, `cpMissed`) posts no notification when a hold ends
-/// before its deadline while you stay in line, so the brain only logs it. Its one alert for an
-/// early end is "Out of the waitlist", which ends the run; the brain's run ends by its own rules
-/// (`runOver`), so that end is logged too, in Android's words, and nothing is pushed.
+/// before its deadline while you stay in line, so the brain only logs it. Out of line, the run's
+/// own lifecycle (`trackLine`) ends the run and posts Android's "Out of the waitlist"; this log
+/// line says which hold it was.
 struct WatchedHold: Sendable, Equatable {
     /// The held charger, as ChargePoint names it, when it does.
     let charger: String?

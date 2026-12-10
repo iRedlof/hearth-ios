@@ -1,0 +1,315 @@
+import Foundation
+import HearthCore
+import Testing
+@testable import BrainCore
+
+/// Android's run lifecycle (`cpTrackPhase`, ChargePointAutoLifecycle.kt), ported to the brain with
+/// Android's own tests: ChargePointLifecycleTest, ChargePointMissedPassTest, and the tracking cases
+/// of ChargePointReviewFixesTest and ChargePointMatrixFixesTest. Android's `CpRun` carries the
+/// lifecycle fields itself; here they are the run's `RunTrack` beside HearthCore's `CpRun`.
+@Suite struct CpTrackPhaseTests {
+    static let now: Int64 = 1_700_000_000_000
+    let now = Self.now
+    let m = CP_AUTO_MARGIN_MS
+
+    /// Android's `CpRun(...)`, as the engine run and its track.
+    struct Run: Equatable {
+        var run: CpRun
+        var track: RunTrack
+
+        init(armed: Bool = false, snoozeUsed: Bool = false, drivePushed: Bool = false, startedAt: Int64 = 0,
+             offerPushed: Bool = false, phase: String = "", phaseUntil: Int64? = nil, outReads: Int = 0,
+             lastAct: String = "", notice: String = "") {
+            run = CpRun(armed: armed, snoozeUsed: snoozeUsed, drivePushed: drivePushed, startedAt: startedAt,
+                        offerPushed: offerPushed)
+            track = RunTrack(phase: phase, phaseUntil: phaseUntil, outReads: outReads, lastAct: lastAct, notice: notice)
+        }
+
+        init(_ run: CpRun, _ track: RunTrack) {
+            self.run = run
+            self.track = track
+        }
+    }
+
+    static let armed = Run(armed: true, startedAt: 1_000)
+    let armed = Self.armed
+
+    private func track(_ r: Run, _ live: String?, until: Int64? = nil, start: Int64? = nil, out: Bool? = nil,
+                       at: Int64? = nil) -> (run: Run, event: CpTrackEvent) {
+        let t = cpTrackPhase(r.run, r.track, live: live, liveUntil: until, liveStart: start,
+                             outOfQueue: out ?? (live == nil), now: at ?? now)
+        return (Run(t.run, t.track), t.event)
+    }
+
+    private func with<T>(_ r: T, _ change: (inout T) -> Void) -> T {
+        var next = r
+        change(&next)
+        return next
+    }
+
+    // MARK: - ChargePointLifecycleTest
+
+    @Test func noRunStillFollowsThePhaseSilently() {
+        let t = track(Run(), "WAITING")
+        #expect(t.run == Run(phase: "WAITING"))
+        #expect(t.event == .none)
+        let none = track(Run(), nil)
+        #expect(none.run == Run())
+        #expect(none.event == .none)
+    }
+
+    @Test func aQueuedReadRecordsItsPhaseAndDeadline() {
+        let t = track(armed, "ACCEPT_PENDING", until: now + 1_200_000)
+        #expect(t.event == .none)
+        #expect(t.run.track.phase == "ACCEPT_PENDING")
+        #expect(t.run.track.phaseUntil == now + 1_200_000)
+    }
+
+    @Test func anyPassSpendsTheSessionsPassKeptAfterTheRejoin() {
+        let passed = track(with(armed) { $0.track.phase = "WAITING" }, "PASS", until: now + 600_000).run
+        #expect(passed.run.snoozeUsed)
+        #expect(track(passed, "WAITING").run.run.snoozeUsed)
+    }
+
+    @Test func outOfLineEndsTheRunOnlyWhenASecondReadAgrees() {
+        let held = with(armed) { $0.track.phase = "PENDING_PLUG_IN"; $0.track.phaseUntil = now + 600_000 }
+        let first = track(held, nil)
+        #expect(first.event == .confirmOut)
+        #expect(first.run.run.armed)
+        #expect(first.run.track.outReads == 1)
+        let second = track(first.run, nil)
+        #expect(second.run == Run())
+        #expect(second.event == .ended(.removed, alert: true, untilMs: now + 600_000))
+    }
+
+    @Test func backInLineAfterOneEmptyReadKeepsTheRun() {
+        let first = track(with(armed) { $0.track.phase = "PASS"; $0.track.phaseUntil = now + 60_000 }, nil).run
+        let back = track(first, "PASS", until: now + 60_000)
+        #expect(back.event == .none)
+        #expect(back.run.track.outReads == 0)
+        #expect(back.run.run.armed)
+    }
+
+    @Test func anUnreadableReplyIsNotProofOfAnything() {
+        let held = with(armed) { $0.track.phase = "PENDING_PLUG_IN" }
+        let t = track(held, nil, out: false)
+        #expect(t.run == held)
+        #expect(t.event == .none)
+    }
+
+    @Test func anArmedRunWhoseJoinHasNotLandedYetIsNotEnded() {
+        let t = track(armed, nil)
+        #expect(t.run == armed)
+        #expect(t.event == .none)
+    }
+
+    @Test func aPausedRunEndsSilently() {
+        let paused = Run(cpPauseRun(armed.run), RunTrack(phase: "WAITING", outReads: 1))
+        #expect(track(paused, nil).event == .ended(.removed, alert: false, untilMs: nil))
+    }
+
+    @Test func theEndsCause() {
+        func cause(_ r: Run) -> CpRunEnd? {
+            guard case .ended(let cause, _, _) = track(with(r) { $0.track.outReads = 1 }, nil).event else { return nil }
+            return cause
+        }
+        #expect(cause(with(armed) {
+            $0.track.phase = "PENDING_PLUG_IN"; $0.track.phaseUntil = now + 60_000; $0.track.lastAct = CP_ACT_SNOOZE
+        }) == .lostAfterSnooze)
+        #expect(cause(with(armed) { $0.track.phase = "PENDING_PLUG_IN"; $0.track.phaseUntil = now - 1 }) == .holdRanOut)
+        #expect(cause(with(armed) { $0.track.phase = "ACCEPT_PENDING"; $0.track.phaseUntil = now }) == .offerRanOut)
+        #expect(cause(with(armed) { $0.track.phase = "WAITING" }) == .removed)
+        #expect(cause(with(armed) { $0.track.phase = "ACCEPT_PENDING"; $0.track.phaseUntil = now + 60_000 }) == .removed)
+    }
+
+    @Test func anOfferThatRanOutIntoChargePointsPassIsReportedOnceAndSpendsThePass() {
+        let offer = with(armed) { $0.track.phase = "ACCEPT_PENDING"; $0.track.phaseUntil = now - 10_000 }
+        let t = track(offer, "PASS", until: now + 1_790_000, start: now - 10_000)
+        #expect(t.event == .missed(.missedOffer, untilMs: now - 10_000))
+        #expect(t.run.run.snoozeUsed)
+        let again = track(with(offer) { $0.track.notice = t.run.track.notice }, "PASS", until: now + 1_790_000,
+                          start: now - 10_000)
+        #expect(again.event == .none)
+    }
+
+    @Test func aPassThatBeganBeforeTheDeadlineWasASnoozeNotAMiss() {
+        let offer = with(armed) { $0.track.phase = "ACCEPT_PENDING"; $0.track.phaseUntil = now - 1_000 }
+        #expect(track(offer, "PASS", until: now + 3_000_000, start: now - 600_000).event == .none)
+    }
+
+    @Test func acceptingChargingOrOurOwnSnoozeIsNeverAMiss() {
+        let offer = with(armed) { $0.track.phase = "ACCEPT_PENDING"; $0.track.phaseUntil = now - 1 }
+        #expect(track(offer, "PENDING_PLUG_IN", until: now + 1_800_000).event == .none)
+        #expect(track(offer, "CHARGING").event == .none)
+        let snoozed = with(armed) {
+            $0.track.phase = "PENDING_PLUG_IN"; $0.track.phaseUntil = now - 1; $0.track.lastAct = CP_ACT_SNOOZE
+        }
+        let t = track(snoozed, "PASS", until: now + 3_600_000, start: now)
+        #expect(t.event == .none)
+        #expect(t.run.track.lastAct == "", "a new phase clears it")
+    }
+
+    @Test func aHoldThatRanOutWhileYouStayInLineIsReported() {
+        let held = with(armed) { $0.track.phase = "PENDING_PLUG_IN"; $0.track.phaseUntil = now - 1 }
+        #expect(track(held, "WAITING").event == .missed(.missedHold, untilMs: now - 1))
+        #expect(track(Run(cpPauseRun(held.run), held.track), "WAITING").event == .none, "paused: not ours to report")
+    }
+
+    @Test func leavingTheOfferClearsItsAnnouncementANewOfferIsAnnouncedAgain() {
+        let announced = with(armed) {
+            $0.track.phase = "ACCEPT_PENDING"; $0.track.phaseUntil = now + 600_000; $0.run.offerPushed = true
+        }
+        #expect(track(announced, "ACCEPT_PENDING", until: now + 600_000).run.run.offerPushed)
+        #expect(!track(announced, "PENDING_PLUG_IN", until: now + 1_800_000).run.run.offerPushed)
+        #expect(!track(announced, "ACCEPT_PENDING", until: now + 900_000).run.run.offerPushed)
+    }
+
+    @Test func aHeldSnoozeThatDropsYouOutOfLineEndsTheRunWithLostYourPlace() {
+        let held = with(armed) { $0.track.phase = "PENDING_PLUG_IN"; $0.track.phaseUntil = now + 120_000 }
+        let snoozed = Run(cpAfterAct(held.run, .snooze(with(held) { $0.run.snoozeUsed = true }.run), true),
+                          with(held.track) { $0.lastAct = CP_ACT_SNOOZE })
+        let first = track(snoozed, nil, at: now + 5_000)
+        #expect(first.event == .confirmOut)
+        let second = track(first.run, nil, at: now + 25_000)
+        #expect(second.event == .ended(.lostAfterSnooze, alert: true, untilMs: now + 120_000))
+        #expect(BrainLineAlert.ended(.lostAfterSnooze) == .lostPlace)
+    }
+
+    // MARK: - ChargePointMissedPassTest
+
+    private func pass(_ lengthS: Int64, start: Int64? = nil) -> (run: Run, event: CpTrackEvent) {
+        let start = start ?? now - 30_000
+        return track(with(armed) { $0.track.phase = "WAITING" }, "PASS", until: start + lengthS * 1000, start: start)
+    }
+
+    @Test func chargePointsThirtyMinuteTimeoutPassIsAnOfferMissed() {
+        guard case .missed(let kind, _) = pass(CP_TIMEOUT_PASS_S).event else {
+            Issue.record("no miss")
+            return
+        }
+        #expect(kind == .missedOffer)
+    }
+
+    @Test func someoneElsesSnoozeOfTheUnseenOfferIsNotAnOfferMissedButStillSpendsThePass() {
+        for length: Int64 in [601, 1801, 3601] {
+            let t = pass(length)
+            #expect(t.event == .none, "length \(length)")
+            #expect(t.run.run.snoozeUsed)
+        }
+    }
+
+    @Test func aPassOfUnknownLengthStillAlerts() {
+        let t = track(with(armed) { $0.track.phase = "WAITING" }, "PASS")
+        guard case .missed = t.event else {
+            Issue.record("no miss: \(t.event)")
+            return
+        }
+    }
+
+    // MARK: - ChargePointReviewFixesTest
+
+    @Test func aHoldThatRanOutIntoWaitingSpendsThePass() {
+        let held = with(armed) { $0.track.phase = "PENDING_PLUG_IN"; $0.track.phaseUntil = now - 1 }
+        let t = track(held, "WAITING", out: false)
+        #expect(t.event == .missed(.missedHold, untilMs: now - 1))
+        #expect(t.run.run.snoozeUsed)
+    }
+
+    @Test func aNewOfferStraightAfterAHoldImpliesAPassEvenBeforeTheHoldsDeadline() {
+        let held = with(armed) { $0.track.phase = "PENDING_PLUG_IN"; $0.track.phaseUntil = now + 600_000 }
+        #expect(track(held, "ACCEPT_PENDING", until: now + 1_200_000).run.run.snoozeUsed)
+        let offerToOffer = with(armed) { $0.track.phase = "ACCEPT_PENDING"; $0.track.phaseUntil = now - 1 }
+        #expect(track(offerToOffer, "ACCEPT_PENDING", until: now + 1_200_000).run.run.snoozeUsed)
+        // The first offer, from WAITING, spends nothing; neither does accepting it.
+        #expect(!track(with(armed) { $0.track.phase = "WAITING" }, "ACCEPT_PENDING", until: now + 1_200_000)
+            .run.run.snoozeUsed)
+        let open = with(armed) { $0.track.phase = "ACCEPT_PENDING"; $0.track.phaseUntil = now + 60_000 }
+        #expect(!track(open, "PENDING_PLUG_IN", until: now + 1_800_000).run.run.snoozeUsed)
+    }
+
+    @Test func anUnarmedRunsMissedOfferSpendsThePassButAlertsNothing() {
+        let t = track(Run(phase: "ACCEPT_PENDING", phaseUntil: now - 1), "WAITING", out: false)
+        #expect(t.event == .none)
+        #expect(t.run.run.snoozeUsed)
+        #expect(!t.run.run.armed)
+    }
+
+    // MARK: - ChargePointMatrixFixesTest
+
+    @Test func bug2AHoldThatGoesStraightBackToWaitingSpendsThePass() {
+        let held = track(armed, "PENDING_PLUG_IN", until: now + 1_800_000).run
+        let back = track(held, "WAITING").run
+        #expect(back.run.snoozeUsed)
+        #expect(track(held, "WAITING").event == .none, "the hold's deadline is still ahead: no miss")
+        // Offer 2's hold then never snoozes on the spent pass, whatever the stale count says.
+        let hold2 = track(track(back, "ACCEPT_PENDING", until: now + 1_200_000).run, "PENDING_PLUG_IN",
+                          until: now + 60_000).run
+        var told = hold2.run
+        told.drivePushed = true
+        #expect(cpAutoDecide(hold2.run, state: "PENDING_PLUG_IN", untilMs: now + 60_000, snoozesLeft: 1,
+                             charging: false, now: now, marginMs: m) == .alert(.driveNow, told))
+    }
+
+    @Test func bug2WhichTransitionsMeanAnUnseenPass() {
+        #expect(cpPassedUnseen("PENDING_PLUG_IN", "WAITING"))
+        #expect(cpPassedUnseen("DIB_PENDING_PLUG_IN", "WAITING"))
+        #expect(cpPassedUnseen("ACCEPT_PENDING", "WAITING"))
+        #expect(cpPassedUnseen("PENDING_PLUG_IN", "ACCEPT_PENDING"))
+        #expect(!cpPassedUnseen("ACCEPT_PENDING", "PENDING_PLUG_IN"), "the accept")
+        #expect(!cpPassedUnseen("WAITING", "ACCEPT_PENDING"), "the offer")
+        #expect(!cpPassedUnseen("PASS", "WAITING"), "the PASS was seen (and already spent it)")
+        #expect(!cpPassedUnseen("", "WAITING"), "the first read after Join")
+    }
+
+    @Test func bug5WaitingToPassAlertsOfferMissedOnceAndSpendsThePass() {
+        let waiting = track(armed, "WAITING").run
+        let passStart = now - 10_000
+        let t = track(waiting, "PASS", until: passStart + 1_800_000, start: passStart)
+        #expect(t.run.run.snoozeUsed)
+        #expect(t.event == .missed(.missedOffer, untilMs: passStart))
+        #expect(track(t.run, "PASS", until: passStart + 1_800_000, start: passStart).event == .none)
+        // The same pass read again after a blip is not told twice; a new pass later is its own alert.
+        let again = with(t.run) { $0.track.phase = "WAITING"; $0.track.phaseUntil = nil }
+        #expect(track(again, "PASS", start: passStart).event == .none)
+        #expect(track(again, "PASS", start: now).event == .missed(.missedOffer, untilMs: now))
+    }
+
+    @Test func bug5APausedRunSpendsThePassSilentlyOurOwnSnoozeIsNotAMiss() {
+        let t = track(Run(phase: "WAITING"), "PASS", until: now + 1_800_000, start: now)
+        #expect(t.run.run.snoozeUsed)
+        #expect(t.event == .none)
+        let ours = track(with(armed) { $0.track.phase = "WAITING"; $0.track.lastAct = CP_ACT_SNOOZE }, "PASS",
+                         until: now + 1_800_000, start: now)
+        #expect(ours.event == .none)
+        let snoozed = track(with(armed) {
+            $0.track.phase = "PENDING_PLUG_IN"; $0.track.phaseUntil = now + 60_000; $0.track.lastAct = CP_ACT_SNOOZE
+        }, "PASS", until: now + 3_600_000, start: now)
+        #expect(snoozed.event == .none)
+    }
+
+    // MARK: - The notes (ChargePointNotify.kt `cpAutoNote`, as posted with no Join button)
+
+    @Test func theNotesAreAndroidsWords() {
+        let notes = BrainLineAlert.allCases.map { $0.content(by: "5:08 AM") }
+        #expect(notes.map(\.title) == ["Offer missed", "Hold missed", "You lost your place", "Out of the waitlist",
+                                       "Offer missed", "Hold ran out"])
+        #expect(notes.map(\.body) == [
+            "The offer ran out at 5:08 AM without an answer. ChargePoint kept your place on a pass, which uses your one snooze.",
+            "The hold ran out at 5:08 AM. Check ChargePoint for where you are now.",
+            "ChargePoint took you out of the line after the snooze. Join again from the widget.",
+            "ChargePoint no longer has you in line. Auto-run ended. Join again from the widget.",
+            "The offer for your charger ran out at 5:08 AM and you're out of line. Auto-run ended. Join again from the widget.",
+            "your charger wasn't plugged in by 5:08 AM, so ChargePoint let it go. Auto-run ended. Join again from the widget.",
+        ])
+        #expect(notes.map(\.id) == ["cp.missedOffer", "cp.missedHold", "cp.lostPlace", "cp.outOfLine",
+                                    "cp.offerRanOut", "cp.holdRanOut"])
+        #expect(BrainLineAlert.ended(.removed) == .outOfLine)
+        #expect(BrainLineAlert.ended(.offerRanOut) == .offerRanOut)
+        #expect(BrainLineAlert.ended(.holdRanOut) == .holdRanOut)
+    }
+
+    @Test func runEndNamesAreSpelledOut() {
+        #expect([CpRunEnd.lostAfterSnooze, .offerRanOut, .holdRanOut, .removed].map(cpRunEndName)
+            == ["lost after snooze", "offer ran out", "hold ran out", "removed"])
+    }
+}
