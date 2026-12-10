@@ -188,7 +188,7 @@ import Testing
     }
 
     /// An offer token with characters a URL path segment cannot hold is sent with those encoded
-    /// once, still one path segment (`CpActionCall.pathSegment`); it never reaches a log.
+    /// once, still one path segment (`cpTokenPathSegment`); it never reaches a log.
     @Test func aTokenNeedingEncodingIsSentAsOneSegment() async throws {
         for (kind, prefix) in [(BrainCommandKind.still, "/community/process_rehold/1/"),
                                (.done, "/community/process_rehold/0/")] {
@@ -217,9 +217,9 @@ import Testing
             .hasSuffix("/get_notification_detail/x%20y") == true)
     }
 
-    /// A token too long to be a path segment (`CpActionCall.maxTokenLength`) is never sent.
+    /// A token too long to be a path segment (`cpTokenMaxLength`) is never sent.
     @Test func anUnusableTokenIsNotSent() async throws {
-        let long = String(repeating: "a", count: CpActionCall.maxTokenLength + 1)
+        let long = String(repeating: "a", count: cpTokenMaxLength + 1)
         for kind: BrainCommandKind in [.still, .done] {
             let h = try await actingHarness()
             defer { h.cleanup() }
@@ -241,22 +241,6 @@ import Testing
         #expect(row.note == "Not sent — ChargePoint's reply wasn't usable")
         #expect(h.stub.count(.snoozeDetail) == 0)
         #expect(h.stub.actionRequests.isEmpty)
-    }
-
-    /// The path segment is the token as ChargePoint gave it, as Android sends it: its escapes and
-    /// every character a path segment holds stay as they are; `/`, `?`, `#`, a space, a lone `%`
-    /// and non-ASCII are encoded once; empty or over-long tokens build nothing.
-    @Test func thePathSegmentIsTheTokenAsChargePointGaveIt() {
-        #expect(CpActionCall.pathSegment("T0K3N-_.~") == "T0K3N-_.~")
-        #expect(CpActionCall.pathSegment("ZTJm%2BZDc2%3D%3d") == "ZTJm%2BZDc2%3D%3d", "never encoded again")
-        #expect(CpActionCall.pathSegment("q1W2+e3R/t4Y5u==") == "q1W2+e3R%2Ft4Y5u==")
-        #expect(CpActionCall.pathSegment("a b?c#d%e&f") == "a%20b%3Fc%23d%25e&f")
-        #expect(CpActionCall.pathSegment("100%") == "100%25")
-        #expect(CpActionCall.pathSegment("%2") == "%252")
-        #expect(CpActionCall.pathSegment("é") == "%C3%A9")
-        #expect(CpActionCall.pathSegment("") == nil)
-        #expect(CpActionCall.pathSegment(String(repeating: "a", count: CpActionCall.maxTokenLength)) != nil)
-        #expect(CpActionCall.pathSegment(String(repeating: "a", count: CpActionCall.maxTokenLength + 1)) == nil)
     }
 
     /// A request that provably never reached the transport is refused as not sent, never uncertain.

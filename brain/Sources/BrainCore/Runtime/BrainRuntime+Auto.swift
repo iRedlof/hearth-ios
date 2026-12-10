@@ -143,7 +143,7 @@ extension BrainRuntime {
         let key = identity.sameTargetKey
         if let kept = auto.snoozes, kept.target == key { return kept.value }
         var left: Int?
-        if let segment = identity.token.flatMap(CpActionCall.pathSegment) {
+        if let segment = identity.token.flatMap(cpTokenPathSegment) {
             var detail = await read(.snoozeDetail(encodedToken: segment))
             // One retry only: a second 401 is not signed in for again (the next map read decides).
             if detail == .unauthorized, await lapse(.portal) { detail = await read(.snoozeDetail(encodedToken: segment)) }

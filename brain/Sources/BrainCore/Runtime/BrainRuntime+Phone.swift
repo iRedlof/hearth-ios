@@ -71,7 +71,7 @@ extension BrainRuntime {
         if let kept = auto.snoozes, kept.target == offer {
             return kept.value.map { (token, BrainPhone.allowanceJSON($0)) }
         }
-        guard let segment = CpActionCall.pathSegment(token) else {
+        guard let segment = cpTokenPathSegment(token) else {
             await log.warning("phone view: snoozes left not read; the offer token is not usable in a request")
             return nil
         }
