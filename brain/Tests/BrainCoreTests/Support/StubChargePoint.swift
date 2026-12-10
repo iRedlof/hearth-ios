@@ -59,6 +59,7 @@ final class StubChargePoint: @unchecked Sendable {
     private let lock = NSLock()
     private var queued: [Kind: [Reply]] = [:]
     private var defaults: [Kind: Reply] = [:]
+    private var responders: [Kind: @Sendable (URLRequest) -> Reply] = [:]
     private var sent: [Sent] = []
     private var logins = 0
     private var hook: (@Sendable (Kind) -> Void)?
@@ -77,6 +78,12 @@ final class StubChargePoint: @unchecked Sendable {
 
     func setDefault(_ kind: Kind, _ reply: Reply) {
         lock.withLock { defaults[kind] = reply }
+    }
+
+    /// `kind` answered from the request itself (after any scripted reply, before the default), as
+    /// ChargePoint answers what the request names. `reply` must not call back into the stub.
+    func respond(_ kind: Kind, _ reply: @escaping @Sendable (URLRequest) -> Reply) {
+        lock.withLock { responders[kind] = reply }
     }
 
     /// Runs before each reply (for example to inspect files while a sign-in is in flight).
@@ -122,6 +129,7 @@ final class StubChargePoint: @unchecked Sendable {
                 queued[kind] = waiting
                 return (next, hook)
             }
+            if let responder = responders[kind] { return (responder(request), hook) }
             return (defaults[kind] ?? defaultReply(kind), hook)
         }
         hook?(kind)

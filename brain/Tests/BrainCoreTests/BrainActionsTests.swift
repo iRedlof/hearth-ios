@@ -187,9 +187,9 @@ import Testing
         }
     }
 
-    /// An offer token with characters a URL path must escape is sent percent-encoded as one path
-    /// segment, the iPhone's own request (`CpOwnedHTTP`, `cpPathComponent`); it never reaches a log.
-    @Test func aTokenNeedingEncodingIsSentAsTheIPhoneSendsIt() async throws {
+    /// An offer token with characters a URL path segment cannot hold is sent with those encoded
+    /// once, still one path segment (`CpActionCall.pathSegment`); it never reaches a log.
+    @Test func aTokenNeedingEncodingIsSentAsOneSegment() async throws {
         for (kind, prefix) in [(BrainCommandKind.still, "/community/process_rehold/1/"),
                                (.done, "/community/process_rehold/0/")] {
             let h = try await actingHarness()
@@ -243,12 +243,16 @@ import Testing
         #expect(h.stub.actionRequests.isEmpty)
     }
 
-    /// The path segment is the iPhone's `cpPathComponent`: only ASCII letters, digits and `-_.~`
-    /// stay as they are; empty or over-long tokens build nothing.
-    @Test func thePathSegmentIsTheIPhoneEncoding() {
+    /// The path segment is the token as ChargePoint gave it, as Android sends it: its escapes and
+    /// every character a path segment holds stay as they are; `/`, `?`, `#`, a space, a lone `%`
+    /// and non-ASCII are encoded once; empty or over-long tokens build nothing.
+    @Test func thePathSegmentIsTheTokenAsChargePointGaveIt() {
         #expect(CpActionCall.pathSegment("T0K3N-_.~") == "T0K3N-_.~")
-        #expect(CpActionCall.pathSegment("q1W2+e3R/t4Y5u==") == "q1W2%2Be3R%2Ft4Y5u%3D%3D")
-        #expect(CpActionCall.pathSegment("a b?c#d%e&f") == "a%20b%3Fc%23d%25e%26f")
+        #expect(CpActionCall.pathSegment("ZTJm%2BZDc2%3D%3d") == "ZTJm%2BZDc2%3D%3d", "never encoded again")
+        #expect(CpActionCall.pathSegment("q1W2+e3R/t4Y5u==") == "q1W2+e3R%2Ft4Y5u==")
+        #expect(CpActionCall.pathSegment("a b?c#d%e&f") == "a%20b%3Fc%23d%25e&f")
+        #expect(CpActionCall.pathSegment("100%") == "100%25")
+        #expect(CpActionCall.pathSegment("%2") == "%252")
         #expect(CpActionCall.pathSegment("é") == "%C3%A9")
         #expect(CpActionCall.pathSegment("") == nil)
         #expect(CpActionCall.pathSegment(String(repeating: "a", count: CpActionCall.maxTokenLength)) != nil)

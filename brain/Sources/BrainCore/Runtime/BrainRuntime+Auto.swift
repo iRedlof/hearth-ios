@@ -147,11 +147,21 @@ extension BrainRuntime {
             var detail = await read(.snoozeDetail(encodedToken: segment))
             // One retry only: a second 401 is not signed in for again (the next map read decides).
             if detail == .unauthorized, await lapse(.portal) { detail = await read(.snoozeDetail(encodedToken: segment)) }
-            if case .ok(_, let body) = detail { left = cpSnoozesFrom(body) }
+            if case .ok(_, let body) = detail {
+                left = cpSnoozesFrom(body)
+                if left == nil { await logUncountedDetail(body, by: "Auto") }
+            }
         }
         if left == nil { await log.info("Auto couldn't read the snoozes left for this hold; deciding without them") }
         auto.snoozes = AutoState.ForTarget(target: key, value: left)
         return left
+    }
+
+    /// A snooze detail reply that carried no count, logged by its shape only
+    /// (`cpSnoozeDetailShape`: key paths and value types, never a value or the token), so the next
+    /// "Check snoozes" shows what ChargePoint sent.
+    func logUncountedDetail(_ body: String, by reader: String) async {
+        await log.warning("snooze detail has no count (\(reader)): \(cpSnoozeDetailShape(body))")
     }
 
     // MARK: - The step

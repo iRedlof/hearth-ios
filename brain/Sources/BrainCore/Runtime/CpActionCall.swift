@@ -75,18 +75,41 @@ struct CpActionCall: Sendable {
     /// bound only keeps a malformed reply from building an unreasonable URL.
     static let maxTokenLength = 4096
 
-    /// `token` as one URL path segment, percent-encoded as the iPhone encodes it (`CpOwnedHTTP`'s
-    /// `cpPathComponent`: everything but letters, digits and `-_.~`; byte for byte for an ASCII
-    /// token, and a non-ASCII letter is encoded as UTF-8 too), so `CpClient`, which puts it in the
-    /// path as it is, sends the iPhone's own request. Nil when the
-    /// token is empty or longer than `maxTokenLength`: nothing is then sent.
+    /// `token` as one URL path segment, sent as ChargePoint gave it, as Android sends it
+    /// (`PORTAL + "community/get_notification_detail/" + token`, OkHttp keeping its escapes).
+    /// ChargePoint's `user_status` gives the token already percent-encoded (`%2B`, `%3D`), so an
+    /// escape (`%` and two hex digits) stays as it is, and so does every other character a path
+    /// segment may hold (RFC 3986 `pchar`). Anything else (`/`, `?`, `#`, a space, a lone `%`,
+    /// a non-ASCII letter as UTF-8) is percent-encoded once, so the token stays one segment. Nil
+    /// when the token is empty or longer than `maxTokenLength`: nothing is then sent.
     ///
-    /// Incident 2026-12-09 (0.2.8): a check that refused any token needing encoding kept the
-    /// brain from reading a held spot's snoozes left, so the hold was never snoozed.
+    /// Incident 2026-12-09 (0.2.11): 0.2.10 encoded the whole token again, `%2B` to `%252B`. The
+    /// reply was a 200 for an offer ChargePoint could not find, with no snoozes left in it: the
+    /// card said "Check snoozes" and the hold's snooze was refused. (The Python daemon fixed the
+    /// same double encoding on 2026-04-25.) Before that, 0.2.8 refused any such token outright.
     static func pathSegment(_ token: String) -> String? {
-        guard (1...maxTokenLength).contains(token.unicodeScalars.count) else { return nil }
-        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~")
-        return token.addingPercentEncoding(withAllowedCharacters: unreserved)
+        let scalars = Array(token.unicodeScalars)
+        guard (1...maxTokenLength).contains(scalars.count) else { return nil }
+        var segment = ""
+        for (index, scalar) in scalars.enumerated() {
+            if segmentCharacters.contains(scalar) || (scalar == "%" && isEscape(scalars, at: index)) {
+                segment.unicodeScalars.append(scalar)
+            } else {
+                segment += String(scalar).addingPercentEncoding(withAllowedCharacters: segmentCharacters) ?? ""
+            }
+        }
+        return segment
+    }
+
+    /// What a path segment holds as it is (RFC 3986 `pchar` without `%`): unreserved, sub-delims,
+    /// `:` and `@`.
+    private static let segmentCharacters = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~!$&'()*+,;=:@")
+
+    /// Whether the `%` at `index` begins an escape: two hex digits follow.
+    private static func isEscape(_ scalars: [Unicode.Scalar], at index: Int) -> Bool {
+        guard index + 2 < scalars.count else { return false }
+        return scalars[(index + 1)...(index + 2)].allSatisfy { $0.properties.isASCIIHexDigit }
     }
 }
 

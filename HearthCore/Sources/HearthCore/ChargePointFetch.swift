@@ -71,14 +71,14 @@ func cpClockString(_ date: Date) -> String {
     HearthTimeFormatter.shortTime(date)
 }
 
-/// `response.remainingSnoozeCount` from a `get_notification_detail` body (spec R4).
+/// `response.remainingSnoozeCount` from a `get_notification_detail` body (spec R4), read as
+/// Android's `cpSnoozesLeft` reads it (`getInt`: a number, or a numeric string), and as the
+/// snooze's own re-read (`cpOwnedObservation`, `cpOwnedInteger`) does. Nil when it is not said.
 public func cpSnoozesFrom(_ json: String?) -> Int? {
     guard let json, let data = json.data(using: .utf8),
           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let response = obj["response"] as? [String: Any] else { return nil }
-    if let i = response["remainingSnoozeCount"] as? Int { return i }
-    if let i = response["remainingSnoozeCount"] as? Int64 { return Int(i) }
-    return nil
+    return cpOwnedInteger(response["remainingSnoozeCount"]).flatMap { Int(exactly: $0) }
 }
 
 /// The auto-waitlist RUNTIME: run the (tested) `cpAutoDecide` against the live status and act on its

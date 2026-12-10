@@ -53,7 +53,7 @@ struct CpRead: Sendable {
     static let placeInLine = CpRead(host: .account, name: "place in line") { try await $0.inlineStatus() }
     /// The offer's snoozes left (the snooze preflight): a portal-host read keyed by the offer token,
     /// which is never recorded. `encodedToken` is the token made a path segment
-    /// (`CpActionCall.pathSegment`), as the iPhone sends it.
+    /// (`CpActionCall.pathSegment`: as ChargePoint gave it, as Android sends it).
     static func snoozeDetail(encodedToken: String) -> CpRead {
         CpRead(host: .portal, name: "snooze detail") { try await $0.snoozeDetail(offerToken: encodedToken) }
     }
