@@ -32,8 +32,9 @@ extension BrainRuntime {
 
     /// The reads the phone view needs beside `user_status` and the place in line: the snoozes left
     /// while a charger is offered or held, the session's numbers while charging, and the plug
-    /// counts at the saved location while a run is active and the card can show them. Then the
-    /// replies are mapped; a map that fails keeps the last view, marked stale.
+    /// counts at the saved location while a run is in line and the card can show them
+    /// (`BrainPhone.runReadsPlugs`; not in line, as while idle, only `checkPlugs` reads them, on
+    /// demand). Then the replies are mapped; a map that fails keeps the last view, marked stale.
     func observePhone(statusJson: String, inline: String?, placeSkipped: Bool = false) async {
         guard let initial = try? cpOwnedObservation(statusJson: statusJson) else {
             // `try?`: the reason is not needed (its text could quote the body); it is logged plainly.
@@ -47,7 +48,7 @@ extension BrainRuntime {
         replies.allowance = await allowanceReply(initial)
         if let id = initial.identity.sessionID { replies.charging = await chargingReply(id, at: now) }
         let location = settings.location
-        if runRecord != nil, let location, BrainPhone.showsFloors(initial) {
+        if runRecord != nil, let location, BrainPhone.runReadsPlugs(initial) {
             replies.stations = await plugCounts(at: location, now: now)
         }
         do {

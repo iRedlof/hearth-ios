@@ -199,9 +199,10 @@ enum PhoneStub {
         return (try snapshot.viewState, display)
     }
 
-    /// Whether the brain reads the plug counts for this phase (the run is active).
+    /// Whether the brain reads the plug counts for this phase (the run is active): only in line,
+    /// where the card shows floors (0.2.12: not in line, only an owner's check reads them).
     static func stationsRead(_ phase: PhonePhase) throws -> Bool {
-        BrainPhone.showsFloors(try cpOwnedObservation(statusJson: phase.status))
+        BrainPhone.runReadsPlugs(try cpOwnedObservation(statusJson: phase.status))
     }
 
     static func fixtureURL(_ name: String) -> URL {

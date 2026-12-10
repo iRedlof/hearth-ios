@@ -189,6 +189,22 @@ import Testing
         #expect(plugs["free"] as? Int == 2 && plugs["total"] as? Int == 2)
     }
 
+    /// The owner's no-idle-polling rule holds during a run too: not in line, the run reads no plugs.
+    @Test func aRunWithNoWaitlistEntryForThirtyMinutesReadsNoPlugs() async throws {
+        let stub = S.stub(try S.phase("waiting-3"))
+        let h = try await S.prepare(try S.phase("waiting-3"), stub: stub)
+        defer { h.cleanup() }
+        stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        let stations = stub.count(.stations), maps = stub.count(.userStatus)
+        for _ in 0..<30 {
+            h.clock.advance(60)
+            await h.runtime.tick()
+        }
+        #expect(await h.runtime.runRecord != nil, "the run is still active, waiting out its idle limit")
+        #expect(stub.count(.userStatus) > maps + 5, "the run kept reading the map")
+        #expect(stub.count(.stations) == stations, "no plug read in 30 min with no waitlist entry")
+    }
+
     @Test func aRunInLineWhosePlugReadIsRecentAnswersWithNoCall() async throws {
         let phase = try S.phase("waiting-3")
         let stub = S.stub(phase)
@@ -221,11 +237,13 @@ import Testing
         let h = try await Self.lapsedRun(stub, minutes: 1)
         defer { h.cleanup() }
         let before = stub.count(.stations)
+        #expect(try await Self.check(h).note == "1 of 2 free", "not in line: the check reads")
+        h.clock.advance(60)
         let soon = try await Self.check(h)
-        #expect(soon.note == PlugCheckNotes.justNow, "the run's read a minute ago answers")
-        #expect(stub.count(.stations) == before)
+        #expect(soon.note == PlugCheckNotes.justNow, "the check a minute ago answers")
+        #expect(stub.count(.stations) == before + 1)
         // The location search was one of the owner's calls: seven checks spend the hour's budget.
-        for _ in 0..<(PublicMapPolicy.hourlyCalls - 1) {
+        for _ in 0..<(PublicMapPolicy.hourlyCalls - 2) {
             h.clock.advance(PlugCheckPolicy.cooldown + 1)
             #expect(try await Self.check(h).outcome == "finished")
         }

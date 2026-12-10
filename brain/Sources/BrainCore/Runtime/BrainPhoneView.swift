@@ -186,7 +186,8 @@ enum BrainPhone {
     }
 
     /// Whether a run at this reading reads the plugs at its own pace: in line, in a phase whose
-    /// card shows the floors. Not in line (a lapsed hold, say), an owner's check reads them itself.
+    /// card shows the floors. Not in line (a lapsed hold, say) it reads none (the owner's
+    /// no-idle-polling rule); an owner's check reads them, on demand.
     static func runReadsPlugs(_ initial: CpObservation) -> Bool {
         guard case .inLine = initial.provider.waitlist else { return false }
         return showsFloors(initial)
