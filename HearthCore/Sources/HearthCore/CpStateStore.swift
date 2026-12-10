@@ -778,6 +778,12 @@ public struct CpStateStore: Sendable {
                 if case .claimed(let owner) = claim(&stored, origin: origin, action: .snooze, cause: .autoStep, now: now) {
                     try write(stored); return owner
                 }
+                // An unknown count decides the snooze (Android `cpAutoDecide`), but admission needs
+                // ChargePoint's count above 0. Refused for it, the hold is the owner's to use, as
+                // Android's `postFailedNote`: Drive now, once (`drivePushed` then keeps Auto idle).
+                if observation.provider.snoozesLeft == nil, !run.drivePushed {
+                    run.drivePushed = true; alert = .driveNow
+                }
             case .alert(let kind, let updated): run = updated; alert = kind
             case .done:
                 run.armed = false; stored.rotate(mode: true); alert = .done

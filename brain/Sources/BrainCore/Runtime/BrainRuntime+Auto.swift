@@ -46,8 +46,9 @@ extension BrainRuntime {
         if unpark(&run, for: identity) { changed = true }
         var snoozesLeft: Int?
         if CP_HELD.contains(identity.phase), !run.snoozeUsed {
-            // Unknown (nil) when the read failed: the engine then tells the owner to drive now, as
-            // on the iPhone.
+            // The hold's own count only (Android `cpSnoozesNow`: an offer's is never carried in).
+            // Unknown (nil) is not 0: the engine still tries the snooze, whose preflight re-read
+            // must show a count above 0 before anything is sent (Android's admission).
             snoozesLeft = await readSnoozesLeft(for: identity)
             // The detail read suspended: the gates are checked again before deciding.
             guard await autoMayStep(observation) else { return }
@@ -182,13 +183,35 @@ extension BrainRuntime {
         auto.parkedTarget = identity.sameTargetKey
         let outcome = await perform(command)
         let sent = actionCallSent
+        let reread = actionPreflight
         // Parked on the offer the call answered (the same one, by the preflight's own check).
-        let answeredOffer = actionPreflight ?? identity
+        let answeredOffer = reread ?? identity
         await finishRequest(command.requestId, outcome)
         await tellOutcome(command, outcome)
         let gaveUp = await settle(step, before: run, parked: parked, started: started, answered: answered,
                                   on: sent ? answeredOffer : identity, outcome: outcome, sent: sent)
-        await pushStepOutcome(kind, outcome, sent: sent, gaveUp: gaveUp, on: sent ? answeredOffer : identity)
+        let told = sent ? answeredOffer : identity
+        if kind == .snooze, case .failed(let note) = outcome,
+           sent || gaveUp || (note == ActionNotes.notOpen(.snooze) && reread?.sameTargetKey == identity.sameTargetKey) {
+            await driveNowAfterFailedSnooze(started: started, on: told)
+        } else {
+            await pushStepOutcome(kind, outcome, sent: sent, gaveUp: gaveUp, on: told)
+        }
+    }
+
+    /// An Auto snooze that did not land: sent and refused or unconfirmed (never sent again:
+    /// `settle` parks it), given up on after its re-read kept failing, or refused by that re-read
+    /// on the very hold it was decided on (ChargePoint showed no count above 0). As on Android
+    /// (`postFailedNote`), the hold is the owner's to use: Drive now, once, never "Couldn't do
+    /// it", and no more snooze tries (`drivePushed` keeps the engine idle for the hold).
+    private func driveNowAfterFailedSnooze(started: Date, on identity: CpObservedIdentity) async {
+        guard runRecord?.run.drivePushed == false else { return }
+        let kept = await keepRun(started: started) { current in
+            var next = current
+            next.drivePushed = true
+            return next
+        }
+        if kept { await autoAlert(.driveNow, identity) }
     }
 
     /// The run after the step, merged as the iPhone merges a late Auto result
@@ -276,7 +299,8 @@ extension BrainRuntime {
 
     /// Auto's step ended: accepted or snoozed (as the iPhone tells it after its own step), or it
     /// failed and the owner must act: the step was sent and refused, or Auto gave up on an offer it
-    /// could not send to (`gaveUp`). A step that sent nothing is tried again first, in silence.
+    /// could not send to (`gaveUp`). A step that sent nothing is tried again first, in silence. A
+    /// snooze that failed is told as Drive now instead (`driveNowAfterFailedSnooze`).
     private func pushStepOutcome(_ kind: BrainCommandKind, _ outcome: RequestOutcome, sent: Bool, gaveUp: Bool,
                                  on identity: CpObservedIdentity) async {
         let alert: CpAlert
