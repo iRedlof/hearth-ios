@@ -159,6 +159,18 @@ final class StubChargePoint: @unchecked Sendable {
         ])
     }
 
+    /// A sign-in reply shaped like ChargePoint's real one (spike 2026-12-07, live 2026-12-10): the
+    /// session is only the body's `sessionId`; the reply sets `auth-session` and `datadome` (each
+    /// its own `Set-Cookie`, folded with `, `, `Expires` dates holding commas) and NO `coulomb_sess`.
+    static func realSignInReply(_ n: Int) -> Reply {
+        .http(200, body: StubBodies.signedIn(session: session(n)), headers: [
+            "Set-Cookie": "auth-session=\(authSession); Max-Age=15552000; "
+                + "Expires=Tue, 08 Jun 2027 08:02:16 GMT; Path=/; Domain=.chargepoint.com; Secure; HttpOnly, "
+                + "datadome=\(dataDome); Max-Age=31536000; Expires=Fri, 10 Dec 2027 08:02:16 GMT; "
+                + "Domain=.chargepoint.com; Path=/; Secure; SameSite=Lax",
+        ])
+    }
+
     static func kind(of request: URLRequest) -> Kind {
         let path = request.url?.path ?? ""
         let body = request.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? ""

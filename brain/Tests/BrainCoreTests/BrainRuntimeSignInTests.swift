@@ -196,6 +196,45 @@ import Testing
         #expect(profile.cookie?.contains("coulomb_sess=\(StubChargePoint.coulomb(2))") == true)
     }
 
+    /// Live incident 2026-12-10 (0.2.13): the account host refused the long-lived session, the
+    /// brain signed in again (200), and the account host refused at once, every time. The real
+    /// login sets no `coulomb_sess`; its token is the reply's `sessionId`. An account lapse keeps
+    /// the jar (the map host still takes it), so the re-sign-in must replace the old token with
+    /// the new `sessionId`, not keep the stale one because the merged jar already had a value.
+    @Test func reSignInAfterAnAccountLapseSendsTheNewSession() async throws {
+        let stub = StubChargePoint()
+        stub.script(.login, [StubChargePoint.realSignInReply(1), StubChargePoint.realSignInReply(2)])
+        // The first session is taken at boot, then the account host ends it (as it did after
+        // about 40 h) and takes only the second; the map host takes any.
+        stub.script(.profile, [.http(200, body: StubBodies.profile)])
+        let latest = StubChargePoint.session(2)
+        stub.respond(.profile) { request in
+            let cookie = request.value(forHTTPHeaderField: "Cookie") ?? ""
+            let token = request.value(forHTTPHeaderField: "cp-session-token")
+            return cookie.contains("coulomb_sess=\(latest)") && token == latest
+                ? .http(200, body: StubBodies.profile) : .http(401, body: "{}")
+        }
+        let h = try await RuntimeHarness.make(stub: stub)
+        defer { h.cleanup() }
+
+        // Boot reads the profile (200); the next account read (+30 min) is refused; the one after
+        // (+60 min) signs in again first, then reads with the new session.
+        await h.runFor(60 * 60 + 1)
+
+        #expect(h.stub.count(.login) == 2)
+        let profiles = h.stub.requests(.profile)
+        #expect(profiles.count == 3)
+        let after = try #require(profiles.last)
+        #expect(after.cookie == "coulomb_sess=\(latest); auth-session=\(StubChargePoint.authSession); "
+            + "datadome=\(StubChargePoint.dataDome)")
+        #expect(after.request.value(forHTTPHeaderField: "cp-session-token") == latest)
+        #expect(!h.logs.lines.contains { $0.contains("refused a new session") })
+        #expect(try h.count("SELECT COUNT(*) FROM events WHERE kind = 'logout' AND host = 'account'") == 1)
+        let saved = try #require(FileManager.default.contents(atPath: h.file("session.json").path))
+        #expect(!String(decoding: saved, as: UTF8.self).contains(StubChargePoint.session(1)))
+        #expect(await h.runtime.snapshot().health == .signedIn)
+    }
+
     @Test func dataDomeBlockOnAReadIsCallBlocked() async throws {
         let stub = StubChargePoint()
         stub.script(.userStatus, [.http(403, body: StubBodies.dataDomeBlock)])
