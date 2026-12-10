@@ -3,7 +3,7 @@ import HearthCore
 
 /// The owner's plug check (`checkPlugs`): one public plug-count read for the saved site, made only
 /// when asked. The brain never polls the plug counts while idle (owner decision: the DataDome
-/// block risk); during a run, the run's own paced reads keep them.
+/// block risk); while a run is in line, the run's own paced reads keep them.
 enum PublicMapPolicy {
     /// The owner's public-map calls (checkPlugs and the location search) per rolling hour.
     static let hourlyCalls = 8
@@ -16,6 +16,9 @@ enum PlugCheckPolicy {
     /// Counts older than this are not drawn on the phone card (the snapshot keeps them, dated).
     /// While drawn, the card's "Checked" time is theirs (`BrainPhone.view`), so their age shows.
     static let shownFor: TimeInterval = 2 * 3600
+    /// A run's own plug read this recent answers a check (the run reads them every
+    /// `ReadPolicy.mapEvery` while in line); an older one means the run is not reading them.
+    static let runReadFresh: TimeInterval = ReadPolicy.mapEvery
 
     static func shown(_ plugs: PlugCounts, at now: Date) -> Bool {
         now >= plugs.checkedAt && now.timeIntervalSince(plugs.checkedAt) < shownFor
@@ -30,7 +33,6 @@ enum PlugCheckNotes {
     static let duringRun = "The run reads the plugs; showing its last counts"
     static let failed = "Couldn't read the plugs; try again shortly"
     static let budgetSpent = "Checked recently — try again later"
-    static let duringRunNotRead = "The run hasn't read the plugs yet"
 
     /// "1 of 2 free", as the card says it; "Checked" when the reply named none of the site's plugs.
     static func counts(_ plugs: PlugCounts?) -> String {
@@ -54,8 +56,9 @@ extension BrainRuntime {
     }
 
     /// Runs an accepted `checkPlugs` under the gate and finishes its row. A read, never an action:
-    /// watch-only allows it. Signed in, with a saved site and no run, it makes at most one public
-    /// stations call, and none: within `PlugCheckPolicy.cooldown` of the last attempt (that
+    /// watch-only allows it. Signed in, with a saved site, it makes at most one public stations
+    /// call, and none: while a run's own paced plug read is happening (`runIsReadingPlugs`: its
+    /// last counts answer), within `PlugCheckPolicy.cooldown` of the last attempt (that
     /// attempt answers), during the public map's block back-off, or once the owner's hourly
     /// budget is spent (`PublicMapGuard`); then the last counts answer, with a plain note.
     public func runPlugCheck(_ command: BrainCommand) async {
@@ -70,10 +73,8 @@ extension BrainRuntime {
     private func checkPlugs() async -> RequestOutcome {
         guard let location = settings.location else { return .failed(ActionNotes.noLocation) }
         guard !credentialsChanged, session.isLive else { return .failed(ActionNotes.notSignedIn) }
-        guard runRecord == nil else {
-            return .finished(plugCounts() == nil ? PlugCheckNotes.duringRunNotRead : PlugCheckNotes.duringRun)
-        }
         let now = clock.now()
+        if runIsReadingPlugs(location, at: now) { return .finished(PlugCheckNotes.duringRun) }
         if phone.stations.attempted(within: PlugCheckPolicy.cooldown, of: now) {
             // The last attempt is this recent: its answer stands, good or not.
             return phone.stations.kept(location) != nil ? .finished(PlugCheckNotes.justNow) : .failed(PlugCheckNotes.failed)
@@ -93,6 +94,17 @@ extension BrainRuntime {
         case .blocked: return .failed(PlugCheckNotes.limited)
         case .failed: return .failed(PlugCheckNotes.failed)
         }
+    }
+
+    /// Whether a run's own paced plug read is happening at `now`: a run is active, its last map
+    /// reading is one where it reads the plugs (`BrainPhone.runReadsPlugs`: in line), and its last
+    /// good read of this site is under `PlugCheckPolicy.runReadFresh` old. A run that is not in
+    /// line (a lapsed hold, waiting out its idle limit) leaves the check to read for itself.
+    private func runIsReadingPlugs(_ location: CpLocation, at now: Date) -> Bool {
+        guard runRecord != nil, let observation = phone.evidence?.reading.observation,
+              BrainPhone.runReadsPlugs(observation), let last = phone.runPlugRead,
+              last.location == location, now >= last.at else { return false }
+        return now.timeIntervalSince(last.at) < PlugCheckPolicy.runReadFresh
     }
 
     /// The answer when the public map is held back at `now`: the last counts with a plain note,

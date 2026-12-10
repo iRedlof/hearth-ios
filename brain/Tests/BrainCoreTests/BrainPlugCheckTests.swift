@@ -155,6 +155,122 @@ import Testing
         #expect(stub.count(.stations) == before, "the run keeps its own pace")
     }
 
+    // MARK: - During a run that is not reading the plugs (0.2.12)
+
+    /// The saved site with both plugs free (`LocationTests.nearby` has one of two).
+    static let allFree = LocationTests.nearby.replacingOccurrences(of: "in_use", with: "available")
+
+    /// A run that was in line (the run read the plugs) and whose hold then lapsed: the run stays
+    /// active, not in line, until its idle limit. `minutes` after its last map read, no tick since.
+    static func lapsedRun(_ stub: StubChargePoint, minutes: Double) async throws -> RuntimeHarness {
+        let h = try await S.prepare(try S.phase("waiting-3"), stub: stub)
+        stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        h.clock.advance(ReadPolicy.mapEvery)
+        await h.runtime.tick()
+        #expect(await h.runtime.runRecord != nil, "the run is still active")
+        h.clock.advance(minutes * 60)
+        return h
+    }
+
+    @Test func aRunNotInLineDoesNotHoldBackTheCheckAndItsCountsShow() async throws {
+        let stub = S.stub(try S.phase("waiting-3"))
+        let h = try await Self.lapsedRun(stub, minutes: 3)
+        defer { h.cleanup() }
+        stub.setDefault(.stations, .http(200, body: Self.allFree))
+        let before = stub.count(.stations)
+        let row = try await Self.check(h)
+        #expect(row.outcome == "finished")
+        #expect(row.note == "2 of 2 free")
+        #expect(stub.count(.stations) == before + 1, "one read of its own")
+        let view = try #require(await h.runtime.snapshot().phone)
+        #expect(view.display.plugsFree == "2 of 2 free", "the phone card shows the new counts")
+        #expect(view.state.now?.free == 2)
+        let plugs = try #require(try await Self.plugs(h))
+        #expect(plugs["free"] as? Int == 2 && plugs["total"] as? Int == 2)
+    }
+
+    /// The owner's no-idle-polling rule holds during a run too: not in line, the run reads no plugs.
+    @Test func aRunWithNoWaitlistEntryForThirtyMinutesReadsNoPlugs() async throws {
+        let stub = S.stub(try S.phase("waiting-3"))
+        let h = try await S.prepare(try S.phase("waiting-3"), stub: stub)
+        defer { h.cleanup() }
+        stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        let stations = stub.count(.stations), maps = stub.count(.userStatus)
+        for _ in 0..<30 {
+            h.clock.advance(60)
+            await h.runtime.tick()
+        }
+        #expect(await h.runtime.runRecord != nil, "the run is still active, waiting out its idle limit")
+        #expect(stub.count(.userStatus) > maps + 5, "the run kept reading the map")
+        #expect(stub.count(.stations) == stations, "no plug read in 30 min with no waitlist entry")
+    }
+
+    @Test func aRunInLineWhosePlugReadIsRecentAnswersWithNoCall() async throws {
+        let phase = try S.phase("waiting-3")
+        let stub = S.stub(phase)
+        let h = try await S.prepare(phase, stub: stub)
+        defer { h.cleanup() }
+        h.clock.advance(4 * 60) // past the cooldown, within the run's own 5-min pace
+        let before = stub.count(.stations)
+        let row = try await Self.check(h)
+        #expect(row.outcome == "finished")
+        #expect(row.note == PlugCheckNotes.duringRun)
+        #expect(stub.count(.stations) == before, "no extra call")
+    }
+
+    @Test func aRunInLineWhosePlugReadIsOldReadsOnce() async throws {
+        let phase = try S.phase("waiting-3")
+        let stub = S.stub(phase)
+        let h = try await S.prepare(phase, stub: stub)
+        defer { h.cleanup() }
+        h.clock.advance(6 * 60) // the run's reads have not happened since
+        stub.setDefault(.stations, .http(200, body: Self.allFree))
+        let before = stub.count(.stations)
+        let row = try await Self.check(h)
+        #expect(row.note == "2 of 2 free")
+        #expect(stub.count(.stations) == before + 1)
+        #expect(try await Self.plugs(h)?["free"] as? Int == 2)
+    }
+
+    @Test func duringARunTheCooldownAndTheHourlyBudgetHold() async throws {
+        let stub = S.stub(try S.phase("waiting-3"))
+        let h = try await Self.lapsedRun(stub, minutes: 1)
+        defer { h.cleanup() }
+        let before = stub.count(.stations)
+        #expect(try await Self.check(h).note == "1 of 2 free", "not in line: the check reads")
+        h.clock.advance(60)
+        let soon = try await Self.check(h)
+        #expect(soon.note == PlugCheckNotes.justNow, "the check a minute ago answers")
+        #expect(stub.count(.stations) == before + 1)
+        // The location search was one of the owner's calls: seven checks spend the hour's budget.
+        for _ in 0..<(PublicMapPolicy.hourlyCalls - 2) {
+            h.clock.advance(PlugCheckPolicy.cooldown + 1)
+            #expect(try await Self.check(h).outcome == "finished")
+        }
+        #expect(stub.count(.stations) == before + PublicMapPolicy.hourlyCalls - 1)
+        h.clock.advance(PlugCheckPolicy.cooldown + 1)
+        let spent = try await Self.check(h)
+        #expect(spent.note == PlugCheckNotes.budgetSpent)
+        #expect(stub.count(.stations) == before + PublicMapPolicy.hourlyCalls - 1, "no call past the budget")
+    }
+
+    @Test func duringARunTheBlockBackOffHolds() async throws {
+        let stub = S.stub(try S.phase("waiting-3"))
+        let h = try await Self.lapsedRun(stub, minutes: 3)
+        defer { h.cleanup() }
+        stub.setDefault(.stations, .http(403, body: StubBodies.dataDomeBlock))
+        let before = stub.count(.stations)
+        let blocked = try await Self.check(h)
+        #expect(blocked.outcome == "failed")
+        #expect(blocked.note == PlugCheckNotes.limited)
+        #expect(stub.count(.stations) == before + 1)
+        h.clock.advance(3 * 60)
+        let held = try await Self.check(h)
+        #expect(held.outcome == "finished")
+        #expect(held.note.hasPrefix(PlugCheckNotes.limitedShowing))
+        #expect(stub.count(.stations) == before + 1, "no call during the back-off")
+    }
+
     // MARK: - Through the API
 
     static func post(_ client: any TestClientProtocol, id: UUID) async throws -> (HTTPResponse.Status, String?) {
