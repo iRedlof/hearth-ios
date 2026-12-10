@@ -30,10 +30,11 @@ struct CpActionCall: Sendable {
         CpActionCall(action: .snooze, host: .portal, name: "snooze") { try await $0.snooze(seconds: seconds) }
     }
 
-    /// Still here (`yes`) or Done, for the offer's token. `fault`: a CHARGING_FAULT prompt.
-    static func answer(still: Bool, token: String, fault: Bool) -> CpActionCall {
+    /// Still here (`yes`) or Done, for the offer's token already made a path segment
+    /// (`pathSegment`). `fault`: a CHARGING_FAULT prompt.
+    static func answer(still: Bool, encodedToken: String, fault: Bool) -> CpActionCall {
         CpActionCall(action: still ? .still : .done, host: .portal, name: still ? "still here" : "done") {
-            try await $0.answerStill(yes: still, token: token, fault: fault)
+            try await $0.answerStill(yes: still, token: encodedToken, fault: fault)
         }
     }
 
@@ -63,19 +64,29 @@ struct CpActionCall: Sendable {
         case .snooze: return snooze(seconds: snoozeSeconds)
         case .unsnooze: return unsnooze
         case .still, .done:
-            guard let token = identity.token, isPathSafe(token) else { return nil }
-            return answer(still: action == .still, token: token, fault: identity.phase == "CHARGING_FAULT")
+            guard let token = identity.token.flatMap(pathSegment) else { return nil }
+            return answer(still: action == .still, encodedToken: token, fault: identity.phase == "CHARGING_FAULT")
         case .stop: return identity.sessionID.map { stop(sessionId: $0, udid: udid) }
         case .resume, .legacy: return nil
         }
     }
 
-    /// A token `CpClient` can put in a URL path unchanged: only unreserved characters, so the
-    /// request is the one the iPhone sends (it percent-encodes; these need none).
-    static func isPathSafe(_ token: String) -> Bool {
-        let unreserved = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_.~"))
-        return (1...512).contains(token.count)
-            && token.unicodeScalars.allSatisfy { $0.isASCII && unreserved.contains($0) }
+    /// The longest offer token put in a request path. ChargePoint's tokens are far shorter; the
+    /// bound only keeps a malformed reply from building an unreasonable URL.
+    static let maxTokenLength = 4096
+
+    /// `token` as one URL path segment, percent-encoded as the iPhone encodes it (`CpOwnedHTTP`'s
+    /// `cpPathComponent`: everything but letters, digits and `-_.~`; byte for byte for an ASCII
+    /// token, and a non-ASCII letter is encoded as UTF-8 too), so `CpClient`, which puts it in the
+    /// path as it is, sends the iPhone's own request. Nil when the
+    /// token is empty or longer than `maxTokenLength`: nothing is then sent.
+    ///
+    /// Incident 2026-12-09 (0.2.8): a check that refused any token needing encoding kept the
+    /// brain from reading a held spot's snoozes left, so the hold was never snoozed.
+    static func pathSegment(_ token: String) -> String? {
+        guard (1...maxTokenLength).contains(token.unicodeScalars.count) else { return nil }
+        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~")
+        return token.addingPercentEncoding(withAllowedCharacters: unreserved)
     }
 }
 

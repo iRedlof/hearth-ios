@@ -136,14 +136,16 @@ extension BrainRuntime {
 
     /// The snoozes left on a held offer (`get_notification_detail`), read once per offer. Nil when
     /// they could not be read (no usable token, or no good reply): that is remembered for the
-    /// offer too, so the read is not repeated at every reading.
+    /// offer too, so the read is not repeated at every reading. A 401 whose `lapse` signs in again
+    /// is read once more on the new session, as `lapse` promises its caller.
     private func readSnoozesLeft(for identity: CpObservedIdentity) async -> Int? {
         let key = identity.sameTargetKey
         if let kept = auto.snoozes, kept.target == key { return kept.value }
         var left: Int?
-        if let token = identity.token, CpActionCall.isPathSafe(token) {
-            let detail = await read(.snoozeDetail(offerToken: token))
-            if detail == .unauthorized { _ = await lapse(.portal) }
+        if let segment = identity.token.flatMap(CpActionCall.pathSegment) {
+            var detail = await read(.snoozeDetail(encodedToken: segment))
+            // One retry only: a second 401 is not signed in for again (the next map read decides).
+            if detail == .unauthorized, await lapse(.portal) { detail = await read(.snoozeDetail(encodedToken: segment)) }
             if case .ok(_, let body) = detail { left = cpSnoozesFrom(body) }
         }
         if left == nil { await log.info("Auto couldn't read the snoozes left for this hold; deciding without them") }
