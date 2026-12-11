@@ -464,9 +464,3 @@ struct FIFOGate {
         }
     }
 }
-
-/// The 0.2 name, kept only so the 0.2.16 Runtime track (`extension BrainRuntime`) merges without
-/// edits.
-/// TODO(PR #117 merge into feat/brain-multi-account): rename its `extension BrainRuntime` files and
-/// remove this alias.
-typealias BrainRuntime = AccountRuntime

@@ -126,6 +126,13 @@ extension AccountRuntime {
         }
     }
 
+    /// Tells the run's phone a note that is always sent (the run's lifecycle, `BrainLineAlert`):
+    /// an alert push, time-sensitive, as Android posts it on its urgent channel.
+    func pushNotice(_ content: CpAlertContent) async {
+        guard let record = runRecord, let device = await runPushDevice(record) else { return }
+        await tell(.alert(content, timeSensitive: true), device.deviceId)
+    }
+
     /// A Join from a phone the run is not tied to: the run is that phone's now. Another phone the
     /// run was pushing to has its activity ended at once, and is told why; the phone the run was
     /// already pushing to (a dashboard run) is only tied to it by id.

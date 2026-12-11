@@ -16,8 +16,9 @@ enum StubAutoBodies {
     }
 
     /// Accepted, waiting for the plug (`PENDING_PLUG_IN`) until `secondsLeft` after `now`.
-    static func held(now: Date, secondsLeft: Int, token: String = StubActionBodies.offerToken) -> String {
-        waitlist("PENDING_PLUG_IN", now: now, secondsLeft: secondsLeft, deviceId: 16_235_001, token: token)
+    static func held(now: Date, secondsLeft: Int, deviceId: Int64 = 16_235_001,
+                     token: String = StubActionBodies.offerToken) -> String {
+        waitlist("PENDING_PLUG_IN", now: now, secondsLeft: secondsLeft, deviceId: deviceId, token: token)
     }
 
     /// An offer at chargers outside the saved location.

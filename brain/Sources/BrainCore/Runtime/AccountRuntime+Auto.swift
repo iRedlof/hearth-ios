@@ -30,6 +30,7 @@ extension AccountRuntime {
         if let why = runOver(record, observation.identity, at: now) { return await finishRun(why) }
         // A restored run not yet borne out by a reading takes no step.
         guard auto.verifiedRun == record.startedAt else { return }
+        guard await trackLine(observation, started: record.startedAt, at: now) else { return }
         await autoStep(observation, at: now)
     }
 
@@ -238,16 +239,24 @@ extension AccountRuntime {
         switch outcome {
         case .finished:
             auto.unsent = nil
+            // Android's Snooze step: the snooze was sent from this phase (`CP_ACT_SNOOZE`).
+            let snoozed = if case .snooze = step { true } else { false }
             change = {
-                $0.with(run: cpRecordAutoFailure(cpMergeAutoResult(parked, $0.run, step, true), phase, deadline,
-                                                 AutoNotes.acted))
+                let next = $0.with(run: cpRecordAutoFailure(cpMergeAutoResult(parked, $0.run, step, true), phase, deadline,
+                                                            AutoNotes.acted))
+                return snoozed ? next.with(track: Self.snoozedFrom(next.track)) : next
             }
         case .failed(let note) where sent:
             auto.unsent = nil
             // The owner is told by the request's own alert (`tellOutcome`). An unconfirmed send keeps
             // its own reason, so turning Auto on again never clears it (`resumed`).
             let reason = note == ActionNotes.uncertain ? AutoNotes.uncertain : AutoNotes.noRetry
-            change = { $0.with(run: cpRecordAutoFailure($0.run, phase, deadline, reason)) }
+            // A snooze that may have reached ChargePoint was sent from this phase (`CP_ACT_SNOOZE`).
+            let snoozed = if case .snooze = step, note == ActionNotes.uncertain { true } else { false }
+            change = {
+                let next = $0.with(run: cpRecordAutoFailure($0.run, phase, deadline, reason))
+                return snoozed ? next.with(track: Self.snoozedFrom(next.track)) : next
+            }
         case .failed(let note):
             // Nothing reached ChargePoint (never sent, or refused with a 401): the offer was not
             // answered after all.
@@ -322,6 +331,20 @@ extension AccountRuntime {
         guard cpAlertAllowed(alert, prefs: settings.alerts.cpPrefs) else { return }
         let subjects = alertSubjects(auto.lastIdentity ?? identity)
         await pushAlert(alert, cpAlertContent(alert, who: subjects.who, by: subjects.by))
+    }
+
+    /// The track after a snooze sent from its phase (Android `lastAct = CP_ACT_SNOOZE`).
+    static func snoozedFrom(_ track: RunTrack) -> RunTrack {
+        var next = track
+        next.lastAct = CP_ACT_SNOOZE
+        return next
+    }
+
+    /// The track after a Leave was sent for the run (`CP_ACT_LEAVE`).
+    static func leftFrom(_ track: RunTrack) -> RunTrack {
+        var next = track
+        next.lastAct = CP_ACT_LEAVE
+        return next
     }
 
     static func charging(_ identity: CpObservedIdentity) -> Bool {
