@@ -22,6 +22,13 @@ final class CpReplyTap: @unchecked Sendable {
     /// (`CpActionDelivery.neverLeft`).
     var started: Bool { lock.withLock { handedOver } }
 
+    /// Whether the gate or the pause refused the call before it left (`CallNotSent`).
+    var refused: Bool { lock.withLock { notSent } }
+    /// Until when the gate's hold refused it (`GateRefusal.held`); nil otherwise.
+    var refusedUntil: Date? { lock.withLock { heldUntil } }
+    private var notSent = false
+    private var heldUntil: Date?
+
     /// `base` with the reply recorded. `cookie`, when given, replaces the request's `Cookie`
     /// header (an empty one removes it). Every request is sent on the lane its work chose
     /// (`CpLane.sending`). A call the gate or the account's pause refused (`CallNotSent`) never
@@ -36,7 +43,11 @@ final class CpReplyTap: @unchecked Sendable {
                 lock.withLock { recorded = (data, response) }
                 return (data, response)
             } catch let refused as any CallNotSent {
-                lock.withLock { handedOver = false }
+                lock.withLock {
+                    handedOver = false
+                    notSent = true
+                    if case .held(let until)? = refused as? GateRefusal { heldUntil = until }
+                }
                 throw refused
             }
         }

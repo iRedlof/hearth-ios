@@ -99,6 +99,11 @@ extension AccountRuntime {
         let result = await GateAct.$current.withValue(act) {
             await cpPasswordSignIn(credentials, udid: udid, transport: tap.wrapping(transport), jar: jar)
         }
+        // The gate (a hold that landed after the admission) or the pause refused the login call
+        // itself: it never left, so it is no attempt (not stamped against the hourly cap).
+        if tap.refused {
+            return await notAdmitted(attempt, until: tap.refusedUntil ?? clock.now() + ReadPolicy.mapEvery)
+        }
         if tap.started { await context.admission.recordSignIn(account: id, at: clock.now()) }
         let ms = cpElapsedMs(since: started)
         let now = clock.now()

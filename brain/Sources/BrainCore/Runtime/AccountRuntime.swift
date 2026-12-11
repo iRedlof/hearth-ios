@@ -327,16 +327,24 @@ public actor AccountRuntime {
     private func nextWake() -> Date {
         let now = clock.now()
         var due: [Date] = []
+        // Paused or dormant: no read and no sign-in runs (`step`), so neither deadline may pull the
+        // wake in (an overdue one would wake the loop every second for nothing).
+        let calling = !context.pause.isOn && !isDormant(at: now)
         if let schedule {
             due.append(schedule.nextPrune)
-            if session.isLive { due += [schedule.nextMap, schedule.nextAccount] }
+            // The sandbox reads only during a run (`ReadSchedule.idleReads`).
+            let reads = calling && session.isLive && (schedule.idleReads || runRecord != nil)
+            if reads { due += [schedule.nextMap, schedule.nextAccount] }
         }
         // A reading Auto has not seen yet (the re-read after its own step) is taken at once.
-        if auto.pending != nil { due.append(now) }
-        if let hold = signInState?.holdUntil {
-            due.append(hold)
-        } else if let timer = signInTimer {
-            due.append(timer)
+        if calling, auto.pending != nil { due.append(now) }
+        // The damaged-file hold's end (`endHoldIfDue`) and the timer are acted on only while calling.
+        if calling {
+            if let hold = signInState?.holdUntil {
+                due.append(hold)
+            } else if let timer = signInTimer {
+                due.append(timer)
+            }
         }
         let earliest = due.min() ?? now + ReadPolicy.mapEvery
         return min(max(earliest, now + ReadPolicy.shortestNap), now + ReadPolicy.mapEvery)

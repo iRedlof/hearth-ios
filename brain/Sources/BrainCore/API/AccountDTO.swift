@@ -8,7 +8,8 @@ import Hummingbird
 /// Which account a per-account route acts on.
 enum RouteScope: Sendable, Equatable {
     /// `/v1/{snapshot, …}`: the account bound first.
-    /// TODO(brain 0.3.1, plan Task 9 step 7: legacy routes): remove with those routes.
+    /// TODO(brain 0.3.1, plan Task 9 step 7: legacy routes): remove with those routes. They follow
+    /// the first-bound account, so an unlink or removal moves them (final review minor 5).
     case legacy
     /// `/v1/accounts/{id}/…` (admin).
     case account

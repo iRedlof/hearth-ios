@@ -108,7 +108,8 @@ public struct BrainAPI: Sendable {
         // Today's routes on the account bound first, the same on any account
         // by id (admin), and on the phone's own account (`X-Hearth-Install`).
         // TODO(brain 0.3.1, plan Task 9 step 7: legacy routes): remove this line once the phone uses
-        // /v1/phone/*.
+        // /v1/phone/*. Until then they follow "the account bound first" (the oldest boundAt): an
+        // unlink or a removal moves them to the next bound account, or to 409 not-bound.
         mountAccountRoutes(router, prefix: "/v1", scope: .legacy)
         mountAccountRoutes(router, prefix: "/v1/accounts/:id", scope: .account)
         mountAccountRoutes(router, prefix: "/v1/phone", scope: .phone)
@@ -144,7 +145,7 @@ public struct BrainAPI: Sendable {
             await self.onAccount(scope, request, context) { await self.changeSettings(request, $0) }
         }
         router.post("\(prefix)/push/register") { request, context in
-            await self.onAccount(scope, request, context) { await self.registerPush(request, $0) }
+            await self.onAccount(scope, request, context) { await self.registerPush(request, $0, scope: scope) }
         }
     }
 
@@ -211,6 +212,12 @@ public struct BrainAPI: Sendable {
         if BrainCommandKind.refusedWhilePaused.contains(kind), unit.pause.isOn {
             await log.info("Refused \(kind.rawValue) on \(unit.id.rawValue): the account is paused")
             return await refusal(.locked, .paused)
+        }
+        // A phone names only itself: a deviceId (where a run's pushes go) must be its install.
+        if scope == .phone, let device = parsed.command?.deviceId, let install = PhoneHeaders.install(request),
+           UUID(uuidString: device) != install {
+            await log.info("Refused \(kind.rawValue) from a phone: its deviceId is not its install id")
+            return await refusal(.badRequest, APIInput.phoneDeviceRule)
         }
         // Ruling M7: from a phone, turning watch-only off must say it was confirmed.
         if scope == .phone, kind == .watchOnlyOff, let install = PhoneHeaders.install(request),
@@ -413,11 +420,16 @@ public struct BrainAPI: Sendable {
 
     // MARK: - Pushes
 
-    private func registerPush(_ request: Request, _ unit: AccountUnit) async -> Response {
+    private func registerPush(_ request: Request, _ unit: AccountUnit, scope: RouteScope) async -> Response {
         let device: PushDevice
         switch await APIInput.pushRegistration(from: request, at: unit.runtime.clock.now()) {
         case .failure(let refused): return await refusal(refused.status, refused.message)
         case .success(let value): device = value
+        }
+        // A phone registers only itself: its deviceId must be its own install id.
+        if scope == .phone, UUID(uuidString: device.deviceId) != PhoneHeaders.install(request) {
+            await log.info("Refused a push registration from a phone: its deviceId is not its install id")
+            return await refusal(.badRequest, APIInput.phoneDeviceRule)
         }
         do {
             try await unit.runtime.pushes.register(device)

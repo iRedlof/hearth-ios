@@ -154,6 +154,19 @@ extension AccountRuntime {
                              : "The run is tied to \(PushDevice.label(phone)), which sent a Join")
     }
 
+    /// The phone `installId` left this account: a run tied to it has its Live Activity ended on
+    /// it (dismissed at once), and the account's push book forgets it (`PushCenter.forgetDevice`),
+    /// so nothing of this account reaches it any more. The run goes on, off the phone.
+    public func forgetPhone(_ installId: String) async {
+        let id = installId.lowercased()
+        var ending: CpLiveContent?
+        if let record = runRecord, (pushTrack.device ?? record.deviceId) == id {
+            if !pushTrack.endSent { ending = pushTrack.shown }
+            pushTrack = PushTrack(run: record.startedAt)
+        }
+        await pushes.forgetDevice(id, ending: ending)
+    }
+
     // MARK: - Helpers
 
     static let runMoved = CpAlertContent(title: "ChargePoint run moved",
