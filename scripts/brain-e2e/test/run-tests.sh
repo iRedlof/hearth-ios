@@ -68,7 +68,8 @@ start_real() { launch_fake "$1" ""; }
 
 launch_fake() { # launch_fake <scenario> <nonce or empty>
     stop_fake
-    CASE_DIR="$WORK/$1.$RANDOM"
+    # mktemp, not $RANDOM: a reused directory would hand back an old fake's port file.
+    CASE_DIR="$(mktemp -d "$WORK/$1.XXXXXX")"
     mkdir -p "$CASE_DIR/state" "$CASE_DIR/releases"
     REQUEST_LOG="$CASE_DIR/requests.jsonl"
     : >"$REQUEST_LOG"
@@ -326,7 +327,8 @@ expect "the refusal comes before any command" no_commands
 
 echo "- the written record passes brain-promote.sh --check (the promotion gate)"
 promotion_gate() { # promotion_gate <digest GHCR serves>: brain-promote.sh --check on the record
-    local gate="$WORK/gate.$RANDOM"
+    local gate
+    gate="$(mktemp -d "$WORK/gate.XXXXXX")"
     local rel
     mkdir -p "$gate/scripts" "$gate/ha/hearth_brain" "$gate/ha/hearth_brain_sandbox" "$gate/ha/releases" "$gate/bin"
     for rel in scripts/brain-promote.sh ha/hearth_brain_sandbox/config.yaml; do
