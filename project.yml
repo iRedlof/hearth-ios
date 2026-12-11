@@ -151,6 +151,8 @@ targets:
         CFBundleDisplayName: Hearth
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        # The pushed state is written only for the account linked on this build's brain instance.
+        HearthBrainInstance: "$(HEARTH_BRAIN_INSTANCE)"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).NotificationService"
@@ -164,6 +166,11 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.rohit.hearth.notifications
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: "YES"
+      configs:
+        Debug:
+          HEARTH_BRAIN_INSTANCE: sandbox
+        Release:
+          HEARTH_BRAIN_INSTANCE: production
 
   # DEBUG-only render harness (docs/RENDER-HARNESS.md): the UI walker that launches the app with
   # -demoHouse, drives the real UI and writes PNGs. Not a dependency of the app and not in the

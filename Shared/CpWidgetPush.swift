@@ -10,7 +10,7 @@ import HearthKit
 enum CpWidgetPushStore {
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpPush")
     private static let tokenKey = "cp.push.widgetToken"
-    private static let takesKey = "cp.push.brainTakesWidgetToken"
+    private static let takesPrefix = "cp.push.brainTakesWidgetToken"
     /// Posted (Darwin) when the extension kept a new token, so a running app registers it at once.
     static let changed = "com.rohit.hearth.cpWidgetPushTokenChanged"
 
@@ -28,15 +28,23 @@ enum CpWidgetPushStore {
                                              CFNotificationName(changed as CFString), nil, nil, true)
     }
 
-    /// The last brain snapshot said it takes a widget token.
-    static var brainTakesToken: Bool { defaults?.bool(forKey: takesKey) ?? false }
+    /// Per brain: this build's instance and the signed-in Home Assistant account's scope, so one
+    /// brain's answer never decides what another is sent.
+    private static func takesKey(scope: String) -> String {
+        "\(takesPrefix).\(HaBrainInstance.bundled.rawValue).\(scope)"
+    }
+
+    /// The last snapshot of this brain (for `scope`) said it takes a widget token.
+    static func brainTakesToken(scope: String) -> Bool { defaults?.bool(forKey: takesKey(scope: scope)) ?? false }
 
     /// After each brain snapshot read (app and widget): what it said; a change asks the app to
     /// register again, so a brain upgraded to 0.3.2 hears the token without waiting a day.
     static func noteBrain(_ snapshot: Data) {
+        guard let scope = HaConfigStore.context()?.scope else { return }
         let takes = CpBrainViewDecoder.takesWidgetToken(snapshot)
-        guard let defaults, defaults.bool(forKey: takesKey) != takes else { return }
-        defaults.set(takes, forKey: takesKey)
+        let key = takesKey(scope: scope)
+        guard let defaults, defaults.bool(forKey: key) != takes else { return }
+        defaults.set(takes, forKey: key)
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                              CFNotificationName(changed as CFString), nil, nil, true)
     }

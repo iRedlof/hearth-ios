@@ -19,7 +19,7 @@ enum CpPushCenter {
     private static let sentKey = "cp.push.sentRecord"
     /// The account this install is linked to on this build's brain (`instance|accountId`), as
     /// Settings last read it: part of what a registration went to (`CpPushDestination`).
-    private static let linkKey = "cp.push.linkedAccount"
+    private static let linkKey = HearthAppGroup.linkedAccountKey
 
     static let registrar = CpPushRegistrar(
         context: { context() }, send: { await register($0) }, sent: loadSent(), rememberSent: { saveSent($0) },
@@ -159,7 +159,7 @@ enum CpPushCenter {
                              environment: CpPushIdentity.environment, scope: ha.scope,
                              instance: .bundled, account: linkedAccount(),
                              sendsActivityStart: CpBrainViewCache.current()?.liveUpdatedAt != nil,
-                             takesWidgetToken: CpWidgetPushStore.brainTakesToken)
+                             takesWidgetToken: CpWidgetPushStore.brainTakesToken(scope: ha.scope))
     }
 
     private static func register(_ registration: CpPushRegistration) async -> CpPushSendOutcome {
@@ -206,15 +206,16 @@ enum CpPushCenter {
         guard defaults?.string(forKey: linkKey) != value else { return }
         if let value { defaults?.set(value, forKey: linkKey) } else { defaults?.removeObject(forKey: linkKey) }
         logger.notice("push: account link \(value == nil ? "cleared" : "changed", privacy: .public)")
-        guard value != nil else { return }
+        guard value != nil else {
+            Task { await registrar.unlinked() }
+            return
+        }
         Task { await registrar.linkChanged() }
     }
 
     private static func linkedAccount() -> String? {
-        guard let value = UserDefaults(suiteName: HaConfigStore.appGroup)?.string(forKey: linkKey) else { return nil }
-        let parts = value.split(separator: "|", maxSplits: 1).map(String.init)
-        guard parts.count == 2, parts[0] == HaBrainInstance.bundled.rawValue else { return nil }
-        return parts[1]
+        CpBrainPushedState.linkedAccount(UserDefaults(suiteName: HaConfigStore.appGroup)?.string(forKey: linkKey),
+                                         instance: .bundled)
     }
 
     // MARK: - Settings
