@@ -235,16 +235,26 @@ public enum CpLiveLocalStamp: Equatable, Sendable {
 ///   written again with a stale date) half a second after it, so it is never equal to the update
 ///   it marks (ActivityKit may treat an equal timestamp as old) and still older than the brain's
 ///   next state (whole seconds, strictly later);
-/// - phone-mode content over content the brain stamped (a move out of brain mode): now, or just
-///   after the brain's time when the brain's clock runs ahead, so the write is never obsolete;
+/// - phone-mode content over content the brain stamped (a move out of brain mode), or after any
+///   earlier stamped write (`lastStamp`, the last time this activity was stamped with): now, or
+///   just after the later of the two when it runs ahead of the phone's clock, so neither the
+///   first write nor the ones after it (ends included) is ever obsolete;
 /// - `canTimestamp` false (iOS 17.0–17.1): brain content on an activity the brain can push to
 ///   (`pushUpdated`) is skipped; anything else goes out unstamped.
-public func cpLiveLocalStamp(_ content: CpLiveContent, shown: CpLiveContent?, now: Date, staleMark: Bool = false,
-                             canTimestamp: Bool, pushUpdated: Bool) -> CpLiveLocalStamp {
+/// - after the phone's own start of the activity (`localStart`, `Activity.request`, which
+///   ActivityKit stamps with the phone's clock): brain content is stamped no earlier than a second
+///   after that start, else it is obsolete (Lane 4, Simulator). The brain's first push to a new
+///   activity is already at least that late, and an equal timestamp is not obsolete.
+public func cpLiveLocalStamp(_ content: CpLiveContent, shown: CpLiveContent?, lastStamp: Date? = nil,
+                             localStart: Date? = nil, now: Date, staleMark: Bool = false, canTimestamp: Bool,
+                             pushUpdated: Bool) -> CpLiveLocalStamp {
     guard canTimestamp else { return content.updatedAt != nil && pushUpdated ? .skip : .now }
-    if let time = content.updatedAt { return .at(staleMark ? time.addingTimeInterval(0.5) : time) }
-    if let brain = shown?.updatedAt { return .at(max(now, brain.addingTimeInterval(1))) }
-    return .now
+    if let time = content.updatedAt {
+        let brain = staleMark ? time.addingTimeInterval(0.5) : time
+        return .at(localStart.map { max(brain, $0.addingTimeInterval(1)) } ?? brain)
+    }
+    guard let latest = [shown?.updatedAt, lastStamp].compactMap({ $0 }).max() else { return .now }
+    return .at(max(now, latest.addingTimeInterval(1)))
 }
 
 public extension CpLiveContent {

@@ -163,4 +163,49 @@ import Testing
         let phone = try Self.shown("WAITING", updatedAt: nil)
         #expect(cpLiveLocalStamp(phone, shown: brain, now: Self.now, canTimestamp: false, pushUpdated: true) == .now)
     }
+
+    /// Re-review of #146: the first phone-mode write over brain content was stamped after the
+    /// brain's time; the second, over that phone content (no brain time), went out unstamped, at
+    /// the phone's now, older than that stamp, and was dropped as obsolete. The last local stamp is
+    /// kept, and every later write is after it, ends included.
+    @Test func aSecondPhoneModeWriteIsLaterThanTheLastStamp() throws {
+        let phone = try Self.shown("WAITING", updatedAt: nil)
+        let brainAhead = try Self.shown("PENDING_PLUG_IN", updatedAt: Self.now.addingTimeInterval(40))
+        let first = cpLiveLocalStamp(phone, shown: brainAhead, now: Self.now, canTimestamp: true, pushUpdated: true)
+        #expect(first == .at(Self.now.addingTimeInterval(41)))
+        let later = Self.now.addingTimeInterval(2)
+        #expect(cpLiveLocalStamp(phone, shown: phone, lastStamp: Self.now.addingTimeInterval(41), now: later,
+                                 canTimestamp: true, pushUpdated: true) == .at(Self.now.addingTimeInterval(42)))
+        // Once the phone's clock has passed the last stamp, its now is later.
+        let past = Self.now.addingTimeInterval(90)
+        #expect(cpLiveLocalStamp(phone, shown: phone, lastStamp: Self.now.addingTimeInterval(41), now: past,
+                                 canTimestamp: true, pushUpdated: true) == .at(past))
+        // The later of the brain's time and the last stamp decides.
+        #expect(cpLiveLocalStamp(phone, shown: brainAhead, lastStamp: Self.now.addingTimeInterval(60), now: Self.now,
+                                 canTimestamp: true, pushUpdated: true) == .at(Self.now.addingTimeInterval(61)))
+        // Phone mode throughout, nothing stamped: as before.
+        #expect(cpLiveLocalStamp(phone, shown: phone, lastStamp: nil, now: Self.now, canTimestamp: true,
+                                 pushUpdated: false) == .now)
+    }
+
+    /// Lane 4, on the Simulator: on an activity the phone started (`Activity.request`, stamped with
+    /// the phone's clock), a local update stamped with an older brain time is "Event is obsolete".
+    /// Every local write of brain content is stamped `max(brain time, local start + 1)`. Safe: the
+    /// brain's first push to a new activity is already `>= phone start + 1`, and an equal
+    /// timestamp is not obsolete.
+    @Test func brainContentAfterALocalStartIsLaterThanTheStart() throws {
+        let content = try Self.shown("PENDING_PLUG_IN", updatedAt: Self.u2)
+        let start = Self.u2.addingTimeInterval(3.4)
+        #expect(cpLiveLocalStamp(content, shown: content, localStart: start, now: Self.now, canTimestamp: true,
+                                 pushUpdated: true) == .at(start.addingTimeInterval(1)))
+        #expect(cpLiveLocalStamp(content, shown: content, localStart: start, now: Self.now, staleMark: true,
+                                 canTimestamp: true, pushUpdated: true) == .at(start.addingTimeInterval(1)),
+                "a stale mark too")
+        // A brain time already after the start: as before.
+        let early = Self.u2.addingTimeInterval(-10)
+        #expect(cpLiveLocalStamp(content, shown: content, localStart: early, now: Self.now, canTimestamp: true,
+                                 pushUpdated: true) == .at(Self.u2))
+        #expect(cpLiveLocalStamp(content, shown: content, localStart: early, now: Self.now, staleMark: true,
+                                 canTimestamp: true, pushUpdated: true) == .at(Self.u2.addingTimeInterval(0.5)))
+    }
 }
