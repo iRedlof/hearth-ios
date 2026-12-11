@@ -53,8 +53,23 @@ import Testing
     @Test func aBumpIsLaterThanThePhonesStart() {
         var revision = LiveRevision()
         _ = revision.stamp(Self.content, at: t0)
-        #expect(revision.bump(at: t0, after: t0 + 10.3) == t0 + 12, "ceil(start) + 1")
-        #expect(revision.bump(at: t0, after: t0 - 30) == t0 + 13, "an earlier start changes nothing")
+        #expect(revision.bump(at: t0, after: t0 + 10.3) == t0 + 13, "ceil(start) + 2")
+        #expect(revision.bump(at: t0, after: t0 - 30) == t0 + 14, "an earlier start changes nothing")
+    }
+
+    /// Review of #150: the phone stamps its confirm steps on an activity it started in a band from
+    /// `start + 1` to `start + 1.49` (`cpLiveLocalWrite`). The brain's first push to that activity is
+    /// strictly later than all of it, so it is never obsolete; here the start is 40 s after the state.
+    @Test func theFirstPushToAPhoneStartedActivityIsAboveEveryStepThePhoneStamped() {
+        var revision = LiveRevision()
+        let state = revision.stamp(Self.content, at: t0)
+        for fraction in [0.0, 0.01, 0.5, 0.99] {
+            var copy = revision
+            let start = state + 40 + fraction
+            let push = copy.bump(at: state + 41, after: start)
+            let lastStep = start + 1 + 0.49
+            #expect(push > lastStep, "start + \(40 + fraction): push \(push.timeIntervalSince(state)) > \(lastStep.timeIntervalSince(state))")
+        }
     }
 
     /// After a restart the next time is later than the one kept in run.json, even one ahead of the clock.

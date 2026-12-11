@@ -160,6 +160,49 @@ enum CpLiveActivityController {
         if inExtension { CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .markedStale, at: now, activitiesSeen: seen)) }
     }
 
+    /// A key's confirm step opened (`record`) or closed (`nil`, with the closing step's `token`) on
+    /// the activity. The step rides in the content (`CpLiveContent.pendingStep`, stale at its
+    /// expiry), drawn on the newest content there is: the store is read again and older content than
+    /// is showing is never sent (`cpLiveStepContent`). It goes out through `write`, stamped after the
+    /// brain's time of that state (`cpLiveLocalWrite`), under the sync gate. A step whose target is
+    /// no longer the one shown is closed instead.
+    static func drawStep(_ record: CpPendingConfirm?, closing token: String? = nil) async {
+        guard enabledHere, !inExtension else { return }
+        await CpLiveSyncGate.shared.run { await drawStepNow(record, closing: token) }
+    }
+
+    private static func drawStepNow(_ record: CpPendingConfirm?, closing token: String?) async {
+        guard let live = showing else { return }
+        let shown = live.content.state
+        // A close only closes its own step: a newer step, or one a push already closed, is left.
+        if record == nil, shown.pendingStep?.token != token { return }
+        let step = record.map { CpLiveStep(kind: $0.kind.rawValue, token: $0.token) }
+        let next = cpLiveStepContent(shown: shown, stored: storedContent(accountName: live.attributes.accountName),
+                                     step: step, origin: record?.origin, until: record?.expiresAt)
+        if record != nil, next.pendingStep == nil {
+            log.notice("Live Activity step not drawn: the card changed under it")
+            CpPendingConfirmStore.clear(.liveActivity)
+        }
+        guard next != shown else { return }
+        if record != nil, cpLiveLocalWrite(next, over: shown, localStart: CpLiveStartTimes.time(live.id)) == .refused {
+            // No room left in this state's step band: the key stays as drawn until the brain's next push.
+            log.notice("Live Activity step not opened: this brain state's step writes are used up")
+            CpPendingConfirmStore.clear(.liveActivity)
+            return
+        }
+        await write(live, next, staleDate: next.activityStaleDate)
+    }
+
+    /// The content the store holds now for this activity's account; nil when it holds none to draw.
+    private static func storedContent(accountName: String?) -> CpLiveContent? {
+        guard case .read(let read)? = try? source(now: Date()),   // no state: the shown content is the newest
+              read.accountName == accountName else { return nil }
+        return cpLiveContent(read.state, origin: read.origin, checkedAt: read.checkedAt, updatedAt: read.updatedAt)
+    }
+
+    /// The target the activity's keys carry now; nil without an activity.
+    static var shownOrigin: String? { enabledHere ? showing?.content.state.origin : nil }
+
     /// Sends `content`, then reads the store once more: if the other process committed a newer read
     /// meanwhile (its update may have landed first and this one over it), sends that once. No loop.
     private static func update(_ live: Activity<CpLiveActivityAttributes>, with content: CpLiveContent,
@@ -191,10 +234,21 @@ enum CpLiveActivityController {
     /// the Simulator: `liveactivitiesd` "Event is obsolete for activity"). Phone mode over brain
     /// content is stamped after the brain's time; before iOS 17.2 brain content on an activity the
     /// brain pushes to is left to the brain.
+    ///
+    /// Over a shown confirm step, or to open or close one, a write of the same brain state is
+    /// stamped in that state's step band, `[B, B + 0.49]` after #151's local stamp `B`
+    /// (`cpLiveLocalWrite`), so ActivityKit takes it and the brain's next push still replaces it.
     private static func write(_ live: Activity<CpLiveActivityAttributes>, _ content: CpLiveContent,
                               staleDate: Date?, alert: AlertConfiguration? = nil, staleMark: Bool = false) async {
+        let planned = cpLiveLocalWrite(content, over: live.content.state, localStart: CpLiveStartTimes.time(live.id))
+        guard let content = planned.content else {
+            log.notice("Live Activity step not opened: this brain state's step writes are used up")
+            return
+        }
         let state = ActivityContent(state: content, staleDate: staleDate)
-        switch stamp(live, content, staleMark: staleMark) {
+        var how = stamp(live, content, staleMark: staleMark)
+        if let stepStamp = planned.stamp, case .at = how { how = .at(stepStamp) }
+        switch how {
         case .skip:
             log.notice("Live Activity local update skipped: before iOS 17.2 it cannot be stamped; the brain pushes it")
         case .now:

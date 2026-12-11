@@ -10,7 +10,7 @@ import HearthKit
 struct CpLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: CpLiveActivityAttributes.self) { context in
-            CpLiveLockScreenView(content: context.state, accountName: context.attributes.accountName)
+            CpLiveLockScreenView(content: Self.drawn(context), accountName: context.attributes.accountName)
                 .activityBackgroundTint(Color(argb: BeaconSurfaceColors.graphiteARGB))
                 .activitySystemActionForegroundColor(CpLiveIsland.orange)
                 .widgetURL(cpDetailsLink)
@@ -18,7 +18,7 @@ struct CpLiveActivityWidget: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { CpLiveExpandedLeading(content: context.state) }
                 DynamicIslandExpandedRegion(.trailing) { CpLiveExpandedTrailing(content: context.state) }
-                DynamicIslandExpandedRegion(.bottom) { CpLiveExpandedBottom(content: context.state) }
+                DynamicIslandExpandedRegion(.bottom) { CpLiveExpandedBottom(content: Self.drawn(context)) }
             } compactLeading: {
                 CpLiveCompactLeading(content: context.state)
             } compactTrailing: {
@@ -29,5 +29,12 @@ struct CpLiveActivityWidget: Widget {
             .keylineTint(CpLiveIsland.orange)
             .widgetURL(cpDetailsLink)
         }
+    }
+
+    /// The content to draw: a key's confirm step only while the activity is not stale. A step makes
+    /// the activity stale when it runs out (`CpLiveContent.stepUntil`), so it reverts to the keys at
+    /// its time with no update and the app suspended.
+    private static func drawn(_ context: ActivityViewContext<CpLiveActivityAttributes>) -> CpLiveContent {
+        context.isStale ? context.state.withoutStep : context.state
     }
 }

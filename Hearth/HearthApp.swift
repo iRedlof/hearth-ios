@@ -368,7 +368,7 @@ struct ContentView: View {
                     guard presentedSheet?.id == sheet.id else { return }
                     presentedSheet = nil
                     guard let step, !inertTabs else { return }
-                    Task { await CpCardSource.send(step, origin: request.origin) }
+                    Task { await CpCardSource.send(step, origin: request.origin, via: .widget) }
                 }
                 .id(sheet.id)
             case .chargePointDetails(_):
@@ -700,6 +700,16 @@ struct ContentView: View {
                 let context = CpConfirmContext(site: "Amazon Day 1", address: "2121 7th Ave, Seattle, WA",
                                                chargers: 43, snoozesLeft: 1, autoArmed: false, charger: "SEA41-29")
                 presentedSheet = .chargePointConfirm(request, cpConfirmContent(request, context: context, now: Date()), UUID())
+            }
+        } else if let index = args.firstIndex(of: "-cpWidgetStep"), index + 1 < args.count {
+            // Render harness: `-cpWidgetStep <kind>[:<auto mode>]` opens that key's step on the
+            // home-screen widget, as its first tap would, for states the sandbox can't safely reach;
+            // its answer sends nothing (the fixture origin matches no card).
+            let parts = args[index + 1].split(separator: ":").map(String.init)
+            if let request = cpConfirmIntentRequest(kind: parts[0], origin: "render-fixture",
+                                                    autoMode: parts.count > 1 ? parts[1] : ""),
+               CpPendingConfirmStore.open(request, on: .widget) != nil {
+                CpPendingConfirmStore.reloadWidget()
             }
         } else if args.contains("-devicePicks") {
             presentedSheet = .devicePicks(UUID())

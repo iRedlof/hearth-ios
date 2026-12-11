@@ -1,59 +1,10 @@
 import SwiftUI
-import os
 import HearthKit
 
-/// The ChargePoint card as it stands when a widget link opens Hearth: the brain's in brain mode,
-/// else the phone's own store. Read once, when the sheet opens.
-@MainActor enum CpCardSource {
-    struct Card {
-        let display: CpSnapshot
-        let state: CpState?
-        let location: CpLocation?
-        let autoArmed: Bool
-        let acceptMode: CpAcceptMode?
-    }
-
-    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpWidgetSheets")
-
-    static func current(now: Date = .now) -> Card? {
-        if CpBrainModeCache.runsChargePoint {
-            guard let record = CpBrainViewCache.current() else { return nil }
-            return Card(display: record.display, state: record.state, location: record.state?.location,
-                        autoArmed: record.state?.autoOn ?? record.display.autoOn, acceptMode: record.acceptMode)
-        }
-        do {
-            let stored = try CpSessionStore.context()
-            return Card(display: try stored.displaySnapshot(now: now), state: try stored.viewState,
-                        location: stored.location, autoArmed: stored.run.armed, acceptMode: nil)
-        } catch {
-            logger.error("ChargePoint card not read for a sheet: \(error.localizedDescription, privacy: .private)")
-            return nil
-        }
-    }
-
-    /// The sheet's words about the site and the run; a card that can't be read says "ChargePoint".
-    static func confirmContext(_ card: Card?) -> CpConfirmContext {
-        CpConfirmContext(site: card?.location?.title ?? card?.display.site ?? "ChargePoint",
-                         address: card?.location?.fullAddress ?? "",
-                         chargers: card?.location?.deviceIds.count ?? 0,
-                         snoozesLeft: card?.state?.snoozesLeft, autoArmed: card?.autoArmed ?? false,
-                         charger: card?.display.goTo, acceptMode: card?.acceptMode)
-    }
-
-    /// Sends the sheet's answer with the origin the key was drawn with; the runtime (or the
-    /// brain) refuses it when the card has changed since. Every sheet opens from a widget key.
-    static func send(_ step: CpConfirmStep, origin: String) async {
-        switch step {
-        case .perform(let name, let minutes):
-            await CpWidgetOperation.perform(name, origin: origin, snoozeMinutes: minutes, via: .widget)
-        case .setAuto(let mode):
-            await CpWidgetOperation.setAuto(mode.rawValue, origin: origin, via: .widget)
-        }
-    }
-}
-
-/// Android's ChargePoint confirm and picker sheet (`ChargePointConfirmActivity`), opened from a
-/// widget key: the question, what it means, and its answers. Nothing is sent until one is chosen.
+/// Android's ChargePoint confirm and picker sheet (`ChargePointConfirmActivity`), opened by a
+/// `hearth://chargepoint/<kind>` link (the widget's keys now ask in the widget itself,
+/// `CpConfirmStepView`): the question, what it means, and its answers. Nothing is sent until one is
+/// chosen.
 struct CpConfirmSheet: View {
     let content: CpConfirmContent
     /// The chosen answer; nil when cancelled.

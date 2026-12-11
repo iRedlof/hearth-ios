@@ -222,7 +222,7 @@ public struct CpBeaconView: View {
         .background(ink.opacity(0.14), in: Capsule())
     }
 
-    /// The pill asks first, as Android's does: "Start / Resume / Stop auto-run?" in Hearth.
+    /// The pill asks first, as Android's does: "Start / Resume / Stop auto-run?", in the widget.
     @ViewBuilder private var autoPill: some View {
         let route = cpAutoPillRoute(snap, origin: hasKeyOrigin ? keyOrigin : "", brainMode: CpBrainModeCache.runsChargePoint)
         if route == .off {
@@ -237,11 +237,12 @@ public struct CpBeaconView: View {
         }
     }
 
-    /// One key, wired as Android's widget wires it (`cpKeyRoute`): a key Android confirms opens
-    /// Hearth's sheet; Keep charging and I'm done act at once; a key that is off is only drawn.
+    /// One key, wired as Android's widget wires it (`cpKeyRoute`): a key Android confirms opens its
+    /// confirm or choice step in the widget itself (`CpConfirmOpenIntent`, never the app); Keep
+    /// charging and I'm done act at once; a key that is off is only drawn.
     @ViewBuilder private func routed(_ route: CpKeyRoute, @ViewBuilder label: () -> some View) -> some View {
         switch route {
-        case .confirm(let url): Link(destination: url) { label() }
+        case .confirm(let request): Button(intent: CpConfirmOpenIntent(request)) { label() }.buttonStyle(.plain)
         case .command(let command):
             Button(intent: CpCommandIntent(command, origin: keyOrigin)) { label() }.buttonStyle(.plain)
         case .openApp:
@@ -424,7 +425,7 @@ public struct CpBeaconView: View {
     private static let actionTitles = ["Open": cpOpenAppKeyLabel, "Sign in": "Sign in to ChargePoint"]
 
     /// The primary key (`cpPrimaryKeyRoute`): Join opens Android's "Join & auto-run / Just join"
-    /// sheet; Sign in and Choose location open ChargePoint's setup, or in brain mode the Hearth
+    /// step; Sign in and Choose location open ChargePoint's setup, or in brain mode the Hearth
     /// Brain page; Open goes to ChargePoint's app.
     private var actionButton: some View {
         let route = cpPrimaryKeyRoute(snap, origin: hasKeyOrigin ? keyOrigin : "", brainMode: CpBrainModeCache.runsChargePoint)

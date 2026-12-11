@@ -226,15 +226,29 @@ struct CpLiveAutoPill: View {
 /// key beside a quiet one (`CpLiveIslandKey`).
 enum CpLiveKeyStyle { case card, island }
 
-/// The activity's keys, in ChargePoint's orange. Each runs the existing command path.
+/// The activity's keys, in ChargePoint's orange. Accept, Snooze and Leave ask first, in the row
+/// itself: the first tap puts the key's step into the activity's content (`CpLiveContent.pendingStep`)
+/// and the row draws it ("Not yet / Accept", "10 min / 30 min / 60 min / Cancel", "Cancel / Leave");
+/// only a tap there sends the command, through the existing command path, to the target the key was
+/// drawn with. The app never opens. A stale activity is drawn without its step (the step's time ran
+/// out: `CpLiveActivityWidget`), and a step whose key has gone is not drawn.
 struct CpLiveKeyRow: View {
     let content: CpLiveContent
     var style: CpLiveKeyStyle = .card
 
+    private var step: (token: String, buttons: [CpPendingConfirmButton])? {
+        guard let kind = content.pendingStep?.kind, content.keys.contains(where: { $0.command == kind }) else { return nil }
+        return cpLiveStepButtons(content)
+    }
+
     var body: some View {
         HStack(spacing: PanelMetrics.keySpacing) {
-            ForEach(Array(content.keys.enumerated()), id: \.element.command) { index, key in
-                button(key, main: index == 0)
+            if let step {
+                ForEach(step.buttons, id: \.title) { stepButton($0, token: step.token) }
+            } else {
+                ForEach(Array(content.keys.enumerated()), id: \.element.command) { index, key in
+                    button(key, main: index == 0)
+                }
             }
         }
     }
@@ -248,16 +262,34 @@ struct CpLiveKeyRow: View {
 
     @ViewBuilder private func button(_ key: CpLiveKey, main: Bool) -> some View {
         let label = face(key, main: main)
-        switch key.command {
-        case "accept":
-            Button(intent: CpLiveAcceptIntent(origin: content.origin)) { label }.buttonStyle(.plain)
-        case "snooze":
-            Button(intent: CpLiveSnoozeIntent(origin: content.origin)) { label }.buttonStyle(.plain)
-        case "leave":
-            Button(intent: CpLiveLeaveIntent(origin: content.origin)) { label }.buttonStyle(.plain)
-        default:
+        if let kind = Self.asks[key.command] {
+            Button(intent: CpLiveConfirmOpenIntent(kind, origin: content.origin)) { label }.buttonStyle(.plain)
+        } else {
             Link(destination: URL(string: "chargepoint://")!) { label }
                 .accessibilityLabel(cpOpenAppKeySpokenLabel)
+        }
+    }
+
+    /// The keys that ask first, by the step each opens; Open app goes straight to ChargePoint.
+    private static let asks: [String: CpConfirmKind] = ["accept": .accept, "snooze": .snooze, "leave": .leave]
+
+    /// A step's button in the row's style: on the island the choice is the filled key and Cancel
+    /// (Not yet) the quiet one; on the card, the widget's step keys (`CpConfirmStepKey`).
+    @ViewBuilder private func stepFace(_ button: CpPendingConfirmButton) -> some View {
+        switch style {
+        case .card: CpConfirmStepKey(button: button)
+        case .island: CpLiveIslandKey(title: button.title, main: button.isChoice)
+        }
+    }
+
+    @ViewBuilder private func stepButton(_ button: CpPendingConfirmButton, token: String) -> some View {
+        if button.isChoice {
+            Button(intent: CpConfirmAnswerIntent(.liveActivity, token: token, answer: button.answer)) {
+                stepFace(button)
+            }
+            .buttonStyle(.plain)
+        } else {
+            Button(intent: CpLiveConfirmCancelIntent(token: token)) { stepFace(button) }.buttonStyle(.plain)
         }
     }
 }
