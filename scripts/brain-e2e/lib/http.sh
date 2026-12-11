@@ -3,7 +3,9 @@
 # brain-e2e HTTP: the only functions that make a network call.
 #
 # - sandbox_call: a hearth_brain view under /api/hearth_brain/sandbox/ (INSTANCE is a constant).
-# - production_brain_read: GET /api/hearth_brain/production/admin/brain, nothing else, ever.
+# - production_brain_read: GET /api/hearth_brain/production/admin/brain, and
+#   production_snapshot_read: GET /api/hearth_brain/production/snapshot (its legacy snapshot, for
+#   a 0.2.x production with no admin/brain). Production gets nothing else, ever.
 # - sandbox_logs: the sandbox add-on's log (Supervisor, through HA).
 # - sandbox_addon_info: the sandbox add-on's Supervisor info (websocket supervisor/api, GET).
 # - registry_digest: GHCR's digest for the image tag, as brain-promote.sh reads it (no HA token).
@@ -59,10 +61,17 @@ sandbox_call() {
     _ha_request "$method" "/api/hearth_brain/$INSTANCE/$sub" "${3:-}" "${4:-}"
 }
 
-# production_brain_read: the one production call (check 11). It takes no arguments on purpose.
+# production_brain_read and production_snapshot_read: the only production calls, both GETs of
+# one constant path. They take no arguments on purpose. The snapshot is read with no `client`, so
+# production records no reader.
 production_brain_read() {
     [ $# -eq 0 ] || refuse "$EXIT_USAGE" "production_brain_read takes no arguments"
     _ha_request GET "/api/hearth_brain/production/admin/brain"
+}
+
+production_snapshot_read() {
+    [ $# -eq 0 ] || refuse "$EXIT_USAGE" "production_snapshot_read takes no arguments"
+    _ha_request GET "/api/hearth_brain/production/snapshot"
 }
 
 sandbox_logs() {

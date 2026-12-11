@@ -7,8 +7,10 @@
 # It refuses, before any call, every other instance (there is no option that targets production),
 # a third run within an hour, and any run while an earlier DataDome hold lasts. Before the first
 # check, the sandbox's own GET /api/hearth_brain/sandbox/admin/brain must answer role "sandbox".
-# Production is read once before and once after (GET …/production/admin/brain, check 11) and is
-# never written to.
+# Production is only read, never written to: GET …/production/admin/brain before and after (check
+# 11), and GET …/production/snapshot, its legacy snapshot, before the run, between checks and before
+# every ChargePoint-touching command. A production sign-in hold or DataDome block stops the run
+# (exit 69), as a sandbox hold does (lib/production.sh).
 #
 # Checks, in order (a failure skips the rest except 10 and 11):
 #   1 health-version         2 account-is-test       3 isolation-not-bound   4 sign-in-state
@@ -45,6 +47,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$E2E_DIR/lib/http.sh"
 . "$E2E_DIR/lib/brain.sh"
 . "$E2E_DIR/lib/record.sh"
+. "$E2E_DIR/lib/production.sh"
 . "$E2E_DIR/checks/01-health-version.sh"
 . "$E2E_DIR/checks/02-account-is-test.sh"
 . "$E2E_DIR/checks/03-isolation-not-bound.sh"
@@ -91,6 +94,14 @@ run_checks() { # run_checks <results file>
             continue
         fi
         CHECK_PROBLEM=""
+        # Between steps: production must still show no hold (a hold exits 69 here).
+        if ! guard_production; then
+            say "  FAIL  $name: $PRODUCTION_PROBLEM"
+            printf '%s failed\n' "$name" >>"$results"
+            skipping=1
+            failed=1
+            continue
+        fi
         if "$fn"; then
             say "  pass  $name"
             printf '%s passed\n' "$name" >>"$results"

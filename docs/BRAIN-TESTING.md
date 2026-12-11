@@ -26,11 +26,34 @@ All automated, Simulator and agent testing of the brain targets the **sandbox** 
    given time to settle, and the place it took is then left. If that can't be done, or the line
    state can't be seen, the script says `ATTENTION` and you fix it on `/dashboard/brain-sandbox`.
 
+**Production's holds stop the sandbox run, too.** Production and the sandbox share the home IP.
+While production still runs 0.2.x (Task 9 steps 2–5) it has no `GET /v1/brain`, so the
+integration's cross-instance DataDome relay can't pass production's holds to the sandbox. So the
+script reads production's legacy snapshot (`GET …/production/snapshot`, read-only, with no
+`client`, so no reader is recorded). It does this before the run, between checks and before every
+step that makes ChargePoint calls. It stops (exit 69, with the hold marker, as for a sandbox hold)
+when production shows any of these:
+
+- sign-in health `blocked` or `capped`;
+- a `signInHeldUntil` still ahead (or unreadable);
+- an alert naming DataDome;
+- a request in the last 2 hours whose note names DataDome;
+- an IP hold.
+
+If that snapshot can't be read, the run doesn't start (exit 1).
+
+**Runs are pinned to one host.** The hourly limit, the lock and the DataDome hold marker live on
+the machine that runs the script (`~/.local/state/hearth/brain-e2e`). A second machine knows
+nothing of them. Run the live E2E from one host only (the owner's Mac), never from winbox, CI or a
+second Mac as well. The fake-HA tests are the exception: they never reach a real HA, so they run
+anywhere.
+
 Production is unreachable from the script by construction. The instance is a constant, and
 `--instance` or `BRAIN_E2E_INSTANCE` naming anything but `sandbox` is refused (exit 64). Before the
 first check, the sandbox's own `GET …/sandbox/admin/brain` must answer `role: "sandbox"` (else
-exit 65). The only production call is a `GET …/production/admin/brain`, before and after the run
-(check 11).
+exit 65). Production is only ever read, through two constant GETs: `…/production/admin/brain`,
+before and after the run (check 11; on 0.2.x the legacy snapshot's sign-in counts stand in), and
+`…/production/snapshot` (the hold guard above).
 
 ## Running the live E2E
 
@@ -150,6 +173,9 @@ the script:
   sign-in is rejected, capped or blocked;
 - never sends the HA token to a websocket that redirected, or through a proxy;
 - gives a loopback server that isn't the fake every real-mode guard;
+- stops (69) on a production sign-in hold or DataDome block, at the start or mid-run, and passes
+  over an expired hold or an old DataDome note;
+- reads a 0.2.16 production (no admin/brain) through its legacy snapshot alone;
 - waits for a join still running at a failure and leaves the place it took, or raises ATTENTION
   when no place appears;
 - fails on a leaked email, a production sign-in, a bound probe or an add-on info with no image;
