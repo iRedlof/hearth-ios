@@ -36,6 +36,12 @@ extension BrainRuntime {
         if command.kind == .join, let phone = Self.phoneId(command), let record = runRecord, record.deviceId != phone {
             await takeOver(record, by: phone)
         }
+        // A Leave that may have reached ChargePoint with an unclear reply leaves the run open: the
+        // empty line that follows is the owner's doing, so the run ends without "Out of the
+        // waitlist". A finished one ends the run below; a refused one changed nothing.
+        if command.kind == .leave, actionCallSent, outcome.note == ActionNotes.uncertain, let record = runRecord {
+            _ = await keepRecord(started: record.startedAt) { $0.with(track: Self.leftFrom($0.track)) }
+        }
         guard case .finished = outcome else { return }
         switch command.kind {
         case .join: await startRun(source: command.source, deviceId: Self.phoneId(command), location: location)
@@ -72,7 +78,12 @@ extension BrainRuntime {
         _ = await keepRecord(started: record.startedAt) { current in
             var run = confirmed ? cpAfterManual(current.run, manual, true) : current.run
             if let still { run = cpRecordAutoFailure(run, still.phase, still.deadlineMs, reason) }
-            return answered.reduce(current.with(run: run)) { $0.answering($1) }
+            // Android `cpAfterManual(Snooze)`: the snooze was sent from this phase (confirmed, or
+            // it may have reached ChargePoint: the empty line after it is the snooze's doing).
+            let snoozed = command.kind == .snooze && (confirmed || outcome.note == ActionNotes.uncertain)
+            let next = current.with(run: run)
+            let tracked = snoozed ? next.with(track: Self.snoozedFrom(next.track)) : next
+            return answered.reduce(tracked) { $0.answering($1) }
         }
     }
 

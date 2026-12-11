@@ -200,8 +200,9 @@ import Testing
             h.clock.advance(60)
             await h.runtime.tick()
         }
-        #expect(await h.runtime.runRecord != nil, "the run is still active, waiting out its idle limit")
-        #expect(stub.count(.userStatus) > maps + 5, "the run kept reading the map")
+        // Android's rule: out of line on two readings in a row ends the run (`cpTrackPhase`).
+        #expect(await h.runtime.runRecord == nil, "the run ended out of line")
+        #expect(stub.count(.userStatus) > maps + 5, "the map kept being read")
         #expect(stub.count(.stations) == stations, "no plug read in 30 min with no waitlist entry")
     }
 

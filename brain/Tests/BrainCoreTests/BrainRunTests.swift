@@ -92,10 +92,15 @@ import Testing
         #expect(h.logs.lines.contains { $0.contains("Run ended: charging finished") })
     }
 
+    /// A run that never showed a place in line (its Join never landed) is not ended by Android's
+    /// out-of-line rule (`cpTrackPhase` needs a queued phase first): the 12 h limit ends it.
     @Test func twelveHourIdleEndsRun() async throws {
         let h = try await RuntimeHarness.auto()
         defer { h.cleanup() }
         h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        await h.runFor(1)
+        let started = try #require(await h.runtime.runRecord?.startedAt)
+        #expect(await h.runtime.keepRecord(started: started) { $0.with(track: RunTrack()) })
         await h.runFor(RunPolicy.idleLimit - 600)
         #expect(await h.runtime.runRecord != nil, "not yet 12 h")
 
@@ -103,6 +108,17 @@ import Testing
         #expect(await h.runtime.runRecord == nil)
         #expect(!FileManager.default.fileExists(atPath: h.file("run.json").path))
         #expect(h.logs.lines.contains { $0.contains("Run ended: 12 h with no waitlist") })
+    }
+
+    /// A run that was in line and is out of line on two readings in a row ends at once (Android).
+    @Test func aRunOutOfLineEndsOnceTwoReadingsAgree() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        await h.runFor(60)
+        h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        await h.runFor(120)
+        #expect(await h.runtime.runRecord == nil)
+        #expect(h.logs.lines.contains { $0.contains("Run ended: out of line (removed)") })
     }
 
     /// A run restored at boot (perhaps from an old backup) whose first reading shows no waitlist

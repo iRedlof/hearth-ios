@@ -334,7 +334,11 @@ extension BrainRuntime {
         if let reply { await absorbCookies(from: reply.response) }
         let code = reply?.response.statusCode
         // Sent means it may have reached ChargePoint: a 401 is a refusal, so nothing happened.
-        if tap.started, code != 401 { actionCallSent = true }
+        if tap.started, code != 401 {
+            actionCallSent = true
+            // The hold this may end is the brain's doing: its end is not reported (`HoldWatch`).
+            auto.watchedHold?.quiet = true
+        }
         var verdict = cpClassifyActionReply(call.action, status: code, body: reply?.data,
                                             delivery: tap.started ? .mayHaveReached : .neverLeft)
         // A stop ChargePoint took names the acknowledgement to poll for (outside the gate); one

@@ -74,6 +74,8 @@ struct AutoState: Sendable {
     var ownerPending: Set<UUID> = []
     /// Why Auto last took no step (logged when it changes, not at every reading).
     var lastSkip: String?
+    /// The hold the readings show, watched until it ends (`HoldWatch`).
+    var watchedHold: WatchedHold?
 
     /// The account changed (new credentials applied, or Forget): nothing read for the old one is
     /// kept, so Auto, autoOn and the cadence wait for the new account's first reading.
@@ -82,6 +84,7 @@ struct AutoState: Sendable {
         lastIdentity = nil
         lastIdentityAt = nil
         placeInLineReadAt = nil
+        watchedHold = nil
         resetRun(verified: nil)
     }
 

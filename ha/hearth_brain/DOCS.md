@@ -56,7 +56,7 @@ Before you start:
 
 The add-on's **Log** tab should show, in this order:
 
-- `Hearth Brain 0.2.15 starting (watch-only)`.
+- `Hearth Brain 0.2.16 starting (watch-only)`.
 - The rights the brain gives up as it starts. Usually no line is shown: the brain dropped every
   special right. On a Home Assistant whose kernel is newer than the image, you see
   `hearth-brain-start: setpriv cannot drop "all" capabilities here; dropping the N it knows`.
@@ -103,7 +103,11 @@ Hearth's controls on, else to the iPhone that first registered last. Installing 
 another phone doesn't take your pushes; reinstalling it on the same iPhone keeps them there. The
 brain forgets an iPhone that hasn't opened Hearth or used its controls for 30 days, but never the
 one a run is using, and never the last iPhone left. Your alert settings decide which alerts you
-get.
+get. As on Android, a few alerts are always sent: an offer or hold that ran out unanswered
+("Offer missed", "Hold missed"), and the run ending because ChargePoint no longer has you in
+line ("Out of the waitlist", "You lost your place", "Hold ran out"). The run ends once two
+readings in a row show you out of line, but not while a hold's plug-in deadline is still ahead
+(ChargePoint can be slow to show the session), and a Leave you sent ends it without a note.
 
 It needs your APNs key, the `.p8` file Apple gave you for "Hearth Brain push". **Set it once**,
 from a Mac, in a Terminal:
