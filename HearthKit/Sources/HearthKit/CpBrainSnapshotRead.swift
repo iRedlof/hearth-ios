@@ -100,10 +100,14 @@ public struct CpBrainAccountSettings: Sendable, Equatable {
     /// One alert's switch; one the brain did not send reads as off.
     public func alert(_ name: String) -> Bool { alerts[name] ?? false }
 
-    /// The Auto switch as brain commands, as the phone's own switch does it: on while in line
-    /// arms Auto; on while not in line is Join & auto-run; off disarms it.
+    /// Settings' Auto-waitlist row: a switch while in line or armed, else words only.
+    public var autoRow: CpSettingsAutoRow { CpSettingsAutoRow(autoOn: autoOn, inLine: inLine) }
+
+    /// The Auto switch as brain commands: on while in line arms Auto (`autoOn`), off disarms it
+    /// (`autoOff`). Never a join: on while not in line is nothing (`CpSettingsAutoRow`); Join &
+    /// auto-run is the card's, behind its confirm sheet.
     public func autoSteps(on: Bool) -> [CpBrainCommandRequest] {
-        let desired: CpDesiredAutoAction = on ? (inLine ? .resume : .join) : .pause
+        guard let desired = CpSettingsAutoRow.desired(on: on, inLine: inLine) else { return [] }
         return CpBrainCommandRequest.autoSteps(desired.rawValue) ?? []
     }
 
