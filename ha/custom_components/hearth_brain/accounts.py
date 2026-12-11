@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final
 
+from .api import BrainBadReply
 from .const import ACCOUNT_ID_PATTERN
 from .snapshot import text_at, time_at
 
@@ -51,21 +52,37 @@ class Account:
         return min(times, default=None)
 
 
-def parse_accounts(body: Mapping[str, Any]) -> tuple[Account, ...]:
-    """The summaries with a valid id, in the brain's order (a repeated id is kept once)."""
+@dataclass(frozen=True, slots=True)
+class ParsedAccounts:
+    """The summaries with a valid id, in the brain's order, and whether that was all of them.
+
+    `complete` is False when any listed summary was unreadable: such a list never removes an
+    account (its device or its email fingerprint), since the unreadable one may be it.
+    """
+
+    accounts: tuple[Account, ...]
+    complete: bool
+
+
+def parse_accounts(body: Mapping[str, Any]) -> ParsedAccounts:
+    """`GET /v1/accounts`; `BrainBadReply` unless `accounts` is a list (it fails closed)."""
     listed = body.get("accounts")
-    if not isinstance(listed, Sequence) or isinstance(listed, str):
-        return ()
+    if not isinstance(listed, list):
+        raise BrainBadReply("The brain's accounts reply has no accounts list")
     accounts: dict[str, Account] = {}
     for summary in listed:
         if isinstance(summary, Mapping) and is_account_id(summary.get("id")):
             account_id = str(summary["id"])
             accounts.setdefault(account_id, Account(id=account_id, summary=summary))
-    return tuple(accounts.values())
+    return ParsedAccounts(accounts=tuple(accounts.values()), complete=len(accounts) == len(listed))
 
 
 def first_bound(accounts: Sequence[Account]) -> Account | None:
-    """The account bound first (the oldest `boundAt`), which the legacy routes act on."""
+    """The account bound first (the oldest `boundAt`), which the legacy routes act on.
+
+    Two accounts bound at the same instant: the one the brain lists first (`min` keeps the
+    first of equal keys), so the choice is the brain's own order, never arbitrary.
+    """
     bound = [(at, account) for account in accounts if (at := account.first_bound_at) is not None]
     if not bound:
         return None

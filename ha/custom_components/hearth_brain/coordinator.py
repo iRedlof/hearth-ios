@@ -7,8 +7,11 @@
   of accounts the brain no longer lists (fingerprints.py, M2).
 - A 0.2.x brain has no `/v1/brain` (404): its one `GET /v1/snapshot` is the entities' only
   data, as before 0.3.
-- Any failure of the brain, its accounts or (0.2.x) its snapshot makes every entity
-  unavailable. One account's snapshot that fails only leaves that account without one.
+- The sandbox must be a 0.3 brain: its 404 on `/v1/brain` is a failed poll, never 0.2's path.
+- Any failure of the brain, its accounts (a reply without an `accounts` list included) or
+  (0.2.x) its snapshot makes every entity unavailable and removes nothing. One account's
+  snapshot that fails (or times out) only leaves that account without one.
+- The relay runs as a background task, so the other instance never holds up this poll.
 """
 
 from __future__ import annotations
@@ -37,6 +40,8 @@ class BrainData:
 
     brain: Mapping[str, Any] | None
     accounts: tuple[Account, ...] = ()
+    # False when a listed summary was unreadable: then no account is taken as removed.
+    accounts_complete: bool = True
     snapshots: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     # What the "Hearth Brain" entities show: the first-bound account's (0.3), or the only one.
     primary: Mapping[str, Any] | None = None
@@ -71,6 +76,9 @@ class HearthBrainCoordinator(DataUpdateCoordinator[BrainData]):
         try:
             reply = await self.client.request("GET", BRAIN_PATH)
             if reply.status == 404:
+                if not self.instance.is_production:
+                    # The sandbox fails safe: only a 0.3 brain (role sandbox) runs as it.
+                    raise UpdateFailed("The sandbox brain is older than 0.3")
                 return BrainData(brain=None, primary=await self._get(SNAPSHOT_PATH))
             if reply.status != 200:
                 raise UpdateFailed(f"The brain answered {reply.status}")
@@ -78,7 +86,10 @@ class HearthBrainCoordinator(DataUpdateCoordinator[BrainData]):
             data = await self._poll_accounts(brain)
         except (BrainUnreachable, BrainBadReply) as err:
             raise UpdateFailed(str(err)) from err
-        await relay_ip_hold(self.hass, brain, self.instance)
+        # In the background: the other instance being slow never holds up this poll.
+        self.config_entry.async_create_background_task(
+            self.hass, relay_ip_hold(self.hass, brain, self.instance), f"{DOMAIN} IP hold relay"
+        )
         return data
 
     async def _get(self, path: str) -> dict[str, Any]:
@@ -89,13 +100,17 @@ class HearthBrainCoordinator(DataUpdateCoordinator[BrainData]):
 
     async def _poll_accounts(self, brain: Mapping[str, Any]) -> BrainData:
         registry = await async_get_registry(self.hass)
-        # Under the save lock: a fingerprint saved for an account this list does not show yet is
-        # never dropped by it.
+        entry_id = self.config_entry.entry_id
+        # The fingerprints held before the list is fetched: one saved while it is in flight
+        # (an account this list cannot show yet) is never dropped by it.
         async with registry.lock:
-            accounts = parse_accounts(await self._get(ACCOUNTS_PATH))
-            entry_id = self.config_entry.entry_id
+            held_before = registry.accounts_of(entry_id)
+        parsed = parse_accounts(await self._get(ACCOUNTS_PATH))
+        accounts = parsed.accounts
+        if parsed.complete:
             listed = {account.id for account in accounts}
-            await registry.async_drop(entry_id, registry.accounts_of(entry_id) - listed)
+            async with registry.lock:
+                await registry.async_drop(entry_id, held_before - listed)
         snapshots = {
             account.id: snapshot
             for account in accounts
@@ -105,13 +120,18 @@ class HearthBrainCoordinator(DataUpdateCoordinator[BrainData]):
         return BrainData(
             brain=brain,
             accounts=accounts,
+            accounts_complete=parsed.complete,
             snapshots=snapshots,
             primary=None if primary is None else snapshots.get(primary.id),
         )
 
     async def _account_snapshot(self, account_id: str) -> dict[str, Any] | None:
         """One account's snapshot, or None when it did not come (the poll goes on)."""
-        reply = await self.client.request("GET", f"{ACCOUNTS_PATH}/{account_id}/snapshot")
+        try:
+            reply = await self.client.request("GET", f"{ACCOUNTS_PATH}/{account_id}/snapshot")
+        except BrainUnreachable as err:
+            LOGGER.debug("An account's snapshot did not come: %s", err)
+            return None
         try:
             if reply.status == 200:
                 return reply.json_object()

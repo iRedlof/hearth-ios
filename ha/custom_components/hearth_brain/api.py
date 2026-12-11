@@ -111,6 +111,11 @@ class BrainClient:
         self._session = async_get_clientsession(hass)
         register_secret(connection.secret)
 
+    @property
+    def instance(self) -> Instance:
+        """The instance this client calls."""
+        return self._instance
+
     async def request(
         self,
         method: str,

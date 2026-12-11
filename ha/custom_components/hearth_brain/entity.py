@@ -109,10 +109,12 @@ def track_accounts(
         nonlocal added
         if not coordinator.last_update_success:
             return
-        accounts = coordinator.data.accounts
-        new = [account for account in accounts if account.id not in added]
+        data = coordinator.data
+        new = [account for account in data.accounts if account.id not in added]
+        listed = frozenset(account.id for account in data.accounts)
         # A dropped account's entities went with its device (AccountDevices): forgotten here.
-        added = frozenset(account.id for account in accounts)
+        # An incomplete list removes nothing, so it forgets nothing either.
+        added = listed if data.accounts_complete else added | listed
         if new:
             add([entity for account in new for entity in make(coordinator, account)])
 
@@ -138,6 +140,8 @@ class AccountDevices:
         coordinator = self._coordinator
         if not coordinator.last_update_success or not coordinator.data.multi_account:
             return
+        # Renames only: an unreadable summary might be any account, so none is removed.
+        complete = coordinator.data.accounts_complete
         entry_id = self._entry.entry_id
         registry = dr.async_get(self._hass)
         accounts = {account_device_id(entry_id, a.id): a for a in coordinator.data.accounts}
@@ -147,6 +151,6 @@ class AccountDevices:
                 name = account_device_name(coordinator, accounts[identifier])
                 if device.name != name:
                     registry.async_update_device(device.id, name=name)
-            elif (DOMAIN, entry_id) not in device.identifiers:
+            elif complete and (DOMAIN, entry_id) not in device.identifiers:
                 # An account the brain no longer has: its device and entities go.
                 registry.async_update_device(device.id, remove_config_entry_id=entry_id)

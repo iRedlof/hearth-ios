@@ -30,6 +30,7 @@ from .helpers import (
     SANDBOX_BASE,
     SANDBOX_HOST,
     AiohttpClientMocker,
+    AiohttpClientMockResponse,
     assert_never_logged,
     async_fire_time_changed,
     base_of,
@@ -417,11 +418,23 @@ def test_email_from_body() -> None:
     ("kind", "response", "status"),
     [
         ("legacy", {"exc": ClientConnectionError()}, 503),
-        ("legacy", {"status": 503, "json": {"error": "brain starting"}}, 502),
+        # The resolve reply follows the relay's rules: the brain's own reasons pass through.
+        ("legacy", {"status": 503, "json": {"error": "brain starting"}}, 503),
+        ("legacy", {"status": 423, "json": {"error": "paused"}}, 423),
+        ("legacy", {"status": 500, "json": {"error": "boom"}}, 502),
         ("legacy", {"status": 200, "text": "not json"}, 502),
+        # A 200 without an accounts list is not "no account": it fails closed.
+        ("legacy", {"status": 200, "json": {}}, 502),
+        ("legacy", {"status": 200, "json": {"accounts": {"id": MAIN_ID}}}, 502),
         ("phone", {"exc": TimeoutError()}, 503),
         ("phone", {"status": 500, "json": {}}, 502),
+        ("phone", {"status": 503, "json": {"error": "brain starting"}}, 503),
+        ("phone", {"status": 409, "json": {"error": "not-bound"}}, 409),
+        ("phone", {"status": 400, "json": {"error": "X-Hearth-Install is missing"}}, 400),
         ("phone", {"status": 200, "json": {"bound": True, "account": {"id": "acc_bad"}}}, 502),
+        # Another 2xx is never relayed as if the save had been made.
+        ("phone", {"status": 204}, 502),
+        ("legacy", {"status": 201, "json": TEST_ACCOUNTS}, 502),
     ],
 )
 async def test_a_save_whose_account_cannot_be_resolved_is_not_forwarded(
@@ -441,7 +454,109 @@ async def test_a_save_whose_account_cannot_be_resolved_is_not_forwarded(
     reply = await save(client, Instance.SANDBOX, kind)
 
     assert reply.status == status
+    if "json" in response and reply.status != 502:
+        assert await reply.json() == response["json"]
     assert [c[1].path for c in aioclient_mock.mock_calls] == [resolve]
+
+
+async def test_a_sandbox_legacy_save_needs_a_0_3_brain(
+    hass: HomeAssistant, hass_client: Any, aioclient_mock: AiohttpClientMocker, both: Any
+) -> None:
+    """The sandbox has no 0.2 account: a 404 there is a brain error, never the `legacy` key."""
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{SANDBOX_BASE}/v1/accounts", status=404, text="")
+    client = await hass_client()
+
+    reply = await save(client, Instance.SANDBOX, "legacy")
+
+    assert reply.status == 502
+    assert [c[1].path for c in aioclient_mock.mock_calls] == ["/v1/accounts"]
+
+
+@pytest.mark.parametrize("body", [{}, {"accounts": "none"}, {"accounts": None}])
+async def test_a_poll_without_an_accounts_list_keeps_every_fingerprint(
+    hass: HomeAssistant,
+    hass_client: Any,
+    aioclient_mock: AiohttpClientMocker,
+    both: Any,
+    freezer: FrozenDateTimeFactory,
+    body: Any,
+) -> None:
+    """A 200 that is not the brain's list fails the poll; it never reads as "no accounts"."""
+    client = await hass_client()
+    assert (await save(client, Instance.SANDBOX, "account")).status == 204
+
+    aioclient_mock.clear_requests()
+    mock_saves(aioclient_mock, Instance.PRODUCTION)
+    mock_multi_brain(aioclient_mock, Instance.PRODUCTION, accounts=TEST_ACCOUNTS)
+    aioclient_mock.get(f"{SANDBOX_BASE}/v1/accounts", json=body)
+    mock_multi_brain(aioclient_mock, Instance.SANDBOX, accounts=TEST_ACCOUNTS)
+    freezer.tick(15)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert not both[1].runtime_data.last_update_success
+    assert (await save(client, Instance.PRODUCTION, "account")).status == 409
+
+
+async def test_a_list_with_a_malformed_summary_prunes_nothing(
+    hass: HomeAssistant,
+    hass_client: Any,
+    aioclient_mock: AiohttpClientMocker,
+    both: Any,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A summary without a valid id might be the held account: nothing is dropped for it."""
+    client = await hass_client()
+    assert (await save(client, Instance.SANDBOX, "account")).status == 204
+    malformed = {"accounts": [{**TEST_ACCOUNTS["accounts"][0], "id": "acc_bad"}]}
+
+    aioclient_mock.clear_requests()
+    mock_saves(aioclient_mock, Instance.PRODUCTION)
+    mock_multi_brain(aioclient_mock, Instance.PRODUCTION, accounts=TEST_ACCOUNTS)
+    mock_multi_brain(aioclient_mock, Instance.SANDBOX, accounts=malformed)
+    freezer.tick(15)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert both[1].runtime_data.last_update_success
+    assert (await save(client, Instance.PRODUCTION, "account")).status == 409
+
+
+async def test_a_save_during_the_accounts_fetch_is_never_pruned(
+    hass: HomeAssistant,
+    hass_client: Any,
+    aioclient_mock: AiohttpClientMocker,
+    both: Any,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """The prune only drops fingerprints held before the list was fetched."""
+    client = await hass_client()
+    registry = await async_get_registry(hass)
+    sandbox = both[1]
+    fetching = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_accounts(method: str, url: Any, data: Any) -> Any:
+        fetching.set()
+        await release.wait()
+        return AiohttpClientMockResponse(method, url, json=NO_ACCOUNTS)
+
+    aioclient_mock.clear_requests()
+    mock_saves(aioclient_mock, Instance.PRODUCTION)
+    mock_multi_brain(aioclient_mock, Instance.PRODUCTION, accounts=TEST_ACCOUNTS)
+    aioclient_mock.get(f"{SANDBOX_BASE}/v1/brain", json=wire("brain") | {"role": "sandbox"})
+    aioclient_mock.get(f"{SANDBOX_BASE}/v1/accounts", side_effect=slow_accounts)
+    freezer.tick(15)
+    async_fire_time_changed(hass)
+    await fetching.wait()
+    # The account is created and saved while the poll waits for its (older) list.
+    await registry.async_record(sandbox.entry_id, FRIEND_ID, registry.fingerprint(EMAIL))
+    release.set()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert FRIEND_ID in registry.accounts_of(sandbox.entry_id)
+    assert (await save(client, Instance.PRODUCTION, "account")).status == 409
 
 
 async def test_the_key_lives_only_in_storage(
@@ -571,3 +686,29 @@ async def test_a_legacy_brain_entry_alone_still_refuses_the_other(
     assert (await save(client, Instance.PRODUCTION, "legacy")).status == 204
 
     assert (await save(client, Instance.SANDBOX, "account")).status == 409
+
+
+@pytest.mark.parametrize("kind", list(SAVES))
+async def test_the_brains_duplicate_email_refusal_passes_through_and_records_nothing(
+    hass: HomeAssistant,
+    hass_client: Any,
+    aioclient_mock: AiohttpClientMocker,
+    both: Any,
+    kind: str,
+) -> None:
+    """Within one instance the brain refuses a second account with the same email."""
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{SANDBOX_BASE}/v1/phone/link", json=wire("phone-link-bound"))
+    aioclient_mock.get(f"{SANDBOX_BASE}/v1/accounts", json=TEST_ACCOUNTS)
+    aioclient_mock.get(f"{BASE}/v1/accounts", json=TEST_ACCOUNTS)
+    aioclient_mock.post(
+        f"{SANDBOX_BASE}{SAVES[kind][1]}", status=409, json={"error": "duplicate-email"}
+    )
+    mock_saves(aioclient_mock, Instance.PRODUCTION)
+    client = await hass_client()
+
+    response = await save(client, Instance.SANDBOX, kind)
+
+    assert response.status == 409
+    assert await response.json() == {"error": "duplicate-email"}
+    assert (await save(client, Instance.PRODUCTION, kind)).status == 204

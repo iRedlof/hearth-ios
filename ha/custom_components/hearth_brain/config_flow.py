@@ -10,6 +10,8 @@
 - The first discovery of an instance is confirmed by an admin, after a check that the add-on
   accepts the secret and, from a 0.3 brain, reports the slug's role; the admin who confirms is
   the entry's first allowlisted user.
+- Both instances come from one add-on repository: a discovery whose repository prefix (the
+  8-hex hash, or `local`) is not the other instance's entry's aborts with `wrong_repository`.
 - A later discovery from the same add-on (it rotated its secret) updates its entry and reloads
   it without a new confirm; one from a different add-on of the same instance never re-points
   the entry: it aborts with `wrong_addon`, one warning line and that instance's repair issue.
@@ -101,6 +103,11 @@ class Discovered:
             CONF_SLUG: self.slug,
             CONF_UUID: self.uuid,
         }
+
+
+def repository_of(slug: str) -> str:
+    """The Supervisor slug's repository part: the 8-hex hash, or `local`."""
+    return slug.split("_", 1)[0]
 
 
 def discovered_from(info: HassioServiceInfo) -> Discovered | None:
@@ -212,6 +219,8 @@ class HearthBrainConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_abort(reason="wrong_addon")
             # The same add-on (a rotated secret): update, reload, abort; no confirm.
             self._abort_if_unique_id_configured(updates=discovered.entry_data())
+        if not self._same_repository_as_the_other_instance(discovered):
+            return self.async_abort(reason="wrong_repository")
         if self.hass.config_entries.flow.async_has_matching_flow(self):
             return self.async_abort(reason="already_in_progress")
         # The Supervisor's own name and slug for the add-on (never the payload's), so the owner
@@ -222,6 +231,31 @@ class HearthBrainConfigFlow(ConfigFlow, domain=DOMAIN):
         }
         self.context["title_placeholders"] = self._placeholders
         return await self.async_step_hassio_confirm()
+
+    def _same_repository_as_the_other_instance(self, discovered: Discovered) -> bool:
+        """Whether the other instance's entry, if any, has this add-on's repository prefix.
+
+        Production and the sandbox are one repository's two add-ons (`a0d7b954_hearth_brain`
+        and `a0d7b954_hearth_brain_sandbox`, or both `local_`), so another repository's add-on
+        can never become either one's partner. An other entry without a slug fails closed.
+        """
+        other = discovered.instance.other
+        entry = self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, other.unique_id)
+        if entry is None or entry.source == SOURCE_IGNORE:
+            return True
+        configured = entry.data.get(CONF_SLUG)
+        if isinstance(configured, str) and repository_of(configured) == repository_of(
+            discovered.slug
+        ):
+            return True
+        LOGGER.warning(
+            "Ignored a %s discovery from another add-on repository (%s) than %s's (%s)",
+            discovered.instance.label,
+            discovered.slug,
+            other.label,
+            configured,
+        )
+        return False
 
     def is_matching(self, other_flow: Self) -> bool:
         """Whether `other_flow`, still unconfirmed, is for the same add-on as this discovery.
@@ -266,8 +300,9 @@ class HearthBrainConfigFlow(ConfigFlow, domain=DOMAIN):
 async def _check(hass: HomeAssistant, discovered: Discovered) -> dict[str, str]:
     """Errors for the confirm form: the add-on must answer with this secret.
 
-    A 0.3 brain answers `/v1/brain`, whose role must be the slug's instance. A 0.2.x brain has
-    no `/v1/brain` (404) and must answer the snapshot instead.
+    A 0.3 brain answers `/v1/brain`, whose role must be the slug's instance. Production's
+    0.2.x brain has no `/v1/brain` (404) and must answer the snapshot instead; the sandbox has
+    no such fallback (`brain_too_old`).
     """
     try:
         # Setup is not the runtime: a refused secret here is a form error, not a repair.
@@ -281,6 +316,8 @@ async def _check(hass: HomeAssistant, discovered: Discovered) -> dict[str, str]:
         if reply.status == 200:
             role = reply.json_object().get("role")
             return {} if role == discovered.instance.value else {"base": "wrong_role"}
+        if reply.status == 404 and not discovered.instance.is_production:
+            return {"base": "brain_too_old"}
         if reply.status == 404:
             reply = await client.request("GET", SNAPSHOT_PATH)
             if reply.status == 200:

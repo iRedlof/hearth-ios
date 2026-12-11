@@ -10,7 +10,8 @@ cannot be skipped through any of them:
    any brain;
 3. the account the save acts on is resolved, each route its own way: the path's id, the
    install's link (`GET /v1/phone/link`), or the brain's first-bound account (`legacy`
-   on a 0.2.x brain);
+   on production's 0.2.x brain). A lookup the brain refused is relayed by the view's rules
+   (a 503 `brain starting` passes through), and the save is not forwarded;
 4. the body is forwarded byte for byte; a 2xx records the fingerprint against
    `(entry, account)`.
 
@@ -30,30 +31,32 @@ from .accounts import first_bound, is_account_id, parse_accounts
 from .api import BrainBadReply, BrainClient
 from .const import ACCOUNTS_PATH, LEGACY_ACCOUNT, LOGGER, PHONE_PATH
 from .fingerprints import InvalidCredentialsBody, async_get_registry, email_from_body
-from .proxy import AccountResolver, BrainTooOld, BrainView, Upstream, json_response
+from .proxy import AccountResolver, BrainView, Upstream, json_response, require_ok
 
 ACCOUNT_IN_OTHER_INSTANCE: Final = {"error": "account-in-other-instance"}
 NO_EMAIL: Final = {"error": "The credentials body must be a JSON object with an email"}
 
 
 async def legacy_account(client: BrainClient, headers: Mapping[str, str]) -> str | None:
-    """The account a legacy route acts on: the first-bound one (0.3), or the one (0.2.x)."""
+    """The account a legacy route acts on: the first-bound one (0.3), or the one (0.2.x).
+
+    Only production has a 0.2.x brain (no `/v1/accounts`, 404); the sandbox's 404 is refused.
+    """
     reply = await client.request("GET", ACCOUNTS_PATH)
-    if reply.status == HTTPStatus.NOT_FOUND:
+    if reply.status == HTTPStatus.NOT_FOUND and client.instance.is_production:
         return LEGACY_ACCOUNT
-    if reply.status != HTTPStatus.OK:
-        raise BrainBadReply(f"The brain answered {reply.status} for its accounts")
-    account = first_bound(parse_accounts(reply.json_object()))
+    require_ok(reply)
+    account = first_bound(parse_accounts(reply.json_object()).accounts)
     return None if account is None else account.id
 
 
 async def phone_account(client: BrainClient, headers: Mapping[str, str]) -> str | None:
-    """The account this install is bound to (None when unbound), from `GET /v1/phone/link`."""
+    """The account this install is bound to (None when unbound), from `GET /v1/phone/link`.
+
+    A 0.2.x brain's 404 is relayed as the phone routes relay it: 501 `brain-too-old`.
+    """
     reply = await client.request("GET", f"{PHONE_PATH}/link", headers=headers)
-    if reply.status == HTTPStatus.NOT_FOUND:
-        raise BrainTooOld
-    if reply.status != HTTPStatus.OK:
-        raise BrainBadReply(f"The brain answered {reply.status} for the phone's link")
+    require_ok(reply)
     link = reply.json_object()
     account = link.get("account")
     if link.get("bound") is not True or not isinstance(account, Mapping):

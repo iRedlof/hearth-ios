@@ -10,13 +10,15 @@
     "error": {
       "cannot_connect": "The Hearth Brain add-on did not answer. Check that it is running, then try again.",
       "invalid_auth": "The Hearth Brain add-on refused the shared secret. Restart the add-on, then try again.",
-      "wrong_role": "This add-on's brain does not run as the instance its slug names (production or sandbox). Check the add-on's configuration, then try again."
+      "wrong_role": "This add-on's brain does not run as the instance its slug names (production or sandbox). Check the add-on's configuration, then try again.",
+      "brain_too_old": "The sandbox add-on must run Hearth Brain 0.3 or later, as the sandbox. Update the add-on, then try again."
     },
     "abort": {
       "already_configured": "Hearth Brain is already set up; its connection details were updated.",
       "invalid_discovery_info": "The Hearth Brain add-on sent invalid connection details.",
       "wrong_addon": "Hearth Brain is already connected to another add-on; this discovery was ignored.",
-      "already_in_progress": "Hearth Brain is already waiting to be set up; it now uses the add-on's latest details."
+      "already_in_progress": "Hearth Brain is already waiting to be set up; it now uses the add-on's latest details.",
+      "wrong_repository": "This Hearth Brain add-on comes from a different add-on repository than the other Hearth Brain instance, so it was ignored. Production and the sandbox must come from the same repository."
     }
   },
   "options": {

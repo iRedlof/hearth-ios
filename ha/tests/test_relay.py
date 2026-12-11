@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import timedelta
 from typing import Any
@@ -25,6 +26,7 @@ from .helpers import (
     SANDBOX_SECRET,
     SECRET,
     AiohttpClientMocker,
+    AiohttpClientMockResponse,
     assert_never_logged,
     async_fire_time_changed,
     bearer_of,
@@ -50,7 +52,8 @@ def holds_sent(mock: AiohttpClientMocker, host: str) -> list[Any]:
 async def poll(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     freezer.tick(POLL)
     async_fire_time_changed(hass)
-    await hass.async_block_till_done()
+    # The relay runs as a background task of the polled entry.
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def set_up(
@@ -240,3 +243,43 @@ async def test_without_the_other_instance_nothing_is_relayed(
 )
 def test_hold_to_relay(hold: Any, expected: dict[str, str] | None) -> None:
     assert hold_to_relay({"ipHold": hold}, Instance.PRODUCTION) == expected
+
+
+async def test_a_slow_relay_never_holds_up_the_poll(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    await set_up(
+        hass,
+        hass_admin_user,
+        aioclient_mock,
+        production=wire("brain"),
+        sandbox=brain_info(Instance.SANDBOX),
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_put(method: str, url: Any, data: Any) -> Any:
+        started.set()
+        await release.wait()
+        return AiohttpClientMockResponse(method, url, status=204)
+
+    aioclient_mock.clear_requests()
+    mock_multi_brain(aioclient_mock, Instance.PRODUCTION, brain=wire("brain"), accounts=NO_ACCOUNTS)
+    mock_multi_brain(aioclient_mock, Instance.SANDBOX, accounts=NO_ACCOUNTS)
+    aioclient_mock.put(f"{SANDBOX_BASE}/v1/ip-hold", side_effect=slow_put)
+    production = hass.config_entries.async_entries("hearth_brain")[0]
+    polled_before = production.runtime_data.data
+    freezer.tick(POLL)
+    async_fire_time_changed(hass)
+    await started.wait()
+    await hass.async_block_till_done()
+
+    # The poll finished while the relay still waits for the sandbox.
+    assert production.runtime_data.data is not polled_before
+    assert not release.is_set()
+    release.set()
+    await hass.async_block_till_done(wait_background_tasks=True)

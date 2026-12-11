@@ -22,19 +22,26 @@ try:
         async_fire_time_changed,
         async_mock_service,
     )
-    from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
+    from pytest_homeassistant.test_util.aiohttp import (
+        AiohttpClientMocker,
+        AiohttpClientMockResponse,
+    )
 except ImportError:  # Home Assistant 2026.10.x
     from pytest_homeassistant_custom_component.common import (
         MockConfigEntry,
         async_fire_time_changed,
         async_mock_service,
     )
-    from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+    from pytest_homeassistant_custom_component.test_util.aiohttp import (
+        AiohttpClientMocker,
+        AiohttpClientMockResponse,
+    )
 
 from custom_components.hearth_brain.const import CONF_ALLOWED_USERS, CONF_NOTIFY_SERVICE, DOMAIN
 from custom_components.hearth_brain.instances import Instance
 
 __all__ = [
+    "AiohttpClientMockResponse",
     "AiohttpClientMocker",
     "MockConfigEntry",
     "async_fire_time_changed",
@@ -60,10 +67,10 @@ PUSH_REGISTER_URL = f"{BASE}/v1/push/register"
 PUSH_KEY_URL = f"{BASE}/v1/push/key"
 BRAIN_URL = f"{BASE}/v1/brain"
 ACCOUNTS_URL = f"{BASE}/v1/accounts"
-# The sandbox add-on (ha/hearth_brain_sandbox), a local add-on beside production.
-SANDBOX_SLUG = "local_hearth_brain_sandbox"
+# The sandbox add-on (ha/hearth_brain_sandbox), from the same repository as production.
+SANDBOX_SLUG = "a0d7b954_hearth_brain_sandbox"
 SANDBOX_UUID = "6c4d2e2f3a4b5c6d7e8f9a0b1c2d3e4f"
-SANDBOX_HOST = "local-hearth-brain-sandbox"
+SANDBOX_HOST = "a0d7b954-hearth-brain-sandbox"
 SANDBOX_SECRET = "abcdef0123456789" * 4
 SANDBOX_BASE = f"http://{SANDBOX_HOST}:{PORT}"
 # The accounts in brain/Tests/Fixtures/wire-0.3/accounts.json.

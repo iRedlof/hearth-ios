@@ -25,7 +25,6 @@ from .helpers import (
     FRIEND_ID,
     MAIN_ID,
     PASSWORD,
-    SANDBOX_BASE,
     SECRET,
     AiohttpClientMocker,
     MockConfigEntry,
@@ -33,7 +32,6 @@ from .helpers import (
     async_fire_time_changed,
     async_mock_service,
     make_entry,
-    mock_legacy_brain,
     mock_multi_brain,
     mock_snapshot,
     setup_entry,
@@ -430,13 +428,3 @@ async def test_the_sandbox_accounts_notifications_are_the_sandboxs(
     shown = notifications(hass)
     assert set(shown) == {f"hearth_brain_sandbox_{MAIN_ID}"}
     assert shown[f"hearth_brain_sandbox_{MAIN_ID}"]["title"] == "Hearth Brain sandbox · Main"
-
-
-async def test_a_legacy_sandbox_brain_has_its_own_notification(
-    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
-) -> None:
-    mock_legacy_brain(aioclient_mock, SANDBOX_BASE)
-    aioclient_mock.get(f"{SANDBOX_BASE}/v1/snapshot", json=snapshot(alert=ALERT))
-    await setup_entry(hass, make_entry([hass_admin_user.id], instance=Instance.SANDBOX))
-
-    assert set(notifications(hass)) == {"hearth_brain_alert_sandbox"}

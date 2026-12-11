@@ -277,3 +277,17 @@ async def test_an_admin_change_refreshes_that_instance_only(
     assert response.status == 200
     assert [c for c in calls_to(both, SANDBOX_HOST) if c[1].path == "/v1/brain"]
     assert calls_to(both, HOST) == []
+
+
+async def test_a_brain_sourced_request_row_passes_through(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    """The sandbox's auto-off rows carry source `brain` (Task 3); nothing here filters sources."""
+    rows = {"requests": [{"id": INSTALL_ID, "source": "brain", "command": "autoOff"}]}
+    both.get(f"{SANDBOX_BASE}/v1/accounts/{MAIN_ID}/requests", json=rows)
+    client = await hass_client()
+
+    response = await client.get(f"/api/hearth_brain/sandbox/admin/accounts/{MAIN_ID}/requests")
+
+    assert response.status == 200
+    assert await response.json() == rows

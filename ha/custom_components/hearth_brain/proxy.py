@@ -58,8 +58,25 @@ class BodyTooLarge(Exception):
     """The caller's body is over MAX_BODY_BYTES."""
 
 
-class BrainTooOld(Exception):
-    """The brain has no route for this call (a 0.2.x brain on a 0.3 route)."""
+class BrainRefused(Exception):
+    """The brain answered a call made on the caller's behalf with anything but its 200.
+
+    The view relays that reply by the module docstring's rules (a 503 `brain starting` passes
+    through), and the caller's own call is not made.
+    """
+
+    def __init__(self, reply: BrainReply) -> None:
+        super().__init__(f"The brain answered {reply.status}")
+        self.reply = reply
+
+
+def require_ok(reply: BrainReply) -> None:
+    """`BrainRefused` unless 200; another 2xx is `BrainBadReply` (never relayed as success)."""
+    if reply.status == HTTPStatus.OK:
+        return
+    if 200 <= reply.status < 300:
+        raise BrainBadReply(f"The brain answered {reply.status}, not 200")
+    raise BrainRefused(reply)
 
 
 def is_allowed(user: User | None, entry: ConfigEntry) -> bool:
@@ -235,8 +252,9 @@ class BrainView(HomeAssistantView):
         """The account a credentials call acts on (None: no account), or the refusal."""
         try:
             return await resolver(target.client, target.headers)
-        except BrainTooOld:
-            return json_response(self, BRAIN_TOO_OLD, HTTPStatus.NOT_IMPLEMENTED)
+        except BrainRefused as refused:
+            LOGGER.debug("%s: the account lookup answered %s", self.url, refused.reply.status)
+            return relay(self, refused.reply, versioned=self.versioned)
         except BrainUnreachable as err:
             LOGGER.debug("%s: the account could not be resolved: %s", self.url, err)
             return json_response(self, UNREACHABLE, HTTPStatus.SERVICE_UNAVAILABLE)

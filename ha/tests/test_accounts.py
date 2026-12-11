@@ -16,6 +16,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.hearth_brain.accounts import first_bound, parse_accounts
+from custom_components.hearth_brain.api import BrainBadReply
 from custom_components.hearth_brain.const import DOMAIN
 from custom_components.hearth_brain.instances import Instance
 
@@ -266,14 +267,18 @@ def test_parse_accounts_keeps_only_valid_ids() -> None:
         ]
     }
 
-    accounts = parse_accounts(body)
+    parsed = parse_accounts(body)
+    accounts = parsed.accounts
 
     assert [a.id for a in accounts] == [MAIN_ID, FRIEND_ID]
     assert accounts[0].nickname == "Main"
     assert accounts[1].nickname == FRIEND_ID
     assert accounts[1].first_bound_at is None
-    assert parse_accounts({"accounts": "x"}) == ()
-    assert parse_accounts({}) == ()
+    assert not parsed.complete
+    assert parse_accounts(wire("accounts")).complete
+    for bad in ({"accounts": "x"}, {}, {"accounts": None}, {"accounts": {}}):
+        with pytest.raises(BrainBadReply):
+            parse_accounts(bad)
 
 
 def test_first_bound_is_the_oldest_binding() -> None:
@@ -284,9 +289,100 @@ def test_first_bound_is_the_oldest_binding() -> None:
         "not a phone",
     ]
 
-    accounts = parse_accounts({"accounts": [main, friend]})
+    accounts = parse_accounts({"accounts": [main, friend]}).accounts
 
     first = first_bound(accounts)
     assert first is not None
     assert first.id == FRIEND_ID
-    assert first_bound(parse_accounts({"accounts": [wire("accounts")["accounts"][1]]})) is None
+    assert (
+        first_bound(parse_accounts({"accounts": [wire("accounts")["accounts"][1]]}).accounts)
+        is None
+    )
+
+
+@pytest.mark.parametrize("body", [{}, {"accounts": "none"}, {"accounts": {"id": MAIN_ID}}])
+async def test_a_poll_without_an_accounts_list_keeps_the_devices(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    body: Any,
+) -> None:
+    """A 200 `{}` is a bad reply, not "every account is gone"."""
+    entry = await set_up(hass, hass_admin_user, aioclient_mock)
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{BASE}/v1/accounts", json=body)
+    mock_multi_brain(aioclient_mock, snapshots=SNAPSHOTS)
+    freezer.tick(POLL)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    assert not entry.runtime_data.last_update_success
+    assert account_device(hass, entry, MAIN_ID) is not None
+    assert account_device(hass, entry, FRIEND_ID) is not None
+    assert entity_of(hass, entry, FRIEND_ID, "paused").state == STATE_UNAVAILABLE
+
+
+async def test_a_malformed_summary_removes_no_device(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    entry = await set_up(hass, hass_admin_user, aioclient_mock)
+    listed = wire("accounts")
+    listed["accounts"][1]["id"] = "acc_bad"
+
+    await poll(hass, freezer, aioclient_mock, accounts=listed)
+
+    assert entry.runtime_data.last_update_success
+    assert not entry.runtime_data.data.accounts_complete
+    assert account_device(hass, entry, FRIEND_ID) is not None
+
+
+async def test_one_account_snapshot_timing_out_fails_nothing_else(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    entry = await set_up(hass, hass_admin_user, aioclient_mock)
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{BASE}/v1/accounts/{FRIEND_ID}/snapshot", exc=TimeoutError())
+    mock_multi_brain(aioclient_mock, snapshots=SNAPSHOTS)
+    freezer.tick(POLL)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    assert entry.runtime_data.last_update_success
+    assert set(entry.runtime_data.data.snapshots) == {MAIN_ID}
+    assert hass.states.get("sensor.hearth_brain_health").state == "retrying"  # type: ignore[union-attr]
+
+
+async def test_a_sandbox_brain_older_than_0_3_is_refused(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The sandbox fails safe: a brain without `/v1/brain` never runs as the sandbox."""
+    aioclient_mock.get(f"{SANDBOX_BASE}/v1/brain", status=404, text="")
+    aioclient_mock.get(f"{SANDBOX_BASE}/v1/snapshot", json=snapshot())
+    entry = make_entry([hass_admin_user.id], instance=Instance.SANDBOX)
+    await setup_entry(hass, entry)
+
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert not [c for c in aioclient_mock.mock_calls if c[1].path == "/v1/snapshot"]
+
+
+def test_first_bound_ties_go_to_the_brains_order() -> None:
+    """Two accounts bound at the same instant: the one the brain lists first."""
+    main, friend = copy.deepcopy(wire("accounts")["accounts"])
+    friend["phones"] = copy.deepcopy(main["phones"])
+
+    first = first_bound(parse_accounts({"accounts": [main, friend]}).accounts)
+    second = first_bound(parse_accounts({"accounts": [friend, main]}).accounts)
+
+    assert first is not None
+    assert first.id == MAIN_ID
+    assert second is not None
+    assert second.id == FRIEND_ID
