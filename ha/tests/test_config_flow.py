@@ -24,12 +24,19 @@ from custom_components.hearth_brain.const import (
     ISSUE_SECRET_MISMATCH,
     ISSUE_WRONG_ADDON,
 )
+from custom_components.hearth_brain.instances import Instance, entry_for
 
 from .helpers import (
+    BRAIN_URL,
     DISCOVERY_UUID,
     HOST,
     NEW_SECRET,
     PORT,
+    SANDBOX_BASE,
+    SANDBOX_HOST,
+    SANDBOX_SECRET,
+    SANDBOX_SLUG,
+    SANDBOX_UUID,
     SECRET,
     SLUG,
     SNAPSHOT_URL,
@@ -37,8 +44,12 @@ from .helpers import (
     MockConfigEntry,
     assert_never_logged,
     async_mock_service,
+    base_of,
     bearer_of,
+    brain_info,
     make_entry,
+    mock_multi_brain,
+    mock_snapshot,
     setup_entry,
     snapshot,
 )
@@ -82,7 +93,7 @@ async def test_hassio_discovery_creates_entry(
     # Home Assistant keeps its router open for views added at runtime (http/server.py); the
     # test client freezes it, so the integration's views are registered before it starts.
     assert await async_setup_component(hass, DOMAIN, {})
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
 
     result = await start_discovery(hass, discovery())
     assert result["type"] is FlowResultType.FORM
@@ -112,7 +123,7 @@ async def test_confirm_without_a_signed_in_user_allowlists_nobody(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
     """A confirm that does not come from a signed-in user's request fails closed."""
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
     result = await start_discovery(hass, discovery())
 
     result = dict(await hass.config_entries.flow.async_configure(result["flow_id"], {}))
@@ -124,7 +135,7 @@ async def test_confirm_without_a_signed_in_user_allowlists_nobody(
 async def test_confirm_shows_cannot_connect_and_recovers(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    aioclient_mock.get(SNAPSHOT_URL, exc=ClientConnectionError())
+    mock_snapshot(aioclient_mock, exc=ClientConnectionError())
     result = await start_discovery(hass, discovery())
 
     result = dict(await hass.config_entries.flow.async_configure(result["flow_id"], {}))
@@ -132,7 +143,7 @@ async def test_confirm_shows_cannot_connect_and_recovers(
     assert result["errors"] == {"base": "cannot_connect"}
 
     aioclient_mock.clear_requests()
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
     result = dict(await hass.config_entries.flow.async_configure(result["flow_id"], {}))
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
@@ -140,7 +151,7 @@ async def test_confirm_shows_cannot_connect_and_recovers(
 async def test_confirm_shows_invalid_auth_on_secret_mismatch(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    aioclient_mock.get(SNAPSHOT_URL, status=401)
+    mock_snapshot(aioclient_mock, status=401)
     result = await start_discovery(hass, discovery())
 
     result = dict(await hass.config_entries.flow.async_configure(result["flow_id"], {}))
@@ -154,7 +165,7 @@ async def test_confirm_shows_invalid_auth_on_secret_mismatch(
 async def test_confirm_shows_cannot_connect_on_a_brain_error(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    aioclient_mock.get(SNAPSHOT_URL, status=500, json={"error": "boom"})
+    mock_snapshot(aioclient_mock, status=500, json={"error": "boom"})
     result = await start_discovery(hass, discovery())
 
     result = dict(await hass.config_entries.flow.async_configure(result["flow_id"], {}))
@@ -267,12 +278,12 @@ async def test_rediscovery_updates_the_entry_and_reloads_without_a_confirm(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A rotated secret (the add-on lost /data/secret) is taken from the new discovery."""
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
     entry = make_entry([hass_admin_user.id])
     await setup_entry(hass, entry)
     assert entry.state is ConfigEntryState.LOADED
     aioclient_mock.clear_requests()
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
 
     result = await start_discovery(
         hass, discovery(uuid="0f0e0d0c0b0a09080706050403020100", secret=NEW_SECRET)
@@ -303,7 +314,7 @@ async def test_rediscovery_from_another_add_on_never_repoints_the_entry(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Another add-on (another repository's hearth_brain) cannot take over the proxy."""
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
     entry = make_entry([hass_admin_user.id])
     await setup_entry(hass, entry)
     aioclient_mock.clear_requests()
@@ -331,7 +342,7 @@ async def test_rediscovery_from_another_add_on_never_repoints_the_entry(
 async def test_rediscovery_for_an_entry_without_a_slug_fails_closed(
     hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
     entry = make_entry([hass_admin_user.id])
     entry.add_to_hass(hass)
     data = {key: value for key, value in entry.data.items() if key != "slug"}
@@ -347,7 +358,7 @@ async def test_a_second_discovery_updates_the_unconfirmed_flow(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
     """The add-on rotated its secret before anyone confirmed: confirm uses the new one."""
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
     first = await start_discovery(hass, discovery())
     assert first["type"] is FlowResultType.FORM
 
@@ -357,7 +368,7 @@ async def test_a_second_discovery_updates_the_unconfirmed_flow(
     assert len(hass.config_entries.flow.async_progress()) == 1
 
     aioclient_mock.clear_requests()
-    aioclient_mock.get(f"http://{HOST}:8100/v1/snapshot", json=snapshot())
+    aioclient_mock.get(f"http://{HOST}:8100/v1/brain", json=brain_info(Instance.PRODUCTION))
     result = dict(await hass.config_entries.flow.async_configure(first["flow_id"], {}))
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -370,7 +381,7 @@ async def test_a_discovery_from_another_add_on_does_not_touch_the_unconfirmed_fl
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
     """Both stay visible (by add-on name); the owner picks one, and the other is aborted."""
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
     first = await start_discovery(hass, discovery())
     second = await start_discovery(hass, discovery(slug=FOREIGN_SLUG, secret=NEW_SECRET))
     assert second["type"] is FlowResultType.FORM
@@ -413,7 +424,7 @@ async def test_confirming_user_id(
 async def test_a_system_user_confirming_allowlists_nobody(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
     system = await hass.auth.async_create_system_user("Supervisor")
     result = await start_discovery(hass, discovery())
 
@@ -431,13 +442,13 @@ async def test_rediscovery_reloads_an_entry_waiting_to_retry(
     hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
 ) -> None:
     """The add-on was down at setup; its discovery brings the entry up."""
-    aioclient_mock.get(SNAPSHOT_URL, exc=ClientConnectionError())
+    mock_snapshot(aioclient_mock, exc=ClientConnectionError())
     entry = make_entry([hass_admin_user.id])
     await setup_entry(hass, entry)
     assert entry.state is ConfigEntryState.SETUP_RETRY
 
     aioclient_mock.clear_requests()
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
     result = await start_discovery(hass, discovery(secret=NEW_SECRET))
     await hass.async_block_till_done()
 
@@ -455,7 +466,7 @@ async def test_options_flow_offers_every_person_and_saves_the_allowlist(
     hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
 ) -> None:
     """Admins and non-admins are offered; system-generated and inactive users are not."""
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
     entry = make_entry([hass_admin_user.id])
     await setup_entry(hass, entry)
     partner = await make_user(hass, "Partner")
@@ -486,7 +497,7 @@ async def test_options_flow_offers_every_person_and_saves_the_allowlist(
 async def test_options_flow_refuses_a_system_user_and_an_empty_list(
     hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
     entry = make_entry([hass_admin_user.id])
     await setup_entry(hass, entry)
     system = await hass.auth.async_create_system_user("Hearth Brain service")
@@ -518,7 +529,7 @@ async def test_options_flow_offers_the_notify_services_and_saves_one(
     """Ruling P4: one notify.* service may also get each alert; it stays optional."""
     for service in ("mobile_app_phone", "family", "send_message", "persistent_notification"):
         async_mock_service(hass, "notify", service)
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
     entry = make_entry([hass_admin_user.id])
     await setup_entry(hass, entry)
 
@@ -560,7 +571,7 @@ async def test_options_flow_refuses_an_unoffered_notify_service(
     hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
 ) -> None:
     async_mock_service(hass, "notify", "send_message")
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
     entry = make_entry([hass_admin_user.id], notify_service="mobile_app_gone")
     await setup_entry(hass, entry)
 
@@ -591,3 +602,292 @@ def test_the_hostname_rule_is_the_supervisors(slug: str) -> None:
     from custom_components.hearth_brain.config_flow import addon_hostname  # noqa: PLC0415
 
     assert addon_hostname(slug) == hostname_from_addon_slug(slug)
+
+
+# The sandbox add-on (Task 4): a second instance, a second entry.
+
+
+def sandbox_discovery(**config: Any) -> HassioServiceInfo:
+    return HassioServiceInfo(
+        config={
+            "host": SANDBOX_HOST,
+            "port": PORT,
+            "secret": SANDBOX_SECRET,
+            "addon": "Hearth Brain sandbox",
+            **config,
+        },
+        name="Hearth Brain sandbox",
+        slug=SANDBOX_SLUG,
+        uuid=SANDBOX_UUID,
+    )
+
+
+async def test_sandbox_discovery_makes_a_second_entry(
+    hass: HomeAssistant,
+    hass_client: Any,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """sandboxDiscoveryMakesSecondEntry: production stays, the sandbox gets its own entry."""
+    assert await async_setup_component(hass, "config", {})
+    assert await async_setup_component(hass, DOMAIN, {})
+    friend = await make_user(hass, "Friend")
+    mock_snapshot(aioclient_mock, json=snapshot())
+    production = make_entry([friend.id])
+    await setup_entry(hass, production)
+    mock_multi_brain(aioclient_mock, Instance.SANDBOX, accounts={"accounts": []})
+
+    result = await start_discovery(hass, sandbox_discovery())
+    assert result["type"] is FlowResultType.FORM
+    assert result["description_placeholders"] == {
+        "name": "Hearth Brain sandbox",
+        "slug": SANDBOX_SLUG,
+    }
+    client = await hass_client()
+    response = await client.post(f"/api/config/config_entries/flow/{result['flow_id']}", json={})
+    assert (await response.json())["type"] == "create_entry"
+    await hass.async_block_till_done()
+
+    sandbox = entry_for(hass, Instance.SANDBOX)
+    assert sandbox is not None
+    assert sandbox.unique_id == "hearth_brain_sandbox"
+    assert sandbox.title == "Hearth Brain sandbox"
+    assert sandbox.data == {
+        "host": SANDBOX_HOST,
+        "port": PORT,
+        "secret": SANDBOX_SECRET,
+        "slug": SANDBOX_SLUG,
+        "uuid": SANDBOX_UUID,
+    }
+    # Its own allowlist: the admin who confirmed it, not production's.
+    assert sandbox.options == {CONF_ALLOWED_USERS: [hass_admin_user.id]}
+    assert sandbox.state is ConfigEntryState.LOADED
+    assert entry_for(hass, Instance.PRODUCTION) is production
+    assert production.data == entry_data()
+    assert production.options == {CONF_ALLOWED_USERS: [friend.id]}
+    # The confirm checked the sandbox brain (and its role) with the sandbox's secret.
+    sandbox_calls = [c for c in aioclient_mock.mock_calls if c[1].host == SANDBOX_HOST]
+    assert str(sandbox_calls[0][1]) == f"{SANDBOX_BASE}/v1/brain"
+    assert all(bearer_of(c) == f"Bearer {SANDBOX_SECRET}" for c in sandbox_calls)
+
+
+async def test_a_sandbox_rediscovery_updates_only_the_sandbox_entry(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    mock_snapshot(aioclient_mock, json=snapshot())
+    mock_multi_brain(aioclient_mock, Instance.SANDBOX, accounts={"accounts": []})
+    production = make_entry([hass_admin_user.id])
+    await setup_entry(hass, production)
+    sandbox = make_entry([hass_admin_user.id], instance=Instance.SANDBOX)
+    await setup_entry(hass, sandbox)
+
+    result = await start_discovery(hass, sandbox_discovery(secret=NEW_SECRET))
+    await hass.async_block_till_done()
+
+    assert result["reason"] == "already_configured"
+    assert sandbox.data["secret"] == NEW_SECRET
+    assert production.data == entry_data()
+
+
+async def test_wrong_addon_is_refused_within_the_sandbox(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Another repository's sandbox never re-points the sandbox entry; production is untouched."""
+    mock_snapshot(aioclient_mock, json=snapshot())
+    mock_multi_brain(aioclient_mock, Instance.SANDBOX, accounts={"accounts": []})
+    production = make_entry([hass_admin_user.id])
+    await setup_entry(hass, production)
+    sandbox = make_entry([hass_admin_user.id], instance=Instance.SANDBOX)
+    await setup_entry(hass, sandbox)
+    foreign = "b1e8c065_hearth_brain_sandbox"
+
+    result = await start_discovery(
+        hass,
+        HassioServiceInfo(
+            config={"host": "b1e8c065-hearth-brain-sandbox", "port": PORT, "secret": NEW_SECRET},
+            name="Hearth Brain sandbox",
+            slug=foreign,
+            uuid=SANDBOX_UUID,
+        ),
+    )
+
+    assert result["reason"] == "wrong_addon"
+    assert sandbox.data["slug"] == SANDBOX_SLUG
+    assert production.data == entry_data()
+    issues = ir.async_get(hass)
+    issue = issues.async_get_issue(DOMAIN, "wrong_addon_sandbox")
+    assert issue is not None
+    assert issue.translation_key == "wrong_addon_sandbox"
+    assert issue.translation_placeholders == {"configured": SANDBOX_SLUG, "other": foreign}
+    # Production's own repair is not raised by the sandbox.
+    assert issues.async_get_issue(DOMAIN, ISSUE_WRONG_ADDON) is None
+
+
+async def test_a_sandbox_discovery_never_touches_the_production_entry(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The sandbox's slug is never production's 'wrong add-on': it is the other instance."""
+    mock_snapshot(aioclient_mock, json=snapshot())
+    production = make_entry([hass_admin_user.id])
+    await setup_entry(hass, production)
+    mock_multi_brain(aioclient_mock, Instance.SANDBOX, accounts={"accounts": []})
+
+    result = await start_discovery(hass, sandbox_discovery())
+
+    assert result["type"] is FlowResultType.FORM
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_WRONG_ADDON) is None
+    assert production.data == entry_data()
+
+
+@pytest.mark.parametrize(
+    ("instance", "role"),
+    [(Instance.SANDBOX, "production"), (Instance.PRODUCTION, "sandbox"), (Instance.SANDBOX, 7)],
+)
+async def test_confirm_refuses_a_brain_of_the_other_role(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, instance: Instance, role: object
+) -> None:
+    """The add-on's own role must be the slug's instance: a sandbox never answers as production."""
+    info = brain_info(instance)
+    info["role"] = role
+    aioclient_mock.get(f"{base_of(instance)}/v1/brain", json=info)
+    start = sandbox_discovery() if instance is Instance.SANDBOX else discovery()
+    result = await start_discovery(hass, start)
+
+    result = dict(await hass.config_entries.flow.async_configure(result["flow_id"], {}))
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "wrong_role"}
+    assert hass.config_entries.async_entries(DOMAIN) == []
+
+
+async def test_confirm_accepts_a_multi_account_production_brain(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A 0.3 brain is checked on `/v1/brain`; its legacy snapshot is never needed."""
+    mock_multi_brain(aioclient_mock, accounts={"accounts": []})
+    result = await start_discovery(hass, discovery())
+
+    result = dict(await hass.config_entries.flow.async_configure(result["flow_id"], {}))
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert not [c for c in aioclient_mock.mock_calls if str(c[1]) == SNAPSHOT_URL]
+
+
+async def test_confirm_shows_cannot_connect_when_the_brain_answers_oddly(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(BRAIN_URL, status=500, json={"error": "boom"})
+    result = await start_discovery(hass, discovery())
+
+    result = dict(await hass.config_entries.flow.async_configure(result["flow_id"], {}))
+
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
+async def test_a_sandbox_from_another_repository_is_refused(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The sandbox must come from production's own add-on repository (the same hash prefix)."""
+    mock_snapshot(aioclient_mock, json=snapshot())
+    await setup_entry(hass, make_entry([hass_admin_user.id]))
+    caplog.clear()
+
+    result = await start_discovery(
+        hass,
+        HassioServiceInfo(
+            config={"host": "local-hearth-brain-sandbox", "port": PORT, "secret": SANDBOX_SECRET},
+            name="Hearth Brain sandbox",
+            slug="local_hearth_brain_sandbox",
+            uuid=SANDBOX_UUID,
+        ),
+    )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "wrong_repository"
+    assert entry_for(hass, Instance.SANDBOX) is None
+    assert hass.config_entries.flow.async_progress() == []
+    warnings = [r for r in caplog.records if "another add-on repository" in r.getMessage()]
+    assert len(warnings) == 1
+    assert_never_logged(caplog, SANDBOX_SECRET)
+
+
+async def test_production_from_another_repository_than_the_sandbox_is_refused(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    mock_multi_brain(aioclient_mock, Instance.SANDBOX, accounts={"accounts": []})
+    await setup_entry(hass, make_entry([hass_admin_user.id], instance=Instance.SANDBOX))
+
+    result = await start_discovery(hass, discovery(slug="local_hearth_brain"))
+
+    assert result["reason"] == "wrong_repository"
+    assert entry_for(hass, Instance.PRODUCTION) is None
+
+
+async def test_a_local_sandbox_beside_a_local_production_is_accepted(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get("http://local-hearth-brain:8099/v1/brain", status=404, text="")
+    aioclient_mock.get("http://local-hearth-brain:8099/v1/accounts", status=404, text="")
+    aioclient_mock.get("http://local-hearth-brain:8099/v1/snapshot", json=snapshot())
+    local = make_entry([hass_admin_user.id])
+    local.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        local, data={**local.data, "slug": "local_hearth_brain", "host": "local-hearth-brain"}
+    )
+
+    result = await start_discovery(
+        hass,
+        HassioServiceInfo(
+            config={"host": "local-hearth-brain-sandbox", "port": PORT, "secret": SANDBOX_SECRET},
+            name="Hearth Brain sandbox",
+            slug="local_hearth_brain_sandbox",
+            uuid=SANDBOX_UUID,
+        ),
+    )
+
+    assert result["type"] is FlowResultType.FORM
+
+
+async def test_a_sandbox_without_production_may_come_from_any_repository(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    result = await start_discovery(
+        hass,
+        HassioServiceInfo(
+            config={
+                "host": "b1e8c065-hearth-brain-sandbox",
+                "port": PORT,
+                "secret": SANDBOX_SECRET,
+            },
+            name="Hearth Brain sandbox",
+            slug="b1e8c065_hearth_brain_sandbox",
+            uuid=SANDBOX_UUID,
+        ),
+    )
+
+    assert result["type"] is FlowResultType.FORM
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"status": 404, "text": ""},
+        {"status": 404, "json": {"error": "Not Found"}},
+    ],
+)
+async def test_the_sandbox_confirm_needs_a_0_3_brain(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, reply: dict[str, Any]
+) -> None:
+    """No 0.2 snapshot fallback for the sandbox: it must report role `sandbox`."""
+    aioclient_mock.get(f"{SANDBOX_BASE}/v1/brain", **reply)
+    aioclient_mock.get(f"{SANDBOX_BASE}/v1/snapshot", json=snapshot())
+    result = await start_discovery(hass, sandbox_discovery())
+
+    result = dict(await hass.config_entries.flow.async_configure(result["flow_id"], {}))
+
+    assert result["errors"] == {"base": "brain_too_old"}
+    assert not [c for c in aioclient_mock.mock_calls if c[1].path == "/v1/snapshot"]

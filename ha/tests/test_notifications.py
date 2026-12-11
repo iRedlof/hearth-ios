@@ -18,20 +18,25 @@ from custom_components.hearth_brain.const import (
     ALERT_NOTIFICATION_ID,
     CONF_NOTIFY_SERVICE,
 )
+from custom_components.hearth_brain.instances import Instance
 
 from .helpers import (
     EMAIL,
+    FRIEND_ID,
+    MAIN_ID,
     PASSWORD,
     SECRET,
-    SNAPSHOT_URL,
     AiohttpClientMocker,
     MockConfigEntry,
     assert_never_logged,
     async_fire_time_changed,
     async_mock_service,
     make_entry,
+    mock_multi_brain,
+    mock_snapshot,
     setup_entry,
     snapshot,
+    wire,
 )
 
 ALERT = "Sign-in failed 3 times; the brain waits before it tries again"
@@ -51,7 +56,7 @@ async def start(
     notify: str | None = None,
     **overrides: Any,
 ) -> MockConfigEntry:
-    mock.get(SNAPSHOT_URL, json=snapshot(**overrides))
+    mock_snapshot(mock, json=snapshot(**overrides))
     entry = make_entry([user.id], notify_service=notify)
     await setup_entry(hass, entry)
     return entry
@@ -61,7 +66,7 @@ async def poll(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, mock: AiohttpClientMocker, **response: Any
 ) -> None:
     mock.clear_requests()
-    mock.get(SNAPSHOT_URL, **response)
+    mock_snapshot(mock, **response)
     freezer.tick(POLL)
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
@@ -168,7 +173,7 @@ async def test_a_reload_keeps_a_live_alert_and_clears_a_gone_one(
 
     # Set up again after the alert cleared: the first empty snapshot dismisses it.
     aioclient_mock.clear_requests()
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot(alert=None))
+    mock_snapshot(aioclient_mock, json=snapshot(alert=None))
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert notifications(hass) == {}
@@ -309,3 +314,117 @@ def test_alert_text(value: object, expected: str | None) -> None:
 )
 def test_chosen_notify_service(options: dict[str, Any], expected: str | None) -> None:
     assert chosen_notify_service(options) == expected
+
+
+# 0.3: one notification per (instance, account).
+
+MAIN_ALERT_ID = f"hearth_brain_production_{MAIN_ID}"
+FRIEND_ALERT_ID = f"hearth_brain_production_{FRIEND_ID}"
+
+
+async def start_multi(
+    hass: HomeAssistant,
+    user: User,
+    mock: AiohttpClientMocker,
+    snapshots: dict[str, Any],
+    *,
+    instance: Instance = Instance.PRODUCTION,
+    notify: str | None = None,
+) -> MockConfigEntry:
+    mock_multi_brain(mock, instance, snapshots=snapshots)
+    entry = make_entry([user.id], notify_service=notify, instance=instance)
+    await setup_entry(hass, entry)
+    return entry
+
+
+async def poll_multi(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock: AiohttpClientMocker,
+    snapshots: dict[str, Any],
+    accounts: Any = None,
+) -> None:
+    mock.clear_requests()
+    mock_multi_brain(mock, snapshots=snapshots, accounts=accounts)
+    freezer.tick(POLL)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+
+async def test_each_account_has_its_own_notification(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    calls = async_mock_service(hass, "notify", "mobile_app_phone")
+    await start_multi(
+        hass,
+        hass_admin_user,
+        aioclient_mock,
+        {MAIN_ID: snapshot(alert=ALERT), FRIEND_ID: snapshot()},
+        notify="mobile_app_phone",
+    )
+    await hass.async_block_till_done()
+
+    shown = notifications(hass)
+    assert set(shown) == {MAIN_ALERT_ID}
+    assert shown[MAIN_ALERT_ID]["message"] == ALERT
+    assert shown[MAIN_ALERT_ID]["title"] == "Hearth Brain · Main"
+    assert [c.data for c in calls] == [{"message": ALERT, "title": "Hearth Brain · Main"}]
+
+    # Friend raises one too; Main's is unchanged, so it is not sent again.
+    await poll_multi(
+        hass,
+        freezer,
+        aioclient_mock,
+        {MAIN_ID: snapshot(alert=ALERT), FRIEND_ID: snapshot(alert=OTHER_ALERT)},
+    )
+    shown = notifications(hass)
+    assert set(shown) == {MAIN_ALERT_ID, FRIEND_ALERT_ID}
+    assert shown[FRIEND_ALERT_ID]["title"] == "Hearth Brain · Friend"
+    assert len(calls) == 2
+
+    # Main's clears; a missing snapshot (Friend's) keeps Friend's notification.
+    await poll_multi(hass, freezer, aioclient_mock, {MAIN_ID: snapshot()})
+    assert set(notifications(hass)) == {FRIEND_ALERT_ID}
+
+    # Friend is removed: its notification goes.
+    await poll_multi(
+        hass,
+        freezer,
+        aioclient_mock,
+        {MAIN_ID: snapshot()},
+        accounts={"accounts": [wire("accounts")["accounts"][0]]},
+    )
+    assert notifications(hass) == {}
+    assert len(calls) == 2
+
+
+async def test_the_first_0_3_poll_dismisses_the_0_2_notification(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    persistent_notification.async_create(hass, ALERT, notification_id=ALERT_NOTIFICATION_ID)
+    persistent_notification.async_create(hass, ALERT, notification_id=MAIN_ALERT_ID)
+
+    await start_multi(
+        hass, hass_admin_user, aioclient_mock, {MAIN_ID: snapshot(), FRIEND_ID: snapshot()}
+    )
+
+    assert notifications(hass) == {}
+
+
+async def test_the_sandbox_accounts_notifications_are_the_sandboxs(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await start_multi(
+        hass,
+        hass_admin_user,
+        aioclient_mock,
+        {MAIN_ID: snapshot(alert=ALERT), FRIEND_ID: snapshot()},
+        instance=Instance.SANDBOX,
+    )
+
+    shown = notifications(hass)
+    assert set(shown) == {f"hearth_brain_sandbox_{MAIN_ID}"}
+    assert shown[f"hearth_brain_sandbox_{MAIN_ID}"]["title"] == "Hearth Brain sandbox · Main"
