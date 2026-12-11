@@ -29,9 +29,10 @@ public struct GatePolicy: Sendable, Equatable {
     public let sandboxSignInsPerDay: Int?
     /// The DataDome hold after the 1st, 2nd, … block in a row (`ladder`).
     public let holdLadder: [TimeInterval]
-    /// In a hold, each account's one lanes 1–2 try lasts this long from its first call, so an
-    /// accept's preflight read and the accept itself both go. A DataDome reply ends it at once.
-    public let holdTryWindow: TimeInterval
+    /// In a hold, each account's one act (`GateAct`) per step may make at most this many calls…
+    public let holdActCalls: Int
+    /// …within this long of its first call. A DataDome reply ends it at once.
+    public let holdActWindow: TimeInterval
     /// Tokens lanes 2–4 must leave in the bucket, so a lane-1 call never waits behind them.
     public let laneOneReserve: Int
     /// Under lane-1 load, a waiting lane-2 call gets the next token after this many lane-1
@@ -62,7 +63,8 @@ public struct GatePolicy: Sendable, Equatable {
         self.signInSpacing = 60
         self.sandboxSignInsPerDay = sandboxSignInsPerDay
         self.holdLadder = Self.ladder
-        self.holdTryWindow = 60
+        self.holdActCalls = 8
+        self.holdActWindow = 180
         self.laneOneReserve = 1
         self.laneTwoTurnAfter = 4
         self.staggerSlots = 5

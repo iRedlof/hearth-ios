@@ -149,7 +149,7 @@ struct ChargePointGateTests {
         let until = clock.now() + 600
         try await gateCall(gate, stub, F.a, lane: .background)
         await #expect(throws: GateRefusal.held(until: until)) { try await gateCall(gate, stub, F.b, lane: nil) }
-        #expect(try await gateCall(gate, stub, F.b, lane: .offerWindow) == 200)
+        #expect(try await gateCall(gate, stub, F.b, lane: .offerWindow, act: GateAct(kind: .accept)) == 200)
     }
 
     @Test func noRetriesAndRepliesPassThrough() async throws {
@@ -245,9 +245,15 @@ struct ChargePointGateTests {
         }
         #expect(await admit(gate, F.b, background: true) == until, "B's background sign-in is held")
         #expect(await admit(gate, F.c, background: true) == until)
-        #expect(await admit(gate, F.b, background: false, lane: .joinLeave) == nil, "B's own sign-in gets its try")
+        await #expect(throws: GateRefusal.held(until: until), "a deadline read outside an act is held like a read") {
+            try await gateCall(gate, stub, F.b, lane: .offerWindow)
+        }
+        #expect(await admit(gate, F.b, background: false, lane: .joinLeave) == until, "a sign-in outside an act too")
+        let accept = GateAct(kind: .accept)
+        #expect(await admit(gate, F.b, background: false, lane: .joinLeave, act: accept) == nil,
+                "B's accept may sign in")
         clock.advance(1)
-        #expect(try await gateCall(gate, stub, F.b, lane: .offerWindow) == 200, "B's accept gets its try")
+        #expect(try await gateCall(gate, stub, F.b, lane: .offerWindow, act: accept) == 200, "B's accept gets its act")
         #expect(stub.count == 5, "no held call reached ChargePoint")
     }
 
@@ -280,36 +286,39 @@ struct ChargePointGateTests {
         try await gateCall(gate, stub, F.a, lane: .background)
         let until = F.start + 600
 
-        // B's try: its calls go for the try's window (preflight, act), then no more this step.
+        // B's one act of the step: all its calls go (preflight, the act); a second act does not.
+        let accept = GateAct(kind: .accept)
         clock.advance(1)
-        #expect(try await gateCall(gate, stub, F.b, lane: .offerWindow) == 200)
+        #expect(try await gateCall(gate, stub, F.b, lane: .offerWindow, act: accept) == 200)
         clock.advance(10)
-        #expect(try await gateCall(gate, stub, F.b, lane: .offerWindow) == 200)
-        #expect(try await gateCall(gate, stub, F.b, lane: .joinLeave) == 200)
-        clock.advance(60)
-        for lane in [GateLane.offerWindow, .joinLeave] {
-            await #expect(throws: GateRefusal.held(until: until)) { try await gateCall(gate, stub, F.b, lane: lane) }
+        #expect(try await gateCall(gate, stub, F.b, lane: .joinLeave, act: accept) == 200)
+        let snooze = GateAct(kind: .snooze)
+        await #expect(throws: GateRefusal.held(until: until)) {
+            try await gateCall(gate, stub, F.b, lane: .offerWindow, act: snooze)
         }
-        #expect(await admit(gate, F.b, background: false, lane: .joinLeave) == until)
+        #expect(await admit(gate, F.b, background: false, lane: .joinLeave, act: snooze) == until)
 
-        // C's try is blocked: it ends, and a block inside the hold does not step the ladder.
+        // C's act is blocked: it ends, and a block inside the hold does not step the ladder.
+        let join = GateAct(kind: .join)
         stub.answer(.dataDome, for: F.c)
-        #expect(try await gateCall(gate, stub, F.c, lane: .joinLeave) == 403)
+        #expect(try await gateCall(gate, stub, F.c, lane: .joinLeave, act: join) == 403)
         #expect(await gate.ipHold?.until == until)
         clock.advance(1)
-        await #expect(throws: GateRefusal.held(until: until)) { try await gateCall(gate, stub, F.c, lane: .offerWindow) }
+        await #expect(throws: GateRefusal.held(until: until)) {
+            try await gateCall(gate, stub, F.c, lane: .offerWindow, act: join)
+        }
 
-        // A, whose read tripped the breaker, still has its own try.
+        // A, whose read tripped the breaker, still has its own act.
         stub.answer(.ok, for: F.a)
-        #expect(try await gateCall(gate, stub, F.a, lane: .offerWindow) == 200)
+        #expect(try await gateCall(gate, stub, F.a, lane: .offerWindow, act: GateAct(kind: .accept)) == 200)
 
-        // The next step gives B a new try.
+        // The next step gives B a new act.
         clock.set(until)
         stub.answer(.dataDome, for: F.a)
         try await gateCall(gate, stub, F.a, lane: .background)
         #expect(await gate.ipHold?.until == until + 1200)
         clock.advance(1)
-        #expect(try await gateCall(gate, stub, F.b, lane: .offerWindow) == 200)
+        #expect(try await gateCall(gate, stub, F.b, lane: .offerWindow, act: GateAct(kind: .accept)) == 200)
     }
 
     @Test func dataDomeRepliesFollowTheReadAndLoginRules() async throws {
@@ -344,7 +353,12 @@ struct ChargePointGateTests {
         for lane in GateLane.allCases {
             await #expect(throws: GateRefusal.held(until: until)) { try await gateCall(gate, stub, F.a, lane: lane) }
         }
-        #expect(await admit(gate, F.a, background: false, lane: .offerWindow) == until)
+        for lane in GateLane.allCases {
+            await #expect(throws: GateRefusal.held(until: until), "an act too") {
+                try await gateCall(gate, stub, F.a, lane: lane, act: GateAct(kind: .accept))
+            }
+        }
+        #expect(await admit(gate, F.a, background: false, lane: .offerWindow, act: GateAct(kind: .signInNow)) == until)
         #expect(stub.count == 0, "the sandbox makes no ChargePoint call at all")
 
         // A relay never shortens a hold, and never holds longer than the top step from now.
@@ -372,7 +386,8 @@ struct ChargePointGateTests {
             try await gateCall(gate, stub, F.a, lane: .runRead)
         }
         #expect(await admit(gate, F.a, background: true) == relayed.until)
-        #expect(try await gateCall(gate, stub, F.a, lane: .offerWindow) == 200, "lane 1 gets its try")
+        #expect(try await gateCall(gate, stub, F.a, lane: .offerWindow, act: GateAct(kind: .accept)) == 200,
+                "an act gets its one try")
     }
 
     // MARK: - gate.json
@@ -383,26 +398,29 @@ struct ChargePointGateTests {
         let url = dir.appendingPathComponent(GateBook.fileName)
         let clock = ManualClock(F.start)
         let stub = GateStub()
-        let first = ChargePointGate(policy: .forRole(.production), book: try GateBook.load(at: url), clock: clock)
+        let first = ChargePointGate(policy: .forRole(.production), book: try GateBook.load(at: url, now: F.start),
+                                    clock: clock)
         stub.answer(.dataDome, for: F.a)
         try await gateCall(first, stub, F.a, lane: .background)
-        #expect(await admit(first, F.b, background: false, lane: .joinLeave) == nil)
+        let join = GateAct(kind: .join)
+        #expect(await admit(first, F.b, background: false, lane: .joinLeave, act: join) == nil)
         await first.recordSignIn(account: F.b, at: clock.now())
-        #expect(try await gateCall(first, stub, F.b, lane: .joinLeave) == 200)
+        #expect(try await gateCall(first, stub, F.b, lane: .joinLeave, act: join) == 200)
 
         let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
         #expect(mode == 0o600)
 
-        let second = ChargePointGate(policy: .forRole(.production), book: try GateBook.load(at: url), clock: clock)
+        let second = ChargePointGate(policy: .forRole(.production), book: try GateBook.load(at: url, now: F.start),
+                                     clock: clock)
         let until = F.start + 600
         #expect(await second.ipHold == IpHold(until: until, cause: IpHold.dataDome, source: .production))
         await #expect(throws: GateRefusal.held(until: until)) { try await gateCall(second, stub, F.c, lane: .background) }
         #expect(await second.status.signInsThisHour == 1)
         #expect(await admit(second, F.c, background: true) == until)
-        clock.advance(61)
-        await #expect(throws: GateRefusal.held(until: until), "B's used try is remembered") {
-            try await gateCall(second, stub, F.b, lane: .offerWindow)
+        await #expect(throws: GateRefusal.held(until: until), "B's act of this step is remembered") {
+            try await gateCall(second, stub, F.b, lane: .offerWindow, act: GateAct(kind: .accept))
         }
+        #expect(try await gateCall(second, stub, F.b, lane: .joinLeave, act: join) == 200, "and goes on")
 
         // The ladder's step is remembered too: the next block holds for 20 min.
         clock.set(until)
@@ -414,11 +432,11 @@ struct ChargePointGateTests {
         let dir = try F.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent(GateBook.fileName)
-        #expect(try GateBook.load(at: url) == GateBook(url: url), "a missing book is an empty one")
+        #expect(try GateBook.load(at: url, now: F.start) == GateBook(url: url), "a missing book is an empty one")
         try Data("not json".utf8).write(to: url)
-        #expect(throws: GateBookError.self) { try GateBook.load(at: url) }
+        #expect(throws: GateBookError.self) { try GateBook.load(at: url, now: F.start) }
         try Data(#"{"version":99}"#.utf8).write(to: url)
-        #expect(throws: GateBookError.newer(path: url.path, version: 99)) { try GateBook.load(at: url) }
+        #expect(throws: GateBookError.newer(path: url.path, version: 99)) { try GateBook.load(at: url, now: F.start) }
     }
 
     @Test func failSafeBookHoldsAtTheTopStep() async throws {
@@ -430,41 +448,6 @@ struct ChargePointGateTests {
         await #expect(throws: GateRefusal.held(until: F.start + 7200)) {
             try await gateCall(gate, stub, F.a, lane: .background)
         }
-    }
-
-    @Test func gateBookSeedsFromLegacySignIn() async throws {
-        let attempts = [F.start - 1000, F.start - 500]
-        let holdUntil = F.start + 3000
-        let legacy = Self.legacySignInJSON(attempts: attempts, blocks: 2, holdUntil: holdUntil, length: 7200)
-        _ = try JSONDecoder().decode(SignInState.self, from: legacy)  // the fixture is a real 0.2.15 signin.json
-
-        let dir = try F.temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let url = dir.appendingPathComponent(GateBook.fileName)
-        try GateBook.seed(legacySignIn: legacy, at: F.start).save(to: url)
-
-        let clock = ManualClock(F.start)
-        let stub = GateStub()
-        let gate = ChargePointGate(policy: .forRole(.production), book: try GateBook.load(at: url), clock: clock)
-        #expect(await gate.ipHold == IpHold(until: holdUntil, cause: IpHold.dataDome, source: .production))
-        #expect(await gate.status.signInsThisHour == 2)
-        clock.set(holdUntil)
-        stub.answer(.dataDome, for: F.a)
-        try await gateCall(gate, stub, F.a, lane: .background)
-        #expect(await gate.ipHold?.until == holdUntil + 2400, "two legacy blocks in a row: the next is the third step")
-
-        #expect(try GateBook.seed(legacySignIn: nil, at: F.start) == GateBook())
-        #expect(throws: GateBookError.self) { try GateBook.seed(legacySignIn: Data("{}".utf8), at: F.start) }
-    }
-
-    /// A 0.2.15 `signin.json` (JSONEncoder's default dates: seconds since 2001).
-    static func legacySignInJSON(attempts: [Date], blocks: Int, holdUntil: Date, length: TimeInterval) -> Data {
-        let stamps = attempts.map { #"{"raw":\#($0.timeIntervalSinceReferenceDate),"clamped":\#($0.timeIntervalSinceReferenceDate)}"# }
-        let hold = #"{"blocks":\#(blocks),"until":\#(holdUntil.timeIntervalSinceReferenceDate),"length":\#(length),"#
-            + #""overrideUsed":false}"#
-        let machine = #"{"health":"blocked","attempts":[\#(stamps.joined(separator: ","))],"failuresInARow":\#(blocks),"#
-            + #""accountLapsed":false,"lastAttemptID":2,"blockHold":\#(hold)}"#
-        return Data(#"{"version":1,"machine":\#(machine),"credentialsRevision":"r1"}"#.utf8)
     }
 
     // MARK: - Stagger

@@ -6,8 +6,6 @@ public enum GateBookError: Error, Equatable, Sendable {
     case damaged(path: String, reason: String)
     /// Written by a newer brain: never overwritten by this one.
     case newer(path: String, version: Int)
-    /// The legacy 0.2.x signin.json could not be read as one.
-    case damagedLegacy(reason: String)
 }
 
 /// A relayed hold from the other instance, and when this instance first saw it (its one try per
@@ -30,6 +28,18 @@ struct GateBookState: Codable, Sendable, Equatable {
     /// Every password sign-in is held until then (lane 1 too): the sign-in history was lost, so
     /// the cap is assumed full for one window (0.2's rule for a damaged signin.json).
     var signInHold: Date?
+
+    /// `own` (gate.json) with a migration seed found beside it: the later hold with its length,
+    /// the higher run of blocks, both sign-in histories, the later sign-in hold. Acts and the
+    /// relayed hold are the gate's own.
+    static func merged(_ own: GateBookState, _ seed: GateBookState) -> GateBookState {
+        var next = own
+        next.version = currentVersion
+        next.breaker = DataDomeBreaker.merged(own.breaker, seed.breaker)
+        next.signIns = GateSignIns.union(own.signIns, seed.signIns)
+        next.signInHold = [own.signInHold, seed.signInHold].compactMap { $0 }.max()
+        return next
+    }
 }
 
 /// The gate's durable state (`/data/gate.json`, 0600, atomic), so a restart can reset neither the
@@ -54,10 +64,12 @@ public struct GateBook: Sendable, Equatable {
     /// The book at `url`; an empty one when there is no file yet. A damaged or newer file throws:
     /// it is never replaced by an empty book, since that would reset the breaker.
     ///
-    /// A file holding only the 0.3 migration's seed (`{"legacy": IpHistory}`, plan Task 1) is
-    /// carried over at `now` (`LegacyIpHistory`) and rewritten at once in the gate's own format.
-    /// A `legacy` key beside the gate's own format is ignored.
-    public static func load(at url: URL, now: Date = Date()) throws -> GateBook {
+    /// The 0.3 migration's seed (`{"legacy": IpHistory}`, plan Task 1) is carried over at `now`
+    /// (`LegacyIpHistory`), alone or beside the gate's own format. Beside it, the two are merged:
+    /// the hold that ends later with its length, the higher run of blocks, both sign-in
+    /// histories and the later sign-in hold. A `legacy` key that cannot be read fails safe
+    /// (`failSafe`, merged the same way). Either way the book is rewritten at once without it.
+    public static func load(at url: URL, now: Date) throws -> GateBook {
         let data: Data?
         do {
             data = try OwnerOnlyFile.read(url)
@@ -65,69 +77,41 @@ public struct GateBook: Sendable, Equatable {
             throw GateBookError.damaged(path: url.path, reason: "unreadable")
         }
         guard let data else { return GateBook(url: url) }
-        guard let probe = try? JSONDecoder().decode(VersionProbe.self, from: data) else {
-            throw GateBookError.damaged(path: url.path, reason: "not a gate book")
+        let own = try ownState(in: data, path: url.path)
+        guard hasLegacyKey(data) else {
+            guard let own else { throw GateBookError.damaged(path: url.path, reason: "not a gate book") }
+            return GateBook(url: url, state: own)
         }
-        if let version = probe.version {
-            guard version <= GateBookState.currentVersion else {
-                throw GateBookError.newer(path: url.path, version: version)
-            }
-            do {
-                return GateBook(url: url, state: try JSONDecoder().decode(GateBookState.self, from: data))
-            } catch {
-                throw GateBookError.damaged(path: url.path, reason: "not a gate book")
-            }
-        }
-        guard let legacy = (try? legacyDecoder().decode(SeedProbe.self, from: data))?.legacy else {
-            throw GateBookError.damaged(path: url.path, reason: "not a gate book")
-        }
-        let book = GateBook(url: url, state: legacy.state(at: now))
+        let seeded = (try? legacyDecoder().decode(SeedProbe.self, from: data))?.legacy?.state(at: now)
+            ?? failSafe(url: nil, now: now).state
+        let book = GateBook(url: url, state: own.map { GateBookState.merged($0, seeded) } ?? seeded)
         try book.save(to: url)
         return book
     }
 
-    /// The book carried over from a 0.2.x single-account `signin.json` (plan Task 1, migration
-    /// step 2): its sign-in starts become the brain-wide history, and its DataDome block run and
-    /// hold become the IP's breaker. Nil data (no legacy file) is an empty book. Save it with
-    /// `save(to:)`.
-    public static func seed(legacySignIn data: Data?, at now: Date) throws -> GateBook {
-        guard let data else { return GateBook() }
-        let legacy: LegacySignIn
+    /// The gate's own state in `data`; nil when the file has no `version` (a seed alone).
+    private static func ownState(in data: Data, path: String) throws -> GateBookState? {
+        guard let probe = try? JSONDecoder().decode(VersionProbe.self, from: data) else {
+            throw GateBookError.damaged(path: path, reason: "not a gate book")
+        }
+        guard let version = probe.version else { return nil }
+        guard version <= GateBookState.currentVersion else { throw GateBookError.newer(path: path, version: version) }
         do {
-            legacy = try JSONDecoder().decode(LegacySignIn.self, from: data)
+            return try JSONDecoder().decode(GateBookState.self, from: data)
         } catch {
-            throw GateBookError.damagedLegacy(reason: "not a sign-in state")
+            throw GateBookError.damaged(path: path, reason: "not a gate book")
         }
-        guard legacy.version == SignInState.currentVersion else {
-            throw GateBookError.damagedLegacy(reason: "unknown version \(legacy.version)")
-        }
-        var state = GateBookState()
-        let stamps = (legacy.machine.attempts ?? []).map {
-            GateSignInStamp(account: nil, raw: $0.raw, clamped: $0.clamped)
-        }
-        state.signIns = GateSignIns(stamps: stamps)
-        state.signInHold = legacy.holdUntil
-        if let hold = legacy.machine.blockHold {
-            state.breaker = DataDomeBreaker(blocks: min(hold.blocks, GatePolicy.ladder.count), until: hold.until,
-                                            length: hold.length)
-        }
-        state.breaker.normalize(at: now)
-        return GateBook(url: nil, state: state)
     }
 
-    /// The URL form of `seed(legacySignIn:at:)`: reads the legacy file (missing: an empty book).
-    public static func seed(legacySignInAt url: URL, at now: Date) throws -> GateBook {
-        let data: Data?
-        do {
-            data = try OwnerOnlyFile.read(url)
-        } catch {
-            throw GateBookError.damagedLegacy(reason: "unreadable")
-        }
-        return try seed(legacySignIn: data, at: now)
+    /// Whether the file carries a non-null `legacy` key (the migration's seed).
+    private static func hasLegacyKey(_ data: Data) -> Bool {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let legacy = object["legacy"] else { return false }
+        return !(legacy is NSNull)
     }
 
     /// A book for when gate.json is damaged and the brain must still start: the IP is held at the
-    /// top step from `now`, so it fails safe (lanes 1–2 keep one try).
+    /// top step from `now`, so it fails safe (each account keeps one act per step).
     public static func failSafe(url: URL?, now: Date) -> GateBook {
         let top = GatePolicy.ladder
         var state = GateBookState()
@@ -146,12 +130,12 @@ public struct GateBook: Sendable, Equatable {
         try OwnerOnlyFile.write(try encoder.encode(state), to: url)
     }
 
-    /// The gate's own format carries `version`; any other key beside it (`legacy`) is ignored.
+    /// The gate's own format carries `version`.
     private struct VersionProbe: Decodable {
         let version: Int?
     }
 
-    /// Without `version`, the file is the migration's seed (`legacy`).
+    /// The migration's seed, alone or beside the gate's own format.
     private struct SeedProbe: Decodable {
         let legacy: LegacyIpHistory?
     }
@@ -171,19 +155,6 @@ public struct GateBook: Sendable, Equatable {
         }
         return decoder
     }
-
-    /// The parts of a 0.2.x signin.json (`SignInState`) the gate carries over.
-    private struct LegacySignIn: Decodable {
-        let version: Int
-        let machine: Machine
-        /// 0.2's sign-in hold after an earlier damaged state file.
-        let holdUntil: Date?
-
-        struct Machine: Decodable {
-            let attempts: [CapStamp]?
-            let blockHold: BlockHold?
-        }
-    }
 }
 
 /// The 0.3 migration's seed (`Migration03.IpHistory`, plan Task 1), read from gate.json's
@@ -193,7 +164,7 @@ struct LegacyIpHistory: Decodable, Sendable, Equatable {
     let holdUntil: Date?
     let holdLength: TimeInterval?
     /// The owner's one "Sign in now" for that hold was used. Not carried: it belonged to the one
-    /// 0.2 account, and each 0.3 account gets its own try per hold.
+    /// 0.2 account, and each 0.3 account gets its own act per hold step.
     let overrideUsed: Bool?
     let signInsAt: [Date]
     /// 0.2's sign-in hold after an earlier damaged state file.

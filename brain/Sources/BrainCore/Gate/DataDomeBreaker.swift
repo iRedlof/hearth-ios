@@ -49,6 +49,13 @@ struct DataDomeBreaker: Codable, Sendable, Equatable {
         return true
     }
 
+    /// Two records of the same IP's breaker (gate.json and a migration seed beside it): the
+    /// higher run of blocks, and the hold that ends later with its length.
+    static func merged(_ a: DataDomeBreaker, _ b: DataDomeBreaker) -> DataDomeBreaker {
+        let later = (a.until ?? .distantPast) >= (b.until ?? .distantPast) ? a : b
+        return DataDomeBreaker(blocks: max(a.blocks, b.blocks), until: later.until, length: later.length)
+    }
+
     /// Pulls `until` in to at most one hold length ahead of `at`, so a clock that ran ahead and
     /// was corrected back cannot stretch the hold.
     mutating func normalize(at: Date) {
@@ -57,14 +64,23 @@ struct DataDomeBreaker: Codable, Sendable, Equatable {
     }
 }
 
-/// Lanes 1–2 and the owner's "Sign in now" get one try per hold step, per account (spec §4).
-/// A try opens with the account's first lanes 1–2 call in the hold and lasts the policy's
-/// `holdTryWindow`, so an accept's preflight and the accept both go; a DataDome reply spends it at
-/// once. A try belongs to the hold it was opened in: one opened before the hold started is stale.
+/// In a hold, each account gets ONE act (`GateAct`) per hold step. The act's first call opens
+/// it; every call carrying that act's id passes while the act has made fewer than `calls` calls
+/// and is younger than `window`; a DataDome reply spends it. Calls without an act, or with any
+/// other act, are held. An act belongs to the hold it was opened in: one opened before the hold
+/// started is stale.
 struct HoldTries: Codable, Sendable, Equatable {
+    struct Limits: Sendable, Equatable {
+        let calls: Int
+        let window: TimeInterval
+    }
+
     struct Try: Codable, Sendable, Equatable {
         let account: AccountId
+        let act: GateAct
         let openedAt: Date
+        /// Calls let through for the act so far.
+        let calls: Int
         let spent: Bool
     }
 
@@ -72,30 +88,37 @@ struct HoldTries: Codable, Sendable, Equatable {
 
     init() {}
 
-    /// Whether `account` may make a lanes 1–2 call at `at`, in the hold that started at `holdStart`.
-    func allows(_ account: AccountId, holdStart: Date, at: Date, window: TimeInterval) -> Bool {
+    /// Whether a call of `account` inside `act` may go at `at`, in the hold that started at
+    /// `holdStart`. No act: never.
+    func allows(_ account: AccountId, act: GateAct?, holdStart: Date, at: Date, limits: Limits) -> Bool {
+        guard let act else { return false }
         guard let current = current(account, holdStart: holdStart) else { return true }
-        return !current.spent && at < current.openedAt + window
+        return current.act == act && !current.spent && current.calls < limits.calls
+            && at < current.openedAt + limits.window
     }
 
-    /// A lanes 1–2 call of `account` goes in the hold. Returns true when it opened the try.
-    mutating func use(_ account: AccountId, holdStart: Date, at: Date, window: TimeInterval) -> Bool {
-        guard current(account, holdStart: holdStart) == nil else { return false }
-        tries = tries.filter { $0.account != account } + [Try(account: account, openedAt: at, spent: false)]
-        return true
+    /// One call of `account` inside `act` goes in the hold: opens the act, or counts the call.
+    mutating func use(_ account: AccountId, act: GateAct, holdStart: Date, at: Date) {
+        let opened = current(account, holdStart: holdStart)
+        let next = opened.map { Try(account: account, act: $0.act, openedAt: $0.openedAt, calls: $0.calls + 1,
+                                    spent: $0.spent) }
+            ?? Try(account: account, act: act, openedAt: at, calls: 1, spent: false)
+        tries = tries.filter { $0.account != account } + [next]
     }
 
-    /// `account`'s try was answered by DataDome at `at`: no more lanes 1–2 calls this step.
-    mutating func spend(_ account: AccountId, at: Date) {
-        tries = tries.filter { $0.account != account } + [Try(account: account, openedAt: at, spent: true)]
+    /// `account`'s act was answered by DataDome at `at`: no more calls for it this step.
+    mutating func spend(_ account: AccountId, act: GateAct, at: Date) {
+        let calls = tries.first { $0.account == account }?.calls ?? 1
+        tries = tries.filter { $0.account != account }
+            + [Try(account: account, act: act, openedAt: at, calls: calls, spent: true)]
     }
 
-    /// Drops `account`'s try (the account was removed).
+    /// Drops `account`'s act (the account was removed).
     mutating func forget(_ account: AccountId) {
         tries = tries.filter { $0.account != account }
     }
 
-    /// Drops the tries of holds that started before `holdStart` (nil: no hold, drop them all).
+    /// Drops the acts of holds that started before `holdStart` (nil: no hold, drop them all).
     mutating func prune(holdStart: Date?) {
         guard let holdStart else { tries = []; return }
         tries = tries.filter { $0.openedAt >= holdStart }

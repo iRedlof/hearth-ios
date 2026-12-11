@@ -60,32 +60,47 @@ struct DataDomeBreakerTests {
         #expect(breaker.blocks == 1)
     }
 
-    @Test func oneTryPerAccountPerStep() {
+    @Test func oneActPerAccountPerStep() {
         var tries = HoldTries()
-        let window = GatePolicy.forRole(.production).holdTryWindow
-        #expect(tries.allows(F.a, holdStart: F.start, at: F.start + 1, window: window))
-        let opened = tries.use(F.a, holdStart: F.start, at: F.start + 1, window: window)
-        let reopened = tries.use(F.a, holdStart: F.start, at: F.start + 30, window: window)
-        #expect(opened, "the try opens")
-        #expect(!reopened, "the same try")
-        #expect(tries.allows(F.a, holdStart: F.start, at: F.start + 60, window: window))
-        #expect(!tries.allows(F.a, holdStart: F.start, at: F.start + 61, window: window), "the window is over")
-        #expect(tries.allows(F.b, holdStart: F.start, at: F.start + 61, window: window), "every account has its own")
+        let limits = HoldTries.Limits(calls: 8, window: 180)
+        let accept = GateAct(kind: .accept)
+        let snooze = GateAct(kind: .snooze)
+        #expect(!tries.allows(F.a, act: nil, holdStart: F.start, at: F.start + 1, limits: limits), "no act: held")
+        #expect(tries.allows(F.a, act: accept, holdStart: F.start, at: F.start + 1, limits: limits))
+        tries.use(F.a, act: accept, holdStart: F.start, at: F.start + 1)
+        #expect(tries.allows(F.a, act: accept, holdStart: F.start, at: F.start + 180, limits: limits))
+        #expect(!tries.allows(F.a, act: accept, holdStart: F.start, at: F.start + 181, limits: limits),
+                "180 s from its first call")
+        #expect(!tries.allows(F.a, act: snooze, holdStart: F.start, at: F.start + 2, limits: limits), "one act a step")
+        #expect(tries.allows(F.b, act: snooze, holdStart: F.start, at: F.start + 2, limits: limits),
+                "every account has its own")
+        for _ in 2...8 { tries.use(F.a, act: accept, holdStart: F.start, at: F.start + 2) }
+        #expect(!tries.allows(F.a, act: accept, holdStart: F.start, at: F.start + 3, limits: limits), "8 calls at most")
 
-        tries.spend(F.b, at: F.start + 62)
-        #expect(!tries.allows(F.b, holdStart: F.start, at: F.start + 63, window: window), "a blocked try is spent")
-        #expect(tries.allows(F.a, holdStart: F.start + 600, at: F.start + 601, window: window), "a new step, a new try")
-        #expect(tries.allows(F.b, holdStart: F.start + 600, at: F.start + 601, window: window))
+        tries.spend(F.b, act: snooze, at: F.start + 5)
+        #expect(!tries.allows(F.b, act: snooze, holdStart: F.start, at: F.start + 6, limits: limits),
+                "a blocked act is spent")
+        #expect(tries.allows(F.a, act: snooze, holdStart: F.start + 600, at: F.start + 601, limits: limits),
+                "a new step, a new act")
+        tries.forget(F.b)
+        #expect(tries.allows(F.b, act: accept, holdStart: F.start, at: F.start + 7, limits: limits))
     }
 
     @Test func breakerAndTriesRoundTrip() throws {
         var breaker = DataDomeBreaker()
         _ = breaker.blocked(at: F.start, ladder: ladder)
         var tries = HoldTries()
-        _ = tries.use(F.a, holdStart: F.start, at: F.start, window: 60)
+        tries.use(F.a, act: GateAct(kind: .join), holdStart: F.start, at: F.start)
         let state = GateBookState(breaker: breaker, tries: tries)
         let decoded = try JSONDecoder().decode(GateBookState.self, from: JSONEncoder().encode(state))
         #expect(decoded == state)
+    }
+
+    @Test func mergedBreakerKeepsTheLaterHoldAndTheLongerRun() {
+        let a = DataDomeBreaker(blocks: 4, until: F.start + 100, length: 4800)
+        let b = DataDomeBreaker(blocks: 1, until: F.start + 500, length: 600)
+        #expect(DataDomeBreaker.merged(a, b) == DataDomeBreaker(blocks: 4, until: F.start + 500, length: 600))
+        #expect(DataDomeBreaker.merged(DataDomeBreaker(), a) == a)
     }
 
     @Test func whichRepliesAreBlocks() {

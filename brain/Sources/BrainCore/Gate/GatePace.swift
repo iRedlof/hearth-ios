@@ -42,6 +42,7 @@ struct GateQueue<Ticket: Sendable>: Sendable {
         let id: UInt64
         let lane: GateLane
         let account: AccountId
+        let act: GateAct?
         let ticket: Ticket
     }
 

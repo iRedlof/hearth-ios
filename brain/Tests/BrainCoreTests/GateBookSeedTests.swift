@@ -72,26 +72,51 @@ struct GateBookSeedTests {
         #expect(await admit(gate, F.a, background: true) == Self.noon + 1800, "a numeric offset is read")
     }
 
-    @Test func legacyKeyBesideTheGatesOwnFormatIsIgnored() throws {
-        let dir = try F.temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let url = dir.appendingPathComponent(GateBook.fileName)
-        try GateBook.failSafe(url: nil, now: Self.noon).save(to: url)
+    /// A book the gate wrote, with a migration seed added beside it.
+    private func ownBookWithLegacy(_ legacy: Any) throws -> (url: URL, own: GateBookState) {
+        let url = try F.temporaryDirectory().appendingPathComponent(GateBook.fileName)
+        let own = GateBookState(breaker: DataDomeBreaker(blocks: 1, until: Self.noon + 600, length: 600),
+                                signIns: GateSignIns(stamps: [GateSignInStamp(account: F.a, raw: Self.noon - 100,
+                                                                              clamped: Self.noon - 100)]))
+        try GateBook(url: nil, state: own).save(to: url)
         var object = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        let seed = try #require(try JSONSerialization.jsonObject(with: Data(Self.seed.utf8)) as? [String: Any])
-        object["legacy"] = seed["legacy"]
+        object["legacy"] = legacy
         try JSONSerialization.data(withJSONObject: object).write(to: url)
-        #expect(try GateBook.load(at: url, now: Self.noon) == GateBook.failSafe(url: url, now: Self.noon))
-        object["legacy"] = "not a history"
-        try JSONSerialization.data(withJSONObject: object).write(to: url)
-        #expect(try GateBook.load(at: url, now: Self.noon) == GateBook.failSafe(url: url, now: Self.noon))
+        return (url, own)
     }
 
-    @Test func damagedSeedIsRefused() throws {
+    @Test func legacyKeyBesideTheGatesOwnFormatIsMerged() throws {
+        let seed = try #require(try JSONSerialization.jsonObject(with: Data(Self.seed.utf8)) as? [String: Any])
+        let (url, own) = try ownBookWithLegacy(try #require(seed["legacy"]))
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let book = try GateBook.load(at: url, now: Self.noon)
+        #expect(book.state.breaker == DataDomeBreaker(blocks: 2, until: Self.holdEnds, length: 7200),
+                "the hold that ends later, with its length, and the longer run of blocks")
+        #expect(Set(book.state.signIns.stamps.map(\.raw)) == [Self.noon - 100, Self.noon - 3600, Self.noon],
+                "both sign-in histories")
+        #expect(book.state.tries == own.tries && book.state.relayed == own.relayed)
+        let text = String(decoding: try Data(contentsOf: url), as: UTF8.self)
+        #expect(!text.contains("legacy"), "rewritten without the seed")
+        #expect(try GateBook.load(at: url, now: Self.noon) == book)
+    }
+
+    @Test func malformedLegacyBesideTheGatesOwnFormatFailsSafe() throws {
+        let (url, own) = try ownBookWithLegacy("not a history")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let book = try GateBook.load(at: url, now: Self.noon)
+        #expect(book.state.breaker == DataDomeBreaker(blocks: 5, until: Self.noon + 7200, length: 7200),
+                "held at the top step")
+        #expect(book.state.signIns == own.signIns, "the gate's own history is kept")
+        #expect(!String(decoding: try Data(contentsOf: url), as: UTF8.self).contains("legacy"))
+    }
+
+    @Test func damagedSeedFailsSafe() throws {
         let url = try write(#"{"legacy":{"dataDomeBlocks":"two"}}"#)
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        #expect(throws: GateBookError.self) { try GateBook.load(at: url, now: Self.noon) }
+        #expect(try GateBook.load(at: url, now: Self.noon) == GateBook.failSafe(url: url, now: Self.noon))
         try Data(#"{"other":1}"#.utf8).write(to: url)
-        #expect(throws: GateBookError.self) { try GateBook.load(at: url, now: Self.noon) }
+        #expect(throws: GateBookError.self, "neither the gate's format nor a seed") {
+            try GateBook.load(at: url, now: Self.noon)
+        }
     }
 }

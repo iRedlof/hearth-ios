@@ -40,6 +40,8 @@ final class GateStub: @unchecked Sendable {
         case plain403WithDataDomeCookie
         /// A 200 that sets the `datadome` cookie, as ordinary ChargePoint replies do.
         case okWithDataDomeCookie
+        /// A 401: the session lapsed (an act then signs in again).
+        case unauthorized
         case offline
     }
 
@@ -76,6 +78,7 @@ final class GateStub: @unchecked Sendable {
         case .dataDome: return (Data(StubBodies.dataDomeBlock.utf8), response(url, 403))
         case .plain403WithDataDomeCookie: return (Data(#"{"error":"bad password"}"#.utf8), response(url, 403, cookie))
         case .okWithDataDomeCookie: return (Data("{}".utf8), response(url, 200, cookie))
+        case .unauthorized: return (Data("{}".utf8), response(url, 401))
         case .offline: throw URLError(.notConnectedToInternet)
         }
     }
@@ -85,13 +88,16 @@ final class GateStub: @unchecked Sendable {
     }
 }
 
-/// Sends one call through `gate` for `account`, in `lane` (nil: no lane set). Returns the HTTP code.
+/// Sends one call through `gate` for `account`, in `lane` (nil: no lane set), inside `act` (nil:
+/// none). Returns the HTTP code.
 private func sendGateCall(_ gate: ChargePointGate, _ stub: GateStub, _ account: AccountId, lane: GateLane?,
-                          url: URL) async throws -> Int {
+                          act: GateAct?, url: URL) async throws -> Int {
     let transport = gate.transport(stub.base(for: account), account: account)
     let request = URLRequest(url: url)
-    guard let lane else { return try await transport(request).1.statusCode }
-    return try await GateLane.$current.withValue(lane) { try await transport(request).1.statusCode }
+    return try await GateAct.$current.withValue(act) {
+        guard let lane else { return try await transport(request).1.statusCode }
+        return try await GateLane.$current.withValue(lane) { try await transport(request).1.statusCode }
+    }
 }
 
 /// One call that must finish (or be refused) without the clock moving. If it is still waiting
@@ -99,11 +105,11 @@ private func sendGateCall(_ gate: ChargePointGate, _ stub: GateStub, _ account: 
 /// hanging it (the call then throws `CancellationError`).
 @discardableResult
 func gateCall(_ gate: ChargePointGate, _ stub: GateStub, _ account: AccountId, lane: GateLane?,
-              url: URL = GateFixture.readURL) async throws -> Int {
+              act: GateAct? = nil, url: URL = GateFixture.readURL) async throws -> Int {
     let done = GateCallDone()
     let task = Task {
         defer { done.set() }
-        return try await sendGateCall(gate, stub, account, lane: lane, url: url)
+        return try await sendGateCall(gate, stub, account, lane: lane, act: act, url: url)
     }
     if !(await eventually { done.isSet }) { task.cancel() }
     return try await task.value
@@ -112,7 +118,7 @@ func gateCall(_ gate: ChargePointGate, _ stub: GateStub, _ account: AccountId, l
 /// A call through the gate started in the background, so the test can watch it wait.
 func gateCallTask(_ gate: ChargePointGate, _ stub: GateStub, _ account: AccountId,
                   lane: GateLane?) -> Task<Int, Error> {
-    Task { try await sendGateCall(gate, stub, account, lane: lane, url: GateFixture.readURL) }
+    Task { try await sendGateCall(gate, stub, account, lane: lane, act: nil, url: GateFixture.readURL) }
 }
 
 /// The tasks' HTTP codes, nil for any that threw. Tasks still waiting are cancelled first, so a
@@ -149,8 +155,10 @@ func advance(_ clock: ManualClock, by seconds: TimeInterval, until stub: GateStu
     return await eventually { stub.count == calls }
 }
 
-/// The admission answer for a sign-in made in `lane`.
-func admit(_ gate: ChargePointGate, _ account: AccountId, background: Bool, lane: GateLane = .background) async
-    -> Date? {
-    await GateLane.$current.withValue(lane) { await gate.admitSignIn(account: account, background: background) }
+/// The admission answer for a sign-in made in `lane`, inside `act` (nil: none).
+func admit(_ gate: ChargePointGate, _ account: AccountId, background: Bool, lane: GateLane = .background,
+           act: GateAct? = nil) async -> Date? {
+    await GateAct.$current.withValue(act) {
+        await GateLane.$current.withValue(lane) { await gate.admitSignIn(account: account, background: background) }
+    }
 }

@@ -55,6 +55,11 @@ struct GateSignIns: Codable, Sendable, Equatable {
         stamps.map(\.clamped).max().map { $0 + spacing }
     }
 
+    /// Both histories, each stamp once.
+    static func union(_ a: GateSignIns, _ b: GateSignIns) -> GateSignIns {
+        GateSignIns(stamps: b.stamps.reduce(a.stamps) { kept, stamp in kept.contains(stamp) ? kept : kept + [stamp] })
+    }
+
     mutating func add(_ account: AccountId?, at: Date, now: Date) {
         stamps.append(GateSignInStamp(account: account, raw: at, clamped: min(at, now)))
     }
