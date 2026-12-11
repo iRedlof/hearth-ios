@@ -19,35 +19,35 @@ SANDBOX = HA_DIR / "hearth_brain_sandbox" / "config.yaml"
 ROLE_KEY = "HEARTH_BRAIN_ROLE"
 READ_RATE_OPTIONS = {"active_read_seconds", "deadline_read_seconds"}
 DATA = PurePosixPath("/data")
-ACCOUNT = "accounts/acc_0123ABCD"
+ACCOUNT = "accounts/acc_7K3M9Q2D"
 
-# 0.3 /data (spec §5): the secret files, and their atomic-write temporaries.
-SECRETS = [
+# The brain's atomic writes go through `<name>.tmp-<UUID>` (OwnerOnlyFile.temporaryMarker).
+TEMPORARY = ".tmp-3F2504E0-4F89-41D3-9A0C-0305E82C3301"
+# 0.3 /data (spec §5) per account: SealedCredentialStore's credentials.sealed and dek.wrapped, the
+# session, the push tokens and the event database (with SQLite's -wal and -shm).
+ACCOUNT_SECRETS = [
+    "credentials.sealed",
+    "dek.wrapped",
+    "session.json",
+    "push-tokens.json",
+    "brain.sqlite",
+    "brain.sqlite-wal",
+    "brain.sqlite-shm",
+]
+# At the root: MasterKey (master.key), the shared secret, the APNs key and the 0.2 files.
+ROOT_SECRETS = [
     "master.key",
-    "master.key.tmp-1a2b",
     "secret",
-    "secret.tmp-1a2b",
     "apns-key.json",
     "credentials.json",
     "session.json",
     "brain.sqlite",
     "push-tokens.json",
-    *(
-        f"{ACCOUNT}/{name}"
-        for name in (
-            "credentials.sealed",
-            "credentials.sealed.tmp-1a2b",
-            "dek.wrapped",
-            "dek.wrapped.tmp-1a2b",
-            "session.json",
-            "session.json.tmp-1a2b",
-            "push-tokens.json",
-            "push-tokens.json.tmp-1a2b",
-            "brain.sqlite",
-            "brain.sqlite-wal",
-            "brain.sqlite-shm",
-        )
-    ),
+]
+SECRETS = [
+    path + suffix
+    for path in [*(f"{ACCOUNT}/{name}" for name in ACCOUNT_SECRETS), *ROOT_SECRETS]
+    for suffix in ("", TEMPORARY)
 ]
 # Kept in backups: no secret, and a restore must not reset the sign-in guard or the device id.
 KEPT = [
