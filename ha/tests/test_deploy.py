@@ -12,6 +12,7 @@ Each test runs the real script from a copy of the repository in a temporary git 
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -43,6 +44,13 @@ def repo(tmp_path: Path) -> Path:
     shutil.copytree(
         REPO / COMPONENT, root / COMPONENT, ignore=shutil.ignore_patterns("__pycache__")
     )
+    # Pin production to the pre-gate version, whatever this repository's production runs now.
+    script = (REPO / "scripts/brain-promote.sh").read_text()
+    pre_gate = re.search(r'PRE_GATE_VERSION="([^"]+)"', script)
+    assert pre_gate
+    config = root / PRODUCTION
+    pinned = f'version: "{pre_gate.group(1)}"'
+    config.write_text(re.sub(r'(?m)^version: *"?[^"\n]*"?$', pinned, config.read_text()))
     # Ignored, so the tree is still clean; the deploy must not copy it.
     (root / ".gitignore").write_text("__pycache__/\n")
     (root / COMPONENT / "__pycache__").mkdir()
