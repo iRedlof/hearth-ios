@@ -64,6 +64,13 @@ public struct CpBrainAccountSettings: Sendable, Equatable {
     public let inLine: Bool
     /// The saved email, masked by the brain (`r•••@g•••.com`); nil with none saved.
     public let signInHint: String?
+    /// The account is paused on the Brain page (`account.paused`, the admin's pause); nil when the
+    /// snapshot does not say (a brain before the flag), so only a 423 tells.
+    public let paused: Bool?
+    /// The brain makes no background calls for this account until its phone calls again
+    /// (`account.idle`, the 7-day rule). Settings shows nothing for it: this phone's own call wakes
+    /// it. Nil when the snapshot does not say.
+    public let idle: Bool?
 
     init?(snapshot object: [String: Any]) {
         guard let settings = object["settings"] as? [String: Any],
@@ -82,7 +89,10 @@ public struct CpBrainAccountSettings: Sendable, Equatable {
         let run = object["run"] as? [String: Any]
         inLine = Self.bool(run?["active"]) ?? false
         autoOn = inLine && Self.bool(run?["auto"]) == true
-        let hint = ((object["account"] as? [String: Any])?["hint"] as? String)?
+        let accountObject = object["account"] as? [String: Any]
+        paused = Self.bool(accountObject?["paused"])
+        idle = Self.bool(accountObject?["idle"])
+        let hint = (accountObject?["hint"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         signInHint = hint?.isEmpty == false ? hint : nil
     }

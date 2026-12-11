@@ -64,6 +64,10 @@ public enum HaBrainText {
     public static let accountsFull = "Hearth Brain has no room for another account"
     /// 409 `account-in-other-instance` (ruling M2).
     public static let accountInOtherInstance = "That ChargePoint account is already on the other Hearth Brain"
+    /// 404 `unknown-account`: the account was removed on the Brain page meanwhile.
+    public static let accountGone = "That account isn’t on Hearth Brain any more — check the Brain page"
+    /// 409 `duplicate-email`: another account on this brain already has that sign-in.
+    public static let duplicateEmail = "That ChargePoint account is already on Hearth Brain"
     /// 409 `unknown-location`: the place was not one the brain offered (or it forgot it).
     public static let unknownLocation = "That place isn’t offered any more — search again"
     /// 409 `run-active`: the place can’t change during a run.
@@ -322,9 +326,11 @@ extension HaClient {
     }
 
     /// The phone route is not there: the integration's 501 `brain-too-old` (a 0.2 brain), or Home
-    /// Assistant's own 404 (an integration from before the routes, or none at all).
+    /// Assistant's own 404 (an integration from before the routes, or none at all), which is plain
+    /// text. A 404 that carries a brain reason (`unknown-account`) is a 0.3 brain's answer, never
+    /// a missing route.
     static func isPhoneRouteMissing(_ code: Int, _ data: Data) -> Bool {
-        code == 404 || (code == 501 && brainReason(data) == HaBrainPath.tooOldReason)
+        (code == 404 && brainReason(data) == nil) || (code == 501 && brainReason(data) == HaBrainPath.tooOldReason)
     }
 
     static func commandReply(code: Int, data: Data, requestId: String) throws -> HaBrainCommandReply {
@@ -389,6 +395,8 @@ enum HaBrainReason {
     static let accountBound = "account-bound"
     static let accountsFull = "accounts-full"
     static let accountInOtherInstance = "account-in-other-instance"
+    static let duplicateEmail = "duplicate-email"
+    static let unknownAccount = "unknown-account"
     static let unknownLocation = "unknown-location"
     static let runActive = "run-active"
 }

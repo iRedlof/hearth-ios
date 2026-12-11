@@ -126,6 +126,26 @@ import FoundationNetworking
         #expect(sent[2].value(forHTTPHeaderField: "X-Hearth-Install") == nil)
     }
 
+    /// The brain's own 404 (a JSON reason, e.g. a removed account) is an answer from a 0.3 brain:
+    /// never "the phone route is missing", so never the legacy route.
+    @Test func aBrainsOwn404NeverFallsBack() async throws {
+        let replies = BrainReplies([.status(404, #"{"error":"unknown-account"}"#),
+                                    .status(404, #"{"error":"unknown-account"}"#)])
+        let client = Self.client(replies)
+        let error = await thrownError { _ = try await client.brainSnapshotJson(.production, install: Self.install) }
+        #expect(error != nil)
+        _ = await thrownError {
+            _ = try await client.brainCommand("join", requestId: Self.requestId, minutes: nil, instance: .production,
+                                              install: Self.install)
+        }
+        let sent = await replies.sent
+        #expect(sent.map(Self.path) == ["/api/hearth_brain/production/phone/snapshot?client=iphone",
+                                        "/api/hearth_brain/production/phone/command"])
+        #expect(!HaClient.isPhoneRouteMissing(404, Data(#"{"error":"unknown-account"}"#.utf8)))
+        #expect(HaClient.isPhoneRouteMissing(404, Data("404: Not Found".utf8)))
+        #expect(HaClient.isPhoneRouteMissing(404, Data()))
+    }
+
     @Test func aLegacyRouteThatAlsoFailsIsNotRemembered() async throws {
         // Home Assistant restarting answers 404 everywhere: nothing is learnt from it.
         let replies = BrainReplies([.status(404, ""), .status(404, ""), .status(200, "{}")])

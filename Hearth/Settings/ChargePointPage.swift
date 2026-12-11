@@ -86,6 +86,10 @@ struct ChargePointPage: View {
                 phoneContent
             }
         }
+        #if DEBUG
+        // Render harness: `-cpPageScrollBottom` opens the page scrolled to its end. Inert without it.
+        .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-cpPageScrollBottom") ? .bottom : nil)
+        #endif
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showHelp = true } label: {

@@ -135,6 +135,23 @@ import FoundationNetworking
         #expect((error as? HaError)?.message == line)
     }
 
+    /// Picking an account that was removed meanwhile: the brain's 404 `unknown-account` is the
+    /// account-gone line, never "Update Hearth Brain".
+    @Test func pickingARemovedAccountSaysItIsGone() async throws {
+        let replies = BrainReplies([.status(404, #"{"error":"unknown-account"}"#),
+                                    .status(404, #"{"error":"unknown-account"}"#)])
+        let client = Self.client(replies)
+        let error = await thrownError {
+            try await client.brainLinkPick(.production, install: Self.install, accountId: "acc_FAKE0002",
+                                           model: "iPhone17,1", appVersion: "1.4.0")
+        }
+        #expect((error as? HaError)?.message == HaBrainText.accountGone)
+        #expect((error as? HaError)?.message != HaBrainText.brainTooOld)
+        let linkError = await thrownError { _ = try await client.brainLink(.production, install: Self.install) }
+        #expect((linkError as? HaError)?.message == HaBrainText.accountGone, "not .brainTooOld")
+        #expect(await replies.sent.count == 2)
+    }
+
     @Test(arguments: ["", "   ", String(repeating: "x", count: 41)])
     func aBadNicknameIsNeverSent(nickname: String) async {
         let replies = BrainReplies([])
@@ -185,7 +202,7 @@ import FoundationNetworking
 
     /// The password and email are never in a description, a dump or an error line, even when the
     /// brain (or anything between) echoes them back.
-    @Test func credentialsBodyNeverLogged() async throws {
+    @Test func credentialsNeverInADescriptionOrErrorLine() async throws {
         let credentials = HaBrainCredentials(email: Self.email, password: Self.password)
         var dumped = ""
         dump(credentials, to: &dumped)
@@ -206,6 +223,19 @@ import FoundationNetworking
         }
     }
 
+    /// A refused save (400 or 429) is always the plain sign-in line: the brain's own rule text is
+    /// never shown for the credentials.
+    @Test(arguments: [(400, #"{"error":"Enter a valid email address"}"#),
+                      (400, #"{"error":"The password must be 1 to 256 characters"}"#),
+                      (429, #"{"error":"Too many sign-ins; try again later"}"#), (400, "{}")])
+    func aRefusedSaveIsThePlainLine(code: Int, body: String) async throws {
+        let error = await thrownError {
+            try await Self.client(BrainReplies([.status(code, body)])).brainSaveCredentials(
+                .sandbox, install: Self.install, email: Self.email, password: Self.password)
+        }
+        #expect((error as? HaError)?.message == HaBrainText.signInRefused)
+    }
+
     @Test(arguments: [("", "pw"), ("  ", "pw"), ("a@b.invalid", ""), ("no-at-sign", "pw")])
     func emptyCredentialsAreNeverSent(email: String, password: String) async {
         let replies = BrainReplies([])
@@ -224,6 +254,17 @@ import FoundationNetworking
                                                                 password: Self.password)
         }
         #expect((error as? HaError)?.message == HaBrainText.accountInOtherInstance)
+    }
+
+    /// 409 `duplicate-email` (Lane C): another account on this brain already has that sign-in.
+    @Test func aDuplicateEmailIsAnOwnerLine() async throws {
+        let replies = BrainReplies([.status(409, #"{"error":"duplicate-email"}"#)])
+        let error = await thrownError {
+            try await Self.client(replies).brainSaveCredentials(.production, install: Self.install, email: Self.email,
+                                                                password: Self.password)
+        }
+        #expect((error as? HaError)?.message == HaBrainText.duplicateEmail)
+        #expect(HaBrainText.duplicateEmail == "That ChargePoint account is already on Hearth Brain")
     }
 
     // MARK: - Settings

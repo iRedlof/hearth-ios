@@ -246,6 +246,9 @@ extension HaClient {
         let (data, code) = try await accountSend("POST", .credentials, body: try credentials.body(), instance: instance,
                                                  install: install)
         guard (200..<300).contains(code) else {
+            // The brain's rule text (400) or its pacing (429) is never shown for a sign-in: the
+            // plain line only. The 409 words and the outages keep their own lines.
+            if code == 400 || code == 429 { throw HaError(HaBrainText.signInRefused, code: code) }
             let failure = Self.accountFailure(code, data)
             throw HaError(credentials.safeLine(failure.message), code: failure.code)
         }
@@ -297,10 +300,12 @@ extension HaClient {
             HaBrainReason.accountBound: HaBrainText.accountBound,
             HaBrainReason.accountsFull: HaBrainText.accountsFull,
             HaBrainReason.accountInOtherInstance: HaBrainText.accountInOtherInstance,
+            HaBrainReason.duplicateEmail: HaBrainText.duplicateEmail,
             HaBrainReason.unknownLocation: HaBrainText.unknownLocation,
             HaBrainReason.runActive: HaBrainText.runActive,
         ]
         if code == 409, let reason, let line = words[reason] { return HaError(line, code: code) }
+        if code == 404, reason == HaBrainReason.unknownAccount { return HaError(HaBrainText.accountGone, code: code) }
         if isPhoneRouteMissing(code, data) { return tooOldFailure }
         switch code {
         case 400, 429: return HaError(reason ?? HaBrainText.commandRefused, code: code)

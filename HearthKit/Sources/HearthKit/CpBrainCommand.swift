@@ -74,6 +74,10 @@ public struct CpBrainCommandRequest: Sendable, Equatable {
     /// Settings' "Sign in now": the brain signs in to ChargePoint once, now.
     public static let signInNow = CpBrainCommandRequest(word: "signIn", minutes: nil, feedbackName: "signIn")
 
+    /// Settings' own commands: never drawn on the card, the widget or the Live Activity as an
+    /// operation, and never in place of a card command's feedback (`CpBrainCommandFeedback`).
+    public static let settingsOnlyWords: Set<String> = ["watchOnlyOn", "watchOnlyOff", "signIn"]
+
     /// A fresh request id: a lowercase version 4 UUID.
     public static func newRequestId() -> String { UUID().uuidString.lowercased() }
 }

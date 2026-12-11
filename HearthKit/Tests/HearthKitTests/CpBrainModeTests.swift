@@ -333,6 +333,15 @@ final class CpBrainAccountControlTests: XCTestCase {
         XCTAssertEqual(verdict?.mode, .on, "an unlinked install never runs ChargePoint on the phone")
     }
 
+    func testAnUnlinkedSnapshotReadIsTheSetUpCard() async {
+        let recorder = Recorder([(409, #"{"error":"not-bound"}"#)])
+        let client = client(recorder)
+        let result = await CpBrainRead.read(scope: "scope", store: nil, since: nil,
+                                            snapshotJson: { try await client.brainSnapshotJson(.sandbox, install: Self.install) })
+        XCTAssertEqual(result.display.setupSentence, CpBrainText.notLinked)
+        XCTAssertEqual(result.probe, .present)
+    }
+
     // MARK: - Commands
 
     func testCommandCallsUseThePhoneRoute() async throws {
@@ -384,6 +393,35 @@ final class CpBrainAccountControlTests: XCTestCase {
         XCTAssertEqual(CpBrainCommandRequest.signInNow.word, "signIn")
     }
 
+    /// Watch-only and Sign in now are Settings' own: never drawn on the card or widget as an
+    /// operation ("Working…", "Didn't …"), and never in place of a card command's feedback.
+    func testSettingsOnlyCommandsNeverShowOnTheCard() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cp-feedback-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let store = CpBrainCommandFeedbackStore(storage: CpBrainModeFileStorage(
+            directory: folder, name: CpBrainCommandFeedbackStore.recordName,
+            maximumBytes: CpBrainCommandFeedbackStore.maximumBytes))
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        try store.begin(scope: "scope", command: "accept", requestId: Self.requestId, at: now)
+        let words = [CpBrainCommandRequest.watchOnlyOn, CpBrainCommandRequest.signInNow,
+                     try XCTUnwrap(CpBrainCommandRequest.watchOnlyOff(confirmed: true))].map(\.feedbackName)
+        XCTAssertEqual(Set(words), CpBrainCommandRequest.settingsOnlyWords)
+        for word in words {
+            try store.begin(scope: "scope", command: word, requestId: UUID().uuidString.lowercased(), at: now)
+            XCTAssertEqual(store.current(scope: "scope")?.command, "accept", "\(word) leaves the card's command")
+            // Running, failed, and timed out: none is drawn.
+            let cases: [(endedAt: Date?, failure: String?, after: TimeInterval)] = [
+                (nil, nil, 1), (now, "Didn't", 1), (nil, nil, CpBrainCommandFeedback.pendingFor + 1),
+            ]
+            for item in cases {
+                let feedback = CpBrainCommandFeedback(scope: "scope", command: word, requestId: Self.requestId,
+                                                      startedAt: now, endedAt: item.endedAt, failure: item.failure,
+                                                      done: false)
+                XCTAssertEqual(feedback.applied(to: .sample, now: now.addingTimeInterval(item.after)), .sample, word)
+            }
+        }
+    }
+
     func testPausedAndNotBoundAreOwnerLines() async {
         XCTAssertEqual(CpBrainCommandText.line(for: .refused("paused")), HaBrainText.paused)
         XCTAssertEqual(CpBrainCommandText.line(for: .refused("not-bound")), HaBrainText.notBound)
@@ -432,6 +470,39 @@ final class CpBrainAccountControlTests: XCTestCase {
         XCTAssertNil(CpBrainSnapshotRead(json: Data(#"{"health":"signedIn"}"#.utf8)).account)
         XCTAssertNil(CpBrainSnapshotRead(json: Data(#"{"settings":{"watchOnly":"yes","acceptMode":"rightAway"}}"#.utf8)).account)
         XCTAssertNil(CpBrainSnapshotRead(json: Data(#"{"settings":{"watchOnly":false,"acceptMode":"someday"}}"#.utf8)).account)
+    }
+
+    /// Lane C's account object (`brain/Tests/Fixtures/wire-0.3/snapshot-account.json` on
+    /// feat/brain-mt-engine, copied here byte for byte): `{hint, paused, idle}`. Both flags are read
+    /// when present; today's snapshot, without them, still reads (nil: not said).
+    static let laneCAccount = """
+    {
+      "hint" : null,
+      "idle" : true,
+      "paused" : true
+    }
+    """
+
+    func testThePausedAndIdleFlagsAreReadWhenPresent() throws {
+        func account(_ object: String) throws -> CpBrainAccountSettings {
+            let json = #"{"settings":{"watchOnly":true,"acceptMode":"rightAway"},"account":"# + object + "}"
+            return try XCTUnwrap(CpBrainSnapshotRead(json: Data(json.utf8)).account)
+        }
+        let fixture = try account(Self.laneCAccount)
+        XCTAssertEqual(fixture.paused, true)
+        XCTAssertEqual(fixture.idle, true)
+        XCTAssertNil(fixture.signInHint)
+        let active = try account(#"{"hint":"r•••@g•••.com","paused":false,"idle":false}"#)
+        XCTAssertEqual(active.paused, false)
+        XCTAssertEqual(active.idle, false)
+        let today = try account(#"{"hint":null}"#)
+        XCTAssertNil(today.paused, "today's snapshot says nothing")
+        XCTAssertNil(today.idle)
+        XCTAssertNil(try account(#"{"hint":null,"paused":1,"idle":"true"}"#).paused, "only a JSON boolean")
+        XCTAssertNil(try account(#"{"hint":null,"paused":1,"idle":"true"}"#).idle)
+        let topLevel = #"{"settings":{"watchOnly":true,"acceptMode":"rightAway"},"paused":true}"#
+        XCTAssertNil(try XCTUnwrap(CpBrainSnapshotRead(json: Data(topLevel.utf8)).account).paused,
+                     "only the account object's flag")
     }
 
     func testAMissingPartReadsAsOff() throws {

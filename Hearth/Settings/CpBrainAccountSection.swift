@@ -89,6 +89,8 @@ struct CpBrainAccountSection<Commute: View>: View {
 
     @State private var phase: Phase
     @State private var read: CpBrainSnapshotRead?
+    /// Linked, but the account's snapshot could not be read and none is showing: the retry row.
+    @State private var readFailure: String?
     @State private var paused = false
     @State private var busy = false
     @State private var editError: String?
@@ -122,7 +124,16 @@ struct CpBrainAccountSection<Commute: View>: View {
                 legacyWaitlist(footnote: true)
             }
         }
-        .task(id: enabled) { await load() }
+        .task(id: enabled) {
+            await load()
+            #if DEBUG
+            // Render harness: open the sign-in sheet or the watch-only confirm once the rows show.
+            // Inert without the launch arguments.
+            let arguments = ProcessInfo.processInfo.arguments
+            if case .bound = phase, arguments.contains("-cpBrainShowSignIn") { showSignIn = true }
+            if case .bound = phase, arguments.contains("-cpBrainConfirmWatchOnlyOff") { confirmWatchOnlyOff = true }
+            #endif
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             Task { await load() }
         }
@@ -199,6 +210,9 @@ struct CpBrainAccountSection<Commute: View>: View {
             accountGroup(account)
             HearthFootnote(CpBrainAccountSectionText.linked(nickname))
             waitlistGroup(account)
+        } else if let readFailure {
+            HearthFailureGroup(readFailure) { Task { await load() } }
+            legacyWaitlist(footnote: false)
         } else {
             HearthGroup(CpBrainAccountSectionText.groupTitle) {
                 HearthTextRow(CpBrainAccountText.unknown)
@@ -263,10 +277,13 @@ struct CpBrainAccountSection<Commute: View>: View {
             .buttonStyle(.plain)
 
             NavigationLink {
-                CpBrainAlertsPage(alerts: account.alerts, autoOn: account.autoOn) { patch in
+                CpBrainAlertsPage(alerts: account.alerts, autoOn: account.autoOn, change: { patch in
                     guard let actions else { throw HaError(HaBrainText.noInstall) }
                     try await actions.change(patch)
-                }
+                }, onLeave: {
+                    // Back on the page: the Alerts subtitle reads the brain's settings again.
+                    Task { await load() }
+                })
             } label: {
                 HearthRow(icon: "bell.fill", hue: .red, title: "Alerts",
                           subtitle: CpBrainAccountSectionText.alertsSubtitle(account)) { HearthChevron() }
@@ -342,7 +359,18 @@ struct CpBrainAccountSection<Commute: View>: View {
             case .unbound(let accounts, let canCreate): phase = .unbound(accounts: accounts, canCreate: canCreate)
             case .bound(_, let nickname):
                 phase = .bound(nickname: nickname)
-                read = try await actions.snapshot()
+                let fresh: CpBrainSnapshotRead
+                do { fresh = try await actions.snapshot() } catch {
+                    cpBrainAccountLogger.error("brain account snapshot not read: \(friendlyError(error), privacy: .public)")
+                    // A failed refresh keeps the rows showing; with none, the retry row.
+                    if read == nil { readFailure = friendlyError(error) }
+                    return
+                }
+                read = fresh
+                readFailure = nil
+                // The snapshot's flag, when the brain sends one, decides the banner on open; a brain
+                // without it leaves the banner to the 423 of a refused change.
+                if let flag = fresh.account?.paused { paused = flag }
             }
         } catch {
             cpBrainAccountLogger.error("brain account not read: \(friendlyError(error), privacy: .public)")
@@ -412,11 +440,14 @@ private struct CpBrainAlertsPage: View {
     @State private var editError: String?
     let autoOn: Bool
     let change: @Sendable (CpBrainSettingsPatch) async throws -> Void
+    let onLeave: () -> Void
 
-    init(alerts: [String: Bool], autoOn: Bool, change: @escaping @Sendable (CpBrainSettingsPatch) async throws -> Void) {
+    init(alerts: [String: Bool], autoOn: Bool, change: @escaping @Sendable (CpBrainSettingsPatch) async throws -> Void,
+         onLeave: @escaping () -> Void) {
         _alerts = State(initialValue: alerts)
         self.autoOn = autoOn
         self.change = change
+        self.onLeave = onLeave
     }
 
     var body: some View {
@@ -443,6 +474,7 @@ private struct CpBrainAlertsPage: View {
         } message: {
             Text(editError ?? "")
         }
+        .onDisappear(perform: onLeave)
     }
 
     private func alertRow(_ name: String, icon: String, title: String, subtitle: String) -> some View {
@@ -468,7 +500,8 @@ private struct CpBrainAlertsPage: View {
 
 #if DEBUG
 extension CpBrainAccountActions {
-    /// `-cpBrainAccount <unbound|bound|watchOff|paused|tooOld|noSignIn>` (with `-cpPageBrain on`):
+    /// `-cpBrainAccount <unbound|bound|watchOff|paused|tooOld|noSignIn>` (with `-cpPageBrain on`;
+    /// `-cpBrainShowSignIn` and `-cpBrainConfirmWatchOnlyOff` open the sheet and the confirm):
     /// fixed account answers for the render harness and Simulator QA. No Home Assistant call; the
     /// password a fixture sign-in is given is dropped. Inert without the launch argument.
     static var launchFixture: CpBrainAccountActions? {
@@ -488,10 +521,10 @@ extension CpBrainAccountActions {
         default: .bound(accountId: "acc_FAKE0001", nickname: "Main")
         }
         let watchOnly = state != "watchOff"
-        let hint = state == "noSignIn" ? "null" : #""r•••@g•••.com""#
+        let hint = state == "noSignIn" ? "null" : #""r•••@example.com""#
         let health = state == "noSignIn" ? "noCredentials" : "signedIn"
         let snapshot = """
-        {"health":"\(health)","account":{"hint":\(hint)},"run":{"active":false,"auto":false},
+        {"health":"\(health)","account":{"hint":\(hint),"paused":\(paused),"idle":false},"run":{"active":false,"auto":false},
          "settings":{"acceptMode":"rightAway","watchOnly":\(watchOnly),
                      "alerts":{"offer":true,"accepted":true,"snoozed":false,"second":true,"move":true},
                      "location":{"id":"loc-00000000fa4e0001","name":"Main garage"}}}
