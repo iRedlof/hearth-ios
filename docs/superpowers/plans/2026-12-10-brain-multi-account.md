@@ -70,8 +70,8 @@ HA 2026.10; React 19; iOS 17).
 
 1. **Install A calls `/v1/phone/command` while bound to account A.** Nothing reaches B's queue, log or session.
    Test: Task 3, `phoneRoutesNeverCrossAccounts`.
-2. **The sandbox add-on is started with no role env.** It runs as sandbox: 1 account max, no idle reads. Test:
-   Task 1, `missingRoleIsSandbox`.
+2. **The sandbox add-on is started with no role env.** It runs as sandbox: 1 account max, no idle reads. Tests:
+   Task 0, `missingRoleIsSandbox`; Task 3, `sandboxNoIdleReads`.
 3. **DataDome blocks account A's map read.**
    - B's idle reads and background sign-ins stop.
    - B's lane-1 accept still gets one try.
