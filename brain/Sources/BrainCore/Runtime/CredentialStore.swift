@@ -43,7 +43,7 @@ public actor CredentialStore {
     /// The saved credentials with the revision they were saved under, read together: a save
     /// that lands during the (suspending) registration cannot pair one save's credentials with
     /// another's revision.
-    func loadRevisioned() async throws -> (credentials: CpCredentials?, revision: String) {
+    public func loadRevisioned() async throws -> (credentials: CpCredentials?, revision: String) {
         let current = try stored()
         guard let credentials = current.credentials else { return (nil, current.revision) }
         await secrets.add(credentials: [credentials.email, credentials.password])
@@ -72,7 +72,7 @@ public actor CredentialStore {
 
     /// Drops the in-memory copy, so the next read goes to the file (tests use it to simulate a
     /// file damaged behind the brain's back).
-    func invalidateCache() {
+    public func invalidateCache() {
         cached = nil
     }
 

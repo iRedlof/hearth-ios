@@ -1,0 +1,1 @@
+{"credentialsRevision":"8D3F2A10-4C5B-4E6F-9A7B-1C2D3E4F5A6B","machine":{"accountLapsed":false,"attempts":[{"clamped":818593200,"raw":818593200},{"clamped":818596800,"raw":818596800}],"blockHold":{"blocks":2,"length":7200,"overrideUsed":false,"until":818604000},"failuresInARow":2,"health":"blocked","lastAttemptID":7,"nextSignInAt":818604000},"version":1}
