@@ -1,0 +1,44 @@
+name: Promotion gate
+
+# Production's Hearth Brain version (ha/hearth_brain/config.yaml) must have a sandbox pass record,
+# ha/releases/<version>.json, that lists exactly scripts/brain-e2e.sh's checks, all passed, and
+# whose image digest GHCR serves for that tag (scripts/brain-promote.sh --check; see
+# ha/releases/README.md). The one exception is the pre-gate version, PRE_GATE_VERSION.
+#
+# This is a required check on main. It has no path filter, so every pull request reports it,
+# including those brain.yml skips (a required check that never reports blocks a merge). It only
+# reads: a checkout, the record, and GHCR anonymously (the package is public). No secrets, and
+# nothing is published or changed. A failure is fail-closed: no record, an incomplete record, an
+# unreadable check list, an unreachable GHCR or a digest other than the record's.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promotion-gate-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  promotion-gate:
+    # The check's name, as branch protection requires it.
+    name: promotion-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+
+      - name: Production's version passed on the sandbox, with the image GHCR serves
+        run: scripts/brain-promote.sh --check
