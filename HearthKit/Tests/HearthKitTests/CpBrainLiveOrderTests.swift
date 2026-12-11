@@ -92,3 +92,26 @@ import Testing
         #expect(CpLiveAdoption.duplicates(showing: [older, newer]) == ["a"])
     }
 }
+
+/// The brain push-starts a run's activity when the Join came from a widget or a Live Activity key,
+/// or no token came within 10 s (`LivePushStartPolicy`); should the app's own start
+/// land too, one of the two is ended (`CpLiveAdoption.duplicates`), whichever order they came in.
+@Suite struct CpLivePushStartDuplicateTests {
+    typealias F = CpBrainFixture
+
+    static func content(updatedAt: Date) -> CpLiveContent {
+        CpLiveContent(phase: .inLine, word: "In line", place: 5, site: "Work", autoOn: true, checkedAt: F.t0,
+                      updatedAt: updatedAt)
+    }
+
+    @Test(arguments: [true, false])
+    func aPushStartAndALocalStartLeaveOne(_ pushStartFirst: Bool) {
+        let pushStarted = CpLiveAdoption.Shown.order(id: "push", hasPushToken: true, content: Self.content(updatedAt: F.t0 + 3))
+        let local = CpLiveAdoption.Shown.order(id: "local", hasPushToken: true, content: Self.content(updatedAt: F.t0))
+        let shown = pushStartFirst ? [pushStarted, local] : [local, pushStarted]
+        #expect(CpLiveAdoption.duplicates(showing: shown) == ["local"], "the brain's newer state is kept")
+        // A local start still waiting for its token: the one the brain can update stays.
+        let tokenless = CpLiveAdoption.Shown.order(id: "local", hasPushToken: false, content: Self.content(updatedAt: F.t0 + 9))
+        #expect(CpLiveAdoption.duplicates(showing: [tokenless, pushStarted]) == ["local"])
+    }
+}

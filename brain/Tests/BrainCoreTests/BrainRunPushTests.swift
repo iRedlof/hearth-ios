@@ -388,8 +388,9 @@ import Testing
     /// Minor: the run-moved alert respects the owner's alerts, and goes only to a phone the run
     /// actually pushed to.
     @Test func runMovedRespectsAlertsAndNeedsAPushedPhone() async throws {
-        // A has no activity yet and no alert came up: the run has sent A nothing.
-        let h = try await Self.phoneRun([PushFixtures.device(), Self.phoneB])
+        // A has no activity, no push-to-start token (so none is started by push after the grace,
+        // `LivePushStartPolicy`) and no alert came up: the run has sent A nothing.
+        let h = try await Self.phoneRun([PushFixtures.device(start: nil), Self.phoneB])
         defer { h.cleanup() }
         await h.runFor(31)
         #expect(await h.pushesSent().isEmpty)
@@ -470,8 +471,10 @@ extension RuntimeHarness {
     /// A command from the iPhone `device`, received and run; its row.
     @discardableResult
     func phoneCommand(_ kind: BrainCommandKind, from device: String = PushFixtures.deviceA, minutes: Int? = nil,
+                      via: BrainCommandVia? = nil,
                       sourceLocation: SourceLocation = #_sourceLocation) async throws -> RequestRow {
-        let command = BrainCommand(requestId: UUID(), source: .iphone, kind: kind, minutes: minutes, deviceId: device)
+        let command = BrainCommand(requestId: UUID(), source: .iphone, kind: kind, minutes: minutes, deviceId: device,
+                                   via: via)
         #expect(try await runtime.acceptCommand(command), sourceLocation: sourceLocation)
         await runtime.runCommand(command)
         return try await row(command.requestId, sourceLocation: sourceLocation)

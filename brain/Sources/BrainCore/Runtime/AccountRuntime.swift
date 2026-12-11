@@ -182,6 +182,9 @@ public actor AccountRuntime {
     var pushTrack = PushTrack()
     /// The brain's time for the state the Live Activity shows (`LiveRevision`).
     var liveRevision = LiveRevision()
+    /// Where on the phone the current run was started from (`LivePushStartPolicy`), for the run
+    /// that started at `run`. Memory only: after a restart the grace has long passed.
+    var runStartVia: (run: Date, via: BrainCommandVia?)?
     /// What the phones' widgets were last pushed for (`AccountRuntime+WidgetPush.swift`).
     var widgetMoment: WidgetMoment?
 
@@ -350,6 +353,12 @@ public actor AccountRuntime {
             } else if let timer = signInTimer {
                 due.append(timer)
             }
+        }
+        // A phone run still waiting for the phone's own Live Activity: woken at the grace's end,
+        // to start it by push (`LivePushStartPolicy`).
+        if let record = runRecord, !pushTrack.pushedActivity {
+            let graceEnd = record.startedAt + LivePushStartPolicy.tokenGrace
+            if graceEnd > now { due.append(graceEnd) }
         }
         let earliest = due.min() ?? now + ReadPolicy.mapEvery
         return min(max(earliest, now + ReadPolicy.shortestNap), now + ReadPolicy.mapEvery)

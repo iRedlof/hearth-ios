@@ -44,7 +44,8 @@ extension AccountRuntime {
         }
         guard case .finished = outcome else { return }
         switch command.kind {
-        case .join: await startRun(source: command.source, deviceId: Self.phoneId(command), location: location)
+        case .join: await startRun(source: command.source, deviceId: Self.phoneId(command), via: command.via,
+                                   location: location)
         case .leave: await finishRun("left the waitlist")
         case .done: await finishRun("told ChargePoint you're done")
         case .rejoin: await foldManual(.unsnooze)
@@ -102,14 +103,15 @@ extension AccountRuntime {
     /// on, Auto takes no step.
     func setAuto(_ command: BrainCommand) async -> RequestOutcome {
         guard keptFilesLoaded else { return .failed(WatchOnlyNotes.starting) }
-        let outcome = command.kind == .autoOn ? await autoOn(source: command.source, deviceId: Self.phoneId(command))
+        let outcome = command.kind == .autoOn
+            ? await autoOn(source: command.source, deviceId: Self.phoneId(command), via: command.via)
             : await autoOff()
         await log.info("\(command.kind.rawValue) \(command.requestId.uuidString.lowercased()) "
             + "from \(command.source.rawValue): \(outcome.note)")
         return outcome
     }
 
-    private func autoOn(source: BrainRequestSource, deviceId: String?) async -> RequestOutcome {
+    private func autoOn(source: BrainRequestSource, deviceId: String?, via: BrainCommandVia?) async -> RequestOutcome {
         let now = clock.now()
         let note = actsAllowed ? AutoNotes.on : AutoNotes.onWatchOnly
         if let record = runRecord {
@@ -130,8 +132,8 @@ extension AccountRuntime {
             return .failed(AutoNotes.staleReading)
         }
         guard identity.queued, Self.withinLocation(identity, location) else { return .failed(AutoNotes.notInLine) }
-        guard await saveNewRun(cpResumeRun(CpRun(), nil, epochMs(now)), source: source, deviceId: deviceId, at: now,
-                               location: location)
+        guard await saveNewRun(cpResumeRun(CpRun(), nil, epochMs(now)), source: source, deviceId: deviceId, via: via,
+                               at: now, location: location)
         else {
             return .failed(AutoNotes.notSaved)
         }
@@ -174,7 +176,8 @@ extension AccountRuntime {
 
     /// A finished Join starts a run (Auto off until `autoOn`). A run already kept, and borne out
     /// by a reading, goes on; a restored one not yet borne out is ended, and a new one starts.
-    private func startRun(source: BrainRequestSource, deviceId: String?, location: CpLocation?) async {
+    private func startRun(source: BrainRequestSource, deviceId: String?, via: BrainCommandVia?,
+                          location: CpLocation?) async {
         let now = clock.now()
         if let record = runRecord {
             guard auto.verifiedRun != record.startedAt else {
@@ -183,7 +186,7 @@ extension AccountRuntime {
             }
             await finishRun("a new join replaced the restored run")
         }
-        _ = await saveNewRun(CpRun(startedAt: epochMs(now)), source: source, deviceId: deviceId, at: now,
+        _ = await saveNewRun(CpRun(startedAt: epochMs(now)), source: source, deviceId: deviceId, via: via, at: now,
                              location: location)
     }
 
@@ -201,8 +204,8 @@ extension AccountRuntime {
     /// still the saved one (a location changed while a join was in flight starts no run, so the
     /// run never belongs to a site it was not joined at; ruling R24). `device` is the source;
     /// `deviceId` the initiating phone (never a push token: those stay in push-tokens.json).
-    private func saveNewRun(_ run: CpRun, source: BrainRequestSource, deviceId: String?, at now: Date,
-                            location: CpLocation?) async -> Bool {
+    private func saveNewRun(_ run: CpRun, source: BrainRequestSource, deviceId: String?, via: BrainCommandVia? = nil,
+                            at now: Date, location: CpLocation?) async -> Bool {
         // A run started off the phone is given its phone as it starts (`PushBook.offPhoneTarget`).
         let offPhone = deviceId == nil && source != .iphone ? await pushes.offPhoneDevice() : nil
         let deviceId = deviceId ?? offPhone?.deviceId
@@ -228,6 +231,7 @@ extension AccountRuntime {
             return false
         }
         auto.resetRun(verified: now)
+        runStartVia = (now, via)
         await dropOwnerAnswer()
         await log.info("Run started from \(source.rawValue); Auto \(run.armed ? "on" : "off")")
         if let offPhone { await log.info("The run's pushes go to \(offPhone.label), \(Self.whyChosen(offPhone))") }
