@@ -84,7 +84,7 @@ struct CpLiveActivityFixtureScreen: View {
                 Spacer(minLength: 8)
                 CpLiveExpandedTrailing(content: content)
             }
-            CpLiveExpandedBottom(content: content)
+            CpLiveExpandedBottom(content: content, drawnFor: drawnFor)
         }
         .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 16)
         // As tall as its content, up to ActivityKit's 160.
