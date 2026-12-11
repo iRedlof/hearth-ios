@@ -78,6 +78,8 @@ actor StubRegistry: AccountRegistry {
 
     func touch(_ id: AccountId, at: Date) { touched[id] = at }
     private(set) var flushes = 0
+    var touchWriteFailures = 0
+    func failTouches(_ count: Int) { touchWriteFailures = count }
     func flush() throws { flushes += 1 }
 
     private var failRemove = false

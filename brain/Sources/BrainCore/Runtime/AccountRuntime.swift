@@ -73,7 +73,7 @@ public actor AccountRuntime {
     public nonisolated let role: BrainRole
     let context: AccountContext
     let store: EventStore
-    let credentials: CredentialStore
+    let credentials: any CredentialVault
     let transport: CpClient.Transport
     let clock: any BrainClock
     let udid: String

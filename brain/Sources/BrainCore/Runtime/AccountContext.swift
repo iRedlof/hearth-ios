@@ -20,7 +20,8 @@ public struct AccountContext: Sendable {
     /// Where the one APNs key of the brain lives (`apns-key.json`, at the data root).
     public let keyDirectory: URL
     public let store: EventStore
-    public let credentials: CredentialStore
+    /// `SealedCredentialStore` in production (0.3); any `CredentialVault`.
+    public let credentials: any CredentialVault
     /// Every ChargePoint call of this account. Production: the no-redirect transport, wrapped by
     /// the shared gate and by `pause` (`AccountHost`).
     public let transport: CpClient.Transport
@@ -40,7 +41,7 @@ public struct AccountContext: Sendable {
     public let phoneSeenAt: Date?
 
     public init(id: AccountId, role: BrainRole, directory: URL, keyDirectory: URL? = nil, store: EventStore,
-                credentials: CredentialStore, transport: @escaping CpClient.Transport, clock: any BrainClock,
+                credentials: any CredentialVault, transport: @escaping CpClient.Transport, clock: any BrainClock,
                 udid: String, secrets: SecretRegistry, admission: any SignInAdmission = OpenAdmission(),
                 pause: PauseSwitch = PauseSwitch(), readStagger: TimeInterval = 0, phoneSeenAt: Date? = nil) {
         self.id = id
@@ -137,7 +138,25 @@ public protocol AccountRegistry: Actor {
     func remove(_ id: AccountId) throws
     /// Writes what `touch` kept in memory (at shutdown).
     func flush() throws
+    /// `touch` writes that failed (logged by the host, never with an id).
+    var touchWriteFailures: Int { get }
     func directory(for id: AccountId) -> URL
     /// What a thrown error means to the routes; nil: an unexpected failure (500).
     nonisolated func refusal(_ error: any Error) -> AccountRefusal?
+}
+
+// MARK: - Task 1's store as the host's registry
+
+extension AccountStore: AccountRegistry {
+    public nonisolated func refusal(_ error: any Error) -> AccountRefusal? {
+        switch error as? AccountStoreError {
+        case .full?: .full
+        case .unknown?: .unknown
+        case .alreadyBound?: .alreadyBound
+        case .installBound?: .installBound
+        case .duplicateEmail?: .duplicateEmail
+        case .badNickname?: .badNickname
+        case nil: nil
+        }
+    }
 }

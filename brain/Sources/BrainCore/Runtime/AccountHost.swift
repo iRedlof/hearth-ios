@@ -166,9 +166,22 @@ public actor AccountHost {
         }
     }
 
+    /// `lastSeenAt` writes that failed since the last report (`AccountStore.touchWriteFailures`),
+    /// logged once per new failure and never with an id.
+    private var touchFailuresReported = 0
+
+    private func reportTouchFailures() async {
+        let failures = await registry.touchWriteFailures
+        guard failures != touchFailuresReported else { return }
+        touchFailuresReported = failures
+        guard failures > 0 else { return }
+        await log.warning("accounts.json: \(failures) last-seen write(s) failed; it is written again with the next change")
+    }
+
     /// After `run` ended: every account's APNs clients are shut down and its store checkpointed,
     /// and `accounts.json` gets its last `lastSeenAt` (`AccountRegistry.flush`).
     public func shutdown() async {
+        await reportTouchFailures()
         do {
             try await registry.flush()
         } catch {
@@ -204,6 +217,7 @@ public actor AccountHost {
             }
             let now = clock.now()
             await registry.touch(id, at: now)
+            await reportTouchFailures()
             // A phone called: the account is awake (`DormancyPolicy`); admin routes never count.
             await units[id]?.runtime.notePhoneCall(at: now)
             resolved = id
@@ -449,20 +463,15 @@ public actor AccountHost {
     public func saveCredentials(_ credentials: CpCredentials, on unit: AccountUnit) async throws {
         if !credentialSaves.claim() { await withCheckedContinuation { credentialSaves.wait($0) } }
         defer { credentialSaves.leave() }
-        let email = Self.emailKey(credentials.email)
-        for other in units.values where other.id != unit.id {
-            // Task 1 replaces this loop with `AccountStore.requireUniqueEmail`.
-            let theirs = try? await other.runtime.credentials.load() // `try?`: unreadable is no match.
-            if let theirs, Self.emailKey(theirs.email) == email {
-                await log.info("Refused credentials for \(unit.id.rawValue): another account has that email")
-                throw HostRefusal.duplicateEmail
-            }
+        let others = units.values.filter { $0.id != unit.id }.map(\.runtime.credentials)
+        do {
+            // Compares only: no other account's file, session or log is changed, nothing returned.
+            try await AccountStore.requireUniqueEmail(credentials.email, among: others)
+        } catch AccountStoreError.duplicateEmail {
+            await log.info("Refused credentials for \(unit.id.rawValue): another account has that email")
+            throw HostRefusal.duplicateEmail
         }
         try await unit.runtime.saveCredentials(credentials)
-    }
-
-    static func emailKey(_ email: String) -> String {
-        email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     // MARK: - The APNs key (one per brain)
