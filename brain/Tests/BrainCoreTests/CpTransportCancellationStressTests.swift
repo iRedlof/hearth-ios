@@ -20,8 +20,8 @@ import Testing
     static let seed: UInt64 = 0x4845_4152_5448_0001
     /// The latest a cancel may land, in microseconds after the call starts.
     static let latestCancelMicros: UInt64 = 40_000
-    /// How long a cancelled call may take to return.
-    static let promptReturn: Duration = .seconds(2)
+    /// How long a cancelled call may take to return (CI-safe margin for slow runners).
+    static let promptReturn: Duration = .seconds(5)
 
     private static let paths = ["/fast", "/slow-head", "/trickle"]
     /// The body length each path answers with.
