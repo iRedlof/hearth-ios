@@ -309,4 +309,54 @@ struct GateHoldTests {
             try await gateCall(gate, stub, F.b, lane: .offerWindow, act: GateAct(kind: .signInForAct))
         }
     }
+
+    // MARK: - Merge items
+
+    @Test func doomedAckPollIsRefusedAtOnce() async throws {
+        let clock = ManualClock(F.start)
+        let stub = GateStub()
+        let gate = try await heldGate(clock, stub)
+        let stop = GateAct(kind: .stop)
+        let ackURL = try #require(URL(string: CpClient.ACCOUNT + "v1/driver/station/session/ack"))
+        clock.advance(1)
+        #expect(try await gateCall(gate, stub, F.b, lane: .joinLeave, act: stop) == 200)
+        stub.answer(.notFound, for: F.b)
+        for poll in 0..<12 {
+            if poll > 0 { clock.advance(5) }
+            #expect(try await gateCall(gate, stub, F.b, lane: .joinLeave, act: stop, url: ackURL) == 404)
+        }
+        // The 13th poll, inside the 5 s spacing: refused at once, not held for 5 s and then refused.
+        await #expect(throws: GateRefusal.held(until: F.start + 600)) {
+            try await gateCall(gate, stub, F.b, lane: .joinLeave, act: stop, url: ackURL)
+        }
+        #expect(clock.sleeperCount == 0)
+
+        // A spent stop act's next poll, right after its last one: refused at once too.
+        let other = GateAct(kind: .stop)
+        stub.answer(.notFound, for: F.c)
+        #expect(try await gateCall(gate, stub, F.c, lane: .joinLeave, act: other, url: ackURL) == 404)
+        stub.answer(.dataDome, for: F.c)
+        clock.advance(5)
+        #expect(try await gateCall(gate, stub, F.c, lane: .joinLeave, act: other, url: ackURL) == 403)
+        await #expect(throws: GateRefusal.held(until: F.start + 600)) {
+            try await gateCall(gate, stub, F.c, lane: .joinLeave, act: other, url: ackURL)
+        }
+    }
+
+    @Test func ackPathInAnotherActCountsNormally() async throws {
+        let clock = ManualClock(F.start)
+        let stub = GateStub()
+        let gate = try await heldGate(clock, stub)
+        let accept = GateAct(kind: .accept)
+        let ackURL = try #require(URL(string: CpClient.ACCOUNT + "v1/driver/station/session/ack"))
+        for _ in 0..<8 {
+            clock.advance(1)
+            #expect(try await gateCall(gate, stub, F.b, lane: .offerWindow, act: accept, url: ackURL) == 200,
+                    "not paced: only a stop act's polls are")
+        }
+        clock.advance(1)
+        await #expect(throws: GateRefusal.held(until: F.start + 600), "and they use the act's 8 calls") {
+            try await gateCall(gate, stub, F.b, lane: .offerWindow, act: accept, url: ackURL)
+        }
+    }
 }

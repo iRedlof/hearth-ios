@@ -75,8 +75,10 @@ public actor ChargePointGate {
     /// included, is handed back unchanged; a transport error is rethrown as it is.
     public nonisolated func transport(_ base: @escaping CpClient.Transport, account: AccountId) -> CpClient.Transport {
         { [self] request in
-            let pass = try await enter(lane: GateLane.current, account: account, act: GateAct.current,
-                                       ackPoll: GateCallKind.isStopAck(request))
+            let act = GateAct.current
+            // Only a stop act's acknowledgement polls have their own allowance and pacing.
+            let pass = try await enter(lane: GateLane.current, account: account, act: act,
+                                       ackPoll: act?.kind == .stop && GateCallKind.isStopAck(request))
             let reply: (Data, HTTPURLResponse)
             do {
                 reply = try await base(request)
@@ -94,18 +96,22 @@ public actor ChargePointGate {
     var waitingCount: Int { queue.count }
 
     /// Waits for `lane`'s turn, or throws `GateRefusal` (held) or `CancellationError`. In a hold,
-    /// a stop acknowledgement poll first waits out its spacing (`holdAckPollSpacing`).
+    /// a stop act's acknowledgement poll that may go waits out its spacing (`holdAckPollSpacing`);
+    /// one that may not (spent act, window over, allowance used) is refused at once.
     private func enter(lane: GateLane, account: AccountId, act: GateAct?, ackPoll: Bool) async throws -> GatePass {
         try Task.checkCancellation()
         var now = clock.now()
         state = Self.normalized(state, at: now, policy: policy)
+        if let until = refusal(account: account, act: act, ackPoll: ackPoll, at: now) {
+            throw GateRefusal.held(until: until)
+        }
         while ackPoll, let act, let ready = ackPollReadyAt(account: account, act: act, at: now) {
             try await clock.sleep(until: ready)
             now = clock.now()
             state = Self.normalized(state, at: now, policy: policy)
-        }
-        if let until = refusal(account: account, act: act, ackPoll: ackPoll, at: now) {
-            throw GateRefusal.held(until: until)
+            if let until = refusal(account: account, act: act, ackPoll: ackPoll, at: now) {
+                throw GateRefusal.held(until: until)
+            }
         }
         lastWaiterId &+= 1
         let id = lastWaiterId

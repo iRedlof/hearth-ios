@@ -10,8 +10,13 @@ import Foundation
 /// The runtime wraps one action's whole perform in `GateAct.$current.withValue(GateAct(kind:))`;
 /// a new `GateAct` (a new id) for each action. Two values are the same act when their `id`s match,
 /// whatever their kinds: a sign-in run inside an act's scope as `GateAct(kind: .signInForAct,
-/// id: act.id)` is that act. Stop's acknowledgement polls are told apart by their URL
-/// (`GateCallKind.isStopAck`): in a hold they have their own allowance within the act.
+/// id: act.id)` is that act.
+///
+/// The whole stop flow, its perform AND `awaitStopAck`, runs inside one `.stop` act (the runtime
+/// wires that). Inside a `.stop` act, calls to the acknowledgement path (`GateCallKind.isStopAck`)
+/// are its polls: in a hold they have their own allowance (`GatePolicy.holdAckPolls`), at least
+/// `holdAckPollSpacing` apart, within the act's window. In any other act that path counts as an
+/// ordinary call.
 public struct GateAct: Sendable, Hashable, Codable {
     public enum Kind: String, Sendable, Codable, CaseIterable {
         case accept, snooze, unsnooze, answer, join, leave, stop
