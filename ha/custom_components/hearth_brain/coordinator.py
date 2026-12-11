@@ -11,7 +11,10 @@
 - Any failure of the brain, its accounts (a reply without an `accounts` list included) or
   (0.2.x) its snapshot makes every entity unavailable and removes nothing. One account's
   snapshot that fails (or times out) only leaves that account without one.
-- The relay runs as a background task, so the other instance never holds up this poll.
+- Every poll checks that the brain's role is the entry's instance (`check_role`): on a
+  mismatch it raises a repair and neither relays the IP hold nor prunes fingerprints.
+- The relay starts right after `/v1/brain`, before the accounts, as a background task, so
+  neither a failing `/v1/accounts` nor a slow other instance holds it up.
 """
 
 from __future__ import annotations
@@ -21,12 +24,21 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .accounts import Account, first_bound, parse_accounts
 from .api import BrainBadReply, BrainClient, BrainConnection, BrainUnreachable
-from .const import ACCOUNTS_PATH, BRAIN_PATH, DOMAIN, LOGGER, SNAPSHOT_PATH, UPDATE_INTERVAL
+from .const import (
+    ACCOUNTS_PATH,
+    BRAIN_PATH,
+    DOMAIN,
+    ISSUE_WRONG_ROLE,
+    LOGGER,
+    SNAPSHOT_PATH,
+    UPDATE_INTERVAL,
+)
 from .fingerprints import async_get_registry
 from .instances import Instance, instance_of_entry
 from .relay import relay_ip_hold
@@ -83,14 +95,18 @@ class HearthBrainCoordinator(DataUpdateCoordinator[BrainData]):
             if reply.status != 200:
                 raise UpdateFailed(f"The brain answered {reply.status}")
             brain = reply.json_object()
-            data = await self._poll_accounts(brain)
+            role_matches = check_role(self.hass, self.instance, brain)
+            if role_matches:
+                # Before the accounts, so a failing `/v1/accounts` never skips it; in the
+                # background, so the other instance being slow never holds up this poll.
+                self.config_entry.async_create_background_task(
+                    self.hass,
+                    relay_ip_hold(self.hass, brain, self.instance),
+                    f"{DOMAIN} IP hold relay",
+                )
+            return await self._poll_accounts(brain, prune=role_matches)
         except (BrainUnreachable, BrainBadReply) as err:
             raise UpdateFailed(str(err)) from err
-        # In the background: the other instance being slow never holds up this poll.
-        self.config_entry.async_create_background_task(
-            self.hass, relay_ip_hold(self.hass, brain, self.instance), f"{DOMAIN} IP hold relay"
-        )
-        return data
 
     async def _get(self, path: str) -> dict[str, Any]:
         reply = await self.client.request("GET", path)
@@ -98,19 +114,20 @@ class HearthBrainCoordinator(DataUpdateCoordinator[BrainData]):
             raise UpdateFailed(f"The brain answered {reply.status}")
         return reply.json_object()
 
-    async def _poll_accounts(self, brain: Mapping[str, Any]) -> BrainData:
+    async def _poll_accounts(self, brain: Mapping[str, Any], *, prune: bool) -> BrainData:
+        """`prune`: whether this list may drop the instance's fingerprints (its role matches)."""
         registry = await async_get_registry(self.hass)
-        entry_id = self.config_entry.entry_id
+        instance = self.instance
         # The fingerprints held before the list is fetched: one saved while it is in flight
         # (an account this list cannot show yet) is never dropped by it.
         async with registry.lock:
-            held_before = registry.accounts_of(entry_id)
+            held_before = registry.accounts_of(instance)
         parsed = parse_accounts(await self._get(ACCOUNTS_PATH))
         accounts = parsed.accounts
-        if parsed.complete:
+        if prune and parsed.complete:
             listed = {account.id for account in accounts}
             async with registry.lock:
-                await registry.async_drop(entry_id, held_before - listed)
+                await registry.async_drop(instance, held_before - listed)
         snapshots = {
             account.id: snapshot
             for account in accounts
@@ -139,3 +156,42 @@ class HearthBrainCoordinator(DataUpdateCoordinator[BrainData]):
             pass
         LOGGER.debug("An account's snapshot answered %s", reply.status)
         return None
+
+
+@callback
+def check_role(hass: HomeAssistant, instance: Instance, brain: Mapping[str, Any]) -> bool:
+    """Whether the brain's `/v1/brain` role is the entry's instance.
+
+    A mismatch (the add-on's role was changed under its entry) logs one warning and raises
+    the instance's repair; the poll stops relaying the IP hold and pruning fingerprints for it.
+    The repair clears on the first poll whose role matches again.
+    """
+    issue_id = instance.scoped(ISSUE_WRONG_ROLE)
+    issues = ir.async_get(hass)
+    raised = issues.async_get_issue(DOMAIN, issue_id) is not None
+    role = brain.get("role")
+    if role == instance.value:
+        if raised:
+            LOGGER.info("The %s add-on reports its own role again", instance.label)
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return True
+    # Only a known role is quoted: the reply is external data.
+    reported = role if role in {known.value for known in Instance} else "unknown"
+    if not raised:
+        LOGGER.warning(
+            "The %s add-on reports the role %s, not %s; its IP hold is not relayed until it does",
+            instance.label,
+            reported,
+            instance.value,
+        )
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key=issue_id,
+            translation_placeholders={"expected": instance.value, "reported": reported},
+        )
+    return False

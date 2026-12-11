@@ -8,22 +8,32 @@ brain as `PUT /v1/ip-hold {until, source}` (wire-0.3/request-ip-hold.json).
 - A hold the brain only received from the other instance has the other's `source`, so it is
   never sent back (no ping-pong).
 - It is sent on every poll while held: a brain that restarted gets it again within 15 s.
-- No other instance (no entry, disabled), a brain that did not answer or one too old for the
-  route (0.2.x answers 404) only logs at debug level: the poll itself never fails for it.
+- No other instance (no entry, disabled) logs at debug level. A brain that did not answer or
+  refused the hold (0.2.x answers 404) logs a warning, at most one per instance an hour (the
+  rest at debug level). The poll itself never fails for it.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from typing import Any
+from datetime import datetime, timedelta
+from typing import Any, Final
 
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
 
 from .api import BrainClient, BrainConnection, BrainUnreachable
 from .const import IP_HOLD_PATH, LOGGER
 from .instances import Instance, entry_for
 from .snapshot import flag_at, text_at, time_at
+
+RELAY_WARNING_INTERVAL: Final = timedelta(hours=1)
+# When each instance's relay failure was last a warning (memory only).
+DATA_RELAY_WARNED: Final[HassKey[Mapping[Instance, datetime]]] = HassKey(
+    "hearth_brain_relay_warned"
+)
 
 
 def hold_to_relay(brain: Mapping[str, Any], polled: Instance) -> dict[str, str] | None:
@@ -53,9 +63,26 @@ async def relay_ip_hold(hass: HomeAssistant, brain: Mapping[str, Any], polled: I
     try:
         reply = await client.request("PUT", IP_HOLD_PATH, body=payload)
     except BrainUnreachable as err:
-        LOGGER.debug("The IP hold could not be relayed to %s: %s", other.label, err)
+        _failed(hass, other, f"did not answer ({err})")
         return
     if 200 <= reply.status < 300:
         LOGGER.debug("Relayed the IP hold from %s to %s", polled.label, other.label)
     else:
-        LOGGER.debug("%s answered %s to the relayed IP hold", other.label, reply.status)
+        _failed(hass, other, f"answered {reply.status}")
+
+
+def _failed(hass: HomeAssistant, other: Instance, what: str) -> None:
+    """A warning at most once an hour per instance; the others at debug level."""
+    now = dt_util.utcnow()
+    warned: Mapping[Instance, datetime] = hass.data.get(DATA_RELAY_WARNED, {})
+    last = warned.get(other)
+    if last is not None and now - last < RELAY_WARNING_INTERVAL:
+        LOGGER.debug("The IP hold could not be relayed to %s: it %s", other.label, what)
+        return
+    hass.data[DATA_RELAY_WARNED] = {**warned, other: now}
+    LOGGER.warning(
+        "The IP hold could not be relayed to %s: it %s (the next failures are logged at debug "
+        "level for an hour)",
+        other.label,
+        what,
+    )

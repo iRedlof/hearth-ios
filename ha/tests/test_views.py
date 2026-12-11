@@ -45,6 +45,7 @@ from .helpers import (
     setup_both,
     setup_entry,
     snapshot,
+    wire,
 )
 
 UNREACHABLE = {"error": "brain unreachable"}
@@ -810,7 +811,10 @@ async def test_instances_never_cross_route(
     aioclient_mock: AiohttpClientMocker,
 ) -> None:
     """instancesNeverCrossRoute: each `{instance}` reaches its own add-on, with its own secret."""
-    await setup_both(hass, aioclient_mock, [hass_admin_user.id], [hass_admin_user.id])
+    # A bound account, so the legacy credentials routes have one to act on.
+    await setup_both(
+        hass, aioclient_mock, [hass_admin_user.id], [hass_admin_user.id], accounts=wire("accounts")
+    )
     mock_every_route(aioclient_mock, BASE)
     mock_every_route(aioclient_mock, SANDBOX_BASE)
     client = await hass_client()
@@ -839,7 +843,10 @@ async def test_unprefixed_views_are_production(
     aioclient_mock: AiohttpClientMocker,
 ) -> None:
     """unprefixedIsProduction: today's builds keep reaching production, never the sandbox."""
-    await setup_both(hass, aioclient_mock, [hass_admin_user.id], [hass_admin_user.id])
+    # A bound account, so the legacy credentials routes have one to act on.
+    await setup_both(
+        hass, aioclient_mock, [hass_admin_user.id], [hass_admin_user.id], accounts=wire("accounts")
+    )
     mock_every_route(aioclient_mock, BASE)
     client = await hass_client()
 

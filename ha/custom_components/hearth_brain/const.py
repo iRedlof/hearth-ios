@@ -78,6 +78,8 @@ UNOFFERED_NOTIFY_SERVICES: Final = frozenset({"send_message", "persistent_notifi
 ISSUE_SECRET_MISMATCH: Final = "secret_mismatch"  # noqa: S105 (an issue id)
 # The repair raised when a different add-on publishes a hearth_brain discovery.
 ISSUE_WRONG_ADDON: Final = "wrong_addon"
+# The repair raised when a poll's `/v1/brain` role is not the entry's instance.
+ISSUE_WRONG_ROLE: Final = "wrong_role"
 
 # The add-on's slug (ha/hearth_brain/config.yaml). The Supervisor gives it a full slug of
 # `<8-hex repository hash>_hearth_brain` (or `local_hearth_brain`) and the container hostname

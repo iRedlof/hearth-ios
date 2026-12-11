@@ -218,6 +218,14 @@
     "wrong_addon_sandbox": {
       "title": "Another add-on announced itself as Hearth Brain sandbox",
       "description": "Home Assistant is connected to the Hearth Brain sandbox add-on {configured}, and the add-on {other} also announced itself as the sandbox. The integration ignored it and stays connected to {configured}. If you replaced the sandbox add-on on purpose, remove the Hearth Brain sandbox entry and set it up again from the new add-on; otherwise, uninstall {other}."
+    },
+    "wrong_role": {
+      "title": "Hearth Brain runs with the wrong role",
+      "description": "The Hearth Brain add-on reports the role {reported}, but its Home Assistant entry is for {expected}. Until it reports {expected} again, its DataDome hold is not relayed to the other instance and no account fingerprint is dropped for it. Check the add-on's HEARTH_BRAIN_ROLE (config.yaml), then restart it."
+    },
+    "wrong_role_sandbox": {
+      "title": "Hearth Brain sandbox runs with the wrong role",
+      "description": "The Hearth Brain sandbox add-on reports the role {reported}, but its Home Assistant entry is for {expected}. Until it reports {expected} again, its DataDome hold is not relayed to production and no account fingerprint is dropped for it. Check the sandbox add-on's HEARTH_BRAIN_ROLE (config.yaml), then restart it."
     }
   }
 }

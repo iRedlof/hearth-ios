@@ -81,6 +81,7 @@ def test_every_issue_and_error_the_integration_raises_is_translated() -> None:
     for instance in Instance:
         assert instance.scoped(ISSUE_SECRET_MISMATCH) in strings["issues"]
         assert instance.scoped(ISSUE_WRONG_ADDON) in strings["issues"]
+        assert instance.scoped("wrong_role") in strings["issues"]
     assert "wrong_role" in strings["config"]["error"]
     for key in ("account_status", "last_seen"):
         assert key in strings["entity"]["sensor"]
