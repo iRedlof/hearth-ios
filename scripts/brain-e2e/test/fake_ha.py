@@ -25,6 +25,16 @@ script did and did not call. The scenario (--scenario) bends one behaviour:
   health-<h>       the account's sign-in health starts as <h> (signedIn after a signIn command)
   join-slow        the join runs for JOIN_SLOW_SECONDS before it finishes (and the spot appears)
   join-stuck       the join never finishes
+  prod-0216        production is 0.2.16: no admin/brain (404), only its legacy snapshot
+  prod-0216-signin the same, and production's legacy sign-ins today grow on every read
+  prod-blocked     production's legacy snapshot shows sign-in health "blocked"
+  prod-capped      ... health "capped"
+  prod-held        ... a signInHeldUntil in the future
+  prod-held-past   ... a signInHeldUntil in the past (no hold)
+  prod-alert       ... an alert naming DataDome
+  prod-note        ... a request 10 minutes ago whose note names DataDome
+  prod-note-old    ... such a request 3 hours ago (no hold)
+  prod-midrun      production turns "blocked" once the sandbox's watch-only is turned off
 
 `--nonce` makes it identify as the fake: tokenless GET /_fake/state answers {"nonce", ...}. Without
 it, /_fake/state is 404 like a real Home Assistant, so the script must treat it as a real one.
@@ -38,6 +48,7 @@ import asyncio
 import json
 import math
 import time
+from datetime import datetime, timedelta, timezone
 import uuid
 from pathlib import Path
 from typing import Any
@@ -69,6 +80,27 @@ class Brain:
         self.held = scenario == "datadome"
         self.commands = 0
         self.health = scenario.removeprefix("health-") if scenario.startswith("health-") else "signedIn"
+        self.prod_health = {"prod-blocked": "blocked", "prod-capped": "capped"}.get(scenario, "signedIn")
+        self.prod_snapshot_reads = 0
+
+    def production_snapshot(self) -> dict[str, Any]:
+        """Production 0.2.16's legacy GET /v1/snapshot (the fields the script reads)."""
+        self.prod_snapshot_reads += 1
+        now = datetime.now(timezone.utc).astimezone()
+        stamp = lambda delta: (now + delta).isoformat(timespec="seconds")  # noqa: E731
+        held = {"prod-held": stamp(timedelta(hours=1)), "prod-held-past": stamp(-timedelta(hours=1))}
+        alert = "Sign-in blocked by DataDome" if self.scenario == "prod-alert" else None
+        logins = 3 + (self.prod_snapshot_reads if self.scenario == "prod-0216-signin" else 0)
+        requests = [{"id": "r1", "at": stamp(-timedelta(hours=5)), "command": "signIn",
+                     "outcome": "finished", "note": None, "steps": []}]
+        ago = {"prod-note": timedelta(minutes=10), "prod-note-old": timedelta(hours=3)}.get(self.scenario)
+        if ago is not None:
+            requests.insert(0, {"id": "r2", "at": stamp(-ago), "command": "signIn", "outcome": "failed",
+                                "note": "Sign-in held after a DataDome block", "steps": []})
+        return {"health": self.prod_health, "signInHeldUntil": held.get(self.scenario), "alert": alert,
+                "nextSignInAt": None, "watchOnly": True,
+                "signIn": {"loginsToday": logins, "failedLoginsToday": 1, "logoutsToday": 0},
+                "requests": requests}
 
     def snapshot(self) -> dict[str, Any]:
         return {
@@ -163,6 +195,8 @@ class Brain:
         self.commands += 1
         if self.scenario == "datadome-midrun" and word == "watchOnlyOff":
             self.held = True
+        if self.scenario == "prod-midrun" and word == "watchOnlyOff":
+            self.prod_health = "blocked"
         return 202, {"requestId": request_id}
 
 
@@ -198,7 +232,15 @@ def build_app(scenario: str, request_log: Path, nonce: str | None) -> web.Applic
         role = {"role-production": "production", "role-missing": None}.get(scenario, "sandbox")
         return web.json_response(brain.brain(role))
 
+    async def production_snapshot(request: web.Request) -> web.Response:
+        if request.query_string:
+            return web.json_response({"error": "the script reads production's snapshot plainly"}, status=400)
+        return web.json_response(brain.production_snapshot())
+
     async def production_brain(_: web.Request) -> web.Response:
+        if scenario.startswith("prod-") and scenario != "prod-signin":
+            # 0.2.16 has no /v1/brain; the integration relays the brain's 404 as its error.
+            return web.json_response({"error": "brain error"}, status=502)
         brain.prod_reads += 1
         count = 2 + (brain.prod_reads if scenario == "prod-signin" else 0)
         reply = brain.brain("production")
@@ -310,6 +352,7 @@ def build_app(scenario: str, request_log: Path, nonce: str | None) -> web.Applic
     app = web.Application(middlewares=[record])
     app.router.add_get("/api/hearth_brain/sandbox/admin/brain", sandbox_brain)
     app.router.add_get("/api/hearth_brain/production/admin/brain", production_brain)
+    app.router.add_get("/api/hearth_brain/production/snapshot", production_snapshot)
     app.router.add_get("/api/hearth_brain/sandbox/admin/accounts", accounts)
     app.router.add_get(prefix + "/snapshot", snapshot)
     app.router.add_get(prefix + "/requests", requests)

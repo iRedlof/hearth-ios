@@ -68,7 +68,8 @@ start_real() { launch_fake "$1" ""; }
 
 launch_fake() { # launch_fake <scenario> <nonce or empty>
     stop_fake
-    CASE_DIR="$WORK/$1.$RANDOM"
+    # mktemp, not $RANDOM: a reused directory would hand back an old fake's port file.
+    CASE_DIR="$(mktemp -d "$WORK/$1.XXXXXX")"
     mkdir -p "$CASE_DIR/state" "$CASE_DIR/releases"
     REQUEST_LOG="$CASE_DIR/requests.jsonl"
     : >"$REQUEST_LOG"
@@ -148,9 +149,13 @@ no_requests() { [ "$(wc -l <"$REQUEST_LOG" | tr -d ' ')" -eq 0 ]; }
 no_commands() { [ "$(count_requests '.path | endswith("/command")')" -eq 0 ]; }
 no_record() { [ -z "$(ls -A "$CASE_DIR/releases")" ]; }
 # Production is only ever read, and only at its one admin/brain view.
+# Production is only ever read: GET admin/brain and GET the legacy snapshot (no query), nothing else.
 production_read_only() {
-    [ "$(count_requests '(.path | contains("/production/")) and (.method != "GET" or .path != "/api/hearth_brain/production/admin/brain")')" -eq 0 ]
+    [ "$(count_requests '(.path | contains("/production/")) and ((.method != "GET") or (.query != "")
+        or ((.path != "/api/hearth_brain/production/admin/brain") and (.path != "/api/hearth_brain/production/snapshot")))')" -eq 0 ]
 }
+hold_marked() { [ -f "$CASE_DIR/state/hold-until" ]; }
+production_snapshot_reads() { count_requests '.path == "/api/hearth_brain/production/snapshot"'; }
 # The HA token never leaves for the registry.
 registry_never_sees_ha_token() {
     [ "$(count_requests '((.path == "/token") or (.path | startswith("/v2/"))) and .ha_token')" -eq 0 ]
@@ -212,6 +217,50 @@ printf '%s\n' "$(($(date +%s) + 3600))" >"$REAL_STATE/hold-until"
 EXTRA_ENV="$real_mode_env" run_e2e
 expect "real mode keeps the DataDome hold (75)" rc_is 75
 expect "the held run makes no request" no_requests
+
+echo "- production 0.2.16 (no admin/brain): its legacy snapshot is the baseline"
+start_fake prod-0216
+run_e2e --write-record
+expect "a healthy 0.2.16 production: the run passes" rc_is 0
+expect "the record is written" [ -f "$CASE_DIR/releases/0.3.0.json" ]
+expect "production is only read (admin/brain, snapshot)" production_read_only
+expect "production's snapshot is read at the start, between steps and at the end" \
+    [ "$(production_snapshot_reads)" -ge 11 ]
+start_fake prod-0216-signin
+run_e2e --write-record
+expect "a 0.2.16 sign-in during the run fails production-untouched" out_has "FAIL  production-untouched"
+expect "it exits 1" rc_is 1
+expect "it writes no record" no_record
+
+echo "- a production sign-in hold or DataDome block refuses to start (69)"
+for case in prod-blocked prod-capped prod-held prod-alert prod-note; do
+    start_fake "$case"
+    run_e2e --write-record
+    expect "$case: exits 69" rc_is 69
+    expect "$case: says production is held" out_has "STOP: production reports"
+    expect "$case: writes the hold marker" hold_marked
+    expect "$case: no sandbox command" no_commands
+    expect "$case: no record" no_record
+    : >"$REQUEST_LOG"
+    run_e2e
+    expect "$case: the next run is refused (75) without a request" [ "$RC" -eq 75 ]
+    expect "$case: ... and makes no request" no_requests
+done
+for case in prod-held-past prod-note-old; do
+    start_fake "$case"
+    run_e2e
+    expect "$case: an expired or old hold is not a hold (passes)" rc_is 0
+done
+
+echo "- production turning blocked mid-run stops before the next ChargePoint step"
+start_fake prod-midrun
+run_e2e --write-record
+expect "it exits 69" rc_is 69
+expect "it names production" out_has "STOP: production reports"
+expect "it sends no join or leave" [ "$(count_requests '.body.command == "join" or .body.command == "leave"')" -eq 0 ]
+expect "watch-only is back on" watch_only_on
+expect "it writes the hold marker" hold_marked
+expect "it writes no record" no_record
 
 echo "- a set proxy is never used"
 start_fake ok
@@ -278,7 +327,8 @@ expect "the refusal comes before any command" no_commands
 
 echo "- the written record passes brain-promote.sh --check (the promotion gate)"
 promotion_gate() { # promotion_gate <digest GHCR serves>: brain-promote.sh --check on the record
-    local gate="$WORK/gate.$RANDOM"
+    local gate
+    gate="$(mktemp -d "$WORK/gate.XXXXXX")"
     local rel
     mkdir -p "$gate/scripts" "$gate/ha/hearth_brain" "$gate/ha/hearth_brain_sandbox" "$gate/ha/releases" "$gate/bin"
     for rel in scripts/brain-promote.sh ha/hearth_brain_sandbox/config.yaml; do

@@ -16,13 +16,18 @@ readonly ACCOUNT_ID_SHAPE='^acc_[0-9A-HJKMNP-TV-Z]{8}$'
 # Commands that make a ChargePoint call (or arm a run that will): the guard runs before each.
 readonly CHARGEPOINT_COMMANDS=" checkPlugs signIn join leave autoOn "
 
-# stop_for_hold <until>: a DataDome hold. Stop now; later runs refuse (remember_hold). In the exit
-# trap it only marks the hold, so the clean-up skips every ChargePoint call.
+# stop_for_hold <until> [production <reason>]: a DataDome hold, the sandbox's or production's.
+# Stop now; later runs refuse (remember_hold). In the exit trap it only marks the hold, so the
+# clean-up skips every ChargePoint call.
 stop_for_hold() {
     if [ "$HELD" = 0 ]; then
         HELD=1
         remember_hold "${1:-}"
-        warn "STOP: the sandbox reports a DataDome hold. No more ChargePoint calls; do not re-run before the hold ends (docs/BRAIN-TESTING.md)."
+        if [ "${2:-}" = production ]; then
+            warn "STOP: production reports a sign-in hold or DataDome block (${3:-held}). No more ChargePoint calls; do not re-run before it clears (docs/BRAIN-TESTING.md)."
+        else
+            warn "STOP: the sandbox reports a DataDome hold. No more ChargePoint calls; do not re-run before the hold ends (docs/BRAIN-TESTING.md)."
+        fi
     fi
     [ "$CLEANING" = 1 ] && return 0
     exit "$EXIT_DATADOME"
@@ -74,6 +79,10 @@ post_command() {
     [ $# -ge 2 ] && extra="$2"
     if [[ "$CHARGEPOINT_COMMANDS" == *" $word "* ]]; then
         guard_sandbox || return 1
+        if ! guard_production; then
+            COMMAND_PROBLEM="$word not sent: $PRODUCTION_PROBLEM"
+            return 1
+        fi
         if [ "$HELD" = 1 ]; then
             COMMAND_PROBLEM="$word not sent: DataDome hold"
             return 1
