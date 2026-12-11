@@ -34,7 +34,7 @@ struct CpLiveAcceptIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        await CpWidgetOperation.perform("accept", origin: origin)
+        await CpWidgetOperation.perform("accept", origin: origin, via: .liveActivity)
         return .result()
     }
 }
@@ -50,7 +50,7 @@ struct CpLiveSnoozeIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        await CpWidgetOperation.perform("snooze", origin: origin)
+        await CpWidgetOperation.perform("snooze", origin: origin, via: .liveActivity)
         return .result()
     }
 }
@@ -68,7 +68,7 @@ struct CpLiveLeaveIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        await CpWidgetOperation.perform("leave", origin: origin)
+        await CpWidgetOperation.perform("leave", origin: origin, via: .liveActivity)
         return .result()
     }
 }

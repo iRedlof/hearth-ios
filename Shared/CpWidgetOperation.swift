@@ -7,18 +7,22 @@ import HearthKit
 /// ChargePoint; outside it, today's path is unchanged.
 @MainActor enum CpWidgetOperation {
     /// `snoozeMinutes`: Snooze's picked length (`CP_SNOOZE_CHOICE_MINUTES`); nil is Auto's hour.
-    static func perform(_ name: String, origin encoded: String, snoozeMinutes: Int? = nil) async {
+    /// `via`: the surface the key was on, for the brain's request row ("Received from iPhone (Widget)").
+    static func perform(_ name: String, origin encoded: String, snoozeMinutes: Int? = nil,
+                        via: HaBrainCommandVia) async {
         await CpCommandRoute.perform(name, origin: encoded, scope: CpBrainCommands.scope,
                                      brainMode: CpBrainModeCache.runsChargePoint, snoozeMinutes: snoozeMinutes,
-                                     brain: { request, target in await CpBrainCommands.send(request, target: target) },
+                                     brain: { request, target in
+                                         await CpBrainCommands.send(request, target: target, via: via)
+                                     },
                                      refuse: { name, line in await CpBrainCommands.refuse(name, line: line) },
                                      phone: { await performOnPhone(name, origin: encoded, snoozeMinutes: snoozeMinutes) })
     }
 
-    static func setAuto(_ desired: String, origin encoded: String) async {
+    static func setAuto(_ desired: String, origin encoded: String, via: HaBrainCommandVia) async {
         await CpCommandRoute.setAuto(desired, origin: encoded, scope: CpBrainCommands.scope,
                                      brainMode: CpBrainModeCache.runsChargePoint,
-                                     brain: { steps in await CpBrainCommands.send(steps: steps) },
+                                     brain: { steps in await CpBrainCommands.send(steps: steps, via: via) },
                                      refuse: { name, line in await CpBrainCommands.refuse(name, line: line) },
                                      phone: { await setAutoOnPhone(desired, origin: encoded) })
     }

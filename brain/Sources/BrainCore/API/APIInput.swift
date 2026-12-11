@@ -28,13 +28,15 @@ struct CommandInput {
     let stopTarget: StopTarget?
     /// The phone that sent it (`iphone` source only), lowercase.
     let deviceId: String?
+    /// Where on the phone (`iphone` source only); nil when left out or not one of the set.
+    var via: BrainCommandVia? = nil
     let problem: String?
 
     /// The command to run; nil while `problem` stands.
     var command: BrainCommand? {
         guard problem == nil, let source, let requestId else { return nil }
         return BrainCommand(requestId: requestId, source: source, kind: kind, minutes: minutes, target: target,
-                            stopTarget: stopTarget, deviceId: deviceId)
+                            stopTarget: stopTarget, deviceId: deviceId, via: via)
     }
 }
 
@@ -95,8 +97,10 @@ enum APIInput {
         let problem = source == nil ? "source must be iphone or dashboard"
             : requestId == nil ? "requestId must be a UUID"
             : minutes.problem ?? target.problem ?? stop.problem ?? device.problem
+        // `via` is diagnostics only: a word outside the set is dropped, never a problem.
         return .success(CommandInput(kind: kind, source: source, requestId: requestId, minutes: minutes.value,
                                      target: target.value, stopTarget: stop.value, deviceId: device.value,
+                                     via: source == .iphone ? BrainCommandVia.from(object["via"]) : nil,
                                      problem: problem))
     }
 

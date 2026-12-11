@@ -32,8 +32,10 @@ public enum BrainAPIPolicy {
 ///   `dashboard` names the reader (`clients` in the snapshot); any other value is 400.
 /// - `GET /v1/requests?filter=all|failed|dropped&limit=1..500&before=<id>`: `{"requests": [BrainRequest]}`,
 ///   newest first; `before` pages back from that request ("Show earlier"; 400 for an id the log lacks).
-/// - `POST /v1/command` `{"command", "source", "requestId", "minutes"?, "target"?}` takes a
-///   postable command (`StoreVocabulary.postable`; any other word is 400). Each one run answers
+/// - `POST /v1/command` `{"command", "source", "requestId", "minutes"?, "target"?, "via"?}` takes a
+///   postable command (`StoreVocabulary.postable`; any other word is 400). `via` (0.3.2, `iphone`
+///   only) names where on the phone it was sent (`BrainCommandVia`; any other value is dropped) for
+///   the row's "Received from iPhone (Widget)". Each one run answers
 ///   202 `{"requestId"}` once its request row is in the store; an id the store already has is 202
 ///   again and never run twice, checked before the 409/429/503 gates (a retry after a lost 202).
 ///   Request ids are lowercase on the wire and accepted in any case.

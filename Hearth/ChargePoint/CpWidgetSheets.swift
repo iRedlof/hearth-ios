@@ -41,13 +41,13 @@ import HearthKit
     }
 
     /// Sends the sheet's answer with the origin the key was drawn with; the runtime (or the
-    /// brain) refuses it when the card has changed since.
+    /// brain) refuses it when the card has changed since. Every sheet opens from a widget key.
     static func send(_ step: CpConfirmStep, origin: String) async {
         switch step {
         case .perform(let name, let minutes):
-            await CpWidgetOperation.perform(name, origin: origin, snoozeMinutes: minutes)
+            await CpWidgetOperation.perform(name, origin: origin, snoozeMinutes: minutes, via: .widget)
         case .setAuto(let mode):
-            await CpWidgetOperation.setAuto(mode.rawValue, origin: origin)
+            await CpWidgetOperation.setAuto(mode.rawValue, origin: origin, via: .widget)
         }
     }
 }

@@ -16,7 +16,8 @@ struct CpControlIntent: LiveActivityIntent {
     init(_ action: String, origin: String) { self.action = action; self.origin = origin }
 
     @MainActor func perform() async throws -> some IntentResult {
-        await CpWidgetOperation.setAuto(action, origin: origin)
+        // On no surface of its own (the ownership harness's): an App Intent run as such.
+        await CpWidgetOperation.setAuto(action, origin: origin, via: .intent)
         return .result()
     }
 }

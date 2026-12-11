@@ -31,7 +31,7 @@ struct CpCheckNowIntent: LiveActivityIntent {
         let autoStepBefore = Self.storedSnapshot()?.lastAutoAction
         // Brain mode: the plug counts are read only on request, so Check now asks for them first
         // (when missing or older than 2 minutes); the read below then has them.
-        await CpBrainPlugRefresh.ask(.checkNow, bumpApp: true)
+        await CpBrainPlugRefresh.ask(.checkNow, bumpApp: true, via: .intent)
         let (snapshot, storeFailed, brain) = await CpLiveSnapshot.fetchReporting(advanceAuto: true)
         WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.chargepoint")
         // Every run leaves one line on ChargePoint → Diagnostics, so an automation that never

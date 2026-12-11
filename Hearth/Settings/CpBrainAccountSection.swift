@@ -45,8 +45,10 @@ struct CpBrainAccountActions: Sendable {
             change: { try await client.brainSettings(instance, install: install, $0) },
             locations: { try await client.brainLocations(instance, install: install, lat: $0, lon: $1) },
             send: { steps in
-                guard steps.count == 1, let step = steps.first else { return await CpBrainCommands.send(steps: steps) }
-                return await CpBrainCommands.send(step, target: nil)
+                guard steps.count == 1, let step = steps.first else {
+                    return await CpBrainCommands.send(steps: steps, via: .settings)
+                }
+                return await CpBrainCommands.send(step, target: nil, via: .settings)
             },
             zones: {
                 guard config.carReady else { return [] }

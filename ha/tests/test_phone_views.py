@@ -273,6 +273,28 @@ async def test_a_link_body_is_forwarded_byte_for_byte_and_refreshes(
     assert [c for c in calls_to(both, HOST) if c[1].path == "/v1/accounts"]
 
 
+async def test_a_phone_command_reaches_the_brain_byte_for_byte_with_its_via(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    """`via` (brain 0.3.2: where on the phone the command came from) passes through untouched."""
+    both.post(f"{BASE}/v1/phone/command", json={})
+    client = await hass_client()
+    body = wire_bytes("request-phone-command")
+    assert b'"via" : "card"' in body
+
+    response = await client.post(
+        "/api/hearth_brain/production/phone/command",
+        data=body,
+        headers={**PHONE, "Content-Type": "application/json"},
+    )
+    await hass.async_block_till_done()
+
+    assert response.status == 200
+    posts = [c for c in calls_to(both, HOST) if c[1].path == "/v1/phone/command"]
+    assert len(posts) == 1
+    assert posts[0][2] == body
+
+
 async def test_not_allowlisted_is_403_before_the_install_check(
     hass: HomeAssistant,
     hass_client: Any,

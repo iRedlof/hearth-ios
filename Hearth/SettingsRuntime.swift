@@ -199,7 +199,7 @@ final class LiveSettingsRuntime: SettingsRuntime {
             // Hearth Brain runs Auto: the switch sends autoOn / autoOff, never the phone's setAuto.
             SettingsEffectAudit.reached("transport")
             guard let steps = CpBrainCommandRequest.autoSteps(desired.rawValue) else { throw CpFeedback.detailsChanged }
-            let result = await CpBrainCommands.send(steps: steps)
+            let result = await CpBrainCommands.send(steps: steps, via: .settings)
             if case .failed(let line) = result { throw HaError(line) }
             var state = try cpState(try repository.store.snapshot())
             // Still running is not a failure, nor done yet: the switch keeps what it showed, the

@@ -26,17 +26,20 @@ enum CpBrainCommands {
 
     /// The brain calls for this build's instance (`HaBrainInstance.bundled`: production in Release,
     /// the sandbox in Debug and on the Simulator) and this install's account (`X-Hearth-Install`).
-    static func calls(_ config: HaConfig) -> CpBrainCommandCalls {
-        CpBrainCommandCalls(HaClient(config), instance: .bundled, install: CpPushIdentity.installId)
+    /// `via` names where on the phone the command was sent from, for the brain's request row.
+    static func calls(_ config: HaConfig, via: HaBrainCommandVia) -> CpBrainCommandCalls {
+        CpBrainCommandCalls(HaClient(config), instance: .bundled, install: CpPushIdentity.installId, via: via)
     }
 
     /// The command's feedback for this account's card; nil when none is showing.
     static func feedback() -> CpBrainCommandFeedback? { scope.flatMap { feedbackStore?.current(scope: $0) } }
 
     /// Sends `request` to Hearth Brain and waits for its outcome. The card shows it running, then
-    /// its failure; afterwards the brain's card is read again and every surface reloads.
+    /// its failure; afterwards the brain's card is read again and every surface reloads. `via`:
+    /// the surface the owner used (Settings, the widget, the Live Activity, …).
     @discardableResult
-    static func send(_ request: CpBrainCommandRequest, target: HaBrainTarget?) async -> CpBrainCommandResult {
+    static func send(_ request: CpBrainCommandRequest, target: HaBrainTarget?,
+                     via: HaBrainCommandVia) async -> CpBrainCommandResult {
         guard let context = HaConfigStore.context(), let config = context.config else {
             logger.error("brain command \(request.word, privacy: .public) not sent: no Home Assistant")
             return .failed(CpBrainText.unreachable)
@@ -45,7 +48,7 @@ enum CpBrainCommands {
         record("begin") { try $0.begin(scope: context.scope, command: request.feedbackName, requestId: requestId, at: Date()) }
         await CpWidgetOperation.reload()
         let result = await CpBrainCommandRun.run(request, target: target, requestId: requestId,
-                                                 calls: calls(config))
+                                                 calls: calls(config, via: via))
         record("finish") { try $0.finish(requestId: requestId, result: result, at: Date()) }
         logger.notice("brain command \(request.word, privacy: .public): \(result.logWord, privacy: .public)")
         await refreshAfterCommand()
@@ -54,10 +57,10 @@ enum CpBrainCommands {
 
     /// Steps in order (Join + Auto), each with the card's feedback; the first that fails ends it.
     @discardableResult
-    static func send(steps: [CpBrainCommandRequest]) async -> CpBrainCommandResult {
+    static func send(steps: [CpBrainCommandRequest], via: HaBrainCommandVia) async -> CpBrainCommandResult {
         var result = CpBrainCommandResult.failed(CpBrainCommandText.cardChanged)
         for step in steps {
-            result = await send(step, target: nil)
+            result = await send(step, target: nil, via: via)
             if result != .done { return result }
         }
         return result
@@ -67,7 +70,7 @@ enum CpBrainCommands {
     /// and no reload, so it can never start another timeline. Each step still waits for its outcome.
     static func sendQuietly(steps: [CpBrainCommandRequest]) async -> CpBrainCommandResult {
         guard let config = HaConfigStore.context()?.config else { return .failed(CpBrainText.unreachable) }
-        let result = await CpBrainCommandRun.runSteps(steps, calls: calls(config))
+        let result = await CpBrainCommandRun.runSteps(steps, calls: calls(config, via: .commute))
         logger.notice("commute arm \(steps.map(\.word).joined(separator: "+"), privacy: .public): \(result.logWord, privacy: .public)")
         return result
     }

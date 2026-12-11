@@ -18,7 +18,8 @@ struct CpCommandIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        await CpWidgetOperation.perform(command, origin: origin)
+        // Drawn only on the widget's keys (`CpBeaconView`).
+        await CpWidgetOperation.perform(command, origin: origin, via: .widget)
         return .result()
     }
 }

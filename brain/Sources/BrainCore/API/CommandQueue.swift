@@ -133,15 +133,19 @@ public struct BrainCommand: Sendable, Equatable {
     /// The phone that sent it (its install id, lowercase), `iphone` source only: a run it starts
     /// is tied to that phone, and only that phone is pushed to (spec §5.3, §5.4).
     public let deviceId: String?
+    /// Where on the phone it was sent from (`iphone` source only), for its request row.
+    public let via: BrainCommandVia?
 
     public init(requestId: UUID, source: BrainRequestSource, kind: BrainCommandKind, minutes: Int? = nil,
-                target: CommandTarget? = nil, stopTarget: StopTarget? = nil, deviceId: String? = nil) {
+                target: CommandTarget? = nil, stopTarget: StopTarget? = nil, deviceId: String? = nil,
+                via: BrainCommandVia? = nil) {
         self.init(requestId: requestId, source: source, kind: kind, minutes: minutes, target: target, offer: nil,
-                  stopTarget: stopTarget, deviceId: deviceId)
+                  stopTarget: stopTarget, deviceId: deviceId, via: via)
     }
 
     init(requestId: UUID, source: BrainRequestSource, kind: BrainCommandKind, minutes: Int?,
-         target: CommandTarget?, offer: CpObservedIdentity?, stopTarget: StopTarget? = nil, deviceId: String? = nil) {
+         target: CommandTarget?, offer: CpObservedIdentity?, stopTarget: StopTarget? = nil, deviceId: String? = nil,
+         via: BrainCommandVia? = nil) {
         self.requestId = requestId
         self.source = source
         self.kind = kind
@@ -150,6 +154,12 @@ public struct BrainCommand: Sendable, Equatable {
         self.offer = offer
         self.stopTarget = stopTarget
         self.deviceId = deviceId
+        self.via = source == .iphone ? via : nil
+    }
+
+    /// The request row's first step: "Received from iPhone (Widget)", or "Received from Dashboard".
+    var receivedLabel: String {
+        "Received from \(source.title)" + (via.map { " (\($0.title))" } ?? "")
     }
 }
 

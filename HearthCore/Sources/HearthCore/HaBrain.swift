@@ -37,6 +37,25 @@ public enum HaBrainCommandReply: Sendable, Equatable {
     case refused(String)
 }
 
+/// Where on the phone the owner sent a brain command (`via`, brain 0.3.2): the brain's request row
+/// says "Received from iPhone (Settings)". The brain keeps only this fixed set and drops anything
+/// else, so a word it does not know never fails a command.
+public enum HaBrainCommandVia: String, Sendable, Equatable, CaseIterable {
+    /// Settings › ChargePoint (Auto-waitlist, watch-only).
+    case settings
+    /// The app's own ChargePoint card: Home's pull to refresh, and opening the app (their plug
+    /// check). The app's confirm sheets open from widget keys, so their answers say `widget`.
+    case card
+    /// The ChargePoint widget on the Home or Lock Screen: its keys, and the confirm sheet a key opens.
+    case widget
+    /// The ChargePoint Live Activity (Lock Screen or Dynamic Island).
+    case liveActivity
+    /// The commute's charge-now step.
+    case commute
+    /// A Shortcut or Siri (an App Intent run outside the widget and the Live Activity).
+    case intent
+}
+
 /// User-facing lines for the brain calls. No HTTP code, no id; none reads as a sign-in prompt
 /// (`beaconNeedsSignIn`), which stays reserved for Home Assistant's own 401.
 public enum HaBrainText {
@@ -280,10 +299,11 @@ extension HaClient {
     /// (ruling M7), after the owner confirmed it.
     public func brainCommand(_ command: String, requestId: String, minutes: Int?,
                              target: HaBrainTarget? = nil, stopTarget: HaBrainStopTarget? = nil,
-                             confirmed: Bool = false, instance: HaBrainInstance,
+                             confirmed: Bool = false, via: HaBrainCommandVia? = nil, instance: HaBrainInstance,
                              install: String?) async throws -> HaBrainCommandReply {
         let (id, body) = try Self.commandBody(command, requestId: requestId, minutes: minutes, target: target,
-                                              stopTarget: stopTarget, deviceId: install, confirmed: confirmed)
+                                              stopTarget: stopTarget, deviceId: install, confirmed: confirmed,
+                                              via: via)
         let (data, code) = try await brainSend("POST", .command, body: body, instance: instance, install: install)
         return try Self.commandReply(code: code, data: data, requestId: id)
     }
@@ -297,10 +317,11 @@ extension HaClient {
         return try Self.commandReply(code: code, data: data, requestId: id)
     }
 
-    /// The command body, keys sorted, and its lowercase request id.
+    /// The command body, keys sorted, and its lowercase request id. `via` names where on the phone
+    /// the owner sent it (the brain's request row: "Received from iPhone (Widget)"); nil sends none.
     static func commandBody(_ command: String, requestId: String, minutes: Int?, target: HaBrainTarget?,
                             stopTarget: HaBrainStopTarget?, deviceId: String?,
-                            confirmed: Bool) throws -> (id: String, body: Data) {
+                            confirmed: Bool, via: HaBrainCommandVia? = nil) throws -> (id: String, body: Data) {
         guard UUID(uuidString: requestId) != nil else { throw HaError(HaBrainText.badRequestId) }
         let id = requestId.lowercased()
         var payload: [String: Any] = ["command": command, "source": HaBrainPath.source, "requestId": id]
@@ -310,6 +331,7 @@ extension HaClient {
         if let stopTarget { payload["target"] = stopTarget.jsonObject }
         if let deviceId = HaBrainPath.install(deviceId) { payload["deviceId"] = deviceId }
         if confirmed { payload["confirmed"] = true }
+        if let via { payload["via"] = via.rawValue }
         return (id, try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]))
     }
 
