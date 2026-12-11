@@ -91,6 +91,22 @@ import Testing
         #expect(await h.runtime.runtime.pushes.device(PushFixtures.deviceA)?.activityStartedAt == nil)
     }
 
+    /// Re-review of #146: a phone clock far ahead must not pin the brain's Live Activity times hours
+    /// ahead (they are kept across a restart in run.json): the start is taken at most 60 s after
+    /// the brain's now.
+    @Test func anActivityStartFarAheadIsCappedAMinuteAfterNow() async throws {
+        let h = try await APIHarness.make()
+        defer { h.cleanup() }
+        let (status, _) = try await Self.send(h, "/v1/push/register", .post,
+                                              Self.registration(["activityStartedAt": t0.timeIntervalSince1970 + 6 * 3600]))
+        #expect(status == .noContent)
+        #expect(await h.runtime.runtime.pushes.device(PushFixtures.deviceA)?.activityStartedAt == t0 + 60)
+        _ = try await Self.send(h, "/v1/push/register", .post,
+                                Self.registration(["activityStartedAt": t0.timeIntervalSince1970 + 30]))
+        #expect(await h.runtime.runtime.pushes.device(PushFixtures.deviceA)?.activityStartedAt == t0 + 30,
+                "within a minute: as sent")
+    }
+
     @Test(arguments: ["soon", true, -1.0, 99_999_999_999.0] as [any Sendable])
     func registerRefusesABadActivityStart(_ value: any Sendable) async throws {
         let h = try await APIHarness.make()

@@ -13,6 +13,10 @@ extension APIInput {
     /// Apple asks servers not to fix a length, so any even length in this range is taken.
     static let tokenLength = 64...400
     static let maxActivityTokens = 4
+    /// How far after the brain's now an activity's start is taken (`activityStartedAt`): a phone
+    /// clock hours ahead must not pin the Live Activity's brain times hours ahead, across a restart
+    /// too (`RunRecord.liveStampedAt`).
+    static let activityStartLead: TimeInterval = 60
 
     /// `POST /v1/push/register`: the phone's whole push state, at `now`.
     static func pushRegistration(from request: Request, at now: Date) async -> Result<PushDevice, InputRefusal> {
@@ -47,7 +51,8 @@ extension APIInput {
         return .success(PushDevice(deviceId: deviceId, environment: environment, scope: scope, alertToken: alert.value,
                                    pushToStartToken: start.value, activityTokens: activities,
                                    widgetToken: widget.value, registeredAt: now,
-                                   activityStartedAt: activities.isEmpty ? nil : started))
+                                   activityStartedAt: activities.isEmpty ? nil
+                                       : started.map { min($0, now + activityStartLead) }))
     }
 
     /// `PUT /v1/push/key`: `{keyId, teamId, key}`, the key being the .p8 file's text.

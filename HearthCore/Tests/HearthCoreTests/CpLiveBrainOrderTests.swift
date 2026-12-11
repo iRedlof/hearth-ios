@@ -163,4 +163,28 @@ import Testing
         let phone = try Self.shown("WAITING", updatedAt: nil)
         #expect(cpLiveLocalStamp(phone, shown: brain, now: Self.now, canTimestamp: false, pushUpdated: true) == .now)
     }
+
+    /// Re-review of #146: the first phone-mode write over brain content was stamped after the
+    /// brain's time; the second, over that phone content (no brain time), went out unstamped, at
+    /// the phone's now, older than that stamp, and was dropped as obsolete. The last local stamp is
+    /// kept, and every later write is after it, ends included.
+    @Test func aSecondPhoneModeWriteIsLaterThanTheLastStamp() throws {
+        let phone = try Self.shown("WAITING", updatedAt: nil)
+        let brainAhead = try Self.shown("PENDING_PLUG_IN", updatedAt: Self.now.addingTimeInterval(40))
+        let first = cpLiveLocalStamp(phone, shown: brainAhead, now: Self.now, canTimestamp: true, pushUpdated: true)
+        #expect(first == .at(Self.now.addingTimeInterval(41)))
+        let later = Self.now.addingTimeInterval(2)
+        #expect(cpLiveLocalStamp(phone, shown: phone, lastStamp: Self.now.addingTimeInterval(41), now: later,
+                                 canTimestamp: true, pushUpdated: true) == .at(Self.now.addingTimeInterval(42)))
+        // Once the phone's clock has passed the last stamp, its now is later.
+        let past = Self.now.addingTimeInterval(90)
+        #expect(cpLiveLocalStamp(phone, shown: phone, lastStamp: Self.now.addingTimeInterval(41), now: past,
+                                 canTimestamp: true, pushUpdated: true) == .at(past))
+        // The later of the brain's time and the last stamp decides.
+        #expect(cpLiveLocalStamp(phone, shown: brainAhead, lastStamp: Self.now.addingTimeInterval(60), now: Self.now,
+                                 canTimestamp: true, pushUpdated: true) == .at(Self.now.addingTimeInterval(61)))
+        // Phone mode throughout, nothing stamped: as before.
+        #expect(cpLiveLocalStamp(phone, shown: phone, lastStamp: nil, now: Self.now, canTimestamp: true,
+                                 pushUpdated: false) == .now)
+    }
 }

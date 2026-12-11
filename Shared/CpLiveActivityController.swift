@@ -201,6 +201,7 @@ enum CpLiveActivityController {
             await live.update(state, alertConfiguration: alert)
         case .at(let time):
             if #available(iOS 17.2, *) { await live.update(state, alertConfiguration: alert, timestamp: time) }
+            CpLiveLastStamps.record(live.id, time)
         }
     }
 
@@ -213,6 +214,7 @@ enum CpLiveActivityController {
         switch stamp(live, ender, staleMark: false) {
         case .at(let time):
             if #available(iOS 17.2, *) { await live.end(content, dismissalPolicy: dismissalPolicy, timestamp: time) }
+            CpLiveLastStamps.record(live.id, time)
         case .now, .skip:
             // An end is never skipped: the brain ends it too, but a leftover card is worse.
             await live.end(content, dismissalPolicy: dismissalPolicy)
@@ -223,8 +225,8 @@ enum CpLiveActivityController {
                               staleMark: Bool) -> CpLiveLocalStamp {
         var canTimestamp = false
         if #available(iOS 17.2, *) { canTimestamp = true }
-        return cpLiveLocalStamp(content, shown: live.content.state, now: Date(), staleMark: staleMark,
-                                canTimestamp: canTimestamp, pushUpdated: live.pushToken != nil)
+        return cpLiveLocalStamp(content, shown: live.content.state, lastStamp: CpLiveLastStamps.time(live.id), now: Date(),
+                                staleMark: staleMark, canTimestamp: canTimestamp, pushUpdated: live.pushToken != nil)
     }
 
     /// The app's path: start, update or end, with the offer alert when one rides on it.
@@ -387,6 +389,26 @@ enum CpLiveActivityController {
         for activity in Activity<CpLiveActivityAttributes>.activities {
             await activity.end(nil, dismissalPolicy: .immediate)
         }
+    }
+}
+
+/// The last time each activity was stamped with by this phone (`write`, `finish`), in App Group
+/// defaults (the app and the widget extension both write): a later phone-mode write is stamped
+/// after it, so it is never obsolete (`cpLiveLocalStamp`'s `lastStamp`). The newest few are kept.
+enum CpLiveLastStamps {
+    private static let key = "cp.liveActivity.lastStamps"
+    private static let kept = 8
+    private static var defaults: UserDefaults { UserDefaults(suiteName: HaConfigStore.appGroup) ?? .standard }
+
+    static func record(_ id: String, _ time: Date) {
+        var times = defaults.dictionary(forKey: key) as? [String: Double] ?? [:]
+        times[id] = max(times[id] ?? 0, time.timeIntervalSince1970)
+        let newest = times.sorted { $0.value > $1.value }.prefix(kept)
+        defaults.set(Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) }), forKey: key)
+    }
+
+    static func time(_ id: String) -> Date? {
+        (defaults.dictionary(forKey: key) as? [String: Double])?[id].map(Date.init(timeIntervalSince1970:))
     }
 }
 
