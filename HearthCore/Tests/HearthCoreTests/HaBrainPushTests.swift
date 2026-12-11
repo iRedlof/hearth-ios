@@ -98,6 +98,20 @@ import FoundationNetworking
         #expect(without.keys.contains("widgetToken") == false)
     }
 
+    /// The phone's body is the wire fixture the brain takes and Home Assistant forwards
+    /// (`Fixtures/wire-0.3/request-phone-push-register.json`).
+    @Test func aRegistrationWithAWidgetTokenIsTheWireFixture() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/wire-0.3/request-phone-push-register.json")
+        let fixture = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? NSDictionary)
+        let registration = CpPushRegistration(
+            deviceId: "4c0e3b1a-1d2e-4f5a-8b6c-7d8e9f0a4f2a", environment: .sandbox, scope: "scope-home",
+            alertToken: String(repeating: "a", count: 64), pushToStartToken: nil,
+            activityTokens: [String(repeating: "c", count: 160)], widgetToken: String(repeating: "9", count: 128))
+        let body = try #require(try JSONSerialization.jsonObject(with: registration.body()) as? NSDictionary)
+        #expect(body == fixture)
+    }
+
     /// A widget token alone still keeps the phone; leaving brain mode drops it too.
     @Test func aWidgetTokenAloneIsNotAForget() throws {
         let widgetOnly = CpPushRegistration(deviceId: Self.installId, environment: .sandbox, scope: "s",
