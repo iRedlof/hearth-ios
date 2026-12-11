@@ -10,12 +10,15 @@ import Foundation
 /// and lets Auto take its step, which is what Check now and Android's refresh key do there.
 public enum CpWidgetRefreshKey {
     /// `askPlugs`: true when it asked (its own re-read and reload are then this tap's).
+    /// `syncLiveActivity`: in brain mode, after the brain read, the running Live Activity is
+    /// brought in line with it (live 2026-12-11: the widget showed the hold, the activity still
+    /// read "in line #1"). Android updates its ongoing notification on every read.
     public static func run(brainMode: Bool, askPlugs: () async -> Bool, read: () async -> Void,
-                           reload: () -> Void) async {
-        if brainMode {
-            if await askPlugs() { return }
-            await read()
-        }
+                           syncLiveActivity: () async -> Void, reload: () -> Void) async {
+        guard brainMode else { return reload() }
+        if await askPlugs() { return await syncLiveActivity() }
+        await read()
+        await syncLiveActivity()
         reload()
     }
 }

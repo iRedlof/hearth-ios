@@ -41,6 +41,9 @@ enum CpBrainPlugRefresh {
             brainMode: CpBrainModeCache.runsChargePoint,
             askPlugs: { await CpBrainPlugAskGate.shared.run { await askNow(.checkNow, bumpApp: false) } },
             read: { _ = await CpBrainViewCache.read() },
+            // Runs in the app's process (`CpWidgetRefreshIntent` is a LiveActivityIntent): the
+            // widget extension cannot update the app's activity.
+            syncLiveActivity: { await CpLiveActivityController.syncFromStore() },
             reload: { WidgetCenter.shared.reloadTimelines(ofKind: widgetKind) })
     }
 
