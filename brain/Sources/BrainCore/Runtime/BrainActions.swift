@@ -50,8 +50,9 @@ extension AccountRuntime {
     /// most `stopAckLimit` (`awaitStopAck`), so the gate is held for one stopSession call only.
     public func runCommand(_ command: BrainCommand) async {
         await CpLane.working(CpLane.of(command.kind)) {
-            if command.kind.action != nil {
-                await CpLane.act { await runCommandOnLane(command) }
+            // The whole flow, a stop's acknowledgement included, is one act.
+            if let act = CpLane.actKind(command.kind) {
+                await CpLane.act(act) { await runCommandOnLane(command) }
             } else {
                 await runCommandOnLane(command)
             }

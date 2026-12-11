@@ -87,11 +87,18 @@ extension AccountRuntime {
             await perform(await drive(at: now) { $0.machine.result(result, attempt: attempt, at: now) })
             return SignInReport(result: result, code: nil, ms: 0, adopted: false)
         }
-        if let until = await signInRefusal(at: clock.now()) { return await notAdmitted(attempt, until: until) }
+        // Inside an act (not "Sign in now"), the sign-in is that act's own (`.signInForAct`, its id).
+        let act = GateAct.current.map { $0.kind == .signInNow ? $0 : GateAct(kind: .signInForAct, id: $0.id) }
+        if let until = await GateAct.$current.withValue(act, operation: { await signInRefusal(at: clock.now()) }) {
+            return await notAdmitted(attempt, until: until)
+        }
         let tap = CpReplyTap()
         let started = ContinuousClock.now
-        let result = await cpPasswordSignIn(credentials, udid: udid, transport: tap.wrapping(transport),
-                                            jar: session.jar)
+        let transport = self.transport
+        let jar = session.jar
+        let result = await GateAct.$current.withValue(act) {
+            await cpPasswordSignIn(credentials, udid: udid, transport: tap.wrapping(transport), jar: jar)
+        }
         if tap.started { await context.admission.recordSignIn(account: id, at: clock.now()) }
         let ms = cpElapsedMs(since: started)
         let now = clock.now()

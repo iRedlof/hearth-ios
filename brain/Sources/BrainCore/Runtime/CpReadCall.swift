@@ -55,24 +55,43 @@ enum CpLane {
     @TaskLocal static var explicit = false
 
     /// Runs `body` as work on `lane`: every call it makes is sent on that lane.
-    static func working<T>(_ lane: GateLane, isolation: isolated (any Actor)? = #isolation,
-                           _ body: () async throws -> T) async rethrows -> T {
-        try await $chosen.withValue(lane, operation: body, isolation: isolation)
+    nonisolated(nonsending) static func working<T>(_ lane: GateLane,
+                                                   _ body: nonisolated(nonsending) () async throws -> T)
+        async rethrows -> T {
+        try await $chosen.withValue(lane, operation: body)
     }
 
-    /// One owner act's calls (its preflight, the act, a re-sign-in it needs and its confirming
-    /// read, or "Sign in now"): THE seam for Task 2's task-local `GateAct` (one act per account per
-    /// hold step during a DataDome hold). Today it only runs `body`.
-    static func act<T>(isolation: isolated (any Actor)? = #isolation, _ body: () async throws -> T) async rethrows -> T {
-        try await body()
+    /// Runs one act's WHOLE flow (its preflight, the act, a re-sign-in it needs, its confirming
+    /// read, a stop's acknowledgement polls; or "Sign in now") as one `GateAct`, a new id each
+    /// time: during a DataDome hold the gate lets exactly one act per account per hold step through
+    /// (`ChargePointGate`). Nothing inside may start an unstructured `Task` that calls ChargePoint
+    /// (it would lose the act).
+    nonisolated(nonsending) static func act<T>(_ kind: GateAct.Kind,
+                                               _ body: nonisolated(nonsending) () async throws -> T)
+        async rethrows -> T {
+        try await GateAct.$current.withValue(GateAct(kind: kind), operation: body)
+    }
+
+    /// The gate's act kind of an acting command; nil for one that calls no action.
+    static func actKind(_ kind: BrainCommandKind) -> GateAct.Kind? {
+        switch kind {
+        case .accept: .accept
+        case .snooze: .snooze
+        case .rejoin: .unsnooze
+        case .still, .done: .answer
+        case .join: .join
+        case .leave: .leave
+        case .stop: .stop
+        case .signIn, .autoOn, .autoOff, .watchOnlyOn, .watchOnlyOff, .checkPlugs: nil
+        }
     }
 
     /// Sends one call: `GateLane.current` is the work's lane, or the background.
-    static func sending<T>(isolation: isolated (any Actor)? = #isolation,
-                           _ body: () async throws -> T) async rethrows -> T {
-        try await GateLane.$current.withValue(chosen ?? .background, operation: {
-            try await $explicit.withValue(true, operation: body, isolation: isolation)
-        }, isolation: isolation)
+    nonisolated(nonsending) static func sending<T>(_ body: nonisolated(nonsending) () async throws -> T)
+        async rethrows -> T {
+        try await GateLane.$current.withValue(chosen ?? .background) {
+            try await $explicit.withValue(true, operation: body)
+        }
     }
 
     /// Whether a sign-in on the current work is a background one (not for an owner's action).
@@ -141,7 +160,8 @@ enum CpReadOutcome: Equatable, Sendable {
             default: return .refused(code: code)
             }
         }
-        if error is CancellationError || Task.isCancelled { return .cancelled }
+        // Refused before it left (the gate's hold, a paused account): no call to record.
+        if error is CancellationError || error is any CallNotSent || Task.isCancelled { return .cancelled }
         return .unreachable(reason: cpUnreachableReason(error))
     }
 

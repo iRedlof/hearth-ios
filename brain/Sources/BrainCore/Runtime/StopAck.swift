@@ -92,6 +92,10 @@ extension AccountRuntime {
             do {
                 _ = try await tap.wrapping(transport, cookie: session.jar.header)(
                     StopAck.ackRequest(ackId: ackId, token: token))
+            } catch is GateRefusal {
+                // The gate holds the poll (its act is spent, its window over): never poll again, so
+                // a hold cannot spin into a stream of call events. The stop is unconfirmed.
+                return false
             } catch {
                 if Task.isCancelled { return false }
             }

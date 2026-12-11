@@ -216,8 +216,10 @@ import Testing
                                    createdAt: t0, lastSeenAt: nil)
 
         let synced = try await withCpHTTP { http in
+            let master = try MasterKey.loadOrCreate(at: dir.appendingPathComponent(MasterKey.fileName))
             let factory = AccountHost.productionFactory(role: .production, gate: StubGate(), http: http,
-                                                        secrets: secrets, keyDirectory: dir, config: config)
+                                                        secrets: secrets, keyDirectory: dir, master: master,
+                                                        config: config)
             let unit = try await factory(record, dir.appendingPathComponent("accounts/\(harnessAccount.rawValue)"),
                                          PauseSwitch())
             return await unit.runtime.snapshot().clockSynced

@@ -160,3 +160,10 @@ extension AccountStore: AccountRegistry {
         }
     }
 }
+
+// MARK: - Task 2's gate as the host's gate
+
+extension ChargePointGate: CallGate {}
+
+/// The gate's hold refused the call before it left.
+extension GateRefusal: CallNotSent {}

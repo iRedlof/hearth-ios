@@ -192,7 +192,8 @@ extension AccountRuntime {
             return
         }
         auto.parkedTarget = identity.sameTargetKey
-        let outcome = await perform(command)
+        // Auto's step is one act, as an owner's command is.
+        let outcome = await CpLane.act(CpLane.actKind(command.kind) ?? .accept) { await perform(command) }
         let sent = actionCallSent
         let reread = actionPreflight
         // Parked on the offer the call answered (the same one, by the preflight's own check).

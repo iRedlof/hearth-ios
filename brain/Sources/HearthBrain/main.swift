@@ -62,24 +62,39 @@ await log.info("Role: \(role.rawValue) (at most \(role.maxAccounts) account(s))"
 // The process's one HTTP client (ChargePoint and Supervisor discovery), made once nothing above
 // can fail. BrainServer shuts it down after every part of the brain has stopped.
 let http = CpHTTPClient()
-// Boot order (Task 1 and 2 reviews): the sweep above, then the 0.3 migration (Task 1's
-// `Migration03.run`, which writes accounts.json last), then the accounts load, and only then the
-// gate (Task 2's `GateBook` never writes gate.json before accounts.json exists). One
-// `MasterKey.loadOrCreate` per process is shared by every account's sealed credentials.
-// INTERIM until Tasks 1 and 2 merge: `AccountStore` and `ChargePointGate` take these two places.
-let accounts = InterimAccountRegistry(dataDirectory: dataDirectory, role: role, clock: WallClock())
+// Boot order (Task 1 and 2 reviews, `BrainBoot`): the sweep, the 0.3 migration (accounts.json
+// written last; the 0.2 secrets deleted), the accounts load, the one `MasterKey`, and only then the
+// gate's `GateBook` (gate.json is never written before accounts.json exists), then the host.
+let clock = WallClock()
+let prepared: BrainBoot.Prepared
 do {
-    _ = try await accounts.load()
+    prepared = try await BrainBoot.prepare(dataDirectory: dataDirectory, role: role, clock: clock)
 } catch {
-    await fail("accounts.json could not be read: \(error)", log)
+    await fail("/data could not be prepared for 0.3: \(error)", log)
 }
-let gate = InterimGate(clock: WallClock())
+switch prepared.migration {
+case .fresh: await log.info("A fresh /data: no account yet")
+case .alreadyMigrated: break
+case .archived(let removed):
+    await log.info("Migrated the 0.2 files into legacy-0.2/ (\(removed) secret file(s) deleted); no account yet")
+}
+let gateFile = dataDirectory.appendingPathComponent(GateBook.fileName)
+let book: GateBook
+do {
+    book = try GateBook.load(at: gateFile, now: clock.now())
+} catch {
+    await log.error("gate.json could not be read (\(error)); holding as after a block until it is written again")
+    book = GateBook.failSafe(url: gateFile, now: clock.now())
+}
+let gate = ChargePointGate(policy: .forRole(role), book: book, clock: clock, log: log)
+let accounts = prepared.accounts
 let config = BrainRuntimeConfig(timeZone: options.timeZone, retentionDays: options.retentionDays,
                                 logLevel: options.logLevel, runCadence: options.runCadence)
 let host = AccountHost(role: role, registry: accounts, gate: gate, secrets: registry, log: log,
-                       clock: WallClock(), keyDirectory: dataDirectory, phoneIds: PhoneIds(key: Data(secret.value.utf8)),
+                       clock: clock, keyDirectory: dataDirectory, phoneIds: PhoneIds(key: Data(secret.value.utf8)),
                        factory: AccountHost.productionFactory(role: role, gate: gate, http: http, secrets: registry,
-                                                              keyDirectory: dataDirectory, config: config))
+                                                              keyDirectory: dataDirectory, master: prepared.master,
+                                                              config: config))
 
 // A damaged device.json or brain.sqlite of an account is never replaced on its own (a new udid
 // is a new device to ChargePoint; the history is the owner's): the brain refuses to start, and
