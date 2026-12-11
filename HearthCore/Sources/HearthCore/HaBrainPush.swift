@@ -66,11 +66,24 @@ public enum HaBrainPushReply: Sendable, Equatable {
 }
 
 extension HaClient {
-    /// Sends the phone's push state. A refusal the brain explains is a reply; no brain to take it
-    /// throws `HaBrainText` lines (403 is the Home Assistant user line, 404 a brain from before
+    /// Sends the phone's push state to this install's account (the registration's `deviceId` is
+    /// the install id the route names). A refusal the brain explains is a reply; no brain to take
+    /// it throws `HaBrainText` lines (403 is the Home Assistant user line, 404 a brain from before
     /// pushes), and a 401 the Home Assistant sign-in prompt.
-    public func brainRegisterPush(_ registration: CpPushRegistration) async throws -> HaBrainPushReply {
+    public func brainRegisterPush(_ registration: CpPushRegistration,
+                                  instance: HaBrainInstance) async throws -> HaBrainPushReply {
+        let (data, code) = try await brainSend("POST", .push, body: try registration.body(), instance: instance,
+                                               install: registration.deviceId)
+        return try Self.pushReply(code: code, data: data)
+    }
+
+    /// Today's registration on the legacy route (production, no install header).
+    func brainRegisterPush(_ registration: CpPushRegistration) async throws -> HaBrainPushReply {
         let (data, code) = try await send("POST", HaBrainPath.push, try registration.body())
+        return try Self.pushReply(code: code, data: data)
+    }
+
+    static func pushReply(code: Int, data: Data) throws -> HaBrainPushReply {
         switch code {
         case 200..<300:
             HaContactStore.recordContact(Date())
@@ -80,7 +93,7 @@ extension HaClient {
         case 404:
             throw HaError(HaBrainText.pushNeedsUpdate, code: code)
         default:
-            throw Self.brainFailure(code)
+            throw Self.brainFailure(code, data)
         }
     }
 }

@@ -17,6 +17,9 @@ let package = Package(
     targets: [
         .target(name: "HearthCore"),
         .target(name: "HearthCoreTestSupport", dependencies: ["HearthCore"]),
-        .testTarget(name: "HearthCoreTests", dependencies: ["HearthCore", "HearthCoreTestSupport"]),
+        // The brain's 0.3 wire fixtures, copied from brain/Tests/Fixtures/wire-0.3 (a test keeps the
+        // copy identical), so this package's tests read them on their own.
+        .testTarget(name: "HearthCoreTests", dependencies: ["HearthCore", "HearthCoreTestSupport"],
+                    resources: [.copy("Fixtures")]),
     ]
 )

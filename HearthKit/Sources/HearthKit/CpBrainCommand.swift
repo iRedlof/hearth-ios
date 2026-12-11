@@ -13,6 +13,18 @@ public struct CpBrainCommandRequest: Sendable, Equatable {
     public let feedbackName: String
     /// Stop's target: the session the card showed (the snapshot's `stopTarget`, copied exactly).
     public var stopTarget: HaBrainStopTarget? = nil
+    /// Only `watchOnlyOff`, and only once the owner confirmed it (ruling M7): sent with
+    /// `confirmed: true`. Nothing else can set it.
+    public private(set) var confirmed = false
+
+    /// The word that needs the owner's confirmation first.
+    static let confirmedWord = "watchOnlyOff"
+
+    init(word: String, minutes: Int?, feedbackName: String, stopTarget: HaBrainStopTarget? = nil,
+         confirmed: Bool = false) {
+        self.word = word; self.minutes = minutes; self.feedbackName = feedbackName
+        self.stopTarget = stopTarget; self.confirmed = confirmed
+    }
 
     /// The brain checks the offer for these, and refuses a target on any other.
     static let targetedWords: Set<String> = ["accept", "snooze", "rejoin", "still", "done"]
@@ -50,6 +62,18 @@ public struct CpBrainCommandRequest: Sendable, Equatable {
         }
     }
 
+    /// Settings' watch-only switch, turned on: no confirmation needed (it only makes the brain safer).
+    public static let watchOnlyOn = CpBrainCommandRequest(word: "watchOnlyOn", minutes: nil, feedbackName: "watchOnlyOn")
+
+    /// Settings' watch-only switch, turned off: only after the confirm sheet (nil without it).
+    public static func watchOnlyOff(confirmed: Bool) -> CpBrainCommandRequest? {
+        guard confirmed else { return nil }
+        return CpBrainCommandRequest(word: confirmedWord, minutes: nil, feedbackName: confirmedWord, confirmed: true)
+    }
+
+    /// Settings' "Sign in now": the brain signs in to ChargePoint once, now.
+    public static let signInNow = CpBrainCommandRequest(word: "signIn", minutes: nil, feedbackName: "signIn")
+
     /// A fresh request id: a lowercase version 4 UUID.
     public static func newRequestId() -> String { UUID().uuidString.lowercased() }
 }
@@ -76,11 +100,24 @@ public enum CpBrainCommandText {
     public static let cardChanged = CpFeedback.detailsChanged.message
     /// Stop on a brain that has no `stop` yet (its snapshot's `capabilities.stop`).
     public static let stopUnavailable = "Update Hearth Brain to stop charging from here — use the ChargePoint app"
+    /// Watch-only off without the owner's confirmation: never sent.
+    public static let confirmFirst = "Confirm turning watch-only off first"
 
     /// The 409 words the brain explains (ruling S2); any other refusal is the plain line, never the word.
     static let refusalWords: [String: String] = [
         "watch-only": watchOnly, "no-location": noLocation, "not-signed-in": CpBrainText.brainSignedOut,
+        "paused": HaBrainText.paused, "not-bound": HaBrainText.notBound,
     ]
+
+    /// Home Assistant's lines for a phone-route call that can never succeed as it stands: final,
+    /// shown as they are, never waited on.
+    static let finalLines: Set<String> = [HaBrainText.notBound, HaBrainText.paused, HaBrainText.brainTooOld,
+                                          HaBrainText.noInstall]
+
+    static func finalLine(_ error: Error) -> String? {
+        guard let ha = error as? HaError, finalLines.contains(ha.message) else { return nil }
+        return ha.message
+    }
 
     /// The line for a reply that is not a 202; nil for a 202.
     public static func line(for reply: HaBrainCommandReply) -> String? {
@@ -95,7 +132,8 @@ public enum CpBrainCommandText {
 
     /// The line for a call that found no brain to ask, as a snapshot read would say it.
     public static func line(for error: Error) -> String {
-        switch HaClient.brainProbe(for: error) {
+        if let line = finalLine(error) { return line }
+        return switch HaClient.brainProbe(for: error) {
         case .notAllowed: CpBrainText.notAllowed
         case .signedOut: CpBrainText.haSignIn
         case .present, .notInstalled, .unreachable, .noAnswer: CpBrainText.unreachable
@@ -103,7 +141,7 @@ public enum CpBrainCommandText {
     }
 }
 
-/// Home Assistant's two brain calls a command makes, as closures (the app passes `HaClient`'s).
+/// Home Assistant's brain calls a command makes, as closures (the app passes `HaClient`'s).
 public struct CpBrainCommandCalls: Sendable {
     public let send: @Sendable (_ word: String, _ requestId: String, _ minutes: Int?, _ target: HaBrainTarget?)
         async throws -> HaBrainCommandReply
@@ -111,21 +149,32 @@ public struct CpBrainCommandCalls: Sendable {
     /// `stop` with its session (`stopTarget`); nil where there is none to send it with, and then
     /// Stop is never sent.
     public let sendStop: (@Sendable (_ requestId: String, _ stopTarget: HaBrainStopTarget) async throws -> HaBrainCommandReply)?
+    /// A confirmed `watchOnlyOff` (`confirmed: true`); nil where there is none, and then it is
+    /// never sent.
+    public let sendConfirmed: (@Sendable (_ word: String, _ requestId: String) async throws -> HaBrainCommandReply)?
 
     public init(send: @escaping @Sendable (String, String, Int?, HaBrainTarget?) async throws -> HaBrainCommandReply,
                 snapshotJson: @escaping @Sendable () async throws -> Data,
-                sendStop: (@Sendable (String, HaBrainStopTarget) async throws -> HaBrainCommandReply)? = nil) {
+                sendStop: (@Sendable (String, HaBrainStopTarget) async throws -> HaBrainCommandReply)? = nil,
+                sendConfirmed: (@Sendable (String, String) async throws -> HaBrainCommandReply)? = nil) {
         self.send = send; self.snapshotJson = snapshotJson; self.sendStop = sendStop
+        self.sendConfirmed = sendConfirmed
     }
 
-    /// `deviceId`: this install's id (`CpPushInstallId`), named on every command, Stop included, so
-    /// the brain pushes a run to the phone that started it. Required, so no path can leave it out.
-    public init(_ client: HaClient, deviceId: String?) {
+    /// This build's brain instance (`HaBrainInstance.bundled`) and this install's id
+    /// (`CpPushInstallId`): the phone route's `X-Hearth-Install` and every command's `deviceId`, so
+    /// the brain acts on this install's account and pushes a run to the phone that started it.
+    /// Both are required, so no path can leave them out (nil install is a deliberate "none").
+    public init(_ client: HaClient, instance: HaBrainInstance, install: String?) {
         self.init(send: { word, id, minutes, target in
-            try await client.brainCommand(word, requestId: id, minutes: minutes, target: target, deviceId: deviceId)
-        }, snapshotJson: { try await client.brainSnapshotJson() }, sendStop: { id, stopTarget in
+            try await client.brainCommand(word, requestId: id, minutes: minutes, target: target, instance: instance,
+                                          install: install)
+        }, snapshotJson: { try await client.brainSnapshotJson(instance, install: install) }, sendStop: { id, stopTarget in
             try await client.brainCommand("stop", requestId: id, minutes: nil, stopTarget: stopTarget,
-                                          deviceId: deviceId)
+                                          instance: instance, install: install)
+        }, sendConfirmed: { word, id in
+            try await client.brainCommand(word, requestId: id, minutes: nil, confirmed: true, instance: instance,
+                                          install: install)
         })
     }
 }
@@ -151,6 +200,11 @@ public enum CpBrainCommandRun {
         if request.takesTarget, target == nil { return .failed(CpBrainCommandText.offerChanged) }
         if request.word == "stop", request.stopTarget == nil || calls.sendStop == nil {
             return .failed(CpBrainCommandText.stopUnavailable)
+        }
+        // Ruling M7: watch-only off only as the owner confirmed it, and only through a call that
+        // says so.
+        if request.word == CpBrainCommandRequest.confirmedWord, !request.confirmed || calls.sendConfirmed == nil {
+            return .failed(CpBrainCommandText.confirmFirst)
         }
         return await withTaskGroup(of: CpBrainCommandResult?.self) { group in
             group.addTask {
@@ -194,6 +248,8 @@ public enum CpBrainCommandRun {
             let reply: HaBrainCommandReply
             if request.word == "stop", let stopTarget = request.stopTarget, let sendStop = calls.sendStop {
                 reply = try await sendStop(requestId, stopTarget)
+            } else if request.confirmed, let sendConfirmed = calls.sendConfirmed {
+                reply = try await sendConfirmed(request.word, requestId)
             } else {
                 reply = try await calls.send(request.word, requestId, request.minutes, request.takesTarget ? target : nil)
             }
@@ -201,6 +257,7 @@ public enum CpBrainCommandRun {
         } catch {
             // No answer at all: the brain may still have taken it (a lost 202), so its row is
             // looked for. An answer that says there is no brain to ask is final.
+            if let line = CpBrainCommandText.finalLine(error) { return .failed(line) }
             guard HaClient.brainProbe(for: error) == .noAnswer else { return .failed(CpBrainCommandText.line(for: error)) }
         }
         return await outcome(of: requestId, calls: calls, until: start.addingTimeInterval(window),
