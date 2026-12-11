@@ -73,6 +73,13 @@ import FoundationNetworking
         }
     }
 
+    /// A newer brain may add keys (as 0.3's `accounts.json` gained `phones[].id` and `dormant`):
+    /// the link still reads.
+    @Test func aLinkWithNewKeysStillReads() throws {
+        let json = #"{"account":{"id":"acc_FAKE0001","nickname":"Main","dormant":false},"accounts":[{"id":"acc_FAKE0002","nickname":"Friend","dormant":true}],"bound":true,"canCreate":false,"extra":1}"#
+        #expect(HaBrainLink(json: Data(json.utf8)) == .bound(accountId: "acc_FAKE0001", nickname: "Main"))
+    }
+
     @Test(arguments: [
         #"{"account":null,"accounts":[],"bound":true,"canCreate":false}"#,
         #"{"account":{"id":"acc_FAKE0001","nickname":"Main"},"accounts":[],"bound":false,"canCreate":false}"#,

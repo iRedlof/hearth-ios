@@ -472,23 +472,22 @@ final class CpBrainAccountControlTests: XCTestCase {
         XCTAssertNil(CpBrainSnapshotRead(json: Data(#"{"settings":{"watchOnly":false,"acceptMode":"someday"}}"#.utf8)).account)
     }
 
-    /// Lane C's account object (`brain/Tests/Fixtures/wire-0.3/snapshot-account.json` on
-    /// feat/brain-mt-engine, copied here byte for byte): `{hint, paused, idle}`. Both flags are read
-    /// when present; today's snapshot, without them, still reads (nil: not said).
-    static let laneCAccount = """
-    {
-      "hint" : null,
-      "idle" : true,
-      "paused" : true
+    /// The brain's own account object (`brain/Tests/Fixtures/wire-0.3/snapshot-account.json`,
+    /// `{hint, paused, idle}`), read from the brain's fixture file itself, so a change there fails here.
+    static func laneCAccount() throws -> String {
+        let file = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("brain/Tests/Fixtures/wire-0.3/snapshot-account.json")
+        return String(decoding: try Data(contentsOf: file), as: UTF8.self)
     }
-    """
 
     func testThePausedAndIdleFlagsAreReadWhenPresent() throws {
         func account(_ object: String) throws -> CpBrainAccountSettings {
             let json = #"{"settings":{"watchOnly":true,"acceptMode":"rightAway"},"account":"# + object + "}"
             return try XCTUnwrap(CpBrainSnapshotRead(json: Data(json.utf8)).account)
         }
-        let fixture = try account(Self.laneCAccount)
+        let fixture = try account(try Self.laneCAccount())
         XCTAssertEqual(fixture.paused, true)
         XCTAssertEqual(fixture.idle, true)
         XCTAssertNil(fixture.signInHint)

@@ -22,18 +22,21 @@
         {
           "appVersion" : "1.4.0",
           "boundAt" : "2026-12-01T10:00:00-08:00",
-          "deviceModel" : "iPhone17,1"
+          "deviceModel" : "iPhone17,1",
+          "id" : "FAKEPH000001"
         },
         {
           "appVersion" : null,
           "boundAt" : "2026-12-07T18:30:00-08:00",
-          "deviceModel" : null
+          "deviceModel" : null,
+          "id" : "FAKEPH000002"
         }
       ],
       "state" : "active",
       "status" : {
         "autoOn" : true,
         "charging" : false,
+        "dormant" : false,
         "health" : "signedIn",
         "inLine" : true,
         "watchOnly" : true
@@ -65,6 +68,7 @@
       "status" : {
         "autoOn" : false,
         "charging" : false,
+        "dormant" : false,
         "health" : null,
         "inLine" : false,
         "watchOnly" : true
