@@ -342,6 +342,16 @@ final class CpBrainAccountControlTests: XCTestCase {
         XCTAssertEqual(result.probe, .present)
     }
 
+    /// A build that talks to the sandbox brain (Debug, the Simulator) never reaches ChargePoint
+    /// itself: when its probe falls to phone mode (an integration without the sandbox), a phone
+    /// sign-in or a leftover phone session must not touch a real account. Release (production)
+    /// keeps today's phone path.
+    func testOnlyAProductionBuildReachesChargePointFromThePhone() {
+        XCTAssertTrue(CpPhoneChargePointRule.allowsLiveChargePoint(instance: .production))
+        XCTAssertFalse(CpPhoneChargePointRule.allowsLiveChargePoint(instance: .sandbox))
+        XCTAssertFalse(CpPhoneChargePointRule.refusal.contains("…"))
+    }
+
     // MARK: - Commands
 
     func testCommandCallsUseThePhoneRoute() async throws {

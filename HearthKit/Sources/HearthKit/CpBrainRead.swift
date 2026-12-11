@@ -71,7 +71,7 @@ public enum CpBrainRead {
             do { try store?.markFailed(scope: scope, at: failedAt) } catch {
                 // Not recorded: the Live Activity also stops following the answer by its age.
             }
-            if isNotLinked(error) { return notLinked(cached: cached, checkedAt: failedAt) }
+            if isNotLinked(error) { return notLinked(checkedAt: failedAt) }
             return failed(HaClient.brainProbe(for: error), cached: cached, checkedAt: failedAt)
         }
         let receivedAt = clock()
@@ -122,8 +122,10 @@ public enum CpBrainRead {
 
     /// No account for this install yet: the set-up card. Still brain mode; the last card (from the
     /// legacy route, or another account) is not drawn, and nothing on the notice can act.
-    private static func notLinked(cached: CpBrainViewRecord?, checkedAt: Date) -> CpBrainReadResult {
-        CpBrainReadResult(display: CpBrainNotice.notLinked(from: cached?.display, checkedAt: checkedAt),
+    private static func notLinked(checkedAt: Date) -> CpBrainReadResult {
+        // The last card may be another account's (the legacy route's first-bound one): none of its
+        // names are carried over.
+        CpBrainReadResult(display: CpBrainNotice.notLinked(from: nil, checkedAt: checkedAt),
                           probe: .present, state: nil, failure: CpBrainFailure.notLinked)
     }
 

@@ -90,8 +90,12 @@ extension HaClient {
             return .registered
         case 400, 413:
             return .refused(Self.brainReason(data) ?? HaBrainText.pushRefused)
-        case 404:
+        case 404 where brainReason(data) == nil:
+            // Home Assistant's own plain 404: no push route (a brain from before pushes).
             throw HaError(HaBrainText.pushNeedsUpdate, code: code)
+        case 404:
+            // A 0.3 brain's own 404 (e.g. `unknown-account`): its line, never "Update Hearth Brain".
+            throw Self.accountFailure(code, data)
         default:
             throw Self.brainFailure(code, data)
         }

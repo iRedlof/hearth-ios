@@ -131,6 +131,11 @@ enum HaBrainEndpoint: String, Sendable {
         self == .snapshot ? "snapshot?client=\(HaBrainPath.source)" : rawValue
     }
 
+    /// Only reads take the legacy memo. A command or a push always tries the phone route first:
+    /// after a promotion the legacy routes act on the first-bound account, which may be another
+    /// phone's, so an act or a registration never goes there on an old guess.
+    var takesLegacyMemo: Bool { self == .snapshot }
+
     var legacyPath: String? {
         switch self {
         case .snapshot: HaBrainPath.snapshot
@@ -161,6 +166,12 @@ final class HaBrainLegacyMemo: @unchecked Sendable {
     func remember(_ baseUrl: String, now: Date = Date()) {
         lock.lock(); defer { lock.unlock() }
         until[baseUrl.trimmedTrailingSlash] = now.addingTimeInterval(Self.lifetime)
+    }
+
+    /// A 0.3 brain answered on the phone route: the legacy route is no longer wanted.
+    func forget(_ baseUrl: String) {
+        lock.lock(); defer { lock.unlock() }
+        until[baseUrl.trimmedTrailingSlash] = nil
     }
 }
 
@@ -312,12 +323,14 @@ extension HaClient {
                    instance: HaBrainInstance, install: String?) async throws -> (Data, Int) {
         let legacy = instance.hasLegacyRoutes ? endpoint.legacyPath : nil
         let installId = HaBrainPath.install(install)
-        if let legacy, installId == nil || HaBrainLegacyMemo.shared.prefersLegacy(config.baseUrl) {
+        let memo = HaBrainLegacyMemo.shared
+        if let legacy, installId == nil || (endpoint.takesLegacyMemo && memo.prefersLegacy(config.baseUrl)) {
             return try await send(method, legacy, body)
         }
         guard let installId else { throw HaError(HaBrainText.noInstall) }
         let path = HaBrainPath.phone(instance, endpoint) + query
         let (data, code) = try await send(method, path, body, headers: [HaBrainPath.installHeader: installId])
+        if Self.isPhoneRouteAnswer(code, data) { memo.forget(config.baseUrl) }
         guard let legacy, Self.isPhoneRouteMissing(code, data) else { return (data, code) }
         let fallback = try await send(method, legacy, body)
         // A 404 may be Home Assistant restarting: remembered only once the legacy route answers.
@@ -329,6 +342,12 @@ extension HaClient {
     /// Assistant's own 404 (an integration from before the routes, or none at all), which is plain
     /// text. A 404 that carries a brain reason (`unknown-account`) is a 0.3 brain's answer, never
     /// a missing route.
+    /// A 0.3 brain answered on the phone route: a success, or a reply with its own reason (a 0.2
+    /// brain can give neither there; `brain-too-old` is the integration speaking for one).
+    static func isPhoneRouteAnswer(_ code: Int, _ data: Data) -> Bool {
+        !isPhoneRouteMissing(code, data) && ((200..<300).contains(code) || brainReason(data) != nil)
+    }
+
     static func isPhoneRouteMissing(_ code: Int, _ data: Data) -> Bool {
         (code == 404 && brainReason(data) == nil) || (code == 501 && brainReason(data) == HaBrainPath.tooOldReason)
     }

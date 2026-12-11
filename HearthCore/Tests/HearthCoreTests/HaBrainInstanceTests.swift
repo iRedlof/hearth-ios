@@ -107,7 +107,7 @@ import FoundationNetworking
     func brainTooOldFallsBackToLegacy(code: Int, body: String) async throws {
         let replies = BrainReplies([
             .status(code, body), .status(200, #"{"now":"x"}"#),
-            .status(202, #"{"requestId":"\#(Self.requestId)"}"#),
+            .status(code, body), .status(202, #"{"requestId":"\#(Self.requestId)"}"#),
         ])
         let client = Self.client(replies)
         let data = try await client.brainSnapshotJson(.production, install: Self.install)
@@ -119,11 +119,13 @@ import FoundationNetworking
         #expect(sent.map(Self.path) == [
             "/api/hearth_brain/production/phone/snapshot?client=iphone",
             "/api/hearth_brain/snapshot?client=iphone",
-            // Remembered: the next call goes straight to the legacy route.
+            // A command never takes the memo: the phone route first, the legacy route only after
+            // it is found missing again.
+            "/api/hearth_brain/production/phone/command",
             "/api/hearth_brain/command",
         ])
         #expect(sent[1].value(forHTTPHeaderField: "X-Hearth-Install") == nil)
-        #expect(sent[2].value(forHTTPHeaderField: "X-Hearth-Install") == nil)
+        #expect(sent[3].value(forHTTPHeaderField: "X-Hearth-Install") == nil)
     }
 
     /// The brain's own 404 (a JSON reason, e.g. a removed account) is an answer from a 0.3 brain:
@@ -158,6 +160,68 @@ import FoundationNetworking
             "/api/hearth_brain/snapshot?client=iphone",
             "/api/hearth_brain/production/phone/snapshot?client=iphone",
         ])
+    }
+
+    /// Two phones, one Home Assistant. Phone B learnt "legacy" before the promotion; after it, the
+    /// legacy routes act on the first-bound account (phone A's). B's command and push never take
+    /// the memo, and its first 0.3 answer clears it, so its reads come back to its own account.
+    @Test func twoPhonesNeverActOnTheFirstBoundAccount() async throws {
+        let host = "home-\(UUID().uuidString.lowercased()).invalid"
+        let phoneB = "7a1d2e3f-4b5c-4d6e-8f70-819203a4b5c6"
+        HaBrainLegacyMemo.shared.remember("https://\(host)/")
+        let replies = BrainReplies([
+            .status(202, #"{"requestId":"\#(Self.requestId)"}"#),
+            .status(200, "{}"),
+        ])
+        let client = Self.client(replies, host: host)
+        _ = try await client.brainCommand("join", requestId: Self.requestId, minutes: nil, instance: .production,
+                                          install: phoneB)
+        _ = try await client.brainSnapshotJson(.production, install: phoneB)
+        let sent = await replies.sent
+        #expect(sent.map(Self.path) == ["/api/hearth_brain/production/phone/command",
+                                        "/api/hearth_brain/production/phone/snapshot?client=iphone"],
+                "never /api/hearth_brain/command, which is the first-bound account's")
+        #expect(sent.allSatisfy { $0.value(forHTTPHeaderField: "X-Hearth-Install") == phoneB })
+        #expect(!HaBrainLegacyMemo.shared.prefersLegacy("https://\(host)/"), "the 0.3 answer cleared it")
+    }
+
+    @Test func pushNeverTakesTheMemo() async throws {
+        let host = "home-\(UUID().uuidString.lowercased()).invalid"
+        HaBrainLegacyMemo.shared.remember("https://\(host)/")
+        let replies = BrainReplies([.status(204, "")])
+        let registration = CpPushRegistration(deviceId: Self.install, environment: .sandbox, scope: "scope",
+                                              alertToken: nil, pushToStartToken: nil, activityTokens: [])
+        _ = try await Self.client(replies, host: host).brainRegisterPush(registration, instance: .production)
+        #expect(await replies.sent.map(Self.path) == ["/api/hearth_brain/production/phone/push"])
+        #expect(!HaBrainLegacyMemo.shared.prefersLegacy("https://\(host)/"))
+    }
+
+    /// Any 0.3 answer clears the memo: a link that reads, or a reply with a brain reason (here
+    /// `not-bound`); a 501 `brain-too-old` is not one.
+    @Test(arguments: [(200, #"{"account":null,"accounts":[],"bound":false,"canCreate":true}"#, true),
+                      (409, #"{"error":"not-bound"}"#, true),
+                      (501, #"{"error":"brain-too-old"}"#, false)])
+    func aBrainAnswerClearsTheMemo(code: Int, body: String, clears: Bool) async throws {
+        let host = "home-\(UUID().uuidString.lowercased()).invalid"
+        HaBrainLegacyMemo.shared.remember("https://\(host)/")
+        _ = try? await Self.client(BrainReplies([.status(code, body)]), host: host)
+            .brainLink(.production, install: Self.install)
+        #expect(HaBrainLegacyMemo.shared.prefersLegacy("https://\(host)/") == !clears)
+    }
+
+    @Test func aBrainsOwn404OnPushIsNotUpdateHearthBrain() async throws {
+        let registration = CpPushRegistration(deviceId: Self.install, environment: .sandbox, scope: "scope",
+                                              alertToken: nil, pushToStartToken: nil, activityTokens: [])
+        let gone = await thrownError {
+            _ = try await Self.client(BrainReplies([.status(404, #"{"error":"unknown-account"}"#)]))
+                .brainRegisterPush(registration, instance: .sandbox)
+        }
+        #expect((gone as? HaError)?.message == HaBrainText.accountGone)
+        let plain = await thrownError {
+            _ = try await Self.client(BrainReplies([.status(404, "404: Not Found")]))
+                .brainRegisterPush(registration, instance: .sandbox)
+        }
+        #expect((plain as? HaError)?.message == HaBrainText.pushNeedsUpdate)
     }
 
     @Test func theLegacyMemoExpires() {

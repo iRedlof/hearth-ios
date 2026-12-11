@@ -17,6 +17,9 @@ enum CpPushCenter {
     /// across launches: an unchanged body is not sent again, and the forget goes out even after a
     /// relaunch outside brain mode.
     private static let sentKey = "cp.push.sentRecord"
+    /// The account this install is linked to on this build's brain (`instance|accountId`), as
+    /// Settings last read it: part of what a registration went to (`CpPushDestination`).
+    private static let linkKey = "cp.push.linkedAccount"
 
     static let registrar = CpPushRegistrar(
         context: { context() }, send: { await register($0) }, sent: loadSent(), rememberSent: { saveSent($0) },
@@ -144,7 +147,8 @@ enum CpPushCenter {
         guard brainMode || loadSent() != nil else { return nil }
         guard let ha = HaConfigStore.context(), ha.config != nil, let deviceId = CpPushIdentity.installId else { return nil }
         return CpPushContext(brainMode: brainMode, deviceId: deviceId,
-                             environment: CpPushIdentity.environment, scope: ha.scope)
+                             environment: CpPushIdentity.environment, scope: ha.scope,
+                             instance: .bundled, account: linkedAccount())
     }
 
     private static func register(_ registration: CpPushRegistration) async -> CpPushSendOutcome {
@@ -177,6 +181,28 @@ enum CpPushCenter {
         do { defaults?.set(try JSONEncoder().encode(record), forKey: sentKey) } catch {
             logger.error("push: sent record not kept: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    // MARK: - The account link
+
+    /// Settings read this install's link (`CpBrainAccountSection`): nil when not linked. A change
+    /// (not-bound → bound, a create or a pick) forgets what an earlier brain or account took and
+    /// registers again at once, so pushes reach the new account without waiting a day.
+    static func brainLinked(accountId: String?) {
+        let value = accountId.map { "\(HaBrainInstance.bundled.rawValue)|\($0)" }
+        let defaults = UserDefaults(suiteName: HaConfigStore.appGroup)
+        guard defaults?.string(forKey: linkKey) != value else { return }
+        if let value { defaults?.set(value, forKey: linkKey) } else { defaults?.removeObject(forKey: linkKey) }
+        logger.notice("push: account link \(value == nil ? "cleared" : "changed", privacy: .public)")
+        guard value != nil else { return }
+        Task { await registrar.linkChanged() }
+    }
+
+    private static func linkedAccount() -> String? {
+        guard let value = UserDefaults(suiteName: HaConfigStore.appGroup)?.string(forKey: linkKey) else { return nil }
+        let parts = value.split(separator: "|", maxSplits: 1).map(String.init)
+        guard parts.count == 2, parts[0] == HaBrainInstance.bundled.rawValue else { return nil }
+        return parts[1]
     }
 
     // MARK: - Settings

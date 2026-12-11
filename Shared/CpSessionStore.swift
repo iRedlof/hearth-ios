@@ -130,6 +130,15 @@ enum CpSessionStore {
 
     static func context() throws -> CpStoreSnapshot { try repository().store.snapshot() }
 
+    /// Whether the phone's own ChargePoint sign-in may open: the render harness's canned accounts
+    /// always (no network); otherwise only a production build (`CpPhoneChargePointRule`).
+    static var liveSignInAllowed: Bool {
+        #if DEBUG
+        if fixtureActive || demoTransportProvider != nil { return true }
+        #endif
+        return CpPhoneChargePointRule.allowsLiveChargePoint(instance: .bundled)
+    }
+
     static func runtime(now: @escaping @Sendable () -> Date = { .now }) throws -> CpOwnedRuntime {
         #if DEBUG
         if let fixture = try fixtureDependencies() {
@@ -145,6 +154,11 @@ enum CpSessionStore {
         }
         guard !demoAccountsStored else { throw CpStateStoreError.ownershipUnavailable }
         #endif
+        // A sandbox build (Debug, the Simulator) never reaches a real ChargePoint account from the
+        // phone, even when its probe fell to phone mode (`CpPhoneChargePointRule`).
+        guard CpPhoneChargePointRule.allowsLiveChargePoint(instance: .bundled) else {
+            throw HaError(CpPhoneChargePointRule.refusal)
+        }
         let repository = try repository()
         return CpOwnedRuntime(store: repository.store, directory: repository.directory, now: now) { alert, snapshot in
             let display = try? snapshot.displaySnapshot(now: now())

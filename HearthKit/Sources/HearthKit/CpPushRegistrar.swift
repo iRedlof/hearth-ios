@@ -58,6 +58,16 @@ public enum CpPushEnvironmentRule {
     }
 }
 
+/// Where a registration goes: the brain instance and the account this install is linked to (nil
+/// before a link, or on a 0.2 brain). A body one brain or account took says nothing about another:
+/// brain 0.3's migration deletes the 0.2 push tokens.
+public struct CpPushDestination: Sendable, Equatable {
+    public let instance: HaBrainInstance
+    public let account: String?
+
+    public init(instance: HaBrainInstance, account: String?) { self.instance = instance; self.account = account }
+}
+
 /// What a registration needs from the app at the moment it is sent.
 public struct CpPushContext: Sendable, Equatable {
     /// Hearth Brain runs ChargePoint for this home (`CpBrainVerdict.runsChargePoint`).
@@ -66,9 +76,12 @@ public struct CpPushContext: Sendable, Equatable {
     public let environment: CpPushEnvironment
     /// The signed-in Home Assistant account (`HaConfigStore.requestScope()`).
     public let scope: String
+    public let destination: CpPushDestination
 
-    public init(brainMode: Bool, deviceId: String, environment: CpPushEnvironment, scope: String) {
+    public init(brainMode: Bool, deviceId: String, environment: CpPushEnvironment, scope: String,
+                instance: HaBrainInstance = .production, account: String? = nil) {
         self.brainMode = brainMode; self.deviceId = deviceId; self.environment = environment; self.scope = scope
+        destination = CpPushDestination(instance: instance, account: account)
     }
 }
 
@@ -98,7 +111,8 @@ public enum CpPushSendOutcome: Sendable, Equatable {
             case .registered: return .registered
             case .refused: return .failed(HaBrainText.pushRefused)
             }
-        } catch let error as HaError where error.code == 404 {
+        } catch let error as HaError where error.code == 404 && error.message == HaBrainText.pushNeedsUpdate {
+            // Home Assistant's own 404: no push route. A 0.3 brain's 404 has its own line.
             return .notSupported
         } catch {
             return .failed(friendlyError(error))
@@ -115,18 +129,21 @@ public struct CpPushSentRecord: Codable, Sendable, Equatable {
 
     public init(digest: String, at: Date) { self.digest = digest; self.at = at }
 
-    public init(_ registration: CpPushRegistration, at: Date) {
-        self.init(digest: Self.digest(registration), at: at)
+    public init(_ registration: CpPushRegistration, destination: CpPushDestination, at: Date) {
+        self.init(digest: Self.digest(registration, destination), at: at)
     }
 
-    /// SHA-256 of the body, in hex. A body that cannot be encoded matches nothing.
-    static func digest(_ registration: CpPushRegistration) -> String {
-        guard let body = try? registration.body() else { return "" }
-        return SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined()
+    /// SHA-256 of the body, the instance and the linked account, in hex (a record from before
+    /// they were named matches nothing, so it is sent once more). A body that cannot be encoded
+    /// matches nothing.
+    static func digest(_ registration: CpPushRegistration, _ destination: CpPushDestination) -> String {
+        guard var data = try? registration.body() else { return "" }
+        data.append(Data("\n\(destination.instance.rawValue)\n\(destination.account ?? "-")".utf8))
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    func covers(_ registration: CpPushRegistration, now: Date) -> Bool {
-        digest == Self.digest(registration) && now.timeIntervalSince(at) < CpPushRegistrar.refreshAfter
+    func covers(_ registration: CpPushRegistration, destination: CpPushDestination, now: Date) -> Bool {
+        digest == Self.digest(registration, destination) && now.timeIntervalSince(at) < CpPushRegistrar.refreshAfter
     }
 }
 
@@ -200,6 +217,14 @@ public actor CpPushRegistrar {
     /// The foreground, or a move into or out of brain mode: registers if anything changed.
     public func nudge() { schedule() }
 
+    /// This install was linked to an account (or its link changed): whatever an earlier brain or
+    /// account took is forgotten, and the registration goes out to the new one.
+    public func linkChanged() {
+        sent = nil
+        rememberSent(nil)
+        schedule()
+    }
+
     /// Waits for the registration a change scheduled (tests, and the Settings row's first read).
     public func idle() async {
         while let task = pending {
@@ -238,7 +263,7 @@ public actor CpPushRegistrar {
         let body = context.brainMode ? registration(context) : registration(context).forgetting()
         if body.forgetsDevice {
             guard sent != nil else { return }   // the brain holds nothing of this phone
-        } else if sent?.covers(body, now: now()) == true {
+        } else if sent?.covers(body, destination: context.destination, now: now()) == true {
             // The brain took this very body (this launch or an earlier one): pushes are on.
             lastOutcome = .registered
             return
@@ -247,7 +272,7 @@ public actor CpPushRegistrar {
         lastOutcome = outcome
         switch outcome {
         case .registered:
-            sent = body.forgetsDevice ? nil : CpPushSentRecord(body, at: now())
+            sent = body.forgetsDevice ? nil : CpPushSentRecord(body, destination: context.destination, at: now())
         case .notSupported where body.forgetsDevice:
             // No push route: nothing there to forget, so the forget is not tried again.
             sent = nil
