@@ -14,6 +14,8 @@ public enum GateRefusal: Error, Equatable, Sendable {
 /// How a call was let through: whether a hold stood when it went (it was then part of its
 /// account's act), and the act it was made in.
 struct GatePass: Sendable {
+    /// The call's id in the gate (its in-flight entry).
+    let id: UInt64
     let heldAtGrant: Bool
     let act: GateAct?
 }
@@ -49,6 +51,9 @@ public actor ChargePointGate {
     /// Sign-ins admitted and not yet recorded: account → the stamp's time.
     private var admissions: [AccountId: Date] = [:]
     private var slots: [AccountId: Int] = [:]
+    /// The act calls let through and not yet answered: call id → account and act. A block spends
+    /// every act on the wire when it lands.
+    private var inFlight: [UInt64: (account: AccountId, act: GateAct)] = [:]
     /// Why the last write of gate.json failed (path and errno only), until a later one succeeds.
     /// The gate keeps working from memory meanwhile.
     public private(set) var persistFailure: String?
@@ -70,29 +75,44 @@ public actor ChargePointGate {
     /// included, is handed back unchanged; a transport error is rethrown as it is.
     public nonisolated func transport(_ base: @escaping CpClient.Transport, account: AccountId) -> CpClient.Transport {
         { [self] request in
-            let pass = try await enter(lane: GateLane.current, account: account, act: GateAct.current)
-            let (data, response) = try await base(request)
+            let pass = try await enter(lane: GateLane.current, account: account, act: GateAct.current,
+                                       ackPoll: GateCallKind.isStopAck(request))
+            let reply: (Data, HTTPURLResponse)
+            do {
+                reply = try await base(request)
+            } catch {
+                await landed(pass)
+                throw error
+            }
             await settle(pass, account: account,
-                         blocked: GateDataDome.isBlock(request: request, data: data, response: response))
-            return (data, response)
+                         blocked: GateDataDome.isBlock(request: request, data: reply.0, response: reply.1))
+            return reply
         }
     }
 
     /// The calls waiting for their turn.
     var waitingCount: Int { queue.count }
 
-    /// Waits for `lane`'s turn, or throws `GateRefusal` (held) or `CancellationError`.
-    private func enter(lane: GateLane, account: AccountId, act: GateAct?) async throws -> GatePass {
+    /// Waits for `lane`'s turn, or throws `GateRefusal` (held) or `CancellationError`. In a hold,
+    /// a stop acknowledgement poll first waits out its spacing (`holdAckPollSpacing`).
+    private func enter(lane: GateLane, account: AccountId, act: GateAct?, ackPoll: Bool) async throws -> GatePass {
         try Task.checkCancellation()
-        let now = clock.now()
+        var now = clock.now()
         state = Self.normalized(state, at: now, policy: policy)
-        if let until = refusal(account: account, act: act, at: now) { throw GateRefusal.held(until: until) }
+        while ackPoll, let act, let ready = ackPollReadyAt(account: account, act: act, at: now) {
+            try await clock.sleep(until: ready)
+            now = clock.now()
+            state = Self.normalized(state, at: now, policy: policy)
+        }
+        if let until = refusal(account: account, act: act, ackPoll: ackPoll, at: now) {
+            throw GateRefusal.held(until: until)
+        }
         lastWaiterId &+= 1
         let id = lastWaiterId
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (ticket: Ticket) in
                 guard !Task.isCancelled else { return ticket.resume(throwing: CancellationError()) }
-                queue.append(.init(id: id, lane: lane, account: account, act: act, ticket: ticket))
+                queue.append(.init(id: id, lane: lane, account: account, act: act, ackPoll: ackPoll, ticket: ticket))
                 pump()
             }
         } onCancel: {
@@ -115,7 +135,7 @@ public actor ChargePointGate {
         while let pick = queue.next(laneTwoTurn: laneOneRun >= policy.laneTwoTurnAfter) {
             let entry = pick.entry
             // An earlier grant in this pass may have used up an act's calls.
-            if let until = refusal(account: entry.account, act: entry.act, at: now) {
+            if let until = refusal(account: entry.account, act: entry.act, ackPoll: entry.ackPoll, at: now) {
                 _ = queue.remove(entry.id)
                 entry.ticket.resume(throwing: GateRefusal.held(until: until))
                 continue
@@ -130,10 +150,10 @@ public actor ChargePointGate {
 
     /// Refuses every waiter a hold now covers.
     private func refuseHeld(at now: Date) {
-        let refused = queue.removeAll { refusal(account: $0.account, act: $0.act, at: now) != nil }
+        let refused = queue.removeAll { refusal(account: $0.account, act: $0.act, ackPoll: $0.ackPoll, at: now) != nil }
         for entry in refused {
-            entry.ticket.resume(throwing: GateRefusal.held(until: refusal(account: entry.account, act: entry.act,
-                                                                          at: now) ?? now))
+            let until = refusal(account: entry.account, act: entry.act, ackPoll: entry.ackPoll, at: now) ?? now
+            entry.ticket.resume(throwing: GateRefusal.held(until: until))
         }
     }
 
@@ -143,14 +163,23 @@ public actor ChargePointGate {
         laneOneRun = entry.lane == .offerWindow && queue.contains(.joinLeave) ? laneOneRun + 1 : 0
         // In a hold only an act's calls are let through: count this one against it.
         let hold = Self.activeHold(state, at: now, role: policy.role)
-        if let hold, let act = entry.act { state.tries.use(entry.account, act: act, holdStart: hold.start, at: now) }
-        entry.ticket.resume(returning: GatePass(heldAtGrant: hold != nil, act: entry.act))
+        if let hold, let act = entry.act {
+            state.tries.use(entry.account, act: act, ackPoll: entry.ackPoll, holdStart: hold.start, at: now)
+        }
+        if let act = entry.act { inFlight[entry.id] = (entry.account, act) }
+        entry.ticket.resume(returning: GatePass(id: entry.id, heldAtGrant: hold != nil, act: entry.act))
         if hold != nil { persist() }
+    }
+
+    /// A call let through got no reply (a transport error or cancellation): it is off the wire.
+    private func landed(_ pass: GatePass) {
+        inFlight[pass.id] = nil
     }
 
     /// A reply came back: a block trips the breaker (and spends a try); any other reply to a call
     /// let through outside a hold ends the run of blocks.
     private func settle(_ pass: GatePass, account: AccountId, blocked: Bool) {
+        inFlight[pass.id] = nil
         let now = clock.now()
         state = Self.normalized(state, at: now, policy: policy)
         guard blocked else {
@@ -161,7 +190,10 @@ public actor ChargePointGate {
             return
         }
         let stepped = state.breaker.blocked(at: now, ladder: policy.holdLadder)
-        if pass.heldAtGrant, let act = pass.act { state.tries.spend(account, act: act, at: now) }
+        // After the breaker, so each spent act lands inside the hold this block started: the
+        // blocked call's own act (even one that began before the hold), and every act on the wire.
+        if let act = pass.act { state.tries.spend(account, act: act, at: now) }
+        for other in inFlight.values { state.tries.spend(other.account, act: other.act, at: now) }
         persist()
         if stepped, let log, let until = state.breaker.until {
             let minutes = Int(until.timeIntervalSince(now) / 60)
@@ -170,18 +202,27 @@ public actor ChargePointGate {
         pump()
     }
 
-    /// When a call of `account` (inside `act`, if any) is refused until; nil when it may go.
-    /// Outside a hold every call may go. In a hold only the account's one act of the step does,
-    /// whatever its lanes; in the sandbox under a relayed production hold, nothing does.
-    private func refusal(account: AccountId, act: GateAct?, at now: Date) -> Date? {
+    /// When a call of `account` (inside `act`, if any; a stop acknowledgement poll when `ackPoll`)
+    /// is refused until; nil when it may go. Outside a hold every call may go. In a hold only the
+    /// account's one act of the step does, whatever its lanes; in the sandbox under a relayed
+    /// production hold, nothing does.
+    private func refusal(account: AccountId, act: GateAct?, ackPoll: Bool, at now: Date) -> Date? {
         guard let hold = Self.activeHold(state, at: now, role: policy.role) else { return nil }
         if let stop = sandboxStop(at: now) { return act == nil ? hold.until : stop }
-        return state.tries.allows(account, act: act, holdStart: hold.start, at: now, limits: actLimits)
-            ? nil : hold.until
+        return state.tries.allows(account, act: act, ackPoll: ackPoll, holdStart: hold.start, at: now,
+                                  limits: actLimits) ? nil : hold.until
+    }
+
+    /// In a hold: when the act's next acknowledgement poll may go (nil: now, or no hold).
+    private func ackPollReadyAt(account: AccountId, act: GateAct, at now: Date) -> Date? {
+        guard let hold = Self.activeHold(state, at: now, role: policy.role) else { return nil }
+        return state.tries.ackPollReadyAt(account, act: act, holdStart: hold.start, at: now,
+                                          spacing: policy.holdAckPollSpacing)
     }
 
     private var actLimits: HoldTries.Limits {
-        HoldTries.Limits(calls: policy.holdActCalls, window: policy.holdActWindow)
+        HoldTries.Limits(calls: policy.holdActCalls, window: policy.holdActWindow, ackPolls: policy.holdAckPolls,
+                         ackPollSpacing: policy.holdAckPollSpacing)
     }
 
     /// In the sandbox, a relayed production hold stops every lane (spec §3): until when.
@@ -278,7 +319,9 @@ public actor ChargePointGate {
     public func admitSignIn(account: AccountId, background: Bool) -> Date? {
         let now = clock.now()
         state = Self.normalized(state, at: now, policy: policy)
-        if let until = refusal(account: account, act: background ? nil : GateAct.current, at: now) { return until }
+        if let until = refusal(account: account, act: background ? nil : GateAct.current, ackPoll: false, at: now) {
+            return until
+        }
         if let held = state.signInHold, now < held { return held }
         if let admitted = admissions[account], now >= admitted, now < admitted + GatePolicy.admissionLife { return nil }
         if let free = capFreeAt(now) { return free }

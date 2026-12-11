@@ -64,53 +64,74 @@ struct DataDomeBreaker: Codable, Sendable, Equatable {
     }
 }
 
-/// In a hold, each account gets ONE act (`GateAct`) per hold step. The act's first call opens
-/// it; every call carrying that act's id passes while the act has made fewer than `calls` calls
-/// and is younger than `window`; a DataDome reply spends it. Calls without an act, or with any
-/// other act, are held. An act belongs to the hold it was opened in: one opened before the hold
-/// started is stale.
+/// In a hold, each account gets ONE act (`GateAct`, the same act by id) per hold step. The act's
+/// first call opens it; every call carrying that act's id passes while the act has made fewer than
+/// `calls` calls and is younger than `window`; a DataDome reply spends it. Stop's acknowledgement
+/// polls inside the act have their own allowance (`ackPolls`, at least `ackPollSpacing` apart)
+/// and do not use the act's calls. Calls without an act, or with any other act, are held. An act
+/// belongs to the hold it was opened in: one opened before the hold started is stale.
 struct HoldTries: Codable, Sendable, Equatable {
     struct Limits: Sendable, Equatable {
         let calls: Int
         let window: TimeInterval
+        var ackPolls = 0
+        var ackPollSpacing: TimeInterval = 0
     }
 
     struct Try: Codable, Sendable, Equatable {
         let account: AccountId
         let act: GateAct
         let openedAt: Date
-        /// Calls let through for the act so far.
+        /// Calls let through for the act so far (acknowledgement polls apart).
         let calls: Int
         let spent: Bool
+        /// Acknowledgement polls let through so far, and when the last one went.
+        var ackPolls: Int?
+        var lastAckPollAt: Date?
     }
 
     private(set) var tries: [Try] = []
 
     init() {}
 
-    /// Whether a call of `account` inside `act` may go at `at`, in the hold that started at
-    /// `holdStart`. No act: never.
-    func allows(_ account: AccountId, act: GateAct?, holdStart: Date, at: Date, limits: Limits) -> Bool {
+    /// Whether a call of `account` inside `act` (an acknowledgement poll when `ackPoll`) may go at
+    /// `at`, in the hold that started at `holdStart`. No act: never. Pacing is `ackPollReadyAt`.
+    func allows(_ account: AccountId, act: GateAct?, ackPoll: Bool = false, holdStart: Date, at: Date,
+                limits: Limits) -> Bool {
         guard let act else { return false }
         guard let current = current(account, holdStart: holdStart) else { return true }
-        return current.act == act && !current.spent && current.calls < limits.calls
-            && at < current.openedAt + limits.window
+        guard current.act == act, !current.spent, at < current.openedAt + limits.window else { return false }
+        return ackPoll ? (current.ackPolls ?? 0) < limits.ackPolls : current.calls < limits.calls
+    }
+
+    /// When `account`'s next acknowledgement poll inside `act` may go: `spacing` after the last
+    /// one. Nil: now.
+    func ackPollReadyAt(_ account: AccountId, act: GateAct, holdStart: Date, at: Date,
+                        spacing: TimeInterval) -> Date? {
+        guard let current = current(account, holdStart: holdStart), current.act == act,
+              let last = current.lastAckPollAt, at < last + spacing else { return nil }
+        return last + spacing
     }
 
     /// One call of `account` inside `act` goes in the hold: opens the act, or counts the call.
-    mutating func use(_ account: AccountId, act: GateAct, holdStart: Date, at: Date) {
+    mutating func use(_ account: AccountId, act: GateAct, ackPoll: Bool = false, holdStart: Date, at: Date) {
         let opened = current(account, holdStart: holdStart)
-        let next = opened.map { Try(account: account, act: $0.act, openedAt: $0.openedAt, calls: $0.calls + 1,
-                                    spent: $0.spent) }
-            ?? Try(account: account, act: act, openedAt: at, calls: 1, spent: false)
+            ?? Try(account: account, act: act, openedAt: at, calls: 0, spent: false)
+        let next = Try(account: account, act: opened.act, openedAt: opened.openedAt,
+                       calls: opened.calls + (ackPoll ? 0 : 1), spent: opened.spent,
+                       ackPolls: (opened.ackPolls ?? 0) + (ackPoll ? 1 : 0),
+                       lastAckPollAt: ackPoll ? at : opened.lastAckPollAt)
         tries = tries.filter { $0.account != account } + [next]
     }
 
-    /// `account`'s act was answered by DataDome at `at`: no more calls for it this step.
+    /// `account`'s act is over for this step at `at`: it was answered by DataDome, or it was on
+    /// the wire when a block landed. Recorded as opened at `at`, so it counts in the hold that
+    /// block started.
     mutating func spend(_ account: AccountId, act: GateAct, at: Date) {
-        let calls = tries.first { $0.account == account }?.calls ?? 1
+        let previous = tries.first { $0.account == account }
         tries = tries.filter { $0.account != account }
-            + [Try(account: account, act: act, openedAt: at, calls: calls, spent: true)]
+            + [Try(account: account, act: act, openedAt: at, calls: previous?.calls ?? 1, spent: true,
+                   ackPolls: previous?.ackPolls, lastAckPollAt: previous?.lastAckPollAt)]
     }
 
     /// Drops `account`'s act (the account was removed).
@@ -126,6 +147,14 @@ struct HoldTries: Codable, Sendable, Equatable {
 
     private func current(_ account: AccountId, holdStart: Date) -> Try? {
         tries.first { $0.account == account && $0.openedAt >= holdStart }
+    }
+}
+
+/// Calls the gate tells apart by their request.
+enum GateCallKind {
+    /// Stop's acknowledgement poll (`StopAck.ackRequest`).
+    static func isStopAck(_ request: URLRequest) -> Bool {
+        request.url?.path.hasSuffix("/v1/driver/station/session/ack") ?? false
     }
 }
 

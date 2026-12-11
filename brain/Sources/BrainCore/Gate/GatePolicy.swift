@@ -33,6 +33,12 @@ public struct GatePolicy: Sendable, Equatable {
     public let holdActCalls: Int
     /// …within this long of its first call. A DataDome reply ends it at once.
     public let holdActWindow: TimeInterval
+    /// Stop's acknowledgement polls inside an act in a hold: their own allowance (not counted in
+    /// `holdActCalls`), within the act's window…
+    public let holdAckPolls: Int
+    /// …and at least this far apart (the gate holds a poll until then; outside a hold they are not
+    /// paced).
+    public let holdAckPollSpacing: TimeInterval
     /// Tokens lanes 2–4 must leave in the bucket, so a lane-1 call never waits behind them.
     public let laneOneReserve: Int
     /// Under lane-1 load, a waiting lane-2 call gets the next token after this many lane-1
@@ -65,6 +71,8 @@ public struct GatePolicy: Sendable, Equatable {
         self.holdLadder = Self.ladder
         self.holdActCalls = 8
         self.holdActWindow = 180
+        self.holdAckPolls = 12
+        self.holdAckPollSpacing = 5
         self.laneOneReserve = 1
         self.laneTwoTurnAfter = 4
         self.staggerSlots = 5

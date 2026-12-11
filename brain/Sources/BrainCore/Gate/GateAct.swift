@@ -8,8 +8,11 @@ import Foundation
 /// idle reads, background sign-ins) are held like reads.
 ///
 /// The runtime wraps one action's whole perform in `GateAct.$current.withValue(GateAct(kind:))`;
-/// a new `GateAct` (a new id) for each action.
-public struct GateAct: Sendable, Equatable, Codable {
+/// a new `GateAct` (a new id) for each action. Two values are the same act when their `id`s match,
+/// whatever their kinds: a sign-in run inside an act's scope as `GateAct(kind: .signInForAct,
+/// id: act.id)` is that act. Stop's acknowledgement polls are told apart by their URL
+/// (`GateCallKind.isStopAck`): in a hold they have their own allowance within the act.
+public struct GateAct: Sendable, Hashable, Codable {
     public enum Kind: String, Sendable, Codable, CaseIterable {
         case accept, snooze, unsnooze, answer, join, leave, stop
         /// A sign-in an act needs, started apart from the act's own perform.
@@ -27,4 +30,8 @@ public struct GateAct: Sendable, Equatable, Codable {
     }
 
     @TaskLocal public static var current: GateAct?
+
+    public static func == (lhs: GateAct, rhs: GateAct) -> Bool { lhs.id == rhs.id }
+
+    public func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }

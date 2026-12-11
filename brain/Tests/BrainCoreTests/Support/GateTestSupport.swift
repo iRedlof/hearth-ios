@@ -42,6 +42,8 @@ final class GateStub: @unchecked Sendable {
         case okWithDataDomeCookie
         /// A 401: the session lapsed (an act then signs in again).
         case unauthorized
+        /// A 404: a stop acknowledgement not there yet.
+        case notFound
         case offline
     }
 
@@ -53,6 +55,8 @@ final class GateStub: @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: [Call] = []
     private var replies: [AccountId: Reply] = [:]
+    private var paused: Set<AccountId> = []
+    private var parked: [AccountId: [CheckedContinuation<Void, Never>]] = [:]
 
     var calls: [Call] { lock.withLock { recorded } }
     var count: Int { lock.withLock { recorded.count } }
@@ -60,13 +64,29 @@ final class GateStub: @unchecked Sendable {
 
     func answer(_ reply: Reply, for account: AccountId) { lock.withLock { replies[account] = reply } }
 
+    /// `account`'s calls reach ChargePoint (and are counted) but get no answer until `release`.
+    func pause(_ account: AccountId) { lock.withLock { _ = paused.insert(account) } }
+
+    func release(_ account: AccountId) {
+        let waiting = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            paused.remove(account)
+            return parked.removeValue(forKey: account) ?? []
+        }
+        waiting.forEach { $0.resume() }
+    }
+
     func base(for account: AccountId) -> CpClient.Transport {
         { [self] request in
-            let reply = lock.withLock { () -> Reply in
-                recorded.append(Call(account: account, lane: GateLane.current))
-                return replies[account] ?? .ok
+            lock.withLock { recorded.append(Call(account: account, lane: GateLane.current)) }
+            await withCheckedContinuation { (wake: CheckedContinuation<Void, Never>) in
+                let park = lock.withLock { () -> Bool in
+                    guard paused.contains(account) else { return false }
+                    parked[account, default: []].append(wake)
+                    return true
+                }
+                if !park { wake.resume() }
             }
-            return try Self.reply(reply, to: request)
+            return try Self.reply(lock.withLock { replies[account] ?? .ok }, to: request)
         }
     }
 
@@ -79,6 +99,7 @@ final class GateStub: @unchecked Sendable {
         case .plain403WithDataDomeCookie: return (Data(#"{"error":"bad password"}"#.utf8), response(url, 403, cookie))
         case .okWithDataDomeCookie: return (Data("{}".utf8), response(url, 200, cookie))
         case .unauthorized: return (Data("{}".utf8), response(url, 401))
+        case .notFound: return (Data("{}".utf8), response(url, 404))
         case .offline: throw URLError(.notConnectedToInternet)
         }
     }
@@ -117,8 +138,8 @@ func gateCall(_ gate: ChargePointGate, _ stub: GateStub, _ account: AccountId, l
 
 /// A call through the gate started in the background, so the test can watch it wait.
 func gateCallTask(_ gate: ChargePointGate, _ stub: GateStub, _ account: AccountId,
-                  lane: GateLane?) -> Task<Int, Error> {
-    Task { try await sendGateCall(gate, stub, account, lane: lane, act: nil, url: GateFixture.readURL) }
+                  lane: GateLane?, act: GateAct? = nil, url: URL = GateFixture.readURL) -> Task<Int, Error> {
+    Task { try await sendGateCall(gate, stub, account, lane: lane, act: act, url: url) }
 }
 
 /// The tasks' HTTP codes, nil for any that threw. Tasks still waiting are cancelled first, so a

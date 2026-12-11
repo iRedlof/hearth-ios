@@ -194,4 +194,119 @@ struct GateHoldTests {
         #expect(try await gateCall(gate, stub, F.b, lane: .offerWindow, act: snooze) == 200,
                 "a step-up over there starts a new step here")
     }
+
+    // MARK: - Fix round 2
+
+    @Test func actBlockedBeforeTheHoldIsSpent() async throws {
+        let clock = ManualClock(F.start)
+        let stub = GateStub()
+        let gate = F.gate(clock: clock)
+        let accept = GateAct(kind: .accept)
+        #expect(try await gateCall(gate, stub, F.b, lane: .offerWindow, act: accept) == 200, "the preflight, no hold")
+        stub.answer(.dataDome, for: F.b)
+        #expect(try await gateCall(gate, stub, F.b, lane: .offerWindow, act: accept) == 403, "the accept is blocked")
+        let until = F.start + 600
+        #expect(await gate.ipHold?.until == until)
+        stub.answer(.ok, for: F.b)
+        clock.advance(1)
+        await #expect(throws: GateRefusal.held(until: until), "the blocked act does not go on in the hold") {
+            try await gateCall(gate, stub, F.b, lane: .offerWindow, act: accept)
+        }
+        await #expect(throws: GateRefusal.held(until: until), "and it was B's one act of the step") {
+            try await gateCall(gate, stub, F.b, lane: .offerWindow, act: GateAct(kind: .snooze))
+        }
+        #expect(await admit(gate, F.b, background: false, lane: .offerWindow, act: accept) == until)
+    }
+
+    @Test func actInFlightWhenABlockLandsIsSpent() async throws {
+        let clock = ManualClock(F.start)
+        let stub = GateStub()
+        let gate = F.gate(clock: clock)
+        let accept = GateAct(kind: .accept)
+        stub.pause(F.b)
+        let inFlight = gateCallTask(gate, stub, F.b, lane: .offerWindow, act: accept)
+        #expect(await eventually { stub.count == 1 }, "B's accept is on the wire")
+        stub.answer(.dataDome, for: F.a)
+        try await gateCall(gate, stub, F.a, lane: .background)
+        let until = F.start + 600
+        stub.release(F.b)
+        #expect(try await inFlight.value == 200)
+        clock.advance(1)
+        await #expect(throws: GateRefusal.held(until: until), "an act in flight when the block landed is spent") {
+            try await gateCall(gate, stub, F.b, lane: .offerWindow, act: accept)
+        }
+    }
+
+    @Test func stopAckInAHoldIsPacedAndConfirmed() async throws {
+        let clock = ManualClock(F.start)
+        let stub = GateStub()
+        let gate = try await heldGate(clock, stub)
+        let stop = GateAct(kind: .stop)
+        let stopURL = try #require(URL(string: CpClient.ACCOUNT + "v1/driver/station/stopSession"))
+        let ackURL = try #require(URL(string: CpClient.ACCOUNT + "v1/driver/station/session/ack"))
+        clock.advance(1)
+        #expect(try await gateCall(gate, stub, F.b, lane: .joinLeave, act: stop, url: stopURL) == 200)
+
+        // The runtime's loop: poll, and 750 ms after each unanswered poll, poll again.
+        let ackLands = F.start + 20
+        stub.answer(.notFound, for: F.b)
+        var code = 0
+        var polls = 0
+        while code != 200, clock.now() < F.start + 60 {
+            let before = stub.count
+            let poll = gateCallTask(gate, stub, F.b, lane: .joinLeave, act: stop, url: ackURL)
+            #expect(await eventually { stub.count > before || clock.sleeperCount > 0 })
+            while clock.sleeperCount > 0 {  // the gate holds the poll for its spacing
+                if clock.now() + 0.75 >= ackLands { stub.answer(.ok, for: F.b) }
+                clock.advance(0.75)
+            }
+            code = try await poll.value
+            polls += 1
+            if clock.now() + 0.75 >= ackLands { stub.answer(.ok, for: F.b) }
+            clock.advance(0.75)
+        }
+        #expect(code == 200, "the acknowledgement that lands at 20 s is seen: the stop is confirmed")
+        #expect(clock.now() < F.start + 30)
+        #expect(polls <= 6, "polls in a hold are at least 5 s apart")
+    }
+
+    @Test func ackPollsHaveTheirOwnAllowance() async throws {
+        let clock = ManualClock(F.start)
+        let stub = GateStub()
+        let gate = try await heldGate(clock, stub)
+        let stop = GateAct(kind: .stop)
+        let ackURL = try #require(URL(string: CpClient.ACCOUNT + "v1/driver/station/session/ack"))
+        clock.advance(1)
+        #expect(try await gateCall(gate, stub, F.b, lane: .joinLeave, act: stop) == 200)
+        stub.answer(.notFound, for: F.b)
+        for _ in 0..<12 {
+            #expect(try await gateCall(gate, stub, F.b, lane: .joinLeave, act: stop, url: ackURL) == 404)
+            clock.advance(5)
+        }
+        await #expect(throws: GateRefusal.held(until: F.start + 600), "12 acknowledgement polls at most") {
+            try await gateCall(gate, stub, F.b, lane: .joinLeave, act: stop, url: ackURL)
+        }
+        stub.answer(.ok, for: F.b)
+        #expect(try await gateCall(gate, stub, F.b, lane: .joinLeave, act: stop) == 200,
+                "polls do not use the act's 8 calls")
+    }
+
+    @Test func signInForActIsTheSameAct() async throws {
+        let clock = ManualClock(F.start)
+        let stub = GateStub()
+        let gate = try await heldGate(clock, stub)
+        let accept = GateAct(kind: .accept)
+        let signIn = GateAct(kind: .signInForAct, id: accept.id)
+        #expect(signIn == accept, "acts are the same act by id")
+        clock.advance(1)
+        // Signed out: the accept signs in first, inside its own scope.
+        #expect(await admit(gate, F.b, background: false, lane: .offerWindow, act: signIn) == nil)
+        await gate.recordSignIn(account: F.b, at: clock.now())
+        #expect(try await gateCall(gate, stub, F.b, lane: .offerWindow, act: signIn, url: CpSignIn.loginURL) == 200)
+        #expect(try await gateCall(gate, stub, F.b, lane: .offerWindow, act: accept) == 200,
+                "the sign-in and the accept are one act")
+        await #expect(throws: GateRefusal.held(until: F.start + 600)) {
+            try await gateCall(gate, stub, F.b, lane: .offerWindow, act: GateAct(kind: .signInForAct))
+        }
+    }
 }

@@ -43,6 +43,8 @@ struct GateQueue<Ticket: Sendable>: Sendable {
         let lane: GateLane
         let account: AccountId
         let act: GateAct?
+        /// A stop acknowledgement poll (its own allowance inside the act).
+        let ackPoll: Bool
         let ticket: Ticket
     }
 
