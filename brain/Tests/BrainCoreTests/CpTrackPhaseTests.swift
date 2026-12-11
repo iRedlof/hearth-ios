@@ -300,8 +300,17 @@ import Testing
     @Test func aLiveSessionIsNeverAMissedHold() {
         let held = with(armed) { $0.track.phase = "PENDING_PLUG_IN"; $0.track.phaseUntil = now - 60_000 }
         #expect(track(held, "CHARGING_FAULT", until: now + 600_000, charging: true).event == .none)
-        #expect(track(held, "CHARGING_FAULT", until: now + 600_000).event == .missed(.missedHold, untilMs: now - 60_000),
-                "no session: Android's rule")
+        #expect(track(held, "WAITING", charging: true).event == .none)
+    }
+
+    /// Plugged in at 5:07 for a 5:08 deadline, and a fault keeps the session from starting: the
+    /// 5:09 reading is CHARGING_FAULT with no session. Any plugged-in phase is no missed hold.
+    @Test func aPluggedInPhaseIsNeverAMissedHoldEvenWithNoSession() {
+        let held = with(armed) { $0.track.phase = "PENDING_PLUG_IN"; $0.track.phaseUntil = now - 60_000 }
+        for phase in ["CHARGING", "CHARGING_FAULT", "PENDING_PLUG_OUT", "DIB_PLUG_OUT", "OVER_STAYED"] {
+            #expect(track(held, phase, until: now + 600_000).event == .none, "\(phase)")
+        }
+        #expect(track(held, "WAITING").event == .missed(.missedHold, untilMs: now - 60_000), "back in line: a miss")
     }
 
     @Test func emptyReadsDuringAnOpenHoldWaitForThePlugIn() {

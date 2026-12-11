@@ -251,7 +251,12 @@ extension BrainRuntime {
             // The owner is told by the request's own alert (`tellOutcome`). An unconfirmed send keeps
             // its own reason, so turning Auto on again never clears it (`resumed`).
             let reason = note == ActionNotes.uncertain ? AutoNotes.uncertain : AutoNotes.noRetry
-            change = { $0.with(run: cpRecordAutoFailure($0.run, phase, deadline, reason)) }
+            // A snooze that may have reached ChargePoint was sent from this phase (`CP_ACT_SNOOZE`).
+            let snoozed = if case .snooze = step, note == ActionNotes.uncertain { true } else { false }
+            change = {
+                let next = $0.with(run: cpRecordAutoFailure($0.run, phase, deadline, reason))
+                return snoozed ? next.with(track: Self.snoozedFrom(next.track)) : next
+            }
         case .failed(let note):
             // Nothing reached ChargePoint (never sent, or refused with a 401): the offer was not
             // answered after all.

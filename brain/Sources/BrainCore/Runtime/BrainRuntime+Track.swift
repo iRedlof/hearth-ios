@@ -14,6 +14,8 @@ extension BrainRuntime {
         // live session is in line, as `hasWaitlist` has it: with no waitlist section, or one that
         // says NOT_QUEUED, it reads as CHARGING, and it is never a miss.
         let charging = Self.charging(identity)
+        // A phase this build does not know says nothing about the line: not tracked (as `runOver`).
+        if identity.phase == "UNKNOWN", !charging { return true }
         let live: String?
         if case .inLine(_, let state, _, _, _) = observation.provider.waitlist {
             live = state

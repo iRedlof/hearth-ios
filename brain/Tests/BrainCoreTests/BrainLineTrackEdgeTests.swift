@@ -105,6 +105,66 @@ import Testing
         #expect(!titles.contains("Out of the waitlist"), "the phone that left is not told it left: \(titles)")
     }
 
+    // MARK: - A snooze sent with an unclear reply
+
+    /// Auto's snooze of the hold may have reached ChargePoint: the empty line after it is the
+    /// snooze's doing, so the run ends at once with "You lost your place", not a late "Hold ran out".
+    @Test func anAutoSnoozeWithAnUnclearReplyEndsWithLostYourPlace() async throws {
+        let h = try await BrainRunPushTests.phoneRun(acceptMode: .rightAway, auto: true)
+        defer { h.cleanup() }
+        h.stub.setDefault(.snoozeDetail, .http(200, body: StubActionBodies.snoozeDetail(left: 1)))
+        h.stub.setDefault(.snooze, .http(500, body: "{}"))
+        // Auto snoozes 2 min before the deadline: 30 s from now.
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.held(now: h.clock.now(), secondsLeft: 150)))
+        await h.runFor(50)
+        #expect(h.stub.count(.snooze) == 1)
+        #expect(await h.runtime.runRecord?.track.lastAct == CP_ACT_SNOOZE)
+        try await Self.emptyLineEndsWithLostPlace(h)
+    }
+
+    @Test func aManualSnoozeWithAnUnclearReplyEndsWithLostYourPlace() async throws {
+        let h = try await BrainRunPushTests.phoneRun(acceptMode: .rightAway, auto: false)
+        defer { h.cleanup() }
+        h.stub.setDefault(.snoozeDetail, .http(200, body: StubActionBodies.snoozeDetail(left: 1)))
+        h.stub.setDefault(.snooze, .http(500, body: "{}"))
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.held(now: h.clock.now(), secondsLeft: 900)))
+        await h.runFor(40)
+        #expect(try await h.phoneCommand(.autoOn).outcome == "finished")
+        #expect(try await h.phoneCommand(.snooze, minutes: 15).note == CP_ACTION_UNCERTAIN)
+        #expect(await h.runtime.runRecord?.track.lastAct == CP_ACT_SNOOZE)
+        try await Self.emptyLineEndsWithLostPlace(h)
+    }
+
+    private static func emptyLineEndsWithLostPlace(_ h: RuntimeHarness) async throws {
+        h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        await h.runFor(120)
+        #expect(await h.runtime.runRecord == nil, "the hold's deadline is ahead, but the snooze emptied the line")
+        let titles = await h.pushesSent().filter { $0.pushType == "alert" }
+            .compactMap { ($0.aps["alert"] as? [String: Any])?["title"] as? String }
+        #expect(titles.contains("You lost your place"), "\(titles)")
+        #expect(!titles.contains("Hold ran out"), "\(titles)")
+    }
+
+    // MARK: - A phase this build does not know
+
+    /// A hold past its deadline, then a phase this build does not know: not the run's phase, and
+    /// no "Hold missed"; the hold is still what later readings are judged against.
+    @Test func anUnknownPhaseIsNotTracked() async throws {
+        let h = try await BrainRunPushTests.phoneRun(acceptMode: .rightAway, auto: true)
+        defer { h.cleanup() }
+        h.stub.setDefault(.snoozeDetail, .http(200, body: StubActionBodies.snoozeDetail(left: 0)))
+        let start = Int(h.clock.now().timeIntervalSince1970) - 60
+        h.stub.setDefault(.userStatus, .http(200, body: Self.line("PENDING_PLUG_IN", start: start, duration: 180)))
+        await h.runFor(150)
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.unknownPhase))
+        await h.runFor(120)
+
+        let titles = await alertTitles(h)
+        #expect(!titles.contains("Hold missed"), "\(titles)")
+        #expect(await h.runtime.runRecord?.track.phase == "PENDING_PLUG_IN")
+        #expect(await h.runtime.runRecord != nil)
+    }
+
     // MARK: - Restarts and the upgrade from 0.2.15 (#3, #7)
 
     /// "Hold missed" was told, then the brain restarted: the saved notice and phase send no second.

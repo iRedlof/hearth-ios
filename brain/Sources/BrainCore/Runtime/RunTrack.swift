@@ -76,6 +76,9 @@ let CP_TIMEOUT_PASS_S: Int64 = 1800
 let CP_QUEUE_PHASES: Set<String> = ["WAITING", "PENDING", "ACCEPT_PENDING", "PENDING_PLUG_IN",
                                     "DIB_PENDING_PLUG_IN", "PASS", "BLOCKED", "CHARGING", "CHARGING_FAULT",
                                     "DIB_PLUG_OUT", "PENDING_PLUG_OUT", "OVER_STAYED"]
+/// Phases with the car plugged in (charging, a fault that keeps the session from starting, done, overstayed): the
+/// hold was taken, so never a missed hold, session or not.
+let CP_PLUGGED_PHASES: Set<String> = ["CHARGING", "CHARGING_FAULT", "DIB_PLUG_OUT", "PENDING_PLUG_OUT", "OVER_STAYED"]
 /// Phases where you wait in line with no offer of your own (a PASS out of one means an offer came and went unseen).
 private let CP_LINE_WAIT: Set<String> = ["WAITING", "PENDING"]
 
@@ -111,7 +114,7 @@ struct CpTrack: Sendable, Equatable {
 /// can still say 1); leaving the queue ends the run (after a second read agrees). An armed run's missed offer or hold
 /// is reported once.
 ///
-/// The brain's own guards beside Android's: a live session is never a miss (it is plugged in, whatever the phase); a
+/// The brain's own guards beside Android's: a live session or a plugged-in phase is never a miss; a
 /// reading after a gap over `CP_TRACK_STALE_MS` is never a miss; a track from before 0.2.16 (no phase) keeps the
 /// one-shot flags its run already had; an open hold waits for its plug-in (`cpTrackOut`).
 func cpTrackPhase(_ run: CpRun, _ track: RunTrack, live: String?, liveUntil: Int64?, liveStart: Int64?,
@@ -186,7 +189,7 @@ private func cpMissed(_ track: RunTrack, _ live: String, _ liveStart: Int64?, _ 
         return track.lastAct == CP_ACT_SNOOZE || (lengthS != nil && lengthS != CP_TIMEOUT_PASS_S) ? nil : .missedOffer
     }
     guard let until = track.phaseUntil else { return nil }
-    if until > now || track.lastAct == CP_ACT_SNOOZE || live == "CHARGING" { return nil }
+    if until > now || track.lastAct == CP_ACT_SNOOZE || CP_PLUGGED_PHASES.contains(live) { return nil }
     // a pass that began well before the deadline was somebody's snooze (another phone, ChargePoint's app), not a miss
     if live == "PASS", let liveStart, liveStart > 0, liveStart < until - CP_PASS_EARLY_MS { return nil }
     switch track.phase {
