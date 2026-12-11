@@ -242,6 +242,9 @@ import Testing
         let shownWaitlist = try #require((shown["state"] as? [String: Any])?["waitlist"] as? [String: Any])
         #expect(waitlist["state"] as? String == shownWaitlist["state"] as? String)
         #expect(phone["observedAt"] as? String == shown["observedAt"] as? String)
+        // #146's state time rides along untouched: the phone orders the pushed answer by it.
+        #expect(phone["updatedAt"] != nil)
+        #expect(phone["updatedAt"] as? String == shown["updatedAt"] as? String)
         #expect(state["capabilities"] as? NSDictionary == body["capabilities"] as? NSDictionary)
         let settings = try #require(state["settings"] as? [String: Any])
         #expect(settings["acceptMode"] as? String == (body["settings"] as? [String: Any])?["acceptMode"] as? String,
