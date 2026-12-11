@@ -84,20 +84,10 @@ func appendRequest(_ store: EventStore, id: UUID = UUID(), at: Date, outcome: St
 // MARK: - brainTypes.ts, field for field
 
 /// ISO-8601 with an explicit numeric offset (`2026-12-08T09:00:00-08:00`), as the API promises.
-var isoWithOffset: Regex<Substring> { #/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/# }
+var isoWithOffset: Regex<Substring> { BrainJSON.offsetDateShape }
 
-func dashboardDecoder() -> JSONDecoder {
-    let decoder = JSONDecoder()
-    decoder.dateDecodingStrategy = .custom { decoder in
-        let text = try decoder.singleValueContainer().decode(String.self)
-        guard text.wholeMatch(of: isoWithOffset) != nil, let date = try? Date(text, strategy: .iso8601) else {
-            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
-                                                    debugDescription: "not ISO-8601 with an offset: \(text)"))
-        }
-        return date
-    }
-    return decoder
-}
+/// The brain's own strict decoder (`BrainJSON.decoder()`): what the dashboard may rely on.
+func dashboardDecoder() -> JSONDecoder { BrainJSON.decoder() }
 
 /// `BrainSnapshot` in ha-dashboard's src/pages/brain/brainTypes.ts, plus `health`, `watchOnly`
 /// and `clockSynced`. Fields brainTypes.ts declares non-null but the brain may not know yet are
