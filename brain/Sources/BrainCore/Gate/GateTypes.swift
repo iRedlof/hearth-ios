@@ -82,3 +82,17 @@ public struct IpHoldStatus: Codable, Sendable, Equatable {
         try c.encodeExplicitly(source, forKey: .source)
     }
 }
+
+/// `PUT /v1/ip-hold`: the other instance's hold, relayed by the integration (ruling M3). The
+/// relay carries no cause: today the only one is DataDome.
+public struct IpHoldRelayRequest: Codable, Sendable, Equatable {
+    public let until: Date
+    public let source: BrainRole
+
+    public init(until: Date, source: BrainRole) {
+        self.until = until
+        self.source = source
+    }
+
+    public var hold: IpHold { IpHold(until: until, cause: IpHold.dataDome, source: source) }
+}

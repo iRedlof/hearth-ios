@@ -114,22 +114,25 @@ import Testing
         return []
     }
 
-    static func strings(in json: Any) -> [String] {
-        if let object = json as? [String: Any] { return object.values.flatMap { strings(in: $0) } }
-        if let array = json as? [Any] { return array.flatMap { strings(in: $0) } }
-        return (json as? String).map { [$0] } ?? []
+    /// Every string value with the key it sits under (nil inside a bare array).
+    static func strings(in json: Any, key: String? = nil) -> [(key: String?, value: String)] {
+        if let object = json as? [String: Any] { return object.flatMap { strings(in: $0.value, key: $0.key) } }
+        if let array = json as? [Any] { return array.flatMap { strings(in: $0, key: key) } }
+        return (json as? String).map { [(key, $0)] } ?? []
     }
 
-    @Test(arguments: allFixtures)
+    /// Every fixture but `request-credentials`, the one body that carries (fake) credentials.
+    @Test(arguments: allFixtures + requestFixtures.filter { $0 != "request-credentials" })
     func fixtureCarriesNoEmailOrToken(name: String) throws {
         let json = try JSONSerialization.jsonObject(with: Self.fixture(name))
         for key in Self.keys(in: json) {
             let lowered = key.lowercased()
             #expect(!Self.forbiddenKeys.contains { lowered.contains($0) }, "\(name): key \(key)")
         }
-        for value in Self.strings(in: json) {
+        for (key, value) in Self.strings(in: json) {
             #expect(!value.contains("@"), "\(name): no email-shaped value")
-            #expect(UUID(uuidString: value) == nil, "\(name): no install id")
+            // A command's own requestId is the only UUID allowed: never an install id.
+            if key != "requestId" { #expect(UUID(uuidString: value) == nil, "\(name): no install id") }
         }
     }
 

@@ -1,0 +1,10 @@
+{
+  "acceptMode" : "lastTwoMinutes",
+  "alerts" : {
+    "move" : false,
+    "offer" : true
+  },
+  "location" : {
+    "id" : "loc-00000000fa4e0001"
+  }
+}
