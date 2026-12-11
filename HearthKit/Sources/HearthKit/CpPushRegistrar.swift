@@ -77,11 +77,15 @@ public struct CpPushContext: Sendable, Equatable {
     /// The signed-in Home Assistant account (`HaConfigStore.requestScope()`).
     public let scope: String
     public let destination: CpPushDestination
+    /// The brain takes the activities' start time (`CpPushRegistration.activityStartedAt`, brain
+    /// 0.3.2, known by its answers' `phone.updatedAt`). An older brain refuses the key.
+    public let sendsActivityStart: Bool
 
     public init(brainMode: Bool, deviceId: String, environment: CpPushEnvironment, scope: String,
-                instance: HaBrainInstance = .production, account: String? = nil) {
+                instance: HaBrainInstance = .production, account: String? = nil, sendsActivityStart: Bool = false) {
         self.brainMode = brainMode; self.deviceId = deviceId; self.environment = environment; self.scope = scope
         destination = CpPushDestination(instance: instance, account: account)
+        self.sendsActivityStart = sendsActivityStart
     }
 }
 
@@ -171,6 +175,8 @@ public actor CpPushRegistrar {
     private var pushToStartToken: String?
     /// Activity id → its update token.
     private var activityTokens: [String: String] = [:]
+    /// Activity id → when this phone started it (its own `Activity.request`), by the phone's clock.
+    private var activityStarts: [String: Date] = [:]
     private var sent: CpPushSentRecord?
     private var generation = 0
     private var pending: Task<Void, Never>?
@@ -204,10 +210,13 @@ public actor CpPushRegistrar {
         schedule()
     }
 
-    /// nil: the activity ended, so its token leaves the registration.
-    public func setActivityToken(_ token: String?, for activityId: String) {
-        guard activityTokens[activityId] != token else { return }
+    /// nil: the activity ended, so its token leaves the registration. `startedAt`: when this
+    /// phone started it (nil: started by the brain's push, or not known).
+    public func setActivityToken(_ token: String?, for activityId: String, startedAt: Date? = nil) {
+        let start = token == nil ? nil : startedAt ?? activityStarts[activityId]
+        guard activityTokens[activityId] != token || activityStarts[activityId] != start else { return }
         activityTokens[activityId] = token
+        activityStarts[activityId] = start
         schedule()
     }
 
@@ -284,9 +293,11 @@ public actor CpPushRegistrar {
 
     /// The whole push state; activity tokens in their activities' order, so one state is one body.
     func registration(_ context: CpPushContext) -> CpPushRegistration {
-        CpPushRegistration(deviceId: context.deviceId, environment: context.environment, scope: context.scope,
-                           alertToken: alertToken, pushToStartToken: pushToStartToken,
-                           activityTokens: activityTokens.sorted { $0.key < $1.key }.map(\.value))
+        let started = activityTokens.keys.compactMap { activityStarts[$0] }.max()
+        return CpPushRegistration(deviceId: context.deviceId, environment: context.environment, scope: context.scope,
+                                  alertToken: alertToken, pushToStartToken: pushToStartToken,
+                                  activityTokens: activityTokens.sorted { $0.key < $1.key }.map(\.value),
+                                  activityStartedAt: context.sendsActivityStart ? started : nil)
     }
 }
 

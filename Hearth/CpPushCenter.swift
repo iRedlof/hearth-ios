@@ -110,7 +110,7 @@ enum CpPushCenter {
         Task {
             guard let activity = activity(id) else { return state.release(id) }
             for await token in activity.pushTokenUpdates {
-                await registrar.setActivityToken(cpPushTokenHex(token), for: id)
+                await registrar.setActivityToken(cpPushTokenHex(token), for: id, startedAt: CpLiveStartTimes.time(id))
             }
         }
         Task {
@@ -146,9 +146,11 @@ enum CpPushCenter {
         let brainMode = CpBrainModeCache.runsChargePoint
         guard brainMode || loadSent() != nil else { return nil }
         guard let ha = HaConfigStore.context(), ha.config != nil, let deviceId = CpPushIdentity.installId else { return nil }
+        // Only a brain whose answers carry the Live Activity's time (0.3.2) takes the start time.
         return CpPushContext(brainMode: brainMode, deviceId: deviceId,
                              environment: CpPushIdentity.environment, scope: ha.scope,
-                             instance: .bundled, account: linkedAccount())
+                             instance: .bundled, account: linkedAccount(),
+                             sendsActivityStart: CpBrainViewCache.current()?.liveUpdatedAt != nil)
     }
 
     private static func register(_ registration: CpPushRegistration) async -> CpPushSendOutcome {

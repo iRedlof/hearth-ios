@@ -89,7 +89,11 @@ extension AccountRuntime {
            let content = cpLiveContent(view.state, origin: origin, checkedAt: view.observedAt, updatedAt: view.updatedAt) {
             action = .update(content, alert: false)
         }
-        if freshActivity { action = restamped(action, at: now) }
+        // A new activity, and any push that carries an alert, get a new time: an alert equal to the
+        // phone's own update of the same state could be dropped as obsolete, and the offer with it.
+        if freshActivity || Self.carriesAlert(action) {
+            action = restamped(action, at: now, after: freshActivity ? device.activityStartedAt : nil)
+        }
         var carried = false
         switch action {
         case .none:
@@ -120,6 +124,21 @@ extension AccountRuntime {
         }
         // An offer the activity could not carry is never lost: it is the alert push.
         if let pending, !carried { await tell(.alert(pending, timeSensitive: true), device.deviceId) }
+        await keepLiveStamp(record, at: now)
+    }
+
+    /// The Live Activity's time, kept in run.json when it runs ahead of the clock (a bump, or two
+    /// states in one second), so a restart never reuses it (`LiveRevision.restore`). A time at or
+    /// behind the clock needs no keeping: the clock after a restart is later.
+    private func keepLiveStamp(_ record: RunRecord, at now: Date) async {
+        guard let at = liveRevision.at, at.timeIntervalSince1970 > now.timeIntervalSince1970.rounded(.down),
+              at != record.liveStampedAt else { return }
+        _ = await keepRecord(started: record.startedAt) { $0.with(liveStampedAt: at) }
+    }
+
+    static func carriesAlert(_ action: CpLiveAction) -> Bool {
+        if case .update(_, alert: true) = action { return true }
+        return false
     }
 
     /// The run is ending: one `end` for the activity this run pushed to. The Complete card stays a
@@ -256,6 +275,8 @@ extension AccountRuntime {
             guard outcome.ticket.run == pushTrack.run, outcome.ticket.generation == pushTrack.generation else { continue }
             pushTrack.shown = nil
             pushTrack.shownAt = nil
+            // Nothing reached the activity: the next push is its first again, with a new time.
+            pushTrack.shownTokens = []
             if outcome.kind == PushMessage.startKind { pushTrack.startSent = false }
         }
     }
@@ -267,11 +288,12 @@ extension AccountRuntime {
         await tell(.liveEnd(endingContent(content), dismissNow: dismissNow), deviceId)
     }
 
-    /// The update or start for an activity this run has not pushed to, with a new brain time.
-    private func restamped(_ action: CpLiveAction, at now: Date) -> CpLiveAction {
+    /// The update or start for an activity this run has not pushed to, or one with an alert, with
+    /// a new brain time (later than the phone's start of it, `startedAt`, when known).
+    private func restamped(_ action: CpLiveAction, at now: Date, after startedAt: Date?) -> CpLiveAction {
         func stamped(_ content: CpLiveContent) -> CpLiveContent {
             var copy = content
-            copy.updatedAt = liveRevision.bump(at: now)
+            copy.updatedAt = liveRevision.bump(at: now, after: startedAt)
             return copy
         }
         switch action {

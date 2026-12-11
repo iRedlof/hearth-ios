@@ -5,7 +5,7 @@ import Hummingbird
 // every body, nothing a caller sends is logged or echoed: each refusal names the rule only.
 extension APIInput {
     static let registrationKeys: Set<String> = ["deviceId", "environment", "scope", "alertToken",
-                                                "pushToStartToken", "activityTokens"]
+                                                "pushToStartToken", "activityTokens", "activityStartedAt"]
     /// The longest scope taken (the phone's Home Assistant account scope is a UUID).
     static let scopeLength = 1...128
     /// An APNs token in hex: device tokens are 64 characters today, Live Activity tokens longer;
@@ -37,8 +37,12 @@ extension APIInput {
         guard let activities = activityTokens(object["activityTokens"]) else {
             return .failure(.bad("activityTokens must be a list of at most \(maxActivityTokens) hex push tokens"))
         }
+        guard let started = activityStartedAt(object["activityStartedAt"]) else {
+            return .failure(.bad("activityStartedAt must be seconds since 1970 or null"))
+        }
         return .success(PushDevice(deviceId: deviceId, environment: environment, scope: scope, alertToken: alert.value,
-                                   pushToStartToken: start.value, activityTokens: activities, registeredAt: now))
+                                   pushToStartToken: start.value, activityTokens: activities, registeredAt: now,
+                                   activityStartedAt: activities.isEmpty ? nil : started))
     }
 
     /// `PUT /v1/push/key`: `{keyId, teamId, key}`, the key being the .p8 file's text.
@@ -76,6 +80,14 @@ extension APIInput {
     private static func optionalToken(_ raw: Any?, rule: String) -> Field<String> {
         guard let raw, !(raw is NSNull) else { return (nil, nil) }
         return token(raw).map { ($0, nil) } ?? (nil, rule)
+    }
+
+    /// Left out or null: none (`.some(nil)`); a time in 2001…2100 in seconds since 1970; else nil.
+    private static func activityStartedAt(_ raw: Any?) -> Date?? {
+        guard let raw, !(raw is NSNull) else { return .some(nil) }
+        guard !(raw is Bool), let seconds = (raw as? NSNumber)?.doubleValue, seconds.isFinite,
+              (978_307_200...4_102_444_800).contains(seconds) else { return nil }
+        return .some(Date(timeIntervalSince1970: seconds))
     }
 
     private static func activityTokens(_ raw: Any?) -> [String]? {

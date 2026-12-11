@@ -36,12 +36,35 @@ import Testing
         #expect(revision.stamp(nil, at: t0 + 30.5) == t0 + 31, "nothing shown is a state too")
     }
 
-    @Test func aBumpIsLaterThanTheLastTimeAndKeepsTheState() {
+    /// Review of #146: a bump rounds up and leads by 2 s, so a phone's start in the same second, or a
+    /// Home Assistant clock up to a second behind, is still earlier.
+    @Test func aBumpRoundsUpLeadsByTwoSecondsAndKeepsTheState() {
         var revision = LiveRevision()
         let first = revision.stamp(Self.content, at: t0)
-        #expect(revision.bump(at: t0 + 0.5) == first + 1)
-        #expect(revision.stamp(Self.content, at: t0 + 2) == first + 1, "the same state keeps the bumped time")
-        #expect(revision.bump(at: t0 + 10) == t0 + 10)
+        #expect(revision.bump(at: t0 + 0.2) == t0 + 3, "ceil(now) + 2")
+        #expect(revision.stamp(Self.content, at: t0 + 2) == t0 + 3, "the same state keeps the bumped time")
+        #expect(revision.bump(at: t0 + 1) == t0 + 4, "never earlier than the last time + 1")
+        #expect(revision.bump(at: t0 + 10) == t0 + 12)
+        #expect(first == t0)
+    }
+
+    /// The phone's own start, by its clock (sent with its token): the first push is later than it,
+    /// even when the phone's clock runs ahead of Home Assistant's.
+    @Test func aBumpIsLaterThanThePhonesStart() {
+        var revision = LiveRevision()
+        _ = revision.stamp(Self.content, at: t0)
+        #expect(revision.bump(at: t0, after: t0 + 10.3) == t0 + 12, "ceil(start) + 1")
+        #expect(revision.bump(at: t0, after: t0 - 30) == t0 + 13, "an earlier start changes nothing")
+    }
+
+    /// After a restart the next time is later than the one kept in run.json, even one ahead of the clock.
+    @Test func aRestoredTimeIsNeverReused() {
+        var revision = LiveRevision()
+        revision.restore(t0 + 50)
+        #expect(revision.stamp(Self.content, at: t0 + 10) == t0 + 51)
+        var fresh = LiveRevision()
+        fresh.restore(nil)
+        #expect(fresh.stamp(Self.content, at: t0 + 10) == t0 + 10)
     }
 }
 
@@ -129,6 +152,69 @@ import Testing
         #expect(try #require(Self.timestamp(resent)) > (try #require(Self.timestamp(first))))
         #expect(try resent.contentState().updatedAt.map { Int($0.timeIntervalSince1970) } == Self.timestamp(resent))
     }
+
+    /// The bumped time leads the push's own reading by 2 s at least (`ceil(now) + 2`).
+    static func isBumped(_ push: SentPush) throws -> Bool {
+        let reading = try #require(try push.contentState().checkedAt)
+        return try #require(timestamp(push)) >= Int(reading.timeIntervalSince1970) + 2
+    }
+
+    /// The phone started its activity with its clock 40 s ahead of Home Assistant's, and said so
+    /// with the token: the first push is later than that start.
+    @Test func theFirstPushIsLaterThanThePhonesStart() async throws {
+        let h = try await BrainRunPushTests.phoneRun([PushFixtures.device()])
+        defer { h.cleanup() }
+        let started = h.clock.now() + 40.4
+        try await h.runtime.pushes.register(PushDevice(
+            deviceId: PushFixtures.deviceA, environment: .production, scope: PushFixtures.scope,
+            alertToken: PushFixtures.alert, pushToStartToken: PushFixtures.start, activityTokens: [PushFixtures.activity],
+            registeredAt: t0, activityStartedAt: started))
+        await h.runFor(31)
+        let first = try #require(await Self.liveUpdates(h).first)
+        #expect(try #require(Self.timestamp(first)) >= Int(started.timeIntervalSince1970.rounded(.up)) + 1)
+    }
+
+    /// The first push to an activity did not reach it (APNs 503 three times): the retry at the next
+    /// reading is again a first push, with a new time (`shownTokens` is cleared with `shown`).
+    @Test func aFailedFirstPushIsRetriedWithANewTime() async throws {
+        let h = try await BrainRunPushTests.phoneRun()
+        defer { h.cleanup() }
+        h.apns.reply(.status(503, reason: nil), .status(503, reason: nil), .status(503, reason: nil))
+        await h.runFor(31)
+        let tries = await Self.liveUpdates(h).count
+        #expect(tries == 3, "three tries, none taken")
+        await h.runFor(31)
+        let updates = await Self.liveUpdates(h)
+        #expect(updates.count > tries, "tried again at the next reading")
+        let retried = try #require(updates.last)
+        #expect(try Self.isBumped(retried))
+    }
+
+    /// A push carrying an offer alert always has a new time: never equal to the phone's own update
+    /// of the same offer, which ActivityKit could keep, swallowing the alert.
+    @Test func anAlertPushHasANewTime() async throws {
+        let h = try await BrainRunPushTests.phoneRun(auto: true)
+        defer { h.cleanup() }
+        await h.runFor(31)
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)))
+        await h.runFor(31)
+        let offer = try #require(await Self.liveUpdates(h).last { $0.aps["alert"] != nil })
+        #expect(try Self.isBumped(offer))
+    }
+
+    /// A time ahead of the clock is kept in run.json, and a restarted brain starts after it.
+    @Test func aRestartStartsAfterTheKeptTime() async throws {
+        let h = try await BrainRunPushTests.phoneRun()
+        defer { h.cleanup() }
+        await h.runFor(31)
+        let first = try #require(await Self.liveUpdates(h).first)
+        let kept = try #require(await h.runtime.runRecord?.liveStampedAt)
+        #expect(Int(kept.timeIntervalSince1970) == Self.timestamp(first), "the bumped first push's time")
+        let again = try await h.restarted()
+        await again.runtime.loadSettingsAndRun(at: again.clock.now())   // the boot's first step
+        let restored = await again.runtime.liveRevision.at
+        #expect(restored == kept, "restored \(String(describing: restored)), kept \(kept)")
+    }
 }
 
 /// What one Live Activity push carries for content with a brain time.
@@ -147,8 +233,8 @@ import Testing
         for push in sent {
             #expect(push.aps["timestamp"] as? Int == Int(t0.timeIntervalSince1970) - 40, "\(push.event ?? "")")
         }
-        // The phone's own stale date for the same state: 15 minutes after the brain's time.
-        #expect(sent[0].aps["stale-date"] as? Int == Int(t0.timeIntervalSince1970) - 40 + 15 * 60)
+        // The phone's own stale date for the same state: 30 minutes after the brain's time.
+        #expect(sent[0].aps["stale-date"] as? Int == Int(t0.timeIntervalSince1970) - 40 + 30 * 60)
         #expect(try sent[0].contentState().updatedAt == t0 - 40, "the phone reads the time back from the content")
     }
 }

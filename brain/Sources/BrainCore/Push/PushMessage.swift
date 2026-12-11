@@ -102,7 +102,7 @@ enum PushMessage: Sendable, Equatable {
     }
 
     /// The content's stale date as the phone sets it too (`activityStaleDate`: an offer's deadline,
-    /// else 15 minutes after the brain's time for the state), else `staleAfter` from now.
+    /// else 30 minutes after the brain's time for the state), else `staleAfter` from now.
     static func staleDate(_ content: CpLiveContent, at now: Date) -> Int {
         Int((content.activityStaleDate ?? now + PushPolicy.staleAfter).timeIntervalSince1970)
     }

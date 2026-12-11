@@ -156,7 +156,7 @@ enum CpLiveActivityController {
         }
         log.notice("Live Activity marked stale: the brain answer has no view, is old or its last read failed")
         // The same state, so the same brain time: a newer push that lands meanwhile still wins.
-        await write(live, live.content.state, staleDate: now)
+        await write(live, live.content.state, staleDate: now, staleMark: true)
         if inExtension { CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .markedStale, at: now, activitiesSeen: seen)) }
     }
 
@@ -184,31 +184,47 @@ enum CpLiveActivityController {
     }
 
     /// Every content the app or the extension sends goes out with Hearth Brain's time for its state
-    /// as ActivityKit's `timestamp` (`CpLiveContent.activityTimestamp`), the time the brain's own push
-    /// of that state carries. ActivityKit ignores an update older than the last one, pushed or local,
-    /// so an answer read before a push landed can no longer go back over it, and the push is no longer
-    /// "obsolete" because this update was stamped with the phone's now (2026-12-11, reproduced on the
-    /// Simulator: `liveactivitiesd` "Event is obsolete for activity"). Phone mode, or a brain before
-    /// 0.3.2: no brain time, ActivityKit's own now, as before.
+    /// as ActivityKit's `timestamp` (`cpLiveLocalStamp`), the time the brain's own push of that state
+    /// carries. ActivityKit ignores an update older than the last one, pushed or local, so an answer
+    /// read before a push landed can no longer go back over it, and the push is no longer
+    /// "obsolete" because this update was stamped with the phone's now (2026-12-11, reproduced on
+    /// the Simulator: `liveactivitiesd` "Event is obsolete for activity"). Phone mode over brain
+    /// content is stamped after the brain's time; before iOS 17.2 brain content on an activity the
+    /// brain pushes to is left to the brain.
     private static func write(_ live: Activity<CpLiveActivityAttributes>, _ content: CpLiveContent,
-                              staleDate: Date?, alert: AlertConfiguration? = nil) async {
+                              staleDate: Date?, alert: AlertConfiguration? = nil, staleMark: Bool = false) async {
         let state = ActivityContent(state: content, staleDate: staleDate)
-        if #available(iOS 17.2, *), let stamp = content.activityTimestamp {
-            await live.update(state, alertConfiguration: alert, timestamp: stamp)
-        } else {
+        switch stamp(live, content, staleMark: staleMark) {
+        case .skip:
+            log.notice("Live Activity local update skipped: before iOS 17.2 it cannot be stamped; the brain pushes it")
+        case .now:
             await live.update(state, alertConfiguration: alert)
+        case .at(let time):
+            if #available(iOS 17.2, *) { await live.update(state, alertConfiguration: alert, timestamp: time) }
         }
     }
 
-    /// An end, with the brain's time of the answer that ended it when there is one (as `write`).
-    private static func finish(_ live: Activity<CpLiveActivityAttributes>, final: CpLiveContent?, stamp: Date?,
+    /// An end, stamped as `write` stamps the content it ends with (the answer that ended it).
+    private static func finish(_ live: Activity<CpLiveActivityAttributes>, final: CpLiveContent?, by read: CpLiveRead,
                                dismissalPolicy: ActivityUIDismissalPolicy) async {
         let content = final.map { ActivityContent(state: $0, staleDate: nil) }
-        if #available(iOS 17.2, *), let stamp {
-            await live.end(content, dismissalPolicy: dismissalPolicy, timestamp: stamp)
-        } else {
+        var ender = final ?? live.content.state
+        ender.updatedAt = read.updatedAt
+        switch stamp(live, ender, staleMark: false) {
+        case .at(let time):
+            if #available(iOS 17.2, *) { await live.end(content, dismissalPolicy: dismissalPolicy, timestamp: time) }
+        case .now, .skip:
+            // An end is never skipped: the brain ends it too, but a leftover card is worse.
             await live.end(content, dismissalPolicy: dismissalPolicy)
         }
+    }
+
+    private static func stamp(_ live: Activity<CpLiveActivityAttributes>, _ content: CpLiveContent,
+                              staleMark: Bool) -> CpLiveLocalStamp {
+        var canTimestamp = false
+        if #available(iOS 17.2, *) { canTimestamp = true }
+        return cpLiveLocalStamp(content, shown: live.content.state, now: Date(), staleMark: staleMark,
+                                canTimestamp: canTimestamp, pushUpdated: live.pushToken != nil)
     }
 
     /// The app's path: start, update or end, with the offer alert when one rides on it.
@@ -247,7 +263,7 @@ enum CpLiveActivityController {
             if let live { await update(live, with: content, alert: config) }
         case .end(let final):
             if let live {
-                await finish(live, final: final, stamp: read.updatedAt, dismissalPolicy: final == nil ? .immediate : .default)
+                await finish(live, final: final, by: read, dismissalPolicy: final == nil ? .immediate : .default)
             }
         }
     }
@@ -326,7 +342,9 @@ enum CpLiveActivityController {
             return
         }
         do {
-            _ = try Activity.request(attributes: attributes, content: state, pushType: .token)
+            let activity = try Activity.request(attributes: attributes, content: state, pushType: .token)
+            // ActivityKit stamped the start with this phone's clock: the brain is told, with the token.
+            CpLiveStartTimes.record(activity.id, at: Date())
         } catch {
             log.error("Live Activity for push refused (\(error.localizedDescription, privacy: .public)); starting without")
             _ = try Activity.request(attributes: attributes, content: state, pushType: nil)
@@ -369,6 +387,25 @@ enum CpLiveActivityController {
         for activity in Activity<CpLiveActivityAttributes>.activities {
             await activity.end(nil, dismissalPolicy: .immediate)
         }
+    }
+}
+
+/// When this phone started each of its activities (`Activity.request`), by its own clock, for the
+/// push registration (`CpPushRegistration.activityStartedAt`): App Group defaults, the newest few.
+enum CpLiveStartTimes {
+    private static let key = "cp.liveActivity.startTimes"
+    private static let kept = 8
+    private static var defaults: UserDefaults { UserDefaults(suiteName: HaConfigStore.appGroup) ?? .standard }
+
+    static func record(_ id: String, at date: Date) {
+        var times = defaults.dictionary(forKey: key) as? [String: Double] ?? [:]
+        times[id] = date.timeIntervalSince1970
+        let newest = times.sorted { $0.value > $1.value }.prefix(kept)
+        defaults.set(Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) }), forKey: key)
+    }
+
+    static func time(_ id: String) -> Date? {
+        (defaults.dictionary(forKey: key) as? [String: Double])?[id].map(Date.init(timeIntervalSince1970:))
     }
 }
 

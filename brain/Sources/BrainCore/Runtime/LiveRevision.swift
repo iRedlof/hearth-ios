@@ -26,15 +26,30 @@ struct LiveRevision: Sendable, Equatable {
         return next
     }
 
+    /// How far ahead of the brain's clock a bump stamps: a phone's start in the same second, or a
+    /// Home Assistant clock up to a second or so behind the phone's, is still earlier.
+    static let bumpLead: TimeInterval = 2
+
     /// A new time for the state shown now, as if it had changed: a new activity (its token just
-    /// arrived) was stamped by ActivityKit with the phone's clock when it started, so the state it
-    /// is sent next must be later than that, even when nothing changed since.
+    /// arrived) was stamped by ActivityKit with the phone's clock when it started, and a push with an
+    /// alert must never be equal to the phone's update of the same state, so the state is sent with
+    /// a time later than `ceil(now) + bumpLead`, than `startedAt` (the phone's start, by its clock,
+    /// `PushDevice.activityStartedAt`) and than the last time.
     @discardableResult
-    mutating func bump(at now: Date) -> Date {
-        let whole = Date(timeIntervalSince1970: (now.timeIntervalSince1970).rounded(.down))
-        let next = at.map { max(whole, $0.addingTimeInterval(1)) } ?? whole
+    mutating func bump(at now: Date, after startedAt: Date? = nil) -> Date {
+        var next = Date(timeIntervalSince1970: now.timeIntervalSince1970.rounded(.up) + Self.bumpLead)
+        if let at { next = max(next, at.addingTimeInterval(1)) }
+        if let startedAt { next = max(next, Date(timeIntervalSince1970: startedAt.timeIntervalSince1970.rounded(.up) + 1)) }
         at = next
         return next
+    }
+
+    /// After a restart: the last time kept in run.json (`RunRecord.liveStampedAt`), so the next
+    /// time is later than every one the phone may have, even one stamped ahead of the clock.
+    mutating func restore(_ saved: Date?) {
+        guard let saved, at.map({ saved > $0 }) ?? true else { return }
+        at = saved
+        key = nil
     }
 
     /// What the activity draws, without the per-phone keys' origin and the time itself.

@@ -28,10 +28,14 @@ public struct PushDevice: Codable, Sendable, Equatable {
     public let lastRegisteredAt: Date?
     /// When it last sent a brain command (since 0.2.8): the phone in the owner's hand.
     public let lastCommandAt: Date?
+    /// When the phone started the newest of its activities, by the phone's clock (0.3.2): the first
+    /// push to it must be later, as ActivityKit stamped that start. nil: not sent (an older app, an
+    /// activity started by push).
+    public let activityStartedAt: Date?
 
     public init(deviceId: String, environment: PushEnvironment, scope: String, alertToken: String?,
                 pushToStartToken: String?, activityTokens: [String], registeredAt: Date,
-                lastRegisteredAt: Date? = nil, lastCommandAt: Date? = nil) {
+                lastRegisteredAt: Date? = nil, lastCommandAt: Date? = nil, activityStartedAt: Date? = nil) {
         self.deviceId = deviceId
         self.environment = environment
         self.scope = scope
@@ -41,6 +45,7 @@ public struct PushDevice: Codable, Sendable, Equatable {
         self.registeredAt = registeredAt
         self.lastRegisteredAt = lastRegisteredAt
         self.lastCommandAt = lastCommandAt
+        self.activityStartedAt = activityStartedAt
     }
 
     /// Every token it holds.
@@ -65,7 +70,7 @@ public struct PushDevice: Codable, Sendable, Equatable {
                    alertToken: alertToken == token ? nil : alertToken,
                    pushToStartToken: pushToStartToken == token ? nil : pushToStartToken,
                    activityTokens: activityTokens.filter { $0 != token }, registeredAt: registeredAt,
-                   lastRegisteredAt: lastRegisteredAt, lastCommandAt: lastCommandAt)
+                   lastRegisteredAt: lastRegisteredAt, lastCommandAt: lastCommandAt, activityStartedAt: activityStartedAt)
     }
 
     /// The same device with no time after `now` (a clock stepped back must not keep a phone, or
@@ -80,7 +85,7 @@ public struct PushDevice: Codable, Sendable, Equatable {
     func timed(registeredAt: Date, lastRegisteredAt: Date?, lastCommandAt: Date?) -> PushDevice {
         PushDevice(deviceId: deviceId, environment: environment, scope: scope, alertToken: alertToken,
                    pushToStartToken: pushToStartToken, activityTokens: activityTokens, registeredAt: registeredAt,
-                   lastRegisteredAt: lastRegisteredAt, lastCommandAt: lastCommandAt)
+                   lastRegisteredAt: lastRegisteredAt, lastCommandAt: lastCommandAt, activityStartedAt: activityStartedAt)
     }
 }
 

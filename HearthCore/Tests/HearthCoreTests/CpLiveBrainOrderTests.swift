@@ -102,11 +102,11 @@ import Testing
 
     // MARK: Stale date and the wire
 
-    @Test func theStaleDateIsTheDeadlineElseFifteenMinutesAfterTheBrainsTime() throws {
+    @Test func theStaleDateIsTheDeadlineElseThirtyMinutesAfterTheBrainsTime() throws {
         let offer = try Self.shown("ACCEPT_PENDING", updatedAt: Self.u2)
         #expect(offer.activityStaleDate == offer.deadline)
         let inLine = try Self.shown("WAITING", updatedAt: Self.u2)
-        #expect(inLine.activityStaleDate == Self.u2.addingTimeInterval(15 * 60))
+        #expect(inLine.activityStaleDate == Self.u2.addingTimeInterval(30 * 60), "a delayed priority-5 refresh is not old")
         #expect(try Self.shown("WAITING", updatedAt: nil).activityStaleDate == nil, "phone mode: as before")
     }
 
@@ -121,5 +121,46 @@ import Testing
         let old = try JSONDecoder().decode(CpLiveContent.self, from: JSONSerialization.data(withJSONObject: json))
         #expect(old.updatedAt == nil)
         #expect(old.showsSame(as: stamped))
+    }
+
+    // MARK: How a local write is stamped (review of #146)
+
+    static let now = reading.addingTimeInterval(100)
+
+    @Test func brainContentIsStampedWithTheBrainsTime() throws {
+        let content = try Self.shown("PENDING_PLUG_IN", updatedAt: Self.u2)
+        #expect(cpLiveLocalStamp(content, shown: nil, now: Self.now, canTimestamp: true, pushUpdated: true) == .at(Self.u2))
+    }
+
+    /// A stale mark writes the same state again: half a second later, so it is never equal to the
+    /// update it marks, and still older than the brain's next state (a whole second later at least).
+    @Test func aStaleMarkIsHalfASecondAfterTheStateItMarks() throws {
+        let content = try Self.shown("PENDING_PLUG_IN", updatedAt: Self.u2)
+        #expect(cpLiveLocalStamp(content, shown: content, now: Self.now, staleMark: true, canTimestamp: true,
+                                 pushUpdated: true) == .at(Self.u2.addingTimeInterval(0.5)))
+    }
+
+    /// Out of brain mode, over content the brain stamped: never older than the brain's time, even
+    /// when the brain's clock runs ahead of the phone's.
+    @Test func aPhoneModeWriteOverBrainContentIsLaterThanTheBrainsTime() throws {
+        let phone = try Self.shown("WAITING", updatedAt: nil)
+        let brainAhead = try Self.shown("PENDING_PLUG_IN", updatedAt: Self.now.addingTimeInterval(40))
+        #expect(cpLiveLocalStamp(phone, shown: brainAhead, now: Self.now, canTimestamp: true, pushUpdated: true)
+                == .at(Self.now.addingTimeInterval(41)))
+        let brainBehind = try Self.shown("PENDING_PLUG_IN", updatedAt: Self.u1)
+        #expect(cpLiveLocalStamp(phone, shown: brainBehind, now: Self.now, canTimestamp: true, pushUpdated: true)
+                == .at(Self.now))
+        #expect(cpLiveLocalStamp(phone, shown: try Self.shown("WAITING", updatedAt: nil), now: Self.now,
+                                 canTimestamp: true, pushUpdated: false) == .now, "phone mode throughout: as before")
+    }
+
+    /// iOS 17.0–17.1 cannot stamp a local update: in brain mode an activity the brain pushes to is
+    /// left to the brain; an activity without an update token, or phone mode, updates as before.
+    @Test func beforeIOS172BrainContentOnAPushedActivityIsLeftToTheBrain() throws {
+        let brain = try Self.shown("PENDING_PLUG_IN", updatedAt: Self.u2)
+        #expect(cpLiveLocalStamp(brain, shown: nil, now: Self.now, canTimestamp: false, pushUpdated: true) == .skip)
+        #expect(cpLiveLocalStamp(brain, shown: nil, now: Self.now, canTimestamp: false, pushUpdated: false) == .now)
+        let phone = try Self.shown("WAITING", updatedAt: nil)
+        #expect(cpLiveLocalStamp(phone, shown: brain, now: Self.now, canTimestamp: false, pushUpdated: true) == .now)
     }
 }

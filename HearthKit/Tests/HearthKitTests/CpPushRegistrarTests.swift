@@ -141,6 +141,41 @@ import Testing
         #expect(await harness.log.sent.map(\.activityTokens) == [[Self.activity], []])
     }
 
+    /// Brain 0.3.2 takes when the phone started its activity, so its first push is later than the
+    /// start ActivityKit stamped with the phone's clock (review of #146). An older brain refuses an
+    /// unknown key: the start is left out of the body.
+    @Test func theActivitysStartGoesOnlyToABrainThatTakesIt() async throws {
+        let started = Self.now.addingTimeInterval(-3.4)
+        let newer = CpPushContext(brainMode: true, deviceId: Self.installId, environment: .sandbox, scope: "scope-home",
+                                  sendsActivityStart: true)
+        let harness = Harness(newer)
+        await harness.registrar.setActivityToken(Self.activity, for: "activity-1", startedAt: started)
+        await harness.settle()
+        let sent = try #require(await harness.log.sent.last)
+        #expect(sent.activityStartedAt == started)
+        let body = try #require(try JSONSerialization.jsonObject(with: sent.body()) as? [String: Any])
+        #expect(body["activityStartedAt"] as? Double == started.timeIntervalSince1970)
+        // A token update for the same activity keeps its start.
+        await harness.registrar.setActivityToken(Self.alert, for: "activity-1")
+        await harness.settle()
+        #expect(await harness.log.sent.last?.activityStartedAt == started)
+
+        let older = Harness(Self.context(brainMode: true))
+        await older.registrar.setActivityToken(Self.activity, for: "activity-1", startedAt: started)
+        await older.settle()
+        let plain = try #require(await older.log.sent.last)
+        #expect(plain.activityStartedAt == nil)
+        let plainBody = try #require(try JSONSerialization.jsonObject(with: plain.body()) as? [String: Any])
+        #expect(plainBody["activityStartedAt"] == nil, "0.3.1 refuses an unknown key")
+    }
+
+    @Test func noActivityNoStart() {
+        let registration = CpPushRegistration(deviceId: Self.installId, environment: .sandbox, scope: "s",
+                                              alertToken: Self.alert, pushToStartToken: nil, activityTokens: [],
+                                              activityStartedAt: Self.now)
+        #expect(registration.activityStartedAt == nil)
+    }
+
     @Test func leavingBrainModeForgetsDevice() async throws {
         let harness = Harness(Self.context(brainMode: true))
         await harness.registrar.setAlertToken(Self.alert)
