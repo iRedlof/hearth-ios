@@ -27,6 +27,15 @@ enum PushMessage: Sendable, Equatable {
         }
     }
 
+    /// How a log line names it: a Live Activity push with the phase it shows ("liveUpdate (held)").
+    var logName: String {
+        switch self {
+        case .liveUpdate(let content, _, _), .liveStart(let content, _), .liveEnd(let content, _):
+            "\(kind) (\(content.phase.rawValue))"
+        case .alert: kind
+        }
+    }
+
     /// Replaced by a newer one for the same phone while still queued (never an alert).
     var supersedable: Bool {
         if case .liveUpdate(_, nil, _) = self { return true }

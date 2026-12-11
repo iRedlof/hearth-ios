@@ -25,6 +25,8 @@ struct PushTrack: Sendable, Equatable {
     /// The Live Activity content last pushed, and when.
     var shown: CpLiveContent?
     var shownAt: Date?
+    /// The phone's activity tokens `shown` was pushed to: a new token is a new activity, shown nothing.
+    var shownTokens: [String] = []
     /// Push-to-start was sent for this run.
     var startSent = false
     /// The run was given another phone (its own was gone): that phone's activity is pushed to
@@ -72,8 +74,17 @@ extension AccountRuntime {
         guard let view = phoneView(at: now) else { return }
         let pending = pushTrack.offerAlert
         pushTrack.offerAlert = nil
-        let action = cpLiveDecide(view.state, origin: liveOrigin(scope: device.scope), current: pushTrack.shown,
+        let origin = liveOrigin(scope: device.scope)
+        var action = cpLiveDecide(view.state, origin: origin, current: pushTrack.shown,
                                   canStart: true, offerAlert: pending != nil, checkedAt: view.observedAt)
+        // A new activity token (the phone replaced its activity, or the one started by push sent its
+        // token) has been sent nothing yet: it gets the state now, not at the next change.
+        let newToken = pushTrack.shown != nil && !device.activityTokens.isEmpty
+            && device.activityTokens != pushTrack.shownTokens
+        if newToken, action == .none,
+           let content = cpLiveContent(view.state, origin: origin, checkedAt: view.observedAt) {
+            action = .update(content, alert: false)
+        }
         var carried = false
         switch action {
         case .none:
@@ -88,9 +99,9 @@ extension AccountRuntime {
                 await send(.liveStart(content, accountName: view.display.accountName), to: device, showing: content, at: now)
             }
         case .update(let content, let alert):
-            guard !device.activityTokens.isEmpty, alert || !onlyCheckedChanged(content, at: now) else { break }
+            guard !device.activityTokens.isEmpty, alert || newToken || !onlyCheckedChanged(content, at: now) else { break }
             carried = alert
-            let urgent = alert || content.phase != pushTrack.shown?.phase
+            let urgent = alert || newToken || content.phase != pushTrack.shown?.phase
             await send(.liveUpdate(content, alert: alert ? pending : nil, urgent: urgent), to: device, showing: content,
                  at: now)
         case .end(let final):
@@ -279,5 +290,6 @@ extension AccountRuntime {
         await tell(message, device.deviceId, ticket: ticket)
         pushTrack.shown = content
         pushTrack.shownAt = now
+        pushTrack.shownTokens = device.activityTokens
     }
 }
