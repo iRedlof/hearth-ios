@@ -18,6 +18,9 @@ struct PhonePhase: Sendable {
     var allowance: String?
     var charging: String?
     var autoOn = false
+    /// The run has spent its pass: the brain's run sees the `PASS` reading (`cpTrackPhase`), as
+    /// the iPhone's own run has after its snooze, so both show 0 snoozes left (`cpViewState`).
+    var passSpent = false
 }
 
 enum PhoneStub {
@@ -51,7 +54,8 @@ enum PhoneStub {
         PhonePhase(fixture: "waiting-3", status: status(#""state":"WAITING","autoSnooze":false"#), autoOn: true),
         PhonePhase(fixture: "accept-pending", status: held("ACCEPT_PENDING"), allowance: allowance(1)),
         PhonePhase(fixture: "pending-plug-in", status: held("PENDING_PLUG_IN"), allowance: allowance(0)),
-        PhonePhase(fixture: "pass", status: status(#""state":"PASS","startTimeUTC":\#(start),"duration":900,"autoSnooze":false"#)),
+        PhonePhase(fixture: "pass", status: status(#""state":"PASS","startTimeUTC":\#(start),"duration":900,"autoSnooze":false"#),
+                   passSpent: true),
         PhonePhase(fixture: "charging-fault", status: held("CHARGING_FAULT", token: false)),
         PhonePhase(fixture: "charging", status: chargingStatus, charging: chargingDetail),
     ]
@@ -187,7 +191,8 @@ enum PhoneStub {
         let store = CpStateStore(directory: dir)
         let session = CpSession(token: "iphone-token-SECRET", userId: StubAccount.userId, email: StubAccount.email,
                                 renewedAt: 1)
-        let run = phase.autoOn ? CpRun(armed: true, startedAt: 1) : CpRun()
+        var run = phase.autoOn ? CpRun(armed: true, startedAt: 1) : CpRun()
+        run.snoozeUsed = phase.passSpent
         let boot = try store.bootstrap(legacy: CpLegacyState(session: session, location: location,
                                                              runWire: cpRunToWire(run)), now: now)
         guard let owner = try store.beginRead(expected: boot.context, now: now) else { throw PhoneTestError.noRead }

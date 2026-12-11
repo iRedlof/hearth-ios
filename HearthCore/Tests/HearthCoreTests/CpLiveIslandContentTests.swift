@@ -44,7 +44,10 @@ final class CpLiveIslandContentTests: XCTestCase {
 
     func testSnoozedNamesTheClockAndKeepsThePlace() {
         let c = content(.snoozed, word: "Snoozed", deadline: deadline, level: nil, charger: nil, snoozes: 0)
-        XCTAssertEqual(c.islandLead, "snooze left · Place kept")
+        // The count is known once the pass is spent (the brain's `passSpent`): it is said.
+        XCTAssertEqual(c.islandLead, "0 snoozes left · Place kept")
+        let unknown = content(.snoozed, word: "Snoozed", deadline: deadline, level: nil, charger: nil, snoozes: nil)
+        XCTAssertEqual(unknown.islandLead, "snooze left · Place kept", "no count: the clock's word, as before")
         XCTAssertEqual(c.islandAside, "Amazon Day 1")
         XCTAssertEqual(c.islandValueLabel, "Back in line at")
         XCTAssertFalse(c.isDue)

@@ -21,6 +21,13 @@ enum StubAutoBodies {
         waitlist("PENDING_PLUG_IN", now: now, secondsLeft: secondsLeft, deviceId: deviceId, token: token)
     }
 
+    /// Snoozed (`PASS`) until `secondsLeft` after `now`: ChargePoint names no charger and no token.
+    static func snoozed(now: Date, secondsLeft: Int) -> String {
+        let start = Int(now.timeIntervalSince1970) - 60
+        return #"{"user_status":{"waitlist":{"state":{"state":"PASS","startTimeUTC":\#(start),"#
+            + #""duration":\#(60 + secondsLeft)},"stations":\#(stations)}}}"#
+    }
+
     /// An offer at chargers outside the saved location.
     static func offerElsewhere(now: Date, secondsLeft: Int) -> String {
         let start = Int(now.timeIntervalSince1970) - 60

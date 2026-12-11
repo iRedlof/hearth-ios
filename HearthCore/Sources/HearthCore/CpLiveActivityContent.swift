@@ -119,6 +119,13 @@ public extension CpLiveContent {
         }
     }
 
+    /// The snoozed island's line: the snoozes left beside "Place kept" ("0 snoozes left · Place
+    /// kept"). nil when not snoozed, or the count is not known.
+    var snoozedIslandLine: String? {
+        guard phase == .snoozed, let n = snoozesLeft else { return nil }
+        return "\(n) snooze\(n == 1 ? "" : "s") left · Place kept"
+    }
+
     /// The time line on the rail. Snoozed puts its time in the body instead ("Back in line at").
     var railByLine: String? { phase == .snoozed ? nil : byLine }
 

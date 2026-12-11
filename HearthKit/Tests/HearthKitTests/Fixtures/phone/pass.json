@@ -95,6 +95,7 @@
       "state" : "California"
     },
     "signedOut" : false,
+    "snoozesLeft" : 0,
     "waitlist" : {
       "auto" : false,
       "kind" : "inLine",
