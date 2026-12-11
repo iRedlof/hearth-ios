@@ -26,6 +26,15 @@ struct CpLiveActivityFixtureScreen: View {
                 if !ProcessInfo.processInfo.arguments.contains("-cpLiveKeepOthers") { await CpLiveActivityController.endAll() }
                 var content = CpLiveFixture.content(phase, now: drawnFor)
                 if ProcessInfo.processInfo.arguments.contains("-cpLiveProbeExtension") { content.site = CpLiveActivityController.probeSite }
+                // `-cpLiveFixtureOrigin`: the keys carry a made-up origin, so their two-step can be
+                // driven; an answer is refused as a changed card and nothing is sent.
+                if ProcessInfo.processInfo.arguments.contains("-cpLiveFixtureOrigin") { content.origin = "render-fixture" }
+                // `-cpLiveFixtureStateAge <seconds>`: the content carries a Hearth Brain state time that
+                // many seconds before now (negative: after), so its updates take #146's ordered path.
+                let args = ProcessInfo.processInfo.arguments
+                if let i = args.firstIndex(of: "-cpLiveFixtureStateAge"), i + 1 < args.count, let age = Double(args[i + 1]) {
+                    content.updatedAt = Date(timeIntervalSince1970: (drawnFor.timeIntervalSince1970 - age).rounded(.down))
+                }
                 CpLiveActivityController.start(content, accountName: CpLiveFixture.account)
             }
         }

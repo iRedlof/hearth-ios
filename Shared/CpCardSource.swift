@@ -1,0 +1,71 @@
+import Foundation
+import os
+import HearthKit
+
+/// The ChargePoint card as it stands when a confirm opens (Hearth's sheet, or a widget or Live
+/// Activity key's in-place step): the brain's in brain mode, else the phone's own store. Read once,
+/// from the App Group, with no network call.
+@MainActor enum CpCardSource {
+    struct Card {
+        let display: CpSnapshot
+        let state: CpState?
+        let location: CpLocation?
+        let autoArmed: Bool
+        let acceptMode: CpAcceptMode?
+    }
+
+    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpCardSource")
+
+    static func current(now: Date = .now) -> Card? {
+        if CpBrainModeCache.runsChargePoint {
+            guard let record = CpBrainViewCache.current() else { return nil }
+            return Card(display: record.display, state: record.state, location: record.state?.location,
+                        autoArmed: record.state?.autoOn ?? record.display.autoOn, acceptMode: record.acceptMode)
+        }
+        do {
+            let stored = try CpSessionStore.context()
+            return Card(display: try stored.displaySnapshot(now: now), state: try stored.viewState,
+                        location: stored.location, autoArmed: stored.run.armed, acceptMode: nil)
+        } catch {
+            logger.error("ChargePoint card not read for a sheet: \(error.localizedDescription, privacy: .private)")
+            return nil
+        }
+    }
+
+    /// The sheet's words about the site and the run; a card that can't be read says "ChargePoint".
+    static func confirmContext(_ card: Card?) -> CpConfirmContext {
+        CpConfirmContext(site: card?.location?.title ?? card?.display.site ?? "ChargePoint",
+                         address: card?.location?.fullAddress ?? "",
+                         chargers: card?.location?.deviceIds.count ?? 0,
+                         snoozesLeft: card?.state?.snoozesLeft, autoArmed: card?.autoArmed ?? false,
+                         charger: card?.display.goTo, acceptMode: card?.acceptMode)
+    }
+
+    /// Sends the answer with the origin the key was drawn with (captured at the first tap); the
+    /// runtime (or the brain) refuses it when the card has changed since. `via`: where the key was
+    /// (the widget's step, the Live Activity's, or the app's sheet a widget link opened: `widget`).
+    static func send(_ step: CpConfirmStep, origin: String, via: HaBrainCommandVia) async {
+        switch step {
+        case .perform(let name, let minutes):
+            await CpWidgetOperation.perform(name, origin: origin, snoozeMinutes: minutes, via: via)
+        case .setAuto(let mode):
+            await CpWidgetOperation.setAuto(mode.rawValue, origin: origin, via: via)
+        }
+    }
+
+    /// The card as last read, from the App Group (no network): Hearth Brain's kept answer in brain
+    /// mode, else the phone's stored reading. What a widget entry draws without a read, and what a
+    /// step's captured target is checked against. Nil when there is none.
+    nonisolated static func keptCard(now: Date = .now) -> CpSnapshot? {
+        if CpBrainModeCache.runsChargePoint {
+            return CpBrainViewCache.current().map { CpBrainCard.actionable($0, feedback: CpBrainCommands.feedback(), now: now) }
+        }
+        return try? CpSessionStore.repository().store.snapshot(now: now).displaySnapshot(now: now)   // none: nothing kept
+    }
+
+    /// The target a card's keys send (`CpBeaconView.keyOrigin`): the phone's encoded rendered
+    /// origin, else the brain origin; empty: none.
+    nonisolated static func keyOrigin(_ snap: CpSnapshot) -> String {
+        snap.origin != nil ? CpSessionStore.encodedActionOrigin(snap.origin) : snap.brainOrigin ?? ""
+    }
+}

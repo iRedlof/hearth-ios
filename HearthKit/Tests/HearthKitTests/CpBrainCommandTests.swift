@@ -356,6 +356,23 @@ import Testing
         #expect(F.iPhoneDisplay(F.offered).brainKeyIsLive("accept"), "outside brain mode nothing changes")
     }
 
+    /// A confirm step's revert draws the kept answer without reading the brain again: the same card,
+    /// with the same live keys, as the read that kept it.
+    @Test func theKeptAnswerDrawsTheSameCardAsTheReadThatKeptIt() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cp-kept-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = F.viewStore(folder)
+        let read = await F.read(try Self.snapshot(F.offered, target: Self.offerTarget), store: store)
+        let record = try #require(store.current(scope: Self.scope, since: nil))
+        let fresh = CpBrainCard.actionable(read, scope: Self.scope, feedback: nil, now: Self.t0)
+        let kept = CpBrainCard.actionable(record, feedback: nil, now: Self.t0)
+        #expect(kept == fresh)
+        #expect(kept.brainOrigin != nil)
+        let notice = CpBrainViewRecord(scope: Self.scope, brainNow: Self.t0, state: nil, display: record.display,
+                                       requestedAt: Self.t0, receivedAt: Self.t0)
+        #expect(CpBrainCard.actionable(notice, feedback: nil, now: Self.t0).brainOrigin == nil, "no view: nothing to act on")
+    }
+
     @Test func aKeyDrawnBeforeBrainModeNeverActsInBrainMode() async {
         let phoneOrigin = #"{"context":{}}"#
         let phone = Counter()

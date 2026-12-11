@@ -50,6 +50,16 @@ public struct CpLiveContent: Codable, Sendable, Hashable {
     /// (2026-12-11: a local update made after the brain stamped its push threw the push away).
     /// nil outside brain mode, from a brain before 0.3.2, and in content sent before this field.
     public var updatedAt: Date?
+    /// A key's open confirm step (Accept, Snooze, Leave), drawn in place of the keys while the
+    /// activity is not stale (`CpLiveStep`). Hearth Brain's pushes never carry one, so the next
+    /// push closes it. nil in content sent before this field.
+    public var pendingStep: CpLiveStep?
+    /// When that step runs out: the activity's stale date while it shows (`activityStaleDate`),
+    /// so it reverts at its time even with the app suspended.
+    public var stepUntil: Date?
+    /// How many local step writes have gone out over this brain state (`cpLiveLocalWrite`): each is
+    /// stamped just after the brain's time, and after the one before it. nil: none since the brain's.
+    public var stepRevision: Int?
 
     public init(phase: CpLivePhase, word: String, place: Int? = nil, chargers: Int? = nil, deadline: Date? = nil,
                 level: String? = nil, charger: String? = nil, site: String, snoozesLeft: Int? = nil,
@@ -60,10 +70,12 @@ public struct CpLiveContent: Codable, Sendable, Hashable {
         self.updatedAt = updatedAt
     }
 
-    /// The same content apart from `updatedAt`: what the activity draws is unchanged.
+    /// The same content apart from `updatedAt` (and the count of local step writes): what the
+    /// activity draws is unchanged. An open step is drawn, so it counts.
     public func showsSame(as other: CpLiveContent) -> Bool {
         var mine = self
         mine.updatedAt = other.updatedAt
+        mine.stepRevision = other.stepRevision
         return mine == other
     }
 
@@ -265,7 +277,11 @@ public extension CpLiveContent {
     /// The stale date this content goes out with, pushed or local: its own (the time to act by),
     /// else, with a brain state time, `CP_LIVE_BRAIN_STALE_SECONDS` after it; else none.
     var activityStaleDate: Date? {
-        staleDate ?? updatedAt.map { $0.addingTimeInterval(CP_LIVE_BRAIN_STALE_SECONDS) }
+        let normal = staleDate ?? updatedAt.map { $0.addingTimeInterval(CP_LIVE_BRAIN_STALE_SECONDS) }
+        // An open step goes stale when it runs out (never later than the content itself), so the
+        // activity draws its keys again by itself.
+        guard pendingStep != nil, let stepUntil else { return normal }
+        return normal.map { min($0, stepUntil) } ?? stepUntil
     }
 }
 

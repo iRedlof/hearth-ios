@@ -485,6 +485,8 @@ private struct ThermostatWidgetEntryView: View {
 struct CpEntry: TimelineEntry {
     let date: Date
     let snap: CpSnapshot
+    /// A key's open confirm step, drawn in place of the card until it runs out (`CpPendingConfirm`).
+    var confirm: CpPendingConfirm? = nil
 }
 
 struct CpProvider: TimelineProvider {
@@ -499,10 +501,28 @@ struct CpProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<CpEntry>) -> Void) {
         nonisolated(unsafe) let completion = completion
         Task {
+            if let timeline = await CpProvider.confirmTimeline() { completion(timeline); return }
             let snap = await CpProvider.fetch()
             let entries = [CpEntry(date: .now, snap: snap)] + CpProvider.laterEntries()
             completion(Timeline(entries: entries, policy: .after(CpProvider.nextReload())))
         }
+    }
+
+    /// A key's step is open (`CpPendingConfirmStore`): it is drawn at once, with no ChargePoint or
+    /// Hearth Brain read first, and the card it covered comes back at its expiry; the reload asked
+    /// for then reads the card afresh. A step whose captured target is no longer the kept card's
+    /// (the card changed under it) is closed. Nil when no step is open on the widget.
+    private static func confirmTimeline(now: Date = .now) async -> Timeline<CpEntry>? {
+        #if DEBUG
+        if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return nil }
+        #endif
+        let kept = CpCardSource.keptCard(now: now)
+        guard let step = CpPendingConfirmStore.shown(.widget, now: now, shownOrigin: kept.map(CpCardSource.keyOrigin))
+        else { return nil }
+        let card: CpSnapshot
+        if let kept { card = kept } else { card = await fetch() }
+        return Timeline(entries: [CpEntry(date: now, snap: card, confirm: step), CpEntry(date: step.expiresAt, snap: card)],
+                        policy: .after(step.expiresAt))
     }
 
     /// What the same stored reading says later (an offer run out, a place in line grown old), so
@@ -558,7 +578,10 @@ struct ChargePointWidget: Widget {
     var body: some WidgetConfiguration {
         let configuration = StaticConfiguration(kind: HearthAppGroup.chargePointWidgetKind, provider: CpProvider()) { entry in
             CardStyledContent(beacon: .chargePoint) {
-                ParityWidgetContent(prefix: "chargepoint") { CpBeaconView(entry.snap, drawnFor: entry.date) }
+                ParityWidgetContent(prefix: "chargepoint") {
+                    if let step = entry.confirm { CpConfirmStepView(step: step) }
+                    else { CpBeaconView(entry.snap, drawnFor: entry.date) }
+                }
             }
             // The site, the account and the rail open the ChargePoint details sheet (Android).
             .widgetURL(cpDetailsLink)

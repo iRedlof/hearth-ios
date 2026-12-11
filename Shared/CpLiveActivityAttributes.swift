@@ -1,5 +1,4 @@
 import ActivityKit
-import AppIntents
 import Foundation
 import HearthKit
 
@@ -19,56 +18,7 @@ struct CpLiveActivityAttributes: ActivityAttributes {
 
 // MARK: - Keys
 
-/// The keys run in the app's process (`LiveActivityIntent`), through the same command path as the
-/// widget's keys (`CpWidgetOperation`), which checks the shown origin before anything is sent.
-
-/// Accept asks for Face ID / the passcode first: it commits the person to a charger.
-struct CpLiveAcceptIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource { "Accept ChargePoint offer" }
-    static var isDiscoverable: Bool { false }
-    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
-    @Parameter(title: "Rendered origin", default: "") var origin: String
-
-    init() {}
-    init(origin: String) { self.origin = origin }
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        await CpWidgetOperation.perform("accept", origin: origin, via: .liveActivity)
-        return .result()
-    }
-}
-
-/// Snooze for the standard hour, in place, as the widget's Snooze does.
-struct CpLiveSnoozeIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource { "Snooze ChargePoint offer" }
-    static var isDiscoverable: Bool { false }
-    @Parameter(title: "Rendered origin", default: "") var origin: String
-
-    init() {}
-    init(origin: String) { self.origin = origin }
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        await CpWidgetOperation.perform("snooze", origin: origin, via: .liveActivity)
-        return .result()
-    }
-}
-
-/// Leave the line: offered only when no snooze is left, as on the widget. It gives up the place,
-/// so it asks for an unlock too.
-struct CpLiveLeaveIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource { "Leave ChargePoint waitlist" }
-    static var isDiscoverable: Bool { false }
-    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
-    @Parameter(title: "Rendered origin", default: "") var origin: String
-
-    init() {}
-    init(origin: String) { self.origin = origin }
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        await CpWidgetOperation.perform("leave", origin: origin, via: .liveActivity)
-        return .result()
-    }
-}
+/// The keys run in the app's process (`LiveActivityIntent`): Accept, Snooze and Leave first open
+/// their step in the key row (`CpLiveConfirmOpenIntent`), and only its answer
+/// (`CpConfirmAnswerIntent`) goes through the widget's command path (`CpWidgetOperation`), which
+/// checks the shown origin before anything is sent.

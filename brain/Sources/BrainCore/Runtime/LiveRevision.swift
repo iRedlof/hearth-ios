@@ -30,16 +30,23 @@ struct LiveRevision: Sendable, Equatable {
     /// Home Assistant clock up to a second or so behind the phone's, is still earlier.
     static let bumpLead: TimeInterval = 2
 
+    /// How far after the phone's start (`ceil`) the first push to an activity the phone started is
+    /// stamped: two seconds, so it is strictly later than every confirm step the phone stamped on that
+    /// activity (`cpLiveLocalWrite`: a band from `start + 1` to `start + 1.49`).
+    static let startLead: TimeInterval = 2
+
     /// A new time for the state shown now, as if it had changed: a new activity (its token just
     /// arrived) was stamped by ActivityKit with the phone's clock when it started, and a push with an
     /// alert must never be equal to the phone's update of the same state, so the state is sent with
-    /// a time later than `ceil(now) + bumpLead`, than `startedAt` (the phone's start, by its clock,
-    /// `PushDevice.activityStartedAt`) and than the last time.
+    /// a time no earlier than `ceil(now) + bumpLead` and `ceil(startedAt) + startLead` (the phone's
+    /// start, by its clock, `PushDevice.activityStartedAt`), and later than the last time.
     @discardableResult
     mutating func bump(at now: Date, after startedAt: Date? = nil) -> Date {
         var next = Date(timeIntervalSince1970: now.timeIntervalSince1970.rounded(.up) + Self.bumpLead)
         if let at { next = max(next, at.addingTimeInterval(1)) }
-        if let startedAt { next = max(next, Date(timeIntervalSince1970: startedAt.timeIntervalSince1970.rounded(.up) + 1)) }
+        if let startedAt {
+            next = max(next, Date(timeIntervalSince1970: startedAt.timeIntervalSince1970.rounded(.up) + Self.startLead))
+        }
         at = next
         return next
     }

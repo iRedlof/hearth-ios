@@ -156,6 +156,18 @@ public enum CpBrainCard {
         return feedback?.applied(to: display, now: now) ?? display
     }
 
+    /// The kept answer's card, as `actionable(_:scope:feedback:now:)` draws a fresh read's: for a
+    /// widget entry drawn without reading the brain again (the card a confirm step reverts to).
+    public static func actionable(_ record: CpBrainViewRecord, feedback: CpBrainCommandFeedback?,
+                                  now: Date) -> CpSnapshot {
+        guard record.state != nil, record.display.isBrainCard else { return record.display }
+        var display = record.display
+        display.brainOrigin = CpBrainKeyOrigin(scope: record.scope, target: record.target,
+                                               canStop: record.canStop ?? false,
+                                               stopTarget: record.stopTarget).encoded
+        return feedback?.applied(to: display, now: now) ?? display
+    }
+
     /// The origin a Live Activity drawn from `record` gives its keys; nil for an answer with no
     /// view, or with no offer named (its keys answer an offer, so without one they stay off).
     public static func keyOrigin(_ record: CpBrainViewRecord) -> String? {

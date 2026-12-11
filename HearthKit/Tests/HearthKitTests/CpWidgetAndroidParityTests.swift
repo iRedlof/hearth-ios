@@ -16,8 +16,8 @@ struct CpWidgetKeyRouteTests {
     static var idle: CpSnapshot { card(F.state(.notQueued)) }
 
     static func request(_ route: CpKeyRoute) -> CpConfirmRequest? {
-        guard case .confirm(let url) = route else { return nil }
-        return CpConfirmRequest(url: url)
+        guard case .confirm(let request) = route else { return nil }
+        return request
     }
 
     @Test func aFailedCheckLeavesEveryKeyLive() throws {
@@ -49,7 +49,8 @@ struct CpWidgetKeyRouteTests {
     }
 
     @Test func theKeyLinkCarriesOnlyTheOriginAndTheAutoChange() throws {
-        guard case .confirm(let url) = cpKeyRoute("accept", in: Self.offer, origin: Self.origin) else {
+        guard case .confirm(let request) = cpKeyRoute("accept", in: Self.offer, origin: Self.origin),
+              let url = request.url else {
             Issue.record("not a sheet"); return
         }
         let names = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.map(\.name)
@@ -446,8 +447,8 @@ struct CpBrainAndroidParityTests {
     }
 
     static func request(_ route: CpKeyRoute) -> CpConfirmRequest? {
-        guard case .confirm(let url) = route else { return nil }
-        return CpConfirmRequest(url: url)
+        guard case .confirm(let request) = route else { return nil }
+        return request
     }
 }
 

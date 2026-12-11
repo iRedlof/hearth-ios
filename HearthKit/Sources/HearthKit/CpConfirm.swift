@@ -1,13 +1,14 @@
 import Foundation
 import HearthCore
 
-// The ChargePoint widget's confirm and picker sheets, ported from Android's
-// `ChargePointConfirmActivity`. The widget can't ask, so each key Android confirms opens Hearth on
-// `hearth://chargepoint/<kind>?origin=…`; the sheet asks in Android's words, and only its answer
-// sends the command, with the origin the key was drawn with (the runtime refuses a changed card).
+// The ChargePoint confirm and picker sheets, ported from Android's `ChargePointConfirmActivity`.
+// A widget or Live Activity key Android confirms asks in place, in these words
+// (`CpPendingConfirm`: the in-widget two-step); Hearth still shows them as a sheet for a
+// `hearth://chargepoint/<kind>?origin=…` link. Only an answer sends the command, with the origin the
+// key was drawn with (the runtime refuses a changed card).
 
 /// Which sheet a key opens (Android's `what`).
-public enum CpConfirmKind: String, Sendable, CaseIterable {
+public enum CpConfirmKind: String, Codable, Sendable, CaseIterable {
     case join, auto, accept, snooze, leave, unsnooze, stop
 }
 
@@ -92,13 +93,13 @@ public struct CpConfirmContext: Equatable, Sendable {
 }
 
 /// What an answer sends: a command (`CpWidgetOperation.perform`) or an Auto change (`setAuto`).
-public enum CpConfirmStep: Equatable, Sendable {
+public enum CpConfirmStep: Codable, Equatable, Sendable {
     case perform(String, snoozeMinutes: Int? = nil)
     case setAuto(CpDesiredAutoAction)
 }
 
 /// One answer on the sheet: a confirm button, or one of Join's and Snooze's options.
-public struct CpConfirmChoice: Equatable, Sendable {
+public struct CpConfirmChoice: Codable, Equatable, Sendable {
     public let title: String
     public let detail: String?
     public let step: CpConfirmStep
@@ -112,7 +113,7 @@ public struct CpConfirmChoice: Equatable, Sendable {
 
 /// The sheet, in Android's words: the small line over the title, the question, what it means,
 /// and its answers. `listsChoices`: options to pick (Join, Snooze) rather than one confirm button.
-public struct CpConfirmContent: Equatable, Sendable {
+public struct CpConfirmContent: Codable, Equatable, Sendable {
     public let eyebrow: String
     public let title: String
     public let message: String

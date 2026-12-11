@@ -1,11 +1,12 @@
 import Foundation
 
 /// What one key of the ChargePoint widget does when tapped, as Android's widget wires it
-/// (`ChargePointWidget` keys and `cpConfirmAction`). An iPhone widget can't show a dialog, so a key
-/// Android confirms opens Hearth on the matching sheet (`hearth://chargepoint/<kind>`).
+/// (`ChargePointWidget` keys and `cpConfirmAction`). A key Android confirms asks in the widget
+/// itself: its first tap opens the key's confirm or choice step there (`CpPendingConfirm`), never
+/// the app.
 public enum CpKeyRoute: Equatable, Sendable {
-    /// Hearth's confirm or picker sheet for the key (`CpConfirmRequest`).
-    case confirm(URL)
+    /// The key's confirm or choice step, in Android's words, bound to the origin it was drawn with.
+    case confirm(CpConfirmRequest)
     /// Sent at once, as on Android: ChargePoint's own question answered on the card.
     case command(String)
     /// ChargePoint's own app (`chargepoint://`, by way of Hearth).
@@ -63,7 +64,7 @@ public func cpPrimaryKeyRoute(_ snap: CpSnapshot, origin: String, brainMode: Boo
     }
 }
 
-/// "Join + Auto" beside Join: the Auto pill's own "Start auto-run?" sheet.
+/// "Join + Auto" beside Join: the Auto pill's own "Start auto-run?" step.
 public func cpJoinAutoKeyRoute(_ snap: CpSnapshot, origin: String) -> CpKeyRoute {
     snap.working || origin.isEmpty ? .off : confirm(.auto, origin: origin, autoMode: .join)
 }
@@ -82,6 +83,6 @@ public func cpAutoPillRoute(_ snap: CpSnapshot, origin: String, brainMode: Bool)
 }
 
 private func confirm(_ kind: CpConfirmKind, origin: String, autoMode: CpDesiredAutoAction? = nil) -> CpKeyRoute {
-    guard let url = CpConfirmRequest(kind: kind, origin: origin, autoMode: autoMode)?.url else { return .off }
-    return .confirm(url)
+    guard let request = CpConfirmRequest(kind: kind, origin: origin, autoMode: autoMode) else { return .off }
+    return .confirm(request)
 }
