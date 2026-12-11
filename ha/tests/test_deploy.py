@@ -1,4 +1,5 @@
-"""ha/deploy.sh: finds the add-on share (`addons`, or `local_apps` on newer Home Assistant)."""
+"""ha/deploy.sh: finds the add-on share (`addons`, or `local_apps` on newer Home Assistant) and
+copies both add-ons (production and the sandbox) and the integration."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ import pytest
 HA_DIR = Path(__file__).parent.parent
 DEPLOY = HA_DIR / "deploy.sh"
 ADDON_FILES = {"config.yaml", "DOCS.md", "icon.png"}
+ADDONS = ("hearth_brain", "hearth_brain_sandbox")
 
 
 def run_deploy(volumes: Path) -> subprocess.CompletedProcess[str]:
@@ -31,13 +33,35 @@ def test_deploy_copies_to_whichever_add_on_share_exists(tmp_path: Path, share: s
     result = run_deploy(tmp_path)
 
     assert result.returncode == 0, result.stderr
-    addon = tmp_path / share / "hearth_brain"
-    assert {p.name for p in addon.iterdir()} == ADDON_FILES
+    assert {p.name for p in (tmp_path / share).iterdir()} == set(ADDONS)
+    for name in ADDONS:
+        addon = tmp_path / share / name
+        assert {p.name for p in addon.iterdir()} == ADDON_FILES
+        assert f"{share}/{name}" in result.stdout
     component = tmp_path / "config" / "custom_components" / "hearth_brain"
     assert (component / "manifest.json").is_file()
     assert (component / "translations" / "en.json").is_file()
     assert not list(component.rglob("__pycache__"))
-    assert f"{share}/hearth_brain" in result.stdout
+
+
+def test_deploy_copies_both(tmp_path: Path) -> None:
+    """Each add-on folder gets its own files, and a stale copy is replaced, not merged."""
+    (tmp_path / "addons" / "hearth_brain_sandbox").mkdir(parents=True)
+    (tmp_path / "addons" / "hearth_brain_sandbox" / "stale.txt").write_text("old")
+    (tmp_path / "config").mkdir()
+
+    result = run_deploy(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    for name in ADDONS:
+        for file in ADDON_FILES:
+            copied = tmp_path / "addons" / name / file
+            assert copied.read_bytes() == (HA_DIR / name / file).read_bytes()
+    assert not (tmp_path / "addons" / "hearth_brain_sandbox" / "stale.txt").exists()
+    production = (tmp_path / "addons" / "hearth_brain" / "config.yaml").read_text()
+    sandbox = (tmp_path / "addons" / "hearth_brain_sandbox" / "config.yaml").read_text()
+    assert "slug: hearth_brain\n" in production
+    assert "slug: hearth_brain_sandbox\n" in sandbox
 
 
 def test_deploy_refuses_without_an_add_on_share(tmp_path: Path) -> None:
