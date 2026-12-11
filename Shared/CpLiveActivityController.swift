@@ -29,6 +29,12 @@ enum CpLiveActivityController {
     /// (`syncFromStore`'s app branch). The widget extension never writes or reads it.
     nonisolated(unsafe) static var afterAppSync: (@Sendable () -> Void)?
 
+    /// Set by the app at launch, beside `afterAppSync` and with the same safety: whether the app is
+    /// in the foreground. ActivityKit refuses a start from a prewarmed background launch ("Target
+    /// is not foreground"), so the app's sync only updates or ends there (QA LA-2). Nil reads as
+    /// foreground.
+    nonisolated(unsafe) static var appInForeground: (@Sendable @MainActor () -> Bool)?
+
     /// The activity on screen. Past its stale date (the deadline) it is still the one showing:
     /// it is updated, never doubled by a second start.
     private static var showing: Activity<CpLiveActivityAttributes>? {
@@ -42,8 +48,9 @@ enum CpLiveActivityController {
     /// Hearth's notification.
     static var activityCanAlert: Bool { enabledHere && !inExtension && showing != nil }
 
-    /// Off in the DEBUG harnesses, whose made-up accounts must never put a card on the Lock Screen.
-    private static var enabledHere: Bool {
+    /// Off in the DEBUG harnesses, whose made-up accounts must never put a card on the Lock Screen
+    /// (nor register a push token, `CpPushCenter`).
+    static var enabledHere: Bool {
         #if DEBUG
         if CpSessionStore.fixtureActive || CpSessionStore.demoTransportProvider != nil || CpSessionStore.demoAccountsStored {
             return false
@@ -52,25 +59,53 @@ enum CpLiveActivityController {
         return true
     }
 
-    /// Reads the stored ChargePoint state and brings the activity in line with it.
+    /// Reads the stored ChargePoint state and brings the activity in line with it. One sync at a
+    /// time (`CpLiveSyncGate`): two at once each saw no activity and each started one (QA LA-2).
     static func syncFromStore(now: Date = .now) async {
+        await CpLiveSyncGate.shared.run { await syncNow(now: now) }
+    }
+
+    private static func syncNow(now: Date) async {
         guard enabledHere else {
             CpLiveOfferAlerts.flushAsNotification()
             return
         }
         do {
-            let read = try readStore(now: now)
+            guard case .read(let read) = try source(now: now) else {
+                // Brain mode with no view, an old answer, or a failed read since: never start or
+                // update from it; an activity already showing is marked stale at once, unless the
+                // brain pushed it a newer reading than that answer.
+                await markShowingStale(now: now, unlessNewerThan: brainCachedCheckedAt())
+                CpLiveOfferAlerts.flushAsNotification()
+                return
+            }
             if inExtension {
                 await updateFromExtension(read, now: now)
                 CpLiveOfferAlerts.flushAsNotification()
             } else {
                 await sync(read)
                 afterAppSync?()
+                CpPushHooks.activitiesChanged?()
             }
         } catch {
             log.error("Live Activity not synced, no ChargePoint state: \(error.localizedDescription, privacy: .public)")
             if inExtension { CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .noState, at: now, activitiesSeen: 0)) }
             CpLiveOfferAlerts.flushAsNotification()
+        }
+    }
+
+    /// Where the activity's state comes from. In brain mode Hearth Brain's last answer, as
+    /// `cpLiveBrainStep` allows (never the phone's own store); otherwise the phone's store.
+    private static func source(now: Date) throws -> CpLiveSource {
+        guard CpBrainModeCache.runsChargePoint else { return .read(try readStore(now: now)) }
+        switch cpLiveBrainStep(CpBrainViewCache.current(), now: now) {
+        case .markStale:
+            return .markStale
+        case .follow(let record, let state):
+            // The keys carry Hearth Brain's origin: Accept, Snooze and Leave go to the brain.
+            return .read(CpLiveRead(state: state, origin: CpBrainCard.keyOrigin(record) ?? "",
+                                    accountName: record.display.accountName,
+                                    checkedAt: record.observedAt ?? record.brainNow))
         }
     }
 
@@ -82,13 +117,64 @@ enum CpLiveActivityController {
                           checkedAt: snapshot.reading?.observedAt)
     }
 
+    /// Brain mode just ended: the phone's own store holds only what it read before brain mode, so
+    /// nothing is started or updated from it. An activity showing is marked stale; the next phone
+    /// read's own sync brings it in line.
+    static func markStaleOnLeavingBrainMode(now: Date = .now) async {
+        guard enabledHere else { return }
+        await markShowingStale(now: now, unlessNewerThan: nil)
+    }
+
+    /// An activity arrived (the app's start, or Hearth Brain's by push). In brain mode with a
+    /// cached answer too old to drive it, only the duplicate check runs: that answer must not mark
+    /// the brain's newer push stale. Otherwise the usual sync.
+    static func adoptArrival(now: Date = .now) async {
+        guard enabledHere, !inExtension else { return }
+        let brainMode = CpBrainModeCache.runsChargePoint
+        let drives = cpLiveBrainStep(CpBrainViewCache.current(), now: now) != .markStale
+        switch CpLiveAdoption.onArrival(brainMode: brainMode, cacheDrives: drives) {
+        case .sync: await syncFromStore(now: now)
+        case .endDuplicatesOnly: await endDuplicates()
+        }
+    }
+
+    /// The reading the brain's cached answer holds, as the activity's `checkedAt` would carry it.
+    private static func brainCachedCheckedAt() -> Date? {
+        CpBrainViewCache.current().map { $0.observedAt ?? $0.brainNow }
+    }
+
+    /// Keeps the activity's last content but makes it stale now, so the Lock Screen stops
+    /// presenting it as current. In brain mode (`cachedCheckedAt` from the brain's cached answer)
+    /// content read after that answer came by push and is left alone (`CpLiveAdoption.marksStale`).
+    private static func markShowingStale(now: Date, unlessNewerThan cachedCheckedAt: Date?) async {
+        let seen = Activity<CpLiveActivityAttributes>.activities.count
+        guard let live = showing else {
+            log.notice("Live Activity: old Hearth Brain answer, no activity showing")
+            if inExtension { CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .staleSkipped, at: now, activitiesSeen: seen)) }
+            return
+        }
+        if CpBrainModeCache.runsChargePoint,
+           !CpLiveAdoption.marksStale(shownCheckedAt: live.content.state.checkedAt, cachedCheckedAt: cachedCheckedAt) {
+            log.notice("Live Activity not marked stale: Hearth Brain pushed a newer reading than the cached answer")
+            if inExtension { CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .unchanged, at: now, activitiesSeen: seen)) }
+            return
+        }
+        log.notice("Live Activity marked stale: the brain answer has no view, is old or its last read failed")
+        await live.update(ActivityContent(state: live.content.state, staleDate: now))
+        if inExtension { CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .markedStale, at: now, activitiesSeen: seen)) }
+    }
+
     /// Sends `content`, then reads the store once more: if the other process committed a newer read
     /// meanwhile (its update may have landed first and this one over it), sends that once. No loop.
     private static func update(_ live: Activity<CpLiveActivityAttributes>, with content: CpLiveContent,
                                alert: AlertConfiguration? = nil) async {
         await live.update(ActivityContent(state: content, staleDate: content.staleDate), alertConfiguration: alert)
         let fresh: CpLiveRead
-        do { fresh = try readStore(now: Date()) }
+        do {
+            // The follow-up asks the same guard: a stale brain answer never follows up.
+            guard case .read(let read) = try source(now: Date()) else { return }
+            fresh = read
+        }
         catch {
             log.error("Live Activity follow-up skipped, no ChargePoint state: \(error.localizedDescription, privacy: .public)")
             return
@@ -103,6 +189,9 @@ enum CpLiveActivityController {
     /// The app's path: start, update or end, with the offer alert when one rides on it.
     private static func sync(_ read: CpLiveRead) async {
         let pending = CpLiveOfferAlerts.take()
+        let canStart = await appInForeground?() ?? true
+        if !canStart { log.notice("Live Activity: the app is not in the foreground; no start") }
+        if CpBrainModeCache.runsChargePoint { await endDuplicates() }
         var live = showing
         // A different account is a different activity: the old one goes at once.
         if let current = live, current.attributes.accountName != read.accountName {
@@ -110,8 +199,8 @@ enum CpLiveActivityController {
             live = nil
         }
         let action = cpLiveDecide(read.state, origin: read.origin, current: live?.content.state,
-                                  canStart: true, offerAlert: pending != nil, checkedAt: read.checkedAt)
-        if let showing = cpLiveAlreadyShowingRecord(read.state, current: live?.content.state, canStart: true, at: Date()) {
+                                  canStart: canStart, offerAlert: pending != nil, checkedAt: read.checkedAt)
+        if let showing = cpLiveAlreadyShowingRecord(read.state, current: live?.content.state, canStart: canStart, at: Date()) {
             CpLiveDiagnostics.recordStart(showing)
         }
         if let pending, cpOfferAlertFallsBack(action) { CpNotify.post(title: pending.title, body: pending.body, id: pending.id) }
@@ -161,9 +250,25 @@ enum CpLiveActivityController {
                                                        sentPhase: content.phase, shownPhase: shown))
     }
 
+    /// Brain mode: Hearth Brain may start the activity by push at the moment the app requested
+    /// its own. The one the brain can update is kept (`CpLiveAdoption.duplicates`) and any other
+    /// ends at once, so one shows.
+    private static func endDuplicates() async {
+        let shown = Activity<CpLiveActivityAttributes>.activities.filter { [.active, .stale].contains($0.activityState) }
+        let extra = CpLiveAdoption.duplicates(showing: shown.map {
+            CpLiveAdoption.Shown(id: $0.id, hasPushToken: $0.pushToken != nil, checkedAt: $0.content.state.checkedAt)
+        })
+        guard !extra.isEmpty else { return }
+        log.notice("Live Activity: \(extra.count, privacy: .public) duplicate ended, one kept")
+        for activity in shown where extra.contains(activity.id) {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
+    }
+
     /// Requests a new activity and returns what happened, for Diagnostics. With Live Activities
     /// turned off for Hearth nothing starts; the widget and the notifications still carry the
-    /// waitlist, and the ChargePoint page says how to turn them on.
+    /// waitlist, and the ChargePoint page says how to turn them on. In brain mode it asks for an
+    /// update token, so Hearth Brain can keep it current and end it with Hearth closed.
     @discardableResult
     static func start(_ content: CpLiveContent, accountName: String?) -> CpLiveStartRecord {
         let attempt = { (outcome: CpLiveStartRecord.Outcome, error: String?) in
@@ -174,14 +279,30 @@ enum CpLiveActivityController {
             return attempt(.activitiesOff, nil)
         }
         do {
-            _ = try Activity.request(attributes: CpLiveActivityAttributes(accountName: accountName),
-                                     content: ActivityContent(state: content, staleDate: content.staleDate),
-                                     pushType: nil)
+            try request(content, accountName: accountName,
+                        forPush: CpLiveAdoption.startsForPush(brainMode: CpBrainModeCache.runsChargePoint))
             log.notice("Started the ChargePoint Live Activity (\(content.phase.rawValue, privacy: .public), Auto \(content.autoOn ? "on" : "off", privacy: .public))")
             return attempt(.started, nil)
         } catch {
             log.error("Couldn't start the ChargePoint Live Activity: \(error.localizedDescription, privacy: .public)")
             return attempt(.failed, error.localizedDescription)
+        }
+    }
+
+    /// `forPush`: with an update token; refused (no push entitlement in this build), it starts
+    /// without one rather than not at all, and the brain pushes alerts instead.
+    private static func request(_ content: CpLiveContent, accountName: String?, forPush: Bool) throws {
+        let attributes = CpLiveActivityAttributes(accountName: accountName)
+        let state = ActivityContent(state: content, staleDate: content.staleDate)
+        guard forPush else {
+            _ = try Activity.request(attributes: attributes, content: state, pushType: nil)
+            return
+        }
+        do {
+            _ = try Activity.request(attributes: attributes, content: state, pushType: .token)
+        } catch {
+            log.error("Live Activity for push refused (\(error.localizedDescription, privacy: .public)); starting without")
+            _ = try Activity.request(attributes: attributes, content: state, pushType: nil)
         }
     }
 
@@ -239,6 +360,12 @@ enum CpLiveOfferAlerts {
     static func flushAsNotification() {
         if let pending = take() { CpNotify.post(title: pending.title, body: pending.body, id: pending.id) }
     }
+}
+
+/// The activity's input: a read to follow, or (brain mode) an answer it must not follow.
+private enum CpLiveSource {
+    case read(CpLiveRead)
+    case markStale
 }
 
 /// One stored ChargePoint read, as the activity needs it.

@@ -115,16 +115,23 @@ public struct HaTokens: Sendable, Equatable {
 public struct HaClient: Sendable {
     public let config: HaConfig
     private let tokenProvider: (@Sendable () async throws -> String)?
+    private let auth: HaAuth
     private let transport: @Sendable (URLRequest) async throws -> (Data, URLResponse)
     public init(_ config: HaConfig) {
         self.config = config
         self.tokenProvider = nil
+        self.auth = .shared
         self.transport = { try await URLSession.shared.data(for: $0) }
     }
     /// Internal transport seam verifies the actual service dispatch boundary without real accounts.
     init(_ config: HaConfig, tokenProvider: @escaping @Sendable () async throws -> String,
          transport: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse)) {
-        self.config = config; self.tokenProvider = tokenProvider; self.transport = transport
+        self.config = config; self.tokenProvider = tokenProvider; self.auth = .shared; self.transport = transport
+    }
+    /// Internal seam for the real renewal path: bearer renewal and the 401 `forget()` use `auth`.
+    init(_ config: HaConfig, auth: HaAuth,
+         transport: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse)) {
+        self.config = config; self.tokenProvider = nil; self.auth = auth; self.transport = transport
     }
 
     /// Renders a Home Assistant template (`POST /api/template`); the reply is the raw rendered string.
@@ -161,11 +168,24 @@ public struct HaClient: Sendable {
 
     private func bearer() async throws -> String {
         if let tokenProvider { return try await tokenProvider() }
-        return config.token.isEmpty ? try await HaAuth.shared.accessToken(config) : config.token
+        return config.token.isEmpty ? try await auth.accessToken(config) : config.token
     }
 
     private func request(_ method: String, _ path: String, _ body: Data?,
                          isAuthorized: (@Sendable () -> Bool)? = nil, serviceGate: (any HaServiceGate)? = nil) async throws -> String {
+        let (data, code) = try await send(method, path, body, isAuthorized: isAuthorized, serviceGate: serviceGate)
+        if code == 404 { throw HaError("Not found: check the entity", code: code) }
+        guard (200..<300).contains(code) else { throw HaError("Home Assistant replied \(code)", code: code) }
+        HaContactStore.recordContact(Date())
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    /// One authorised call: bearer (renewed through `HaAuth`), dispatch, and the shared 401 handling
+    /// (forget the bearer, then the Home Assistant sign-in prompt). Any other status is the caller's
+    /// to map: the entity calls above and the Hearth Brain calls (`HaBrain.swift`) read them differently.
+    func send(_ method: String, _ path: String, _ body: Data?,
+              isAuthorized: (@Sendable () -> Bool)? = nil,
+              serviceGate: (any HaServiceGate)? = nil) async throws -> (Data, Int) {
         let token = try await bearer()
         guard let url = URL(string: config.baseUrl.trimmedTrailingSlash + path) else { throw HaError("Bad URL") }
         var req = URLRequest(url: url)
@@ -189,13 +209,10 @@ public struct HaClient: Sendable {
         let (data, resp) = result
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 {
-            await HaAuth.shared.forget()
+            await auth.forget()
             throw HaError(config.isSignedIn ? "Signed out: sign in again" : "Sign-in rejected: check the token", code: code)
         }
-        if code == 404 { throw HaError("Not found: check the entity", code: code) }
-        guard (200..<300).contains(code) else { throw HaError("Home Assistant replied \(code)", code: code) }
-        HaContactStore.recordContact(Date())
-        return String(data: data, encoding: .utf8) ?? ""
+        return (data, code)
     }
 }
 

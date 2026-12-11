@@ -511,6 +511,8 @@ struct CpProvider: TimelineProvider {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return [] }
         #endif
+        // Hearth Brain's view is read fresh each refresh; its countdown ticks by itself.
+        if CpBrainModeCache.runsChargePoint { return [] }
         do {
             let stored = try CpSessionStore.repository().store.snapshot(now: now)
             return try laterDates(stored, after: now).map { CpEntry(date: $0, snap: try stored.displaySnapshot(now: $0)) }
@@ -535,6 +537,10 @@ struct CpProvider: TimelineProvider {
     /// When to ask WidgetKit for the next refresh: auto-run's next action time when there is one,
     /// instead of a flat interval that can miss a two-minute window (`cpNextReload`).
     private static func nextReload(now: Date = .now) -> Date {
+        if CpBrainModeCache.runsChargePoint {
+            // From Hearth Brain's last answer: just past its deadline, else the in-line or idle pace.
+            return CpBrainViewCache.current()?.nextReload(now: now) ?? now.addingTimeInterval(CP_RELOAD_IDLE_SECONDS)
+        }
         do { return try CpSessionStore.repository().store.snapshot(now: now).nextReload(now: now) }
         catch { return now.addingTimeInterval(CP_RELOAD_IDLE_SECONDS) }   // no stored state: idle pace
     }
@@ -554,6 +560,8 @@ struct ChargePointWidget: Widget {
             CardStyledContent(beacon: .chargePoint) {
                 ParityWidgetContent(prefix: "chargepoint") { CpBeaconView(entry.snap, drawnFor: entry.date) }
             }
+            // The site, the account and the rail open the ChargePoint details sheet (Android).
+            .widgetURL(cpDetailsLink)
         }
         .configurationDisplayName("ChargePoint")
         .description("Your ChargePoint site, waitlist, and charging at a glance.")

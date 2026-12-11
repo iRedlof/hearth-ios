@@ -16,6 +16,7 @@ final class CpReplyTap: @unchecked Sendable {
     private var handedOver = false
 
     var reply: (data: Data, response: HTTPURLResponse)? { lock.withLock { recorded } }
+
     /// Whether the request was handed to the transport. False only when it provably never left
     /// (it could not be built): an action with no reply is then refused, never uncertain
     /// (`CpActionDelivery.neverLeft`).
@@ -51,9 +52,10 @@ struct CpRead: Sendable {
     /// The place in line (ruling R13): read only while the map shows the owner in line.
     static let placeInLine = CpRead(host: .account, name: "place in line") { try await $0.inlineStatus() }
     /// The offer's snoozes left (the snooze preflight): a portal-host read keyed by the offer token,
-    /// which is never recorded.
-    static func snoozeDetail(offerToken: String) -> CpRead {
-        CpRead(host: .portal, name: "snooze detail") { try await $0.snoozeDetail(offerToken: offerToken) }
+    /// which is never recorded. `encodedToken` is the token made a path segment
+    /// (`cpTokenPathSegment`: as ChargePoint gave it, as Android sends it).
+    static func snoozeDetail(encodedToken: String) -> CpRead {
+        CpRead(host: .portal, name: "snooze detail") { try await $0.snoozeDetail(offerToken: encodedToken) }
     }
     /// A live charging session's numbers (power, energy, time): read with each map read while
     /// ChargePoint shows a session, as the iPhone does.

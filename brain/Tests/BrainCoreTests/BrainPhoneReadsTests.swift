@@ -153,11 +153,14 @@ import Testing
 
     // MARK: - Plug counts
 
-    @Test func plugCountsAreReadOnlyWhileARunIsActive() async throws {
+    /// Idle (signed in, a saved site, no run), the brain never polls the plug counts: they are
+    /// read only when asked (`checkPlugs`).
+    @Test func idleReadsNoPlugCountsByItself() async throws {
         let phase = try S.phase("not-queued")
         let stub = S.stub(phase)
         let h = try await S.prepare(phase, stub: stub, run: false)
         defer { h.cleanup() }
+        await h.runFor(30 * 60)
         #expect(stub.count(.stations) == 1, "the search only")
         let phone = try #require(await h.runtime.snapshot().phone)
         #expect(phone.state.now == nil)
@@ -202,7 +205,7 @@ import Testing
         #expect(!noCharger.matches(offer), "null deviceId means no charger, not unchecked")
         let unchecked = try #require(APIInput.commandTarget(["phase": "ACCEPT_PENDING", "stationIds": [101, 102]],
                                                             kind: .accept).value)
-        #expect(unchecked.matches(offer), "a left-out deviceId (an older client) is not checked")
+        #expect(unchecked.matches(offer), "a deviceId left out inside a target is not checked")
         let same: [String: Any] = ["phase": "ACCEPT_PENDING", "stationIds": [101, 102], "deviceId": 102,
                                    "port": 1, "startMs": S.start * 1000]
         #expect(try #require(APIInput.commandTarget(same, kind: .accept).value).matches(offer))
@@ -224,7 +227,7 @@ import Testing
         let charging = try await S.serve(try S.phase("charging"))
         let chargingObject = try #require(try JSONSerialization.jsonObject(with: Data(charging.json.utf8))
             as? [String: Any])
-        #expect(chargingObject["target"] is NSNull, "a session is not a queue entry")
+        #expect(chargingObject["target"] is NSNull, "a session is not a queue entry (stop has its own stopTarget)")
     }
 
     @Test func aTargetMustNameAChargerPart() {

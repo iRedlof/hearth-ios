@@ -5,6 +5,8 @@ import HearthKit
 
 @main
 struct HearthApp: App {
+    /// The push token and what a Hearth Brain alert does (`CpPushCenter`).
+    @UIApplicationDelegateAdaptor(HearthAppDelegate.self) private var appDelegate
     #if DEBUG
     private let probeSelection: CarRouteProbeSelection
     #endif
@@ -23,6 +25,8 @@ struct HearthApp: App {
            Self.settingsFixture() == nil,
            ProcessInfo.processInfo.arguments.contains("-parityLive") { ParityCatalog.deactivateWidget() }
         #endif
+        // After the DEBUG harnesses are decided: they never collect a push token.
+        CpPushCenter.install()
     }
     var body: some Scene {
         WindowGroup {
@@ -97,6 +101,13 @@ struct HearthApp: App {
         if args.contains("-cpPage") { return .cpConnected }
         if args.contains("-cpPageNotSetUp") { return .cpNotSetUp }
         if args.contains("-cpAlerts") { return .cpAlerts }
+        // `-cpPageBrain <on|rejected|unreachable|notAllowed>`: the page while Hearth Brain runs ChargePoint.
+        if let i = args.firstIndex(of: "-cpPageBrain"), i + 1 < args.count { return .cpBrain(args[i + 1]) }
+        // `-cpPageBrainLate <afterProbe|afterRead|checking|hungProbe>`: the page opened on its sign-in
+        // route while the brain probe decides (MockCpBrainLateRuntime).
+        if let i = args.firstIndex(of: "-cpPageBrainLate"), i + 1 < args.count { return .cpBrainLate(args[i + 1]) }
+        // `-connectionsBrain`: Home's Connections row in each brain state, stacked.
+        if args.contains("-connectionsBrain") { return .connectionsBrain }
         return nil
     }
     #endif
@@ -118,6 +129,7 @@ struct ContentView: View {
     @ObservedObject private var climateGate = ClimateGate.shared
     @ObservedObject private var garageGate = GarageGate.shared
     @ObservedObject private var cpSetup = CpSetupGate.shared
+    @ObservedObject private var cpPage = CpPageRequest.shared
     @ObservedObject private var haSetup = HaSetupGate.shared
     @ObservedObject private var carReadings = CarReadingsGate.shared
     @State private var presentedSheet: HearthSheet?
@@ -169,6 +181,14 @@ struct ContentView: View {
             retireThermostat()
             presentedSheet = .chargePointPage(route, UUID())
         }
+        .onChange(of: cpPage.request, initial: true) {
+            // A tap on a Hearth Brain alert: the ChargePoint page.
+            guard cpPage.request != nil else { return }
+            cpPage.request = nil
+            guard !inertTabs else { return }
+            retireThermostat()
+            presentedSheet = .chargePointPage(nil, UUID())
+        }
         .onChange(of: carReadings.request, initial: true) {
             guard let request = carReadings.request else { return }
             carReadings.request = nil
@@ -178,6 +198,22 @@ struct ContentView: View {
             // "Open app" on a ChargePoint widget or Live Activity: hand it on to ChargePoint.
             if let targets = cpExternalOpenTargets(for: url) {
                 openFirst(targets)
+                return
+            }
+            // A ChargePoint widget key Android confirms: its confirm or picker sheet.
+            if let request = CpConfirmRequest(url: url) {
+                presentChargePointConfirm(request)
+                return
+            }
+            // The ChargePoint card's own tap: its details sheet.
+            if cpIsDetailsLink(url) {
+                retireThermostat()
+                presentedSheet = .chargePointDetails(UUID())
+                return
+            }
+            // "Open Hearth Brain" on a ChargePoint card: Home Assistant's Hearth Brain page.
+            if cpIsBrainPageLink(url) {
+                if let page = HaConfigStore.load().flatMap({ cpBrainPageURL(baseUrl: $0.baseUrl) }) { openFirst([page]) }
                 return
             }
             if let destination = thermostatDestination(from: url) {
@@ -207,7 +243,9 @@ struct ContentView: View {
             if let sheet = presentedSheet, case .thermostat = sheet { return }
             thermostatModel?.close(); thermostatModel = nil; thermostatAdmission.close()
         }
-        .onChange(of: scenePhase) { _, newPhase in
+        // `initial`: a cold launch already active runs this once on appear; one still inactive runs
+        // it when it turns active. Either way once per launch (QA M2: no second appear-time ask).
+        .onChange(of: scenePhase, initial: true) { _, newPhase in
             guard !inertTabs else { return }
             // Leaving the app: ask iOS to bring ChargePoint back at auto-run's next action time.
             if newPhase == .background { CpBackgroundRefresh.schedule() }
@@ -215,6 +253,15 @@ struct ContentView: View {
             // First: the Live Activity from the freshest stored state, so opening Hearth fixes a
             // stale one at once (the widget extension may have read since the app last ran).
             Task { await CpLiveActivityController.syncFromStore() }
+            // Whether Hearth Brain runs ChargePoint here: re-asked on every return to the app; then,
+            // in brain mode, the plug counts when missing or older than 2 minutes, and always one
+            // brain read that redraws Home and the Live Activity (QA F13).
+            Task {
+                await CpBrainModeCache.refresh()
+                // Brain mode: Hearth Brain is told where to push, when anything changed.
+                CpPushCenter.refresh()
+                await CpBrainPlugRefresh.foreground()
+            }
             HouseScheduler.refreshScheduleIfNeeded()
         }
         #if DEBUG
@@ -223,12 +270,6 @@ struct ContentView: View {
             if let config { DemoHousePickerHost(picker: picker, config: config) }
         }
         #endif
-        .onAppear {
-            if !inertTabs {
-                Task { await CpLiveActivityController.syncFromStore() }
-                HouseScheduler.refreshScheduleIfNeeded()
-            }
-        }
         .sheet(item: $presentedSheet) { sheet in
             switch sheet {
             case .reconnect(_, let original):
@@ -320,6 +361,26 @@ struct ContentView: View {
                             guard presentedSheet?.id == sheet.id else { return }
                             presentedSheet = nil
                         }
+                }
+                .id(sheet.id)
+            case .chargePointConfirm(let request, let content, _):
+                CpConfirmSheet(content: content) { step in
+                    guard presentedSheet?.id == sheet.id else { return }
+                    presentedSheet = nil
+                    guard let step, !inertTabs else { return }
+                    Task { await CpCardSource.send(step, origin: request.origin) }
+                }
+                .id(sheet.id)
+            case .chargePointDetails(_):
+                NavigationStack {
+                    CpDetailsSheet(card: inertTabs ? nil : CpCardSource.current()) {
+                        guard presentedSheet?.id == sheet.id else { return }
+                        presentedSheet = .chargePointPage(nil, UUID())
+                    }
+                    .hearthCloseButton {
+                        guard presentedSheet?.id == sheet.id else { return }
+                        presentedSheet = nil
+                    }
                 }
                 .id(sheet.id)
             case .widgetPage(let kind, _):
@@ -435,6 +496,14 @@ struct ContentView: View {
                 .interactiveDismissDisabled()
             }
         }
+    }
+
+    /// A widget key's sheet, in Android's words for the card as it stands now.
+    private func presentChargePointConfirm(_ request: CpConfirmRequest) {
+        let card = inertTabs ? nil : CpCardSource.current()
+        let content = cpConfirmContent(request, context: CpCardSource.confirmContext(card), now: Date())
+        retireThermostat()
+        presentedSheet = .chargePointConfirm(request, content, UUID())
     }
 
     /// URL delivery remains local to this scene; compatible intent delivery shares this sink.
@@ -621,6 +690,17 @@ struct ContentView: View {
             presentedSheet = .routines(UUID())
         } else if args.contains("-houseConfirm") {
             presentedSheet = .houseConfirm(UUID())
+        } else if let index = args.firstIndex(of: "-cpConfirm"), index + 1 < args.count {
+            // Render harness: `-cpConfirm <kind>[:<auto mode>]`, a widget key's sheet over a fixed
+            // site; its answer sends nothing (the fixture origin matches no card).
+            let parts = args[index + 1].split(separator: ":").map(String.init)
+            if let kind = CpConfirmKind(rawValue: parts[0]),
+               let request = CpConfirmRequest(kind: kind, origin: "render-fixture",
+                                              autoMode: parts.count > 1 ? CpDesiredAutoAction(rawValue: parts[1]) : nil) {
+                let context = CpConfirmContext(site: "Amazon Day 1", address: "2121 7th Ave, Seattle, WA",
+                                               chargers: 43, snoozesLeft: 1, autoArmed: false, charger: "SEA41-29")
+                presentedSheet = .chargePointConfirm(request, cpConfirmContent(request, context: context, now: Date()), UUID())
+            }
         } else if args.contains("-devicePicks") {
             presentedSheet = .devicePicks(UUID())
         } else if DemoHouse.isActive {
@@ -655,6 +735,8 @@ private enum HearthSheet: Identifiable {
     case thermostatReconnect(ThermostatRecoveryReturn)
     case homeAssistantPage(UUID)
     case chargePointPage(CpSetupRoute?, UUID)
+    case chargePointConfirm(CpConfirmRequest, CpConfirmContent, UUID)
+    case chargePointDetails(UUID)
     case widgetPage(HomeWidgetKind, UUID)
     case addWidgetGallery(UUID)
     case cardStylePage(HomeWidgetKind?, UUID)
@@ -674,6 +756,8 @@ private enum HearthSheet: Identifiable {
         case .thermostatReconnect(let returning): "thermostatReconnect:\(returning.transitionID)"
         case .homeAssistantPage(let id): "homeAssistantPage:\(id)"
         case .chargePointPage(_, let id): "chargePointPage:\(id)"
+        case .chargePointConfirm(let request, _, let id): "chargePointConfirm:\(request.kind.rawValue):\(id)"
+        case .chargePointDetails(let id): "chargePointDetails:\(id)"
         case .widgetPage(let kind, let id): "widgetPage:\(kind.rawValue):\(id)"
         case .addWidgetGallery(let id): "addWidgetGallery:\(id)"
         case .cardStylePage(let kind, let id): "cardStylePage:\(kind?.rawValue ?? "global"):\(id)"
@@ -737,6 +821,9 @@ private enum HomePreviewCase {
 
 private enum Phase3PageCase {
     case haConnected, haNeedsSignIn, cpConnected, cpNotSetUp, cpAlerts
+    case cpBrain(String)
+    case cpBrainLate(String)
+    case connectionsBrain
 }
 
 /// DEBUG-only fixture for rendering HomeView states without signing in.
@@ -785,6 +872,12 @@ private struct Phase3PageFixture: View {
                 ChargePointPage(initialRoute: nil, runtime: MockPhase3RuntimeNotSetUp())
             case .cpAlerts:
                 ChargePointAlertsPage(runtime: MockPhase3Runtime())
+            case .cpBrain(let state):
+                ChargePointPage(initialRoute: nil, runtime: MockCpBrainRuntime(state: state))
+            case .cpBrainLate(let when):
+                ChargePointPage(initialRoute: .signin, runtime: MockCpBrainLateRuntime(mode: .init(rawValue: when) ?? .afterProbe))
+            case .connectionsBrain:
+                CpBrainConnectionsFixture()
             }
         }
     }
@@ -888,7 +981,7 @@ private final class MockPhase3RuntimeNotSetUp: SettingsRuntime {
 
 /// Opens the first link another app accepts: ChargePoint's app, else its App Store page.
 @MainActor
-private func openFirst(_ urls: [URL]) {
+func openFirst(_ urls: [URL]) {
     guard let url = urls.first else { return }
     UIApplication.shared.open(url, options: [:]) { opened in
         if !opened { Task { @MainActor in openFirst(Array(urls.dropFirst())) } }

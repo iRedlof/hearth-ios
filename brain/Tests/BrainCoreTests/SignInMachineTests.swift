@@ -115,22 +115,24 @@ private let rejectedAlert = "Sign-in rejected — update the password"
         ])
     }
 
+    /// A DataDome block is its own reason, and holds instead of laddering (`SignInBlockHoldTests`);
+    /// the third failure in a row still alerts once.
     @Test func blockedIsItsOwnReason() {
         var machine = SignInMachine(hasCredentials: true)
         let a1 = started(machine.signInNow(at: t0))
 
-        #expect(machine.result(.blocked, attempt: a1, at: t0) == .signInAt(t0 + 20))
+        #expect(machine.result(.blocked, attempt: a1, at: t0) == .signInAt(t0 + 3600))
         #expect(machine.health == .blocked)
-        let t1 = t0 + 20
+        let t1 = t0 + 3600
         let a2 = started(machine.scheduledSignInDue(at: t1))
         #expect(machine.health == .blocked)
-        #expect(machine.result(.blocked, attempt: a2, at: t1) == .signInAt(t1 + 90))
-        let t2 = t1 + 90
+        #expect(machine.result(.blocked, attempt: a2, at: t1) == .signInAt(t1 + 7200))
+        let t2 = t1 + 7200
         let a3 = started(machine.scheduledSignInDue(at: t2))
-        #expect(machine.result(.blocked, attempt: a3, at: t2) == .alertAndSignInAt(failingAlert, t2 + 600))
+        #expect(machine.result(.blocked, attempt: a3, at: t2) == .alertAndSignInAt(failingAlert, t2 + 14400))
         #expect(machine.health == .blocked)
         let blockedLogin = BrainEvent.login(ok: false, reason: "blocked by DataDome")
-        #expect(machine.drainPending() == [blockedLogin, blockedLogin, blockedLogin])
+        #expect(machine.drainPending().filter { $0 == blockedLogin }.count == 3)
     }
 
     @Test func successRecordsLoginAndSessionStart() {

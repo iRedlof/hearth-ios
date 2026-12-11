@@ -119,11 +119,16 @@ extension BrainRuntime {
             await log.info("The saved credentials can be read again")
         }
         saved = loaded.credentials
-        // The kept session is the old details' account: it ends before anything else can use it,
-        // during a hold too (the end of the hold signs in with the new ones). Its phone view goes
-        // with it: the new account shows nothing until its own first map read.
-        await dropSessionOfOldCredentials()
-        await resetAccount()
+        // The same saved credentials the machine already has (a file unreadable at boot, read
+        // again): nothing changed, so nothing is dropped; `reconcile` resumes.
+        let unchanged = loaded.credentials != nil && loaded.revision == signInState?.credentialsRevision
+        if !unchanged {
+            // The kept session is the old details' account: it ends before anything else can use
+            // it, during a hold too (the end of the hold signs in with the new ones). Its phone
+            // view goes with it: the new account shows nothing until its own first map read.
+            await dropSessionOfOldCredentials()
+            await resetAccount(.credentialsChanged)
+        }
         guard signInState != nil, signInState?.holdUntil == nil else { return }
         await reconcile(at: now, revision: loaded.revision)
     }
@@ -146,7 +151,8 @@ extension BrainRuntime {
     /// goes with it: the waitlist shown, Auto's last reading and per-offer memory, the phone view,
     /// and the run (run.json is not tied to an account, so an armed run would let Auto answer the
     /// next account's offers). Called when new credentials are applied (at boot too) and on Forget.
-    func resetAccount() async {
+    func resetAccount(_ why: SessionEndReason) async {
+        await record(.sessionEnded(reason: why), at: clock.now())
         spot = nil
         auto.forgetAccount()
         phone = PhoneTrack()
@@ -177,7 +183,7 @@ extension BrainRuntime {
         try await credentials.forget()
         saved = nil
         session = .empty
-        await resetAccount()
+        await resetAccount(.forgotten)
         clearSignInAlert()
         do {
             try await landed("session.json") {
@@ -247,7 +253,12 @@ extension BrainRuntime {
             return (report.adopted, report.adopted ? "Signed in"
                 : Self.describe(report.result, adopted: false, ms: report.ms))
         case .signInAt(let date):
-            return (false, "\(SignInPolicy.cappedNote); next try at \(localTime(date))")
+            guard let machine = signInState?.machine, machine.heldUntil(at: now) != nil else {
+                return (false, "\(SignInPolicy.cappedNote); next try at \(localTime(date))")
+            }
+            let from = machine.ownerOverrideFrom(at: now).flatMap { $0 > now ? $0 : nil }
+            return (false, "\(Self.heldNote); next try at \(localTime(date))"
+                + (from.map { ". Sign in now works from \(localTime($0))" } ?? ""))
         case .none:
             // The machine refuses only for these two reasons (`SignInMachine.signInNow`).
             return (false, signInState?.machine.health == .noCredentials
@@ -257,7 +268,11 @@ extension BrainRuntime {
         }
     }
 
+    /// "Sign in now" during a DataDome hold (`BlockHold`).
+    static let heldNote = "Sign-in held after a DataDome block"
+
+    /// "1:02 AM" in the brain's time zone: how every owner-facing note says a time, never ISO.
     func localTime(_ date: Date) -> String {
-        Date.ISO8601FormatStyle(timeZone: config.timeZone).format(date)
+        ActionAlerts.clockTime(date, in: config.timeZone)
     }
 }

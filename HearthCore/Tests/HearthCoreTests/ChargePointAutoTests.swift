@@ -39,6 +39,30 @@ final class ChargePointAutoTests: XCTestCase {
         XCTAssertEqual(decide(used, "PENDING_PLUG_IN", now + 60_000, 1, false),
                        .alert(.driveNow, CpRun(armed: true, snoozeUsed: true, drivePushed: true, startedAt: 1000)))
     }
+    // Android ChargePointWorkflowGapsTest: "an unknown hold count still snoozes since admission
+    // re-reads it, only a known 0 skips it" (cpAutoDecide's `snoozesLeft != 0`).
+    func testUnknownHoldCountStillSnoozesOnlyAKnownZeroSkipsIt() {
+        let snoozed = CpRun(armed: true, snoozeUsed: true, startedAt: 1000)
+        XCTAssertEqual(decide(armed, "PENDING_PLUG_IN", now + 60_000, nil, false), .snooze(snoozed))
+        XCTAssertEqual(decide(armed, "DIB_PENDING_PLUG_IN", now + 60_000, nil, false), .snooze(snoozed))
+        XCTAssertEqual(decide(armed, "PENDING_PLUG_IN", now + 600_000, nil, false), .wakeAt(now + 600_000 - m))
+        XCTAssertEqual(decide(armed, "PENDING_PLUG_IN", now + 60_000, 0, false),
+                       .alert(.driveNow, CpRun(armed: true, drivePushed: true, startedAt: 1000)))
+    }
+    // Android ChargePointWorkflowGapsTest: "a spent pass skips the held snooze and sends Drive now
+    // even when ChargePoint still says 1" — and an unknown count does not bring it back either.
+    func testSpentPassSkipsTheHeldSnoozeWhateverTheCount() {
+        let spent = CpRun(armed: true, snoozeUsed: true, startedAt: 1000)
+        let told = CpRun(armed: true, snoozeUsed: true, drivePushed: true, startedAt: 1000)
+        XCTAssertEqual(decide(spent, "PENDING_PLUG_IN", now + 600_000, 1, false), .alert(.driveNow, told))
+        XCTAssertEqual(decide(spent, "PENDING_PLUG_IN", now + 600_000, nil, false), .alert(.driveNow, told))
+    }
+    // Android ChargePointWorkflowGapsTest: "after Drive now no snooze is ever sent for the hold".
+    func testAfterDriveNowNoSnoozeIsEverSentForTheHold() {
+        let drove = CpRun(armed: true, drivePushed: true, startedAt: 1000)
+        XCTAssertEqual(decide(drove, "PENDING_PLUG_IN", now + 60_000, 1, false), .idle)
+        XCTAssertEqual(decide(drove, "PENDING_PLUG_IN", now + 60_000, nil, false), .idle)
+    }
     // 10
     func testOtherStatesIdle() {
         for s in ["PASS", "WAITING", "PENDING", "", "UNKNOWN"] {

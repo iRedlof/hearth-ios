@@ -19,8 +19,9 @@ public enum ReadPolicy {
     public static let mapBackoffLimit: TimeInterval = 3600
 
     /// A session younger than this is "new": a 401 on it means the host refuses even a fresh
-    /// sign-in, so signing in again would only burn the hourly cap (ruling R15).
-    public static let freshSession: TimeInterval = 120
+    /// sign-in, so signing in again would only burn the hourly cap (ruling R15) and, as on
+    /// 2026-12-10, trip DataDome. Reads back off and actions fail instead (`newSessionRefused`).
+    public static let freshSession: TimeInterval = 300
 
     /// The map period after `refusals` new sessions in a row were refused: 10, 20, 40, then 60 min.
     /// The account-host reads back off on the same steps (final review MINOR 4).

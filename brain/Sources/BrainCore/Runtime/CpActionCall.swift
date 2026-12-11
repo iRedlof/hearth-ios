@@ -13,6 +13,9 @@ struct CpActionCall: Sendable {
     /// The secret-free name stored in events and shown in request steps.
     let name: String
     let send: @Sendable (CpClient) async throws -> Void
+    /// A request sent as it is instead of through `CpClient` (stop: its acknowledgement is polled
+    /// apart, outside the gate). Built from the session token.
+    var raw: (@Sendable (String) throws -> URLRequest)? = nil
 
     /// Join at the saved location, with `cpJoinBody(location)` exactly as the iPhone sends it.
     static func join(_ location: CpLocation) -> CpActionCall {
@@ -27,11 +30,19 @@ struct CpActionCall: Sendable {
         CpActionCall(action: .snooze, host: .portal, name: "snooze") { try await $0.snooze(seconds: seconds) }
     }
 
-    /// Still here (`yes`) or Done, for the offer's token. `fault`: a CHARGING_FAULT prompt.
-    static func answer(still: Bool, token: String, fault: Bool) -> CpActionCall {
+    /// Still here (`yes`) or Done, for the offer's token already made a path segment
+    /// (HearthCore's `cpTokenPathSegment`). `fault`: a CHARGING_FAULT prompt.
+    static func answer(still: Bool, encodedToken: String, fault: Bool) -> CpActionCall {
         CpActionCall(action: still ? .still : .done, host: .portal, name: still ? "still here" : "done") {
-            try await $0.answerStill(yes: still, token: token, fault: fault)
+            try await $0.answerStill(yes: still, token: encodedToken, fault: fault)
         }
+    }
+
+    /// Stop the session, as the iPhone's owned stop sends it (`sessionId` and the device data; no
+    /// charger or port). Its acknowledgement is polled apart (`BrainRuntime.awaitStopAck`).
+    static func stop(sessionId: Int64, udid: String) -> CpActionCall {
+        CpActionCall(action: .stop, host: .account, name: "stop", send: { _ in },
+                     raw: { token in try StopAck.stopRequest(sessionId: sessionId, udid: udid, token: token) })
     }
 
     /// The host `action` goes to.
@@ -45,7 +56,7 @@ struct CpActionCall: Sendable {
     /// The call for `action` against the preflight's `identity`; nil when it cannot be built
     /// (still/done with no usable token, or an action the brain does not send).
     static func make(_ action: CpOwnedAction, identity: CpObservedIdentity, location: CpLocation?,
-                     snoozeSeconds: Int) -> CpActionCall? {
+                     snoozeSeconds: Int, udid: String) -> CpActionCall? {
         switch action {
         case .join: return location.map(join)
         case .leave: return leave
@@ -53,18 +64,11 @@ struct CpActionCall: Sendable {
         case .snooze: return snooze(seconds: snoozeSeconds)
         case .unsnooze: return unsnooze
         case .still, .done:
-            guard let token = identity.token, isPathSafe(token) else { return nil }
-            return answer(still: action == .still, token: token, fault: identity.phase == "CHARGING_FAULT")
-        case .stop, .resume, .legacy: return nil
+            guard let token = identity.token.flatMap(cpTokenPathSegment) else { return nil }
+            return answer(still: action == .still, encodedToken: token, fault: identity.phase == "CHARGING_FAULT")
+        case .stop: return identity.sessionID.map { stop(sessionId: $0, udid: udid) }
+        case .resume, .legacy: return nil
         }
-    }
-
-    /// A token `CpClient` can put in a URL path unchanged: only unreserved characters, so the
-    /// request is the one the iPhone sends (it percent-encodes; these need none).
-    static func isPathSafe(_ token: String) -> Bool {
-        let unreserved = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_.~"))
-        return (1...512).contains(token.count)
-            && token.unicodeScalars.allSatisfy { $0.isASCII && unreserved.contains($0) }
     }
 }
 
@@ -92,7 +96,7 @@ enum ActionNotes {
     static let watchOnly = "Watch-only is on; nothing was sent to ChargePoint"
     static let notSignedIn = "Not signed in to ChargePoint"
     static let noLocation = "No location is saved; pick one first"
-    static let badMinutes = "Snooze takes 15, 30 or 60 minutes"
+    static let badMinutes = "Snooze takes 10, 15, 30 or 60 minutes"
     static let notAction = "This command is not available yet"
     static let noLiveEntry = "No live waitlist entry"
     static let unusableReply = "Not sent — ChargePoint's reply wasn't usable"
@@ -101,10 +105,17 @@ enum ActionNotes {
     static let uncertain = CP_ACTION_UNCERTAIN
     /// The target the owner was shown is not what ChargePoint shows now.
     static let offerChanged = "The offer changed — check again"
+    static let sessionChanged = "The charging session changed — check again"
     /// Auto's step gave way to an owner command received while it was being checked.
     static let ownerFirst = "An owner command came first; nothing was sent"
     /// New credentials are saved but not yet signed in with: the session is the old account's.
     static let newCredentials = "Signing in with the new ChargePoint details — try again in a moment"
+
+    /// The account host refused a brand-new session: no sign-in is made for the action.
+    /// `time` is the local short time the brain tries again ("9:10 AM").
+    static func refusingNewSessions(tryAgainAt time: String) -> String {
+        "ChargePoint is refusing new sessions; the brain will try again at \(time)"
+    }
 
     /// When the preflight read does not permit the action.
     static func notOpen(_ action: CpOwnedAction) -> String {
@@ -127,7 +138,8 @@ enum ActionNotes {
         case .unsnooze: "Rejoined the waitlist"
         case .still: "Told ChargePoint you're still here"
         case .done: "Told ChargePoint you're done"
-        case .stop, .resume, .legacy: "Done"
+        case .stop: "Stopped charging"
+        case .resume, .legacy: "Done"
         }
     }
 }

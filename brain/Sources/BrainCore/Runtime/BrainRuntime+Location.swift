@@ -14,6 +14,8 @@ public enum LocationSearch: Sendable, Equatable {
     case busy
     /// `LocationPolicy.maxSearches` searches in the last minute.
     case tooMany
+    /// The public map is held back: a DataDome back-off, or the hourly budget is spent.
+    case limited
 }
 
 /// A settings change from `PUT /v1/settings`: any of the location, the accept mode and the
@@ -82,7 +84,12 @@ extension BrainRuntime {
             searches = admitted
         }
         defer { searches = searches.finished() }
-        guard let stations = await readPublicStations(cpBounds(lat: lat, lon: lon)) else { return .unavailable }
+        let stations: [CpStation]
+        switch await publicStations(cpBounds(lat: lat, lon: lon), owners: true) {
+        case .stations(let found): stations = found
+        case .heldBack: return .limited
+        case .blocked, .failed: return .unavailable
+        }
         let sites = cpLocations(stations)
         let usable = sites.filter { LocationPolicy.problem($0) == nil }
         if usable.count < sites.count {
@@ -100,21 +107,37 @@ extension BrainRuntime {
         stationsCallHook = hook
     }
 
+    /// How one public stations call went: its stations, a block (DataDome or a 429), nothing
+    /// usable, or no call at all (`heldBack`: a block's back-off, or the owner's hourly budget).
+    enum PublicStationsRead: Sendable { case stations([CpStation]), blocked, failed, heldBack }
+
     /// One public stations call through the brain's transport (never a cookie: the request sets
-    /// none and the transport keeps none). Nil unless ChargePoint answered with a station list;
-    /// a 401 here is not a lapse (there is no session to lapse), and the reply's cookies are not
-    /// kept.
-    private func readPublicStations(_ bounds: CpBounds) async -> [CpStation]? {
-        if case .stations(let stations) = await publicStations(bounds) { return stations }
-        return nil
+    /// none and the transport keeps none), under the public map's guard (`PublicMapGuard`): none
+    /// is made during a block's back-off, and an owner's call (`owners`: checkPlugs, the location
+    /// search) is made only within the hourly budget. A 401 here is not a lapse (there is no
+    /// session to lapse), and the reply's cookies are not kept.
+    func publicStations(_ bounds: CpBounds, owners: Bool = false) async -> PublicStationsRead {
+        let what = "map host · \(LocationPolicy.callName)"
+        let now = clock.now()
+        if publicMap.backingOff(at: now) {
+            await log.info("\(what): not called; ChargePoint's public map is backing off after a block")
+            return .heldBack
+        }
+        if owners, publicMap.budgetSpent(at: now) {
+            await log.info("\(what): not called; \(PublicMapPolicy.hourlyCalls) calls in the last hour")
+            return .heldBack
+        }
+        if owners { publicMap = publicMap.spending(at: now) }
+        let read = await callPublicStations(bounds, what: what)
+        switch read {
+        case .stations: publicMap = publicMap.after(.good, at: clock.now())
+        case .blocked: publicMap = publicMap.after(.blocked, at: clock.now())
+        case .failed, .heldBack: break
+        }
+        return read
     }
 
-    /// How one public stations call went: its stations, a DataDome block, or nothing usable.
-    enum PublicStationsRead: Sendable { case stations([CpStation]), blocked, failed }
-
-    /// The public stations call behind `readPublicStations`, telling a DataDome block apart.
-    func publicStations(_ bounds: CpBounds) async -> PublicStationsRead {
-        let what = "map host · \(LocationPolicy.callName)"
+    private func callPublicStations(_ bounds: CpBounds, what: String) async -> PublicStationsRead {
         let request: URLRequest
         do {
             request = try cpPublicStationsRequest(bounds)
@@ -132,7 +155,7 @@ extension BrainRuntime {
             failure = error
         }
         let ms = cpElapsedMs(since: started)
-        let outcome = CpReadOutcome.classify(reply: reply, error: failure)
+        let outcome = Self.publicMapOutcome(CpReadOutcome.classify(reply: reply, error: failure), reply: reply)
         if let event = outcome.event(host: .map, name: LocationPolicy.callName, ms: ms) {
             await record(event, at: clock.now())
         }
@@ -159,6 +182,16 @@ extension BrainRuntime {
             await log.warning("\(what): none of the \(total) stations in the reply is usable")
             return .failed
         }
+    }
+
+    /// The public map's reading of a reply: a 429, and DataDome by any status (its body, or for a
+    /// non-2xx reply its header or cookie), are blocks; the rest as `CpReadOutcome.classify` says.
+    static func publicMapOutcome(_ outcome: CpReadOutcome, reply: (data: Data, response: HTTPURLResponse)?)
+        -> CpReadOutcome {
+        guard outcome != .blocked, let (data, response) = reply else { return outcome }
+        if response.statusCode == 429 { return .blocked }
+        if (200..<300).contains(response.statusCode) { return cpBodyNamesDataDome(data) ? .blocked : outcome }
+        return cpIsDataDomeBlock(data: data, response: response) ? .blocked : outcome
     }
 
     // MARK: - Settings changes

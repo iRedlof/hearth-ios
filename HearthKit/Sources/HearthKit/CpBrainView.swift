@@ -1,0 +1,283 @@
+import Foundation
+
+/// The brain's `phone` view (Phase 2 Task 6b): the same HearthCore `CpState` and `CpSnapshot` the
+/// iPhone builds, made by the brain with the iPhone's own mapping, so the two never disagree.
+public struct CpBrainPhoneView: Codable, Sendable, Equatable {
+    /// The only shape this Hearth reads; any other shows `CpBrainText.updateHearth`.
+    public static let supportedVersion = 1
+
+    public let version: Int
+    public let state: CpState
+    public let display: CpSnapshot
+    /// When the brain's reading was taken (the card's "Checked" time).
+    public let observedAt: Date?
+
+    public init(state: CpState, display: CpSnapshot, observedAt: Date?, version: Int = Self.supportedVersion) {
+        self.version = version; self.state = state; self.display = display; self.observedAt = observedAt
+    }
+}
+
+/// What one `GET /api/hearth_brain/snapshot` body says about the phone view.
+public enum CpBrainViewDecode: Sendable, Equatable {
+    /// A v1 view, stamped with the brain's own `now`.
+    case view(now: Date, CpBrainPhoneView)
+    /// `phone` is null: the brain has not read ChargePoint yet.
+    case notReadYet(now: Date)
+    /// `phone.version` is not one this Hearth reads.
+    case unsupportedVersion(now: Date)
+    /// No `phone` key at all: a brain older than the phone view.
+    case brainTooOld(now: Date)
+    /// Not a snapshot this Hearth can read (no `now`, or a v1 view that does not decode).
+    case malformed
+}
+
+public enum CpBrainViewDecoder {
+    /// Decodes the snapshot's `now` and `phone`; every other key is the dashboard's and ignored.
+    public static func decode(_ data: Data) -> CpBrainViewDecode {
+        guard let head = try? decoder.decode(Head.self, from: data),
+              head.now.timeIntervalSinceReferenceDate.isFinite else { return .malformed }
+        switch head.phone {
+        case .absent: return .brainTooOld(now: head.now)
+        case .null: return .notReadYet(now: head.now)
+        case .version(let version) where version != CpBrainPhoneView.supportedVersion:
+            return .unsupportedVersion(now: head.now)
+        case .version:
+            guard let body = try? decoder.decode(Body.self, from: data) else { return .malformed }
+            return .view(now: head.now, body.phone)
+        }
+    }
+
+    /// The snapshot's `target`: the offer the owner is shown, for acting commands to name. nil
+    /// when it is null, left out (a brain before targets) or not a target the brain would take.
+    /// The snapshot's `capabilities.stop`: whether this brain takes `stop`. False when it is
+    /// missing (a brain before Stop) or not a boolean.
+    public static func canStop(_ data: Data) -> Bool {
+        (try? decoder.decode(CapabilitiesBody.self, from: data))?.capabilities?.stop == true
+    }
+
+    private struct CapabilitiesBody: Decodable {
+        struct Capabilities: Decodable { let stop: Bool? }
+        let capabilities: Capabilities?
+
+        private enum Keys: String, CodingKey { case capabilities }
+
+        init(from decoder: any Decoder) throws {
+            capabilities = try? decoder.container(keyedBy: Keys.self).decodeIfPresent(Capabilities.self, forKey: .capabilities)
+        }
+    }
+
+    public static func target(_ data: Data) -> HaBrainTarget? {
+        (try? decoder.decode(TargetBody.self, from: data))?.target
+    }
+
+    /// The snapshot's `location.plugs.checkedAt`: when the brain last read the plug counts. nil
+    /// with no location, counts never read, or a body this Hearth cannot read.
+    public static func plugsCheckedAt(_ data: Data) -> Date? {
+        (try? decoder.decode(PlugsBody.self, from: data))?.location?.plugs?.checkedAt
+    }
+
+    private struct PlugsBody: Decodable {
+        struct Location: Decodable { let plugs: Plugs? }
+        struct Plugs: Decodable { let checkedAt: Date }
+        let location: Location?
+    }
+
+    private struct TargetBody: Decodable {
+        let target: HaBrainTarget?
+
+        private enum Keys: String, CodingKey { case target }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: Keys.self)
+            target = try? container.decodeIfPresent(HaBrainTarget.self, forKey: .target)
+        }
+    }
+
+    /// The brain writes every date as ISO-8601 with the Home Assistant zone's numeric offset
+    /// (`2026-12-08T09:00:00-08:00`), whole seconds; `Z` and fractions are read too.
+    static let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let text = try decoder.singleValueContainer().decode(String.self)
+            if let date = parseDate(text) { return date }
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                    debugDescription: "not an ISO-8601 date"))
+        }
+        return decoder
+    }()
+
+    static func parseDate(_ text: String) -> Date? {
+        if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text) { return date }
+        return try? Date.ISO8601FormatStyle().parse(text)
+    }
+
+    private enum PhoneHead { case absent, null, version(Int) }
+
+    private struct Head: Decodable {
+        let now: Date
+        let phone: PhoneHead
+
+        private enum Keys: String, CodingKey { case now, phone }
+        private struct Versioned: Decodable { let version: Int }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: Keys.self)
+            now = try container.decode(Date.self, forKey: .now)
+            if !container.contains(.phone) {
+                phone = .absent
+            } else if try container.decodeNil(forKey: .phone) {
+                phone = .null
+            } else {
+                phone = .version(try container.decode(Versioned.self, forKey: .phone).version)
+            }
+        }
+    }
+
+    private struct Body: Decodable { let phone: CpBrainPhoneView }
+}
+
+/// The last brain answer, shared through the App Group: the app writes it on every fetch, the
+/// widget extension and the Live Activity read it. Scoped to one Home Assistant account.
+public struct CpBrainViewRecord: Codable, Sendable, Equatable {
+    public static let currentVersion = 2
+    /// How long a received answer may drive the Live Activity (Review: an old answer must never
+    /// start one).
+    public static let liveFreshness: TimeInterval = 10 * 60
+
+    public let version: Int
+    public let scope: String
+    /// The brain's `now` for this answer: the order of answers (newer wins).
+    public let brainNow: Date
+    /// When the brain's reading was taken; nil when the answer had none.
+    public let observedAt: Date?
+    /// nil when the answer had no view (not read yet, or an unknown shape).
+    public let state: CpState?
+    /// What the card draws for this answer.
+    public let display: CpSnapshot
+    /// Device time the request went out: an answer asked for before the latest move into brain
+    /// mode belongs to an earlier stint (`CpBrainVerdict.enteredAt`).
+    public let requestedAt: Date
+    /// Device time the answer arrived.
+    public let receivedAt: Date
+    /// Device time of a failed read after this answer; nil while the last read worked.
+    public let failedAt: Date?
+    /// The offer this answer shows, as the snapshot's `target` names it: what a key drawn from it
+    /// sends with accept, snooze, rejoin, still and done. nil when nothing is actionable (and in a
+    /// record written before commands went through the brain).
+    public let target: HaBrainTarget?
+    /// When the brain last read the location's plug counts (`location.plugs.checkedAt`); nil when
+    /// it never has (and in a record written before the counts were read on request).
+    public let plugsCheckedAt: Date?
+    /// The answer's `capabilities.stop`: Stop goes to this brain. nil in a record written before
+    /// it was read (read as no).
+    public let canStop: Bool?
+    /// The session Stop names (the answer's `stopTarget`); nil when none is stoppable.
+    public let stopTarget: HaBrainStopTarget?
+
+    public init(scope: String, brainNow: Date, state: CpState?, display: CpSnapshot, observedAt: Date? = nil,
+                requestedAt: Date, receivedAt: Date, failedAt: Date? = nil, target: HaBrainTarget? = nil,
+                plugsCheckedAt: Date? = nil, canStop: Bool? = nil, stopTarget: HaBrainStopTarget? = nil) {
+        version = Self.currentVersion
+        self.scope = scope; self.brainNow = brainNow; self.state = state; self.display = display
+        self.observedAt = observedAt; self.requestedAt = requestedAt; self.receivedAt = receivedAt
+        self.failedAt = failedAt; self.target = target; self.plugsCheckedAt = plugsCheckedAt; self.canStop = canStop
+        self.stopTarget = stopTarget
+    }
+
+    func failed(at date: Date) -> CpBrainViewRecord {
+        CpBrainViewRecord(scope: scope, brainNow: brainNow, state: state, display: display, observedAt: observedAt,
+                          requestedAt: requestedAt, receivedAt: receivedAt, failedAt: date, target: target,
+                          plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget)
+    }
+
+    /// When the widget should next ask: just past the view's deadline when one is coming, the
+    /// armed pace while in line or charging, else the idle pace (`cpNextReload`'s intervals).
+    public func nextReload(now: Date) -> Date {
+        var wait = CP_RELOAD_IDLE_SECONDS
+        if let state, state.charging != nil || state.waitlist != .notQueued { wait = CP_RELOAD_ARMED_SECONDS }
+        if let deadline = display.deadline, deadline > now {
+            wait = min(wait, deadline.timeIntervalSince(now) + CP_WAKE_SLACK_SECONDS)
+        }
+        return now.addingTimeInterval(max(wait, CP_WAKE_SLACK_SECONDS))
+    }
+
+    /// Whether this answer may drive the Live Activity at `now`: received within
+    /// `liveFreshness` (and not from the future) with no failed read since. Otherwise an activity
+    /// is never started from it, and one already showing is marked stale.
+    public func drivesLiveActivity(now: Date) -> Bool {
+        let age = now.timeIntervalSince(receivedAt)
+        return failedAt == nil && age >= -CpBrainViewRule.clockRewindTolerance && age <= Self.liveFreshness
+    }
+}
+
+/// Newer-wins between the app and the widget extension, which both fetch (Review Focus 3).
+public enum CpBrainViewRule {
+    /// How far the brain's clock may run ahead of this device before a stored answer is taken as
+    /// written by a brain clock that has since gone back.
+    public static let clockRewindTolerance: TimeInterval = 5 * 60
+
+    /// Whether `cached` stays in force over `incoming`: always when it is newer by the brain's
+    /// clock, unless its time is ahead of this device's by more than the tolerance (the brain's
+    /// clock went back, so the incoming answer is the real present).
+    public static func keeps(_ cached: CpBrainViewRecord?, over incoming: CpBrainViewRecord, deviceNow: Date) -> Bool {
+        guard let cached, cached.scope == incoming.scope, cached.brainNow > incoming.brainNow else { return false }
+        return cached.brainNow.timeIntervalSince(deviceNow) <= clockRewindTolerance
+    }
+}
+
+/// The App Group record of the last brain answer (`CpBrainViewRecord`).
+public struct CpBrainViewStore: Sendable {
+    /// The view carries floors, keys and stats: a few kilobytes; far larger is not ours.
+    public static let maximumBytes = 256 * 1024
+    public static let recordName = "cp-brain-view"
+
+    private let storage: any CpBrainModeStorage
+
+    public init(storage: any CpBrainModeStorage) { self.storage = storage }
+
+    /// This account's last answer from the current brain-mode stint (asked for at or after
+    /// `since`); nil when there is none, it is unreadable, another account's or older.
+    public func current(scope: String, since: Date?) -> CpBrainViewRecord? {
+        Self.usable(Self.decode(try? storage.read()), scope: scope, since: since)
+    }
+
+    /// Stores `incoming` unless a newer answer of this stint is already stored; returns the answer
+    /// in force.
+    @discardableResult
+    public func apply(_ incoming: CpBrainViewRecord, since: Date?, deviceNow: Date) throws -> CpBrainViewRecord {
+        var result = incoming
+        try storage.update { data in
+            let cached = Self.usable(Self.decode(data), scope: incoming.scope, since: since)
+            if CpBrainViewRule.keeps(cached, over: incoming, deviceNow: deviceNow), let cached {
+                result = cached
+                return nil
+            }
+            return try JSONEncoder().encode(incoming)
+        }
+        return result
+    }
+
+    /// Notes a failed read on this account's stored answer (it stops driving the Live Activity).
+    public func markFailed(scope: String, at date: Date) throws {
+        try storage.update { data in
+            guard let cached = Self.decode(data), cached.scope == scope, date >= cached.receivedAt else { return nil }
+            return try JSONEncoder().encode(cached.failed(at: date))
+        }
+    }
+
+    public func clear() throws { try storage.remove() }
+
+    private static func usable(_ record: CpBrainViewRecord?, scope: String, since: Date?) -> CpBrainViewRecord? {
+        guard let record, record.scope == scope else { return nil }
+        if let since, record.requestedAt < since { return nil }
+        return record
+    }
+
+    private static func decode(_ data: Data?) -> CpBrainViewRecord? {
+        guard let data, let record = try? JSONDecoder().decode(CpBrainViewRecord.self, from: data),
+              record.version == CpBrainViewRecord.currentVersion,
+              record.brainNow.timeIntervalSinceReferenceDate.isFinite,
+              record.receivedAt.timeIntervalSinceReferenceDate.isFinite else { return nil }
+        return record
+    }
+}

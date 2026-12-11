@@ -19,8 +19,16 @@ struct PhoneReading: Sendable, Equatable {
     /// The reading, and which entry it is (what the acting preflight compares a target with).
     let observation: CpObservation
     let observedAt: Date
+    /// What the card is drawn from: the observation's, or with an owner's checked plug counts.
+    let provider: CpProviderReading
 
-    var kept: CpStoredReading { CpStoredReading(observation.provider, observedAt: observedAt) }
+    init(observation: CpObservation, observedAt: Date, provider: CpProviderReading? = nil) {
+        self.observation = observation
+        self.observedAt = observedAt
+        self.provider = provider ?? observation.provider
+    }
+
+    var kept: CpStoredReading { CpStoredReading(provider, observedAt: observedAt) }
 }
 
 /// What the brain keeps for the phone view: the last mapped reading, and whether a later map
@@ -54,6 +62,8 @@ struct PhoneTrack: Sendable {
     var charging = PacedRead<Int64, String>()
     /// The saved site's stations, keyed by the site.
     var stations = PacedRead<CpLocation, [CpStation]>()
+    /// The site and time of the run's own last good plug read (an owner's check is not one).
+    var runPlugRead: (location: CpLocation, at: Date)?
 
     func markedStale() -> PhoneTrack {
         var copy = self
@@ -74,17 +84,36 @@ enum SideReply<Value: Sendable>: Sendable {
 /// One side read's pace, whatever the map's: every attempt is timed, and the next one waits the
 /// full `ReadPolicy.mapEvery` after it, success or failure; after DataDome blocks, the wait grows
 /// as the map's does (`ReadPolicy.mapBackoff`: 10, 20, 40, then 60 min). A good reply is kept
-/// for its key (the session, the site) until the read is due again; a failed one keeps nothing.
+/// for its key (the session, the site) until the read is due again; a failed one keeps nothing
+/// (`kept`). The last good reply and when it was read stay for the key across failed reads
+/// (`lastGood`: the plug counts "as of" their read).
 struct PacedRead<Key: Sendable & Equatable, Value: Sendable>: Sendable {
     private(set) var key: Key?
     private(set) var value: Value?
     private(set) var attemptedAt: Date?
     private(set) var wait: TimeInterval = 0
     private(set) var blocks = 0
+    private(set) var good: Value? = nil
+    private(set) var goodAt: Date? = nil
 
-    /// Whether a read for `key` should be made at `now` (a new key is always due).
+    /// The last good reply for `key` and when it was read, across failed reads since.
+    func lastGood(_ key: Key) -> (value: Value, at: Date)? {
+        guard self.key == key, let good, let goodAt else { return nil }
+        return (good, goodAt)
+    }
+
+    /// Whether the last attempt was less than `seconds` before `now`.
+    func attempted(within seconds: TimeInterval, of now: Date) -> Bool {
+        guard let attemptedAt, now >= attemptedAt else { return false }
+        return now.timeIntervalSince(attemptedAt) < seconds
+    }
+
+    /// Whether a read for `key` should be made at `now`. A new key is due at once, unless a block's
+    /// back-off holds: that holds for every key (the host blocked the brain, not one key).
     func due(_ key: Key, at now: Date) -> Bool {
-        guard self.key == key, let attemptedAt, now >= attemptedAt else { return true }
+        guard let attemptedAt else { return true }
+        if blocks > 0, now < attemptedAt || now.timeIntervalSince(attemptedAt) < wait { return false }
+        guard self.key == key, now >= attemptedAt else { return true }
         return now.timeIntervalSince(attemptedAt) >= wait
     }
 
@@ -93,15 +122,38 @@ struct PacedRead<Key: Sendable & Equatable, Value: Sendable>: Sendable {
 
     /// After an attempt for `key` at `now`.
     func after(_ reply: SideReply<Value>, for key: Key, at now: Date) -> PacedRead {
-        var next = PacedRead(key: key, value: nil, attemptedAt: now, wait: ReadPolicy.mapEvery, blocks: 0)
+        let sameKey = self.key == key
+        // The block ladder survives a key change and a failure (a timeout); only a good reply resets it.
+        var next = PacedRead(key: key, value: nil, attemptedAt: now, wait: ReadPolicy.mapEvery, blocks: blocks,
+                             good: sameKey ? good : nil, goodAt: sameKey ? goodAt : nil)
         switch reply {
-        case .ok(let value): next.value = value
+        case .ok(let value):
+            next.blocks = 0
+            next.value = value
+            next.good = value
+            next.goodAt = now
         case .failed: break
         case .blocked:
             next.blocks = blocks + 1
             next.wait = ReadPolicy.mapBackoff(refusals: next.blocks)
         }
         return next
+    }
+}
+
+/// The saved site's plug counts from the public map, and when they were read: from an owner's
+/// check (`checkPlugs`) or a run's reads.
+public struct PlugCounts: Sendable, Equatable {
+    /// Nil when the reply named none of the site's chargers.
+    public let now: CpNow?
+    public let floors: [CpFloor]
+    public let checkedAt: Date
+
+    /// As the iPhone counts them (`CpOwnedRuntime.fetch`).
+    static func from(_ stations: [CpStation], at location: CpLocation, checkedAt: Date) -> PlugCounts {
+        let mine = stations.contains { location.deviceIds.contains($0.deviceId) }
+        return PlugCounts(now: mine ? cpLocationNow(location, stations) : nil,
+                          floors: cpFloorsFrom(location, stations), checkedAt: checkedAt)
     }
 }
 
@@ -131,6 +183,14 @@ enum BrainPhone {
         guard initial.provider.charging == nil else { return false }
         if case let .inLine(_, state, _, _, _) = initial.provider.waitlist { return !floorlessPhases.contains(state) }
         return true
+    }
+
+    /// Whether a run at this reading reads the plugs at its own pace: in line, in a phase whose
+    /// card shows the floors. Not in line (a lapsed hold, say) it reads none (the owner's
+    /// no-idle-polling rule); an owner's check reads them, on demand.
+    static func runReadsPlugs(_ initial: CpObservation) -> Bool {
+        guard case .inLine = initial.provider.waitlist else { return false }
+        return showsFloors(initial)
     }
 
     /// The extra replies a map read gathers for the view, beside `user_status`.
@@ -174,11 +234,12 @@ enum BrainPhone {
         return PhoneReading(observation: observation, observedAt: now)
     }
 
-    /// The entry the owner is shown, as an acting command names it (`CommandTarget`): built from
-    /// the same identity the preflight compares (`CommandTarget.matches`), with the charger, port
-    /// and offer start always named (null when ChargePoint names none). Nil when nothing is
-    /// actionable: not in line, or no live entry naming a charger. More station ids than a
-    /// command may carry are not named (null).
+    /// The entry the owner is shown, as an acting command names it (`CommandTarget`, exactly the
+    /// five keys of 0.2.3 that the iPhone's `HaBrainTarget` reads): built from the same identity
+    /// the preflight compares (`CommandTarget.matches`), with the charger, port and offer start
+    /// always named (null when ChargePoint names none). Nil when nothing is actionable: not in
+    /// line, or no live entry naming a charger. More station ids than a command may carry are not
+    /// named (null). A session is never part of it (`stopTarget`).
     static func target(_ reading: PhoneReading) -> CommandTarget? {
         let identity = reading.observation.identity
         guard identity.queued, cpHasActionableQueue(reading.observation) else { return nil }
@@ -188,16 +249,43 @@ enum BrainPhone {
                              startMs: TargetPart(identity.startMs))
     }
 
+    /// The session `stop` may name (`stopTarget`): one ChargePoint lets this account stop.
+    static func stopTarget(_ reading: PhoneReading) -> StopTarget? {
+        guard let session = reading.observation.identity.sessionID,
+              reading.observation.provider.charging?.canStop == true else { return nil }
+        return StopTarget(sessionId: session)
+    }
+
+    /// The reading with the checked plug counts in it, when its card shows them (the app's idle
+    /// reading carries them) and it has none of its own, or the counts were read after it (an
+    /// owner's check during a run, between the run's map reads).
+    static func withPlugs(_ reading: PhoneReading, _ plugs: PlugCounts?) -> PhoneReading {
+        let provider = reading.provider
+        guard let plugs, showsFloors(reading.observation) else { return reading }
+        let ownCounts = provider.availability != nil || !provider.floors.isEmpty
+        guard !ownCounts || plugs.checkedAt > reading.observedAt else { return reading }
+        let merged = CpProviderReading(waitlist: provider.waitlist, charging: provider.charging,
+                                       availability: plugs.now, floors: plugs.floors,
+                                       snoozesLeft: provider.snoozesLeft)
+        return PhoneReading(observation: reading.observation, observedAt: reading.observedAt, provider: merged)
+    }
+
     /// The phone view at `now`, drawn as `displaySnapshot` draws the app's card. The brain's
     /// session is its password sign-in: live, or signed out. `email` names the account (only its
     /// local part is shown).
+    /// `plugs`: the site's counts from an owner's check (`checkPlugs`), shown as the app shows its
+    /// own idle reading's when this reading has none and the card can show them. The card's
+    /// "Checked" time is then the counts' own, as the app stamps the public counts it shows
+    /// (`displaySnapshot`), so counts read hours before the last map read are not passed off as new.
     static func view(_ evidence: PhoneEvidence, signedIn: Bool, email: String?, location: CpLocation?,
-                     autoOn: Bool, now: Date) -> BrainPhoneView {
-        let reading = evidence.reading
-        let state = cpViewState(reading: reading.observation.provider, signedIn: signedIn, hasCredential: signedIn,
+                     autoOn: Bool, now: Date, plugs: PlugCounts? = nil) -> BrainPhoneView {
+        let reading = withPlugs(evidence.reading, plugs)
+        // The card draws something from the checked counts (the merged reading differs).
+        let drawsCounts = reading.provider != evidence.reading.provider
+        let state = cpViewState(reading: reading.provider, signedIn: signedIn, hasCredential: signedIn,
                                 expired: false, joinExpired: false, location: location, autoOn: autoOn)
-        var display = cpSnapshot(state, email: email, checkedAt: HearthTimeFormatter.shortTime(reading.observedAt),
-                                 now: now)
+        let checked = drawsCounts ? (plugs?.checkedAt ?? reading.observedAt) : reading.observedAt
+        var display = cpSnapshot(state, email: email, checkedAt: HearthTimeFormatter.shortTime(checked), now: now)
         if signedIn {
             display = cpApplyReadingOverlays(display, reading: reading.kept, failure: nil,
                 providerActionable: cpReadingActionable(reading.observation, hasLocation: location != nil),

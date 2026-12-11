@@ -119,6 +119,8 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .accessibilityIdentifier("settings.root")
+            // Opening Settings re-asks whether Hearth Brain runs ChargePoint here.
+            .task { await runtime.refreshBrainMode() }
         }
     }
 }

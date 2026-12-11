@@ -75,6 +75,8 @@ struct RuntimeHarness {
     let credentials: CredentialStore
     let runtime: BrainRuntime
     let logs: LogCapture
+    /// The stubbed APNs: every push the runtime sends lands here, never at Apple.
+    let apns: StubAPNs
 
     var dbPath: String { dir.appendingPathComponent("brain.sqlite").path }
     func file(_ name: String) -> URL { dir.appendingPathComponent(name) }
@@ -107,10 +109,13 @@ struct RuntimeHarness {
                                         clockSync: sync, logSink: logs.sink)
         if let directorySync { config.directorySync = directorySync }
         if let keptFiles { config.keptFiles = keptFiles }
+        let apns = StubAPNs()
+        config.apnsClients = apns.factory
+        config.pushPause = { _ in }
         let runtime = BrainRuntime(store: store, credentials: credentials, transport: stub.transport,
                                    clock: clock, udid: StubAccount.udid, secrets: secrets, config: config)
         return RuntimeHarness(dir: dir, stub: stub, clock: clock, sync: sync, secrets: secrets, store: store,
-                              credentials: credentials, runtime: runtime, logs: logs)
+                              credentials: credentials, runtime: runtime, logs: logs, apns: apns)
     }
 
     /// The brain restarted: a new process (fresh registry, store, credential store and runtime)

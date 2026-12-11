@@ -56,8 +56,16 @@ enum PhoneStub {
         PhonePhase(fixture: "charging", status: chargingStatus, charging: chargingDetail),
     ]
 
+    /// A live session beside a still-need-to-charge prompt (CHARGING_FAULT): not a golden phase.
+    static let chargingPrompt = PhonePhase(
+        fixture: "charging-prompt",
+        status: #"{"user_status":{"charging":{"state":"in_use","sessionId":\#(sessionId)},"waitlist":{"state":{"#
+            + #""state":"CHARGING_FAULT","startTimeUTC":\#(start),"duration":1200,"deviceId":102,"portNo":1,"#
+            + #""token":"prompt-token"},\#(stations)}}}"#,
+        charging: chargingDetail)
+
     static func phase(_ name: String) throws -> PhonePhase {
-        try #require(phases.first { $0.fixture == name })
+        try #require((phases + [chargingPrompt]).first { $0.fixture == name })
     }
 
     static func stub(_ phase: PhonePhase) -> StubChargePoint {
@@ -191,9 +199,10 @@ enum PhoneStub {
         return (try snapshot.viewState, display)
     }
 
-    /// Whether the brain reads the plug counts for this phase (the run is active).
+    /// Whether the brain reads the plug counts for this phase (the run is active): only in line,
+    /// where the card shows floors (0.2.12: not in line, only an owner's check reads them).
     static func stationsRead(_ phase: PhonePhase) throws -> Bool {
-        BrainPhone.showsFloors(try cpOwnedObservation(statusJson: phase.status))
+        BrainPhone.runReadsPlugs(try cpOwnedObservation(statusJson: phase.status))
     }
 
     static func fixtureURL(_ name: String) -> URL {

@@ -39,7 +39,7 @@ enum StubBodies {
 final class StubChargePoint: @unchecked Sendable {
     enum Kind: String, CaseIterable, Sendable {
         case login, userStatus, stations, profile, inlineStatus
-        case join, leave, accept, snooze, unsnooze, still, done, snoozeDetail, chargingDetail, startStop, other
+        case join, leave, accept, snooze, unsnooze, still, done, snoozeDetail, chargingDetail, startStop, ack, other
     }
 
     enum Reply: Sendable {
@@ -59,9 +59,11 @@ final class StubChargePoint: @unchecked Sendable {
     private let lock = NSLock()
     private var queued: [Kind: [Reply]] = [:]
     private var defaults: [Kind: Reply] = [:]
+    private var responders: [Kind: @Sendable (URLRequest) -> Reply] = [:]
     private var sent: [Sent] = []
     private var logins = 0
     private var hook: (@Sendable (Kind) -> Void)?
+    private var hanging: Set<Kind> = []
 
     init() {
         defaults[.userStatus] = .http(200, body: StubBodies.idle)
@@ -76,6 +78,12 @@ final class StubChargePoint: @unchecked Sendable {
 
     func setDefault(_ kind: Kind, _ reply: Reply) {
         lock.withLock { defaults[kind] = reply }
+    }
+
+    /// `kind` answered from the request itself (after any scripted reply, before the default), as
+    /// ChargePoint answers what the request names. `reply` must not call back into the stub.
+    func respond(_ kind: Kind, _ reply: @escaping @Sendable (URLRequest) -> Reply) {
+        lock.withLock { responders[kind] = reply }
     }
 
     /// Runs before each reply (for example to inspect files while a sign-in is in flight).
@@ -98,7 +106,18 @@ final class StubChargePoint: @unchecked Sendable {
     static let dataDome = "stub-datadome-SECRET"
 
     var transport: CpClient.Transport {
-        { [self] request in try answer(request) }
+        { [self] request in
+            if lock.withLock({ hanging.contains(Self.kind(of: request)) }) {
+                _ = try answer(request) // recorded as sent
+                try await Task.sleep(nanoseconds: 3_600_000_000_000) // until cancelled
+            }
+            return try answer(request)
+        }
+    }
+
+    /// Requests of `kind` never answer (until their task is cancelled).
+    func hang(_ kind: Kind) {
+        lock.withLock { _ = hanging.insert(kind) }
     }
 
     private func answer(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
@@ -110,6 +129,7 @@ final class StubChargePoint: @unchecked Sendable {
                 queued[kind] = waiting
                 return (next, hook)
             }
+            if let responder = responders[kind] { return (responder(request), hook) }
             return (defaults[kind] ?? defaultReply(kind), hook)
         }
         hook?(kind)
@@ -139,6 +159,18 @@ final class StubChargePoint: @unchecked Sendable {
         ])
     }
 
+    /// A sign-in reply shaped like ChargePoint's real one (spike 2026-12-07, live 2026-12-10): the
+    /// session is only the body's `sessionId`; the reply sets `auth-session` and `datadome` (each
+    /// its own `Set-Cookie`, folded with `, `, `Expires` dates holding commas) and NO `coulomb_sess`.
+    static func realSignInReply(_ n: Int) -> Reply {
+        .http(200, body: StubBodies.signedIn(session: session(n)), headers: [
+            "Set-Cookie": "auth-session=\(authSession); Max-Age=15552000; "
+                + "Expires=Tue, 08 Jun 2027 08:02:16 GMT; Path=/; Domain=.chargepoint.com; Secure; HttpOnly, "
+                + "datadome=\(dataDome); Max-Age=31536000; Expires=Fri, 10 Dec 2027 08:02:16 GMT; "
+                + "Domain=.chargepoint.com; Path=/; Secure; SameSite=Lax",
+        ])
+    }
+
     static func kind(of request: URLRequest) -> Kind {
         let path = request.url?.path ?? ""
         let body = request.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? ""
@@ -156,6 +188,7 @@ final class StubChargePoint: @unchecked Sendable {
         if path.contains("/process_rehold/1/") || path.hasPrefix("/fr/1/") { return .still }
         if path.contains("/process_rehold/0/") || path.hasPrefix("/fr/0/") { return .done }
         if path.hasSuffix("/stopSession") || path.hasSuffix("/startsession") { return .startStop }
+        if path.hasSuffix("/session/ack") { return .ack }
         return .other
     }
 }

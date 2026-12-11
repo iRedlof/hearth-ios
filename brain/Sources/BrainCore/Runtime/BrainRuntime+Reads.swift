@@ -97,7 +97,7 @@ extension BrainRuntime {
         case .unauthorized:
             let fresh = sessionIsFresh(at: clock.now())
             _ = await lapse(.account)
-            if fresh { await backOffAccountReads(after: read) }
+            if fresh { await markNewSessionRefused(after: read.name) }
         case .blocked, .refused, .unreachable, .cancelled:
             break
         }
@@ -105,17 +105,21 @@ extension BrainRuntime {
     }
 
     /// Whether the current session began less than `ReadPolicy.freshSession` ago.
-    private func sessionIsFresh(at now: Date) -> Bool {
+    func sessionIsFresh(at now: Date) -> Bool {
         guard let started = signInState?.machine.sessionStartedAt else { return false }
         return now.timeIntervalSince(started) < ReadPolicy.freshSession
     }
 
-    private func backOffAccountReads(after read: CpRead) async {
+    /// The account host refused a brand-new session (`ReadPolicy.freshSession`) on the call
+    /// `name`: the "new session refused" mark. Until `accountBackoffUntil` no account read is made
+    /// and no action signs in for the account host (`BrainActions`); the next good account read
+    /// clears it.
+    func markNewSessionRefused(after name: String) async {
         accountFreshRefusals += 1
         let period = ReadPolicy.mapBackoff(refusals: accountFreshRefusals)
         let now = clock.now()
         accountBackoffUntil = now + period
-        let note = "account host · \(read.name): refused a new session; next account read in \(Int(period / 60)) min"
+        let note = "account host · \(name): refused a new session; next account read in \(Int(period / 60)) min"
         await log.warning(note)
         await record(.error(note), at: now)
     }
@@ -144,6 +148,7 @@ extension BrainRuntime {
         if let reply { await absorbCookies(from: reply.response) }
         let outcome = CpReadOutcome.classify(reply: reply, error: failure)
         let now = clock.now()
+        if case .ok = outcome, read.host == .map || read.host == .account { lastReadAt = now }
         if let event = outcome.event(read, ms: ms) { await record(event, at: now) }
         if let code = outcome.stepCode { await recordCallStep(host: read.host, name: read.name, code: code, ms: ms) }
         await report(outcome, of: read, ms: ms, at: now)

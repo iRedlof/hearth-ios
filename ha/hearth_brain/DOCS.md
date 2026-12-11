@@ -56,7 +56,7 @@ Before you start:
 
 The add-on's **Log** tab should show, in this order:
 
-- `Hearth Brain 0.2.1 starting (watch-only)`.
+- `Hearth Brain 0.2.15 starting (watch-only)`.
 - The rights the brain gives up as it starts. Usually no line is shown: the brain dropped every
   special right. On a Home Assistant whose kernel is newer than the image, you see
   `hearth-brain-start: setpriv cannot drop "all" capabilities here; dropping the N it knows`.
@@ -85,8 +85,57 @@ session. It is careful about it:
 - If ChargePoint says the password is wrong, it stops trying until you enter a new one, or
   press **Sign in now** on the Hearth Brain page.
 - It never tries more than 5 times in an hour, so it can't get your account locked.
+- If ChargePoint's bot check (DataDome) blocks a sign-in, it waits 1 hour before trying again,
+  then 2, then 4 hours if it keeps being blocked. **Sign in now** can try once, after half the
+  wait.
+- If ChargePoint refuses even a brand-new session, actions say so and the brain tries again
+  later, instead of signing in over and over.
 
 Your password and email never show up in the log or the history.
+
+## Pushes to your iPhone
+
+During a run, the brain keeps the ChargePoint Live Activity on your iPhone's Lock Screen up to
+date, and sends its alerts (your turn, accepted, snoozed, charging complete), even with Hearth
+closed. It sends them through Apple's push service, and only to the iPhone that started the run.
+A run you start on the Hearth Brain page (or one Auto starts) goes to the iPhone you last used
+Hearth's controls on, else to the iPhone that first registered last. Installing Hearth on
+another phone doesn't take your pushes; reinstalling it on the same iPhone keeps them there. The
+brain forgets an iPhone that hasn't opened Hearth or used its controls for 30 days, but never the
+one a run is using, and never the last iPhone left. Your alert settings decide which alerts you
+get.
+
+It needs your APNs key, the `.p8` file Apple gave you for "Hearth Brain push". **Set it once**,
+from a Mac, in a Terminal:
+
+1. In Home Assistant, open your profile, then **Security**, and create a **long-lived access
+   token**. It must be for a user on the Hearth Brain allowlist.
+2. Run this, with your Home Assistant address and the path to your `.p8` file. `read -s` asks
+   for the token without showing it or keeping it in your shell history, and the key goes
+   straight to the brain without being shown on screen:
+
+   ```sh
+   HA_URL="https://your-home-assistant:8123"
+   printf 'Home Assistant token: '; read -rs HA_TOKEN; echo
+   jq -n --rawfile key /path/to/AuthKey_F7PS4HT2U3.p8 \
+     '{keyId: "F7PS4HT2U3", teamId: "5D7M37QQLU", key: $key}' |
+     curl -sS -X PUT "$HA_URL/api/hearth_brain/push_key" \
+       -H "Authorization: Bearer $HA_TOKEN" -H "Content-Type: application/json" \
+       --data-binary @- -o /dev/null -w '%{http_code}\n'
+   ```
+
+   `200` means it was saved. `400` means the file or the IDs are wrong. `403` means the token's
+   user is not on the allowlist.
+3. The **Log** tab says `APNs key F7PS4HT2U3 saved`.
+
+Then open Hearth on your iPhone once. It registers itself with the brain. The Log says
+`Push tokens registered for iPhone (…xxxx)`.
+
+To remove the key, send the same request with `-X DELETE` and no body. The brain then sends
+nothing until you set it again.
+
+The brain only pushes while it is running a waitlist for you. Pushes never make it call
+ChargePoint. The Hearth Brain page counts the pushes sent and the ones that failed.
 
 ## Settings
 
@@ -112,10 +161,13 @@ Home Assistant backups include this add-on, but **not** these files:
 - `credentials.json`: your ChargePoint email and password;
 - `session.json`: the current ChargePoint sign-in;
 - `secret`: the add-on's copy of the private key that Home Assistant and the brain share;
-- `brain.sqlite`: the history.
+- `brain.sqlite`: the history;
+- `push-tokens.json`: your iPhone's push addresses;
+- `apns-key.json`: your APNs key.
 
-So your password never sits inside a backup file. After you restore a backup, enter your
-ChargePoint password on the Hearth Brain page again. The history starts fresh.
+So your password never sits inside a backup file, nor does your APNs key. After you restore a
+backup, enter your ChargePoint password on the Hearth Brain page again, set the APNs key again
+(see "Pushes to your iPhone") and open Hearth once. The history starts fresh.
 
 The shared key itself is not kept out of every backup: Home Assistant also keeps it in the
 Hearth Brain integration's settings, and Home Assistant backups include those. Keep your
@@ -179,4 +231,7 @@ pauses signing in for an hour.
 - Every file the brain keeps is readable only by the brain.
 - The brain runs as its own limited user, not as an administrator. It drops all special rights
   as it starts.
-- It talks only to ChargePoint and to your own Home Assistant.
+- It talks only to ChargePoint, to your own Home Assistant, and to Apple's push service, for
+  pushes to your iPhone.
+- Your iPhone's push addresses and your APNs key never appear in the log, the history or a
+  backup.

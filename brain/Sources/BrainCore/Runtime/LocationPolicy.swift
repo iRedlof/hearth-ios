@@ -26,7 +26,9 @@ public enum LocationPolicy {
     static let maxRemembered = 256
     /// At most `maxSearches` searches per `searchWindow`, and one at a time: the public map is
     /// ChargePoint's, and DataDome watches it.
-    static let maxSearches = 10
+    /// Below the hourly budget the searches share with checkPlugs (`PublicMapPolicy.hourlyCalls`),
+    /// so a burst is still stopped here first.
+    static let maxSearches = 4
     static let searchWindow: TimeInterval = 60
     /// The call's secret-free name in events.
     static let callName = StoreVocabulary.publicStations

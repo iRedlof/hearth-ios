@@ -3,7 +3,10 @@ import WidgetKit
 import HearthKit
 
 /// Manual keys use the same tested runtime, preserving Auto mode and recording command feedback.
-struct CpCommandIntent: AppIntent {
+/// A LiveActivityIntent, as `CpJoinIntent` and `CpControlIntent` are, so it runs in the app's
+/// process (launched in the background when needed), where a Hearth Brain command may wait for
+/// its outcome; the widget extension may be suspended first.
+struct CpCommandIntent: LiveActivityIntent {
     static var title: LocalizedStringResource { "ChargePoint command" }
     static var isDiscoverable: Bool { false }
 

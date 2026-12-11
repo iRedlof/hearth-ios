@@ -1,0 +1,332 @@
+import APNSCore
+import Foundation
+
+/// The brain's pushes to the owner's iPhone (Phase 3b): the registered tokens
+/// (`/data/push-tokens.json`), the APNs key (`/data/apns-key.json`), one APNs client per
+/// environment, and a queue sent one push at a time (`PushCenter+Send.swift`).
+///
+/// It holds no ChargePoint transport and reads no ChargePoint state: what to push is decided by
+/// the runtime (`BrainRuntime+Push.swift`) from what it already read, so a push can never cause a
+/// ChargePoint call. Every token and the key's PEM are registered with the `SecretRegistry`
+/// before they are kept, so the redactor masks them everywhere.
+public actor PushCenter {
+    let tokensFile: URL
+    let keyFile: URL
+    let secrets: SecretRegistry
+    let store: EventStore
+    let log: BrainLog
+    let clock: any BrainClock
+    let clients: ApnsClients
+    /// The pause between retries (a seam: tests do not wait).
+    let pause: @Sendable (Duration) async throws -> Void
+    let directorySync: OwnerOnlyFile.DirectorySync
+    /// The run's phone, never forgotten or evicted (set by the runtime).
+    nonisolated let runPhone: RunPhone
+
+    private var loaded = false
+    var book = PushBook()
+    /// Each phone's last command time as push-tokens.json has it (`noteCommand` writes it at most
+    /// once a day while the phone stays the latest commander).
+    private var storedCommandAt: [String: Date] = [:]
+    var key: ApnsKey?
+    /// One client per environment, made on first use, for `key`.
+    var live: [PushEnvironment: any APNSClientProtocol] = [:]
+    var queue: [PushJob] = []
+    /// When each token was last sent to, within the rate window.
+    var sends: [String: [Date]] = [:]
+    /// Tokens APNs asked to slow down (429), until when.
+    var heldUntil: [String: Date] = [:]
+    var draining = false
+    /// What became of each ticketed push, until the runtime takes them (`takeOutcomes`).
+    var outcomes: [PushOutcome] = []
+    /// The last "nothing sent because" line, logged once until the reason changes.
+    var lastSkip: String?
+    private let wakes: AsyncStream<Void>
+    private let wake: AsyncStream<Void>.Continuation
+
+    init(directory: URL, secrets: SecretRegistry, store: EventStore, log: BrainLog, clock: any BrainClock,
+                clients: ApnsClients = .production,
+                pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+                directorySync: @escaping OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync,
+                runPhone: RunPhone = RunPhone()) {
+        tokensFile = directory.appendingPathComponent("push-tokens.json")
+        keyFile = directory.appendingPathComponent("apns-key.json")
+        self.secrets = secrets
+        self.store = store
+        self.log = log
+        self.clock = clock
+        self.clients = clients
+        self.pause = pause
+        self.directorySync = directorySync
+        self.runPhone = runPhone
+        (wakes, wake) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+    }
+
+    // MARK: - What is registered
+
+    /// The status, its target where a run started off the phone would go.
+    public var status: PushStatus {
+        get async { await status(.offPhone) }
+    }
+
+    /// The status, its target `audience`'s phone.
+    func status(_ audience: PushAudience) async -> PushStatus {
+        await current()
+        let target: PushDevice? = switch audience {
+        case .offPhone: book.offPhoneTarget
+        case .device(let id): book.device(id)
+        case .nobody: nil
+        }
+        return PushStatus(configured: key != nil, devices: book.devices.count, target: target.map(PushTarget.init))
+    }
+
+    func device(_ id: String?) async -> PushDevice? {
+        await current()
+        return book.device(id)
+    }
+
+    /// Where a run started off the phone is told (`PushBook.offPhoneTarget`).
+    func offPhoneDevice() async -> PushDevice? {
+        await current()
+        return book.offPhoneTarget
+    }
+
+    /// The registered phone `deviceId` sent a brain command now: it is the phone in the owner's
+    /// hand. Memory has every command; push-tokens.json is written when the phone was not already
+    /// the latest commander, or its stored time is over `PushBook.commandWriteAfter` old (a phone
+    /// tapping away does not write on every tap). A phone not registered is not kept. A file that
+    /// cannot be written is logged and the time kept until the next write: the command goes on.
+    func noteCommand(from deviceId: String) async {
+        // Pruned after the command counts: a phone sending one is not silent.
+        await ensureLoaded()
+        await recordCommand(from: deviceId)
+        await current()
+    }
+
+    private func recordCommand(from deviceId: String) async {
+        guard book.device(deviceId) != nil else { return }
+        let now = clock.now()
+        let wasLatest = book.latestCommander?.deviceId == deviceId
+        let storedAge = storedCommandAt[deviceId].map { now.timeIntervalSince($0) }
+        let next = book.commanded(by: deviceId, at: now)
+        guard !wasLatest || (storedAge ?? .infinity) > PushBook.commandWriteAfter else {
+            await adopt(next)
+            return
+        }
+        // Adopted before anything awaits, so a registration meanwhile is never overwritten.
+        let saved = Result { try writeBook(next) }
+        await adopt(next)
+        if case .failure(let error) = saved {
+            await log.error("push-tokens.json could not be saved after a command from \(PushDevice.label(deviceId)): \(error)")
+        }
+    }
+
+    /// Keeps `device`'s tokens (replacing its earlier ones; none at all forgets it). The tokens are
+    /// secrets before anything is written or logged.
+    public func register(_ device: PushDevice) async throws {
+        // Pruned after the registration counts: a phone registering again is not silent.
+        await ensureLoaded()
+        await secrets.add(credentials: device.tokens)
+        let before = book.device(device.deviceId)
+        let reinstalled = book.reinstalls(of: device)
+        let next = book.registering(device, keeping: runPhone.value)
+        try writeBook(next)
+        await adopt(next)
+        for old in reinstalled {
+            await log.info("\(old.label) is \(device.label) now: the same phone, reinstalled (its alert token)")
+        }
+        await logRegistration(device, before: before)
+        await current()
+    }
+
+    private func logRegistration(_ device: PushDevice, before: PushDevice?) async {
+        guard before.map({ !Self.sameTokens($0, device) }) ?? !device.hasNoTokens else { return }
+        if device.hasNoTokens {
+            await log.info("\(device.label) unregistered from pushes")
+        } else {
+            let parts = [device.alertToken.map { _ in "alerts" }, device.pushToStartToken.map { _ in "push-to-start" },
+                         "\(device.activityTokens.count) Live Activity token(s)"].compactMap { $0 }
+            await log.info("Push tokens registered for \(device.label) (\(device.environment.rawValue)): "
+                + parts.joined(separator: ", "))
+        }
+    }
+
+    /// Keeps the owner's APNs key; the clients are made again with it.
+    public func saveKey(_ new: ApnsKey) async throws {
+        await ensureLoaded()
+        await secrets.add(credentials: new.secretForms)
+        try OwnerOnlyFile.write(try Self.encoder.encode(new), to: keyFile, directorySync: directorySync)
+        key = new
+        await closeClients()
+        await log.info("APNs key \(new.keyId) saved (team \(new.teamId))")
+    }
+
+    public func forgetKey() async throws {
+        await ensureLoaded()
+        try OwnerOnlyFile.remove(keyFile, directorySync: directorySync)
+        key = nil
+        await closeClients()
+        await log.info("APNs key forgotten; no pushes are sent until it is set again")
+    }
+
+    /// Shuts the APNs clients down (at the brain's stop).
+    public func shutdown() async {
+        await closeClients()
+    }
+
+    // MARK: - The queue
+
+    /// Queues `message` for `deviceId`. A Live Activity update still waiting for the same phone is
+    /// replaced by this newer one; an alert never is. A `ticket` asks for the result
+    /// (`takeOutcomes`).
+    func enqueue(_ message: PushMessage, for deviceId: String, ticket: PushTicket? = nil) {
+        let replaces = message.supersedable || { if case .liveEnd = message { return true }; return false }()
+        let kept = replaces ? queue.filter { !($0.deviceId == deviceId && $0.message.supersedable) } : queue
+        queue = kept + [PushJob(deviceId: deviceId, message: message, ticket: ticket)]
+        wake.yield()
+    }
+
+    /// The results of ticketed pushes since the last call, oldest first.
+    func takeOutcomes() -> [PushOutcome] {
+        defer { outcomes = [] }
+        return outcomes
+    }
+
+    /// The production loop: sends whatever is queued, then waits for more. Returns when cancelled.
+    public func run() async {
+        for await _ in wakes {
+            if Task.isCancelled { break }
+            await drain()
+        }
+    }
+
+    /// Sends everything queued, one push at a time, oldest first. Tests call it directly.
+    func drain() async {
+        guard !draining else { return }
+        draining = true
+        defer { draining = false }
+        while !queue.isEmpty, !Task.isCancelled {
+            let job = queue.removeFirst()
+            let ok = await process(job)
+            if let ticket = job.ticket { outcomes.append(PushOutcome(ticket: ticket, kind: job.message.kind, ok: ok)) }
+            // An offer that could not ride on the activity is never lost: it goes as an alert.
+            if !ok, case .liveUpdate(_, let alert?, _) = job.message {
+                queue.insert(PushJob(deviceId: job.deviceId, message: .alert(alert, timeSensitive: true)), at: 0)
+            }
+        }
+    }
+
+    var queued: [PushJob] { queue }
+
+    // MARK: - Files
+
+    static var encoder: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return encoder
+    }
+
+    /// Makes `next` the book; tokens it no longer holds stop being secrets (they are dead).
+    func adopt(_ next: PushBook) async {
+        let gone = book.allTokens.filter { !next.allTokens.contains($0) }
+        book = next
+        if !gone.isEmpty { await secrets.remove(credentials: gone) }
+        for token in gone {
+            sends[token] = nil
+            heldUntil[token] = nil
+        }
+    }
+
+    func writeBook(_ next: PushBook) throws {
+        try OwnerOnlyFile.write(try Self.encoder.encode(PushTokenFile(devices: next.devices)), to: tokensFile,
+                                directorySync: directorySync)
+        storedCommandAt = Self.commandTimes(next)
+    }
+
+    private static func commandTimes(_ book: PushBook) -> [String: Date] {
+        Dictionary(book.devices.compactMap { device in device.lastCommandAt.map { (device.deviceId, $0) } },
+                   uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Reads both files once. A file that does not load is logged and treated as absent: no phone
+    /// (until one registers again), or no key (until the owner sets it again).
+    func ensureLoaded() async {
+        guard !loaded else { return }
+        loaded = true
+        if let file: PushTokenFile = await loadFile(tokensFile, what: "push-tokens.json",
+                                                    fix: "no phone gets pushes until it registers again") {
+            book = PushBook(loaded: file.devices, at: clock.now(), keeping: runPhone.value)
+            storedCommandAt = Self.commandTimes(PushBook(devices: file.devices))
+            await secrets.add(credentials: book.allTokens)
+            // A file from before 0.2.8 gets its registration times written at once.
+            if book.devices != file.devices { await saveAfterLoad() }
+        }
+        if let saved: ApnsKey = await loadFile(keyFile, what: "apns-key.json", fix: "set the APNs key again") {
+            await secrets.add(credentials: saved.secretForms)
+            key = saved
+        }
+    }
+
+    /// Loaded, with no time after now, and without the phones silent for `PushBook.staleAfter`
+    /// (never the run's phone, nor the last one left; each logged once, as it goes).
+    func current() async {
+        await ensureLoaded()
+        let (next, gone) = book.pruning(at: clock.now(), keeping: runPhone.value)
+        guard next != book else { return }
+        let saved = Result { try writeBook(next) }
+        await adopt(next)
+        if case .failure(let error) = saved {
+            await log.error("push-tokens.json could not be saved after forgetting a phone: \(error)")
+        }
+        let days = Int(PushBook.staleAfter / 86_400)
+        for device in gone { await log.info("Forgot \(device.label): no registration or command in \(days) days") }
+    }
+
+    /// Writes the book as loaded (made current); a failure is logged, and the next write tries again.
+    private func saveAfterLoad() async {
+        do {
+            try writeBook(book)
+        } catch {
+            await log.warning("push-tokens.json could not be brought up to date after loading it: \(error)")
+        }
+    }
+
+    private func loadFile<T: Decodable>(_ url: URL, what: String, fix: String) async -> T? {
+        do {
+            guard let data = try OwnerOnlyFile.read(url) else { return nil }
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            // The decoding error is not logged: it could quote a token or the key.
+            await log.warning("\(what) could not be read; \(fix)")
+            return nil
+        }
+    }
+
+    private func closeClients() async {
+        let clients = live.values
+        live = [:]
+        for client in clients {
+            do {
+                try await client.shutdown()
+            } catch {
+                await log.warning("An APNs client did not shut down cleanly: \(type(of: error))")
+            }
+        }
+    }
+
+    /// The same tokens and environment (the registration time aside).
+    private static func sameTokens(_ a: PushDevice, _ b: PushDevice) -> Bool {
+        a.environment == b.environment && a.scope == b.scope && a.alertToken == b.alertToken
+            && a.pushToStartToken == b.pushToStartToken && a.activityTokens == b.activityTokens
+    }
+}
+
+/// Whose phone the snapshot's `push.target` names.
+enum PushAudience: Sendable, Equatable {
+    /// Where a run started off the phone would go (no run, or a run not yet given a phone).
+    case offPhone
+    /// The run's own phone.
+    case device(String)
+    /// A run whose phone is unknown (an iPhone run from before 0.2.5): no phone is pushed.
+    case nobody
+}

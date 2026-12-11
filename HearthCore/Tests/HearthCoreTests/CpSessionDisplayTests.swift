@@ -177,7 +177,7 @@ final class CpAgedReadingDisplayTests: XCTestCase {
         let later = now.addingTimeInterval(CP_PLACE_STALE_SECONDS)
         XCTAssertEqual(try stored(Self.waiting, inline: nil).displaySnapshot(now: later).bigAnswer, "In line")
         let offered = try stored(Self.offer).displaySnapshot(now: later)
-        XCTAssertEqual(offered.sub, "Time\nelapsed", "An offer that ran out says so, not 'In line'")
+        XCTAssertEqual(offered.sub, "Time elapsed", "An offer that ran out says so, not 'In line'")
     }
 
     func testTheWidgetIsGivenTheMomentsTheSameReadingChanges() throws {
@@ -187,7 +187,7 @@ final class CpAgedReadingDisplayTests: XCTestCase {
         let offered = try stored(Self.offer)   // runs out at 1 300 s
         XCTAssertEqual(offered.displayChangeDates(after: now),
                        [Date(timeIntervalSince1970: 1_300), now.addingTimeInterval(CP_PLACE_STALE_SECONDS)])
-        XCTAssertEqual(try offered.displaySnapshot(now: Date(timeIntervalSince1970: 1_300)).sub, "Time\nelapsed")
+        XCTAssertEqual(try offered.displaySnapshot(now: Date(timeIntervalSince1970: 1_300)).sub, "Time elapsed")
         XCTAssertEqual(try stored(CpScriptedTransport.idle, inline: nil).displayChangeDates(after: now), [])
     }
 

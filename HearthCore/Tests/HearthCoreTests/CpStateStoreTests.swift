@@ -311,24 +311,28 @@ final class CpStateStoreTests: XCTestCase {
         XCTAssertEqual(try reopened.displaySnapshot(now: CpStoreFixture.now).site, "Work")
     }
 
-    func testConfiguredWithoutReadingStaysPendingButKeepsLocalPause() throws {
+    func testConfiguredWithoutReadingStaysPendingOffersJoinAndKeepsLocalPause() throws {
         let store = try store()
         let armed = try store.bootstrap(legacy: CpStoreFixture.legacy, now: CpStoreFixture.now)
         XCTAssertNil(armed.reading)
         let display = try armed.displaySnapshot(now: CpStoreFixture.now)
         XCTAssertEqual(display.bigAnswer, "—")
         XCTAssertEqual(display.sub, "Reading pending")
-        XCTAssertEqual(display.actionLabel, "Open")
+        // Android's "Checking…" card offers Join; nothing is joined before there is a reading.
+        XCTAssertEqual(display.actionLabel, "Join")
         XCTAssertTrue(display.keys.isEmpty)
-        XCTAssertFalse(display.showOpen)
+        XCTAssertTrue(display.showOpen)
+        XCTAssertEqual(try store.claim(origin: XCTUnwrap(armed.renderedOrigin), action: .join, now: CpStoreFixture.now),
+                       .rejected(.detailsChanged))
         XCTAssertEqual(display.checkedAt, "—")
         XCTAssertTrue(display.autoOn)
         XCTAssertEqual(display.autoControl, .stop)
         let paused = try XCTUnwrap(store.edit(expected: armed.settingsOrigin, edit: .pause, now: CpStoreFixture.now))
         let pending = try paused.displaySnapshot(now: CpStoreFixture.now)
         XCTAssertFalse(pending.autoOn)
-        XCTAssertEqual(pending.autoControl, .disabled)
-        XCTAssertEqual(pending.actionLabel, "Open")
+        XCTAssertEqual(pending.autoControl, .join)
+        XCTAssertEqual(pending.actionLabel, "Join")
+        XCTAssertTrue(pending.offersJoinWithAuto)
         XCTAssertTrue(pending.keys.isEmpty)
     }
 

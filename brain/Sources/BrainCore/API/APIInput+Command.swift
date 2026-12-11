@@ -4,12 +4,23 @@ import Foundation
 // shown). Like every body, nothing a caller sends is logged or echoed: each refusal names the
 // rule only.
 extension APIInput {
-    static let minutesRule = "minutes must be 15, 30 or 60"
+    static let minutesRule = "minutes must be 10, 15, 30 or 60"
     static let minutesOnlySnooze = "minutes is only for snooze"
     static let targetRule = "target must name a waitlist phase, and stationIds (at most "
         + "\(CommandTarget.maxStations) whole numbers), deviceId (a whole number or null) or both; "
         + "port and startMs are whole numbers or null"
     static let targetOnlyOffers = "target is only for accept, snooze, rejoin, still and done"
+    /// An offer command with no target (since 0.2.6; every client sends one).
+    static let targetRequired = "Refresh and try again — this command must name the offer you saw"
+    static let stopTargetRule = "stop needs target {sessionId}: the charging session it stops"
+
+    /// `stop`'s target, kept apart from an offer's: exactly `{"sessionId": n}`, n a positive whole
+    /// number (the snapshot's `stopTarget`). Missing, null or anything else is the rule.
+    static func stopTarget(_ raw: Any?) -> Field<StopTarget> {
+        guard let object = raw as? [String: Any], Set(object.keys) == ["sessionId"],
+              let raw = object["sessionId"], let id = positiveId(raw) else { return (nil, stopTargetRule) }
+        return (StopTarget(sessionId: id), nil)
+    }
     static let targetKeys: Set<String> = ["phase", "stationIds", "deviceId", "port", "startMs"]
     /// A ChargePoint waitlist phase: capitals and underscores (`ACCEPT_PENDING`).
     nonisolated(unsafe) static let phaseShape = #/[A-Z][A-Z_]{0,39}/#
@@ -24,13 +35,15 @@ extension APIInput {
         return (minutes, nil)
     }
 
-    /// Absent or null: no target (an older client). Otherwise only for `BrainCommandKind.targeted`.
-    /// `stationIds` left out or null is not checked (the snapshot writes null when there are too
-    /// many to name). `deviceId`, `port` and `startMs` left out are not checked; null means the
-    /// offer names none, and ChargePoint must still name none (the iPhone's `sameTargetKey`).
+    /// Required for `BrainCommandKind.targeted` (absent or null is `targetRequired`), and only for
+    /// them. Inside it, `stationIds` left out or null is not checked (the snapshot writes null when
+    /// there are too many to name). `deviceId`, `port` and `startMs` left out are not checked; null
+    /// means the offer names none, and ChargePoint must still name none (the iPhone's
+    /// `sameTargetKey`).
     static func commandTarget(_ raw: Any?, kind: BrainCommandKind) -> Field<CommandTarget> {
-        guard let raw, !(raw is NSNull) else { return (nil, nil) }
-        guard BrainCommandKind.targeted.contains(kind) else { return (nil, targetOnlyOffers) }
+        let targeted = BrainCommandKind.targeted.contains(kind)
+        guard let raw, !(raw is NSNull) else { return (nil, targeted ? targetRequired : nil) }
+        guard targeted else { return (nil, targetOnlyOffers) }
         guard let object = raw as? [String: Any], Set(object.keys).isSubset(of: targetKeys),
               let phase = object["phase"] as? String, phase.wholeMatch(of: phaseShape) != nil else {
             return (nil, targetRule)
@@ -49,6 +62,14 @@ extension APIInput {
               let startMs = part(object["startMs"], positiveId) else { return (nil, targetRule) }
         return (CommandTarget(phase: phase, stationIds: stationIds, deviceId: deviceId, port: port,
                               startMs: startMs), nil)
+    }
+
+    /// The sending phone's install id: left out (an older phone, or the dashboard) is none; only
+    /// the iPhone names one.
+    static func commandDeviceId(_ raw: Any?, source: BrainRequestSource?) -> Field<String> {
+        guard let raw, !(raw is NSNull) else { return (nil, nil) }
+        guard source == .iphone else { return (nil, "deviceId is only for source iphone") }
+        return installId(raw).map { ($0, nil) } ?? (nil, "deviceId must be a UUID")
     }
 
     /// One nullable part: left out is unchecked, null is absent; nil when the value is not valid.

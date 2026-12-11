@@ -17,6 +17,9 @@ public func cpChargerKnown(deviceId: Int64?, port: Int?) -> Bool {
     (deviceId ?? 0) > 0 && (port ?? 0) > 0
 }
 public let CP_AUTO_SNOOZE_SECONDS = 3600           // auto-snooze length (60 min)
+/// The snooze lengths ChargePoint's own app offers, in minutes: the picker's choices (Android
+/// `ChargePointConfirmActivity`).
+public let CP_SNOOZE_CHOICE_MINUTES = [10, 30, 60]
 public let CP_HELD: Set<String> = ["PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN"]
 
 /// A command the user or engine can issue. Carries the snooze length where relevant.
@@ -131,7 +134,10 @@ public func cpAutoDecide(_ run: CpRun, state: String, untilMs: Int64?, snoozesLe
         if margin == CP_AUTO_MARGIN_RIGHT_AWAY_MS, untilMs == nil, !chargerKnown { return cpOfferHeadsUp(run) }
         return timed(.accept(run), margin: margin)
     case let s where CP_HELD.contains(s):
-        if (snoozesLeft ?? 0) > 0 && !run.snoozeUsed {
+        // Android's rule (ChargePointAuto.kt): the session's pass spent, or Drive now already
+        // sent, never snoozes. An unknown count (nil) is not 0: the snooze is tried, and its
+        // admission re-read must still show a count above 0 (`cpPermits`). Only a known 0 skips it.
+        if snoozesLeft != 0 && !run.snoozeUsed && !run.drivePushed {
             var r = run; r.snoozeUsed = true
             return timed(.snooze(r), margin: marginMs)
         } else if run.drivePushed {

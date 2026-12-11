@@ -115,14 +115,15 @@ extension BrainRuntime {
     }
 
     /// Takes a successful sign-in's session into the jar (carry-forward item 3: merged into the
-    /// kept jar, which keeps cookies this reply did not set). The token is the reply's
-    /// `coulomb_sess`, or its `sessionId` when it set none.
+    /// kept jar, which keeps cookies this reply did not set). The token is always this sign-in's:
+    /// the reply's `coulomb_sess`, or its `sessionId` when it set none, which is what ChargePoint's
+    /// login does. Never the kept jar's old token: an account-host lapse keeps the jar (the map
+    /// host still takes it), and keeping its `coulomb_sess` sent the dead session after every
+    /// re-sign-in (incident 2026-12-10, brain 0.2.13: account host 401 right after a 200 login).
     private func adoptSignIn(_ result: CpSignInResult, ids: [String], unless discarded: Bool) async -> Bool {
         guard case .signedIn(let sessionId, let userId, let cookies) = result, !discarded else { return false }
-        var jar = session.jar.merging(cookies)
-        if jar.cookies[CpCookieJar.sessionCookie] == nil {
-            jar = jar.merging([CpCookieJar.sessionCookie: sessionId])
-        }
+        let token = cookies[CpCookieJar.sessionCookie] ?? sessionId
+        let jar = session.jar.merging(cookies).merging([CpCookieJar.sessionCookie: token])
         await adopt(SessionState(userId: userId, jar: jar, signInIds: ids))
         return session.isLive
     }

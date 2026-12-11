@@ -31,26 +31,44 @@ extension BrainRuntime {
 
     /// Records an owner command as received, with its "Received from ..." step, so it is durable
     /// before the API answers 202. Returns false when the store already has this id: the caller
-    /// must not run it again.
+    /// must not run it again. A new command from the iPhone makes it the phone a run started off
+    /// the phone is pushed to (`PushCenter.noteCommand`).
     public func acceptCommand(_ command: BrainCommand) async throws -> Bool {
         let fresh = try await store.receive(id: command.requestId, source: command.source.rawValue,
                                             command: command.kind.rawValue,
                                             label: "Received from \(command.source.title)", at: clock.now())
         if fresh { ownerCommandReceived(command) }
+        if fresh, let phone = Self.phoneId(command) { await pushes.noteCommand(from: phone) }
         return fresh
     }
 
     /// Runs an accepted command under the gate and finishes its row: an acting command through
     /// `perform`, then what it means for the run (`followCommand`); `autoOn` / `autoOff` through
     /// `setAuto`. Auto takes no step while an owner command waits (`AutoState.ownerPending`).
+    ///
+    /// A stop ChargePoint took is finished outside the gate: its acknowledgement is polled for at
+    /// most `stopAckLimit` (`awaitStopAck`), so the gate is held for one stopSession call only.
     public func runCommand(_ command: BrainCommand) async {
-        await exclusively {
+        let ack: Int64? = await exclusively {
             // The location a join is sent for: its run starts only while it is still the saved one.
             let location = settings.location
+            stopAck = nil
             let outcome = BrainCommandKind.auto.contains(command.kind) ? await setAuto(command) : await perform(command)
+            if command.kind == .stop, case .finished = outcome, let ack = stopAck {
+                stopAck = nil
+                return ack
+            }
             await finishRequest(command.requestId, outcome)
             await tellOutcome(command, outcome)
             await followCommand(command, outcome, location: location)
+            ownerCommandDone(command)
+            await pushRunState()
+            return nil
+        }
+        if let ack {
+            let outcome = await awaitStopAck(ack, requestId: command.requestId)
+            await finishRequest(command.requestId, outcome)
+            await tellOutcome(command, outcome)
             ownerCommandDone(command)
         }
         wakeEarly()
@@ -74,6 +92,7 @@ extension BrainRuntime {
         actionPreflight = nil
         guard let action = command.kind.action else { return .failed(ActionNotes.notAction) }
         guard actsAllowed else { return await refuseWatchOnly(command) }
+        if action == .stop, command.stopTarget == nil { return .failed(APIInput.stopTargetRule) }
         var snoozeSeconds = CP_AUTO_SNOOZE_SECONDS
         if action == .snooze {
             guard let minutes = command.minutes, BrainCommand.snoozeMinutes.contains(minutes) else {
@@ -86,8 +105,9 @@ extension BrainRuntime {
         guard !credentialsChanged else { return .failed(ActionNotes.newCredentials) }
         guard session.isLive else { return .failed(ActionNotes.notSignedIn) }
         if BrainCommandKind.targeted.contains(command.kind), command.target == nil {
-            await log.info("\(command.kind.rawValue) \(command.requestId.uuidString.lowercased()) names no target "
-                + "(an older client): the offer is not checked against what the owner was shown")
+            // The API refuses this (`APIInput.targetRequired`); only an in-process command gets here.
+            await log.info("\(command.kind.rawValue) \(command.requestId.uuidString.lowercased()) names no target: "
+                + "the offer is not checked against what the owner was shown")
         }
         actionRequest = command.requestId
         defer { actionRequest = nil }
@@ -102,9 +122,12 @@ extension BrainRuntime {
     /// At most two attempts; the second only after a 401 and a new sign-in. At most one sign-in is
     /// made for the action itself (a lapse the machine hears after a second 401 is its own).
     private func attempt(_ action: CpOwnedAction, command: BrainCommand, snoozeSeconds: Int) async -> RequestOutcome {
+        let forAccount = CpActionCall.host(of: action) == .account
+        // The account host refuses new sessions: back off as the account reads do.
+        if forAccount, let note = newSessionsRefusedNote() { return .failed(note) }
         // An account host that lapsed earlier signs in now, before the preflight, so no sign-in
         // ever sits between the re-read and the send.
-        var signedInAgain = CpActionCall.host(of: action) == .account ? await signInForAccountIfLapsed() : false
+        var signedInAgain = forAccount ? await signInForAccountIfLapsed() : false
         while true {
             let observation: CpObservation
             switch await preflight(action) {
@@ -127,14 +150,18 @@ extension BrainRuntime {
             if let offer = command.offer, offer.sameTargetKey != observation.identity.sameTargetKey {
                 return .failed(ActionNotes.offerChanged)
             }
+            if let stop = command.stopTarget, !stop.matches(observation.identity) {
+                return .failed(ActionNotes.sessionChanged)
+            }
             actionPreflight = observation.identity
-            // The iPhone's gate: a live entry naming a charger, then the phase rules.
-            guard cpHasActionableQueue(observation) else { return .failed(ActionNotes.noLiveEntry) }
+            // The iPhone's gate: a live entry naming a charger (stop needs a session instead, as on
+            // the iPhone), then the phase rules.
+            guard action == .stop || cpHasActionableQueue(observation) else { return .failed(ActionNotes.noLiveEntry) }
             guard cpPermits(action, observation: observation, now: clock.now()) else {
                 return .failed(ActionNotes.notOpen(action))
             }
             guard let call = CpActionCall.make(action, identity: observation.identity, location: settings.location,
-                                               snoozeSeconds: snoozeSeconds) else {
+                                               snoozeSeconds: snoozeSeconds, udid: udid) else {
                 return await refuseUnusable(command)
             }
             await actionSendHook?()
@@ -147,8 +174,18 @@ extension BrainRuntime {
             guard session.isLive, !Task.isCancelled else { return .failed(ActionNotes.notSignedIn) }
             let (verdict, code) = await sendAction(call)
             if code == 401 {
-                // Refused by the shared rules: nothing happened at ChargePoint.
-                if signedInAgain {
+                // Refused by the shared rules: nothing happened at ChargePoint, so nothing was sent
+                // (`sendAction` never marks a 401; cleared here, before the retry or the
+                // sign-in failure, so neither inherits a mark).
+                actionCallSent = false
+                if call.host == .account, sessionIsFresh(at: clock.now()) {
+                    // A brand-new session refused: signing in again is futile (incident
+                    // 2026-12-10). Mark it, as an account read does, and say when.
+                    _ = await lapse(.account)
+                    await markNewSessionRefused(after: call.name)
+                    await reReadAfterAction()
+                    return .failed(newSessionsRefusedNote() ?? ActionNotes.checkFailed)
+                } else if signedInAgain {
                     // On the new session too: the machine hears it; no further retry.
                     await reportRepeatedLapse(call.host)
                 } else if await signInAgain(after: call.host) {
@@ -168,7 +205,8 @@ extension BrainRuntime {
         }
     }
 
-    /// ChargePoint sent a token `CpClient` cannot put in a URL path unchanged: nothing is sent.
+    /// ChargePoint sent a token that cannot be a URL path segment (`cpTokenPathSegment`:
+    /// empty or unreasonably long): nothing is sent.
     private func refuseUnusable(_ command: BrainCommand) async -> RequestOutcome {
         await log.warning("\(command.kind.rawValue) not sent: the token in ChargePoint's reply is not usable in a request")
         return .failed(ActionNotes.unusableReply)
@@ -186,20 +224,37 @@ extension BrainRuntime {
             // not needed (and its text could quote the body).
             return .failed(ActionNotes.checkFailed)
         }
+        if action == .stop { return await stopPreflight(statusJson: body, first: first) }
         guard action == .snooze, let token = first.identity.token, cpPermitsSnoozePhase(first) else {
             return .read(first)
         }
-        guard CpActionCall.isPathSafe(token) else {
+        guard let segment = cpTokenPathSegment(token) else {
             await log.warning("snooze not sent: the token in ChargePoint's reply is not usable in a request")
             return .failed(ActionNotes.unusableReply)
         }
-        let detail = await read(.snoozeDetail(offerToken: token))
+        let detail = await read(.snoozeDetail(encodedToken: segment))
         if detail == .unauthorized { return .lapsed(.portal) }
         guard case .ok(_, let detailBody) = detail,
               let full = try? cpOwnedObservation(
                   statusJson: body, details: CpDetailEvidence(allowanceToken: token, allowanceJson: detailBody)) else {
             // `try?`: as above; an offer that changed between the two reads is not acted on.
             return .failed(ActionNotes.checkFailed)
+        }
+        if full.provider.snoozesLeft == nil { await logUncountedDetail(detailBody, by: "snooze preflight") }
+        return .read(full)
+    }
+
+    /// Stop's preflight: the session's own numbers too, which say whether ChargePoint lets this
+    /// account stop it (`canStop`), read as the iPhone's fetch reads them.
+    private func stopPreflight(statusJson: String, first: CpObservation) async -> Preflight {
+        guard let session = first.identity.sessionID else { return .read(first) }
+        let detail = await read(.chargingDetail(sessionId: session))
+        if detail == .unauthorized { return .read(first) } // no detail: not stoppable, nothing sent
+        guard case .ok(_, let detailBody) = detail,
+              let full = try? cpOwnedObservation(statusJson: statusJson, details: CpDetailEvidence(
+                  chargingSessionID: session, chargingJson: detailBody)) else {
+            // `try?`: as above; a session that changed between the two reads is not stopped.
+            return .read(first)
         }
         return .read(full)
     }
@@ -222,13 +277,18 @@ extension BrainRuntime {
         return await perform(await drive(at: now) { $0.machine.accountCallDue(at: now) })?.adopted == true
     }
 
+    /// While the account host is marked "new session refused" (`markNewSessionRefused`) and
+    /// backing off: the note an account-host action fails with. Nil otherwise.
+    private func newSessionsRefusedNote() -> String? {
+        guard let until = accountBackoffUntil, clock.now() < until else { return nil }
+        return ActionNotes.refusingNewSessions(tryAgainAt: localTime(until))
+    }
+
     /// Before an account-host action: an account host that lapsed earlier is signed in first, as
-    /// before an account read (not while the account reads back off a host that refuses new
-    /// sessions; a 401 then still gets its one sign-in).
+    /// before an account read (never while it backs off; `attempt` refuses the action then).
     /// Returns whether a sign-in was made.
     private func signInForAccountIfLapsed() async -> Bool {
         guard signInState?.holdUntil == nil else { return false }
-        if let until = accountBackoffUntil, clock.now() < until { return false }
         let now = clock.now()
         return await perform(await drive(at: now) { $0.machine.accountCallDue(at: now) }) != nil
     }
@@ -255,22 +315,35 @@ extension BrainRuntime {
             return (.refused(CP_ACTION_NOT_SENT), nil)
         }
         let tap = CpReplyTap()
-        let client = CpClient(token: token, userId: userId, transport: tap.wrapping(transport, cookie: session.jar.header))
+        let tapped = tap.wrapping(transport, cookie: session.jar.header)
+        let client = CpClient(token: token, userId: userId, transport: tapped)
         let started = ContinuousClock.now
         var failure: Error?
         do {
-            try await call.send(client)
+            if let raw = call.raw {
+                _ = try await tapped(try raw(token))
+            } else {
+                try await call.send(client)
+            }
         } catch {
             // Classified from the raw reply below; `CpClient`'s own error text is not needed.
             failure = error
         }
         let ms = cpElapsedMs(since: started)
-        if tap.started { actionCallSent = true }
         let reply = tap.reply
         if let reply { await absorbCookies(from: reply.response) }
         let code = reply?.response.statusCode
-        let verdict = cpClassifyActionReply(call.action, status: code, body: reply?.data,
+        // Sent means it may have reached ChargePoint: a 401 is a refusal, so nothing happened.
+        if tap.started, code != 401 { actionCallSent = true }
+        var verdict = cpClassifyActionReply(call.action, status: code, body: reply?.data,
                                             delivery: tap.started ? .mayHaveReached : .neverLeft)
+        // A stop ChargePoint took names the acknowledgement to poll for (outside the gate); one
+        // with no such id cannot be confirmed: uncertain at once (the iPhone's rule).
+        if call.action == .stop, case .confirmed = verdict {
+            if let ack = reply.flatMap({ StopAck.id(in: $0.data) }) { stopAck = ack } else {
+                verdict = .uncertain(CP_ACTION_UNCERTAIN)
+            }
+        }
         let blocked = reply.map { $0.response.statusCode == 403 && cpIsDataDomeBlock(data: $0.data, response: $0.response) }
         await record(blocked == true ? .callBlocked(host: call.host, name: call.name, ms: ms)
             : .call(host: call.host, name: call.name, code: code, ms: ms), at: clock.now())

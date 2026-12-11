@@ -4,7 +4,7 @@ import HearthCore
 // The API's wire shapes. `SnapshotJSON` has every key of ha-dashboard's `BrainSnapshot`
 // (src/pages/brain/brainTypes.ts), none renamed, plus `health`, `watchOnly`, `clockSynced`
 // (carry-forward item 5), `alert`, `nextSignInAt`, `signInHeldUntil`, `storeProblem` (ruling
-// R17) and, from phase 2, `location`, `acceptMode`, `run`, `target` and `phone` (ruling R22; its `display` keeps HearthCore's own encoding). Every other optional is written as an explicit `null`, never left out; every date is ISO-8601
+// R17) and, from phase 2, `location` (with its `plugs`), `acceptMode`, `run`, `target`, `phone` (ruling R22; its `display` keeps HearthCore's own encoding), `capabilities` and `settings`. Every other optional is written as an explicit `null`, never left out; every date is ISO-8601
 // with the HA time zone's numeric offset (`2026-12-08T09:00:00-08:00`, `+00:00` in UTC, never
 // `Z`), set on the encoder by `BrainJSON.encoder(timeZone:)`; request ids are lowercase.
 
@@ -54,7 +54,9 @@ struct SnapshotJSON: Encodable {
         case now, spot, sessionStart, watchOnlySince, runDevice, totals, signIn, calls, requests
         case health, watchOnly, clockSynced, alert, nextSignInAt, signInHeldUntil, storeProblem
         case location, acceptMode, run, phone, target
-        case capabilities
+        case capabilities, settings
+        case lastReadAt, account, clients, stopTarget
+        case push
     }
 
     private struct Totals: Encodable {
@@ -81,12 +83,60 @@ struct SnapshotJSON: Encodable {
         try c.encodeExplicitly(dto.nextSignInAt, forKey: .nextSignInAt)
         try c.encodeExplicitly(dto.signInHeldUntil, forKey: .signInHeldUntil)
         try c.encodeExplicitly(dto.storeProblem, forKey: .storeProblem)
-        try c.encodeExplicitly(dto.settings.location.map(LocationJSON.init), forKey: .location)
+        try c.encodeExplicitly(dto.settings.location.map { LocationJSON(location: $0, plugs: dto.plugs) },
+                               forKey: .location)
         try c.encode(dto.settings.acceptMode.rawValue, forKey: .acceptMode)
         try c.encode(RunJSON(run: dto.run), forKey: .run)
         try c.encodeExplicitly(dto.phone.map(PhoneJSON.init), forKey: .phone)
         try c.encodeExplicitly(dto.target.map(TargetJSON.init), forKey: .target)
+        try c.encodeExplicitly(dto.stopTarget.map { StopTargetJSON(sessionId: $0.sessionId) }, forKey: .stopTarget)
         try c.encode(CapabilitiesJSON.current, forKey: .capabilities)
+        try c.encode(SettingsSnapshotJSON(settings: dto.settings, historyDays: dto.historyDays), forKey: .settings)
+        try c.encodeExplicitly(dto.lastReadAt, forKey: .lastReadAt)
+        try c.encode(AccountJSON(hint: dto.accountHint), forKey: .account)
+        try c.encode(ClientsJSON(reads: dto.clients), forKey: .clients)
+        try c.encode(PushStatusJSON(dto.push), forKey: .push)
+    }
+}
+
+/// `stop`'s target: `{sessionId}`, the session ChargePoint lets this account stop. Kept apart
+/// from the offer `target`, whose shape the iPhone decodes strictly.
+struct StopTargetJSON: Encodable {
+    let sessionId: Int64
+}
+
+/// The account: `{hint}`, the saved email masked ("r•••@g•••.com"), null with none saved.
+struct AccountJSON: Encodable {
+    let hint: String?
+
+    private enum CodingKeys: String, CodingKey { case hint }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeExplicitly(hint, forKey: .hint)
+    }
+}
+
+/// `{iphone: {lastReadAt}, dashboard: {lastReadAt}}`: when each client last read the snapshot
+/// (`GET /v1/snapshot?client=`), null before it has, since the brain started.
+struct ClientsJSON: Encodable {
+    let reads: [SnapshotClient: Date]
+
+    private struct Read: Encodable {
+        let at: Date?
+        private enum CodingKeys: String, CodingKey { case lastReadAt }
+        func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encodeExplicitly(at, forKey: .lastReadAt)
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case iphone, dashboard }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(Read(at: reads[.iphone]), forKey: .iphone)
+        try c.encode(Read(at: reads[.dashboard]), forKey: .dashboard)
     }
 }
 
@@ -141,22 +191,76 @@ struct PhoneJSON: Encodable {
 struct CapabilitiesJSON: Encodable, Equatable {
     /// Auto: `autoOn` / `autoOff` arm and disarm the run (Phase 2 Task 5).
     let auto: Bool
+    /// `stop` ends the charging session (the widgets' Stop).
+    let stop: Bool
 
-    static let current = CapabilitiesJSON(auto: true)
+    static let current = CapabilitiesJSON(auto: true, stop: true)
 }
 
 /// The saved location: what the card calls it (the owner's label, else ChargePoint's name), its
-/// full address and how many chargers it has.
+/// full address, how many chargers it has, and its last plug counts (`plugs`, null until read).
 struct LocationJSON: Encodable {
     let location: CpLocation
+    let plugs: PlugCounts?
 
-    private enum CodingKeys: String, CodingKey { case name, address, chargers }
+    private enum CodingKeys: String, CodingKey { case name, address, chargers, plugs }
 
     func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(location.title, forKey: .name)
         try c.encode(location.fullAddress, forKey: .address)
         try c.encode(location.deviceIds.count, forKey: .chargers)
+        try c.encodeExplicitly(plugs.map(PlugsJSON.init), forKey: .plugs)
+    }
+}
+
+/// The site's plug counts: `{free, inUse, offline, total, floors: [{level, free, total}],
+/// checkedAt}`, so a client can say "as of 7:42 PM". The location's `plugs` is null only until a
+/// read: a read that named none of the site's chargers is all zeros (`total` 0).
+struct PlugsJSON: Encodable {
+    let now: CpNow
+    let floors: [CpFloor]
+    let checkedAt: Date
+
+    init(_ plugs: PlugCounts) {
+        now = plugs.now ?? CpNow(free: 0, inUse: 0, offline: 0, stations: 0)
+        floors = plugs.floors; checkedAt = plugs.checkedAt
+    }
+
+    private enum CodingKeys: String, CodingKey { case free, inUse, offline, total, floors, checkedAt }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(now.free, forKey: .free)
+        try c.encode(now.inUse, forKey: .inUse)
+        try c.encode(now.offline, forKey: .offline)
+        try c.encode(now.total, forKey: .total)
+        try c.encode(floors, forKey: .floors)
+        try c.encode(checkedAt, forKey: .checkedAt)
+    }
+}
+
+/// Every setting the phone can change, in one object: `{acceptMode, alerts{offer, accepted,
+/// snoozed, second, move}, location{id, name} | null, watchOnly}`. `location.id` is the saved
+/// site's stable id (the one a search offers for it). `PUT /v1/settings` takes an id only while
+/// the search that offered it is recent (`LocationPolicy.offerLifetime`, 1 h, and not across a
+/// restart), so a client compares it with a fresh search's ids; it is not a lasting handle.
+struct SettingsSnapshotJSON: Encodable {
+    let settings: BrainSettings
+    /// The add-on's `retention_days` (read-only: an add-on option, not a PUT setting).
+    let historyDays: Int
+
+    private enum CodingKeys: String, CodingKey { case acceptMode, alerts, location, watchOnly, historyDays }
+    private struct Site: Encodable { let id: String; let name: String }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(settings.acceptMode.rawValue, forKey: .acceptMode)
+        try c.encode(settings.alerts, forKey: .alerts)
+        try c.encodeExplicitly(settings.location.map { Site(id: OfferedLocation(location: $0).id, name: $0.title) },
+                               forKey: .location)
+        try c.encode(settings.watchOnly, forKey: .watchOnly)
+        try c.encode(historyDays, forKey: .historyDays)
     }
 }
 
@@ -183,11 +287,30 @@ struct QueueSpotJSON: Encodable {
     let spot: SeenSpot
 
     private enum CodingKeys: String, CodingKey {
-        case position, building, chargers, joinedAt
+        case position, building, chargers, joinedAt, state, offer
+    }
+
+    /// `{charger, offeredAt, until}`: the charger as the phone names it (null when ChargePoint
+    /// names none, e.g. while snoozed), when the offer's window opened and when it runs out.
+    private struct Offer: Encodable {
+        let charger: String?
+        let offeredAt: Date?
+        let until: Date?
+        private enum CodingKeys: String, CodingKey { case charger, offeredAt, until }
+        func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encodeExplicitly(charger, forKey: .charger)
+            try c.encodeExplicitly(offeredAt, forKey: .offeredAt)
+            try c.encodeExplicitly(until, forKey: .until)
+        }
     }
 
     func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(spot.state, forKey: .state)
+        let known = spot.offerCharger != nil || spot.offerUntil != nil
+        try c.encodeExplicitly(known ? Offer(charger: spot.offerCharger, offeredAt: spot.offerStart,
+                                             until: spot.offerUntil) : nil, forKey: .offer)
         try c.encodeExplicitly(spot.position, forKey: .position)
         try c.encode(spot.building, forKey: .building)
         try c.encode(spot.chargers, forKey: .chargers)

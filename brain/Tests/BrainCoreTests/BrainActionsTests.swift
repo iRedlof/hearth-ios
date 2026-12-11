@@ -32,6 +32,8 @@ import Testing
              url: CpClient.ACCOUNT + "v1/driver/station/waitlist/leave", note: "Left the waitlist"),
         Case(kind: .accept, minutes: nil, status: StubBodies.acceptPending, sent: .accept, method: "POST",
              url: CpClient.PORTAL + "backend.php/community/acceptV2", note: "Accepted the offer"),
+        Case(kind: .snooze, minutes: 10, status: StubBodies.acceptPending, sent: .snooze, method: "POST",
+             url: CpClient.PORTAL + "backend.php/community/snoozeV2", note: "Snoozed 10 min"),
         Case(kind: .snooze, minutes: 15, status: StubBodies.acceptPending, sent: .snooze, method: "POST",
              url: CpClient.PORTAL + "backend.php/community/snoozeV2", note: "Snoozed 15 min"),
         Case(kind: .snooze, minutes: 30, status: StubBodies.acceptPending, sent: .snooze, method: "POST",
@@ -123,10 +125,10 @@ import Testing
         h.stub.setDefault(.userStatus, .http(200, body: StubBodies.acceptPending))
         let before = h.stub.requests.count
 
-        for minutes in [nil, 0, 5, 45, 61] as [Int?] {
+        for minutes in [nil, 0, 5, 9, 11, 45, 61] as [Int?] {
             let row = try await run(h, .snooze, minutes: minutes)
             #expect(row.outcome == "failed")
-            #expect(row.note == "Snooze takes 15, 30 or 60 minutes")
+            #expect(row.note == "Snooze takes 10, 15, 30 or 60 minutes")
         }
         #expect(h.stub.requests.count == before, "no ChargePoint call at all")
     }
@@ -185,12 +187,43 @@ import Testing
         }
     }
 
-    /// An offer token CpClient could not put in a URL path unchanged is never sent.
-    @Test func anUnusableTokenIsNotSent() async throws {
-        for kind: BrainCommandKind in [.still, .done] {
+    /// An offer token with characters a URL path segment cannot hold is sent with those encoded
+    /// once, still one path segment (`cpTokenPathSegment`); it never reaches a log.
+    @Test func aTokenNeedingEncodingIsSentAsOneSegment() async throws {
+        for (kind, prefix) in [(BrainCommandKind.still, "/community/process_rehold/1/"),
+                               (.done, "/community/process_rehold/0/")] {
             let h = try await actingHarness()
             defer { h.cleanup() }
             h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.prompt(fault: false, token: "a/b?c")))
+
+            let row = try await run(h, kind)
+
+            #expect(row.outcome == "finished", "\(kind): \(row.note)")
+            let sent = try #require(h.stub.actionRequests.first?.request.url)
+            #expect(URLComponents(url: sent, resolvingAgainstBaseURL: false)?.percentEncodedPath
+                .hasSuffix(prefix + "a%2Fb%3Fc") == true, "\(sent.absoluteString.count)")
+            #expect(!h.logs.lines.contains { $0.contains("a/b?c") })
+        }
+        let h = try await actingHarness()
+        defer { h.cleanup() }
+        let offer = StubBodies.acceptPending.replacingOccurrences(of: StubActionBodies.offerToken, with: "x y")
+        h.stub.setDefault(.userStatus, .http(200, body: offer))
+        h.stub.setDefault(.snoozeDetail, .http(200, body: StubActionBodies.snoozeDetail(left: 2, token: "x y")))
+        let row = try await run(h, .snooze, minutes: 15)
+        #expect(row.outcome == "finished", "\(row.note)")
+        #expect(h.stub.count(.snooze) == 1)
+        let detail = try #require(h.stub.requests(.snoozeDetail).last?.request.url)
+        #expect(URLComponents(url: detail, resolvingAgainstBaseURL: false)?.percentEncodedPath
+            .hasSuffix("/get_notification_detail/x%20y") == true)
+    }
+
+    /// A token too long to be a path segment (`cpTokenMaxLength`) is never sent.
+    @Test func anUnusableTokenIsNotSent() async throws {
+        let long = String(repeating: "a", count: cpTokenMaxLength + 1)
+        for kind: BrainCommandKind in [.still, .done] {
+            let h = try await actingHarness()
+            defer { h.cleanup() }
+            h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.prompt(fault: false, token: long)))
 
             let row = try await run(h, kind)
 
@@ -198,11 +231,11 @@ import Testing
             #expect(row.note == "Not sent — ChargePoint's reply wasn't usable")
             #expect(h.stub.actionRequests.isEmpty)
             #expect(h.logs.lines.contains { $0.contains("not sent") && $0.contains("token") })
-            #expect(!h.logs.lines.contains { $0.contains("a/b?c") })
+            #expect(!h.logs.lines.contains { $0.contains(long) })
         }
         let h = try await actingHarness()
         defer { h.cleanup() }
-        let offer = StubBodies.acceptPending.replacingOccurrences(of: StubActionBodies.offerToken, with: "x y")
+        let offer = StubBodies.acceptPending.replacingOccurrences(of: StubActionBodies.offerToken, with: long)
         h.stub.setDefault(.userStatus, .http(200, body: offer))
         let row = try await run(h, .snooze, minutes: 15)
         #expect(row.note == "Not sent — ChargePoint's reply wasn't usable")
@@ -324,10 +357,12 @@ import Testing
         #expect(h.stub.count(.accept) == 1)
     }
 
-    /// The account host (join, leave) signs in after its 401 too, and retries once.
+    /// The account host (join, leave) signs in after its 401 too, and retries once, when the
+    /// session it refused is not brand-new.
     @Test func accountLapseDuringJoinRetriesOnce() async throws {
         let h = try await actingHarness()
         defer { h.cleanup() }
+        h.clock.advance(ReadPolicy.freshSession + 60)
         h.stub.script(.join, [.http(401, body: "{}")])
         let logins = h.stub.count(.login)
 
@@ -336,6 +371,62 @@ import Testing
         #expect(row.outcome == "finished")
         #expect(h.stub.count(.join) == 2)
         #expect(h.stub.count(.login) == logins + 1)
+    }
+
+    // MARK: - New sessions refused (incident 2026-12-10, brain 0.2.13)
+
+    /// A 401 from the account host on a session signed in under 5 minutes ago: ChargePoint is
+    /// refusing new sessions, so signing in again would only burn the cap and trip DataDome.
+    @Test func aBrandNewSessionRefusedByTheAccountHostIsNotSignedInAgain() async throws {
+        let h = try await actingHarness()
+        defer { h.cleanup() }
+        #expect(ReadPolicy.freshSession == 300)
+        h.stub.script(.join, [.http(401, body: "{}")])
+        let logins = h.stub.count(.login)
+
+        let row = try await run(h, .join)
+
+        #expect(row.outcome == "failed")
+        #expect(row.note == "ChargePoint is refusing new sessions; the brain will try again at 9:10 AM")
+        #expect(h.stub.count(.login) == logins, "no futile re-sign-in")
+        #expect(h.stub.count(.join) == 1)
+
+        // While marked, the next tap fails the same way without calling ChargePoint again.
+        let again = try await run(h, .join)
+        #expect(again.note == row.note)
+        #expect(h.stub.count(.join) == 1)
+        #expect(h.stub.count(.login) == logins)
+    }
+
+    /// The retry's 401 on the session just signed in for it marks the host too: one sign-in, and
+    /// the owner is told when the brain tries again.
+    @Test func aRetryRefusedOnItsNewSessionMarksTheHost() async throws {
+        let h = try await actingHarness()
+        defer { h.cleanup() }
+        h.clock.advance(ReadPolicy.freshSession + 60)
+        h.stub.script(.join, [.http(401, body: "{}"), .http(401, body: "{}")])
+        let logins = h.stub.count(.login)
+
+        let row = try await run(h, .join)
+
+        #expect(row.outcome == "failed")
+        #expect(row.note == "ChargePoint is refusing new sessions; the brain will try again at 9:16 AM")
+        #expect(h.stub.count(.login) == logins + 1)
+        #expect(h.stub.count(.join) == 2)
+    }
+
+    /// The mark clears with the next good account read; actions then go out again.
+    @Test func theMarkClearsOnTheNextGoodAccountRead() async throws {
+        let h = try await actingHarness()
+        defer { h.cleanup() }
+        h.stub.script(.join, [.http(401, body: "{}")])
+        _ = try await run(h, .join)
+
+        await h.runFor(31 * 60) // the account read at +30 min signs in and succeeds
+        #expect(await h.runtime.accountBackoffUntil == nil)
+
+        let row = try await run(h, .join)
+        #expect(row.outcome == "finished")
     }
 
     /// When the sign-in after the 401 fails, nothing more is sent.
@@ -438,9 +529,11 @@ import Testing
             case .leave: StubActionBodies.waiting
             case .rejoin: StubActionBodies.snoozed
             case .still, .done: StubActionBodies.prompt(fault: false)
+            case .stop: PhoneStub.chargingStatus
             default: StubBodies.acceptPending
             }
             h.stub.setDefault(.userStatus, .http(200, body: status))
+            h.stub.setDefault(.chargingDetail, .http(200, body: PhoneStub.chargingDetail))
             let runtime = h.runtime
             await runtime.setActionSendHook { try? await runtime.setWatchOnly(true) }
 
@@ -509,7 +602,8 @@ import Testing
     /// Receives `kind` (the durable receive), runs it and returns its row.
     private func run(_ h: RuntimeHarness, _ kind: BrainCommandKind, minutes: Int? = nil,
                      sourceLocation: SourceLocation = #_sourceLocation) async throws -> RequestRow {
-        let command = BrainCommand(requestId: UUID(), source: .dashboard, kind: kind, minutes: minutes)
+        let command = BrainCommand(requestId: UUID(), source: .dashboard, kind: kind, minutes: minutes,
+                                   stopTarget: kind == .stop ? StopTarget(sessionId: PhoneStub.sessionId) : nil)
         #expect(try await h.runtime.acceptCommand(command), sourceLocation: sourceLocation)
         await h.runtime.runCommand(command)
         let rows = try await h.store.requests(filter: "all", limit: 50)

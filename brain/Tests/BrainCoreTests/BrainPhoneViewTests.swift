@@ -39,9 +39,11 @@ import Testing
             let served = try await S.serve(phase)
             seen[phase.fixture] = try S.decode(JSONSerialization.data(withJSONObject: served.phone)).display
         }
-        #expect(seen["not-queued"]?.plugsFree == "1 of 2 free")
-        #expect(seen["not-queued"]?.floors == [CpFloor(level: "P1", free: 1, total: 1),
-                                                CpFloor(level: "P2", free: 0, total: 1)])
+        // Not in line, a run reads no plugs (0.2.12): the counts come from an owner's check only.
+        #expect(seen["not-queued"]?.plugsFree == nil)
+        #expect(seen["not-queued"]?.floors == [])
+        #expect(seen["waiting-3"]?.floors == [CpFloor(level: "P1", free: 1, total: 1),
+                                               CpFloor(level: "P2", free: 0, total: 1)])
         #expect(seen["waiting-3"]?.bigAnswer == "#3")
         #expect(seen["waiting-3"]?.autoOn == true)
         #expect(seen["accept-pending"]?.railHeadline == "You're up")
@@ -69,8 +71,9 @@ import Testing
         let read = h.clock.now()
         h.clock.advance(1200) // past the deadline, with no new read
         let view = try #require(await h.runtime.snapshot().phone)
-        #expect(view.display.sub == "Time\nelapsed")
-        #expect(view.display.keys.isEmpty)
+        #expect(view.display.sub == "Time elapsed")
+        // Android's elapsed card: Open app and Leave (parity review A3).
+        #expect(view.display.keys == cpElapsedKeys)
         #expect(view.display.deadline == nil)
         // The same kept reading drawn later: only `now` moves.
         let app = try Self.appLater(phase, location: location, read: read, now: h.clock.now())

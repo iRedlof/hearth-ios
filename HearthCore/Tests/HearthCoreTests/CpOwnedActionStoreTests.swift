@@ -233,7 +233,10 @@ final class CpOwnedActionStoreTests: XCTestCase {
         let expired = try value.snapshot(now: now.addingTimeInterval(121))
         XCTAssertEqual(expired.operation?.stage, .uncertain)
         XCTAssertEqual(expired.reading?.observedAt, initial.reading?.observedAt)
-        XCTAssertTrue(try expired.displaySnapshot(now: now.addingTimeInterval(121)).keys.isEmpty)
+        // The keys stay, as Android's do; the uncertain operation refuses every tap until reconciled.
+        XCTAssertFalse(try expired.displaySnapshot(now: now.addingTimeInterval(121)).keys.isEmpty)
+        XCTAssertEqual(try value.claim(origin: XCTUnwrap(expired.renderedOrigin), action: .accept,
+                                       now: now.addingTimeInterval(121)), .rejected(.detailsChanged))
     }
 
     func testReadAuthorityCannotAdmitMutationAndPreparedCookieCannotSurviveRoll() throws {
@@ -367,7 +370,8 @@ final class CpOwnedActionStoreTests: XCTestCase {
         _ = try value.commitOutcome(owner: operation, outcome: .uncertain, now: now.addingTimeInterval(1))
         let unknown = try observed(value, observation("FUTURE_PHASE"), at: now.addingTimeInterval(2))
         XCTAssertEqual(unknown.operation?.stage, .uncertain)
-        XCTAssertTrue(try unknown.displaySnapshot(now: now.addingTimeInterval(2)).keys.isEmpty)
+        XCTAssertEqual(try value.claim(origin: XCTUnwrap(unknown.renderedOrigin), action: .leave,
+                                       now: now.addingTimeInterval(2)), .rejected(.detailsChanged))
     }
 
     func testCurrent401RetainsChosenModeAndHistoryButDeniesProviderActions() throws {
@@ -421,7 +425,9 @@ final class CpOwnedActionStoreTests: XCTestCase {
         let read = try XCTUnwrap(value.beginRead(expected: initial.context, now: now))
         let failed = try XCTUnwrap(value.failRead(owner: read, message: "fixture failure", now: now))
         XCTAssertEqual(failed.reading?.observedAt, initial.reading?.observedAt)
-        XCTAssertTrue(try failed.displaySnapshot(now: now).keys.isEmpty)
+        // Android keeps every key after a failed check; the retired authority refuses them.
+        XCTAssertFalse(try failed.displaySnapshot(now: now).keys.isEmpty)
+        XCTAssertEqual(try value.claim(origin: XCTUnwrap(failed.renderedOrigin), action: .accept, now: now), .rejected(.detailsChanged))
         XCTAssertEqual(try value.claim(origin: XCTUnwrap(initial.renderedOrigin), action: .accept, now: now), .rejected(.detailsChanged))
     }
 
@@ -515,6 +521,31 @@ final class CpOwnedActionStoreTests: XCTestCase {
         XCTAssertNotNil(try value.autoTick(origin: XCTUnwrap(replacement.renderedOrigin), now: time.addingTimeInterval(3)))
     }
 
+    /// Android's rule: a hold whose count ChargePoint left out is unknown, not 0, so Auto decides
+    /// the snooze; admission still needs a count above 0. Refused for it, the hold is the owner's:
+    /// Drive now, once, and no snooze is claimed.
+    func testHeldSnoozeWithAnUnknownCountIsNotClaimedAndSaysDriveNowOnce() throws {
+        let value = try store()
+        let time = now.addingTimeInterval(181)
+        var alerts: [CpAlert] = []
+        let held = try observed(value, observation("PENDING_PLUG_IN"), at: time)
+        XCTAssertNil(try value.autoTick(origin: XCTUnwrap(held.renderedOrigin), now: time) { alert, _ in alerts.append(alert) })
+        XCTAssertEqual(alerts, [.driveNow])
+        let again = try observed(value, observation("PENDING_PLUG_IN"), at: time.addingTimeInterval(1))
+        XCTAssertNil(try value.autoTick(origin: XCTUnwrap(again.renderedOrigin), now: time.addingTimeInterval(1)) { alert, _ in
+            alerts.append(alert)
+        })
+        XCTAssertEqual(alerts, [.driveNow], "once")
+    }
+
+    /// The same hold with ChargePoint's count above 0 is claimed for the snooze.
+    func testHeldSnoozeWithAProvenCountIsClaimed() throws {
+        let value = try store()
+        let time = now.addingTimeInterval(181)
+        let held = try observed(value, observation("PENDING_PLUG_IN", allowance: 1), at: time)
+        XCTAssertNotNil(try value.autoTick(origin: XCTUnwrap(held.renderedOrigin), now: time))
+    }
+
     /// A reason left by an earlier refusal must not use up the one read a later failure is shown for.
     func testFailureAfterAnEarlierRefusalIsStillShownForOneRead() throws {
         let value = try store()
@@ -536,19 +567,22 @@ final class CpOwnedActionStoreTests: XCTestCase {
         let initial = try observed(value, observation(token: "A"))
         let operation = try owner(value.claim(origin: XCTUnwrap(initial.renderedOrigin), action: .accept, now: now))
         XCTAssertFalse(try value.validatePreflight(owner: operation, observation: observation(token: "B", device: 2), now: now))
-        let display = try value.snapshot(now: now).displaySnapshot(now: now)
+        let current = try value.snapshot(now: now)
+        let display = try current.displaySnapshot(now: now)
         XCTAssertNil(display.deadline)
         XCTAssertNil(display.goTo)
-        XCTAssertTrue(display.keys.isEmpty)
+        // The keys stay (Android drops a changed card's tap rather than hiding it); the runtime refuses.
+        XCTAssertEqual(try value.claim(origin: XCTUnwrap(current.renderedOrigin), action: .accept, now: now),
+                       .rejected(.detailsChanged))
     }
 
-    func testElapsedOfferHidesProviderControlsAndInstructionButRetainsLocalPause() throws {
+    func testElapsedOfferHidesInstructionOffersOpenAppAndLeaveAndRetainsLocalPause() throws {
         let value = try store()
         _ = try observed(value, observation(allowance: 1))
         let display = try value.snapshot(now: now.addingTimeInterval(301)).displaySnapshot(now: now.addingTimeInterval(301))
         XCTAssertNil(display.deadline)
         XCTAssertNil(display.goTo)
-        XCTAssertTrue(display.keys.isEmpty)
+        XCTAssertEqual(display.keys, cpElapsedKeys)
         XCTAssertEqual(display.autoControl, .stop)
     }
 

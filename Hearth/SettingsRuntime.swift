@@ -87,6 +87,31 @@ protocol SettingsRuntime: AnyObject {
     func performCpEdit(_ edit: SettingsCpEdit, expected: CpSettingsOrigin?) async throws -> SettingsCpState
     func openSetupRoute(_ route: SettingsSetupRoute) -> SettingsSetupDestination
     func refreshWidgets(kinds: Set<String>)
+    /// Re-asks Home Assistant whether Hearth Brain runs ChargePoint (Settings open). Fixtures keep
+    /// the default, which touches nothing.
+    func refreshBrainMode() async
+    /// While Hearth Brain runs ChargePoint, what Settings shows of it, from the cached verdict
+    /// alone; nil outside brain mode. Fixtures keep the default (nil), so their pages are unchanged.
+    func brainStatus() -> CpBrainStatus?
+    /// The same, after one read of the brain's snapshot for its own ChargePoint sign-in.
+    func readBrainStatus() async -> CpBrainStatus?
+    /// The ChargePoint page hero's live read on the phone path (`CpLiveSnapshot.fetch`). The page
+    /// never calls it in brain mode (`CpSettingsLoad`).
+    func loadLiveCp() async -> CpSnapshot
+    /// Whether the ChargePoint page must wait for the brain probe (Home Assistant is set up).
+    /// Fixtures keep the default (no), so their pages draw at once.
+    var brainProbeNeeded: Bool { get }
+    /// How long the ChargePoint page waits for that probe.
+    var brainProbeLimit: Duration { get }
+}
+
+extension SettingsRuntime {
+    func refreshBrainMode() async {}
+    func brainStatus() -> CpBrainStatus? { nil }
+    func readBrainStatus() async -> CpBrainStatus? { nil }
+    func loadLiveCp() async -> CpSnapshot { await CpLiveSnapshot.fetch() }
+    var brainProbeNeeded: Bool { false }
+    var brainProbeLimit: Duration { CpSettingsLoad.probeLimit }
 }
 
 /// A fixture installs a recorder here before its Settings tree exists. Live adapter entry points
@@ -167,6 +192,14 @@ final class LiveSettingsRuntime: SettingsRuntime {
             localEdit = .locationName(name)
         case .signOut:
             localEdit = .signOut
+        case .auto(let desired, _) where CpBrainModeCache.runsChargePoint:
+            // Hearth Brain runs Auto: the switch sends autoOn / autoOff, never the phone's setAuto.
+            SettingsEffectAudit.reached("transport")
+            guard let steps = CpBrainCommandRequest.autoSteps(desired.rawValue) else { throw CpFeedback.detailsChanged }
+            if case .failed(let line) = await CpBrainCommands.send(steps: steps) { throw HaError(line) }
+            var state = try cpState(try repository.store.snapshot())
+            state.auto = desired != .pause
+            return state
         case .auto(let desired, let origin):
             guard let origin, origin.context == expected.context else { throw CpFeedback.detailsChanged }
             SettingsEffectAudit.reached(desired == .pause ? "storeWrites" : "transport")
@@ -215,6 +248,20 @@ final class LiveSettingsRuntime: SettingsRuntime {
         SettingsEffectAudit.reached("URL")
         SettingsEffectAudit.reached(route == .cpLocation ? "transport" : "auth")
         return .live
+    }
+
+    func refreshBrainMode() async {
+        SettingsEffectAudit.reached("transport")
+        await CpBrainModeCache.refresh()
+    }
+
+    func brainStatus() -> CpBrainStatus? { CpBrainModeCache.status() }
+
+    var brainProbeNeeded: Bool { HaConfigStore.context()?.config != nil }
+
+    func readBrainStatus() async -> CpBrainStatus? {
+        SettingsEffectAudit.reached("transport")
+        return await CpBrainModeCache.readStatus()
     }
 
     func refreshWidgets(kinds: Set<String>) {

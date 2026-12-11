@@ -58,11 +58,21 @@ targets:
         NSLocalNetworkUsageDescription: "Hearth looks for your Home Assistant on this Wi-Fi so you don’t have to type its address."
         # ChargePoint Live Activity (preview): the waitlist on the Lock Screen and in the Dynamic Island.
         NSSupportsLiveActivities: true
+        # Hearth Brain pushes the activity (Phase 3b): the higher push budget, for deadline updates.
+        NSSupportsLiveActivitiesFrequentUpdates: true
     entitlements:
       path: Hearth/Hearth.entitlements
       properties:
         com.apple.security.application-groups:
           - group.com.rohit.hearth
+        # Hearth Brain pushes (Phase 3b): Live Activity updates and ChargePoint alerts through APNs.
+        # `development` is the value signing needs for Debug and for the archive, which automatic
+        # signing signs with the development identity; the App Store Connect export re-signs with
+        # the distribution profile and writes `production` (TestFlight and the App Store). The
+        # release workflow checks the exported IPA says `production`.
+        aps-environment: development
+        # Offers and deadlines break through Focus (the brain marks them time-sensitive).
+        com.apple.developer.usernotifications.time-sensitive: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rohit.hearth

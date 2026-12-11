@@ -336,6 +336,20 @@ import Testing
         #expect(patterns.contains { fnmatch($0, "session.json", 0) == 0 }, "the matcher works")
     }
 
+    /// The phones' push tokens and the owner's APNs key never sit in a backup (Phase 3b), nor do
+    /// their write temporaries.
+    @Test func pushSecretsAreKeptOutOfBackups() throws {
+        let config = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("ha/hearth_brain/config.yaml")
+        let patterns = try backupExcludes(String(contentsOf: config, encoding: .utf8))
+        for secret in ["push-tokens.json", "apns-key.json"] {
+            for name in [secret, "\(secret)\(OwnerOnlyFile.temporaryMarker)\(UUID().uuidString)"] {
+                #expect(patterns.contains { fnmatch($0, name, 0) == 0 }, "\(name) must be kept out of backups")
+            }
+        }
+    }
+
     /// The quoted items under `backup_exclude:`.
     private func backupExcludes(_ yaml: String) throws -> [String] {
         let lines = yaml.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)

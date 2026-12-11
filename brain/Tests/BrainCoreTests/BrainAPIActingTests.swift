@@ -9,6 +9,10 @@ import Testing
 /// and `target`, the durable receive before the 202, and the run outcome in the snapshot.
 @Suite struct BrainAPIActingTests {
     static let actingWords = ["join", "leave", "accept", "snooze", "rejoin", "still", "done"]
+    /// The commands that answer an offer, so must name it (`BrainCommandKind.targeted`).
+    static let offerWords = ["accept", "snooze", "rejoin", "still", "done"]
+    /// What the dashboard shows for `StubBodies.acceptPending`.
+    static var acceptPendingTarget: [String: Any] { ["phase": "ACCEPT_PENDING", "deviceId": 16_235_001] }
 
     // MARK: - Gates
 
@@ -72,13 +76,13 @@ import Testing
     @Test func invalidMinutesAre400AndRecordNothing() async throws {
         let h = try await actingAPI()
         defer { h.cleanup() }
-        let snoozes: [Any?] = [nil, 0, 5, 45, 61, 15.5, "15", true, NSNull(), [15]]
+        let snoozes: [Any?] = [nil, 0, 5, 9, 11, 45, 61, 15.5, "10", "15", true, NSNull(), [15]]
         for minutes in snoozes {
             var snooze = body("snooze")
             snooze["minutes"] = minutes
             let (status, text) = try await post(h, snooze)
             #expect(status == .badRequest, "\(String(describing: minutes))")
-            #expect(text == #"{"error":"minutes must be 15, 30 or 60"}"#)
+            #expect(text == #"{"error":"minutes must be 10, 15, 30 or 60"}"#)
         }
         for word in ["join", "accept", "signIn", "watchOnlyOn"] {
             var other = body(word)
@@ -157,7 +161,7 @@ import Testing
         defer { consumer.cancel() }
         h.runtime.stub.setDefault(.userStatus, .http(200, body: StubBodies.acceptPending))
         let id = UUID()
-        var snooze = body("snooze", id: id.uuidString)
+        var snooze = shown("snooze", id: id.uuidString)
         snooze["minutes"] = 30
         #expect(try await post(h, snooze).0 == .accepted)
         let row = try await runQueued(h, id)
@@ -215,17 +219,64 @@ import Testing
         }
     }
 
-    @Test func noTargetSkipsTheCheckButIsLogged() async throws {
+    /// Every offer command must name what the owner was shown (0.2.6): left out or null is 400
+    /// with a plain error, nothing is recorded and nothing is sent.
+    @Test func aMissingTargetIs400ForEachOfferCommand() async throws {
+        let h = try await actingAPI()
+        defer { h.cleanup() }
+        for word in Self.offerWords {
+            for target in [nil, NSNull()] as [Any?] {
+                var command = body(word)
+                if word == "snooze" { command["minutes"] = 30 }
+                command["target"] = target
+                let (status, text) = try await post(h, command)
+                #expect(status == .badRequest, "\(word) \(String(describing: target))")
+                #expect(error(text) == "Refresh and try again — this command must name the offer you saw",
+                        "\(word): \(text)")
+            }
+        }
+        #expect(try await rows(h).isEmpty)
+        #expect(h.runtime.stub.actionRequests.isEmpty)
+    }
+
+    /// A valid target is still accepted for each of them, a key left out inside it still unchecked.
+    @Test func aValidTargetIsStillAcceptedForEachOfferCommand() async throws {
+        let h = try await actingAPI(commandCapacity: 16) // no consumer: every row stays queued
+        defer { h.cleanup() }
+        let targets: [[String: Any]] = [
+            ["phase": "ACCEPT_PENDING", "deviceId": 16_235_001],
+            ["phase": "ACCEPT_PENDING", "stationIds": [16_235_001], "deviceId": 16_235_001, "port": 1,
+             "startMs": 1_700_000_000_000],
+            ["phase": "WAITING", "stationIds": NSNull(), "deviceId": NSNull()],
+        ]
+        for word in Self.offerWords {
+            for target in targets {
+                var command = body(word)
+                if word == "snooze" { command["minutes"] = 10 }
+                command["target"] = target
+                let (status, text) = try await post(h, command)
+                #expect(status == .accepted, "\(word) \(target): \(text)")
+            }
+        }
+        #expect(try await rows(h).count == Self.offerWords.count * targets.count)
+    }
+
+    /// The phones' shortest snooze: 10 minutes is sent as ChargePoint's `snoozeTime` in seconds,
+    /// as the Android app sends it (600).
+    @Test func snoozeTakesTenMinutesLikeThePhones() async throws {
         let h = try await actingAPI()
         defer { h.cleanup() }
         let consumer = consume(h)
         defer { consumer.cancel() }
-        h.runtime.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.prompt(fault: false)))
+        h.runtime.stub.setDefault(.userStatus, .http(200, body: StubBodies.acceptPending))
         let id = UUID()
-        #expect(try await post(h, body("still", id: id.uuidString)).0 == .accepted)
+        var snooze = shown("snooze", id: id.uuidString)
+        snooze["minutes"] = 10
+        #expect(try await post(h, snooze).0 == .accepted)
         let row = try await runQueued(h, id)
-        #expect(row.outcome == "finished")
-        #expect(h.runtime.logs.lines.contains { $0.contains("still \(id.uuidString.lowercased()) names no target") })
+        #expect(row.outcome == "finished" && row.note == "Snoozed 10 min")
+        let sent = try #require(h.runtime.stub.actionRequests.first)
+        #expect(sent.request.httpBody.map { String(decoding: $0, as: UTF8.self) } == "snoozeTime=600")
     }
 
     @Test func invalidTargetsAre400() async throws {
@@ -286,7 +337,7 @@ import Testing
             + #""portNo":1},"stations":[{"deviceId":16235001,"name":"MG MG-29 P3"}]}}}"#
         h.runtime.stub.script(.userStatus, [.http(200, body: StubBodies.acceptPending), .http(200, body: plugIn)])
         let accept = UUID()
-        #expect(try await post(h, body("accept", id: accept.uuidString)).0 == .accepted)
+        #expect(try await post(h, shown("accept", id: accept.uuidString)).0 == .accepted)
         _ = try await runQueued(h, accept)
         let accepted = try #require(try await snapshotAlert(h))
         #expect(accepted.hasPrefix("Accepted the offer at "))
@@ -296,7 +347,7 @@ import Testing
         h.runtime.stub.setDefault(.userStatus, .http(200, body: StubBodies.acceptPending))
         h.runtime.stub.setDefault(.accept, .http(500, body: "{}"))
         let unsure = UUID()
-        #expect(try await post(h, body("accept", id: unsure.uuidString)).0 == .accepted)
+        #expect(try await post(h, shown("accept", id: unsure.uuidString)).0 == .accepted)
         _ = try await runQueued(h, unsure)
         let text = try #require(try await snapshotAlert(h))
         #expect(text == "Couldn’t accept — check the ChargePoint app")
@@ -335,14 +386,14 @@ import Testing
         h.runtime.stub.setDefault(.userStatus, .http(200, body: StubBodies.acceptPending))
         h.runtime.stub.setDefault(.accept, .http(200, body: StubActionBodies.declined))
         let declined = UUID()
-        #expect(try await post(h, body("accept", id: declined.uuidString)).0 == .accepted)
+        #expect(try await post(h, shown("accept", id: declined.uuidString)).0 == .accepted)
         #expect(try await runQueued(h, declined).note == CP_REFUSED)
         #expect(try await snapshotAlert(h) == "Couldn’t accept — ChargePoint refused the request")
 
         // A 401 on the new session too: the note names the code, the alert does not.
         h.runtime.stub.setDefault(.accept, .http(401, body: "{}"))
         let lapsed = UUID()
-        #expect(try await post(h, body("accept", id: lapsed.uuidString)).0 == .accepted)
+        #expect(try await post(h, shown("accept", id: lapsed.uuidString)).0 == .accepted)
         #expect(try await runQueued(h, lapsed).note == "ChargePoint replied 401")
         #expect(try await snapshotAlert(h) == "Couldn’t accept — check the ChargePoint app")
     }
@@ -365,6 +416,13 @@ import Testing
 
     private func body(_ word: String, id: String = UUID().uuidString) -> [String: Any] {
         ["command": word, "source": "dashboard", "requestId": id]
+    }
+
+    /// An offer command naming what the dashboard shows for `StubBodies.acceptPending`.
+    private func shown(_ word: String, id: String) -> [String: Any] {
+        var command = body(word, id: id)
+        command["target"] = Self.acceptPendingTarget
+        return command
     }
 
     private func post(_ h: APIHarness, _ body: [String: Any]) async throws -> (HTTPResponse.Status, String) {

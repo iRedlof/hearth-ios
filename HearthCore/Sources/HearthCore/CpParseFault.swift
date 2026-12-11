@@ -6,23 +6,81 @@ import Foundation
 /// token, cookie, email, name or status string) — only JSON type names, key paths and a byte count.
 /// Deterministic and pure so it is safe to log and to show in Diagnostics.
 public func cpParseFaultDetail(request: CpParseRequest, body: String) -> String {
-    let bytes = body.utf8.count
-    let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
-    if trimmed.isEmpty { return "empty body" }
-    let lowered = trimmed.lowercased()
-    if trimmed.first == "<" || lowered.hasPrefix("<!doctype") || lowered.contains("<html") {
-        return "HTML page (\(bytes) bytes)"
-    }
-    guard let any = try? JSONSerialization.jsonObject(with: Data(body.utf8), options: [.fragmentsAllowed]) else {
-        return "not JSON (\(bytes) bytes)"
-    }
-    guard let root = any as? [String: Any] else {
-        return "top-level \(cpJSONTypeName(any)), expected object"
+    let root: [String: Any]
+    switch cpBodyObject(body) {
+    case .failure(let fault): return fault.detail
+    case .success(let object): root = object
     }
     switch request {
     case .status: return cpStatusFaultDetail(root) ?? "status: unrecognized shape"
     case .stationList: return cpStationsFaultDetail(root) ?? "station list: unrecognized shape"
     }
+}
+
+/// The shape of a `get_notification_detail` reply that gave no snoozes left: what
+/// `response.remainingSnoozeCount` is, then every key path to two levels with its JSON type
+/// ("response.remainingSnoozeCount: expected integer, absent; keys: response:object status:number").
+/// Keys and types only, never a value: a key that could itself be a value (not a short name
+/// starting with a letter) is written `<key>`, and at most `cpShapeMaxPaths` paths are listed.
+/// Pure, so it is safe to log (the brain logs it when a reply carries no count).
+public func cpSnoozeDetailShape(_ body: String) -> String {
+    let root: [String: Any]
+    switch cpBodyObject(body) {
+    case .failure(let fault): return fault.detail
+    case .success(let object): root = object
+    }
+    let count = if let response = root["response"] as? [String: Any] {
+        "response.remainingSnoozeCount: expected integer, \(cpJSONTypeName(response["remainingSnoozeCount"]))"
+    } else {
+        "response: expected object, \(cpJSONTypeName(root["response"]))"
+    }
+    var paths: [String] = []
+    for key in root.keys.sorted() {
+        paths.append("\(cpShapeKey(key)):\(cpJSONTypeName(root[key]))")
+        guard let child = root[key] as? [String: Any] else { continue }
+        for inner in child.keys.sorted() {
+            paths.append("\(cpShapeKey(key)).\(cpShapeKey(inner)):\(cpJSONTypeName(child[inner]))")
+        }
+    }
+    let listed = paths.prefix(cpShapeMaxPaths).joined(separator: " ")
+    let more = paths.count > cpShapeMaxPaths ? " (+\(paths.count - cpShapeMaxPaths) more)" : ""
+    return "\(count); keys: \(listed)\(more)"
+}
+
+/// The most key paths `cpSnoozeDetailShape` lists.
+let cpShapeMaxPaths = 40
+
+/// A key as `cpSnoozeDetailShape` writes it: a short name (a letter or `_`, then letters, digits,
+/// `_` or `-`, at most 31 in all, shorter than an opaque token) as it is; anything else `<key>`.
+private func cpShapeKey(_ key: String) -> String {
+    let scalars = Array(key.unicodeScalars)
+    guard let first = scalars.first, scalars.count <= 31,
+          first == "_" || (first.isASCII && first.properties.isAlphabetic),
+          scalars.allSatisfy({ $0.isASCII && ($0.properties.isAlphabetic || $0.properties.numericType != nil
+              || $0 == "_" || $0 == "-") }) else { return "<key>" }
+    return key
+}
+
+/// Why a body is not a JSON object, already worded for a diagnostic.
+struct CpBodyFault: Error { let detail: String }
+
+/// The body as a JSON object, or the structural reason it is not one ("empty body", "HTML page",
+/// "not JSON" with a byte length, or the top-level type).
+private func cpBodyObject(_ body: String) -> Result<[String: Any], CpBodyFault> {
+    let bytes = body.utf8.count
+    let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return .failure(CpBodyFault(detail: "empty body")) }
+    let lowered = trimmed.lowercased()
+    if trimmed.first == "<" || lowered.hasPrefix("<!doctype") || lowered.contains("<html") {
+        return .failure(CpBodyFault(detail: "HTML page (\(bytes) bytes)"))
+    }
+    guard let any = try? JSONSerialization.jsonObject(with: Data(body.utf8), options: [.fragmentsAllowed]) else {
+        return .failure(CpBodyFault(detail: "not JSON (\(bytes) bytes)"))
+    }
+    guard let root = any as? [String: Any] else {
+        return .failure(CpBodyFault(detail: "top-level \(cpJSONTypeName(any)), expected object"))
+    }
+    return .success(root)
 }
 
 /// A JSON value's type name for diagnostics. Distinguishes a boolean from a number and reports an

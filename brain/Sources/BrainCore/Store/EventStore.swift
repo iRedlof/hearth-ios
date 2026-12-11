@@ -99,12 +99,14 @@ public actor EventStore {
     }
 
     /// Requests newest first. `filter`: nil or "all", or `finished | failed | dropped`.
-    public func requests(filter: String?, limit: Int) throws -> [RequestRow] {
+    /// `before`: the page after that request (`GET /v1/requests?before=`); throws
+    /// `EventStoreError.unknownRequest` when the store has no such request.
+    public func requests(filter: String?, limit: Int, before: UUID? = nil) throws -> [RequestRow] {
         if let filter, !StoreVocabulary.filters.contains(filter) {
             throw EventStoreError.invalidFilter(Redactor.scrub(filter, rules: rules))
         }
         guard limit >= 1 else { throw EventStoreError.invalidLimit(limit) }
-        return try reader.requests(filter: filter, limit: limit)
+        return try reader.requests(filter: filter, limit: limit, before: before)
     }
 
     /// Requests received on the local day containing `day`.

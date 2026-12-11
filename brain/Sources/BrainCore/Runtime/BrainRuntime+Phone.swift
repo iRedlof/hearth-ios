@@ -9,18 +9,32 @@ extension BrainRuntime {
         phone.evidence.flatMap { BrainPhone.target($0.reading) }
     }
 
+    /// The session `stop` may name now; nil unless a stoppable session was read.
+    func currentStopTarget() -> StopTarget? {
+        phone.evidence.flatMap { BrainPhone.stopTarget($0.reading) }
+    }
+
     /// The phone view now; nil until a map read has been mapped.
     func phoneView(at now: Date) -> BrainPhoneView? {
-        phone.evidence.map {
+        let plugs = plugCounts().flatMap { PlugCheckPolicy.shown($0, at: now) ? $0 : nil }
+        return phone.evidence.map {
             BrainPhone.view($0, signedIn: session.isLive, email: saved?.email, location: settings.location,
-                            autoOn: runRecord?.run.armed ?? false, now: now)
+                            autoOn: runRecord?.run.armed ?? false, now: now, plugs: plugs)
         }
+    }
+
+    /// The saved site's last good plug counts (an owner's check or a run's read), with when they
+    /// were read; nil before any, or for another site.
+    func plugCounts() -> PlugCounts? {
+        guard let location = settings.location, let last = phone.stations.lastGood(location) else { return nil }
+        return PlugCounts.from(last.value, at: location, checkedAt: last.at)
     }
 
     /// The reads the phone view needs beside `user_status` and the place in line: the snoozes left
     /// while a charger is offered or held, the session's numbers while charging, and the plug
-    /// counts at the saved location while a run is active and the card can show them. Then the
-    /// replies are mapped; a map that fails keeps the last view, marked stale.
+    /// counts at the saved location while a run is in line and the card can show them
+    /// (`BrainPhone.runReadsPlugs`; not in line, as while idle, only `checkPlugs` reads them, on
+    /// demand). Then the replies are mapped; a map that fails keeps the last view, marked stale.
     func observePhone(statusJson: String, inline: String?, placeSkipped: Bool = false) async {
         guard let initial = try? cpOwnedObservation(statusJson: statusJson) else {
             // `try?`: the reason is not needed (its text could quote the body); it is logged plainly.
@@ -34,7 +48,7 @@ extension BrainRuntime {
         replies.allowance = await allowanceReply(initial)
         if let id = initial.identity.sessionID { replies.charging = await chargingReply(id, at: now) }
         let location = settings.location
-        if runRecord != nil, let location, BrainPhone.showsFloors(initial) {
+        if runRecord != nil, let location, BrainPhone.runReadsPlugs(initial) {
             replies.stations = await plugCounts(at: location, now: now)
         }
         do {
@@ -57,13 +71,15 @@ extension BrainRuntime {
         if let kept = auto.snoozes, kept.target == offer {
             return kept.value.map { (token, BrainPhone.allowanceJSON($0)) }
         }
-        guard CpActionCall.isPathSafe(token) else {
+        guard let segment = cpTokenPathSegment(token) else {
             await log.warning("phone view: snoozes left not read; the offer token is not usable in a request")
             return nil
         }
-        let reply = await sideRead(.snoozeDetail(offerToken: token))
+        let reply = await sideRead(.snoozeDetail(encodedToken: segment))
         if case .ok(let body) = reply {
-            auto.snoozes = AutoState.ForTarget(target: offer, value: cpSnoozesFrom(body))
+            let left = cpSnoozesFrom(body)
+            if left == nil { await logUncountedDetail(body, by: "phone view") }
+            auto.snoozes = AutoState.ForTarget(target: offer, value: left)
             return (token, body)
         }
         if phone.refused[.portal] == nil {
@@ -115,21 +131,19 @@ extension BrainRuntime {
         }
     }
 
-    /// The saved site's plug counts from the public map, at their own pace (`PacedRead`).
+    /// The saved site's plug counts from the public map, at their own pace (`PacedRead`), under
+    /// the public map's guard (`PublicMapGuard`: no call during a block's back-off, for any site).
     private func plugCounts(at location: CpLocation, now: Date) async -> [CpStation]? {
         guard phone.stations.due(location, at: now) else { return phone.stations.kept(location) }
         let reply: SideReply<[CpStation]>
         switch await publicStations(location.bounds) {
         case .stations(let stations): reply = .ok(stations)
-        case .blocked: reply = .blocked
-        case .failed: reply = .failed
+        case .heldBack: return phone.stations.kept(location)
+        case .blocked, .failed: reply = .failed
         }
         phone.stations = phone.stations.after(reply, for: location, at: now)
-        if case .blocked = reply {
-            await log.info("phone view: plug counts blocked by DataDome; the next try is in "
-                + "\(Int(ReadPolicy.mapBackoff(refusals: phone.stations.blocks) / 60)) min")
-        }
-        if case .ok(let stations) = reply { return stations }
-        return nil
+        guard case .ok(let stations) = reply else { return nil }
+        phone.runPlugRead = (location, now)
+        return stations
     }
 }
