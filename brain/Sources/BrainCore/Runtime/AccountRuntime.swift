@@ -354,6 +354,8 @@ public actor AccountRuntime {
                 due.append(timer)
             }
         }
+        // A snooze's end: the widgets and the Live Activity are told the account is back in line.
+        if let end = snoozeEnd() { due.append(end) }
         // A phone run still waiting for the phone's own Live Activity: woken at the grace's end,
         // to start it by push (`LivePushStartPolicy`).
         if let record = runRecord, !pushTrack.pushedActivity {

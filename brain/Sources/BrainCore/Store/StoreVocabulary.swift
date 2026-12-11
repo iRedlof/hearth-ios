@@ -65,7 +65,7 @@ enum StoreVocabulary {
     static let all = "all"
     static let filters: Set<String> = outcomes.union([all])
     /// What a `push` event can be (`PushMessage.kind`).
-    static let pushKinds: Set<String> = ["liveUpdate", "liveStart", "liveEnd", "alert"]
+    static let pushKinds: Set<String> = Set(PushMessage.allKinds)
 
     /// Plain-words titles per `CommandKind`, matching ha-dashboard's `COMMAND_COPY`.
     static let titles: [String: String] = [
