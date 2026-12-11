@@ -1,0 +1,161 @@
+import Foundation
+import Testing
+@testable import HearthCore
+@testable import HearthKit
+
+/// A brain command that takes longer than the old 15 s window (Simulator QA, 2026-12-11): a join
+/// the brain ran in about 18 s (a ChargePoint 401, its own re-sign-in, then the join). The phone
+/// waits on the request's row until it is final, sends `autoOn` only once the join `finished`,
+/// and never reads "still running" as a failure.
+@Suite struct CpBrainSlowCommandTests {
+    private typealias F = CpBrainFixture
+    private static let t0 = CpBrainFixture.t0
+    private static let joinId = "1a2b3c4d-0000-4000-8000-000000000001"
+    private static let autoId = "1a2b3c4d-0000-4000-8000-000000000002"
+
+    @Test func aJoinThatFinishesAt18SecondsThenSendsAutoOn() async throws {
+        let brain = SlowBrain(joinFinishesAfter: 18)
+        let steps = try #require(CpBrainCommandRequest.autoSteps("join"))
+        let result = await CpBrainCommandRun.runSteps(steps, calls: brain.calls, requestId: brain.nextId,
+                                                      clock: { brain.clock.now },
+                                                      sleep: { brain.clock.advance($0) })
+        #expect(result == .done)
+        let sent = brain.sent
+        #expect(sent.map(\.word) == ["join", "autoOn"])
+        let autoOnAt = try #require(sent.last?.at)
+        #expect(autoOnAt >= 18, "autoOn goes only once the join's row finished")
+        #expect(autoOnAt < CpBrainCommandRun.resultWindow)
+    }
+
+    @Test func aJoinStillRunningAtTheBoundIsStillWorkingAndNeverArmsAuto() async throws {
+        let brain = SlowBrain(joinFinishesAfter: nil)
+        let steps = try #require(CpBrainCommandRequest.autoSteps("join"))
+        let result = await CpBrainCommandRun.runSteps(steps, calls: brain.calls, requestId: brain.nextId,
+                                                      clock: { brain.clock.now },
+                                                      sleep: { brain.clock.advance($0) })
+        #expect(result == .stillRunning, "still running is never a failure")
+        #expect(brain.sent.map(\.word) == ["join"], "autoOn waits for a finished join")
+        #expect(brain.clock.now == Self.t0.addingTimeInterval(CpBrainCommandRun.resultWindow))
+    }
+
+    /// The bound cancelling a read in flight still says running, not failed, once the brain showed it.
+    @Test func aReadInFlightAtTheBoundAfterARunningRowIsStillRunning() async {
+        let reads = ReadCount()
+        let calls = CpBrainCommandCalls(send: { _, id, _, _ in .accepted(requestId: id) }, snapshotJson: {
+            if await reads.next() == 1 { return CpBrainSlowCommandTests.rows("running", id: Self.joinId) }
+            try await Task.sleep(for: .seconds(60))
+            return Data()
+        })
+        let started = Date()
+        let result = await CpBrainCommandRun.run(.action("join")!, target: nil, requestId: Self.joinId,
+                                                 calls: calls, window: 0.5, sleep: { _ in })
+        #expect(result == .stillRunning)
+        #expect(Date().timeIntervalSince(started) < 5)
+    }
+
+    @Test func theBoundCoversAReSignInAJoinAndItsReads() {
+        #expect(CpBrainCommandRun.resultWindow == 60)
+        #expect(CpBrainCommandRun.ackWindow == 15, "a command the brain never shows is still given up on at 15 s")
+        #expect(CpBrainCommandFeedback.pendingFor > CpBrainCommandRun.resultWindow,
+                "the card never calls a command lost while the phone still waits on it")
+    }
+
+    @Test func aStillWorkingCommandShowsSoThenTheNextReadSettlesIt() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cp-brain-slow-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = CpBrainCommandFeedbackStore(storage: CpBrainModeFileStorage(
+            directory: folder, name: CpBrainCommandFeedbackStore.recordName,
+            maximumBytes: CpBrainCommandFeedbackStore.maximumBytes))
+        let display = F.iPhoneDisplay(F.offered)
+        try store.begin(scope: F.scope, command: "join", requestId: Self.joinId, at: Self.t0)
+        let mid = try #require(store.current(scope: F.scope)).applied(to: display, now: Self.t0.addingTimeInterval(30))
+        #expect(mid.working, "30 s in, the phone is still waiting: working, not failed")
+
+        try store.finish(requestId: Self.joinId, result: .stillRunning, at: Self.t0.addingTimeInterval(60))
+        let card = try #require(store.current(scope: F.scope)).applied(to: display, now: Self.t0.addingTimeInterval(90))
+        #expect(card.working)
+        #expect([card.statusLine, card.sub].contains(CpBrainCommandText.stillWorking))
+        #expect(card.railNotes == display.railNotes, "no failure line")
+        #expect(card.statusLine != cpFailedLine("join"))
+
+        try store.reconcile(with: Self.rows("running", id: Self.joinId), at: Self.t0.addingTimeInterval(100))
+        #expect(store.current(scope: F.scope) != nil, "still running: kept")
+        try store.reconcile(with: Self.rows("finished", id: Self.joinId), at: Self.t0.addingTimeInterval(120))
+        #expect(store.current(scope: F.scope) == nil, "the next read saw it finish")
+    }
+
+    @Test func aStillWorkingCommandTheBrainLaterFailedShowsItsNote() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cp-brain-slow-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = CpBrainCommandFeedbackStore(storage: CpBrainModeFileStorage(
+            directory: folder, name: CpBrainCommandFeedbackStore.recordName,
+            maximumBytes: CpBrainCommandFeedbackStore.maximumBytes))
+        try store.begin(scope: F.scope, command: "join", requestId: Self.joinId, at: Self.t0)
+        try store.finish(requestId: Self.joinId, result: .stillRunning, at: Self.t0.addingTimeInterval(60))
+        try store.reconcile(with: Self.rows("failed", note: "ChargePoint refused the join", id: Self.joinId),
+                            at: Self.t0.addingTimeInterval(80))
+        #expect(store.current(scope: F.scope)?.failure == "ChargePoint refused the join")
+    }
+
+    static func rows(_ word: String, note: String? = nil, id: String) -> Data {
+        var row: [String: Any] = ["id": id, "outcome": word, "source": "iphone", "command": "join",
+                                  "title": "Join", "steps": [], "at": "2026-12-08T09:00:00-08:00"]
+        row["note"] = note ?? NSNull()
+        let body: [String: Any] = ["now": "2026-12-08T09:00:00-08:00", "requests": [row]]
+        return (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
+    }
+}
+
+/// A brain whose `join` runs until `joinFinishesAfter` seconds of the fake clock (nil: never), and
+/// whose `autoOn` finishes at once. Each command is recorded with the clock's seconds since t0.
+private final class SlowBrain: @unchecked Sendable {
+    struct Sent: Sendable { let word: String; let at: TimeInterval }
+
+    let clock = SlowClock(CpBrainFixture.t0)
+    private let joinFinishesAfter: TimeInterval?
+    private let lock = NSLock()
+    private var ids = ["1a2b3c4d-0000-4000-8000-000000000001", "1a2b3c4d-0000-4000-8000-000000000002"]
+    private var words: [String: String] = [:]
+    private var log: [Sent] = []
+
+    init(joinFinishesAfter: TimeInterval?) { self.joinFinishesAfter = joinFinishesAfter }
+
+    var sent: [Sent] { lock.withLock { log } }
+
+    var nextId: @Sendable () -> String {
+        { [self] in lock.withLock { ids.isEmpty ? UUID().uuidString.lowercased() : ids.removeFirst() } }
+    }
+
+    var calls: CpBrainCommandCalls {
+        CpBrainCommandCalls(send: { [self] word, id, _, _ in
+            let at = clock.now.timeIntervalSince(CpBrainFixture.t0)
+            lock.withLock {
+                words[id] = word
+                log.append(Sent(word: word, at: at))
+            }
+            return .accepted(requestId: id)
+        }, snapshotJson: { [self] in
+            let elapsed = clock.now.timeIntervalSince(CpBrainFixture.t0)
+            let rows = lock.withLock { words }.map { id, word -> [String: Any] in
+                let finished = word != "join" || joinFinishesAfter.map { elapsed >= $0 } == true
+                return ["id": id, "outcome": finished ? "finished" : "running", "note": NSNull()]
+            }
+            return try JSONSerialization.data(withJSONObject: ["requests": rows])
+        })
+    }
+}
+
+private final class SlowClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Date
+    init(_ start: Date) { value = start }
+    var now: Date { lock.withLock { value } }
+    func advance(_ seconds: TimeInterval) { lock.withLock { value = value.addingTimeInterval(seconds) } }
+}
+
+private actor ReadCount {
+    private var count = 0
+    func next() -> Int { count += 1; return count }
+}

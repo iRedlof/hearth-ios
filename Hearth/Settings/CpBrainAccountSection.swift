@@ -424,7 +424,12 @@ struct CpBrainAccountSection<Commute: View>: View {
         guard let actions, !steps.isEmpty else { return }
         Task {
             busy = true
-            if case .failed(let line) = await actions.send(steps) { show(line) } else { paused = false }
+            switch await actions.send(steps) {
+            case .failed(let line): show(line)
+            case .done: paused = false
+            // Not a failure: the brain is still on it, and the read below shows where it got to.
+            case .stillRunning: show(CpBrainCommandText.stillWorking)
+            }
             busy = false
             await load()
         }
