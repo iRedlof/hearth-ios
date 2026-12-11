@@ -81,20 +81,15 @@ public enum BrainAPIPolicy {
 /// Reads go through the `EventStore` actor and the runtime; the API opens no database
 /// connection of its own (carry-forward item 9).
 public struct BrainAPI: Sendable {
-    let runtime: BrainRuntime
-    let store: EventStore
+    let host: AccountHost
     let auth: BearerAuth
-    let commands: CommandQueue
     let log: BrainLog
     let timeZone: TimeZone
 
-    /// `log` must use the runtime's `SecretRegistry` (carry-forward item 2).
-    public init(runtime: BrainRuntime, store: EventStore, secret: String, commands: CommandQueue, log: BrainLog,
-                timeZone: TimeZone) {
-        self.runtime = runtime
-        self.store = store
+    /// `log` must use the brain's `SecretRegistry` (carry-forward item 2).
+    public init(host: AccountHost, secret: String, log: BrainLog, timeZone: TimeZone) {
+        self.host = host
         auth = BearerAuth(secret: secret)
-        self.commands = commands
         self.log = log
         self.timeZone = timeZone
     }
@@ -110,22 +105,50 @@ public struct BrainAPI: Sendable {
         router.get("/v1/health") { _, _ in
             await self.json(.ok, HealthJSON(ok: true, version: BrainVersion.current))
         }
-        router.get("/v1/snapshot") { request, _ in await self.snapshot(request) }
-        router.get("/v1/requests") { request, _ in await self.requests(request) }
-        router.post("/v1/command") { request, _ in await self.command(request) }
-        router.post("/v1/credentials") { request, _ in await self.saveCredentials(request) }
-        router.delete("/v1/credentials") { _, _ in await self.forgetCredentials() }
-        router.get("/v1/locations") { request, _ in await self.locations(request) }
-        router.put("/v1/settings") { request, _ in await self.changeSettings(request) }
-        router.post("/v1/push/register") { request, _ in await self.registerPush(request) }
+        // Today's routes on the account bound first (removed in 0.3.1), the same on any account
+        // by id (admin), and on the phone's own account (`X-Hearth-Install`).
+        mountAccountRoutes(router, prefix: "/v1", scope: .legacy)
+        mountAccountRoutes(router, prefix: "/v1/accounts/:id", scope: .account)
+        mountAccountRoutes(router, prefix: "/v1/phone", scope: .phone)
+        mountAdminRoutes(router)
+        mountPhoneLinkRoutes(router)
         router.put("/v1/push/key") { request, _ in await self.savePushKey(request) }
         router.delete("/v1/push/key") { _, _ in await self.forgetPushKey() }
         return router
     }
 
+    /// `/snapshot`, `/requests`, `/command`, `/credentials`, `/locations`, `/settings` and
+    /// `/push/register` under `prefix`, each on the one account `scope` resolves (`onAccount`).
+    private func mountAccountRoutes(_ router: Router<BasicRequestContext>, prefix: String, scope: RouteScope) {
+        router.get("\(prefix)/snapshot") { request, context in
+            await self.onAccount(scope, request, context) { await self.snapshot(request, $0) }
+        }
+        router.get("\(prefix)/requests") { request, context in
+            await self.onAccount(scope, request, context) { await self.requests(request, $0) }
+        }
+        router.post("\(prefix)/command") { request, context in
+            await self.onAccount(scope, request, context) { await self.command(request, $0, scope: scope) }
+        }
+        router.post("\(prefix)/credentials") { request, context in
+            await self.onAccount(scope, request, context) { await self.saveCredentials(request, $0) }
+        }
+        router.delete("\(prefix)/credentials") { request, context in
+            await self.onAccount(scope, request, context) { await self.forgetCredentials($0) }
+        }
+        router.get("\(prefix)/locations") { request, context in
+            await self.onAccount(scope, request, context) { await self.locations(request, $0) }
+        }
+        router.put("\(prefix)/settings") { request, context in
+            await self.onAccount(scope, request, context) { await self.changeSettings(request, $0) }
+        }
+        router.post("\(prefix)/push/register") { request, context in
+            await self.onAccount(scope, request, context) { await self.registerPush(request, $0) }
+        }
+    }
+
     // MARK: - Routes
 
-    private func snapshot(_ request: Request) async -> Response {
+    private func snapshot(_ request: Request, _ unit: AccountUnit) async -> Response {
         var client: SnapshotClient?
         if let text = request.uri.queryParameters["client"] {
             guard let named = SnapshotClient(rawValue: String(text)) else {
@@ -133,10 +156,10 @@ public struct BrainAPI: Sendable {
             }
             client = named
         }
-        return await json(.ok, SnapshotJSON(dto: await runtime.snapshot(client: client)))
+        return await json(.ok, SnapshotJSON(dto: await unit.runtime.snapshot(client: client)))
     }
 
-    private func requests(_ request: Request) async -> Response {
+    private func requests(_ request: Request, _ unit: AccountUnit) async -> Response {
         let query = request.uri.queryParameters
         let filter = query["filter"].map(String.init) ?? "all"
         guard BrainAPIPolicy.requestFilters.contains(filter) else {
@@ -159,7 +182,7 @@ public struct BrainAPI: Sendable {
             before = id
         }
         do {
-            let rows = try await store.requests(filter: filter, limit: limit, before: before)
+            let rows = try await unit.runtime.store.requests(filter: filter, limit: limit, before: before)
             return await json(.ok, RequestsJSON(requests: rows.map(RequestJSON.init)))
         } catch EventStoreError.unknownRequest {
             return await refusal(.badRequest, "before names no request in the log")
@@ -169,52 +192,64 @@ public struct BrainAPI: Sendable {
         }
     }
 
-    private func command(_ request: Request) async -> Response {
+    private func command(_ request: Request, _ unit: AccountUnit, scope: RouteScope) async -> Response {
         let parsed: CommandInput
-        switch await APIInput.command(from: request) {
+        let body: Data
+        switch await APIInput.commandAndBody(from: request) {
         case .failure(let refused): return await refusal(refused.status, refused.message)
-        case .success(let input): parsed = input
+        case .success(let input): (parsed, body) = input
         }
         let kind = parsed.kind
         // A retry of an id already received (its 202 was lost) is 202 again before any gate that
         // may have closed since: a full queue, watch-only turned on, the brain restarting.
-        if let command = parsed.command, await alreadyReceived(command) {
+        if let command = parsed.command, await alreadyReceived(command, unit) {
             return await json(.accepted, AcceptedJSON(requestId: command.requestId))
         }
-        if kind.action != nil, await !runtime.actsAllowed {
+        // A paused account makes no ChargePoint call and takes no acting command.
+        if BrainCommandKind.refusedWhilePaused.contains(kind), unit.pause.isOn {
+            await log.info("Refused \(kind.rawValue) on \(unit.id.rawValue): the account is paused")
+            return await refusal(.locked, .paused)
+        }
+        // Ruling M7: from a phone, turning watch-only off must say it was confirmed.
+        if scope == .phone, kind == .watchOnlyOff, let install = PhoneHeaders.install(request),
+           let rule = APIInput.phoneWatchOnlyOffRefusal(body, install: install) {
+            await log.info("Refused watchOnlyOff from a phone: \(rule)")
+            return await refusal(.badRequest, rule)
+        }
+        if kind.action != nil, await !unit.runtime.actsAllowed {
             await log.info("Refused \(kind.rawValue) from the API: the brain is watch-only")
             return await refusal(.conflict, BrainAPIPolicy.watchOnly)
         }
         guard let command = parsed.command else {
             return await refusal(.badRequest, parsed.problem ?? "Invalid command")
         }
-        if BrainCommandKind.watchOnly.contains(kind) { return await watchOnly(command) }
-        if BrainCommandKind.auto.contains(kind), await !runtime.keptFilesLoaded {
+        if BrainCommandKind.watchOnly.contains(kind) { return await watchOnly(command, unit) }
+        if BrainCommandKind.auto.contains(kind), await !unit.runtime.keptFilesLoaded {
             await log.info("Refused \(kind.rawValue) \(wire(command.requestId)): the brain is starting")
             return await refusal(.serviceUnavailable, BrainAPIPolicy.brainStarting)
         }
-        if kind == .autoOn, await runtime.runRecord == nil, await runtime.settings.location == nil {
+        if kind == .autoOn, await unit.runtime.runRecord == nil, await unit.runtime.settings.location == nil {
             await log.info("Refused autoOn \(wire(command.requestId)): no location is saved")
             return await refusal(.conflict, BrainAPIPolicy.noLocation)
         }
-        if kind == .join, await runtime.settings.location == nil {
+        if kind == .join, await unit.runtime.settings.location == nil {
             await log.info("Refused join \(wire(command.requestId)): no location is saved")
             return await refusal(.conflict, BrainAPIPolicy.noLocation)
         }
         // A plug check asked for while one waits or runs joins it: one read answers both.
-        if kind == .checkPlugs, let waiting = await runtime.joinPlugCheck(command.requestId) {
+        if kind == .checkPlugs, let waiting = await unit.runtime.joinPlugCheck(command.requestId) {
             await log.info("checkPlugs \(wire(command.requestId)) joins \(wire(waiting))")
             return await json(.accepted, AcceptedJSON(requestId: waiting))
         }
-        return await receiveAndQueue(command)
+        return await receiveAndQueue(command, unit)
     }
 
     /// Whether the store already has this command's id. A failed look is not a duplicate: the
     /// receive below decides (it refuses a duplicate itself).
-    private func alreadyReceived(_ command: BrainCommand) async -> Bool {
+    private func alreadyReceived(_ command: BrainCommand, _ unit: AccountUnit) async -> Bool {
         let name = "\(command.kind.rawValue) \(wire(command.requestId))"
         do {
-            guard try await store.hasRequest(command.requestId) else { return false }
+            guard try await unit.runtime.store.hasRequest(command.requestId) else { return false }
         } catch {
             await log.error("Could not look up \(name): \(error)")
             return false
@@ -225,28 +260,28 @@ public struct BrainAPI: Sendable {
 
     /// The durable receive before the 202 (the request row is in the store first), then the queue.
     /// An id the store already has is 202 again with the same id, and never run twice.
-    private func receiveAndQueue(_ command: BrainCommand) async -> Response {
+    private func receiveAndQueue(_ command: BrainCommand, _ unit: AccountUnit) async -> Response {
         let name = "\(command.kind.rawValue) \(wire(command.requestId))"
-        guard await commands.reserve() else {
-            await runtime.releasePlugCheck(command.requestId)
+        guard await unit.commands.reserve() else {
+            await unit.runtime.releasePlugCheck(command.requestId)
             await log.warning("Refused \(name): too many commands waiting")
             return await refusal(.tooManyRequests, "Too many commands waiting; try again shortly")
         }
         let fresh: Bool
         do {
-            fresh = try await runtime.acceptCommand(command)
+            fresh = try await unit.runtime.acceptCommand(command)
         } catch {
-            await commands.release()
-            await runtime.releasePlugCheck(command.requestId)
+            await unit.commands.release()
+            await unit.runtime.releasePlugCheck(command.requestId)
             await log.error("Could not record \(name): \(error)")
             return await refusal(.internalServerError, "The request could not be recorded")
         }
         if fresh {
-            await commands.enqueue(command)
+            await unit.commands.enqueue(command)
             await log.info("Accepted \(name) from \(command.source.rawValue)")
         } else {
-            await commands.release()
-            await runtime.releasePlugCheck(command.requestId)
+            await unit.commands.release()
+            await unit.runtime.releasePlugCheck(command.requestId)
             await log.info("\(name) was already received; not run again")
         }
         return await json(.accepted, AcceptedJSON(requestId: command.requestId))
@@ -255,10 +290,10 @@ public struct BrainAPI: Sendable {
     /// `watchOnlyOn` / `watchOnlyOff`: applied at once (not behind queued actions), so the
     /// request row is finished by the 202. Off is received durably first (it fails closed: a
     /// request that cannot be recorded changes nothing); on goes the other way (`watchOnlyOn`).
-    private func watchOnly(_ command: BrainCommand) async -> Response {
+    private func watchOnly(_ command: BrainCommand, _ unit: AccountUnit) async -> Response {
         let name = "\(command.kind.rawValue) \(wire(command.requestId))"
-        if command.kind == .watchOnlyOn { return await watchOnlyOn(command, name: name) }
-        switch await runtime.watchOnlyRefusal(command.kind == .watchOnlyOn) {
+        if command.kind == .watchOnlyOn { return await watchOnlyOn(command, name: name, unit) }
+        switch await unit.runtime.watchOnlyRefusal(command.kind == .watchOnlyOn) {
         case .starting?:
             await log.info("Refused \(name): the brain is starting")
             return await refusal(.serviceUnavailable, BrainAPIPolicy.brainStarting)
@@ -270,13 +305,13 @@ public struct BrainAPI: Sendable {
         }
         let fresh: Bool
         do {
-            fresh = try await runtime.acceptCommand(command)
+            fresh = try await unit.runtime.acceptCommand(command)
         } catch {
             await log.error("Could not record \(name): \(error)")
             return await refusal(.internalServerError, "The request could not be recorded")
         }
         if fresh {
-            await runtime.runWatchOnly(command)
+            await unit.runtime.runWatchOnly(command)
         } else {
             await log.info("\(name) was already received; not run again")
         }
@@ -286,11 +321,11 @@ public struct BrainAPI: Sendable {
     /// `watchOnlyOn` is in force first, then recorded: a store that cannot record it (disk full,
     /// I/O) still gets a 202, since watch-only is on; the failure is logged. A replayed id puts
     /// it on again (harmless) but is not logged twice.
-    private func watchOnlyOn(_ command: BrainCommand, name: String) async -> Response {
-        let outcome = await runtime.watchOnlyOnFirst()
+    private func watchOnlyOn(_ command: BrainCommand, name: String, _ unit: AccountUnit) async -> Response {
+        let outcome = await unit.runtime.watchOnlyOnFirst()
         do {
-            if try await runtime.acceptCommand(command) {
-                await runtime.finishWatchOnly(command, outcome)
+            if try await unit.runtime.acceptCommand(command) {
+                await unit.runtime.finishWatchOnly(command, outcome)
             } else {
                 await log.info("\(name) was already received; not logged again")
             }
@@ -300,15 +335,17 @@ public struct BrainAPI: Sendable {
         return await json(.accepted, AcceptedJSON(requestId: command.requestId))
     }
 
-    private func saveCredentials(_ request: Request) async -> Response {
+    private func saveCredentials(_ request: Request, _ unit: AccountUnit) async -> Response {
         let credentials: CpCredentials
         switch await APIInput.credentials(from: request) {
         case .failure(let refused): return await refusal(refused.status, refused.message)
         case .success(let input): credentials = input
         }
         do {
-            try await runtime.saveCredentials(credentials)
+            try await host.saveCredentials(credentials, on: unit)
             return Response(status: .noContent)
+        } catch HostRefusal.duplicateEmail {
+            return await refusal(.conflict, HostRefusal.duplicateEmailCode)
         } catch CredentialStoreError.invalid(let reason) {
             return await refusal(.badRequest, reason)
         } catch {
@@ -317,9 +354,9 @@ public struct BrainAPI: Sendable {
         }
     }
 
-    private func forgetCredentials() async -> Response {
+    private func forgetCredentials(_ unit: AccountUnit) async -> Response {
         do {
-            try await runtime.forgetCredentials()
+            try await unit.runtime.forgetCredentials()
             return Response(status: .noContent)
         } catch {
             await log.error("The credentials could not be forgotten: \(error)")
@@ -327,13 +364,14 @@ public struct BrainAPI: Sendable {
         }
     }
 
-    private func locations(_ request: Request) async -> Response {
+    private func locations(_ request: Request, _ unit: AccountUnit) async -> Response {
+        guard !unit.pause.isOn else { return await refusal(.locked, .paused) }
         let point: (lat: Double, lon: Double)
         switch APIInput.coordinates(request.uri.queryParameters) {
         case .failure(let refused): return await refusal(refused.status, refused.message)
         case .success(let value): point = value
         }
-        switch await runtime.discoverLocations(lat: point.lat, lon: point.lon) {
+        switch await unit.runtime.discoverLocations(lat: point.lat, lon: point.lon) {
         case .found(let offers):
             return await json(.ok, LocationsJSON(locations: offers.map(OfferedLocationJSON.init)))
         case .unavailable:
@@ -347,17 +385,17 @@ public struct BrainAPI: Sendable {
         }
     }
 
-    private func changeSettings(_ request: Request) async -> Response {
+    private func changeSettings(_ request: Request, _ unit: AccountUnit) async -> Response {
         let change: SettingsChange
         switch await APIInput.settingsChange(from: request) {
         case .failure(let refused):
             // Logged for the audit trail; the note is the brain's rule, never the body.
-            await runtime.recordRefusedSettings(note: refused.note ?? refused.message)
+            await unit.runtime.recordRefusedSettings(note: refused.note ?? refused.message)
             return await refusal(refused.status, refused.message)
         case .success(let value): change = value
         }
         do {
-            let settings = try await runtime.changeSettings(change)
+            let settings = try await unit.runtime.changeSettings(change)
             return await json(.ok, SettingsJSON(settings: settings))
         } catch is BrainStarting {
             return await refusal(.serviceUnavailable, BrainAPIPolicy.brainStarting)
@@ -367,20 +405,20 @@ public struct BrainAPI: Sendable {
             return await refusal(.conflict, "run-active")
         } catch {
             await log.error("The settings from the API could not be saved: \(error)")
-            return await refusal(.internalServerError, BrainRuntime.settingsNotSavedNote)
+            return await refusal(.internalServerError, AccountRuntime.settingsNotSavedNote)
         }
     }
 
     // MARK: - Pushes
 
-    private func registerPush(_ request: Request) async -> Response {
+    private func registerPush(_ request: Request, _ unit: AccountUnit) async -> Response {
         let device: PushDevice
-        switch await APIInput.pushRegistration(from: request, at: runtime.clock.now()) {
+        switch await APIInput.pushRegistration(from: request, at: unit.runtime.clock.now()) {
         case .failure(let refused): return await refusal(refused.status, refused.message)
         case .success(let value): device = value
         }
         do {
-            try await runtime.pushes.register(device)
+            try await unit.runtime.pushes.register(device)
             return Response(status: .noContent)
         } catch {
             await log.error("The push tokens of \(device.label) could not be saved: \(error)")
@@ -395,7 +433,7 @@ public struct BrainAPI: Sendable {
         case .success(let value): key = value
         }
         do {
-            try await runtime.pushes.saveKey(key)
+            try await host.saveKey(key)
             return await json(.ok, PushKeyJSON(configured: true, keyId: key.keyId, teamId: key.teamId))
         } catch {
             await log.error("The APNs key could not be saved: \(error)")
@@ -405,7 +443,7 @@ public struct BrainAPI: Sendable {
 
     private func forgetPushKey() async -> Response {
         do {
-            try await runtime.pushes.forgetKey()
+            try await host.forgetKey()
             return Response(status: .noContent)
         } catch {
             await log.error("The APNs key could not be removed: \(error)")
@@ -418,7 +456,7 @@ public struct BrainAPI: Sendable {
     /// A request id as it appears on the wire: lowercase (input of any case is accepted).
     private func wire(_ id: UUID) -> String { id.uuidString.lowercased() }
 
-    private func json(_ status: HTTPResponse.Status, _ value: some Encodable) async -> Response {
+    func json(_ status: HTTPResponse.Status, _ value: some Encodable) async -> Response {
         var headers = HTTPFields()
         headers[.contentType] = "application/json; charset=utf-8"
         headers[.cacheControl] = "no-store"
@@ -432,7 +470,7 @@ public struct BrainAPI: Sendable {
         }
     }
 
-    private func refusal(_ status: HTTPResponse.Status, _ message: String) async -> Response {
+    func refusal(_ status: HTTPResponse.Status, _ message: String) async -> Response {
         await json(status, ErrorJSON(error: message))
     }
 }

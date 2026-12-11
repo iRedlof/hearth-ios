@@ -51,7 +51,7 @@ import Testing
         await h.runtime.tick()
         #expect(await h.runtime.runRecord == nil)
         #expect(!FileManager.default.fileExists(atPath: h.file("run.json").path))
-        #expect(h.logs.lines.contains { $0.contains("Run ended: \(BrainRuntime.accountChangedNote)") })
+        #expect(h.logs.lines.contains { $0.contains("Run ended: \(AccountRuntime.accountChangedNote)") })
     }
 
     @Test func forgetEndsTheRun() async throws {

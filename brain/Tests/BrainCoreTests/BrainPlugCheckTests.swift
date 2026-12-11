@@ -284,7 +284,7 @@ import Testing
     /// Allowed while watch-only is on, and a check asked for while one waits joins it.
     @Test func aSecondCheckWhileOneWaitsJoinsIt() async throws {
         let stub = S.stub(try S.phase("not-queued"))
-        let h = APIHarness.over(try await Self.idle(stub))
+        let h = try await APIHarness.over(try await Self.idle(stub))
         defer { h.cleanup() }
         await h.runtime.secrets.add(credentials: [apiSecret])
         let first = UUID(), second = UUID()

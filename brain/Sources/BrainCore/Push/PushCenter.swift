@@ -6,7 +6,7 @@ import Foundation
 /// environment, and a queue sent one push at a time (`PushCenter+Send.swift`).
 ///
 /// It holds no ChargePoint transport and reads no ChargePoint state: what to push is decided by
-/// the runtime (`BrainRuntime+Push.swift`) from what it already read, so a push can never cause a
+/// the runtime (`AccountRuntime+Push.swift`) from what it already read, so a push can never cause a
 /// ChargePoint call. Every token and the key's PEM are registered with the `SecretRegistry`
 /// before they are kept, so the redactor masks them everywhere.
 public actor PushCenter {
@@ -44,13 +44,15 @@ public actor PushCenter {
     private let wakes: AsyncStream<Void>
     private let wake: AsyncStream<Void>.Continuation
 
-    init(directory: URL, secrets: SecretRegistry, store: EventStore, log: BrainLog, clock: any BrainClock,
-                clients: ApnsClients = .production,
+    /// `directory`: the account's (its push-tokens.json); `keyDirectory`: where the brain's one
+    /// apns-key.json lives (the data root), `directory` when not given.
+    init(directory: URL, keyDirectory: URL? = nil, secrets: SecretRegistry, store: EventStore, log: BrainLog,
+         clock: any BrainClock, clients: ApnsClients = .production,
                 pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
                 directorySync: @escaping OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync,
                 runPhone: RunPhone = RunPhone()) {
         tokensFile = directory.appendingPathComponent("push-tokens.json")
-        keyFile = directory.appendingPathComponent("apns-key.json")
+        keyFile = (keyDirectory ?? directory).appendingPathComponent("apns-key.json")
         self.secrets = secrets
         self.store = store
         self.log = log
@@ -159,6 +161,16 @@ public actor PushCenter {
         key = new
         await closeClients()
         await log.info("APNs key \(new.keyId) saved (team \(new.teamId))")
+    }
+
+    /// Another account's center saved (or forgot, nil) the brain's one key: this center uses it
+    /// from now on, without writing the file again.
+    public func adoptKey(_ new: ApnsKey?) async {
+        await ensureLoaded()
+        if let new { await secrets.add(credentials: new.secretForms) }
+        guard key != new else { return }
+        key = new
+        await closeClients()
     }
 
     public func forgetKey() async throws {

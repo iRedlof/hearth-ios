@@ -51,22 +51,22 @@ public struct UnixShutdownSignal: ShutdownSignal {
     }
 }
 
-/// The whole brain as one ServiceLifecycle group (the runtime's loop, the command queue, the push
-/// queue, the HTTP server and Supervisor discovery), with the log relay running beside it.
+/// The whole brain as one ServiceLifecycle group (every account's loop, command queue and push
+/// queue under `AccountHost`, the HTTP server and Supervisor discovery), with the log relay
+/// running beside it.
 ///
 /// On the shutdown signal the group stops gracefully in reverse order: discovery stops retrying,
-/// the server stops accepting and finishes its in-flight requests, the command being run is
-/// cancelled, then the runtime's loop (`run()` returns promptly on cancellation). Work still
-/// running after `shutdownGrace` is cancelled, with `cancellationGrace` to end. The relay is then
-/// finished and drains its lines. Every task is a child of the group, so none is left running. Then
-/// the APNs clients and the shared HTTP client are shut down: however the group ended, nothing can use it any more. The WAL
-/// is checkpointed and `run()` returns 0 (carry-forward item 4). It returns 1 when a service
-/// failed or the group ended without being asked to.
+/// the server stops accepting and finishes its in-flight requests, then the host cancels every
+/// account at once (each command being run is cancelled, then each loop: `run()` returns
+/// promptly on cancellation), so N accounts stop as fast as one. Work still running after
+/// `shutdownGrace` is cancelled, with `cancellationGrace` to end. The relay is then finished and
+/// drains its lines. Every task is a child of the group, so none is left running. Then the APNs
+/// clients and the shared HTTP client are shut down: however the group ended, nothing can use it
+/// any more. Every account's WAL is checkpointed and `run()` returns 0 (carry-forward item 4). It
+/// returns 1 when a service failed or the group ended without being asked to.
 public struct BrainServer: Sendable {
-    let runtime: BrainRuntime
-    let store: EventStore
+    let host: AccountHost
     let api: BrainAPI
-    let commands: CommandQueue
     let log: BrainLog
     let settings: BrainServerSettings
     let discovery: SupervisorDiscovery?
@@ -74,17 +74,15 @@ public struct BrainServer: Sendable {
     let onListening: @Sendable (Int) async -> Void
     let http: CpHTTPClient
 
-    /// `log` must use the runtime's `SecretRegistry`, with the shared secret already registered.
-    /// `http` is the client the runtime's transport and `discovery` use: `run()` shuts it down.
-    public init(runtime: BrainRuntime, store: EventStore, secret: String, log: BrainLog, timeZone: TimeZone,
+    /// `log` must use the brain's `SecretRegistry`, with the shared secret already registered.
+    /// `http` is the client every account's transport and `discovery` use: `run()` shuts it down.
+    /// `host` must have been started (`AccountHost.start`).
+    public init(host: AccountHost, secret: String, log: BrainLog, timeZone: TimeZone,
                 settings: BrainServerSettings = BrainServerSettings(), discovery: SupervisorDiscovery?,
                 http: CpHTTPClient, signal: any ShutdownSignal = UnixShutdownSignal(),
                 onListening: @escaping @Sendable (Int) async -> Void = { _ in }) {
-        let commands = CommandQueue()
-        self.runtime = runtime
-        self.store = store
-        self.commands = commands
-        api = BrainAPI(runtime: runtime, store: store, secret: secret, commands: commands, log: log, timeZone: timeZone)
+        self.host = host
+        api = BrainAPI(host: host, secret: secret, log: log, timeZone: timeZone)
         self.log = log
         self.settings = settings
         self.discovery = discovery
@@ -103,9 +101,8 @@ public struct BrainServer: Sendable {
             let code = await runGroup(ServiceGroup(configuration: groupConfiguration(logger: logger)))
             relay.finish()
             await outer.waitForAll()
-            await runtime.pushes.shutdown()
+            await host.shutdown()
             await shutDownHTTP()
-            await checkpoint()
             await log.info("Hearth Brain stopped")
             return code
         }
@@ -140,10 +137,8 @@ public struct BrainServer: Sendable {
 
     private func groupConfiguration(logger: Logger) -> ServiceGroupConfiguration {
         var services: [ServiceGroupConfiguration.ServiceConfiguration] = [
-            .init(service: TaskService { [runtime] in await runtime.run() }),
-            .init(service: TaskService { [commands, runtime] in await commands.run(on: runtime) }),
-            // The push queue (Phase 3b): sends what the runtime decided, one push at a time.
-            .init(service: TaskService { [runtime] in await runtime.pushes.run() }),
+            // Every account's loop, command queue and push queue (`AccountHost.run`).
+            .init(service: TaskService { [host] in await host.run() }),
             .init(service: application(logger: logger)),
         ]
         if let discovery {
@@ -184,14 +179,6 @@ public struct BrainServer: Sendable {
             await log.info("ChargePoint HTTP client shut down")
         } catch {
             await log.error("The ChargePoint HTTP client did not shut down cleanly: \(error)")
-        }
-    }
-
-    private func checkpoint() async {
-        do {
-            try await store.checkpoint()
-        } catch {
-            await log.error("The event store could not be checkpointed at shutdown: \(error)")
         }
     }
 }

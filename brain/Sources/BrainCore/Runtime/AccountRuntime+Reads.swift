@@ -5,7 +5,7 @@ import FoundationNetworking
 import HearthCore
 
 // The periodic jobs: the sign-in timer, the two reads and the daily prune.
-extension BrainRuntime {
+extension AccountRuntime {
     /// The single sign-in timer fired: `scheduledSignInDue` decides (carry-forward item 6).
     func fireTimerIfDue() async {
         let now = clock.now()
@@ -20,7 +20,7 @@ extension BrainRuntime {
     /// then 60 min) until a read succeeds, so a broken host cannot burn the hourly cap.
     func readMapIfDue() async {
         let now = clock.now()
-        guard let schedule, schedule.mapDue(at: now), session.isLive else { return }
+        guard let schedule, schedule.mapDue(at: now, running: runRecord != nil), session.isLive else { return }
         self.schedule = schedule.afterMap(at: now)
         let first = await read(.userStatus)
         guard first == .unauthorized else { return await observeAndPlan(first, readAt: now) }
@@ -40,7 +40,7 @@ extension BrainRuntime {
     /// account-host 401, spec §5.2, and backs off while the host refuses new sessions).
     func readAccountIfDue() async {
         let now = clock.now()
-        guard let schedule, schedule.accountDue(at: now), session.isLive else { return }
+        guard let schedule, schedule.accountDue(at: now, running: runRecord != nil), session.isLive else { return }
         self.schedule = schedule.afterAccount(at: now)
         _ = await accountRead(.profile)
     }

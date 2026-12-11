@@ -18,7 +18,7 @@ public struct BrainStarting: Error, Equatable, Sendable, CustomStringConvertible
 // time in call order, and reads the state it changes inside that order: a change that suspends
 // (setting a newer brain's file aside, a log line) is never overtaken by a later one, so the
 // newest watch-only request always wins, in memory and on disk.
-extension BrainRuntime {
+extension AccountRuntime {
     // MARK: - Boot
 
     /// Loads both files at boot. A watch-only on asked for before boot holds from the moment the

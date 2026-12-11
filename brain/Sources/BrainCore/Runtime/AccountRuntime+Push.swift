@@ -45,7 +45,7 @@ struct PushTrack: Sendable, Equatable {
     var pushedActivity: Bool { shown != nil || startSent }
 }
 
-extension BrainRuntime {
+extension AccountRuntime {
     // MARK: - Hooks
 
     /// A reading for the run (before its end rules): "charging complete" when the session just

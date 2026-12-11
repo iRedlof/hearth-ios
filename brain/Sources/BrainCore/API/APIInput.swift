@@ -46,11 +46,36 @@ enum APIInput {
     static let passwordLength = 1...256
 
     static func command(from request: Request) async -> Result<CommandInput, InputRefusal> {
-        let object: [String: Any]
-        switch await jsonObject(request) {
+        await commandAndBody(from: request).map(\.0)
+    }
+
+    /// The command and the body it was read from (a phone's `watchOnlyOff` checks its
+    /// confirmation in the body itself, `confirmedWatchOnlyOff`).
+    static func commandAndBody(from request: Request) async -> Result<(CommandInput, Data), InputRefusal> {
+        let data: Data
+        switch await body(request) {
         case .failure(let refused): return .failure(refused)
-        case .success(let value): object = value
+        case .success(let value): data = value
         }
+        return jsonObject(data).flatMap { object in command(object: object).map { ($0, data) } }
+    }
+
+    /// Why a phone's `watchOnlyOff` (ruling M7) is refused; nil: it may go. Read only once the
+    /// command is known to be `watchOnlyOff` (every other command keeps today's parsing): the body
+    /// must be a `PhoneWatchOnlyOffRequest` (`"confirmed": true`, from `iphone`), and a `deviceId`
+    /// it names must be the caller's own install.
+    static func phoneWatchOnlyOffRefusal(_ body: Data, install: UUID) -> String? {
+        do {
+            let request = try PhoneWatchOnlyOffRequest.decoded(from: body)
+            return request.matches(installId: install) ? nil : "deviceId must be this phone's install id"
+        } catch let refused as WireBodyRefusal {
+            return refused.message
+        } catch {
+            return PhoneWatchOnlyOffRequest.confirmRule
+        }
+    }
+
+    static func command(object: [String: Any]) -> Result<CommandInput, InputRefusal> {
         guard let word = object["command"] as? String else { return .failure(.bad("command is required")) }
         guard StoreVocabulary.postable.contains(word), let kind = BrainCommandKind(rawValue: word) else {
             return .failure(.bad("Unknown command"))
@@ -104,17 +129,24 @@ enum APIInput {
 
     /// The body as a JSON object, at most `maxBodyBytes`.
     static func jsonObject(_ request: Request) async -> Result<[String: Any], InputRefusal> {
-        let buffer: ByteBuffer
+        await body(request).flatMap(jsonObject)
+    }
+
+    /// The raw body, at most `maxBodyBytes`.
+    static func body(_ request: Request) async -> Result<Data, InputRefusal> {
         do {
-            buffer = try await request.body.collect(upTo: BrainAPIPolicy.maxBodyBytes)
+            let buffer = try await request.body.collect(upTo: BrainAPIPolicy.maxBodyBytes)
+            return .success(Data(buffer.readableBytesView))
         } catch let error as HTTPResponseError where error.status == .contentTooLarge {
             return .failure(.tooLarge)
         } catch {
             return .failure(.bad("The request body could not be read"))
         }
+    }
+
+    static func jsonObject(_ data: Data) -> Result<[String: Any], InputRefusal> {
         // `try?`: the parser's error text may quote the body, which must never be echoed or logged.
-        guard let value = try? JSONSerialization.jsonObject(with: Data(buffer.readableBytesView)),
-              let object = value as? [String: Any] else {
+        guard let value = try? JSONSerialization.jsonObject(with: data), let object = value as? [String: Any] else {
             return .failure(.bad("The body must be a JSON object"))
         }
         return .success(object)

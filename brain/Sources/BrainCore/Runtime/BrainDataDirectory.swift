@@ -30,6 +30,32 @@ public enum BrainDataDirectory {
         return removed
     }
 
+    /// The same in every account's directory (`accounts/<id>/`, spec §5): `sweepTemporaries`
+    /// does not recurse, and an account's session.json temporary holds its cookies. A missing
+    /// `accounts/` (before the first account) is nothing to sweep. Returns how many.
+    public static func sweepAccountTemporaries(in dataDirectory: URL) throws -> Int {
+        let root = dataDirectory.appendingPathComponent("accounts", isDirectory: true)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            return 0
+        }
+        let names: [String]
+        do {
+            names = try FileManager.default.contentsOfDirectory(atPath: root.path)
+        } catch {
+            throw BrainFileError.cannotRead(path: root.path, reason: "cannot list the directory")
+        }
+        var removed = 0
+        for name in names.sorted() {
+            let directory = root.appendingPathComponent(name, isDirectory: true)
+            var info = stat()
+            // Only real directories (a link is never followed).
+            guard lstat(directory.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { continue }
+            removed += try sweepTemporaries(in: directory)
+        }
+        return removed
+    }
+
     /// `<name>.tmp-<UUID>`, the name `OwnerOnlyFile.write` gives its temporary file.
     static func isTemporaryName(_ name: String) -> Bool {
         guard let marker = name.range(of: OwnerOnlyFile.temporaryMarker, options: .backwards),

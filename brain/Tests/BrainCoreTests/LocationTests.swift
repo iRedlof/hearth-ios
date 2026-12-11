@@ -645,7 +645,7 @@ import Testing
         defer { h.cleanup() }
         await h.runtime.runtime.tick()
         let id = try await h.test { client in try #require(try await Self.discover(client).first).id }
-        let restarted = APIHarness.over(try await h.runtime.restarted())
+        let restarted = try await APIHarness.over(try await h.runtime.restarted())
         await restarted.runtime.runtime.tick()
         try await restarted.test { client in
             try await Self.put(client, ["location": ["id": id]]) { #expect($0.status == .conflict) }

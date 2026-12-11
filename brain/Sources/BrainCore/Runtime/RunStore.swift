@@ -50,7 +50,7 @@ public struct AnsweredOffer: Codable, Sendable, Equatable {
 /// The run the brain owns, in `/data/run.json` (0600, kept in backups): the shared engine's
 /// `CpRun` in its wire form (`cpRunToWire`, as the iPhone keeps it), plus who started it.
 /// No file means no run. A damaged, unreadable or newer file also means no run, so Auto is off
-/// (`BrainRuntime.loadSettingsAndRun`): the next read shows the waitlist as seen, and nothing
+/// (`AccountRuntime.loadSettingsAndRun`): the next read shows the waitlist as seen, and nothing
 /// acts on it.
 public struct RunRecord: Codable, Sendable, Equatable {
     static let currentVersion = 1

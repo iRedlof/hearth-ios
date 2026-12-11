@@ -28,13 +28,17 @@ public struct BrainLog: Sendable {
     private let sink: Sink
     /// Lines below this level are dropped (the add-on's `log_level` option).
     public let minimumLevel: Level
+    /// Put before every message: an account's runtime names its account (`[acc_…] `), so the one
+    /// add-on log tells the accounts apart.
+    public let prefix: String
 
     public init(secrets: SecretRegistry, clock: any BrainClock, sink: @escaping Sink = BrainLog.standardOutput,
-                minimumLevel: Level = .info) {
+                minimumLevel: Level = .info, prefix: String = "") {
         self.secrets = secrets
         self.clock = clock
         self.sink = sink
         self.minimumLevel = minimumLevel
+        self.prefix = prefix
     }
 
     public func debug(_ message: String) async { await write(.debug, message) }
@@ -46,7 +50,7 @@ public struct BrainLog: Sendable {
     public func write(_ level: Level, _ message: String) async {
         guard level >= minimumLevel else { return }
         let stamp = clock.now().formatted(.iso8601)
-        let line = "\(stamp) [\(level.rawValue)] \(message)"
+        let line = "\(stamp) [\(level.rawValue)] \(prefix)\(message)"
         sink(Redactor.scrub(line, secrets: await secrets.all()))
     }
 }

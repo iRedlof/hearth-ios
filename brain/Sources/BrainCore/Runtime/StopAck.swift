@@ -53,7 +53,7 @@ enum StopAck {
     }
 }
 
-extension BrainRuntime {
+extension AccountRuntime {
     /// Test seam: the bound on stop's acknowledgement wait.
     func setStopAckLimit(_ seconds: TimeInterval) { stopAckLimit = seconds }
 

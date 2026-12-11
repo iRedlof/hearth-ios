@@ -19,7 +19,7 @@ import HearthCore
 //   refused with a 401 (nothing happened), is tried
 //   again at the next reading, at most `RunPolicy.unsentLimit` times.
 // - Runs only inside the loop's step, under the gate.
-extension BrainRuntime {
+extension AccountRuntime {
     /// Feeds the newest reading to the run: its end rules, then Auto.
     func advanceRun() async {
         guard let observation = auto.pending else { return }

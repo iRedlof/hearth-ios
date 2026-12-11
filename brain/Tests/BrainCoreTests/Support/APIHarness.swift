@@ -21,16 +21,17 @@ struct APIHarness {
                      keptFiles: KeptFileOps? = nil) async throws -> APIHarness {
         let runtime = try await RuntimeHarness.make(saved: saved, stub: stub, keptFiles: keptFiles)
         await runtime.secrets.add(credentials: [apiSecret])
-        return over(runtime, commandCapacity: commandCapacity)
+        return try await over(runtime, commandCapacity: commandCapacity)
     }
 
-    /// A second API (a fresh command queue, as after a restart of the API layer) over `runtime`.
-    static func over(_ runtime: RuntimeHarness, commandCapacity: Int = 8) -> APIHarness {
+    /// A second API (a fresh command queue, as after a restart of the API layer) over `runtime`:
+    /// a host holding it as its one account, bound first, so today's `/v1/…` routes reach it.
+    static func over(_ runtime: RuntimeHarness, commandCapacity: Int = 8) async throws -> APIHarness {
         let logs = LogCapture()
         let commands = CommandQueue(capacity: commandCapacity)
-        let api = BrainAPI(
-            runtime: runtime.runtime, store: runtime.store, secret: apiSecret, commands: commands,
-            log: BrainLog(secrets: runtime.secrets, clock: runtime.clock, sink: logs.sink), timeZone: losAngeles)
+        let log = BrainLog(secrets: runtime.secrets, clock: runtime.clock, sink: logs.sink)
+        let host = try await runtime.singleHost(commands: commands, log: log)
+        let api = BrainAPI(host: host, secret: apiSecret, log: log, timeZone: losAngeles)
         return APIHarness(runtime: runtime, commands: commands, api: api, logs: logs)
     }
 

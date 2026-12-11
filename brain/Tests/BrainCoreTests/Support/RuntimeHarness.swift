@@ -1,4 +1,5 @@
 import Foundation
+import HearthCore
 import Testing
 @testable import BrainCore
 
@@ -65,6 +66,9 @@ final class LogCapture: @unchecked Sendable {
     var sink: BrainLog.Sink { { [self] line in lock.withLock { kept.append(line) } } }
 }
 
+/// The account every single-account harness is.
+let harnessAccount = AccountId(rawValue: "acc_TEST0001")!
+
 struct RuntimeHarness {
     let dir: URL
     let stub: StubChargePoint
@@ -73,10 +77,14 @@ struct RuntimeHarness {
     let secrets: SecretRegistry
     let store: EventStore
     let credentials: CredentialStore
-    let runtime: BrainRuntime
+    let runtime: AccountRuntime
     let logs: LogCapture
     /// The stubbed APNs: every push the runtime sends lands here, never at Apple.
     let apns: StubAPNs
+    /// The account's pause, shared with its runtime (`AccountHost` flips it).
+    let pause: PauseSwitch
+    let role: BrainRole
+    let admission: any SignInAdmission
 
     var dbPath: String { dir.appendingPathComponent("brain.sqlite").path }
     func file(_ name: String) -> URL { dir.appendingPathComponent(name) }
@@ -84,7 +92,9 @@ struct RuntimeHarness {
     static func make(
         start: Date = t0, saved: CpCredentials? = StubAccount.credentials, synced: Bool = true,
         stub: StubChargePoint = StubChargePoint(), directorySync: OwnerOnlyFile.DirectorySync? = nil,
-        keptFiles: KeptFileOps? = nil
+        keptFiles: KeptFileOps? = nil, role: BrainRole = .production, id: AccountId = harnessAccount,
+        admission: any SignInAdmission = OpenAdmission(), transport: CpClient.Transport? = nil,
+        clock: ManualClock? = nil
     ) async throws -> RuntimeHarness {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("brain-runtime-\(UUID().uuidString)", isDirectory: true)
@@ -92,30 +102,45 @@ struct RuntimeHarness {
         let secrets = SecretRegistry()
         let credentials = CredentialStore(path: dir.appendingPathComponent("credentials.json"), secrets: secrets)
         if let saved { _ = try await credentials.save(saved) }
-        return try await open(dir: dir, stub: stub, clock: ManualClock(start), sync: ManualClockSync(synced),
+        return try await open(dir: dir, stub: stub, clock: clock ?? ManualClock(start), sync: ManualClockSync(synced),
                               secrets: secrets, credentials: credentials, directorySync: directorySync,
-                              keptFiles: keptFiles)
+                              keptFiles: keptFiles, role: role, id: id, admission: admission, transport: transport)
+    }
+
+    /// One account of a `HostHarness`: in `dir`, on the host's shared registry and clock.
+    static func forHost(dir: URL, secrets: SecretRegistry, clock: ManualClock, saved: CpCredentials?,
+                        stub: StubChargePoint, role: BrainRole, id: AccountId, admission: any SignInAdmission,
+                        transport: @escaping CpClient.Transport, pause: PauseSwitch) async throws -> RuntimeHarness {
+        let credentials = CredentialStore(path: dir.appendingPathComponent("credentials.json"), secrets: secrets)
+        if let saved { _ = try await credentials.save(saved) }
+        return try await open(dir: dir, stub: stub, clock: clock, sync: ManualClockSync(true), secrets: secrets,
+                              credentials: credentials, role: role, id: id, admission: admission,
+                              transport: transport, pause: pause)
     }
 
     private static func open(
         dir: URL, stub: StubChargePoint, clock: ManualClock, sync: ManualClockSync,
         secrets: SecretRegistry, credentials: CredentialStore, directorySync: OwnerOnlyFile.DirectorySync? = nil,
-        keptFiles: KeptFileOps? = nil
+        keptFiles: KeptFileOps? = nil, role: BrainRole = .production, id: AccountId = harnessAccount,
+        admission: any SignInAdmission = OpenAdmission(), transport: CpClient.Transport? = nil,
+        pause: PauseSwitch = PauseSwitch()
     ) async throws -> RuntimeHarness {
         let store = try await EventStore(path: dir.appendingPathComponent("brain.sqlite").path,
                                          timeZone: losAngeles, secrets: { await secrets.all() }, now: clock.now())
         let logs = LogCapture()
-        var config = BrainRuntimeConfig(dataDirectory: dir, timeZone: losAngeles, retentionDays: 90,
-                                        clockSync: sync, logSink: logs.sink)
+        var config = BrainRuntimeConfig(timeZone: losAngeles, retentionDays: 90, clockSync: sync, logSink: logs.sink)
         if let directorySync { config.directorySync = directorySync }
         if let keptFiles { config.keptFiles = keptFiles }
         let apns = StubAPNs()
         config.apnsClients = apns.factory
         config.pushPause = { _ in }
-        let runtime = BrainRuntime(store: store, credentials: credentials, transport: stub.transport,
-                                   clock: clock, udid: StubAccount.udid, secrets: secrets, config: config)
+        let context = AccountContext(id: id, role: role, directory: dir, store: store, credentials: credentials,
+                                     transport: pause.guarding(transport ?? stub.transport), clock: clock,
+                                     udid: StubAccount.udid, secrets: secrets, admission: admission, pause: pause)
+        let runtime = AccountRuntime(context: context, config: config)
         return RuntimeHarness(dir: dir, stub: stub, clock: clock, sync: sync, secrets: secrets, store: store,
-                              credentials: credentials, runtime: runtime, logs: logs, apns: apns)
+                              credentials: credentials, runtime: runtime, logs: logs, apns: apns, pause: pause,
+                              role: role, admission: admission)
     }
 
     /// The brain restarted: a new process (fresh registry, store, credential store and runtime)
@@ -124,7 +149,8 @@ struct RuntimeHarness {
         let secrets = SecretRegistry()
         let credentials = CredentialStore(path: file("credentials.json"), secrets: secrets)
         return try await Self.open(dir: dir, stub: stub, clock: clock, sync: sync, secrets: secrets,
-                                   credentials: credentials, directorySync: directorySync)
+                                   credentials: credentials, directorySync: directorySync, role: role,
+                                   id: runtime.id, admission: admission, pause: pause)
     }
 
     /// Drives the runtime the way `run()` does, from now until `seconds` later (exclusive):

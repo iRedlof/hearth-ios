@@ -145,7 +145,7 @@ public struct RunStatus: Sendable, Equatable {
     }
 }
 
-extension BrainRuntime {
+extension AccountRuntime {
     /// The dashboard's view of the brain now. Reads only; never calls ChargePoint. `client`, when
     /// given, is remembered as having read it now (the owner can see the iPhone is connected).
     public func snapshot(client: SnapshotClient? = nil) async -> BrainSnapshotDTO {

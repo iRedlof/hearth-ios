@@ -2,7 +2,7 @@ import Foundation
 import HearthCore
 
 // The phone view's reads (ruling R22), made after a map read answered.
-extension BrainRuntime {
+extension AccountRuntime {
     /// The entry an acting command may name now; nil until a map read has been mapped, and
     /// while nothing is actionable.
     func currentTarget() -> CommandTarget? {

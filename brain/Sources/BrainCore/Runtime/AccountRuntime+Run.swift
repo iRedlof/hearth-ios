@@ -5,7 +5,7 @@ import HearthCore
 // on Leave, Done, Auto off with no place in line, charging finished, or 12 h with no waitlist.
 // A run restored at boot that the first reading does not bear out is ended (it may come from an
 // old backup). Everything here runs under the gate (`exclusively`).
-extension BrainRuntime {
+extension AccountRuntime {
     // MARK: - Owner commands
 
     /// An owner command that runs through `runCommand` was received: Auto waits for it.
@@ -402,7 +402,7 @@ extension BrainRuntime {
 
     private func planRunReads(readAt now: Date, tracking: Bool, deadline: Date?) {
         guard runRecord != nil, freshSessionRefusals == 0, let schedule else { return }
-        let next = config.runCadence.nextMapRead(after: now, tracking: tracking, deadline: deadline)
+        let next = runCadence.nextMapRead(after: now, tracking: tracking, deadline: deadline)
         self.schedule = schedule.withNextMap(min(schedule.nextMap, next))
     }
 
