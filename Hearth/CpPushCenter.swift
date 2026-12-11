@@ -40,17 +40,25 @@ enum CpPushCenter {
         #endif
         CpPushHooks.brainModeChanged = { refresh() }
         CpPushHooks.activitiesChanged = { Task { await trackActivities() } }
+        // The widget extension kept a new WidgetKit push token, or the brain began taking one:
+        // registered at once while the app runs (else at the next foreground).
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            CpPushCenter.refresh()
+        }, CpWidgetPushStore.changed as CFString, nil, .deliverImmediately)
         // A background launch too: iOS wakes the app to hand over the token of an activity the
         // brain started by push, and only an observer started at launch receives it.
         refresh()
     }
 
-    /// The foreground, Settings open, or a move into or out of brain mode: begins in brain mode,
-    /// then registers when anything changed.
+    /// The foreground, Settings open, a move into or out of brain mode, or a new widget push
+    /// token: begins in brain mode, then registers when anything changed.
     static func refresh() {
         guard CpLiveActivityController.enabledHere else { return }
         if CpBrainModeCache.runsChargePoint { begin() }
-        Task { await registrar.nudge() }
+        Task {
+            await registrar.setWidgetToken(CpWidgetPushStore.token)
+            await registrar.nudge()
+        }
     }
 
     // MARK: - Tokens
@@ -150,7 +158,8 @@ enum CpPushCenter {
         return CpPushContext(brainMode: brainMode, deviceId: deviceId,
                              environment: CpPushIdentity.environment, scope: ha.scope,
                              instance: .bundled, account: linkedAccount(),
-                             sendsActivityStart: CpBrainViewCache.current()?.liveUpdatedAt != nil)
+                             sendsActivityStart: CpBrainViewCache.current()?.liveUpdatedAt != nil,
+                             takesWidgetToken: CpWidgetPushStore.brainTakesToken)
     }
 
     private static func register(_ registration: CpPushRegistration) async -> CpPushSendOutcome {
@@ -159,7 +168,8 @@ enum CpPushCenter {
         // What was sent, never a token: which kinds, and how many activities.
         let what = registration.forgetsDevice ? "forget this iPhone"
             : "alert \(registration.alertToken == nil ? "no" : "yes"), start \(registration.pushToStartToken == nil ? "no" : "yes"), "
-              + "\(registration.activityTokens.count) activities, \(registration.environment.rawValue)"
+              + "\(registration.activityTokens.count) activities, widgets \(registration.widgetToken == nil ? "no" : "yes"), "
+              + "\(registration.environment.rawValue)"
         switch outcome {
         case .registered: logger.notice("push registration (\(what, privacy: .public)): taken")
         case .failed, .notSupported:

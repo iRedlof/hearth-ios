@@ -556,7 +556,7 @@ struct CpProvider: TimelineProvider {
 
 struct ChargePointWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "com.rohit.hearth.chargepoint", provider: CpProvider()) { entry in
+        let configuration = StaticConfiguration(kind: HearthAppGroup.chargePointWidgetKind, provider: CpProvider()) { entry in
             CardStyledContent(beacon: .chargePoint) {
                 ParityWidgetContent(prefix: "chargepoint") { CpBeaconView(entry.snap, drawnFor: entry.date) }
             }
@@ -567,5 +567,24 @@ struct ChargePointWidget: Widget {
         .description("Your ChargePoint site, waitlist, and charging at a glance.")
         .supportedFamilies([WidgetPreviewKind.chargepoint.widgetKitFamily])
         .contentMarginsDisabled()
+        // iOS 26: Hearth Brain pushes this widget on every change that matters (WidgetKit push
+        // updates); its timeline then reads the brain at once instead of at the next scheduled
+        // reload. Earlier iOS keeps the timeline and the Notification Service Extension's reloads.
+        if #available(iOSApplicationExtension 26.0, *) {
+            return configuration.pushHandler(CpWidgetPushHandler.self)
+        } else {
+            return configuration
+        }
+    }
+}
+
+/// WidgetKit's push token for the ChargePoint widget: kept for the app, which registers it with
+/// Hearth Brain beside the phone's other tokens (`CpWidgetPushStore`). Cleared when no ChargePoint
+/// widget is set up, so the brain stops pushing a phone that shows none.
+@available(iOSApplicationExtension 26.0, *)
+struct CpWidgetPushHandler: WidgetPushHandler {
+    func pushTokenDidChange(_ pushInfo: WidgetPushInfo, widgets: [WidgetInfo]) {
+        let showing = widgets.contains { $0.kind == HearthAppGroup.chargePointWidgetKind }
+        CpWidgetPushStore.keep(token: showing ? cpPushTokenHex(pushInfo.token) : nil)
     }
 }
