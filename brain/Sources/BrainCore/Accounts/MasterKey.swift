@@ -1,5 +1,10 @@
 import Crypto
 import Foundation
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Darwin)
+import Darwin
+#endif
 
 /// The key that wraps every account's data key (`/data/master.key`, 32 random bytes, 0600, backup
 /// excluded). It never leaves this type: it is not printed, dumped or logged, and the only bytes it
@@ -17,16 +22,40 @@ public struct MasterKey: Sendable {
 
     /// Reads the key at `url`, or creates and saves a new one when there is none. A damaged file is
     /// an error, never replaced: a new key would silently orphan every account's credentials.
+    ///
+    /// A new key is written whole to a temporary file and then hard-linked into place, which never
+    /// replaces a file: when two first boots race, the one that lands second finds the file
+    /// (`EEXIST`) and uses that key instead of its own.
     public static func loadOrCreate(at url: URL) throws -> MasterKey {
-        if let data = try OwnerOnlyFile.read(url) {
-            guard data.count == byteCount else {
-                throw BrainFileError.cannotRead(path: url.path, reason: "damaged master key")
-            }
-            return MasterKey(key: SymmetricKey(data: data))
-        }
+        try loadOrCreate(at: url, beforePlacing: {})
+    }
+
+    /// `beforePlacing` runs between writing the new key and linking it in (a test's racing boot).
+    static func loadOrCreate(at url: URL, beforePlacing: () throws -> Void) throws -> MasterKey {
+        if let existing = try read(url) { return existing }
         let key = SymmetricKey(size: .bits256)
-        try OwnerOnlyFile.write(key.withUnsafeBytes { Data($0) }, to: url)
+        // `<name>.tmp-<UUID>`: the boot sweep removes it if a crash leaves it.
+        let staged = URL(fileURLWithPath: url.path + OwnerOnlyFile.temporaryMarker + UUID().uuidString)
+        try OwnerOnlyFile.write(key.withUnsafeBytes { Data($0) }, to: staged)
+        defer { unlink(staged.path) }
+        try beforePlacing()
+        guard link(staged.path, url.path) == 0 else {
+            let failure = errno
+            guard failure == EEXIST, let existing = try read(url) else {
+                throw BrainFileError.cannotWrite(path: url.path, errno: failure)
+            }
+            return existing
+        }
+        try OwnerOnlyDirectory.flushParent(of: url)
         return MasterKey(key: key)
+    }
+
+    private static func read(_ url: URL) throws -> MasterKey? {
+        guard let data = try OwnerOnlyFile.read(url) else { return nil }
+        guard data.count == byteCount else {
+            throw BrainFileError.cannotRead(path: url.path, reason: "damaged master key")
+        }
+        return MasterKey(key: SymmetricKey(data: data))
     }
 
     // MARK: - Data keys
@@ -50,8 +79,10 @@ public struct MasterKey: Sendable {
         Data("hearth-brain/data-key/v1|\(account.rawValue)".utf8)
     }
 
-    /// The raw key, for the tests that prove it is never written anywhere else.
+    #if DEBUG
+    /// The raw key, for the tests that prove it is never written anywhere else. Debug builds only.
     func bytesForTest() -> Data { key.withUnsafeBytes { Data($0) } }
+    #endif
 }
 
 extension MasterKey: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {

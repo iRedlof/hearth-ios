@@ -35,13 +35,25 @@ public actor AccountStore {
     private let dataDirectory: URL
     private let role: BrainRole
     private let clock: any BrainClock
+    private let writeFile: @Sendable (Data, URL) throws -> Void
     private var records: [AccountRecord]?
     private var lastTouchFlush: Date?
+    /// `touch` writes that failed in a row (0 after any successful write). The runtime logs it;
+    /// the store has no log, and the count names no path or account.
+    public private(set) var touchWriteFailures = 0
 
     public init(dataDirectory: URL, role: BrainRole, clock: any BrainClock) {
+        self.init(dataDirectory: dataDirectory, role: role, clock: clock,
+                  writeFile: { try OwnerOnlyFile.write($0, to: $1) })
+    }
+
+    /// `writeFile` is `OwnerOnlyFile.write` (a test's full disk in tests).
+    init(dataDirectory: URL, role: BrainRole, clock: any BrainClock,
+         writeFile: @escaping @Sendable (Data, URL) throws -> Void) {
         self.dataDirectory = dataDirectory
         self.role = role
         self.clock = clock
+        self.writeFile = writeFile
     }
 
     private var file: URL { dataDirectory.appendingPathComponent(Self.fileName) }
@@ -122,8 +134,9 @@ public actor AccountStore {
     }
 
     /// Notes that the account's phone called at `at` (never moving `lastSeenAt` back). Written at
-    /// most once a minute; a write that fails is retried by the next touch after the minute, or
-    /// written by the next change or `flush()`. An unknown id, or a store not yet loaded, is ignored.
+    /// most once a minute; a write that fails is counted (`touchWriteFailures`) and retried by the
+    /// next touch after the minute, or written by the next change or `flush()`. An unknown id, or
+    /// a store not yet loaded, is ignored.
     public func touch(_ id: AccountId, at: Date) {
         guard let current = records else { return }
         let seen = AccountStorage.wholeSecond(at)
@@ -138,9 +151,13 @@ public actor AccountStore {
         let clockNow = clock.now()
         if let last = lastTouchFlush, clockNow.timeIntervalSince(last) < Self.touchFlushInterval { return }
         lastTouchFlush = clockNow
-        // `try?`: touch cannot throw (the phone's call must not fail on it); the value stays in
-        // memory and the next write carries it.
-        try? write(next)
+        // Not thrown: the phone's call must not fail on it. The value stays in memory, the next
+        // write carries it, and `touchWriteFailures` counts the failures for the runtime to log.
+        do {
+            try write(next)
+        } catch {
+            touchWriteFailures += 1
+        }
     }
 
     /// Writes any `lastSeenAt` that `touch` has not written yet (at shutdown).
@@ -166,10 +183,14 @@ public actor AccountStore {
     public static func requireUniqueEmail(_ email: String, among others: [any CredentialVault]) async throws {
         let wanted = normalizedEmail(email)
         for vault in others {
-            // `try?`: an account whose credentials cannot be read holds no email to compare; the
-            // owner saves them again for that account.
-            guard let saved = try? await vault.load() else { continue }
-            if normalizedEmail(saved.email) == wanted { throw AccountStoreError.duplicateEmail }
+            let saved: CpCredentials?
+            do {
+                saved = try await vault.load()
+            } catch CredentialStoreError.unreadable {
+                // A file that does not open holds no email to compare; the owner saves it again.
+                continue
+            }
+            if let saved, normalizedEmail(saved.email) == wanted { throw AccountStoreError.duplicateEmail }
         }
     }
 
@@ -186,8 +207,9 @@ public actor AccountStore {
         } catch {
             throw BrainFileError.cannotRead(path: file.path, reason: "not an accounts list")
         }
-        guard Self.isConsistent(decoded) else {
-            throw BrainFileError.cannotRead(path: file.path, reason: "a repeated account id or install")
+        guard Self.isConsistent(decoded, maxAccounts: role.maxAccounts) else {
+            throw BrainFileError.cannotRead(path: file.path,
+                                            reason: "more accounts than the role allows, or a repeated id or install")
         }
         try sweepOrphans(keeping: Set(decoded.map(\.id)))
         records = decoded
@@ -200,7 +222,8 @@ public actor AccountStore {
     }
 
     private func write(_ next: [AccountRecord]) throws {
-        try OwnerOnlyFile.write(try AccountStorage.encode(next), to: file)
+        try writeFile(try AccountStorage.encode(next), file)
+        touchWriteFailures = 0
     }
 
     /// Removes every `accounts/<valid id>/` not in `keeping`. Other names are never touched.
@@ -212,9 +235,11 @@ public actor AccountStore {
         }
     }
 
-    private static func isConsistent(_ records: [AccountRecord]) -> Bool {
+    /// At most `maxAccounts` accounts, each id once, and each install bound once across them all.
+    private static func isConsistent(_ records: [AccountRecord], maxAccounts: Int) -> Bool {
         let installs = records.flatMap { $0.bindings.map(\.installId) }
-        return Set(records.map(\.id)).count == records.count && Set(installs).count == installs.count
+        return records.count <= maxAccounts && Set(records.map(\.id)).count == records.count
+            && Set(installs).count == installs.count
     }
 
     // MARK: - Values

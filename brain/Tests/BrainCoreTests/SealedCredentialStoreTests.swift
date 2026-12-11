@@ -293,4 +293,74 @@ struct SealedCredentialStoreTests {
             #expect(try await vault.load() == nil)
         }
     }
+
+    @Test("A's sealed credentials do not open in B even beside B's own data key, nor when sealed under it for A")
+    func credentialsAADBindsAccount() async throws {
+        let a = try Setup("aad-cred")
+        try await a.vault().save(credentials)
+        let b = AccountId.random()
+        let bDirectory = a.data.appendingPathComponent("accounts/\(b.rawValue)", isDirectory: true)
+        try FileManager.default.createDirectory(at: bDirectory, withIntermediateDirectories: true)
+        let vaultB = a.vault(account: b, directory: bDirectory)
+        try await vaultB.save(CpCredentials(email: "b@example.invalid", password: "b-password"))
+        let bSealed = bDirectory.appendingPathComponent(SealedCredentialStore.credentialsFile)
+
+        // As asked: A's file beside B's data key.
+        try FileManager.default.removeItem(at: bSealed)
+        try FileManager.default.copyItem(at: a.sealedFile, to: bSealed)
+        await vaultB.invalidateCache()
+        await #expect(throws: CredentialStoreError.unreadable(path: bSealed.path)) { try await vaultB.load() }
+
+        // The AAD alone: sealed under B's own data key, with A's account id in the AAD.
+        let bKey = SymmetricKey(data: try await vaultB.dataKeyBytesForTest())
+        let revision = UUID().uuidString
+        let plaintext = Data(#"{"email":"a@example.invalid","password":"a-password"}"#.utf8)
+        let forA = try SealedCredentialStore.seal(plaintext, key: bKey,
+                                                 aad: Data("hearth-brain/credentials/v1|\(a.account.rawValue)|\(revision)".utf8))
+        let file: [String: Any] = ["version": 1, "revision": revision, "sealed": forA.base64EncodedString()]
+        try JSONSerialization.data(withJSONObject: file).write(to: bSealed)
+        await vaultB.invalidateCache()
+        await #expect(throws: CredentialStoreError.unreadable(path: bSealed.path)) { try await vaultB.load() }
+
+        // The control: the same seal with B's id opens, so only the account id made the difference.
+        let forB = try SealedCredentialStore.seal(plaintext, key: bKey,
+                                                 aad: Data("hearth-brain/credentials/v1|\(b.rawValue)|\(revision)".utf8))
+        let good: [String: Any] = ["version": 1, "revision": revision, "sealed": forB.base64EncodedString()]
+        try JSONSerialization.data(withJSONObject: good).write(to: bSealed)
+        await vaultB.invalidateCache()
+        #expect(try await vaultB.load()?.email == "a@example.invalid")
+    }
+
+    @Test("Two store instances on one account never reuse a nonce")
+    func noncesAreFreshAcrossInstances() async throws {
+        let setup = try Setup("nonce2")
+        let first = setup.vault(), second = setup.vault()
+        var nonces: [Data] = []
+        for round in 0..<20 {
+            let vault = round.isMultiple(of: 2) ? first : second
+            await vault.invalidateCache()
+            try await vault.save(CpCredentials(email: Self.email, password: "password-\(round)"))
+            let file = try JSONSerialization.jsonObject(with: try Data(contentsOf: setup.sealedFile)) as? [String: Any]
+            let sealedText = try #require(file?["sealed"] as? String)
+            nonces.append(try #require(Data(base64Encoded: sealedText)).prefix(12))
+        }
+        #expect(Set(nonces).count == nonces.count)
+        // Both instances sealed under the one data key.
+        #expect(try await first.dataKeyBytesForTest() == second.dataKeyBytesForTest())
+    }
+
+    @Test("Two first boots racing for master.key both end with the key that landed first")
+    func masterKeyFirstBootRace() throws {
+        let dir = try AccountTestSupport.temporaryDirectory("master-race")
+        let file = dir.appendingPathComponent("master.key")
+        let winner = Data((0..<32).map { UInt8($0) })
+        let key = try MasterKey.loadOrCreate(at: file, beforePlacing: {
+            try OwnerOnlyFile.write(winner, to: file)
+        })
+        #expect(key.bytesForTest() == winner)
+        #expect(try Data(contentsOf: file) == winner)
+        // No temporary is left behind.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["master.key"])
+        #expect(try AccountTestSupport.mode(of: file) == 0o600)
+    }
 }

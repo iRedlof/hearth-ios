@@ -182,9 +182,11 @@ public actor SealedCredentialStore: CredentialVault {
         return encoder
     }
 
-    /// The raw data key, for the tests that prove it is never written unwrapped.
+    #if DEBUG
+    /// The raw data key, for the tests that prove it is never written unwrapped. Debug builds only.
     func dataKeyBytesForTest() throws -> Data {
         guard let key = try dataKeyForOpening() else { throw SealError.badLength }
         return key.withUnsafeBytes { Data($0) }
     }
+    #endif
 }

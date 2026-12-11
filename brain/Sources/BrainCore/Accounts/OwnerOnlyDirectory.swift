@@ -24,7 +24,7 @@ enum OwnerOnlyDirectory {
         }
         // mkdir's mode is narrowed by the umask; chmod sets exactly 0700 either way.
         guard chmod(path, mode) == 0 else { throw BrainFileError.cannotWrite(path: path, errno: errno) }
-        try syncParent(of: url)
+        try flushParent(of: url)
     }
 
     /// The names in the directory (an error when it cannot be listed).
@@ -42,9 +42,9 @@ enum OwnerOnlyDirectory {
         return lstat(url.path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR
     }
 
-    /// Flushes the parent's entry for the new directory. A filesystem that cannot (EINVAL,
-    /// ENOTSUP) is not an error, as for `OwnerOnlyFile`.
-    private static func syncParent(of url: URL) throws {
+    /// Flushes the parent's entry for `url` (a new directory, or a linked file). A filesystem that
+    /// cannot (EINVAL, ENOTSUP) is not an error, as for `OwnerOnlyFile`.
+    static func flushParent(of url: URL) throws {
         let parent = url.deletingLastPathComponent().path
         let fd = open(parent, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard fd >= 0 else { throw BrainFileError.notFlushed(path: parent, errno: errno) }

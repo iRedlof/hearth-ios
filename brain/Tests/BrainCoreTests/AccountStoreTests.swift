@@ -248,4 +248,90 @@ struct AccountStoreTests {
         try await AccountStore.requireUniqueEmail("friend@example.invalid", among: [vaultA, vaultB])
         try await AccountStore.requireUniqueEmail("owner@example.invalid", among: [vaultB])
     }
+
+    @Test("The email check skips an unreadable account but passes on any other error")
+    func requireUniqueEmailSkipsOnlyUnreadable() async throws {
+        let dir = try AccountTestSupport.migratedDirectory("dupe-errors")
+        let accounts = store(dir)
+        let master = try MasterKey.loadOrCreate(at: dir.appendingPathComponent("master.key"))
+        let a = try await accounts.create(nickname: "A").id
+        let damaged = SealedCredentialStore(directory: await accounts.directory(for: a), account: a, master: master,
+                                            secrets: SecretRegistry())
+        try await damaged.save(CpCredentials(email: "owner@example.invalid", password: "one"))
+        let sealed = (await accounts.directory(for: a)).appendingPathComponent(SealedCredentialStore.credentialsFile)
+        try Data("damaged".utf8).write(to: sealed)
+        await damaged.invalidateCache()
+        try await AccountStore.requireUniqueEmail("owner@example.invalid", among: [damaged])
+
+        let failing = FailingVault(error: BrainFileError.cannotRead(path: "/data/x", reason: "io"))
+        await #expect(throws: BrainFileError.cannotRead(path: "/data/x", reason: "io")) {
+            try await AccountStore.requireUniqueEmail("owner@example.invalid", among: [damaged, failing])
+        }
+    }
+
+    @Test("accounts.json with more accounts than the role allows, or one install twice, is damaged",
+          arguments: [BrainRole.sandbox, .production])
+    func loadRefusesInconsistentFile(role: BrainRole) async throws {
+        let fixture = try Data(contentsOf: AccountStorageTests.fixture)
+        let dir = try AccountTestSupport.migratedDirectory("inconsistent", role: role)
+        try fixture.write(to: dir.appendingPathComponent(AccountStore.fileName))
+        if role == .sandbox {
+            await #expect(throws: BrainFileError.self) { try await store(dir, role: role).load() }
+        } else {
+            #expect(try await store(dir, role: role).load().count == 2)
+        }
+
+        var records = try AccountStorageTests.records
+        records[1].bindings = records[0].bindings
+        let twice = try AccountTestSupport.migratedDirectory("twice", role: .production)
+        try AccountStorage.encode(records).write(to: twice.appendingPathComponent(AccountStore.fileName))
+        await #expect(throws: BrainFileError.self) { try await store(twice).load() }
+    }
+
+    @Test("Touch writes that keep failing are counted (no path, no id), and the count clears on success")
+    func touchWriteFailuresAreCounted() async throws {
+        let dir = try AccountTestSupport.migratedDirectory("touchfail")
+        let clock = ManualClock(AccountTestSupport.start)
+        let failing = WriteSwitch()
+        let accounts = AccountStore(dataDirectory: dir, role: .production, clock: clock,
+                                    writeFile: { data, url in try failing.write(data, url) })
+        let id = try await accounts.create(nickname: "Main").id
+        failing.fail = true
+        for _ in 0..<3 {
+            await accounts.touch(id, at: clock.now())
+            clock.advance(61)
+        }
+        #expect(await accounts.touchWriteFailures == 3)
+        failing.fail = false
+        await accounts.touch(id, at: clock.now())
+        #expect(await accounts.touchWriteFailures == 0)
+        #expect(try await store(dir).load().first?.lastSeenAt == clock.now())
+    }
+}
+
+/// A vault whose every read fails with `error`.
+actor FailingVault: CredentialVault {
+    let error: any Error
+    init(error: any Error) { self.error = error }
+    var revision: String { get throws { throw error } }
+    func load() async throws -> CpCredentials? { throw error }
+    func loadRevisioned() async throws -> (credentials: CpCredentials?, revision: String) { throw error }
+    func save(_ c: CpCredentials) async throws -> Bool { throw error }
+    func forget() throws { throw error }
+    func invalidateCache() {}
+}
+
+/// `OwnerOnlyFile.write`, or a full disk while `fail` is set.
+final class WriteSwitch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var failing = false
+    var fail: Bool {
+        get { lock.withLock { failing } }
+        set { lock.withLock { failing = newValue } }
+    }
+
+    func write(_ data: Data, _ url: URL) throws {
+        if fail { throw BrainFileError.cannotWrite(path: url.path, errno: 28) }
+        try OwnerOnlyFile.write(data, to: url)
+    }
 }

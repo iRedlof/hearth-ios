@@ -254,6 +254,114 @@ struct Migration03Tests {
         }
     }
 
+    /// A 0.3 /data rolled back to 0.2.15 for a while: that brain wrote a new signin.json,
+    /// settings.json and credentials, and the gate kept its own key in gate.json.
+    static func rolledBack(_ label: String) async throws -> (dir: URL, accounts: Data) {
+        let dir = try AccountTestSupport.copyOf0215(label)
+        _ = try Migration03.run(dataDirectory: dir, role: .production)
+        let store = AccountStore(dataDirectory: dir, role: .production, clock: ManualClock(AccountTestSupport.start))
+        _ = try await store.create(nickname: "Main")
+        let gate = dir.appendingPathComponent("gate.json")
+        var object = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: gate)) as? [String: Any])
+        object["breakerStep"] = 3
+        try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]).write(to: gate)
+        let fixture = AccountTestSupport.fixture0215
+        let newer = try String(contentsOf: fixture.appendingPathComponent("signin.json"), encoding: .utf8)
+            .replacingOccurrences(of: #""blocks":2"#, with: #""blocks":3"#)
+        try Data(newer.utf8).write(to: dir.appendingPathComponent("signin.json"))
+        try Data(#"{"acceptMode":"rightAway","alerts":{},"version":1,"watchOnly":false}"#.utf8)
+            .write(to: dir.appendingPathComponent("settings.json"))
+        for name in ["credentials.json", "session.json"] {
+            try FileManager.default.copyItem(at: fixture.appendingPathComponent(name), to: dir.appendingPathComponent(name))
+        }
+        return (dir, try Data(contentsOf: dir.appendingPathComponent(AccountStore.fileName)))
+    }
+
+    @Test("Upgrading again after a rollback re-archives with the rollback's files winning, keeping the accounts")
+    func rollbackThenReupgrade() async throws {
+        let (dir, accounts) = try await Self.rolledBack("rollback")
+        let fixture = AccountTestSupport.fixture0215
+        #expect(try Migration03.run(dataDirectory: dir, role: .production) == .archived(removedSecrets: 2))
+
+        #expect(try Data(contentsOf: dir.appendingPathComponent(AccountStore.fileName)) == accounts)
+        let files = try AccountTestSupport.files(under: dir)
+        #expect(files["legacy-0.2/signin.json"].map { String(decoding: $0, as: UTF8.self) }?.contains(#""blocks":3"#) == true)
+        #expect(files["legacy-0.2/settings.json"].map { String(decoding: $0, as: UTF8.self) }?.contains("false") == true)
+        #expect(files["legacy-0.2/device.json"] == (try Data(contentsOf: fixture.appendingPathComponent("device.json"))))
+        #expect(files["legacy-0.2/run.json.ended"] != nil)
+        for name in ["signin.json", "settings.json", "credentials.json", "session.json"] {
+            #expect(files[name] == nil, "\(name) left at the root")
+        }
+        #expect(!files.keys.contains { $0.hasPrefix(Migration03.stagingName) || $0.hasPrefix(Migration03.replacedName) })
+        for secret in Self.fixtureSecrets {
+            #expect(try !AccountTestSupport.anyFile(under: dir, contains: secret), "\(secret) survived")
+        }
+        let gate = dir.appendingPathComponent("gate.json")
+        #expect(try Migration03.IpHistory.read(gateFile: gate)?.dataDomeBlocks == 3)
+        let object = try JSONSerialization.jsonObject(with: Data(contentsOf: gate)) as? [String: Any]
+        #expect(object?["breakerStep"] as? Int == 3, "the gate's own state is kept")
+        #expect(try Migration03.run(dataDirectory: dir, role: .production) == .alreadyMigrated)
+    }
+
+    @Test("A crash at every step of a re-upgrade reruns to the same end state")
+    func rollbackReupgradeCrashReruns() async throws {
+        let (reference, _) = try await Self.rolledBack("rb-ref")
+        let counter = FaultPlan(failAt: nil)
+        _ = try Migration03.run(dataDirectory: reference, role: .production, io: counter.io)
+        let expected = try AccountTestSupport.files(under: reference)
+        let expectedDirectories = AccountTestSupport.directories(under: reference)
+        for failAt in 0..<counter.count {
+            let (dir, accounts) = try await Self.rolledBack("rb-crash\(failAt)")
+            #expect(throws: FaultPlan.Crash.self) {
+                try Migration03.run(dataDirectory: dir, role: .production, io: FaultPlan(failAt: failAt).io)
+            }
+            #expect(try Data(contentsOf: dir.appendingPathComponent(AccountStore.fileName)) == accounts)
+            for staging in [Migration03.stagingName, Migration03.archiveName, Migration03.replacedName] {
+                for secret in Self.fixtureSecrets {
+                    #expect(try !AccountTestSupport.anyFile(under: dir.appendingPathComponent(staging), contains: secret))
+                }
+            }
+            _ = try Migration03.run(dataDirectory: dir, role: .production)
+            // The account directory's name is random per copy; compare everything else.
+            #expect(try Self.withoutAccounts(AccountTestSupport.files(under: dir)) == Self.withoutAccounts(expected),
+                    "operation \(failAt)")
+            #expect(AccountTestSupport.directories(under: dir).filter { !$0.hasPrefix("accounts") }
+                == expectedDirectories.filter { !$0.hasPrefix("accounts") }, "operation \(failAt)")
+        }
+    }
+
+    @Test("Temporaries a crash left beside gate.json and accounts.json are removed on the rerun")
+    func leftoverTemporariesAreSwept() throws {
+        let reference = try AccountTestSupport.copyOf0215("tmp-ref")
+        _ = try Migration03.run(dataDirectory: reference, role: .production)
+        let expected = try AccountTestSupport.files(under: reference)
+
+        // Crashed inside the gate.json write: its temporary is there, nothing after it happened.
+        let dir = try AccountTestSupport.copyOf0215("tmp-crash")
+        _ = try? Migration03.run(dataDirectory: dir, role: .production, io: FaultPlan(failAt: 19).io)
+        let leftovers = ["gate.json", "accounts.json"].map { $0 + OwnerOnlyFile.temporaryMarker + UUID().uuidString }
+        for name in leftovers { try Data("partial".utf8).write(to: dir.appendingPathComponent(name)) }
+        #expect(try Migration03.run(dataDirectory: dir, role: .production) == .archived(removedSecrets: 5))
+        #expect(try AccountTestSupport.files(under: dir) == expected)
+
+        // Crashed inside the last write of a migration that had finished everything else.
+        let late = try AccountTestSupport.copyOf0215("tmp-late")
+        _ = try Migration03.run(dataDirectory: late, role: .production)
+        try FileManager.default.removeItem(at: late.appendingPathComponent(AccountStore.fileName))
+        try Data("[".utf8).write(to: late.appendingPathComponent(leftovers[1]))
+        _ = try Migration03.run(dataDirectory: late, role: .production)
+        #expect(try AccountTestSupport.files(under: late) == expected)
+
+        // And after the migration (a crash in a later accounts.json write).
+        try Data("partial".utf8).write(to: late.appendingPathComponent(leftovers[1]))
+        #expect(try Migration03.run(dataDirectory: late, role: .production) == .alreadyMigrated)
+        #expect(try AccountTestSupport.files(under: late) == expected)
+    }
+
+    static func withoutAccounts(_ files: [String: Data]) -> [String: Data] {
+        files.filter { !$0.key.hasPrefix("accounts/") && $0.key != AccountStore.fileName }
+    }
+
     // MARK: - Helpers
 
     static func expectMigratedFixture(_ dir: URL) throws {
