@@ -14,10 +14,15 @@ check_health_version() {
         { problem "the add-on runs $addon_version but the brain answers $BRAIN_VERSION"; return 1; }
     repository="$(image_repository)"
     [ -n "$repository" ] || { problem "ha/hearth_brain/config.yaml names no GHCR image"; return 1; }
+    # The Supervisor's reply has no image (fixtures/supervisor-addon-info.json): a local add-on
+    # that is not built here pulls config.yaml's `image:`, whose GHCR digest is read below.
+    [ "$(json_field '.build')" = false ] ||
+        { problem "the sandbox add-on is not a pulled image (Supervisor build is not false)"; return 1; }
+    [ "$(json_field '.repository')" = local ] ||
+        { problem "the sandbox add-on is not the local add-on (Supervisor repository is not local)"; return 1; }
     image="$(json_field '.image // empty')"
     case "$image" in
-        "ghcr.io/$repository" | "ghcr.io/${repository%-amd64}-{arch}") ;;
-        "") problem "the Supervisor info names no image"; return 1 ;;
+        "" | "ghcr.io/$repository" | "ghcr.io/${repository%-amd64}-{arch}") ;;
         *) problem "the sandbox add-on runs an image other than ghcr.io/$repository"; return 1 ;;
     esac
     IMAGE_DIGEST="$(registry_digest "$repository" "$BRAIN_VERSION")"

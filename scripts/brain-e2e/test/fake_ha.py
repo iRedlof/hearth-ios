@@ -20,7 +20,13 @@ script did and did not call. The scenario (--scenario) bends one behaviour:
   join-fails       the join request finishes "failed"
   bound            the isolation probe's random install is answered 200 (not not-bound)
   not-test         the sandbox's one account has test false
-  no-image         the Supervisor info names no image
+  image-present    the Supervisor info also carries the right `image` (older Supervisors)
+  image-wrong      ... an `image` that is not the add-on's
+  built-locally    the Supervisor info says build true (a locally built image)
+  not-local        the Supervisor info names another repository
+
+The Supervisor info is fixtures/supervisor-addon-info.json: the real reply's key set (recorded
+2026-12-11), with neutral values. The real Supervisor sends no `image`.
   ws-redirect      /api/websocket answers 302 to another host's websocket (it logs any token)
   health-<h>       the account's sign-in health starts as <h> (signedIn after a signIn command)
   join-slow        the join runs for JOIN_SLOW_SECONDS before it finishes (and the spot appears)
@@ -200,6 +206,24 @@ class Brain:
         return 202, {"requestId": request_id}
 
 
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def supervisor_info(scenario: str) -> dict[str, Any]:
+    """The real reply's shape (fixtures/supervisor-addon-info.json), bent by the scenario."""
+    info: dict[str, Any] = json.loads((FIXTURES / "supervisor-addon-info.json").read_text())
+    info["version"] = VERSION
+    if scenario == "image-present":
+        info["image"] = "ghcr.io/iredlof/hearth-brain-amd64"
+    elif scenario == "image-wrong":
+        info["image"] = "ghcr.io/someone/other-image"
+    elif scenario == "built-locally":
+        info["build"] = True
+    elif scenario == "not-local":
+        info["repository"] = "a0d7b954"
+    return info
+
+
 def build_app(scenario: str, request_log: Path, nonce: str | None) -> web.Application:
     brain = Brain(scenario)
     prefix = "/api/hearth_brain/sandbox/admin/accounts/" + ACCOUNT_ID
@@ -326,9 +350,7 @@ def build_app(scenario: str, request_log: Path, nonce: str | None) -> web.Applic
             elif authed and data.get("type") == "supervisor/api":
                 ok = data.get("endpoint") == "/addons/local_hearth_brain_sandbox/info" and \
                     data.get("method") == "get"
-                result = {"slug": "local_hearth_brain_sandbox", "version": VERSION, "state": "started",
-                          "image": None if scenario == "no-image" else "ghcr.io/iredlof/hearth-brain-amd64",
-                          "options": {}}
+                result = supervisor_info(scenario)
                 await ws.send_json({"id": data.get("id"), "type": "result", "success": ok,
                                     "result": result if ok else None})
         return ws

@@ -1,4 +1,4 @@
-"""Print the sandbox add-on's Supervisor info: {slug, version, state, image}.
+"""Print the sandbox add-on's Supervisor info: {slug, version, state, build, repository, image}.
 
 Usage: printf '%s' "$HA_TOKEN" | python3 -I supervisor_info.py <HA base URL>
 
@@ -24,7 +24,8 @@ from yarl import URL
 ENDPOINT = "/addons/local_hearth_brain_sandbox/info"
 BASE_SHAPE = re.compile(r"^(https://[A-Za-z0-9.-]+|http://(127\.0\.0\.1|localhost))(:[0-9]{1,5})?$")
 TIMEOUT_SECONDS = 30
-KEPT = ("slug", "version", "state", "image")
+# The real Supervisor sends no `image` (recorded 2026-12-11); it is kept only if one ever comes.
+KEPT = ("slug", "version", "state", "build", "repository", "image")
 
 
 def came_straight_from(ws: aiohttp.ClientWebSocketResponse, expected: URL) -> bool:
