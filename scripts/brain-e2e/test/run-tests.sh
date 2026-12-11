@@ -331,7 +331,8 @@ promotion_gate() { # promotion_gate <digest GHCR serves>: brain-promote.sh --che
     gate="$(mktemp -d "$WORK/gate.XXXXXX")"
     local rel
     mkdir -p "$gate/scripts" "$gate/ha/hearth_brain" "$gate/ha/hearth_brain_sandbox" "$gate/ha/releases" "$gate/bin"
-    for rel in scripts/brain-promote.sh ha/hearth_brain_sandbox/config.yaml; do
+    # The gate reads the record's expected check list from brain-e2e.sh itself.
+    for rel in scripts/brain-promote.sh scripts/brain-e2e.sh ha/hearth_brain_sandbox/config.yaml; do
         if [ -f "$REPO_ROOT/$rel" ]; then
             cp "$REPO_ROOT/$rel" "$gate/$rel"
         else # until Lane E's branch is merged here
@@ -443,11 +444,20 @@ expect "blocked (DataDome): stops with 69" rc_is 69
 expect "blocked: no signIn" [ "$(count_requests '.body.command == "signIn"')" -eq 0 ]
 expect "blocked: no record" no_record
 
-echo "- the Supervisor info must name the image"
-start_fake no-image
+echo "- the Supervisor info (the real reply's shape) must show a pulled, local add-on"
+expect "the fake's info has the real key set, with no image" \
+    jq -e '(has("image") | not) and .build == false and .repository == "local" and (keys | length) == 74' \
+    "$TEST_DIR/fixtures/supervisor-addon-info.json"
+start_fake image-present
 run_e2e
-expect "no image exits 1" rc_is 1
-expect "no image acts on nothing" no_commands
+expect "an info that also names the right image passes" rc_is 0
+for case in image-wrong built-locally not-local; do
+    start_fake "$case"
+    run_e2e
+    expect "$case: exits 1" rc_is 1
+    expect "$case: fails health-version" out_has "FAIL  health-version"
+    expect "$case: acts on nothing" no_commands
+done
 
 echo "- a redirected websocket never gets the token"
 start_fake ws-redirect
