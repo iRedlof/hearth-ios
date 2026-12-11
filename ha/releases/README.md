@@ -41,8 +41,8 @@ exception is a rollback to the pre-gate version (see "Rolling back").
     { "name": "check-plugs", "result": "passed" },
     { "name": "location-search", "result": "passed" },
     { "name": "settings-round-trip", "result": "passed" },
-    { "name": "watch-only-join-leave", "result": "passed" },
-    { "name": "auto-on-off", "result": "passed" },
+    { "name": "join-and-auto-on-off", "result": "passed" },
+    { "name": "leave-and-clean", "result": "passed" },
     { "name": "no-secrets-in-log", "result": "passed" },
     { "name": "production-untouched", "result": "passed" }
   ]

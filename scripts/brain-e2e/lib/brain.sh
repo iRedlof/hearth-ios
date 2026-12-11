@@ -13,8 +13,10 @@ HELD=0
 CLEANING=0
 ACCOUNT_ID=""
 readonly ACCOUNT_ID_SHAPE='^acc_[0-9A-HJKMNP-TV-Z]{8}$'
-# Commands that make a ChargePoint call (or arm a run that will): the guard runs before each.
-readonly CHARGEPOINT_COMMANDS=" checkPlugs signIn join leave autoOn "
+# Commands that make a ChargePoint call, arm a run that will, or open the way to one (watchOnlyOff,
+# which precedes every join and leave, the clean-up's too): the sandbox guard, the production
+# guard and the hold check run before each. A failed guard sends nothing.
+readonly CHARGEPOINT_COMMANDS=" checkPlugs signIn join leave autoOn watchOnlyOff "
 
 # stop_for_hold <until> [production <reason>]: a DataDome hold, the sandbox's or production's.
 # Stop now; later runs refuse (remember_hold). In the exit trap it only marks the hold, so the
@@ -77,6 +79,15 @@ post_command() {
     local word="$1" extra="{}" body
     POSTED=0
     [ $# -ge 2 ] && extra="$2"
+    # Auto is on only while watch-only is on, and off before any watch-only off: by construction.
+    if [ "$word" = autoOn ] && ! { snapshot && [ "$(snap '.watchOnly')" = true ]; }; then
+        COMMAND_PROBLEM="autoOn not sent: watch-only is not on"
+        return 1
+    fi
+    if [ "$word" = watchOnlyOff ] && ! { [ "$AUTO_ON" = 0 ] && snapshot && [ "$(snap '.run.auto')" = false ]; }; then
+        COMMAND_PROBLEM="watchOnlyOff not sent: Auto is not off"
+        return 1
+    fi
     if [[ "$CHARGEPOINT_COMMANDS" == *" $word "* ]]; then
         guard_sandbox || return 1
         if ! guard_production; then
@@ -170,7 +181,19 @@ restore_line() {
         LINE_PROBLEM=" join-$outcome-but-no-place-seen"
         return 0
     fi
-    if [ "$HELD" = 0 ] && run_command leave; then
+    # The leave needs watch-only off, which is turned off only with Auto off and no hold.
+    if [ "$HELD" = 1 ] || [ "$AUTO_ON" = 1 ]; then
+        LINE_PROBLEM=" still-in-line"
+        return 0
+    fi
+    if [ "$(snap '.watchOnly')" != false ]; then
+        WATCH_ONLY_OFF=1
+        if ! post_command watchOnlyOff '{"confirmed":true}' || ! wait_snapshot '.watchOnly == false'; then
+            LINE_PROBLEM=" still-in-line"
+            return 0
+        fi
+    fi
+    if run_command leave; then
         JOINED=0
     else
         LINE_PROBLEM=" still-in-line"
@@ -178,18 +201,23 @@ restore_line() {
     return 0
 }
 
-# restore_account: the exit trap's clean-up. Leave the line (unless held), Auto off, watch-only on,
-# the accept mode back. Loud when something could not be put back.
+# restore_account: the exit trap's clean-up. Auto off, then the line left (unless held, or Auto
+# could not be turned off), then watch-only on, then the accept mode back. Loud when something could not be put back.
 restore_account() {
     [ -n "$ACCOUNT_ID" ] || return 0
     CLEANING=1
     local problems=""
+    # Auto off first (no ChargePoint call): until it is, watch-only is never turned off.
+    if [ "$AUTO_ON" = 1 ]; then
+        if run_command autoOff && wait_snapshot '.run.auto == false'; then
+            AUTO_ON=0
+        else
+            problems="$problems auto-may-be-on"
+        fi
+    fi
     if [ "$JOINED" = 1 ]; then
         restore_line
         problems="$problems$LINE_PROBLEM"
-    fi
-    if [ "$AUTO_ON" = 1 ]; then
-        if run_command autoOff; then AUTO_ON=0; else problems="$problems auto-may-be-on"; fi
     fi
     if [ "$WATCH_ONLY_OFF" = 1 ]; then
         if post_command watchOnlyOn && wait_snapshot '.watchOnly == true'; then

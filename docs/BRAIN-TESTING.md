@@ -21,7 +21,11 @@ All automated, Simulator and agent testing of the brain targets the **sandbox** 
    password once, on `/dashboard/brain-sandbox`. If the account is signed out, the script sends at
    most one "Sign in now". It never signs in after a rejected or capped sign-in, or when there are no
    saved credentials.
-5. **Leave it as you found it.** Every exit leaves the test account out of line, with Auto off,
+5. **Auto only under watch-only.** The brain takes Auto on only with a place in line at the saved
+   location. So the script turns Auto on only while in line and while watch-only is on, so Auto
+   can't take a step, and turns it off before watch-only ever goes off. The script refuses either
+   command otherwise, and the clean-up keeps the same order.
+6. **Leave it as you found it.** Every exit leaves the test account out of line, with Auto off,
    watch-only on and its accept mode unchanged. A join that is still running when a step fails is
    given time to settle, and the place it took is then left. If that can't be done, or the line
    state can't be seen, the script says `ATTENTION` and you fix it on `/dashboard/brain-sandbox`.
@@ -99,8 +103,9 @@ The checks, in order (a failure skips the rest except 10 and 11):
 5. `checkPlugs`;
 6. location search, including the saved location;
 7. settings round trip (accept mode there and back, the location set again);
-8. watch-only off (confirmed), join, leave, watch-only on;
-9. Auto on, then off;
+8. join and Auto: watch-only off (confirmed), join, watch-only on, Auto on (in line), Auto off;
+9. leave and clean: watch-only off (confirmed), leave, watch-only on, and the run ends (else
+   ATTENTION);
 10. no test email, HA token or probe install id in the sandbox add-on log;
 11. production untouched: its `signInsThisHour` is the same before and after.
 
