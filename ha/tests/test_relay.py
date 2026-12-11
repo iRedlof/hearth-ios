@@ -283,3 +283,27 @@ async def test_a_slow_relay_never_holds_up_the_poll(
     assert not release.is_set()
     release.set()
     await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_both_blocked_each_instance_relays_its_own_hold(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Both instances' own breakers hold. Production exports its own hold even though the
+    sandbox's (relayed to it) ends later; each is sent to the other, neither is sent back."""
+    production_until = "2026-12-08T09:10:00-08:00"
+    sandbox_until = "2026-12-08T10:30:00-08:00"
+    production = brain_info(Instance.PRODUCTION, held=True, source="production")
+    production["ipHold"]["until"] = production_until
+    sandbox = brain_info(Instance.SANDBOX, held=True, source="sandbox")
+    sandbox["ipHold"]["until"] = sandbox_until
+    await set_up(hass, hass_admin_user, aioclient_mock, production=production, sandbox=sandbox)
+
+    await poll(hass, freezer)
+
+    assert holds_sent(aioclient_mock, SANDBOX_HOST) == [
+        {"until": production_until, "source": "production"}
+    ]
+    assert holds_sent(aioclient_mock, HOST) == [{"until": sandbox_until, "source": "sandbox"}]
