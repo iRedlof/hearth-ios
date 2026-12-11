@@ -68,7 +68,7 @@ public struct CpRun: Sendable, Equatable {
 /// When Auto accepts an offer. Android accepts in the last two minutes and relies on an exact alarm
 /// to wake then; an iPhone cannot promise a wake at a set time, so there the default is to accept
 /// as soon as the offer is seen (two offers in a row ran out on a real account, 2026-11-28).
-public enum CpAcceptMode: String, Sendable, Equatable, CaseIterable {
+public enum CpAcceptMode: String, Sendable, Equatable, CaseIterable, Codable {
     case rightAway
     case lastTwoMinutes
 

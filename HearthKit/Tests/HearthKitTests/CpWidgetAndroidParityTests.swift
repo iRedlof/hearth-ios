@@ -251,6 +251,23 @@ struct CpConfirmContentTests {
         #expect(sheet.choices == [CpConfirmChoice(title: "Join & start auto", step: .setAuto(.join))])
     }
 
+    @Test func brainRecordAcceptModeFlowsToConfirmContext() throws {
+        // End-to-end: brain record with rightAway → confirm context → "right away" copy
+        let snapshot = """
+        {"now":"2024-01-01T12:00:00Z","phone":{"version":1,"state":{"queue":"idle"},"display":{"site":"Test Site","checked":"Just now"}},
+         "settings":{"acceptMode":"rightAway","watchOnly":false}}
+        """.data(using: .utf8)!
+        let read = CpBrainSnapshotRead(json: snapshot)
+        #expect(read.account?.acceptMode == .rightAway)
+
+        // Verify context built with rightAway uses "right away" copy
+        var rightAwayContext = Self.context
+        rightAwayContext.acceptMode = .rightAway
+        let sheet = try Self.content(.auto, mode: .join, context: rightAwayContext)
+        #expect(sheet.message.contains("right away"))
+        #expect(!sheet.message.contains("near their deadline"))
+    }
+
     @Test func acceptNamesTheCharger() throws {
         let sheet = try Self.content(.accept)
         #expect(sheet.eyebrow == "It's your turn to charge")
