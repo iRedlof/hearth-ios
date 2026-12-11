@@ -80,12 +80,16 @@ public struct CpPushContext: Sendable, Equatable {
     /// The brain takes the activities' start time (`CpPushRegistration.activityStartedAt`, brain
     /// 0.3.2, known by its answers' `phone.updatedAt`). An older brain refuses the key.
     public let sendsActivityStart: Bool
+    /// The brain's snapshot says it takes a widget push token (`capabilities.widgetPush`, 0.3.2).
+    public let takesWidgetToken: Bool
 
     public init(brainMode: Bool, deviceId: String, environment: CpPushEnvironment, scope: String,
-                instance: HaBrainInstance = .production, account: String? = nil, sendsActivityStart: Bool = false) {
+                instance: HaBrainInstance = .production, account: String? = nil, sendsActivityStart: Bool = false,
+                takesWidgetToken: Bool = false) {
         self.brainMode = brainMode; self.deviceId = deviceId; self.environment = environment; self.scope = scope
         destination = CpPushDestination(instance: instance, account: account)
         self.sendsActivityStart = sendsActivityStart
+        self.takesWidgetToken = takesWidgetToken
     }
 }
 
@@ -177,6 +181,11 @@ public actor CpPushRegistrar {
     private var activityTokens: [String: String] = [:]
     /// Activity id → when this phone started it (its own `Activity.request`), by the phone's clock.
     private var activityStarts: [String: Date] = [:]
+    /// The WidgetKit push token (iOS 26), sent only to a brain that takes it.
+    private var widgetToken: String?
+    /// The brain refused a body with the widget token (a 400): it goes without it until the
+    /// link or the token changes, so a brain that says it takes one but doesn't never costs pushes.
+    private var widgetRefused = false
     private var sent: CpPushSentRecord?
     private var generation = 0
     private var pending: Task<Void, Never>?
@@ -210,6 +219,14 @@ public actor CpPushRegistrar {
         schedule()
     }
 
+    /// The widget extension's WidgetKit push token (`WidgetPushHandler`), nil when there is none.
+    public func setWidgetToken(_ token: String?) {
+        guard token != widgetToken else { return }
+        widgetToken = token
+        widgetRefused = false
+        schedule()
+    }
+
     /// nil: the activity ended, so its token leaves the registration. `startedAt`: when this
     /// phone started it (nil: started by the brain's push, or not known).
     public func setActivityToken(_ token: String?, for activityId: String, startedAt: Date? = nil) {
@@ -230,8 +247,18 @@ public actor CpPushRegistrar {
     /// account took is forgotten, and the registration goes out to the new one.
     public func linkChanged() {
         sent = nil
+        widgetRefused = false
         rememberSent(nil)
         schedule()
+    }
+
+    /// This install is no longer linked: what the old account's brain took is forgotten here (the
+    /// brain forgets the phone itself when it leaves the account), so a later link to any account
+    /// is sent in full. Nothing is sent now: no account would take it.
+    public func unlinked() {
+        sent = nil
+        widgetRefused = false
+        rememberSent(nil)
     }
 
     /// Waits for the registration a change scheduled (tests, and the Settings row's first read).
@@ -277,7 +304,20 @@ public actor CpPushRegistrar {
             lastOutcome = .registered
             return
         }
-        let outcome = await send(body)
+        var outcome = await send(body)
+        // A 400 for a body with the widget token: tried once more without it (a brain whose
+        // snapshot said it takes one, but does not), and left out from now on.
+        if body.widgetToken != nil, outcome == .failed(HaBrainText.pushRefused) {
+            widgetRefused = true
+            let without = registration(context)
+            outcome = await send(without)
+            lastOutcome = outcome
+            if outcome == .registered {
+                sent = CpPushSentRecord(without, destination: context.destination, at: now())
+                rememberSent(sent)
+            }
+            return
+        }
         lastOutcome = outcome
         switch outcome {
         case .registered:
@@ -297,7 +337,8 @@ public actor CpPushRegistrar {
         return CpPushRegistration(deviceId: context.deviceId, environment: context.environment, scope: context.scope,
                                   alertToken: alertToken, pushToStartToken: pushToStartToken,
                                   activityTokens: activityTokens.sorted { $0.key < $1.key }.map(\.value),
-                                  activityStartedAt: context.sendsActivityStart ? started : nil)
+                                  activityStartedAt: context.sendsActivityStart ? started : nil,
+                                  widgetToken: context.takesWidgetToken && !widgetRefused ? widgetToken : nil)
     }
 }
 

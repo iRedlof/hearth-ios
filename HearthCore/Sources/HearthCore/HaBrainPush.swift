@@ -34,17 +34,25 @@ public struct CpPushRegistration: Sendable, Equatable {
     /// later. nil: none the phone started (the brain's by push), or a brain that does not take it
     /// (the key is then left out: 0.3.1 refuses an unknown key).
     public let activityStartedAt: Date?
+    /// The WidgetKit push token (iOS 26's `WidgetPushHandler`), for the brain's widget pushes.
+    /// Only sent to a brain whose snapshot says it takes one (`capabilities.widgetPush`, 0.3.2):
+    /// an older brain refuses the key.
+    public let widgetToken: String?
 
     public init(deviceId: String, environment: CpPushEnvironment, scope: String, alertToken: String?,
-                pushToStartToken: String?, activityTokens: [String], activityStartedAt: Date? = nil) {
+                pushToStartToken: String?, activityTokens: [String], activityStartedAt: Date? = nil,
+                widgetToken: String? = nil) {
         self.deviceId = deviceId; self.environment = environment; self.scope = scope
         self.alertToken = alertToken; self.pushToStartToken = pushToStartToken
         self.activityTokens = Array(activityTokens.prefix(Self.maxActivityTokens))
         self.activityStartedAt = self.activityTokens.isEmpty ? nil : activityStartedAt
+        self.widgetToken = widgetToken
     }
 
     /// No token at all: the brain forgets this phone.
-    public var forgetsDevice: Bool { alertToken == nil && pushToStartToken == nil && activityTokens.isEmpty }
+    public var forgetsDevice: Bool {
+        alertToken == nil && pushToStartToken == nil && activityTokens.isEmpty && widgetToken == nil
+    }
 
     /// The same phone with no token: sent on leaving brain mode.
     public func forgetting() -> CpPushRegistration {
@@ -53,7 +61,8 @@ public struct CpPushRegistration: Sendable, Equatable {
     }
 
     /// The JSON body, keys sorted; a missing token is `null`, as the brain reads it. The start
-    /// time is seconds since 1970, left out when there is none.
+    /// time is seconds since 1970, and `widgetToken` the hex token, each left out when there is
+    /// none, so a brain before 0.3.2 takes the body as before.
     public func body() throws -> Data {
         var payload: [String: Any] = [
             "deviceId": deviceId, "environment": environment.rawValue, "scope": scope,
@@ -61,6 +70,7 @@ public struct CpPushRegistration: Sendable, Equatable {
             "activityTokens": activityTokens,
         ]
         if let activityStartedAt { payload["activityStartedAt"] = activityStartedAt.timeIntervalSince1970 }
+        if let widgetToken { payload["widgetToken"] = widgetToken }
         return try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
     }
 }

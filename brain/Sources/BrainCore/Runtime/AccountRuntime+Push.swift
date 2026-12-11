@@ -312,9 +312,10 @@ extension AccountRuntime {
     }
 
     /// Queues `message` for the run's phone.
+    /// Queues `message` for the run's phone; an alert carries the phone view (`withBrainState`).
     private func tell(_ message: PushMessage, _ deviceId: String, ticket: PushTicket? = nil) async {
         pushTrack.told = true
-        await pushes.enqueue(message, for: deviceId, ticket: ticket)
+        await pushes.enqueue(await withBrainState(message, for: deviceId), for: deviceId, ticket: ticket)
     }
 
     /// The keys' origin, as the phone's own card gives them in brain mode

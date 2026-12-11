@@ -202,8 +202,11 @@ struct CapabilitiesJSON: Encodable, Equatable {
     let auto: Bool
     /// `stop` ends the charging session (the widgets' Stop).
     let stop: Bool
+    /// Since 0.3.2: a registration may carry `widgetToken`, and the brain pushes the phone's
+    /// widgets (WidgetKit push) on every change that matters. A brain before it refuses the key.
+    let widgetPush: Bool
 
-    static let current = CapabilitiesJSON(auto: true, stop: true)
+    static let current = CapabilitiesJSON(auto: true, stop: true, widgetPush: true)
 }
 
 /// The saved location: what the card calls it (the owner's label, else ChargePoint's name), its

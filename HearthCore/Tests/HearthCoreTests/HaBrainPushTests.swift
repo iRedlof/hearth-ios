@@ -85,6 +85,43 @@ import FoundationNetworking
         #expect(object?["deviceId"] as? String == Self.installId)
     }
 
+    /// 0.3.2: the WidgetKit push token rides along when there is one; without it the body is a
+    /// 0.3.1 brain's exact shape (it refuses an unknown key).
+    @Test func aWidgetTokenIsSentOnlyWhenThereIsOne() throws {
+        let widget = String(repeating: "9a", count: 64)
+        let with = CpPushRegistration(deviceId: Self.installId, environment: .sandbox, scope: "scope-home",
+                                      alertToken: Self.alertToken, pushToStartToken: nil, activityTokens: [],
+                                      widgetToken: widget)
+        let object = try #require(try JSONSerialization.jsonObject(with: try with.body()) as? [String: Any])
+        #expect(object["widgetToken"] as? String == widget)
+        let without = try #require(try JSONSerialization.jsonObject(with: try Self.full.body()) as? [String: Any])
+        #expect(without.keys.contains("widgetToken") == false)
+    }
+
+    /// The phone's body is the wire fixture the brain takes and Home Assistant forwards
+    /// (`Fixtures/wire-0.3/request-phone-push-register.json`).
+    @Test func aRegistrationWithAWidgetTokenIsTheWireFixture() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/wire-0.3/request-phone-push-register.json")
+        let fixture = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? NSDictionary)
+        let registration = CpPushRegistration(
+            deviceId: "4c0e3b1a-1d2e-4f5a-8b6c-7d8e9f0a4f2a", environment: .sandbox, scope: "scope-home",
+            alertToken: String(repeating: "a", count: 64), pushToStartToken: nil,
+            activityTokens: [String(repeating: "c", count: 160)], widgetToken: String(repeating: "9", count: 128))
+        let body = try #require(try JSONSerialization.jsonObject(with: registration.body()) as? NSDictionary)
+        #expect(body == fixture)
+    }
+
+    /// A widget token alone still keeps the phone; leaving brain mode drops it too.
+    @Test func aWidgetTokenAloneIsNotAForget() throws {
+        let widgetOnly = CpPushRegistration(deviceId: Self.installId, environment: .sandbox, scope: "s",
+                                            alertToken: nil, pushToStartToken: nil, activityTokens: [],
+                                            widgetToken: String(repeating: "9a", count: 64))
+        #expect(!widgetOnly.forgetsDevice)
+        #expect(widgetOnly.forgetting().forgetsDevice)
+        #expect(widgetOnly.forgetting().widgetToken == nil)
+    }
+
     /// The brain takes at most four activity tokens; more would be its 400.
     @Test func atMostFourActivityTokens() {
         let many = (0..<6).map { String(repeating: String(format: "%02x", $0), count: 40) }

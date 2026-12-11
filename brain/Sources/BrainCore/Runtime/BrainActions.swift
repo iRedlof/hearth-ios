@@ -74,6 +74,7 @@ extension AccountRuntime {
             await followCommand(command, outcome, location: location)
             ownerCommandDone(command)
             await pushRunState()
+            await pushWidgetsIfChanged()
             return nil
         }
         if let ack {

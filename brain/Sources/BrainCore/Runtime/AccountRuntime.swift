@@ -182,6 +182,8 @@ public actor AccountRuntime {
     var pushTrack = PushTrack()
     /// The brain's time for the state the Live Activity shows (`LiveRevision`).
     var liveRevision = LiveRevision()
+    /// What the phones' widgets were last pushed for (`AccountRuntime+WidgetPush.swift`).
+    var widgetMoment: WidgetMoment?
 
     private var gate = FIFOGate()
     /// Every settings.json / run.json change, one at a time in call order
@@ -296,6 +298,7 @@ public actor AccountRuntime {
         }
         if !Task.isCancelled { await enforceSandboxLimits() }
         if !Task.isCancelled { await pushRunState() }
+        if !Task.isCancelled { await pushWidgetsIfChanged() }
         await CpLane.working(loopLane(at: clock.now())) {
             if !Task.isCancelled { await readAccountIfDue() }
             if !Task.isCancelled { await reviveLostSession() }

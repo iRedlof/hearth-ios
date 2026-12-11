@@ -12,8 +12,13 @@ enum PushMessage: Sendable, Equatable {
     case liveStart(CpLiveContent, accountName: String?)
     /// The run ended: the Complete card stays a while; anything else goes at once.
     case liveEnd(CpLiveContent, dismissNow: Bool)
-    /// An alert push (`CpAlertContent`, the iPhone's own copy).
-    case alert(CpAlertContent, timeSensitive: Bool)
+    /// An alert push (`CpAlertContent`, the iPhone's own copy). `state`, when given, rides along
+    /// for the phone's Notification Service Extension, which writes it to the widget's cache and
+    /// reloads the ChargePoint widget before the alert shows.
+    case alert(CpAlertContent, timeSensitive: Bool, state: PushBrainState? = nil)
+    /// A WidgetKit push (iOS 26): the phone reloads its push-enabled widgets, whose timeline then
+    /// reads the brain. It carries nothing of the account.
+    case widgets
 
     static let startKind = "liveStart"
 
@@ -24,6 +29,7 @@ enum PushMessage: Sendable, Equatable {
         case .liveStart: Self.startKind
         case .liveEnd: "liveEnd"
         case .alert: "alert"
+        case .widgets: "widgets"
         }
     }
 
@@ -32,14 +38,26 @@ enum PushMessage: Sendable, Equatable {
         switch self {
         case .liveUpdate(let content, _, _), .liveStart(let content, _), .liveEnd(let content, _):
             "\(kind) (\(content.phase.rawValue))"
-        case .alert: kind
+        case .alert, .widgets: kind
         }
     }
 
-    /// Replaced by a newer one for the same phone while still queued (never an alert).
+    /// A Live Activity update replaced by a newer one (or an end) for the same phone while still
+    /// queued (never one carrying an alert).
     var supersedable: Bool {
         if case .liveUpdate(_, nil, _) = self { return true }
         return false
+    }
+
+    /// Whether this message, queued for a phone, replaces `queued` for the same phone: a Live
+    /// Activity update or end replaces a queued plain update; a widget push a queued widget push
+    /// (one reload is all the phone needs). Nothing replaces an alert.
+    func supersedes(_ queued: PushMessage) -> Bool {
+        switch (self, queued) {
+        case (.widgets, .widgets): true
+        case (.liveUpdate(_, nil, _), _), (.liveEnd, _): queued.supersedable
+        default: false
+        }
     }
 
     /// The tokens of `device` it goes to.
@@ -48,6 +66,7 @@ enum PushMessage: Sendable, Equatable {
         case .liveUpdate, .liveEnd: device.activityTokens
         case .liveStart: device.pushToStartToken.map { [$0] } ?? []
         case .alert: device.alertToken.map { [$0] } ?? []
+        case .widgets: device.widgetToken.map { [$0] } ?? []
         }
     }
 
@@ -77,14 +96,33 @@ enum PushMessage: Sendable, Equatable {
                 expiration: liveExpiry, priority: .immediately, appID: PushPolicy.app, contentState: content,
                 event: .end, timestamp: Self.timestamp(content, at: now), dismissalDate: dismissNow ? .immediately : .none)
             try await client.sendLiveActivityNotification(notification, deviceToken: token)
-        case let .alert(content, timeSensitive):
-            let notification = APNSAlertNotification(
+        case let .alert(content, timeSensitive, state):
+            let notification = Self.alertNotification(content, timeSensitive: timeSensitive, state: state, at: seconds)
+            try await client.sendAlertNotification(notification, deviceToken: token)
+        case .widgets:
+            try await client.sendWidgetsNotification(APNSWidgetsNotification(appID: PushPolicy.app), deviceToken: token)
+        }
+    }
+
+    /// An alert, with `state` for the phone's Notification Service Extension (`mutable-content`)
+    /// when the whole payload stays within APNs' limit; else without it (the extension then has
+    /// nothing to write, and the widget push and the widget's own timeline still bring it in line).
+    static func alertNotification(_ content: CpAlertContent, timeSensitive: Bool, state: PushBrainState?,
+                                  at seconds: Int) -> APNSAlertNotification<AlertPayload> {
+        func make(_ state: PushBrainState?) -> APNSAlertNotification<AlertPayload> {
+            var notification = APNSAlertNotification(
                 alert: APNSAlertNotificationContent(title: .raw(content.title), body: .raw(content.body)),
                 expiration: .timeIntervalSince1970InSeconds(seconds + Int(PushPolicy.alertExpiry)),
-                priority: .immediately, topic: PushPolicy.app, payload: EmptyPayload(), sound: .default,
-                threadID: PushPolicy.threadId, interruptionLevel: timeSensitive ? .timeSensitive : .active)
-            try await client.sendAlertNotification(Self.collapsing(notification, content.id), deviceToken: token)
+                priority: .immediately, topic: PushPolicy.app, payload: AlertPayload(brainState: state?.json),
+                sound: .default, threadID: PushPolicy.threadId, mutableContent: state == nil ? nil : 1,
+                interruptionLevel: timeSensitive ? .timeSensitive : .active)
+            notification.collapseID = content.id
+            return notification
         }
+        let full = make(state)
+        guard state != nil else { return full }
+        let size = (try? ApnsClients.encoder.encode(full).count) ?? Int.max
+        return size <= PushPolicy.alertPayloadLimit ? full : make(nil)
     }
 
     /// The Live Activity's own alert: it lights the screen and sounds.
@@ -107,12 +145,25 @@ enum PushMessage: Sendable, Equatable {
         Int((content.activityStaleDate ?? now + PushPolicy.staleAfter).timeIntervalSince1970)
     }
 
-    /// The same alert replacing any earlier one with its id on the phone (`cp.offer`, ...).
-    private static func collapsing(_ notification: APNSAlertNotification<EmptyPayload>, _ id: String)
-        -> APNSAlertNotification<EmptyPayload> {
-        var copy = notification
-        copy.collapseID = id
-        return copy
+}
+
+/// The account's phone view as the phone reads it from `GET /v1/phone/snapshot` (`now`, `phone`,
+/// `target`, `stopTarget`, `capabilities`, `location.plugs.checkedAt`), plus the phone's `scope`,
+/// in the API's own encoding: the JSON text an alert carries as `brainState`
+/// (`AccountRuntime.pushBrainState`). The phone decodes it with the snapshot's own decoder.
+struct PushBrainState: Sendable, Equatable {
+    let json: String
+}
+
+/// An alert's custom keys: `brainState`, left out when there is none.
+struct AlertPayload: Encodable, Sendable {
+    let brainState: String?
+
+    private enum CodingKeys: String, CodingKey { case brainState }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(brainState, forKey: .brainState)
     }
 }
 

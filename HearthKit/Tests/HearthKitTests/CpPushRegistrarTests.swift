@@ -109,6 +109,61 @@ import Testing
         #expect(harness.record.value != nil, "the brain holds this phone now")
     }
 
+    /// 0.3.2: the widget's WidgetKit push token goes to a brain that takes one, never to an older
+    /// brain (it refuses the key); a brain that starts taking it hears it at once.
+    @Test func theWidgetTokenGoesOnlyToABrainThatTakesIt() async throws {
+        let widget = String(repeating: "9a", count: 64)
+        let harness = Harness(Self.context(brainMode: true))
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.registrar.setWidgetToken(widget)
+        await harness.settle()
+        #expect(await harness.log.sent.last?.widgetToken == nil, "a 0.3.1 brain refuses the key")
+
+        harness.context.set(CpPushContext(brainMode: true, deviceId: Self.installId, environment: .sandbox,
+                                          scope: "scope-home", takesWidgetToken: true))
+        await harness.registrar.nudge()
+        await harness.settle()
+        #expect(await harness.log.sent.count == 2)
+        #expect(await harness.log.sent.last?.widgetToken == widget)
+        #expect(await harness.log.sent.last?.alertToken == Self.alert)
+    }
+
+    /// A brain that says it takes the widget token but answers 400: the same registration goes
+    /// once more without it, and the token stays out until the link or the token changes.
+    @Test func aRefusedWidgetTokenIsRetriedOnceWithout() async throws {
+        let widget = String(repeating: "9a", count: 64)
+        let harness = Harness(CpPushContext(brainMode: true, deviceId: Self.installId, environment: .sandbox,
+                                            scope: "scope-home", takesWidgetToken: true),
+                              outcome: .failed(HaBrainText.pushRefused))
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.registrar.setWidgetToken(widget)
+        await harness.log.refuseWidgetTokens()
+        await harness.settle()
+        let sent = await harness.log.sent
+        #expect(sent.map { $0.widgetToken != nil } == [true, false])
+        #expect(sent.last?.alertToken == Self.alert)
+        #expect(await harness.registrar.lastOutcome == .registered)
+        #expect(harness.record.value != nil)
+        await harness.registrar.nudge()
+        await harness.settle()
+        #expect(await harness.log.sent.count == 2, "not sent again with the refused token")
+    }
+
+    /// Unlinked: what the old account took is forgotten, nothing is sent, and the next link
+    /// registers in full.
+    @Test func unlinkingForgetsTheOldDestination() async throws {
+        let harness = Harness(Self.context(brainMode: true))
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.settle()
+        #expect(harness.record.value != nil)
+        await harness.registrar.unlinked()
+        #expect(harness.record.value == nil)
+        #expect(await harness.log.sent.count == 1, "nothing sent on unlinking")
+        await harness.registrar.nudge()
+        await harness.settle()
+        #expect(await harness.log.sent.count == 2, "the same body goes again: no account holds it")
+    }
+
     @Test func noResendWhenUnchanged() async throws {
         let harness = Harness(Self.context(brainMode: true))
         await harness.registrar.setAlertToken(Self.alert)
@@ -422,10 +477,14 @@ private struct Harness {
 private actor SentLog {
     private(set) var sent: [CpPushRegistration] = []
     private var outcome: CpPushSendOutcome
+    /// A brain that refuses only bodies with a widget token (else takes them).
+    private var widgetOnlyRefusal = false
     init(_ outcome: CpPushSendOutcome) { self.outcome = outcome }
     func set(_ next: CpPushSendOutcome) { outcome = next }
+    func refuseWidgetTokens() { widgetOnlyRefusal = true }
     func record(_ registration: CpPushRegistration) -> CpPushSendOutcome {
         sent.append(registration)
+        if widgetOnlyRefusal { return registration.widgetToken == nil ? .registered : .failed(HaBrainText.pushRefused) }
         return outcome
     }
 }
