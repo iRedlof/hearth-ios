@@ -202,11 +202,12 @@ def test_promotion_gate_refuses_any_other_version_without_a_record(
     assert f"ha/releases/{version}.json" in result.stderr
 
 
-def test_the_checked_in_production_version_is_the_pre_gate_one() -> None:
-    """This repository's production add-on runs the excused version until a promote commit."""
+def test_the_checked_in_production_version_is_allowed() -> None:
+    """Production runs the excused pre-gate version, or a version with a committed pass record."""
     root = Path(__file__).resolve().parents[2]
-    assert version_of(root / PRODUCTION) == PRE_GATE
     assert f'PRE_GATE_VERSION="{PRE_GATE}"' in (root / "scripts" / "brain-promote.sh").read_text()
+    version = version_of(root / PRODUCTION)
+    assert version == PRE_GATE or (root / "ha" / "releases" / f"{version}.json").is_file()
 
 
 @pytest.mark.parametrize(
