@@ -234,10 +234,18 @@ public enum CpLiveLocalStamp: Equatable, Sendable {
 ///   first write nor the ones after it (ends included) is ever obsolete;
 /// - `canTimestamp` false (iOS 17.0–17.1): brain content on an activity the brain can push to
 ///   (`pushUpdated`) is skipped; anything else goes out unstamped.
-public func cpLiveLocalStamp(_ content: CpLiveContent, shown: CpLiveContent?, lastStamp: Date? = nil, now: Date,
-                             staleMark: Bool = false, canTimestamp: Bool, pushUpdated: Bool) -> CpLiveLocalStamp {
+/// - after the phone's own start of the activity (`localStart`, `Activity.request`, which
+///   ActivityKit stamps with the phone's clock): brain content is stamped no earlier than a second
+///   after that start, else it is obsolete (Lane 4, Simulator). The brain's first push to a new
+///   activity is already at least that late, and an equal timestamp is not obsolete.
+public func cpLiveLocalStamp(_ content: CpLiveContent, shown: CpLiveContent?, lastStamp: Date? = nil,
+                             localStart: Date? = nil, now: Date, staleMark: Bool = false, canTimestamp: Bool,
+                             pushUpdated: Bool) -> CpLiveLocalStamp {
     guard canTimestamp else { return content.updatedAt != nil && pushUpdated ? .skip : .now }
-    if let time = content.updatedAt { return .at(staleMark ? time.addingTimeInterval(0.5) : time) }
+    if let time = content.updatedAt {
+        let brain = staleMark ? time.addingTimeInterval(0.5) : time
+        return .at(localStart.map { max(brain, $0.addingTimeInterval(1)) } ?? brain)
+    }
     guard let latest = [shown?.updatedAt, lastStamp].compactMap({ $0 }).max() else { return .now }
     return .at(max(now, latest.addingTimeInterval(1)))
 }

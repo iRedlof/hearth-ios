@@ -225,8 +225,9 @@ enum CpLiveActivityController {
                               staleMark: Bool) -> CpLiveLocalStamp {
         var canTimestamp = false
         if #available(iOS 17.2, *) { canTimestamp = true }
-        return cpLiveLocalStamp(content, shown: live.content.state, lastStamp: CpLiveLastStamps.time(live.id), now: Date(),
-                                staleMark: staleMark, canTimestamp: canTimestamp, pushUpdated: live.pushToken != nil)
+        return cpLiveLocalStamp(content, shown: live.content.state, lastStamp: CpLiveLastStamps.time(live.id),
+                                localStart: CpLiveStartTimes.time(live.id), now: Date(), staleMark: staleMark,
+                                canTimestamp: canTimestamp, pushUpdated: live.pushToken != nil)
     }
 
     /// The app's path: start, update or end, with the offer alert when one rides on it.
@@ -339,17 +340,18 @@ enum CpLiveActivityController {
     private static func request(_ content: CpLiveContent, accountName: String?, forPush: Bool) throws {
         let attributes = CpLiveActivityAttributes(accountName: accountName)
         let state = ActivityContent(state: content, staleDate: content.activityStaleDate)
+        // ActivityKit stamps every start with this phone's clock: each one is recorded, so later
+        // local writes are stamped after it and the brain is told it with the token.
         guard forPush else {
-            _ = try Activity.request(attributes: attributes, content: state, pushType: nil)
+            CpLiveStartTimes.record(try Activity.request(attributes: attributes, content: state, pushType: nil).id, at: Date())
             return
         }
         do {
             let activity = try Activity.request(attributes: attributes, content: state, pushType: .token)
-            // ActivityKit stamped the start with this phone's clock: the brain is told, with the token.
             CpLiveStartTimes.record(activity.id, at: Date())
         } catch {
             log.error("Live Activity for push refused (\(error.localizedDescription, privacy: .public)); starting without")
-            _ = try Activity.request(attributes: attributes, content: state, pushType: nil)
+            CpLiveStartTimes.record(try Activity.request(attributes: attributes, content: state, pushType: nil).id, at: Date())
         }
     }
 
