@@ -375,6 +375,11 @@ def change(repo: Path, rel: str, text: str = "change\n") -> None:
         "ha/hearth_brain/Dockerfile",
         "ha/hearth_brain/Dockerfile.dockerignore",
         "ha/hearth_brain/rootfs/usr/local/bin/hearth-brain-start",
+        # The brain compiles HearthCore in (CpLiveContent, the phone view's mapping): an app PR
+        # that changes it changes the brain too.
+        "HearthCore/Sources/HearthCore/CpLiveActivityContent.swift",
+        "HearthCore/Package.swift",
+        "HearthCore/Package.resolved",
     ],
 )
 def test_guard_fails_an_image_change_under_a_published_version(
@@ -406,6 +411,7 @@ def test_guard_passes_an_image_change_under_a_new_version(repo: Path, fake_bin: 
     "rel",
     [
         "brain/Tests/BrainCoreTests/SomeTests.swift",
+        "HearthCore/Tests/HearthCoreTests/SomeTests.swift",
         "ha/hearth_brain/config.yaml",
         "ha/hearth_brain/DOCS.md",
         "ha/hearth_brain_sandbox/DOCS.md",

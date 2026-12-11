@@ -11,7 +11,8 @@
 #                                      runs it, so a deploy can't start before the publish job ends).
 #   scripts/brain-promote.sh --guard-version <base>
 #                                      The brain workflow on pull requests: when the branch changes
-#                                      what goes into the brain image since <base> (IMAGE_PATHS),
+#                                      what goes into the brain image since <base> (IMAGE_PATHS:
+#                                      brain and HearthCore sources, the add-on image files),
 #                                      GHCR must NOT have the sandbox version's tag yet. The publish
 #                                      job pushes only an absent tag, so code merged under a
 #                                      published version would never be built (2026-12-11: 0.3.2 was
@@ -176,10 +177,12 @@ check_sandbox_published() {
     echo "The sandbox version is published: $REGISTRY/$repository:$version ($digest)."
 }
 
-# What goes into the brain image (ha/hearth_brain/Dockerfile): the brain's sources and package
-# files, and the add-on's Dockerfile, its ignore file and rootfs. Not the brain's tests, the
-# add-ons' config.yaml (a promote or a version bump moves them), their docs or icons.
-IMAGE_PATHS='^(brain/(Sources/|Package\.swift$|Package\.resolved$)|ha/hearth_brain/(Dockerfile$|Dockerfile\.dockerignore$|rootfs/))'
+# What goes into the brain image (ha/hearth_brain/Dockerfile): the brain's and HearthCore's
+# sources and package files (the brain compiles HearthCore in, so an app PR that changes it
+# changes the brain too and needs a new version), and the add-on's Dockerfile, its ignore file and
+# rootfs. Not either package's tests, the add-ons' config.yaml (a promote or a version bump moves
+# them), their docs or icons.
+IMAGE_PATHS='^((brain|HearthCore)/(Sources/|Package\.swift$|Package\.resolved$)|ha/hearth_brain/(Dockerfile$|Dockerfile\.dockerignore$|rootfs/))'
 
 # GHCR's HTTP status for <repository>:<tag> (200 published, 404 not), read anonymously. No answer
 # at all refuses: the guard must never pass because GHCR could not be asked.
