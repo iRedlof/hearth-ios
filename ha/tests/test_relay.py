@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 from datetime import timedelta
 from typing import Any
@@ -13,7 +14,10 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.auth.models import User
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 
+from custom_components.hearth_brain.const import DOMAIN
+from custom_components.hearth_brain.fingerprints import async_get_registry
 from custom_components.hearth_brain.instances import Instance
 from custom_components.hearth_brain.relay import hold_to_relay
 
@@ -307,3 +311,164 @@ async def test_both_blocked_each_instance_relays_its_own_hold(
         {"until": production_until, "source": "production"}
     ]
     assert holds_sent(aioclient_mock, HOST) == [{"until": sandbox_until, "source": "sandbox"}]
+
+
+@pytest.mark.parametrize(
+    ("instance", "reported"),
+    [(Instance.PRODUCTION, "sandbox"), (Instance.SANDBOX, "production")],
+)
+async def test_a_brain_of_the_other_role_raises_a_repair_and_relays_nothing(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+    instance: Instance,
+    reported: str,
+) -> None:
+    """The add-on's role changed under its entry: one warning, a repair, no relay, no prune."""
+    good = {
+        Instance.PRODUCTION: wire("brain"),
+        Instance.SANDBOX: brain_info(Instance.SANDBOX, held=True, source="sandbox"),
+    }
+    await set_up(
+        hass,
+        hass_admin_user,
+        aioclient_mock,
+        production=good[Instance.PRODUCTION],
+        sandbox=good[Instance.SANDBOX],
+    )
+    registry = await async_get_registry(hass)
+    await registry.async_record(instance, "legacy", "ab" * 32)
+    other_host = SANDBOX_HOST if instance is Instance.PRODUCTION else HOST
+    wrong = copy.deepcopy(good[instance])
+    wrong["role"] = reported
+    caplog.clear()
+
+    for _ in range(2):
+        aioclient_mock.clear_requests()
+        aioclient_mock.put(f"{BASE}/v1/ip-hold", status=204)
+        aioclient_mock.put(f"{SANDBOX_BASE}/v1/ip-hold", status=204)
+        mock_multi_brain(aioclient_mock, instance, brain=wrong, accounts=NO_ACCOUNTS)
+        mock_multi_brain(
+            aioclient_mock, instance.other, brain=brain_info(instance.other), accounts=NO_ACCOUNTS
+        )
+        await poll(hass, freezer)
+        assert holds_sent(aioclient_mock, other_host) == []
+
+    issue_id = instance.scoped("wrong_role")
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+    assert issue is not None
+    assert issue.translation_key == issue_id
+    assert issue.translation_placeholders == {"expected": instance.value, "reported": reported}
+    warnings = [r for r in caplog.records if "reports the role" in r.getMessage()]
+    assert len(warnings) == 1
+    assert warnings[0].levelname == "WARNING"
+    # A list from a brain of the wrong role never drops this instance's fingerprints.
+    assert registry.accounts_of(instance) == {"legacy"}
+    assert_never_logged(caplog, SECRET, SANDBOX_SECRET)
+
+    # The role is right again: the repair clears and the relay resumes.
+    aioclient_mock.clear_requests()
+    aioclient_mock.put(f"{BASE}/v1/ip-hold", status=204)
+    aioclient_mock.put(f"{SANDBOX_BASE}/v1/ip-hold", status=204)
+    mock_multi_brain(aioclient_mock, instance, brain=good[instance], accounts=NO_ACCOUNTS)
+    mock_multi_brain(
+        aioclient_mock, instance.other, brain=brain_info(instance.other), accounts=NO_ACCOUNTS
+    )
+    await poll(hass, freezer)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    assert len(holds_sent(aioclient_mock, other_host)) == 1
+
+
+async def test_an_unknown_role_is_reported_as_unknown(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    info = brain_info(Instance.PRODUCTION)
+    info["role"] = f"Bearer {SECRET}"
+    mock_multi_brain(aioclient_mock, brain=info, accounts=NO_ACCOUNTS)
+    await setup_entry(hass, make_entry([hass_admin_user.id]))
+
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "wrong_role")
+    assert issue is not None
+    assert issue.translation_placeholders == {"expected": "production", "reported": "unknown"}
+    assert_never_logged(caplog, SECRET)
+
+
+async def test_the_relay_runs_even_when_the_accounts_fail(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    await set_up(
+        hass,
+        hass_admin_user,
+        aioclient_mock,
+        production=wire("brain"),
+        sandbox=brain_info(Instance.SANDBOX),
+    )
+    aioclient_mock.clear_requests()
+    aioclient_mock.put(f"{SANDBOX_BASE}/v1/ip-hold", status=204)
+    aioclient_mock.get(f"{BASE}/v1/accounts", status=500, json={"error": "boom"})
+    mock_multi_brain(aioclient_mock, Instance.PRODUCTION, brain=wire("brain"), accounts=NO_ACCOUNTS)
+    mock_multi_brain(aioclient_mock, Instance.SANDBOX, accounts=NO_ACCOUNTS)
+
+    await poll(hass, freezer)
+
+    production = hass.config_entries.async_entries(DOMAIN)[0]
+    assert not production.runtime_data.last_update_success
+    assert holds_sent(aioclient_mock, SANDBOX_HOST) == [wire("request-ip-hold")]
+
+
+async def test_relay_failures_warn_once_an_hour_per_instance(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await set_up(
+        hass,
+        hass_admin_user,
+        aioclient_mock,
+        production=wire("brain"),
+        sandbox=brain_info(Instance.SANDBOX, held=True, source="sandbox"),
+    )
+    caplog.clear()
+
+    def failing() -> None:
+        aioclient_mock.clear_requests()
+        aioclient_mock.put(f"{SANDBOX_BASE}/v1/ip-hold", exc=ClientConnectionError())
+        aioclient_mock.put(f"{BASE}/v1/ip-hold", status=400, json={"error": "until"})
+        mock_multi_brain(
+            aioclient_mock, Instance.PRODUCTION, brain=wire("brain"), accounts=NO_ACCOUNTS
+        )
+        mock_multi_brain(
+            aioclient_mock,
+            Instance.SANDBOX,
+            brain=brain_info(Instance.SANDBOX, held=True, source="sandbox"),
+            accounts=NO_ACCOUNTS,
+        )
+
+    def warnings() -> list[str]:
+        return [
+            r.getMessage()
+            for r in caplog.records
+            if r.levelname == "WARNING" and "IP hold" in r.getMessage()
+        ]
+
+    for _ in range(4):
+        failing()
+        await poll(hass, freezer)
+    # One for each direction (the sandbox did not answer; production refused), not one a poll.
+    assert len(warnings()) == 2
+
+    freezer.tick(timedelta(hours=1))
+    failing()
+    await poll(hass, freezer)
+    assert len(warnings()) == 4
+    assert_never_logged(caplog, SECRET, SANDBOX_SECRET)

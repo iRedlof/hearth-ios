@@ -78,20 +78,23 @@ class AdminAccountView(AdminView):
         return await self.forward(request, "PATCH", _account_path(request), with_body=True)
 
     async def delete(self, request: web.Request, **match: str) -> web.Response:
-        """Removes the account; a 2xx also drops its email fingerprint."""
+        """Removes the account; a 2xx also drops its email fingerprint.
+
+        The lock is not held across the brain's call: account ids are never reused, so a
+        fingerprint recorded for this account meanwhile is stale either way.
+        """
         target = self.target(request)
         if isinstance(target, web.Response):
             return target
-        registry = await async_get_registry(target.hass)
-        async with registry.lock:
-            upstream = Upstream("DELETE", _account_path(request))
-            reply = await self.send(target, upstream)
-            if isinstance(reply, web.Response):
-                return reply
-            if 200 <= reply.status < 300:
-                account_id = request.match_info["account_id"]
-                await registry.async_drop(target.entry.entry_id, [account_id])
-            return self.answer(target, upstream, reply)
+        upstream = Upstream("DELETE", _account_path(request))
+        reply = await self.send(target, upstream)
+        if isinstance(reply, web.Response):
+            return reply
+        if 200 <= reply.status < 300:
+            registry = await async_get_registry(target.hass)
+            async with registry.lock:
+                await registry.async_drop(target.instance, [request.match_info["account_id"]])
+        return self.answer(target, upstream, reply)
 
 
 class AdminPhoneView(AdminView):

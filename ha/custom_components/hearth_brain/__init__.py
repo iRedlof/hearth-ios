@@ -6,8 +6,9 @@
   (coordinator.py): a service device for the account bound first, and one device per account.
 - Serves the allowlisted views `/api/hearth_brain/[{instance}/][phone/|admin/]…`, which forward
   to the instance's add-on with its shared secret (views.py).
-- Refuses a ChargePoint account already in the other instance (fingerprints.py, M2) and relays
-  the home IP's DataDome hold between the instances (relay.py, M3).
+- Refuses a ChargePoint account already in the other instance (fingerprints.py, M2; kept by
+  instance, so removing an entry keeps them for the one re-added) and relays the home IP's
+  DataDome hold between the instances (relay.py, M3).
 - Shows each account's alert as a persistent notification, and optionally sends it with the
   notify service chosen in the options (alerts.py, ruling P4).
 """
@@ -26,7 +27,6 @@ from .alerts import AlertNotifier
 from .const import DOMAIN
 from .coordinator import HearthBrainConfigEntry, HearthBrainCoordinator
 from .entity import AccountDevices
-from .fingerprints import async_get_registry
 from .views import async_register_views
 
 PLATFORMS: Final = [Platform.BINARY_SENSOR, Platform.SENSOR]
@@ -53,10 +53,3 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthBrainConfigEntry) 
 
 async def async_unload_entry(hass: HomeAssistant, entry: HearthBrainConfigEntry) -> bool:
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-
-
-async def async_remove_entry(hass: HomeAssistant, entry: HearthBrainConfigEntry) -> None:
-    """A removed entry's accounts are no longer in that instance: their fingerprints go."""
-    registry = await async_get_registry(hass)
-    async with registry.lock:
-        await registry.async_drop_entry(entry.entry_id)

@@ -2,15 +2,19 @@
 
 - Every credentials save, on any route (legacy, phone or account), names its email. Its
   fingerprint is `HMAC-SHA256(key, lowercased trimmed email)`; the save is refused with 409
-  `account-in-other-instance`, and nothing is forwarded, when another entry holds it.
-- A save the brain accepted (2xx) records the fingerprint against `(entry, account)`. A forget
-  (credentials DELETE), an account removal, a poll that no longer lists the account, and the
-  entry's removal drop it.
+  `account-in-other-instance`, and nothing is forwarded, when the other instance holds it.
+- Fingerprints are kept by INSTANCE (`production` or `sandbox`), not by config entry: a removed
+  entry's brain still holds its accounts, so its fingerprints stay and a re-added entry for
+  that instance adopts them.
+- A save the brain accepted (2xx) records the fingerprint against `(instance, account)`. A
+  forget (credentials DELETE), an account removal and a poll that no longer lists the account
+  drop it.
 - The key is 32 random bytes made on first use. It and the fingerprints live only in
   `.storage/hearth_brain.accounts`: never logged (the key is a redaction secret too), never sent
   to a brain. The brain never sees a fingerprint.
-- One lock covers check, forward and record across both instances, so two saves of the same
-  email to the two instances cannot both pass.
+- The lock is held only for the in-memory check and the write, never across a brain call. A
+  save reserves its fingerprint for its instance while its call is in flight (`reserve`), so a
+  save of the same email to the other instance at the same time is refused, never both passed.
 
 The body is never logged and is forwarded byte for byte; it is parsed only for its email.
 """
@@ -38,6 +42,7 @@ from .const import (
     LEGACY_ACCOUNT,
     LOGGER,
 )
+from .instances import Instance
 from .redact import register_secret
 
 _KEY_BYTES: Final = 32
@@ -71,14 +76,19 @@ def email_from_body(body: bytes) -> str:
 
 
 def _valid_entries(raw: object) -> dict[str, dict[str, str]]:
-    """The stored fingerprints, keeping only well-formed ones (the file is external data)."""
+    """The stored fingerprints by instance, keeping only well-formed ones (external data).
+
+    Keys that are not an instance's name (a config entry id from before the final review) are
+    dropped: an unreleased layout, never migrated.
+    """
     if not isinstance(raw, Mapping):
         return {}
     entries: dict[str, dict[str, str]] = {}
-    for entry_id, accounts in raw.items():
-        if not isinstance(entry_id, str) or not isinstance(accounts, Mapping):
+    for instance in Instance:
+        accounts = raw.get(instance.value)
+        if not isinstance(accounts, Mapping):
             continue
-        entries[entry_id] = {
+        entries[instance.value] = {
             account: fingerprint
             for account, fingerprint in accounts.items()
             if isinstance(account, str)
@@ -90,7 +100,7 @@ def _valid_entries(raw: object) -> dict[str, dict[str, str]]:
 
 
 class FingerprintRegistry:
-    """The key and every entry's `{account: fingerprint}`, saved on each change."""
+    """The key and each instance's `{account: fingerprint}`, saved on each change."""
 
     def __init__(self, hass: HomeAssistant) -> None:
         self._store: Store[dict[str, Any]] = Store(
@@ -98,9 +108,11 @@ class FingerprintRegistry:
         )
         self._key = b""
         self._entries: dict[str, dict[str, str]] = {}
+        # Saves in flight, `(instance, fingerprint)`: memory only (module docstring).
+        self._reserved: frozenset[tuple[str, str]] = frozenset()
         self._loaded = False
         self._load_lock = asyncio.Lock()
-        # Held by a credentials save or forget from its check to its record (module docstring).
+        # Held for a check, a reservation or a write; never across a brain call.
         self.lock = asyncio.Lock()
 
     async def async_ensure_loaded(self) -> None:
@@ -129,37 +141,49 @@ class FingerprintRegistry:
         normalized = email.strip().lower().encode("utf-8")
         return hmac.new(self._key, normalized, hashlib.sha256).hexdigest()
 
-    def held_elsewhere(self, entry_id: str, fingerprint: str) -> bool:
-        """Whether an entry other than `entry_id` holds `fingerprint`."""
-        return any(
-            hmac.compare_digest(held, fingerprint)
-            for other_id, accounts in self._entries.items()
-            if other_id != entry_id
-            for held in accounts.values()
+    def held_elsewhere(self, instance: Instance, fingerprint: str) -> bool:
+        """Whether the other instance holds `fingerprint`, or has a save of it in flight."""
+        other = instance.other.value
+        held = any(
+            hmac.compare_digest(value, fingerprint)
+            for value in self._entries.get(other, {}).values()
+        )
+        return held or any(
+            reserved == other and hmac.compare_digest(value, fingerprint)
+            for reserved, value in self._reserved
         )
 
-    def accounts_of(self, entry_id: str) -> frozenset[str]:
-        return frozenset(self._entries.get(entry_id, {}))
+    def reserve(self, instance: Instance, fingerprint: str) -> None:
+        """Marks a save of `fingerprint` to `instance` in flight (call under `lock`)."""
+        self._reserved = self._reserved | {(instance.value, fingerprint)}
 
-    async def async_record(self, entry_id: str, account: str, fingerprint: str) -> None:
-        accounts = {**self._entries.get(entry_id, {}), account: fingerprint}
-        self._entries = {**self._entries, entry_id: accounts}
+    def release(self, instance: Instance, fingerprint: str) -> None:
+        self._reserved = self._reserved - {(instance.value, fingerprint)}
+
+    def accounts_of(self, instance: Instance) -> frozenset[str]:
+        return frozenset(self._entries.get(instance.value, {}))
+
+    def fingerprint_of(self, instance: Instance, account: str) -> str | None:
+        return self._entries.get(instance.value, {}).get(account)
+
+    async def async_record(self, instance: Instance, account: str, fingerprint: str) -> None:
+        accounts = {**self._entries.get(instance.value, {}), account: fingerprint}
+        self._entries = {**self._entries, instance.value: accounts}
         await self._save()
 
-    async def async_drop(self, entry_id: str, accounts: Iterable[str]) -> None:
-        """Drops the entry's fingerprints of `accounts` (nothing is saved when none is held)."""
-        gone = frozenset(accounts) & self.accounts_of(entry_id)
+    async def async_drop(self, instance: Instance, accounts: Iterable[str]) -> None:
+        """Drops the instance's fingerprints of `accounts` (nothing is saved when none is held)."""
+        gone = frozenset(accounts) & self.accounts_of(instance)
         if not gone:
             return
-        kept = {k: v for k, v in self._entries[entry_id].items() if k not in gone}
-        self._entries = {**self._entries, entry_id: kept}
+        kept = {k: v for k, v in self._entries[instance.value].items() if k not in gone}
+        self._entries = {**self._entries, instance.value: kept}
         await self._save()
 
-    async def async_drop_entry(self, entry_id: str) -> None:
-        if entry_id not in self._entries:
-            return
-        self._entries = {k: v for k, v in self._entries.items() if k != entry_id}
-        await self._save()
+    async def async_drop_if(self, instance: Instance, account: str, fingerprint: str) -> None:
+        """Drops the account's fingerprint only if it is still `fingerprint` (a forget's)."""
+        if self.fingerprint_of(instance, account) == fingerprint:
+            await self.async_drop(instance, [account])
 
     async def _save(self) -> None:
         await self._store.async_save({"key": self._key.hex(), "fingerprints": self._entries})

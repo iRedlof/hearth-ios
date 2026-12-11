@@ -247,19 +247,17 @@ async def test_a_save_the_brain_refused_records_nothing(
 async def test_an_unbound_phone_records_nothing(
     hass: HomeAssistant, hass_client: Any, aioclient_mock: AiohttpClientMocker, both: Any
 ) -> None:
-    """The brain answers `not-bound`; the save is forwarded (so the app sees why), not kept."""
+    """An unbound install's save is the integration's own 409 `not-bound`: nothing is forwarded."""
     client = await hass_client()
     aioclient_mock.clear_requests()
     aioclient_mock.get(f"{SANDBOX_BASE}/v1/phone/link", json=wire("phone-link-unbound"))
-    aioclient_mock.post(
-        f"{SANDBOX_BASE}/v1/phone/credentials", status=409, json=wire("error-not-bound")
-    )
     mock_saves(aioclient_mock, Instance.PRODUCTION)
 
     response = await save(client, Instance.SANDBOX, "phone")
 
     assert response.status == 409
     assert await response.json() == wire("error-not-bound")
+    assert [c[1].path for c in calls_to(aioclient_mock, SANDBOX_HOST)] == ["/v1/phone/link"]
     assert (await save(client, Instance.PRODUCTION, "phone")).status == 204
 
 
@@ -275,7 +273,9 @@ async def test_a_legacy_save_on_a_0_3_brain_is_the_first_bound_accounts(
 
     assert (await save(client, Instance.SANDBOX, "legacy")).status == 204
 
-    assert stored(hass_storage)["fingerprints"][sandbox_entry.entry_id] == {
+    # Kept by instance, not by config entry.
+    assert sandbox_entry.entry_id not in stored(hass_storage)["fingerprints"]
+    assert stored(hass_storage)["fingerprints"]["sandbox"] == {
         MAIN_ID: fingerprint_of(hass_storage, EMAIL)
     }
 
@@ -288,12 +288,14 @@ async def test_a_legacy_save_with_no_bound_account_records_nothing(
     hass_storage: dict[str, Any],
 ) -> None:
     await setup_both(hass, aioclient_mock, [hass_admin_user.id], [hass_admin_user.id])
-    aioclient_mock.post(f"{SANDBOX_BASE}/v1/credentials", status=409, json=wire("error-not-bound"))
     client = await hass_client()
 
     response = await save(client, Instance.SANDBOX, "legacy")
 
+    # No account to act on: the integration's own `not-bound`, and nothing is forwarded.
     assert response.status == 409
+    assert await response.json() == wire("error-not-bound")
+    assert [c[1].path for c in aioclient_mock.mock_calls] == ["/v1/accounts"]
     assert all(not accounts for accounts in stored(hass_storage)["fingerprints"].values())
 
 
@@ -313,7 +315,7 @@ async def test_a_0_2_brains_one_account_is_kept_then_dropped_when_it_becomes_0_3
     client = await hass_client()
 
     assert (await save(client, Instance.PRODUCTION, "legacy")).status == 204
-    assert list(stored(hass_storage)["fingerprints"][production.entry_id]) == ["legacy"]
+    assert list(stored(hass_storage)["fingerprints"]["production"]) == ["legacy"]
 
     # Promoted to 0.3: no account yet.
     aioclient_mock.clear_requests()
@@ -322,7 +324,7 @@ async def test_a_0_2_brains_one_account_is_kept_then_dropped_when_it_becomes_0_3
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
 
-    assert stored(hass_storage)["fingerprints"][production.entry_id] == {}
+    assert stored(hass_storage)["fingerprints"]["production"] == {}
 
 
 async def test_a_poll_drops_the_fingerprint_of_an_account_the_brain_no_longer_has(
@@ -346,16 +348,29 @@ async def test_a_poll_drops_the_fingerprint_of_an_account_the_brain_no_longer_ha
     assert (await save(client, Instance.PRODUCTION, "account")).status == 204
 
 
-async def test_removing_an_entry_clears_its_fingerprints(
-    hass: HomeAssistant, hass_client: Any, both: tuple[Any, Any]
+async def test_removing_and_re_adding_an_entry_keeps_its_fingerprints(
+    hass: HomeAssistant,
+    hass_client: Any,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    both: tuple[Any, Any],
 ) -> None:
+    """The brain still holds the account when its entry goes: the fingerprint is the
+    instance's, and the re-added entry adopts it."""
     client = await hass_client()
     assert (await save(client, Instance.SANDBOX, "account")).status == 204
 
     await hass.config_entries.async_remove(both[1].entry_id)
     await hass.async_block_till_done()
+    assert (await save(client, Instance.PRODUCTION, "account")).status == 409
 
-    assert (await save(client, Instance.PRODUCTION, "account")).status == 204
+    again = make_entry([hass_admin_user.id], instance=Instance.SANDBOX)
+    await setup_entry(hass, again)
+    assert again.entry_id != both[1].entry_id
+    assert (await save(client, Instance.PRODUCTION, "account")).status == 409
+    assert (await save(client, Instance.PRODUCTION, "legacy")).status == 409
+    # Its own instance may still save it.
+    assert (await save(client, Instance.SANDBOX, "account")).status == 204
 
 
 async def test_two_saves_at_once_cannot_both_pass(
@@ -533,7 +548,6 @@ async def test_a_save_during_the_accounts_fetch_is_never_pruned(
     """The prune only drops fingerprints held before the list was fetched."""
     client = await hass_client()
     registry = await async_get_registry(hass)
-    sandbox = both[1]
     fetching = asyncio.Event()
     release = asyncio.Event()
 
@@ -551,11 +565,11 @@ async def test_a_save_during_the_accounts_fetch_is_never_pruned(
     async_fire_time_changed(hass)
     await fetching.wait()
     # The account is created and saved while the poll waits for its (older) list.
-    await registry.async_record(sandbox.entry_id, FRIEND_ID, registry.fingerprint(EMAIL))
+    await registry.async_record(Instance.SANDBOX, FRIEND_ID, registry.fingerprint(EMAIL))
     release.set()
     await hass.async_block_till_done(wait_background_tasks=True)
 
-    assert FRIEND_ID in registry.accounts_of(sandbox.entry_id)
+    assert FRIEND_ID in registry.accounts_of(Instance.SANDBOX)
     assert (await save(client, Instance.PRODUCTION, "account")).status == 409
 
 
@@ -580,7 +594,7 @@ async def test_the_key_lives_only_in_storage(
     key = data["key"]
     fingerprint = fingerprint_of(hass_storage, EMAIL)
     assert len(bytes.fromhex(key)) == 32
-    assert data["fingerprints"][both[1].entry_id] == {MAIN_ID: fingerprint}
+    assert data["fingerprints"]["sandbox"] == {MAIN_ID: fingerprint}
     assert EMAIL not in json.dumps(hass_storage[STORAGE])
     assert PASSWORD not in json.dumps(hass_storage[STORAGE])
     sent = " ".join(f"{c[1]} {c[2]!r} {c[3]!r}" for c in aioclient_mock.mock_calls)
@@ -600,9 +614,11 @@ async def test_the_key_survives_a_restart(
         "data": {
             "key": key,
             "fingerprints": {
-                "entry-a": {MAIN_ID: fingerprint, "acc_bad": fingerprint, FRIEND_ID: "short"},
-                "entry-b": "not a mapping",
-                "7": {"legacy": fingerprint},
+                "sandbox": {MAIN_ID: fingerprint, "acc_bad": fingerprint, FRIEND_ID: "short"},
+                "production": {"legacy": fingerprint},
+                # 0.3.0 before the final review keyed by config entry: those are not kept.
+                "01JENTRYID000000000000000": {MAIN_ID: "ef" * 32},
+                "staging": "not a mapping",
             },
         },
     }
@@ -613,18 +629,18 @@ async def test_the_key_survives_a_restart(
         registry.fingerprint(EMAIL)
         == hmac.new(bytes.fromhex(key), EMAIL.encode(), hashlib.sha256).hexdigest()
     )
-    assert registry.accounts_of("entry-a") == {MAIN_ID}
-    assert registry.accounts_of("entry-b") == frozenset()
-    assert registry.accounts_of("7") == {"legacy"}
-    assert registry.held_elsewhere("entry-b", fingerprint)
-    assert not registry.held_elsewhere("entry-b", "ef" * 32)
+    assert registry.accounts_of(Instance.SANDBOX) == {MAIN_ID}
+    assert registry.accounts_of(Instance.PRODUCTION) == {"legacy"}
+    assert registry.held_elsewhere(Instance.PRODUCTION, fingerprint)
+    assert registry.held_elsewhere(Instance.SANDBOX, fingerprint)
+    assert not registry.held_elsewhere(Instance.PRODUCTION, "ef" * 32)
 
 
 @pytest.mark.parametrize(
     "data",
     [
         {"key": "short", "fingerprints": {}},
-        {"fingerprints": {"entry-a": {MAIN_ID: "cd" * 32}}},
+        {"fingerprints": {"sandbox": {MAIN_ID: "cd" * 32}}},
         ["not", "a", "mapping"],
         {"key": "AB" * 32},
     ],
@@ -639,25 +655,26 @@ async def test_an_unreadable_store_starts_over(
 
     registry = await async_get_registry(hass)
 
-    assert registry.accounts_of("entry-a") == frozenset()
+    assert registry.accounts_of(Instance.SANDBOX) == frozenset()
     new_key = stored(hass_storage)["key"]
     assert len(bytes.fromhex(new_key)) == 32
     assert [r for r in caplog.records if "fingerprints were unreadable" in r.getMessage()]
     assert_never_logged(caplog, new_key)
 
 
+@pytest.mark.parametrize("fingerprints", [["cd" * 32], {"sandbox": ["cd" * 32]}])
 async def test_stored_fingerprints_that_are_not_a_mapping_are_dropped(
-    hass: HomeAssistant, hass_storage: dict[str, Any]
+    hass: HomeAssistant, hass_storage: dict[str, Any], fingerprints: Any
 ) -> None:
     hass_storage[STORAGE] = {
         "version": 1,
         "key": STORAGE,
-        "data": {"key": "ab" * 32, "fingerprints": ["cd" * 32]},
+        "data": {"key": "ab" * 32, "fingerprints": fingerprints},
     }
 
     registry = await async_get_registry(hass)
 
-    assert not registry.held_elsewhere("entry-a", "cd" * 32)
+    assert not registry.held_elsewhere(Instance.PRODUCTION, "cd" * 32)
 
 
 async def test_the_registry_loads_once(hass: HomeAssistant, hass_storage: dict[str, Any]) -> None:
@@ -712,3 +729,77 @@ async def test_the_brains_duplicate_email_refusal_passes_through_and_records_not
     assert response.status == 409
     assert await response.json() == {"error": "duplicate-email"}
     assert (await save(client, Instance.PRODUCTION, kind)).status == 204
+
+
+async def test_a_save_holds_no_lock_while_the_brain_answers(
+    hass: HomeAssistant, hass_client: Any, aioclient_mock: AiohttpClientMocker, both: Any
+) -> None:
+    """A slow brain never stalls the other instance's saves of other emails."""
+    client = await hass_client()
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_save(method: str, url: Any, data: Any) -> Any:
+        started.set()
+        await release.wait()
+        return AiohttpClientMockResponse(method, url, status=204)
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(f"{SANDBOX_BASE}/v1/accounts/{MAIN_ID}/credentials", side_effect=slow_save)
+    mock_saves(aioclient_mock, Instance.PRODUCTION)
+    slow = asyncio.ensure_future(save(client, Instance.SANDBOX, "account"))
+    await started.wait()
+
+    other = json.dumps({"email": "someone.else@example.invalid", "password": "x"}).encode()
+    assert (await save(client, Instance.PRODUCTION, "account", other)).status == 204
+    # The same email while the sandbox's save is in flight: refused, never both.
+    assert (await save(client, Instance.PRODUCTION, "account")).status == 409
+
+    release.set()
+    assert (await slow).status == 204
+    assert (await save(client, Instance.PRODUCTION, "account")).status == 409
+
+
+async def test_a_refused_save_releases_its_reservation(
+    hass: HomeAssistant, hass_client: Any, aioclient_mock: AiohttpClientMocker, both: Any
+) -> None:
+    client = await hass_client()
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(f"{SANDBOX_BASE}/v1/accounts/{MAIN_ID}/credentials", exc=TimeoutError())
+    mock_saves(aioclient_mock, Instance.PRODUCTION)
+
+    assert (await save(client, Instance.SANDBOX, "account")).status == 503
+
+    assert (await save(client, Instance.PRODUCTION, "account")).status == 204
+
+
+async def test_a_forget_never_drops_a_fingerprint_saved_while_it_ran(
+    hass: HomeAssistant, hass_client: Any, aioclient_mock: AiohttpClientMocker, both: Any
+) -> None:
+    """The forget drops only the fingerprint it saw before its call."""
+    client = await hass_client()
+    registry = await async_get_registry(hass)
+    assert (await save(client, Instance.SANDBOX, "account")).status == 204
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_forget(method: str, url: Any, data: Any) -> Any:
+        started.set()
+        await release.wait()
+        return AiohttpClientMockResponse(method, url, status=204)
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.delete(
+        f"{SANDBOX_BASE}/v1/accounts/{MAIN_ID}/credentials", side_effect=slow_forget
+    )
+    mock_saves(aioclient_mock, Instance.PRODUCTION)
+    forgetting = asyncio.ensure_future(forget(client, Instance.SANDBOX, "account"))
+    await started.wait()
+    newer = registry.fingerprint("newer@example.invalid")
+    await registry.async_record(Instance.SANDBOX, MAIN_ID, newer)
+    release.set()
+
+    assert (await forgetting).status == 204
+    assert registry.held_elsewhere(Instance.PRODUCTION, newer)
+    # The forgotten email itself is free again.
+    assert (await save(client, Instance.PRODUCTION, "account")).status == 204
