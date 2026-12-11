@@ -349,6 +349,9 @@ public actor AccountHost {
         if (leases[id] ?? 0) > 0 { await withCheckedContinuation { leaseWaiters[id, default: []].append($0) } }
         await unit.commands.close(dropping: unit.runtime)
         await unit.runtime.retire()
+        // Its phones' Live Activities end before its pushes stop (the files go with the account).
+        let bound = (try? await registry.load().first { $0.id == id }?.bindings) ?? [] // `try?`: none known.
+        for binding in bound { await unit.runtime.forgetPhone(binding.installId.uuidString) }
         if let loop = loops.removeValue(forKey: id) {
             loop.cancel()
             await loop.value
@@ -382,6 +385,7 @@ public actor AccountHost {
         } catch {
             throw map(error)
         }
+        await units[id]?.runtime.forgetPhone(install.uuidString)
         await log.info("A phone was unlinked from \(id.rawValue)")
     }
 
@@ -413,7 +417,6 @@ public actor AccountHost {
     /// install already bound, or an account already bound, is refused (`accountBound`): an
     /// admin unlinks first.
     public func link(_ install: UUID, _ request: PhoneLinkRequest, haUserId: String?) async throws -> PhoneLink {
-        await secrets.add(credentials: Self.secretForms(install) + Self.userSecret(haUserId))
         if let current = await registry.account(forInstall: install) {
             if case .pick(let id) = request.choice, id == current { return try await link(for: install) }
             throw HostRefusal.accountBound
@@ -439,6 +442,8 @@ public actor AccountHost {
             }
             throw map(error)
         }
+        // A secret once bound (it selects an account from now on), never before it is validated.
+        await secrets.add(credentials: Self.secretForms(install) + Self.userSecret(haUserId))
         await log.info("A phone was linked to \(target.rawValue)\(created ? " (new account)" : "")")
         return try await link(for: install)
     }
@@ -451,6 +456,7 @@ public actor AccountHost {
         } catch {
             throw map(error)
         }
+        await units[id]?.runtime.forgetPhone(install.uuidString)
         await log.info("A phone unlinked itself from \(id.rawValue)")
     }
 

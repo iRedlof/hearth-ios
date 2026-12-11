@@ -67,13 +67,16 @@ enum APIInput {
     static func phoneWatchOnlyOffRefusal(_ body: Data, install: UUID) -> String? {
         do {
             let request = try PhoneWatchOnlyOffRequest.decoded(from: body)
-            return request.matches(installId: install) ? nil : "deviceId must be this phone's install id"
+            return request.matches(installId: install) ? nil : phoneDeviceRule
         } catch let refused as WireBodyRefusal {
             return refused.message
         } catch {
             return PhoneWatchOnlyOffRequest.confirmRule
         }
     }
+
+    /// A phone route's body named another phone (`deviceId` is not the caller's install id).
+    static let phoneDeviceRule = "deviceId must be this phone's install id"
 
     static func command(object: [String: Any]) -> Result<CommandInput, InputRefusal> {
         guard let word = object["command"] as? String else { return .failure(.bad("command is required")) }

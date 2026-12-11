@@ -1,4 +1,5 @@
 import APNSCore
+import HearthCore
 import Foundation
 
 /// The brain's pushes to the owner's iPhone (Phase 3b): the registered tokens
@@ -151,6 +152,27 @@ public actor PushCenter {
             await log.info("Push tokens registered for \(device.label) (\(device.environment.rawValue)): "
                 + parts.joined(separator: ", "))
         }
+    }
+
+    /// The phone `deviceId` left this account (unlinked, linked elsewhere, or the account went):
+    /// `ending`, when given, ends its Live Activity first (sent now, while its tokens are still
+    /// known); then the phone is forgotten, with anything still queued for it. It is never
+    /// pushed to from this account again, unless it registers here again.
+    func forgetDevice(_ deviceId: String, ending: CpLiveContent?) async {
+        await ensureLoaded()
+        let id = deviceId.lowercased()
+        guard let device = book.device(id) else { return }
+        if let ending, !device.activityTokens.isEmpty {
+            _ = await process(PushJob(deviceId: id, message: .liveEnd(ending, dismissNow: true)))
+        }
+        queue.removeAll { $0.deviceId == id }
+        let next = PushBook(devices: book.devices.filter { $0.deviceId != id })
+        let saved = Result { try writeBook(next) }
+        await adopt(next)
+        if case .failure(let error) = saved {
+            await log.error("push-tokens.json could not be saved after forgetting \(device.label): \(error)")
+        }
+        await log.info("Forgot \(device.label): it left this account")
     }
 
     /// Keeps the owner's APNs key; the clients are made again with it.

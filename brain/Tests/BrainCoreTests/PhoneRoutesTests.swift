@@ -60,7 +60,9 @@ import Testing
                                                    "requestId": UUID().uuidString.lowercased()])
         try await call("\(prefix)/settings", .put, ["acceptMode": "lastTwoMinutes"])
         try await call("\(prefix)/locations?lat=37.39&lon=-122.03", .get)
-        try await call("\(prefix)/push/register", .post, BrainPushAPITests.registration())
+        // A phone registers itself (its own install id); the admin's route takes any phone.
+        let device = headers[values: .init("X-Hearth-Install")!].first ?? PushFixtures.deviceA
+        try await call("\(prefix)/push/register", .post, BrainPushAPITests.registration(["deviceId": device]))
         try await call("\(prefix)/credentials", .post, ["email": "other@example.invalid", "password": "fake-pass-2"])
         try await call("\(prefix)/credentials", .delete)
         return codes
