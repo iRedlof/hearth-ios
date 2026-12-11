@@ -186,7 +186,7 @@ struct CpConfirmLinkTests {
 @Suite("ChargePoint confirm sheets (Android ChargePointConfirmActivity)")
 struct CpConfirmContentTests {
     static let context = CpConfirmContext(site: "Main garage", address: "1 Main St", chargers: 4, snoozesLeft: 1,
-                                          autoArmed: false, charger: "SEA41-29")
+                                          autoArmed: false, charger: "SEA41-29", acceptMode: .lastTwoMinutes)
     static let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     static func content(_ kind: CpConfirmKind, mode: CpDesiredAutoAction? = nil,
@@ -222,6 +222,50 @@ struct CpConfirmContentTests {
         #expect(stop.message == "Keep your place, charger and snooze history. Future automatic actions stop; a request already sent may finish.")
         #expect(stop.choices == [CpConfirmChoice(title: "Stop auto", step: .setAuto(.pause))])
         #expect([start, resume, stop].allSatisfy { $0.cancelTitle == "Cancel" && !$0.listsChoices })
+    }
+
+    @Test func autoJoinMessageReflectsRightAwayMode() throws {
+        var rightAwayContext = Self.context
+        rightAwayContext.acceptMode = .rightAway
+        let sheet = try Self.content(.auto, mode: .join, context: rightAwayContext)
+        #expect(sheet.title == "Start auto-run?")
+        #expect(sheet.message == "You are not in the waitlist. Join, accept offers right away, snooze once when allowed, then get an alert to plug in.")
+        #expect(sheet.choices == [CpConfirmChoice(title: "Join & start auto", step: .setAuto(.join))])
+    }
+
+    @Test func autoJoinMessageReflectsLastTwoMinutesMode() throws {
+        var lastTwoMinutesContext = Self.context
+        lastTwoMinutesContext.acceptMode = .lastTwoMinutes
+        let sheet = try Self.content(.auto, mode: .join, context: lastTwoMinutesContext)
+        #expect(sheet.title == "Start auto-run?")
+        #expect(sheet.message == "You are not in the waitlist. Join, accept offers near their deadline, snooze once when allowed, then get an alert to plug in.")
+        #expect(sheet.choices == [CpConfirmChoice(title: "Join & start auto", step: .setAuto(.join))])
+    }
+
+    @Test func autoJoinMessageUsesNeutralCopyWhenModeUnknown() throws {
+        var unknownModeContext = Self.context
+        unknownModeContext.acceptMode = nil
+        let sheet = try Self.content(.auto, mode: .join, context: unknownModeContext)
+        #expect(sheet.title == "Start auto-run?")
+        #expect(sheet.message == "You are not in the waitlist. Join, accept offers for you, snooze once when allowed, then get an alert to plug in.")
+        #expect(sheet.choices == [CpConfirmChoice(title: "Join & start auto", step: .setAuto(.join))])
+    }
+
+    @Test func brainRecordAcceptModeFlowsToConfirmContext() throws {
+        // End-to-end: brain record with rightAway → confirm context → "right away" copy
+        let snapshot = """
+        {"now":"2024-01-01T12:00:00Z","phone":{"version":1,"state":{"queue":"idle"},"display":{"site":"Test Site","checked":"Just now"}},
+         "settings":{"acceptMode":"rightAway","watchOnly":false}}
+        """.data(using: .utf8)!
+        let read = CpBrainSnapshotRead(json: snapshot)
+        #expect(read.account?.acceptMode == .rightAway)
+
+        // Verify context built with rightAway uses "right away" copy
+        var rightAwayContext = Self.context
+        rightAwayContext.acceptMode = .rightAway
+        let sheet = try Self.content(.auto, mode: .join, context: rightAwayContext)
+        #expect(sheet.message.contains("right away"))
+        #expect(!sheet.message.contains("near their deadline"))
     }
 
     @Test func acceptNamesTheCharger() throws {

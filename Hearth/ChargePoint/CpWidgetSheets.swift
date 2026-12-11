@@ -10,6 +10,7 @@ import HearthKit
         let state: CpState?
         let location: CpLocation?
         let autoArmed: Bool
+        let acceptMode: CpAcceptMode?
     }
 
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpWidgetSheets")
@@ -18,12 +19,12 @@ import HearthKit
         if CpBrainModeCache.runsChargePoint {
             guard let record = CpBrainViewCache.current() else { return nil }
             return Card(display: record.display, state: record.state, location: record.state?.location,
-                        autoArmed: record.state?.autoOn ?? record.display.autoOn)
+                        autoArmed: record.state?.autoOn ?? record.display.autoOn, acceptMode: record.acceptMode)
         }
         do {
             let stored = try CpSessionStore.context()
             return Card(display: try stored.displaySnapshot(now: now), state: try stored.viewState,
-                        location: stored.location, autoArmed: stored.run.armed)
+                        location: stored.location, autoArmed: stored.run.armed, acceptMode: nil)
         } catch {
             logger.error("ChargePoint card not read for a sheet: \(error.localizedDescription, privacy: .private)")
             return nil
@@ -36,7 +37,7 @@ import HearthKit
                          address: card?.location?.fullAddress ?? "",
                          chargers: card?.location?.deviceIds.count ?? 0,
                          snoozesLeft: card?.state?.snoozesLeft, autoArmed: card?.autoArmed ?? false,
-                         charger: card?.display.goTo)
+                         charger: card?.display.goTo, acceptMode: card?.acceptMode)
     }
 
     /// Sends the sheet's answer with the origin the key was drawn with; the runtime (or the

@@ -77,12 +77,14 @@ public enum CpBrainRead {
         let receivedAt = clock()
         let last = cached?.display
         let plugsCheckedAt = CpBrainViewDecoder.plugsCheckedAt(data)
+        let acceptMode = CpBrainSnapshotRead(json: data).account?.acceptMode
         func record(_ now: Date, _ state: CpState?, _ display: CpSnapshot, _ observedAt: Date? = nil,
                     target: HaBrainTarget? = nil, canStop: Bool? = nil,
                     stopTarget: HaBrainStopTarget? = nil) -> CpBrainViewRecord {
             CpBrainViewRecord(scope: scope, brainNow: now, state: state, display: display, observedAt: observedAt,
                               requestedAt: requestedAt, receivedAt: receivedAt, target: target,
-                              plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget)
+                              plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
+                              acceptMode: acceptMode)
         }
         let answer: CpBrainViewRecord
         switch CpBrainViewDecoder.decode(data) {

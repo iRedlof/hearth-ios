@@ -173,21 +173,26 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
     public let canStop: Bool?
     /// The session Stop names (the answer's `stopTarget`); nil when none is stoppable.
     public let stopTarget: HaBrainStopTarget?
+    /// The brain's accept mode setting from the snapshot; nil in older cached records or when the
+    /// snapshot has no account settings.
+    public let acceptMode: CpAcceptMode?
 
     public init(scope: String, brainNow: Date, state: CpState?, display: CpSnapshot, observedAt: Date? = nil,
                 requestedAt: Date, receivedAt: Date, failedAt: Date? = nil, target: HaBrainTarget? = nil,
-                plugsCheckedAt: Date? = nil, canStop: Bool? = nil, stopTarget: HaBrainStopTarget? = nil) {
+                plugsCheckedAt: Date? = nil, canStop: Bool? = nil, stopTarget: HaBrainStopTarget? = nil,
+                acceptMode: CpAcceptMode? = nil) {
         version = Self.currentVersion
         self.scope = scope; self.brainNow = brainNow; self.state = state; self.display = display
         self.observedAt = observedAt; self.requestedAt = requestedAt; self.receivedAt = receivedAt
         self.failedAt = failedAt; self.target = target; self.plugsCheckedAt = plugsCheckedAt; self.canStop = canStop
-        self.stopTarget = stopTarget
+        self.stopTarget = stopTarget; self.acceptMode = acceptMode
     }
 
     func failed(at date: Date) -> CpBrainViewRecord {
         CpBrainViewRecord(scope: scope, brainNow: brainNow, state: state, display: display, observedAt: observedAt,
                           requestedAt: requestedAt, receivedAt: receivedAt, failedAt: date, target: target,
-                          plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget)
+                          plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
+                          acceptMode: acceptMode)
     }
 
     /// When the widget should next ask: just past the view's deadline when one is coming, the
