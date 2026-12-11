@@ -15,7 +15,7 @@ struct SignInReport: Sendable {
 }
 
 // Driving the sign-in machine, password sign-ins and the kept session.
-extension BrainRuntime {
+extension AccountRuntime {
     /// Calls into the machine. Every call goes through here, in this order (carry-forward items
     /// 5 and 9): drain the machine's events, save the state, re-arm the single timer from
     /// `nextSignInAt`, append the events, and only then hand back the action to act on.
@@ -87,10 +87,19 @@ extension BrainRuntime {
             await perform(await drive(at: now) { $0.machine.result(result, attempt: attempt, at: now) })
             return SignInReport(result: result, code: nil, ms: 0, adopted: false)
         }
+        // Inside an act (not "Sign in now"), the sign-in is that act's own (`.signInForAct`, its id).
+        let act = GateAct.current.map { $0.kind == .signInNow ? $0 : GateAct(kind: .signInForAct, id: $0.id) }
+        if let until = await GateAct.$current.withValue(act, operation: { await signInRefusal(at: clock.now()) }) {
+            return await notAdmitted(attempt, until: until)
+        }
         let tap = CpReplyTap()
         let started = ContinuousClock.now
-        let result = await cpPasswordSignIn(credentials, udid: udid, transport: tap.wrapping(transport),
-                                            jar: session.jar)
+        let transport = self.transport
+        let jar = session.jar
+        let result = await GateAct.$current.withValue(act) {
+            await cpPasswordSignIn(credentials, udid: udid, transport: tap.wrapping(transport), jar: jar)
+        }
+        if tap.started { await context.admission.recordSignIn(account: id, at: clock.now()) }
         let ms = cpElapsedMs(since: started)
         let now = clock.now()
         let reply = tap.reply
@@ -112,6 +121,36 @@ extension BrainRuntime {
         await log.info(Self.describe(result, adopted: adopted, ms: ms))
         await perform(next)
         return SignInReport(result: result, code: reply?.response.statusCode, ms: ms, adopted: adopted)
+    }
+
+    /// Until when a password sign-in may not go now; nil: it may. Asked before every one:
+    /// - never while the account is paused;
+    /// - in the sandbox, never a background one outside a run (`SandboxRules`);
+    /// - a dormant account's background one never (`DormancyPolicy`);
+    /// - the brain-wide gate's rules (`SignInAdmission`: its cap, spacing and DataDome hold).
+    private func signInRefusal(at now: Date) async -> Date? {
+        if context.pause.isOn { return now + ReadPolicy.mapEvery }
+        let background = CpLane.background
+        if background, isDormant(at: now) { return now + ReadPolicy.mapEvery }
+        if background, !SandboxRules.allowsBackgroundSignIn(role, runActive: runRecord != nil) {
+            return now + SignInPolicy.capWindow
+        }
+        // Asked on the sign-in's own lane, so the gate orders and holds it as the call itself.
+        let admission = context.admission
+        let account = id
+        return await GateLane.$current.withValue(CpLane.chosen ?? .background) {
+            await admission.admitSignIn(account: account, background: background)
+        }
+    }
+
+    /// The sign-in `attempt` was not admitted: nothing was sent, it is not counted, and it waits
+    /// until `until` (`SignInMachine.notAdmitted`).
+    private func notAdmitted(_ attempt: SignInAttemptID, until: Date) async -> SignInReport {
+        let now = clock.now()
+        let result = CpSignInResult.failed(reason: "held until \(localTime(until)) (sign-ins are paced)")
+        await log.info("Sign-in not sent: held until \(localTime(until))")
+        await perform(await drive(at: now) { $0.machine.notAdmitted(attempt: attempt, until: until, at: now) })
+        return SignInReport(result: result, code: nil, ms: 0, adopted: false)
     }
 
     /// Takes a successful sign-in's session into the jar (carry-forward item 3: merged into the

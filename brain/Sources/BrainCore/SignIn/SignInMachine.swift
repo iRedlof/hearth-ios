@@ -271,6 +271,21 @@ public struct SignInMachine: Sendable, Codable, Equatable {
         }
     }
 
+    /// The sign-in started as `attempt` was asked about before it was sent (the brain-wide gate's
+    /// `admitSignIn`, or the sandbox's rule) and may not go before `until`: it never left, so it
+    /// is not counted toward the hourly cap, is no failure, and waits until then. A result for any
+    /// other attempt changes nothing and returns `.discardResult`.
+    public mutating func notAdmitted(attempt: SignInAttemptID, until: Date, at: Date) -> SignInAction {
+        normalize(at: at, forgetLost: false)
+        guard let current = running, current.id == attempt else { return .discardResult }
+        running = nil
+        // `begin` appended its stamp last, and no other sign-in can begin while one runs.
+        if !attempts.isEmpty { attempts.removeLast() }
+        let due = max(until, at + SignInPolicy.retryDelays[0])
+        wait(until: due, health: health)
+        return .signInAt(due)
+    }
+
     // MARK: - Owner entries
 
     /// The owner's "Sign in now" (owner only: the runtime uses `accountCallDue(at:)` and

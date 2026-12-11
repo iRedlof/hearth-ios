@@ -1,7 +1,7 @@
 import Foundation
 import HearthCore
 
-/// How a watch-only change was kept (`BrainRuntime.setWatchOnly`).
+/// How a watch-only change was kept (`AccountRuntime.setWatchOnly`).
 public enum WatchOnlyApplied: Sendable, Equatable {
     /// Saved to settings.json and in force.
     case saved
@@ -24,7 +24,7 @@ public enum WatchOnlyRefusal: Error, Sendable, Equatable {
 }
 
 // The owner's watch-only switch, and what the snapshot says about the last action.
-extension BrainRuntime {
+extension AccountRuntime {
     /// Watch-only off needs the settings loaded, credentials saved and a live session; on is
     /// always taken (before boot it is remembered). Nil: the command may be received.
     func watchOnlyRefusal(_ on: Bool) -> WatchOnlyRefusal? {

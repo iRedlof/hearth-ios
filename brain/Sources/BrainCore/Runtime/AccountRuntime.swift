@@ -6,8 +6,6 @@ import HearthCore
 
 /// Settings of the runtime that production takes from the add-on options and tests replace.
 public struct BrainRuntimeConfig: Sendable {
-    /// Where session.json and signin.json live (the add-on's `/data`).
-    public let dataDirectory: URL
     /// The HA time zone: "today" and the 03:00 prune are local to it.
     public let timeZone: TimeZone
     /// Event detail older than this is pruned daily (at least 1).
@@ -19,7 +17,7 @@ public struct BrainRuntimeConfig: Sendable {
     public let logLevel: BrainLog.Level
     /// When watch-only began (`DeviceIdentity.createdAt` in production); nil: the first boot of
     /// this process.
-    public let watchOnlySince: Date?
+    public var watchOnlySince: Date?
     /// The map read's cadence while a run is active (the add-on's read-rate options).
     public let runCadence: RunCadence
     /// The directory fsync behind every /data write (a seam for tests).
@@ -32,7 +30,6 @@ public struct BrainRuntimeConfig: Sendable {
     var pushPause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
     public init(
-        dataDirectory: URL = URL(fileURLWithPath: "/data", isDirectory: true),
         timeZone: TimeZone = .current,
         retentionDays: Int = ReadPolicy.defaultRetentionDays,
         clockSync: any BrainClockSync = SystemClockSync(),
@@ -41,7 +38,6 @@ public struct BrainRuntimeConfig: Sendable {
         watchOnlySince: Date? = nil,
         runCadence: RunCadence = RunCadence()
     ) {
-        self.dataDirectory = dataDirectory
         self.timeZone = timeZone
         self.retentionDays = max(1, retentionDays)
         self.clockSync = clockSync
@@ -62,7 +58,7 @@ public struct BrainRuntimeConfig: Sendable {
 /// - **Acts only when asked and never while watch-only is on**: join, leave, accept, snooze,
 ///   unsnooze, still and done are sent only by `perform(_:)`, for one owner command
 ///   (`BrainActions.swift`) or one step of Auto, which the owner turned on for the run
-///   (`BrainRuntime+Auto.swift`), and only when `actsAllowed`.
+///   (`AccountRuntime+Auto.swift`), and only when `actsAllowed`.
 /// - Prunes event detail daily at 03:00 local time.
 ///
 /// Every ChargePoint call goes through the injected `transport`: production must pass
@@ -71,9 +67,13 @@ public struct BrainRuntimeConfig: Sendable {
 /// Everything that touches ChargePoint or the sign-in machine runs one at a time (`tick`, the
 /// owner's "Sign in now" and credential changes), so no machine call ever interleaves with
 /// another across a suspension. `snapshot()` only reads.
-public actor BrainRuntime {
+public actor AccountRuntime {
+    /// The account this runtime is, and everything it was built from (`AccountContext`).
+    public nonisolated let id: AccountId
+    public nonisolated let role: BrainRole
+    let context: AccountContext
     let store: EventStore
-    let credentials: CredentialStore
+    let credentials: any CredentialVault
     let transport: CpClient.Transport
     let clock: any BrainClock
     let udid: String
@@ -83,7 +83,7 @@ public actor BrainRuntime {
     let paths: RuntimePaths
     let days: LocalDays
     /// The pushes to the owner's iPhone (Phase 3b): tokens, the APNs key and the send queue. It
-    /// has no ChargePoint transport; `BrainRuntime+Push.swift` decides what it sends.
+    /// has no ChargePoint transport; `AccountRuntime+Push.swift` decides what it sends.
     public let pushes: PushCenter
 
     /// The machine and what is kept beside it; nil until the clock is synchronized and the
@@ -176,9 +176,9 @@ public actor BrainRuntime {
     /// How the owner's last action ended, in plain words; the snapshot shows it when no other
     /// alert stands.
     var actionAlert: String?
-    /// What Auto and the run keep in memory between readings (`BrainRuntime+Auto.swift`).
+    /// What Auto and the run keep in memory between readings (`AccountRuntime+Auto.swift`).
     var auto = AutoState()
-    /// What the run's phone was last pushed (`BrainRuntime+Push.swift`).
+    /// What the run's phone was last pushed (`AccountRuntime+Push.swift`).
     var pushTrack = PushTrack()
 
     private var gate = FIFOGate()
@@ -191,35 +191,42 @@ public actor BrainRuntime {
     private var wakePending = false
     private var looping = false
 
-    /// `store` must have been opened with `secrets` as its secret source (`{ await secrets.all() }`),
-    /// and `credentials` must register into the same `secrets`, so everything the runtime
-    /// learns is redacted from the store and the log alike (carry-forward items 10 and 13).
-    init(store: EventStore, credentials: CredentialStore, transport: @escaping CpClient.Transport,
-                clock: any BrainClock, udid: String, secrets: SecretRegistry,
-                config: BrainRuntimeConfig = BrainRuntimeConfig()) {
-        self.store = store
-        self.credentials = credentials
-        self.transport = transport
-        self.clock = clock
-        self.udid = udid
-        self.secrets = secrets
-        self.config = config
-        log = BrainLog(secrets: secrets, clock: clock, sink: config.logSink, minimumLevel: config.logLevel)
-        paths = RuntimePaths(directory: config.dataDirectory)
-        days = LocalDays(timeZone: config.timeZone)
-        pushes = PushCenter(directory: config.dataDirectory, secrets: secrets, store: store, log: log, clock: clock,
-                            clients: config.apnsClients, pause: config.pushPause,
-                            directorySync: config.directorySync)
-    }
+    /// The map read's cadence during a run: the add-on's, or the sandbox's own (`SandboxRules`).
+    let runCadence: RunCadence
+    /// The account was removed (`retire`): the loop and every later step do nothing.
+    var retired = false
+    /// Sandbox only: since when Auto has been on (its 45 min limit, `SandboxRules`).
+    var sandboxAutoSince: Date?
+    /// Boot found the account paused: the machine is brought up to date (`reconcile`, which may
+    /// sign in) at the first step after the pause ends.
+    var reconcileAfterPause = false
+    /// When a phone last called this account (`notePhoneCall`); the dormancy clock.
+    var lastPhoneCallAt: Date
 
-    /// The runtime as the add-on runs it: the wall clock, and `cpNoRedirectTransport` over the
-    /// process's one `http` client for every ChargePoint call (carry-forward item 1), so production
-    /// cannot be wired to a transport that follows redirects. Tests use the injectable `init`.
-    public static func production(store: EventStore, credentials: CredentialStore, udid: String,
-                                  secrets: SecretRegistry, http: CpHTTPClient,
-                                  config: BrainRuntimeConfig = BrainRuntimeConfig()) -> BrainRuntime {
-        BrainRuntime(store: store, credentials: credentials, transport: cpNoRedirectTransport(http), clock: WallClock(),
-                     udid: udid, secrets: secrets, config: config)
+    /// `context.store` must have been opened with `context.secrets` as its secret source
+    /// (`{ await secrets.all() }`), and `context.credentials` must register into the same
+    /// `secrets`, so everything the runtime learns is redacted from the store and the log alike
+    /// (carry-forward items 10 and 13). Every file it keeps is in `context.directory`.
+    init(context: AccountContext, config: BrainRuntimeConfig = BrainRuntimeConfig()) {
+        self.context = context
+        id = context.id
+        role = context.role
+        store = context.store
+        credentials = context.credentials
+        transport = context.transport
+        clock = context.clock
+        udid = context.udid
+        secrets = context.secrets
+        self.config = config
+        runCadence = SandboxRules.cadence(context.role, configured: config.runCadence)
+        lastPhoneCallAt = context.phoneSeenAt ?? context.clock.now()
+        log = BrainLog(secrets: secrets, clock: clock, sink: config.logSink, minimumLevel: config.logLevel,
+                       prefix: "[\(context.id.rawValue)] ")
+        paths = RuntimePaths(directory: context.directory)
+        days = LocalDays(timeZone: config.timeZone)
+        pushes = PushCenter(directory: context.directory, keyDirectory: context.keyDirectory, secrets: secrets,
+                            store: store, log: log, clock: clock, clients: config.apnsClients,
+                            pause: config.pushPause, directorySync: config.directorySync)
     }
 
     // MARK: - The loop
@@ -242,7 +249,7 @@ public actor BrainRuntime {
         looping = true
         defer { looping = false }
         await log.info("Hearth Brain \(BrainVersion.current) started")
-        while !Task.isCancelled {
+        while !Task.isCancelled, !retired {
             let wake = await tick()
             do {
                 try await sleep(until: wake)
@@ -255,24 +262,65 @@ public actor BrainRuntime {
 
     private func step() async -> Date {
         let now = clock.now()
+        guard !retired else { return now + ReadPolicy.mapEvery }
         guard await bootIfReady(at: now) else { return now + ClockSyncPolicy.recheck }
-        await applySavedCredentialsIfChanged()
+        // A paused account makes no ChargePoint call, nor does a dormant one of its own accord:
+        // only the prune runs (`AccountHost`, `DormancyPolicy`).
+        guard !context.pause.isOn, !isDormant(at: now) else {
+            await pruneIfDue()
+            return nextWake()
+        }
+        if reconcileAfterPause {
+            reconcileAfterPause = false
+            await reconcile(at: now)
+        }
+        // The owner saved new credentials: their sign-in is the owner's, not the background's.
+        await CpLane.working(.joinLeave) { await applySavedCredentialsIfChanged() }
         schedule = schedule?.normalized(at: now, days: days)
         // Each job checks the clock itself (calls take time); a cancelled task starts no more.
         // A session token lost while signed in (a reply cleared `coulomb_sess`) is revived
-        // before and after each read, so it can never halt the loop.
-        await endHoldIfDue()
-        if !Task.isCancelled { await reviveLostSession() }
-        if !Task.isCancelled { await fireTimerIfDue() }
-        if !Task.isCancelled { await readMapIfDue() }
-        if !Task.isCancelled { await reviveLostSession() }
-        if !Task.isCancelled { await advanceRun() }
+        // before and after each read, so it can never halt the loop. Every call is on the
+        // loop's lane (`loopLane`); Auto's steps answer offers (lane 1).
+        let lane = loopLane(at: now)
+        await CpLane.working(lane) {
+            await endHoldIfDue()
+            if !Task.isCancelled { await reviveLostSession() }
+            if !Task.isCancelled { await fireTimerIfDue() }
+            if !Task.isCancelled { await readMapIfDue() }
+            if !Task.isCancelled { await reviveLostSession() }
+        }
+        if !Task.isCancelled {
+            await CpLane.working(runRecord == nil ? lane : .offerWindow) { await advanceRun() }
+        }
+        if !Task.isCancelled { await enforceSandboxLimits() }
         if !Task.isCancelled { await pushRunState() }
-        if !Task.isCancelled { await readAccountIfDue() }
-        if !Task.isCancelled { await reviveLostSession() }
+        await CpLane.working(loopLane(at: clock.now())) {
+            if !Task.isCancelled { await readAccountIfDue() }
+            if !Task.isCancelled { await reviveLostSession() }
+        }
         if !Task.isCancelled { await pruneIfDue() }
         return nextWake()
     }
+
+    /// The gate lane of the loop's own calls (spec §4): with no run, the background (lane 4);
+    /// during a run, run reads (lane 3), or the offer window (lane 1) from `RunCadence.deadlineLead`
+    /// before a known deadline until it passes.
+    func loopLane(at now: Date) -> GateLane {
+        guard runRecord != nil else { return .background }
+        guard let ms = auto.lastIdentity?.deadlineMs else { return .runRead }
+        let due = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
+        return now >= due - RunCadence.deadlineLead && now <= due ? .offerWindow : .runRead
+    }
+
+    /// Stops the loop for good (the account is being removed): waits for a step or command in
+    /// flight to finish (`exclusively`), so nothing is half-written, then no step runs again.
+    public func retire() async {
+        await exclusively { retired = true }
+        wakeEarly()
+    }
+
+    /// Whether `retire` has run.
+    public var isRetired: Bool { retired }
 
     /// The earliest due job, at least `shortestNap` and at most one map period away (so a
     /// clock step is re-checked within five minutes).

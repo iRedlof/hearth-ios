@@ -5,7 +5,7 @@ import FoundationNetworking
 import HearthCore
 
 /// One ChargePoint action request, through HearthCore's `CpClient` (the same endpoints and bodies
-/// the iPhone sends). Built only by `BrainRuntime.perform(_:)`, which checks watch-only right
+/// the iPhone sends). Built only by `AccountRuntime.perform(_:)`, which checks watch-only right
 /// before sending one.
 struct CpActionCall: Sendable {
     let action: CpOwnedAction
@@ -39,7 +39,7 @@ struct CpActionCall: Sendable {
     }
 
     /// Stop the session, as the iPhone's owned stop sends it (`sessionId` and the device data; no
-    /// charger or port). Its acknowledgement is polled apart (`BrainRuntime.awaitStopAck`).
+    /// charger or port). Its acknowledgement is polled apart (`AccountRuntime.awaitStopAck`).
     static func stop(sessionId: Int64, udid: String) -> CpActionCall {
         CpActionCall(action: .stop, host: .account, name: "stop", send: { _ in },
                      raw: { token in try StopAck.stopRequest(sessionId: sessionId, udid: udid, token: token) })

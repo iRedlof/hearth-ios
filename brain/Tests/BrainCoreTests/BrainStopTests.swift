@@ -159,7 +159,7 @@ import Testing
     }
 
     @Test func theApiTakesOnlyAStopTargetNamingTheSession() async throws {
-        let h = APIHarness.over(try await Self.charging())
+        let h = try await APIHarness.over(try await Self.charging())
         defer { h.cleanup() }
         await h.runtime.secrets.add(credentials: [apiSecret])
         let object = try await S.snapshotObject(h.runtime)

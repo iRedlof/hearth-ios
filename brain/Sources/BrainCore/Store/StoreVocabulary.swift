@@ -38,7 +38,8 @@ extension EventStoreError {
 
 /// The words the store accepts, mirroring ha-dashboard's `brainTypes.ts` unions.
 enum StoreVocabulary {
-    static let sources: Set<String> = ["iphone", "dashboard", "auto"]
+    /// `brain`: the brain's own request (the sandbox's Auto limit, `SandboxRules`).
+    static let sources: Set<String> = ["iphone", "dashboard", "auto", "brain"]
     static let tones: Set<String> = ["plain", "ok", "warn", "fail"]
     /// How a request can end (`RequestOutcome`).
     static let outcomes: Set<String> = ["finished", "failed", "dropped"]

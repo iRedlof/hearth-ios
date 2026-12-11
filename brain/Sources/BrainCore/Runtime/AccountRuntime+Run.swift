@@ -5,7 +5,7 @@ import HearthCore
 // on Leave, Done, Auto off with no place in line, charging finished, or 12 h with no waitlist.
 // A run restored at boot that the first reading does not bear out is ended (it may come from an
 // old backup). Everything here runs under the gate (`exclusively`).
-extension BrainRuntime {
+extension AccountRuntime {
     // MARK: - Owner commands
 
     /// An owner command that runs through `runCommand` was received: Auto waits for it.
@@ -35,6 +35,12 @@ extension BrainRuntime {
         // A Join from another phone takes the run over, whatever ChargePoint answered (spec §5.3).
         if command.kind == .join, let phone = Self.phoneId(command), let record = runRecord, record.deviceId != phone {
             await takeOver(record, by: phone)
+        }
+        // A Leave that may have reached ChargePoint with an unclear reply leaves the run open: the
+        // empty line that follows is the owner's doing, so the run ends without "Out of the
+        // waitlist". A finished one ends the run below; a refused one changed nothing.
+        if command.kind == .leave, actionCallSent, outcome.note == ActionNotes.uncertain, let record = runRecord {
+            _ = await keepRecord(started: record.startedAt) { $0.with(track: Self.leftFrom($0.track)) }
         }
         guard case .finished = outcome else { return }
         switch command.kind {
@@ -72,7 +78,12 @@ extension BrainRuntime {
         _ = await keepRecord(started: record.startedAt) { current in
             var run = confirmed ? cpAfterManual(current.run, manual, true) : current.run
             if let still { run = cpRecordAutoFailure(run, still.phase, still.deadlineMs, reason) }
-            return answered.reduce(current.with(run: run)) { $0.answering($1) }
+            // Android `cpAfterManual(Snooze)`: the snooze was sent from this phase (confirmed, or
+            // it may have reached ChargePoint: the empty line after it is the snooze's doing).
+            let snoozed = command.kind == .snooze && (confirmed || outcome.note == ActionNotes.uncertain)
+            let next = current.with(run: run)
+            let tracked = snoozed ? next.with(track: Self.snoozedFrom(next.track)) : next
+            return answered.reduce(tracked) { $0.answering($1) }
         }
     }
 
@@ -402,7 +413,7 @@ extension BrainRuntime {
 
     private func planRunReads(readAt now: Date, tracking: Bool, deadline: Date?) {
         guard runRecord != nil, freshSessionRefusals == 0, let schedule else { return }
-        let next = config.runCadence.nextMapRead(after: now, tracking: tracking, deadline: deadline)
+        let next = runCadence.nextMapRead(after: now, tracking: tracking, deadline: deadline)
         self.schedule = schedule.withNextMap(min(schedule.nextMap, next))
     }
 

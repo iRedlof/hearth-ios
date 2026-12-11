@@ -3,18 +3,21 @@ import Foundation
 /// Where an owner request came from (`RequestSource` in the dashboard's brainTypes.ts).
 public enum BrainRequestSource: String, Sendable, CaseIterable {
     case iphone, dashboard, auto
+    /// The brain's own request (never from the API): the sandbox's Auto limit.
+    case brain
 
     var title: String {
         switch self {
         case .iphone: "iPhone"
         case .dashboard: "Dashboard"
         case .auto: "Auto"
+        case .brain: "Brain"
         }
     }
 }
 
 // The owner's entries: "Sign in now", saving and forgetting the credentials.
-extension BrainRuntime {
+extension AccountRuntime {
     /// The alert while credentials saved by the owner cannot be read back.
     public static let unreadableCredentialsAlert = "Couldn't read the saved ChargePoint details — enter them again"
 
@@ -45,6 +48,10 @@ extension BrainRuntime {
     /// Runs an accepted "Sign in now" and finishes its row. The machine's `signInNow` is used
     /// here and only here (carry-forward item 6); it is still held to the hourly cap.
     public func runSignIn(requestId: UUID) async {
+        await CpLane.working(.joinLeave) { await CpLane.act(.signInNow) { await runSignInOnLane(requestId: requestId) } }
+    }
+
+    private func runSignInOnLane(requestId: UUID) async {
         await exclusively {
             let (ok, note) = await runSignInNow(requestId: requestId)
             let now = clock.now()

@@ -153,31 +153,40 @@ public struct BrainCommand: Sendable, Equatable {
     }
 }
 
-/// Hands commands the API accepted (202) to the runtime, one at a time, in order.
+/// Hands commands the API accepted (202) to the runtime, one at a time, in order. One per
+/// account (`AccountHost`): no command ever waits behind another account's.
 ///
-/// Every command is already recorded in the event store (`BrainRuntime.acceptCommand`) before it
+/// Every command is already recorded in the event store (`AccountRuntime.acceptCommand`) before it
 /// is queued, so a queued command shows as running, survives as `dropped` across a restart, and
 /// a replayed id is refused by the store, not by this queue's memory.
 ///
 /// Bounded: the API reserves a slot before it records the command (`reserve`), so when
 /// `capacity` commands are waiting a new one is refused (429) with nothing recorded. A reserved
 /// slot is either filled (`enqueue`) or given back (`release`).
-/// Exactly one consumer, `run(on:)`, which the server runs as a service and cancels at shutdown.
+/// Exactly one consumer, `run(on:)`, which the host runs as a service and cancels at shutdown.
+/// `close(dropping:)` ends it for good (the account is being removed).
 public actor CommandQueue {
     private let stream: AsyncStream<BrainCommand>
     private let continuation: AsyncStream<BrainCommand>.Continuation
     private let capacity: Int
     /// Reserved or queued, not yet taken by the consumer.
     private var held = 0
+    /// `close` ran: nothing more is taken, and what still waits is dropped.
+    private var closed = false
+    private var consuming = false
+    private var consumerEnded: [CheckedContinuation<Void, Never>] = []
+
+    /// The note on a command dropped because its account was removed.
+    public static let removedNote = "Account removed"
 
     public init(capacity: Int = 8) {
         (stream, continuation) = AsyncStream.makeStream(of: BrainCommand.self, bufferingPolicy: .unbounded)
         self.capacity = max(1, capacity)
     }
 
-    /// Claims a slot; false when the queue is full.
+    /// Claims a slot; false when the queue is full or closed.
     public func reserve() -> Bool {
-        guard held < capacity else { return false }
+        guard !closed, held < capacity else { return false }
         held += 1
         return true
     }
@@ -192,14 +201,21 @@ public actor CommandQueue {
         continuation.yield(command)
     }
 
-    /// Runs each command on `runtime` until the task is cancelled. A command in flight at
-    /// cancellation is cancelled with it (its ChargePoint call ends as a transport error); ones
-    /// still waiting stay `received` in the store and become `dropped` ("Brain restarted") at
-    /// the next boot.
-    public func run(on runtime: BrainRuntime) async {
+    /// Runs each command on `runtime` until the task is cancelled or the queue is closed. A
+    /// command in flight at cancellation is cancelled with it (its ChargePoint call ends as a
+    /// transport error); ones still waiting stay `received` in the store and become `dropped`
+    /// ("Brain restarted") at the next boot. After `close`, the one in flight finishes and the
+    /// ones still waiting are dropped ("Account removed").
+    public func run(on runtime: AccountRuntime) async {
+        consuming = true
+        defer { consumerDone() }
         for await command in stream {
-            guard !Task.isCancelled else { break }
             release()
+            if closed {
+                await runtime.dropCommand(command, note: Self.removedNote)
+                continue
+            }
+            guard !Task.isCancelled else { break }
             switch command.kind {
             case .signIn: await runtime.runSignIn(requestId: command.requestId)
             case .watchOnlyOn, .watchOnlyOff: await runtime.runWatchOnly(command)
@@ -207,5 +223,28 @@ public actor CommandQueue {
             default: await runtime.runCommand(command)
             }
         }
+    }
+
+    /// Takes no more commands: the one running finishes, every one still waiting is dropped on
+    /// `runtime`. Returns once none is left (with no consumer running, it drops them itself).
+    public func close(dropping runtime: AccountRuntime) async {
+        guard !closed else { return }
+        closed = true
+        continuation.finish()
+        if consuming {
+            await withCheckedContinuation { consumerEnded.append($0) }
+            return
+        }
+        for await command in stream {
+            release()
+            await runtime.dropCommand(command, note: Self.removedNote)
+        }
+    }
+
+    private func consumerDone() {
+        consuming = false
+        let waiting = consumerEnded
+        consumerEnded = []
+        waiting.forEach { $0.resume() }
     }
 }

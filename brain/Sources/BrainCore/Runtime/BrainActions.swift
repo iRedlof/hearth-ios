@@ -24,7 +24,7 @@ private enum Preflight {
 // - an uncertain reply is never retried: it fails with CP_ACTION_UNCERTAIN and is re-read at once;
 // - every ChargePoint call is a step of the request (`actionRequest`), and no step carries a
 //   token, cookie or body.
-extension BrainRuntime {
+extension AccountRuntime {
     /// Whether the brain may act on ChargePoint now: the kept settings are loaded, watch-only is
     /// off, and no watch-only on was asked for before boot.
     var actsAllowed: Bool { keptFilesLoaded && !pendingWatchOnlyOn && !settings.watchOnly }
@@ -49,6 +49,17 @@ extension BrainRuntime {
     /// A stop ChargePoint took is finished outside the gate: its acknowledgement is polled for at
     /// most `stopAckLimit` (`awaitStopAck`), so the gate is held for one stopSession call only.
     public func runCommand(_ command: BrainCommand) async {
+        await CpLane.working(CpLane.of(command.kind)) {
+            // The whole flow, a stop's acknowledgement included, is one act.
+            if let act = CpLane.actKind(command.kind) {
+                await CpLane.act(act) { await runCommandOnLane(command) }
+            } else {
+                await runCommandOnLane(command)
+            }
+        }
+    }
+
+    private func runCommandOnLane(_ command: BrainCommand) async {
         let ack: Int64? = await exclusively {
             // The location a join is sent for: its run starts only while it is still the saved one.
             let location = settings.location
@@ -334,7 +345,11 @@ extension BrainRuntime {
         if let reply { await absorbCookies(from: reply.response) }
         let code = reply?.response.statusCode
         // Sent means it may have reached ChargePoint: a 401 is a refusal, so nothing happened.
-        if tap.started, code != 401 { actionCallSent = true }
+        if tap.started, code != 401 {
+            actionCallSent = true
+            // The hold this may end is the brain's doing: its end is not reported (`HoldWatch`).
+            auto.watchedHold?.quiet = true
+        }
         var verdict = cpClassifyActionReply(call.action, status: code, body: reply?.data,
                                             delivery: tap.started ? .mayHaveReached : .neverLeft)
         // A stop ChargePoint took names the acknowledgement to poll for (outside the gate); one

@@ -5,7 +5,7 @@ import FoundationNetworking
 import HearthCore
 
 // The periodic jobs: the sign-in timer, the two reads and the daily prune.
-extension BrainRuntime {
+extension AccountRuntime {
     /// The single sign-in timer fired: `scheduledSignInDue` decides (carry-forward item 6).
     func fireTimerIfDue() async {
         let now = clock.now()
@@ -20,7 +20,7 @@ extension BrainRuntime {
     /// then 60 min) until a read succeeds, so a broken host cannot burn the hourly cap.
     func readMapIfDue() async {
         let now = clock.now()
-        guard let schedule, schedule.mapDue(at: now), session.isLive else { return }
+        guard let schedule, schedule.mapDue(at: now, running: runRecord != nil), session.isLive else { return }
         self.schedule = schedule.afterMap(at: now)
         let first = await read(.userStatus)
         guard first == .unauthorized else { return await observeAndPlan(first, readAt: now) }
@@ -40,7 +40,7 @@ extension BrainRuntime {
     /// account-host 401, spec §5.2, and backs off while the host refuses new sessions).
     func readAccountIfDue() async {
         let now = clock.now()
-        guard let schedule, schedule.accountDue(at: now), session.isLive else { return }
+        guard let schedule, schedule.accountDue(at: now, running: runRecord != nil), session.isLive else { return }
         self.schedule = schedule.afterAccount(at: now)
         _ = await accountRead(.profile)
     }
@@ -205,14 +205,27 @@ extension BrainRuntime {
             let seen = runRecord == nil ? "Waitlist seen, not owned" : "Run waitlist"
             await log.info(next.map { "\(seen): \($0.state)" } ?? "Not in line")
         }
+        let held = spot?.offerCharger
         spot = next
         // `try?`: a reply the shared mapping refuses is no state to act on (Auto waits for the
         // next reading); its reason is not needed and its text could quote the body.
         let observation = try? cpOwnedObservation(statusJson: body)
+        if let identity = observation?.identity { await watchHold(identity, charger: next?.offerCharger, held: held) }
         auto.lastIdentity = observation?.identity
         auto.lastIdentityAt = now
         auto.pending = observation
         await observePhone(statusJson: body, inline: inline, placeSkipped: placeSkipped)
+    }
+
+    /// Follows the hold the readings show (`HoldWatch`), and logs once when it ended before its
+    /// deadline. `held`: the charger the previous reading offered.
+    private func watchHold(_ identity: CpObservedIdentity, charger: String?, held: String?) async {
+        let watched = auto.watchedHold
+        let step = HoldWatch.next(watched, phase: identity.phase, charging: Self.charging(identity), charger: charger,
+                                  deadlineMs: identity.deadlineMs, nowMs: epochMs(clock.now()))
+        auto.watchedHold = step.watch
+        guard let ended = step.ended else { return }
+        await log.warning(HoldWatch.message(ended, held: watched?.charger ?? held))
     }
 
     private func placeInLineDue(state: String, at now: Date) -> Bool {

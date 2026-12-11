@@ -20,7 +20,9 @@ SCRIPT = REPO / "scripts" / "brain-promote.sh"
 PRODUCTION = Path("ha/hearth_brain/config.yaml")
 SANDBOX = Path("ha/hearth_brain_sandbox/config.yaml")
 RELEASES = Path("ha/releases")
-PRE_GATE = "0.2.15"
+PRE_GATE = "0.2.16"
+# The version before it: excused once, it now needs a pass record like any other.
+FORMER_PRE_GATE = "0.2.15"
 DIGEST = "sha256:" + "a" * 64
 OTHER_DIGEST = "sha256:" + "b" * 64
 
@@ -217,6 +219,27 @@ def test_promotion_gate_allows_only_the_pre_gate_version_without_a_record(
     assert result.returncode == 0, result.stderr
     assert PRE_GATE in result.stdout
     assert not (fake_bin / "curl.log").exists()
+
+
+@pytest.mark.parametrize("version", [FORMER_PRE_GATE, "0.3.0"])
+def test_promotion_gate_refuses_any_other_version_without_a_record(
+    repo: Path, fake_bin: Path, version: str
+) -> None:
+    """Only 0.2.16 is excused: 0.2.15 and 0.3.0 both need a sandbox pass record."""
+    commit_production(repo, version)
+
+    result = run(repo, fake_bin, "--check")
+
+    assert result.returncode != 0
+    assert "no pass record" in result.stderr
+    assert f"ha/releases/{version}.json" in result.stderr
+
+
+def test_the_checked_in_production_version_is_the_pre_gate_one() -> None:
+    """This repository's production add-on runs the excused version until a promote commit."""
+    root = Path(__file__).resolve().parents[2]
+    assert version_of(root / PRODUCTION) == PRE_GATE
+    assert f'PRE_GATE_VERSION="{PRE_GATE}"' in (root / "scripts" / "brain-promote.sh").read_text()
 
 
 @pytest.mark.parametrize(

@@ -60,7 +60,7 @@ import Testing
         let before = try #require(try await requests(h).first)
 
         // The same id again, through a fresh queue (as after the API layer restarted), in upper case.
-        let fresh = APIHarness.over(h.runtime)
+        let fresh = try await APIHarness.over(h.runtime)
         try await fresh.test { client in
             try await client.execute(uri: "/v1/command", method: .post, headers: authorized(),
                                      body: signInBody(id.uuidString.uppercased())) { response in

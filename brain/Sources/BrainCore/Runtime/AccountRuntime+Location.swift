@@ -61,7 +61,7 @@ enum SettingsChangeError: Error, Equatable {
 
 // Location discovery (ruling P3: from ChargePoint's public station map, with no session) and the
 // owner's settings changes.
-extension BrainRuntime {
+extension AccountRuntime {
     static let unknownLocationNote = "That location is no longer offered; search again"
     static let settingsNotSavedNote = "The settings could not be saved"
     static let runActiveNote = "The location can't change while a run is active"
@@ -150,7 +150,7 @@ extension BrainRuntime {
         var reply: (data: Data, response: HTTPURLResponse)?
         var failure: Error?
         do {
-            reply = try await transport(request)
+            reply = try await CpLane.sending { try await transport(request) }
         } catch {
             failure = error
         }

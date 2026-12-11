@@ -41,7 +41,7 @@ enum PlugCheckNotes {
     }
 }
 
-extension BrainRuntime {
+extension AccountRuntime {
     /// A plug check asked for while `requestId`'s waits or runs joins it: returns that one's id.
     /// Otherwise `requestId` becomes the check in waiting, and nil is returned.
     func joinPlugCheck(_ requestId: UUID) -> UUID? {
@@ -62,7 +62,8 @@ extension BrainRuntime {
     /// attempt answers), during the public map's block back-off, or once the owner's hourly
     /// budget is spent (`PublicMapGuard`); then the last counts answer, with a plain note.
     public func runPlugCheck(_ command: BrainCommand) async {
-        let outcome = await exclusively { await checkPlugs() }
+        // The owner's plug check is background work (lane 4), whoever asks for it.
+        let outcome = await CpLane.working(.background) { await exclusively { await checkPlugs() } }
         releasePlugCheck(command.requestId)
         await log.info("checkPlugs \(command.requestId.uuidString.lowercased()) from \(command.source.rawValue): "
             + outcome.note)

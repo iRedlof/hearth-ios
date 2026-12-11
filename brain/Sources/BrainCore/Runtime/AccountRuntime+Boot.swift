@@ -1,7 +1,7 @@
 import Foundation
 
 // Boot: the NTP gate, loading the files under /data, and the hold after a damaged state file.
-extension BrainRuntime {
+extension AccountRuntime {
     /// Boots once the clock is synchronized. Until then nothing is loaded and no call is made,
     /// into ChargePoint or into the machine (carry-forward item 4). Returns whether it has booted.
     func bootIfReady(at now: Date) async -> Bool {
@@ -22,7 +22,8 @@ extension BrainRuntime {
     private func boot(at now: Date) async {
         bootedAt = now
         credentialsChanged = false // the boot reads the saved credentials itself
-        schedule = .boot(at: now, days: days)
+        schedule = .boot(at: now, days: days, idleReads: SandboxRules.allowsIdleReads(role),
+                         stagger: context.readStagger)
         // Unreadable (nil) is "can't read", never "nothing saved": the machine keeps its state.
         let read = await loadCredentials(at: now)
         saved = read?.credentials
@@ -31,6 +32,7 @@ extension BrainRuntime {
         // No session to keep: the one the store still has open ended with the last process.
         if !session.isLive { await record(.sessionEnded(reason: .restarted), at: now) }
         await loadSettingsAndRun(at: now)
+        noteSandboxAutoAtBoot()
         let state = await loadSignInState(at: now, revision: revision)
         if read != nil, saved != nil, state.machine.health == .noCredentials || state.credentialsRevision != revision {
             // Saved by an earlier process that stopped before applying them: session.json is the
@@ -43,7 +45,9 @@ extension BrainRuntime {
         await log.info("Booted: sign-in \(state.machine.health.rawValue), "
             + "credentials \(read == nil ? "unreadable" : saved == nil ? "not saved" : "saved"), session \(session.isLive ? "kept" : "none"), "
             + "watch-only \(settings.watchOnly ? "on" : "off"), run \(runRecord == nil ? "none" : "active")")
-        if state.holdUntil == nil { await reconcile(at: now) }
+        guard state.holdUntil == nil else { return }
+        // Paused or dormant: no sign-in until the owner resumes it or a phone calls (`step`).
+        if context.pause.isOn || isDormant(at: now) { reconcileAfterPause = true } else { await reconcile(at: now) }
     }
 
     /// Brings the machine up to date at boot (or when a hold ends), with exactly one entry:

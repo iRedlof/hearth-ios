@@ -50,7 +50,7 @@ public struct AnsweredOffer: Codable, Sendable, Equatable {
 /// The run the brain owns, in `/data/run.json` (0600, kept in backups): the shared engine's
 /// `CpRun` in its wire form (`cpRunToWire`, as the iPhone keeps it), plus who started it.
 /// No file means no run. A damaged, unreadable or newer file also means no run, so Auto is off
-/// (`BrainRuntime.loadSettingsAndRun`): the next read shows the waitlist as seen, and nothing
+/// (`AccountRuntime.loadSettingsAndRun`): the next read shows the waitlist as seen, and nothing
 /// acts on it.
 public struct RunRecord: Codable, Sendable, Equatable {
     static let currentVersion = 1
@@ -68,27 +68,37 @@ public struct RunRecord: Codable, Sendable, Equatable {
     /// go to. Never a push token (those live only in push-tokens.json). nil: a run started off
     /// the phone, or by a phone before 0.2.5.
     public let deviceId: String?
+    /// Android's run lifecycle fields (`RunTrack`, followed by `cpTrackPhase`). A file from before
+    /// 0.2.16 has none: the next reading records the phase.
+    public let track: RunTrack
 
     public init(run: CpRun, startedAt: Date, source: String, device: String?, answered: [AnsweredOffer] = [],
-                deviceId: String? = nil) {
+                deviceId: String? = nil, track: RunTrack = RunTrack()) {
         runWire = cpRunToWire(run)
         self.startedAt = startedAt
         self.source = source
         self.device = device
         self.answered = Array(answered.suffix(AnsweredOffer.limit))
         self.deviceId = deviceId
+        self.track = track
     }
 
     /// The same run with `run` as its engine run.
     func with(run: CpRun) -> RunRecord {
         RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered,
-                  deviceId: deviceId)
+                  deviceId: deviceId, track: track)
+    }
+
+    /// The same run with `track` as its lifecycle.
+    func with(track: RunTrack) -> RunRecord {
+        RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered,
+                  deviceId: deviceId, track: track)
     }
 
     /// The same run with `offer` answered too.
     func answering(_ offer: AnsweredOffer) -> RunRecord {
         RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered + [offer],
-                  deviceId: deviceId)
+                  deviceId: deviceId, track: track)
     }
 
     /// The same run without the newest `offer` (a step that, after all, sent nothing).
@@ -96,19 +106,19 @@ public struct RunRecord: Codable, Sendable, Equatable {
         var kept = answered
         if let index = kept.lastIndex(of: offer) { kept.remove(at: index) }
         return RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: kept,
-                         deviceId: deviceId)
+                         deviceId: deviceId, track: track)
     }
 
     /// The same run, given to the phone `deviceId` (a run started off the phone), its source kept.
     func tied(to deviceId: String) -> RunRecord {
         RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered,
-                  deviceId: deviceId)
+                  deviceId: deviceId, track: track)
     }
 
     /// The same run, now the phone `deviceId`'s (a Join from another phone took it over).
     func taken(by deviceId: String) -> RunRecord {
         RunRecord(run: run, startedAt: startedAt, source: BrainRequestSource.iphone.rawValue, device: device,
-                  answered: answered, deviceId: deviceId)
+                  answered: answered, deviceId: deviceId, track: track)
     }
 
     /// Whether `action` was already sent for an offer that may be `identity`.
@@ -133,7 +143,7 @@ public struct RunRecord: Codable, Sendable, Equatable {
         return nil
     }
 
-    private enum CodingKeys: String, CodingKey { case version, runWire, startedAt, source, device, answered, deviceId }
+    private enum CodingKeys: String, CodingKey { case version, runWire, startedAt, source, device, answered, deviceId, track }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -146,6 +156,8 @@ public struct RunRecord: Codable, Sendable, Equatable {
         answered = try c.decodeIfPresent([AnsweredOffer].self, forKey: .answered) ?? []
         // A file from before 0.2.5 names no phone.
         deviceId = try c.decodeIfPresent(String.self, forKey: .deviceId)
+        // A file from before 0.2.16 has no lifecycle.
+        track = try c.decodeIfPresent(RunTrack.self, forKey: .track) ?? RunTrack()
         if let problem { throw KeptFileError(description: problem) }
     }
 
@@ -158,6 +170,7 @@ public struct RunRecord: Codable, Sendable, Equatable {
         try c.encodeExplicitly(device, forKey: .device)
         try c.encode(answered, forKey: .answered)
         try c.encodeExplicitly(deviceId, forKey: .deviceId)
+        try c.encode(track, forKey: .track)
     }
 }
 

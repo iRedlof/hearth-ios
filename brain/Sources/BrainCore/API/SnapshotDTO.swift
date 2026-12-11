@@ -93,7 +93,8 @@ struct SnapshotJSON: Encodable {
         try c.encode(CapabilitiesJSON.current, forKey: .capabilities)
         try c.encode(SettingsSnapshotJSON(settings: dto.settings, historyDays: dto.historyDays), forKey: .settings)
         try c.encodeExplicitly(dto.lastReadAt, forKey: .lastReadAt)
-        try c.encode(AccountJSON(hint: dto.accountHint), forKey: .account)
+        try c.encode(AccountJSON(hint: dto.accountHint, paused: dto.accountPaused, idle: dto.accountIdle),
+                     forKey: .account)
         try c.encode(ClientsJSON(reads: dto.clients), forKey: .clients)
         try c.encode(PushStatusJSON(dto.push), forKey: .push)
     }
@@ -105,15 +106,21 @@ struct StopTargetJSON: Encodable {
     let sessionId: Int64
 }
 
-/// The account: `{hint}`, the saved email masked ("r•••@g•••.com"), null with none saved.
+/// The account: `{hint, paused, idle}`. `hint` is the saved email masked ("r•••@g•••.com"), null
+/// with none saved; `paused` is the admin's pause, `idle` the 7-day rule (`DormancyPolicy`). Both
+/// were added in 0.3 (older clients ignore them).
 struct AccountJSON: Encodable {
     let hint: String?
+    let paused: Bool
+    let idle: Bool
 
-    private enum CodingKeys: String, CodingKey { case hint }
+    private enum CodingKeys: String, CodingKey { case hint, paused, idle }
 
     func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeExplicitly(hint, forKey: .hint)
+        try c.encode(paused, forKey: .paused)
+        try c.encode(idle, forKey: .idle)
     }
 }
 

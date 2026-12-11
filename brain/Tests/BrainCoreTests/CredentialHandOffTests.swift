@@ -76,7 +76,7 @@ import Testing
         await h.runtime.tick()
         var snapshot = await h.runtime.snapshot()
         #expect(snapshot.health == .signedIn, "the machine is not told the credentials were forgotten")
-        #expect(snapshot.alert == BrainRuntime.unreadableCredentialsAlert)
+        #expect(snapshot.alert == AccountRuntime.unreadableCredentialsAlert)
         #expect(h.stub.count(.login) == 1)
         #expect(try h.events(kind: "error").count == 1)
 
@@ -111,7 +111,7 @@ import Testing
         #expect(state.credentialsRevision == revision, "the revision is untouched")
         var snapshot = await unreadable.runtime.snapshot()
         #expect(snapshot.health == .signedIn, "the machine is not told the credentials were forgotten")
-        #expect(snapshot.alert == BrainRuntime.unreadableCredentialsAlert)
+        #expect(snapshot.alert == AccountRuntime.unreadableCredentialsAlert)
         #expect(await unreadable.runtime.session.isLive, "the session is kept")
         #expect(h.stub.count(.login) == 1)
         await unreadable.runtime.tick() // tried again, reported once

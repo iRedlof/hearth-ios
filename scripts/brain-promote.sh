@@ -18,7 +18,7 @@
 # GHCR that can't be read all refuse. Needs bash, git, curl and jq.
 set -euo pipefail
 
-PRE_GATE_VERSION="0.2.15"
+PRE_GATE_VERSION="0.2.16"
 REGISTRY="ghcr.io"
 ARCH="amd64"
 VERSION_RE='^[0-9]+\.[0-9]+\.[0-9]+$'
