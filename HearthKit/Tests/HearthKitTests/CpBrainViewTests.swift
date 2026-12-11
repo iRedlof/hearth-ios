@@ -208,7 +208,10 @@ final class CpBrainViewTests: XCTestCase {
         XCTAssertEqual(result.display.bigAnswer, "Not linked")
         XCTAssertEqual(result.display.actionLabel, CpBrainNotice.openHearth)
         XCTAssertEqual(cpPrimaryKeyRoute(result.display, origin: "", brainMode: true), .openHearth)
-        XCTAssertEqual(result.display.site, "Main garage", "the last site and account names stay, as on every notice")
+        // The last card may be another account's (from the legacy route): none of its names stay.
+        XCTAssertEqual(result.display.site, "ChargePoint")
+        XCTAssertEqual(result.display.account, "Hearth Brain")
+        XCTAssertNil(result.display.accountName)
         XCTAssertTrue(result.display.showsFreshness)
         F.assertNothingActionable(result.display)
         XCTAssertNotNil(store.current(scope: scope, since: nil)?.failedAt, "the Live Activity stops following it")

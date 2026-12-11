@@ -221,7 +221,8 @@ import Testing
         let registration = CpPushRegistration(deviceId: Self.installId, environment: .sandbox, scope: "scope-home",
                                               alertToken: Self.alert, pushToStartToken: Self.start,
                                               activityTokens: [Self.activity])
-        let record = CpPushSentRecord(registration, at: Self.now)
+        let record = CpPushSentRecord(registration, destination: CpPushDestination(instance: .production, account: "acc_FAKE0001"),
+                                      at: Self.now)
         let text = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
         for token in [Self.alert, Self.start, Self.activity] { #expect(!text.contains(token)) }
         #expect(record.digest.count == 64)
@@ -257,6 +258,53 @@ import Testing
         #expect(await harness.log.sent.map(\.scope) == ["scope-home", "scope-other"])
     }
 
+    /// Brain 0.3's migration deletes push-tokens.json, so a body the 0.2 brain took must not
+    /// count as sent once the phone talks to its own account: the record names the instance and
+    /// the linked account, and a new link clears it.
+    @Test func registerOn02ThenPromoteThenLinkSendsAgain() async throws {
+        let onLegacy = CpPushContext(brainMode: true, deviceId: Self.installId, environment: .sandbox,
+                                     scope: "scope-home", instance: .production, account: nil)
+        let harness = Harness(onLegacy)
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.settle()
+        #expect(await harness.log.sent.count == 1, "registered with the 0.2 brain")
+        // Promoted to 0.3, not linked yet: the same body, nothing new to say.
+        await harness.registrar.nudge()
+        await harness.settle()
+        #expect(await harness.log.sent.count == 1)
+        // Linked to "Main": the account is new to the record, and the link clears it.
+        harness.context.set(CpPushContext(brainMode: true, deviceId: Self.installId, environment: .sandbox,
+                                          scope: "scope-home", instance: .production, account: "acc_FAKE0001"))
+        await harness.registrar.linkChanged()
+        await harness.settle()
+        #expect(await harness.log.sent.count == 2, "the register is sent to the linked account at once")
+        #expect(harness.record.value != nil)
+        // And not again while nothing changes.
+        await harness.registrar.nudge()
+        await harness.settle()
+        #expect(await harness.log.sent.count == 2)
+    }
+
+    @Test func theRecordNamesTheInstanceAndAccount() {
+        let body = CpPushRegistration(deviceId: Self.installId, environment: .sandbox, scope: "scope-home",
+                                      alertToken: Self.alert, pushToStartToken: nil, activityTokens: [])
+        let digests = Set([(HaBrainInstance.production, nil), (.production, "acc_FAKE0001"), (.sandbox, nil),
+                           (.sandbox, "acc_FAKE0001"), (.production, "acc_FAKE0002")].map { (instance, account: String?) in
+            CpPushSentRecord(body, destination: CpPushDestination(instance: instance, account: account),
+                             at: Self.now).digest
+        })
+        #expect(digests.count == 5, "each instance and account is its own record")
+    }
+
+    @Test func linkChangedForgetsTheRecordAndSends() async throws {
+        let harness = Harness(Self.context(brainMode: true))
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.settle()
+        await harness.registrar.linkChanged()
+        await harness.settle()
+        #expect(await harness.log.sent.count == 2, "a new link always registers again")
+    }
+
     // MARK: - What a send came to, and the Settings row (I4, I7)
 
     @Test("403ShowsHaUserCopy") func forbiddenShowsHaUserCopy() async {
@@ -274,6 +322,9 @@ import Testing
                 == .failed(HaBrainText.pushRefused), "the brain's rule is for the log, not the owner")
         #expect(await CpPushSendOutcome.of { throw URLError(.timedOut) } == .failed("Can't reach Home Assistant"))
         #expect(await CpPushSendOutcome.of { throw HaError(HaBrainText.pushNeedsUpdate, code: 404) } == .notSupported)
+        // A 0.3 brain's own 404 (its reason) is not "Update Hearth Brain".
+        #expect(await CpPushSendOutcome.of { throw HaError(HaBrainText.accountGone, code: 404) }
+                == .failed(HaBrainText.accountGone))
         let row = CpPushRow.make(notificationsAllowed: true, activitiesEnabled: true, outcome: .notSupported)
         #expect(row.subtitle == HaBrainText.pushNeedsUpdate)
         #expect(row.warn)

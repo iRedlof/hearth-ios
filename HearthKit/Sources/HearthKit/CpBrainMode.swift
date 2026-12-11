@@ -269,3 +269,14 @@ public enum CpBrainAutoStandDown {
         return false
     }
 }
+
+/// Whether the phone itself may reach ChargePoint (its own sign-in, session renewal and reads).
+/// A build that talks to the sandbox brain (Debug and every Simulator build) never does: when its
+/// probe falls to phone mode (an integration without the sandbox), a phone sign-in or a session
+/// left from before brain mode must not touch a real ChargePoint account. Release, which talks to
+/// production, keeps today's phone path.
+public enum CpPhoneChargePointRule {
+    public static let refusal = "This test build uses Hearth Brain’s sandbox, never ChargePoint directly"
+
+    public static func allowsLiveChargePoint(instance: HaBrainInstance) -> Bool { instance == .production }
+}

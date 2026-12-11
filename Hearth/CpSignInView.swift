@@ -11,6 +11,8 @@ struct CpSignInView: View {
     @State private var phase = "Loading ChargePoint…"
     @State private var latestToken = ""
     @State private var unavailable = false
+    /// A sandbox build: ChargePoint's own page is never opened (`CpPhoneChargePointRule`).
+    @State private var refused = !CpSessionStore.liveSignInAllowed
 
     init(expected: CpSettingsOrigin? = nil, onSignedIn: @escaping () -> Void) {
         self.expected = expected ?? (try? CpSessionStore.context().settingsOrigin)
@@ -21,7 +23,10 @@ struct CpSignInView: View {
         VStack(spacing: 0) {
             HearthPageTitle("ChargePoint", subtitle: "Sign in on ChargePoint's own page")
                 .padding(.bottom, HearthMetrics.mediumPadding)
-            if let owner {
+            if refused {
+                ContentUnavailableView("ChargePoint sign-in is off", systemImage: "lock.shield",
+                    description: Text(CpPhoneChargePointRule.refusal))
+            } else if let owner {
                 CookieCaptureWebView(url: URL(string: "https://sso.chargepoint.com/")!, cookieName: "coulomb_sess") { token in
                     latestToken = token
                     Task { await validate(token, owner: owner) }
@@ -40,6 +45,7 @@ struct CpSignInView: View {
         }
         .hearthPageChrome()
         .task {
+            guard !refused else { return }
             do {
                 guard let expected, let attempt = try CpSessionStore.repository().store.beginSignIn(expected: expected) else {
                     phase = "Details changed · Reopen sign in"
@@ -50,7 +56,10 @@ struct CpSignInView: View {
             } catch { phase = friendlyError(error); unavailable = true }
         }
         .onDisappear {
-            if let owner { try? CpSessionStore.repository().store.cancelSignIn(owner: owner) }
+            if refused {
+                ContentUnavailableView("ChargePoint sign-in is off", systemImage: "lock.shield",
+                    description: Text(CpPhoneChargePointRule.refusal))
+            } else if let owner { try? CpSessionStore.repository().store.cancelSignIn(owner: owner) }
         }
     }
 

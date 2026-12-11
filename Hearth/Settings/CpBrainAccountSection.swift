@@ -21,6 +21,8 @@ struct CpBrainAccountActions: Sendable {
     /// Brain commands in order (Auto's steps, watch-only, Sign in now), with the card's feedback.
     let send: @Sendable ([CpBrainCommandRequest]) async -> CpBrainCommandResult
     let zones: @Sendable () async -> [HaZone]
+    /// This install's link as just read (nil: not linked), for the push registration.
+    var linked: @Sendable (_ accountId: String?) -> Void = { _ in }
 
     /// Nil without Home Assistant or without this install's id (no App Group).
     static func live() -> CpBrainAccountActions? {
@@ -52,7 +54,8 @@ struct CpBrainAccountActions: Sendable {
                     // No zones: Near me and typing still work.
                     return []
                 }
-            })
+            },
+            linked: { CpPushCenter.brainLinked(accountId: $0) })
     }
 
     /// The hardware model (`iPhone17,1`), which the Brain page shows beside the account.
@@ -356,9 +359,13 @@ struct CpBrainAccountSection<Commute: View>: View {
         do {
             switch try await actions.link() {
             case .brainTooOld: phase = .legacy
-            case .unbound(let accounts, let canCreate): phase = .unbound(accounts: accounts, canCreate: canCreate)
-            case .bound(_, let nickname):
+            case .unbound(let accounts, let canCreate):
+                phase = .unbound(accounts: accounts, canCreate: canCreate)
+                actions.linked(nil)
+            case .bound(let accountId, let nickname):
                 phase = .bound(nickname: nickname)
+                // Not-bound → bound, a create or a pick: pushes re-register for this account.
+                actions.linked(accountId)
                 let fresh: CpBrainSnapshotRead
                 do { fresh = try await actions.snapshot() } catch {
                     cpBrainAccountLogger.error("brain account snapshot not read: \(friendlyError(error), privacy: .public)")
