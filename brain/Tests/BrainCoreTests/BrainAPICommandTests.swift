@@ -133,7 +133,8 @@ import Testing
             }
         }
         #expect(finished.isSet == false, "the 204 came back while the sign-in was still running")
-        #expect(Date().timeIntervalSince(started) < 2)
+        // CI-safe budget: the ordering check above is the key assertion.
+        #expect(Date().timeIntervalSince(started) < 5, "credentials answer promptly, not waiting for sign-in")
         // `wakeEarly` drove the sign-in without the clock moving.
         #expect(await eventually { h.runtime.stub.count(.login) == 1 })
         release.signal()

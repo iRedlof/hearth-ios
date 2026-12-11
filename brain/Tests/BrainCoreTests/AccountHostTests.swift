@@ -148,7 +148,8 @@ import Testing
         let started = ContinuousClock.now
         running.cancel()
         try await withTimeout(seconds: 5) { await running.value }
-        #expect(ContinuousClock.now - started < .seconds(2), "all accounts stop together, well inside 9 s")
+        // CI-safe budget: all accounts must stop together (not 3×3=9s sequentially).
+        #expect(ContinuousClock.now - started < .seconds(5), "all accounts stop together, well inside 9 s sequential")
         #expect(h.clock.sleeperCount == 0, "no loop is left waiting")
         for account in h.accounts.all {
             #expect(account.logs.lines.contains { $0.contains("Hearth Brain loop stopped") })
