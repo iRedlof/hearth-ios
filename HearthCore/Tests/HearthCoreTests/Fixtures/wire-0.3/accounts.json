@@ -1,0 +1,79 @@
+{
+  "accounts" : [
+    {
+      "counts" : {
+        "today" : {
+          "dropped" : 0,
+          "failed" : 1,
+          "requests" : 6,
+          "signIns" : 1
+        },
+        "week" : {
+          "dropped" : 2,
+          "failed" : 3,
+          "requests" : 41,
+          "signIns" : 4
+        }
+      },
+      "id" : "acc_FAKE0001",
+      "lastSeenAt" : "2026-12-08T08:55:00-08:00",
+      "nickname" : "Main",
+      "phones" : [
+        {
+          "appVersion" : "1.4.0",
+          "boundAt" : "2026-12-01T10:00:00-08:00",
+          "deviceModel" : "iPhone17,1",
+          "id" : "FAKEPH000001"
+        },
+        {
+          "appVersion" : null,
+          "boundAt" : "2026-12-07T18:30:00-08:00",
+          "deviceModel" : null,
+          "id" : "FAKEPH000002"
+        }
+      ],
+      "state" : "active",
+      "status" : {
+        "autoOn" : true,
+        "charging" : false,
+        "dormant" : false,
+        "health" : "signedIn",
+        "inLine" : true,
+        "watchOnly" : true
+      },
+      "test" : false
+    },
+    {
+      "counts" : {
+        "today" : {
+          "dropped" : 0,
+          "failed" : 0,
+          "requests" : 0,
+          "signIns" : 0
+        },
+        "week" : {
+          "dropped" : 0,
+          "failed" : 0,
+          "requests" : 0,
+          "signIns" : 0
+        }
+      },
+      "id" : "acc_FAKE0002",
+      "lastSeenAt" : null,
+      "nickname" : "Friend",
+      "phones" : [
+
+      ],
+      "state" : "paused",
+      "status" : {
+        "autoOn" : false,
+        "charging" : false,
+        "dormant" : false,
+        "health" : null,
+        "inLine" : false,
+        "watchOnly" : true
+      },
+      "test" : false
+    }
+  ]
+}

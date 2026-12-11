@@ -149,7 +149,7 @@ enum CpPushCenter {
 
     private static func register(_ registration: CpPushRegistration) async -> CpPushSendOutcome {
         guard let config = HaConfigStore.context()?.config else { return .failed(CpBrainText.unreachable) }
-        let outcome = await CpPushSendOutcome.of { try await HaClient(config).brainRegisterPush(registration) }
+        let outcome = await CpPushSendOutcome.of { try await HaClient(config).brainRegisterPush(registration, instance: .bundled) }
         // What was sent, never a token: which kinds, and how many activities.
         let what = registration.forgetsDevice ? "forget this iPhone"
             : "alert \(registration.alertToken == nil ? "no" : "yes"), start \(registration.pushToStartToken == nil ? "no" : "yes"), "

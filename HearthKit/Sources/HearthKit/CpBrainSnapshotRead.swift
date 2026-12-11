@@ -22,6 +22,8 @@ public struct CpBrainSnapshotRead: Sendable, Equatable {
     public let signIn: CpBrainSignInRead
     /// The snapshot's `phone` view is of another version: this Hearth must be updated.
     public let phoneUnsupported: Bool
+    /// The account's settings, for Settings' account rows; nil from a brain without them.
+    public let account: CpBrainAccountSettings?
 
     public init(json: Data) {
         if case .unsupportedVersion = CpBrainViewDecoder.decode(json) {
@@ -30,12 +32,130 @@ public struct CpBrainSnapshotRead: Sendable, Equatable {
             phoneUnsupported = false
         }
         guard let object = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any] else {
-            signIn = .unread; return
+            signIn = .unread; account = nil; return
         }
+        account = CpBrainAccountSettings(snapshot: object)
         switch object["health"] {
         case is NSNull: signIn = .startingUp
         case let raw as String: signIn = CpBrainSignIn(rawValue: raw).map(CpBrainSignInRead.health) ?? .unread
         default: signIn = .unread
+        }
+    }
+}
+
+/// The account's settings as the snapshot shows them (`settings`, `run`, `account`): what
+/// Settings' account rows draw and change. Read strictly where a wrong value would mislead (the
+/// watch-only flag and the accept mode); a part that is missing reads as off.
+public struct CpBrainAccountSettings: Sendable, Equatable {
+    /// The saved site: its id (for the brain) and its name (for the row).
+    public struct Place: Sendable, Equatable {
+        public let id: String
+        public let name: String
+        public init(id: String, name: String) { self.id = id; self.name = name }
+    }
+
+    public let watchOnly: Bool
+    public let acceptMode: CpAcceptMode
+    public let alerts: [String: Bool]
+    public let place: Place?
+    /// Auto is armed for the run.
+    public let autoOn: Bool
+    /// A run is active (the account is in line).
+    public let inLine: Bool
+    /// The saved email, masked by the brain (`r•••@g•••.com`); nil with none saved.
+    public let signInHint: String?
+    /// The account is paused on the Brain page (`account.paused`, the admin's pause); nil when the
+    /// snapshot does not say (a brain before the flag), so only a 423 tells.
+    public let paused: Bool?
+    /// The brain makes no background calls for this account until its phone calls again
+    /// (`account.idle`, the 7-day rule). Settings shows nothing for it: this phone's own call wakes
+    /// it. Nil when the snapshot does not say.
+    public let idle: Bool?
+
+    init?(snapshot object: [String: Any]) {
+        guard let settings = object["settings"] as? [String: Any],
+              let watchOnly = Self.bool(settings["watchOnly"]),
+              let mode = (settings["acceptMode"] as? String).flatMap(CpAcceptMode.init(rawValue:)) else { return nil }
+        self.watchOnly = watchOnly
+        acceptMode = mode
+        let rawAlerts = settings["alerts"] as? [String: Any] ?? [:]
+        alerts = rawAlerts.compactMapValues(Self.bool)
+        if let site = settings["location"] as? [String: Any], let id = site["id"] as? String,
+           let name = site["name"] as? String {
+            place = Place(id: id, name: name)
+        } else {
+            place = nil
+        }
+        let run = object["run"] as? [String: Any]
+        inLine = Self.bool(run?["active"]) ?? false
+        autoOn = inLine && Self.bool(run?["auto"]) == true
+        let accountObject = object["account"] as? [String: Any]
+        paused = Self.bool(accountObject?["paused"])
+        idle = Self.bool(accountObject?["idle"])
+        let hint = (accountObject?["hint"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        signInHint = hint?.isEmpty == false ? hint : nil
+    }
+
+    /// One alert's switch; one the brain did not send reads as off.
+    public func alert(_ name: String) -> Bool { alerts[name] ?? false }
+
+    /// The Auto switch as brain commands, as the phone's own switch does it: on while in line
+    /// arms Auto; on while not in line is Join & auto-run; off disarms it.
+    public func autoSteps(on: Bool) -> [CpBrainCommandRequest] {
+        let desired: CpDesiredAutoAction = on ? (inLine ? .resume : .join) : .pause
+        return CpBrainCommandRequest.autoSteps(desired.rawValue) ?? []
+    }
+
+    private static func bool(_ value: Any?) -> Bool? {
+        // A JSON true/false, never a number (HearthKit is Apple-only: CoreFoundation's own check).
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+        return number.boolValue
+    }
+}
+
+/// Settings' words for the account rows (brain mode). No line carries an id, an HTTP code or an
+/// ellipsis.
+public enum CpBrainAccountText {
+    public static let setUpTitle = "Set up ChargePoint on Hearth Brain"
+    public static let setUpSubtitle = "Hearth Brain runs ChargePoint for this iPhone’s account"
+    public static let mainNickname = "Main"
+    public static let pickTitle = "Use an account on Hearth Brain"
+    public static let tooOldSubtitle = "Update Hearth Brain to set up its account from here"
+
+    public static let signedIn = "Signed in"
+    public static let notSetUp = "Not set up · Add your ChargePoint sign-in"
+    public static let rejected = "Rejected · Update the password"
+    public static let blocked = "ChargePoint is limiting sign-ins · Hearth Brain tries again later"
+    public static let signingIn = "Signing in"
+    public static let unknown = "Hearth Brain hasn’t said yet"
+
+    public static let watchOnlyTitle = "Watch-only"
+    public static let watchOnlyOnSubtitle = "Hearth Brain reads ChargePoint but won’t act on your account"
+    public static let watchOnlyOffSubtitle = "Hearth Brain acts on your account"
+    public static let watchOnlyOffTitle = "Let Hearth Brain act on your account?"
+    public static let watchOnlyOffMessage = "Hearth Brain will join, accept and snooze on your ChargePoint account. You can turn watch-only back on at any time."
+    public static let watchOnlyOffConfirm = "Turn off watch-only"
+
+    public static let autoSubtitle = "Hearth Brain takes the plug, snoozes once, then tells you to drive"
+
+    /// The sign-in row's subtitle from the brain's health and its masked email.
+    public static func signInSubtitle(_ read: CpBrainSignInRead, hint: String?) -> String {
+        switch read {
+        case .health(.signedIn): hint.map { "Signed in as \($0)" } ?? signedIn
+        case .health(.noCredentials): notSetUp
+        case .health(.rejected): rejected
+        case .health(.blocked), .health(.capped): blocked
+        case .health(.signingIn), .health(.retrying): signingIn
+        case .startingUp, .unread: unknown
+        }
+    }
+
+    /// The owner has something to fix.
+    public static func signInWarn(_ read: CpBrainSignInRead) -> Bool {
+        switch read {
+        case .health(.noCredentials), .health(.rejected), .health(.blocked), .health(.capped): true
+        default: false
         }
     }
 }

@@ -43,10 +43,13 @@ enum CpBrainModeCache {
 
     /// Home Assistant's calls for this account's client. Every snapshot read (app and widget) also
     /// keeps the brain's sign-in health beside the view record (`CpBrainHealthRecord`).
+    /// This build's instance (`HaBrainInstance.bundled`) and this install's account.
     static func calls(_ client: HaClient) -> CpBrainCalls {
-        CpBrainCalls(probe: { await client.brainProbe() }, configJson: { try await client.configJson() },
+        let install = CpPushIdentity.installId
+        return CpBrainCalls(probe: { await client.brainProbe(.bundled, install: install) },
+                     configJson: { try await client.configJson() },
                      snapshotJson: {
-                         let data = try await client.brainSnapshotJson()
+                         let data = try await client.brainSnapshotJson(.bundled, install: install)
                          keepHealth(data)
                          return data
                      })

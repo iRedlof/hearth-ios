@@ -1,0 +1,11 @@
+{
+  "account" : {
+    "id" : "acc_FAKE0001",
+    "nickname" : "Main"
+  },
+  "accounts" : [
+
+  ],
+  "bound" : true,
+  "canCreate" : false
+}

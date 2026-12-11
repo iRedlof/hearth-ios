@@ -54,7 +54,7 @@ import Testing
             let response = HTTPURLResponse(url: request.url!, statusCode: 202, httpVersion: nil, headerFields: nil)!
             return (Data(#"{"requestId":"\#(requestId)"}"#.utf8), response)
         })
-        let calls = CpBrainCommandCalls(client, deviceId: Self.installId)
+        let calls = CpBrainCommandCalls(client, instance: .production, install: Self.installId)
         _ = try await calls.send("join", requestId, nil, nil)
         let object = try JSONSerialization.jsonObject(with: try #require(seen.value)) as? [String: Any]
         #expect(object?["deviceId"] as? String == Self.installId)
@@ -71,7 +71,7 @@ import Testing
             return (Data(#"{"requestId":"\#(requestId)"}"#.utf8), response)
         })
         let stop = try #require(HaBrainStopTarget(snapshot: Data(#"{"stopTarget":{"sessionId":42}}"#.utf8)))
-        let sendStop = try #require(CpBrainCommandCalls(client, deviceId: Self.installId).sendStop)
+        let sendStop = try #require(CpBrainCommandCalls(client, instance: .production, install: Self.installId).sendStop)
         _ = try await sendStop(requestId, stop)
         let object = try JSONSerialization.jsonObject(with: try #require(seen.value)) as? [String: Any]
         #expect(object?["command"] as? String == "stop")

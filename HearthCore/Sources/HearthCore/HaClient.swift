@@ -183,7 +183,8 @@ public struct HaClient: Sendable {
     /// One authorised call: bearer (renewed through `HaAuth`), dispatch, and the shared 401 handling
     /// (forget the bearer, then the Home Assistant sign-in prompt). Any other status is the caller's
     /// to map: the entity calls above and the Hearth Brain calls (`HaBrain.swift`) read them differently.
-    func send(_ method: String, _ path: String, _ body: Data?,
+    /// `headers`: extra request headers (the brain's `X-Hearth-Install`); never a secret.
+    func send(_ method: String, _ path: String, _ body: Data?, headers: [String: String] = [:],
               isAuthorized: (@Sendable () -> Bool)? = nil,
               serviceGate: (any HaServiceGate)? = nil) async throws -> (Data, Int) {
         let token = try await bearer()
@@ -193,6 +194,7 @@ public struct HaClient: Sendable {
         req.timeoutInterval = 10
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for (name, value) in headers { req.setValue(value, forHTTPHeaderField: name) }
         if let body { req.httpBody = body }
         // Bearer renewal can suspend. Revoke old operations at the actual dispatch boundary.
         try Task.checkCancellation()

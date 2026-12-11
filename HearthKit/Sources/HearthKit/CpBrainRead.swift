@@ -11,13 +11,15 @@ public enum CpBrainText {
     public static let haSignIn = "Home Assistant signed out: sign in again in Hearth"
     public static let brainSignedOut = "Hearth Brain is signed out of ChargePoint — sign in on the Hearth Brain page"
     public static let brainNoLocation = "Choose a location on the Hearth Brain page first"
+    /// The brain has no account for this install (409 `not-bound`): set it up in Settings.
+    public static let notLinked = HaBrainText.notBound
     /// The rail's line on the last card when the brain can't be read (the phone's failed check).
     public static let unreachableLine = "No answer · Refresh to retry"
     public static let notAllowedLine = "Not allowed · Refresh to retry"
 
     /// Every notice line: those cards keep the "Checked" time in their header.
     public static let notices: Set<String> = [unreachable, notAllowed, updateHearth, updateBrain, notReadYet,
-                                              haSignIn, brainSignedOut, brainNoLocation]
+                                              haSignIn, brainSignedOut, brainNoLocation, notLinked]
 }
 
 /// Fixed, secret-free reasons for "Check ChargePoint now"'s record (Diagnostics).
@@ -27,6 +29,7 @@ public enum CpBrainFailure {
     public static let signedOut = "Home Assistant signed out"
     public static let noView = "Hearth Brain has no ChargePoint view"
     public static let unreadable = "Hearth Brain view unreadable"
+    public static let notLinked = "Hearth Brain has no account for this iPhone"
 }
 
 /// One brain read for the card, the widget and "Check ChargePoint now".
@@ -68,6 +71,7 @@ public enum CpBrainRead {
             do { try store?.markFailed(scope: scope, at: failedAt) } catch {
                 // Not recorded: the Live Activity also stops following the answer by its age.
             }
+            if isNotLinked(error) { return notLinked(cached: cached, checkedAt: failedAt) }
             return failed(HaClient.brainProbe(for: error), cached: cached, checkedAt: failedAt)
         }
         let receivedAt = clock()
@@ -108,6 +112,19 @@ public enum CpBrainRead {
         return CpBrainReadResult(display: inForce.display, probe: .present, state: inForce.state,
                                  failure: inForce.state == nil ? CpBrainFailure.noView : nil, target: inForce.target,
                                  canStop: inForce.canStop == true, stopTarget: inForce.stopTarget)
+    }
+
+    /// 409 `not-bound` on the phone route: the brain answers, but not for this install.
+    static func isNotLinked(_ error: Error) -> Bool {
+        guard let ha = error as? HaError else { return false }
+        return ha.code == 409 && ha.message == HaBrainText.notBound
+    }
+
+    /// No account for this install yet: the set-up card. Still brain mode; the last card (from the
+    /// legacy route, or another account) is not drawn, and nothing on the notice can act.
+    private static func notLinked(cached: CpBrainViewRecord?, checkedAt: Date) -> CpBrainReadResult {
+        CpBrainReadResult(display: CpBrainNotice.notLinked(from: cached?.display, checkedAt: checkedAt),
+                          probe: .present, state: nil, failure: CpBrainFailure.notLinked)
     }
 
     /// A failed read never falls back to the phone: whatever the answer, the card says so. Leaving
@@ -174,6 +191,11 @@ public enum CpBrainNotice {
     }
     public static func notReadYet(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
         notice(CpBrainText.notReadYet, hero: "Waiting", action: openChargePoint, from: last, checkedAt: checkedAt)
+    }
+    /// No account for this install: the tap opens Hearth, where Settings sets it up. Never the
+    /// phone's "Set up" hero, which routes to the location or the Hearth Brain page.
+    public static func notLinked(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
+        notice(CpBrainText.notLinked, hero: "Not linked", action: openHearth, from: last, checkedAt: checkedAt)
     }
     public static func haSignIn(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
         notice(CpBrainText.haSignIn, hero: "Sign in", action: openHearth, from: last, checkedAt: checkedAt)

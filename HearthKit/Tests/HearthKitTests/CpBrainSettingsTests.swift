@@ -107,6 +107,13 @@ final class CpBrainSettingsTests: XCTestCase {
 
     // MARK: - Copy rules
 
+    /// The Hearth Brain page row (owner copy, 2026-12-10): sign-in and place now live in this
+    /// iPhone's own account rows, so the page row names what is left there.
+    func testBrainPageRowNamesTheRequestLogAndAccounts() throws {
+        XCTAssertEqual(CpBrainSettingsText.brainPageSubtitle, "Request log and accounts, in Home Assistant")
+        XCTAssertEqual(try XCTUnwrap(status(.on)).brainPageSubtitle, CpBrainSettingsText.brainPageSubtitle)
+    }
+
     func testNoLineTruncatesOrLeaksCodes() throws {
         let reads: [CpBrainSignInRead] = [.unread, .startingUp] + CpBrainSignIn.allCases.map { .health($0) }
         var all: [CpBrainStatus] = reads.compactMap { status(.on, signIn: $0) }

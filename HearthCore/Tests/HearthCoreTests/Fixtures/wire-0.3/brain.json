@@ -1,0 +1,17 @@
+{
+  "accounts" : 2,
+  "gate" : {
+    "callsLastMinute" : 7,
+    "signInCap" : 10,
+    "signInsThisHour" : 1
+  },
+  "ipHold" : {
+    "cause" : "dataDome",
+    "held" : true,
+    "source" : "production",
+    "until" : "2026-12-08T09:10:00-08:00"
+  },
+  "maxAccounts" : 5,
+  "role" : "production",
+  "version" : "0.3.0"
+}
