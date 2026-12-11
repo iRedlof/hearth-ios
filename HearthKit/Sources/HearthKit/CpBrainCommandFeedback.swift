@@ -7,7 +7,13 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     /// How long a failure stays on the card.
     public static let failureShownFor: TimeInterval = 5 * 60
     /// A command still running after this was lost with its process: it reads as the timeout.
-    public static let pendingFor: TimeInterval = CpBrainCommandRun.ackWindow + 5
+    /// Past the phone's whole wait (`CpBrainCommandRun.resultWindow`), so a command it still
+    /// waits on is never drawn as lost.
+    public static let pendingFor: TimeInterval = CpBrainCommandRun.resultWindow + 5
+    /// How long "Still working…" stays on the card for a command the phone stopped waiting on
+    /// while the brain ran it (`.stillRunning`), unless a brain read settles it first. After that
+    /// it reads as the timeout, as a lost command does.
+    public static let stillWorkingShownFor: TimeInterval = 5 * 60
 
     public let scope: String
     /// The phone's name for the command (`CpBrainCommandRequest.feedbackName`).
@@ -19,6 +25,9 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     /// The failure line; nil while running or once done.
     public let failure: String?
     public let done: Bool
+    /// Set when the phone stopped waiting with the brain still running the request
+    /// (`.stillRunning`); nil otherwise. Optional, so a record written before it still reads.
+    public var stillWorkingSince: Date? = nil
 
     /// How the brain's `requests` row says this command ended; self when it is not there or still
     /// running. A command the phone gave up on (a timeout, a lost answer) is settled this way. One
@@ -32,10 +41,20 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
         }
     }
 
+    /// The record once the phone's wait came to `result`. Still running is not an end: the
+    /// record stays open for the next brain read (`settled(by:at:)`) and says "Still working…".
     func ended(_ result: CpBrainCommandResult, at date: Date) -> CpBrainCommandFeedback {
-        let failure: String? = if case .failed(let line) = result { line } else { nil }
-        return CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId, startedAt: startedAt,
-                                      endedAt: date, failure: failure, done: result == .done)
+        switch result {
+        case .stillRunning:
+            return CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId,
+                                          startedAt: startedAt, endedAt: nil, failure: nil, done: false,
+                                          stillWorkingSince: date)
+        case .done, .failed:
+            let failure: String? = if case .failed(let line) = result { line } else { nil }
+            return CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId,
+                                          startedAt: startedAt, endedAt: date, failure: failure,
+                                          done: result == .done)
+        }
     }
 
     /// The card with this command's state drawn on it, as the phone's own commands are
@@ -46,10 +65,26 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
             guard now.timeIntervalSince(endedAt) < Self.failureShownFor else { return display }
             return cpApplyingOperation(display, operation(error: failure), now: now)
         }
+        if let stillWorkingSince {
+            let since = now.timeIntervalSince(stillWorkingSince)
+            if since < Self.stillWorkingShownFor { return stillWorking(on: display) }
+            guard since < Self.stillWorkingShownFor + Self.failureShownFor else { return display }
+            return cpApplyingOperation(display, operation(error: CpBrainCommandText.timeout), now: now)
+        }
         let age = now.timeIntervalSince(startedAt)
         if age < Self.pendingFor { return cpApplyingOperation(display, operation(error: nil), now: now) }
         guard age < Self.pendingFor + Self.failureShownFor else { return display }
         return cpApplyingOperation(display, operation(error: CpBrainCommandText.timeout), now: now)
+    }
+
+    /// The command drawn running, its line "Still working…" in place of "Joining…".
+    private func stillWorking(on display: CpSnapshot) -> CpSnapshot {
+        // Drawn as of its start, so the running look holds while the brain still runs it.
+        var value = cpApplyingOperation(display, operation(error: nil), now: startedAt)
+        if value.deadline != nil { value.statusLine = CpBrainCommandText.stillWorking } else {
+            value.sub = CpBrainCommandText.stillWorking
+        }
+        return value
     }
 
     private func operation(error: String?) -> CpOperation {

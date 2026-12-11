@@ -132,6 +132,7 @@ struct CpBrainSignInSheet: View {
             switch result {
             case .done: show(CpBrainSignInText.signInNowDone, error: false)
             case .failed(let failure): show(failure, error: true)
+            case .stillRunning: show(CpBrainCommandText.stillWorking, error: false)
             }
         }
     }

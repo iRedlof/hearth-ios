@@ -175,14 +175,16 @@ import Testing
         #expect(await calls.polls == 0)
     }
 
+    /// A request the brain never shows is given up on at 15 s (`ackWindow`). One it shows running
+    /// is waited on longer (`CpBrainSlowCommandTests`).
     @Test func noOutcomeIn15SecondsIsTheTimeout() async {
-        let calls = FakeBrain(polls: Array(repeating: running(), count: 40))
+        let calls = FakeBrain(polls: Array(repeating: #"{"requests":[]}"#, count: 40))
         let clock = FakeClock(Self.t0)
         let result = await CpBrainCommandRun.run(.action("accept")!, target: Self.offerTarget, requestId: Self.requestId,
                                                  calls: calls.calls, clock: { clock.now }, sleep: { clock.advance($0) })
         #expect(result == .failed(CpBrainCommandText.timeout))
         #expect(CpBrainCommandText.timeout == "Hearth Brain didn’t answer — check the ChargePoint app")
-        #expect(await calls.polls == 15, "every 1 s for up to 15 s")
+        #expect(await calls.polls == 15, "every 1 s for up to 15 s while the row is not there")
         #expect(clock.now == Self.t0.addingTimeInterval(15))
         #expect(clock.sleeps.allSatisfy { $0 == 1 })
     }
@@ -551,7 +553,7 @@ import Testing
         try store.begin(scope: Self.scope, command: "accept", requestId: Self.requestId, at: Self.t0)
         let display = F.iPhoneDisplay(F.offered)
         let card = try #require(store.current(scope: Self.scope))
-            .applied(to: display, now: Self.t0.addingTimeInterval(CpBrainCommandRun.ackWindow + 30))
+            .applied(to: display, now: Self.t0.addingTimeInterval(CpBrainCommandFeedback.pendingFor + 1))
         #expect(!card.working)
         #expect(card.railNotes == [CpBrainCommandText.timeout])
         #expect(store.current(scope: "scope-b") == nil, "another account sees none")

@@ -47,7 +47,7 @@ enum CpBrainCommands {
         let result = await CpBrainCommandRun.run(request, target: target, requestId: requestId,
                                                  calls: calls(config))
         record("finish") { try $0.finish(requestId: requestId, result: result, at: Date()) }
-        logger.notice("brain command \(request.word, privacy: .public): \(result == .done ? "done" : "failed", privacy: .public)")
+        logger.notice("brain command \(request.word, privacy: .public): \(result.logWord, privacy: .public)")
         await refreshAfterCommand()
         return result
     }
@@ -68,7 +68,7 @@ enum CpBrainCommands {
     static func sendQuietly(steps: [CpBrainCommandRequest]) async -> CpBrainCommandResult {
         guard let config = HaConfigStore.context()?.config else { return .failed(CpBrainText.unreachable) }
         let result = await CpBrainCommandRun.runSteps(steps, calls: calls(config))
-        logger.notice("commute arm \(steps.map(\.word).joined(separator: "+"), privacy: .public): \(result == .done ? "done" : "failed", privacy: .public)")
+        logger.notice("commute arm \(steps.map(\.word).joined(separator: "+"), privacy: .public): \(result.logWord, privacy: .public)")
         return result
     }
 
