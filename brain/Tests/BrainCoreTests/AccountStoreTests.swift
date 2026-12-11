@@ -143,16 +143,31 @@ struct AccountStoreTests {
         #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("accounts/\(kept.rawValue)").path))
     }
 
-    @Test("A nickname is trimmed and must be 1 to 32 characters without control characters")
+    @Test("A nickname follows the wire rule: 1 to 40 Characters after trimming, no control characters")
     func badNicknameIsRefused() async throws {
+        #expect(AccountStore.maxNicknameLength == AccountCreateRequest.nicknameLength.upperBound)
+        #expect(AccountStore.maxNicknameLength == 40)
         let accounts = store(try AccountTestSupport.migratedDirectory("nick"))
-        for bad in ["", "   ", String(repeating: "x", count: 33), "Main\u{7}", "Ma\nin"] {
+        for bad in ["", "   ", String(repeating: "x", count: 41), "  " + String(repeating: "x", count: 41), "Main\u{7}",
+                    "Ma\nin"] {
+            #expect(AccountCreateRequest.nickname(bad) == nil, "the wire refuses it too")
             await #expect(throws: AccountStoreError.badNickname) { try await accounts.create(nickname: bad) }
         }
         let made = try await accounts.create(nickname: "  Main  ")
         #expect(made.nickname == "Main")
         await #expect(throws: AccountStoreError.badNickname) {
             try await accounts.update(made.id, nickname: " ", state: nil)
+        }
+        // Exactly 40 after trimming; an emoji family (one Character, joined by U+200D) counts once.
+        let forty = String(repeating: "x", count: 40)
+        try await accounts.update(made.id, nickname: "  \(forty) \n", state: nil)
+        #expect(try await accounts.load().first?.nickname == forty)
+        let family = String(repeating: "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", count: 40)
+        #expect(family.count == 40)
+        try await accounts.update(made.id, nickname: family, state: nil)
+        #expect(try await accounts.load().first?.nickname == family)
+        await #expect(throws: AccountStoreError.badNickname) {
+            try await accounts.update(made.id, nickname: family + "x", state: nil)
         }
     }
 

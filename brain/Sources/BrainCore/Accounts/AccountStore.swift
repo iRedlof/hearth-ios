@@ -11,7 +11,8 @@ public enum AccountStoreError: Error, Equatable {
     case installBound(AccountId)
     /// Another account in this instance holds the same email.
     case duplicateEmail
-    /// Empty, longer than `AccountStore.maxNicknameLength`, or with a control character.
+    /// Breaks `AccountCreateRequest.nicknameRule`: 1 to 40 Characters after trimming, no control
+    /// characters.
     case badNickname
 }
 
@@ -27,7 +28,8 @@ public enum AccountStoreError: Error, Equatable {
 public actor AccountStore {
     public static let fileName = "accounts.json"
     public static let directoryName = "accounts"
-    public static let maxNicknameLength = 32
+    /// The wire's limit (`AccountCreateRequest.nicknameLength`), in Characters after trimming.
+    public static let maxNicknameLength = AccountCreateRequest.nicknameLength.upperBound
     /// The longest kept phone model, app version or HA user id.
     static let maxDetailLength = 64
     static let touchFlushInterval: TimeInterval = 60
@@ -252,12 +254,9 @@ public actor AccountStore {
         return id
     }
 
+    /// The trimmed nickname under the wire's own rule, so the store and the API never disagree.
     static func cleanNickname(_ nickname: String) throws -> String {
-        let name = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, name.count <= maxNicknameLength,
-              !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
-            throw AccountStoreError.badNickname
-        }
+        guard let name = AccountCreateRequest.nickname(nickname) else { throw AccountStoreError.badNickname }
         return name
     }
 
