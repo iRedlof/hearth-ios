@@ -196,31 +196,58 @@ struct CpLiveAutoPill: View {
     let ink: Color
 
     var body: some View {
-        HStack(spacing: 0) {
-            Text("Auto").font(HearthFont.footnote.font.weight(.bold))
-            Spacer(minLength: 5)
-            Circle().fill(Color(argb: autoOn ? 0xFF34C759 : 0xFF626A63)).frame(width: 8, height: 8)
-        }
-        .padding(.horizontal, 7)
-        .foregroundStyle(ink).frame(width: 62, height: 22)
-        .background(ink.opacity(0.14), in: Capsule())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(autoOn ? "Auto on" : "Auto off")
+        // The word is never cut: at the larger Dynamic Type sizes the pill grows to fit it (a
+        // fixed 62 pt cut "Auto" to "A…" at xxxLarge). At the default size it is the widget's 62.
+        Text("Auto").font(HearthFont.footnote.font.weight(.bold)).lineLimit(1).fixedSize()
+            .padding(.trailing, Self.dotGap + Self.dotSize)
+            .frame(minWidth: Self.minWidth - 2 * Self.inset, alignment: .leading)
+            .overlay(alignment: .trailing) {
+                Circle().fill(Color(argb: autoOn ? 0xFF34C759 : 0xFF626A63)).frame(width: Self.dotSize, height: Self.dotSize)
+            }
+            .padding(.horizontal, Self.inset)
+            .frame(minHeight: Self.minHeight)
+            .fixedSize()
+            .foregroundStyle(ink)
+            .background(ink.opacity(0.14), in: Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(autoOn ? "Auto on" : "Auto off")
     }
+
+    /// The widget's pill size at the default text size; it only grows from here.
+    private static let minWidth: CGFloat = 62
+    private static let minHeight: CGFloat = 22
+    /// The same inset at both ends, and the least gap between the word and the dot.
+    private static let inset: CGFloat = 7
+    private static let dotGap: CGFloat = 5
+    private static let dotSize: CGFloat = 8
 }
+
+/// Where a key row is drawn: the Lock Screen card's orange keys, or the island's filled main
+/// key beside a quiet one (`CpLiveIslandKey`).
+enum CpLiveKeyStyle { case card, island }
 
 /// The activity's keys, in ChargePoint's orange. Each runs the existing command path.
 struct CpLiveKeyRow: View {
     let content: CpLiveContent
+    var style: CpLiveKeyStyle = .card
 
     var body: some View {
         HStack(spacing: PanelMetrics.keySpacing) {
-            ForEach(content.keys, id: \.command) { key in button(key) }
+            ForEach(Array(content.keys.enumerated()), id: \.element.command) { index, key in
+                button(key, main: index == 0)
+            }
         }
     }
 
-    @ViewBuilder private func button(_ key: CpLiveKey) -> some View {
-        let label = BeaconPanelKey(title: key.label, style: .tone(.orange))
+    @ViewBuilder private func face(_ key: CpLiveKey, main: Bool) -> some View {
+        switch style {
+        case .card: BeaconPanelKey(title: key.label, style: .tone(.orange))
+        case .island: CpLiveIslandKey(title: key.label, main: main)
+        }
+    }
+
+    @ViewBuilder private func button(_ key: CpLiveKey, main: Bool) -> some View {
+        let label = face(key, main: main)
         switch key.command {
         case "accept":
             Button(intent: CpLiveAcceptIntent(origin: content.origin)) { label }.buttonStyle(.plain)

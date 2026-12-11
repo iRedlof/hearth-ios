@@ -1,12 +1,20 @@
 import SwiftUI
 import HearthKit
 
-/// The ChargePoint Live Activity in the Dynamic Island. The island is always black, so the
-/// widget's orange carries the state and the text is white; the words are the widget's.
+/// The ChargePoint Live Activity in the Dynamic Island (the approved Option A, "Timer"). The
+/// island is always black: the clock is its one orange number, every other word is white or
+/// soft, a straight bar empties with the time, and the keys are a filled main key beside a quiet
+/// one. Every colour is an existing token; the words are the widget's.
 enum CpLiveIsland {
     static let orange = Color(argb: BeaconTone.orange.fillARGB)
     static let ink = Color.white
     static let soft = Color.white.opacity(0.62)
+    /// ChargePoint's dark ink, readable on its orange (the widget rail's ink): the main key's label.
+    static let orangeInk = Color(argb: BeaconTone.orange.inkARGB)
+    /// The widget body's raised fill (~12% white): a key that is not the main one.
+    static let raised = Color(argb: BeaconSurfaceColors.raisedARGB)
+    /// The time bar's empty track on the black island.
+    static let track = Color.white.opacity(0.18)
 
     // The expanded island is a rounded shape (about a 44 pt corner) as tall as its content, so the
     // regions' outer lines sit where its corners curve. These insets, on top of ActivityKit's own
@@ -19,14 +27,35 @@ enum CpLiveIsland {
     static let bottomLift: CGFloat = 4
     /// How far a one-line label may shrink before it truncates (it is never pushed out of its region).
     static let lineShrink: CGFloat = 0.7
+    /// The "Checked" stamp's line is shorter than the word's; this drop centres both on the camera.
+    static let stampDrop: CGFloat = 2
+    /// The time bar's thickness.
+    static let barHeight: CGFloat = 3
+    /// The island keys' corner: flatter than the island's own, so they read as keys, not pills.
+    static let keyRadius: CGFloat = 8
 }
 
-/// ChargePoint's mark in its orange.
+/// The share of the offer, hold or snooze still left at `now`, over the ring's usual window
+/// (`CP_LIVE_RING_WINDOW_SECONDS`, or the whole interval when it started inside the window).
+func cpLiveTimeLeft(until deadline: Date, now: Date) -> Double {
+    let start = cpLiveTimerStart(until: deadline, now: now)
+    let whole = deadline.timeIntervalSince(start)
+    guard whole > 0 else { return 0 }
+    return max(0, min(1, deadline.timeIntervalSince(now) / whole))
+}
+
+/// The start of the window a system-run timer bar or ring counts down over.
+func cpLiveTimerStart(until deadline: Date, now: Date = Date()) -> Date {
+    min(deadline.addingTimeInterval(-CP_LIVE_RING_WINDOW_SECONDS), now)
+}
+
+/// ChargePoint's mark, in its orange unless told otherwise.
 struct CpLiveMark: View {
     var size: CGFloat = 18
+    var color: Color = CpLiveIsland.orange
     var body: some View {
         Image("CpLogo").renderingMode(.template).resizable().scaledToFit()
-            .frame(width: size, height: size).foregroundStyle(CpLiveIsland.orange)
+            .frame(width: size, height: size).foregroundStyle(color)
             .accessibilityHidden(true)
     }
 }
@@ -46,16 +75,16 @@ struct CpLiveClock: View {
 
 // MARK: - Compact
 
-/// Compact leading: the mark and ChargePoint's word.
+/// Compact leading: the mark alone (HIG: one glyph and one number in the compact island), in
+/// orange while something is due and dimmed while nothing is (in line, snoozed, charging).
 struct CpLiveCompactLeading: View {
     let content: CpLiveContent
     var body: some View {
-        HStack(spacing: 5) {
-            CpLiveMark(size: 17)
-            Text(content.word).font(.system(size: 14, weight: .semibold)).foregroundStyle(CpLiveIsland.ink)
-                .lineLimit(1).minimumScaleFactor(0.8)
-        }
-        .padding(.leading, 2)
+        CpLiveMark(size: 18, color: content.isDue ? CpLiveIsland.orange : CpLiveIsland.soft)
+            .padding(.leading, 2)
+            // The word left the compact island; VoiceOver still hears it.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("ChargePoint, \(content.word)")
     }
 }
 
@@ -69,15 +98,19 @@ struct CpLiveCompactTrailing: View {
                 // A timer's text is as wide as its longest value; the frame keeps it to "28:07".
                 CpLiveClock(deadline: deadline, drawnFor: drawnFor)
                     .multilineTextAlignment(.trailing).frame(width: Self.clockWidth, alignment: .trailing)
-            } else if let text = content.compactTrailing {
-                Text(text)
+            } else if content.phase == .charging, let kwh = content.hero {
+                // The energy, its unit set small so the number reads first.
+                Text(kwh) + Text("\u{2009}kWh").font(.system(size: Self.unitSize, weight: .bold))
+            } else if let hero = content.hero {
+                Text(hero)
             }
         }
-        .font(.system(size: 15, weight: .bold)).monospacedDigit()
+        .font(.system(size: 15, weight: .semibold)).monospacedDigit()
         .foregroundStyle(CpLiveIsland.orange).lineLimit(1).minimumScaleFactor(0.8)
         .padding(.trailing, 2)
     }
-    private static let clockWidth: CGFloat = 46
+    private static let clockWidth: CGFloat = 44
+    private static let unitSize: CGFloat = 9
 }
 
 // MARK: - Minimal
@@ -93,9 +126,8 @@ struct CpLiveMinimal: View {
     var body: some View {
         if content.isTimed, let deadline = content.deadline {
             let now = drawnFor ?? Date()
-            let start = min(deadline.addingTimeInterval(-CP_LIVE_RING_WINDOW_SECONDS), now)
             if staticRing {
-                let left = max(0, min(1, deadline.timeIntervalSince(now) / deadline.timeIntervalSince(start)))
+                let left = cpLiveTimeLeft(until: deadline, now: now)
                 ZStack {
                     Circle().stroke(CpLiveIsland.orange.opacity(0.25), lineWidth: Self.ringLine)
                     Circle().trim(from: 0, to: left).rotation(.degrees(-90))
@@ -103,7 +135,7 @@ struct CpLiveMinimal: View {
                     CpLiveMark(size: 13)
                 }
             } else {
-                ProgressView(timerInterval: start...deadline, countsDown: true) {
+                ProgressView(timerInterval: cpLiveTimerStart(until: deadline, now: now)...deadline, countsDown: true) {
                     EmptyView()
                 } currentValueLabel: {
                     CpLiveMark(size: 11)
@@ -130,9 +162,9 @@ struct CpLiveExpandedLeading: View {
     var drawnFor: Date? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                CpLiveMark(size: 16)
-                Text(content.word).font(.system(size: 15, weight: .heavy)).foregroundStyle(CpLiveIsland.ink)
+            HStack(spacing: 5) {
+                CpLiveMark(size: 15)
+                Text(content.word).font(.system(size: 15, weight: .semibold)).foregroundStyle(CpLiveIsland.ink)
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
             Group {
@@ -142,7 +174,8 @@ struct CpLiveExpandedLeading: View {
                     Text(hero)
                 }
             }
-            .font(.system(size: Self.heroSize, weight: .heavy)).monospacedDigit().tracking(PanelMetrics.heroTracking)
+            // The island's one orange number.
+            .font(.system(size: Self.heroSize, weight: .bold)).monospacedDigit().tracking(PanelMetrics.heroTracking)
             .foregroundStyle(CpLiveIsland.orange).lineLimit(1).minimumScaleFactor(0.7)
         }
         // Take the region's width (never more), so a long line shrinks inside it.
@@ -152,7 +185,8 @@ struct CpLiveExpandedLeading: View {
     static let heroSize: CGFloat = 30
 }
 
-/// Expanded trailing: where to go (the level), when the snooze ends, or whether Auto is on.
+/// Expanded trailing: the "Checked" stamp, then where to go (the level), when the snooze ends,
+/// or the charger count, in white: the clock stays the only orange number.
 struct CpLiveExpandedTrailing: View {
     let content: CpLiveContent
     var body: some View {
@@ -161,45 +195,94 @@ struct CpLiveExpandedTrailing: View {
             if let checked = content.checkedTime {
                 CpLiveCheckedStamp(time: checked, ink: CpLiveIsland.soft, oneLine: true)
             }
-            Text(content.phase == .inLine ? "Chargers" : content.goToLabel)
+            Text(content.islandValueLabel)
                 .font(.system(size: 13, weight: content.goToLabelIsStatus ? .heavy : .medium))
                 .foregroundStyle(content.goToLabelIsStatus ? Color(argb: beaconLook(.default).heat) : CpLiveIsland.soft)
                 .lineLimit(1).minimumScaleFactor(0.8)
             if let hero = content.bodyHero {
-                CpBeaconView.clockLine(hero, size: CpLiveExpandedLeading.heroSize)
-                    .foregroundStyle(CpLiveIsland.orange).lineLimit(1).minimumScaleFactor(0.7)
+                CpBeaconView.clockLine(hero, size: Self.valueSize)
+                    .foregroundStyle(CpLiveIsland.ink).lineLimit(1).minimumScaleFactor(0.7)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.trailing, CpLiveIsland.cornerInset)
+        .padding(.trailing, CpLiveIsland.cornerInset).padding(.top, CpLiveIsland.stampDrop)
     }
+    static let valueSize: CGFloat = 22
 }
 
-/// Expanded bottom: what the clock is for and by when, the charger (or the site), then the keys.
+/// Expanded bottom: the time bar while a clock runs, then one line (what the clock is for, by
+/// when and the snooze allowance; the charger or the site), then the keys.
 struct CpLiveExpandedBottom: View {
     let content: CpLiveContent
-
-    private var lead: String {
-        if content.phase == .inLine { return content.goToLabel }
-        let note = content.phase == .snoozed ? content.noteLine : nil
-        return [content.unitLine, content.railByLine, note].compactMap { $0 }.joined(separator: " · ")
-    }
+    var drawnFor: Date? = nil
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 7) {
+            if content.isTimed, let deadline = content.deadline {
+                CpLiveTimeBar(deadline: deadline, drawnFor: drawnFor)
+            }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                // The lead (what the clock is for, the snooze note) keeps its width first; the site
+                // The lead (what the clock is for, the snooze note) keeps its width first; the aside
                 // beside it shrinks and truncates before the lead loses a word.
-                Text(lead).font(.system(size: 13, weight: .semibold)).foregroundStyle(CpLiveIsland.ink)
+                Text(content.islandLead).font(.system(size: 13, weight: .semibold)).foregroundStyle(CpLiveIsland.ink)
                     .lineLimit(1).minimumScaleFactor(CpLiveIsland.lineShrink).layoutPriority(1)
                 Spacer(minLength: 4)
-                Text(content.phase == .inLine ? content.site : content.bodyDetail ?? content.site).font(.system(size: 13, weight: .medium))
+                Text(content.islandAside).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(CpLiveIsland.soft).lineLimit(1).minimumScaleFactor(CpLiveIsland.lineShrink)
             }
-            if !content.keys.isEmpty { CpLiveKeyRow(content: content) }
+            if !content.keys.isEmpty { CpLiveKeyRow(content: content, style: .island) }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, CpLiveIsland.bottomCornerInset)
         .padding(.bottom, CpLiveIsland.bottomLift)
+    }
+}
+
+/// A straight bar that empties as the time runs out, over the ring's window. On device the
+/// system runs it (`ProgressView(timerInterval:)`); a fixture draws the share left at `drawnFor`.
+struct CpLiveTimeBar: View {
+    let deadline: Date
+    var drawnFor: Date? = nil
+
+    var body: some View {
+        Group {
+            if let drawnFor {
+                let left = cpLiveTimeLeft(until: deadline, now: drawnFor)
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(CpLiveIsland.track)
+                        Capsule().fill(CpLiveIsland.orange).frame(width: proxy.size.width * left)
+                    }
+                }
+            } else {
+                ProgressView(timerInterval: cpLiveTimerStart(until: deadline)...deadline, countsDown: true) {
+                    EmptyView()
+                } currentValueLabel: {
+                    EmptyView()
+                }
+                .progressViewStyle(.linear).tint(CpLiveIsland.orange)
+            }
+        }
+        .frame(height: CpLiveIsland.barHeight)
+        .accessibilityHidden(true)
+    }
+}
+
+/// An island key's face: the main key filled in ChargePoint's orange, the other in the body's
+/// raised grey; both at the widget keys' height with a flatter corner than the island's.
+struct CpLiveIslandKey: View {
+    let title: String
+    let main: Bool
+
+    var body: some View {
+        Text(title)
+            .font(HearthFont.groupLabel.font.weight(.semibold))
+            .foregroundStyle(main ? CpLiveIsland.orangeInk : CpLiveIsland.ink)
+            .lineLimit(1).minimumScaleFactor(PanelMetrics.keyLabelShrink)
+            .padding(.horizontal, PanelMetrics.keyHorizontalPadding)
+            .frame(maxWidth: .infinity).frame(height: PanelMetrics.keyHeight)
+            .background(main ? CpLiveIsland.orange : CpLiveIsland.raised,
+                        in: RoundedRectangle(cornerRadius: CpLiveIsland.keyRadius, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: CpLiveIsland.keyRadius, style: .continuous))
     }
 }
