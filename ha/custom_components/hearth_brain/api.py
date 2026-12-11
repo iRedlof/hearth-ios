@@ -4,8 +4,12 @@
   after 10 s.
 - A timeout or connection error is `BrainUnreachable`.
 - A 401 (the shared secret no longer matches) is `BrainSecretMismatch`, a `BrainUnreachable`
-  too: it is reported once (one log line and a repair issue, `report_secret_mismatch`) and
-  cleared by the next authorized answer (`clear_secret_mismatch`).
+  too: it is reported once per instance (one log line and that instance's repair issue,
+  `report_secret_mismatch`) and cleared by the instance's next authorized answer
+  (`clear_secret_mismatch`).
+- The only headers sent are the bearer, `Accept`, `Content-Type` with a body, and the extra
+  headers the caller names (the phone routes' `X-Hearth-Install` and `X-Hearth-User`): nothing
+  from the caller's own request is ever copied.
 - Any other answer is returned as it is; the caller decides what it means.
 
 No request body, header or reply body is ever logged.
@@ -33,6 +37,7 @@ from .const import (
     LOGGER,
     REQUEST_TIMEOUT_SECONDS,
 )
+from .instances import Instance
 from .redact import register_secret
 
 _TIMEOUT: Final = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_SECONDS)
@@ -95,11 +100,13 @@ class BrainClient:
         hass: HomeAssistant,
         connection: BrainConnection,
         *,
+        instance: Instance,
         track_secret_mismatch: bool = True,
     ) -> None:
         """`track_secret_mismatch=False` (the setup check) leaves the repair issue alone."""
         self._hass = hass
         self._connection = connection
+        self._instance = instance
         self._track_secret_mismatch = track_secret_mismatch
         self._session = async_get_clientsession(hass)
         register_secret(connection.secret)
@@ -111,9 +118,14 @@ class BrainClient:
         *,
         query: Mapping[str, str] | None = None,
         body: bytes | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> BrainReply:
         """One call; `BrainUnreachable` (or `BrainSecretMismatch`) when there is no usable reply."""
-        headers = {"Authorization": f"Bearer {self._connection.secret}", "Accept": _JSON}
+        headers = {
+            **(headers or {}),
+            "Authorization": f"Bearer {self._connection.secret}",
+            "Accept": _JSON,
+        }
         if body is not None:
             headers["Content-Type"] = _JSON
         try:
@@ -131,39 +143,42 @@ class BrainClient:
             raise BrainUnreachable(f"The brain did not answer ({type(err).__name__})") from None
         if reply.status == 401:
             if self._track_secret_mismatch:
-                report_secret_mismatch(self._hass)
+                report_secret_mismatch(self._hass, self._instance)
             raise BrainSecretMismatch("The brain refused the shared secret")
         if self._track_secret_mismatch:
-            clear_secret_mismatch(self._hass)
+            clear_secret_mismatch(self._hass, self._instance)
         return reply
 
 
 @callback
-def report_secret_mismatch(hass: HomeAssistant) -> None:
-    """One log line and a repair issue, only when the issue is not already raised."""
+def report_secret_mismatch(hass: HomeAssistant, instance: Instance) -> None:
+    """One log line and the instance's repair issue, only when it is not already raised."""
+    issue_id = instance.scoped(ISSUE_SECRET_MISMATCH)
     issues = ir.async_get(hass)
-    if issues.async_get_issue(DOMAIN, ISSUE_SECRET_MISMATCH) is not None:
+    if issues.async_get_issue(DOMAIN, issue_id) is not None:
         return
     LOGGER.error(
-        "The Hearth Brain add-on refused the shared secret; restart the add-on so it "
-        "publishes its discovery again"
+        "The %s add-on refused the shared secret; restart the add-on so it publishes its "
+        "discovery again",
+        instance.label,
     )
     ir.async_create_issue(
         hass,
         DOMAIN,
-        ISSUE_SECRET_MISMATCH,
+        issue_id,
         is_fixable=False,
         is_persistent=False,
         severity=ir.IssueSeverity.ERROR,
-        translation_key=ISSUE_SECRET_MISMATCH,
+        translation_key=issue_id,
     )
 
 
 @callback
-def clear_secret_mismatch(hass: HomeAssistant) -> None:
-    """The add-on accepted the secret again."""
+def clear_secret_mismatch(hass: HomeAssistant, instance: Instance) -> None:
+    """The instance's add-on accepted the secret again."""
+    issue_id = instance.scoped(ISSUE_SECRET_MISMATCH)
     issues = ir.async_get(hass)
-    if issues.async_get_issue(DOMAIN, ISSUE_SECRET_MISMATCH) is None:
+    if issues.async_get_issue(DOMAIN, issue_id) is None:
         return
-    LOGGER.info("The Hearth Brain add-on accepts the shared secret again")
-    ir.async_delete_issue(hass, DOMAIN, ISSUE_SECRET_MISMATCH)
+    LOGGER.info("The %s add-on accepts the shared secret again", instance.label)
+    ir.async_delete_issue(hass, DOMAIN, issue_id)

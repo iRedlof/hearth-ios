@@ -1,0 +1,184 @@
+"""The admin routes: `/api/hearth_brain/{instance}/admin/…` (spec §6), for the dashboard.
+
+- `brain` (GET): the brain's `/v1/brain` (version, role, gate and IP hold).
+- `accounts` (GET, POST `{nickname}`) and `accounts/{id}` (PATCH `{nickname?, paused?}`,
+  DELETE). A removal the brain accepted drops the account's email fingerprint (M2).
+- `accounts/{id}/bindings/{installId}` (DELETE): unlinks one phone.
+- `accounts/{id}/{snapshot,requests,command,credentials,locations,settings,push}`: today's
+  routes, for that account.
+
+`{id}` must be an `AccountId` (`acc_` and 8 Crockford base32 characters) and `{installId}` a
+UUID: the route patterns admit nothing else (no `/`, `.`, `%` or extra segment), so any other
+path is Home Assistant's 404 and never reaches a brain. Query keys are today's allowlists. A
+brain without these routes (0.2.x) answers 501 `{"error":"brain-too-old"}`.
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+from aiohttp import web
+
+from .const import (
+    ACCOUNT_ID_PATTERN,
+    ACCOUNTS_PATH,
+    BRAIN_PATH,
+    LOCATIONS_QUERY_KEYS,
+    REQUESTS_QUERY_KEYS,
+    SNAPSHOT_QUERY_KEYS,
+    UUID_PATTERN,
+)
+from .credentials import fixed_account, forget_credentials, save_credentials
+from .fingerprints import async_get_registry
+from .instances import INSTANCE_SEGMENT
+from .proxy import BrainView, Upstream
+
+_ROOT: Final = f"/api/hearth_brain/{INSTANCE_SEGMENT}/admin"
+_ACCOUNT: Final = f"{_ROOT}/accounts/{{account_id:{ACCOUNT_ID_PATTERN}}}"
+
+
+def _account_path(request: web.Request, route: str = "") -> str:
+    """The brain's path for the request's account (the route pattern validated the id)."""
+    account_id = request.match_info["account_id"]
+    return f"{ACCOUNTS_PATH}/{account_id}{route}"
+
+
+class AdminView(BrainView):
+    versioned = True
+
+
+class AdminBrainView(AdminView):
+    url = f"{_ROOT}/brain"
+    name = "api:hearth_brain:admin:brain"
+
+    async def get(self, request: web.Request, **match: str) -> web.Response:
+        return await self.forward(request, "GET", BRAIN_PATH)
+
+
+class AdminAccountsView(AdminView):
+    url = f"{_ROOT}/accounts"
+    name = "api:hearth_brain:admin:accounts"
+
+    async def get(self, request: web.Request, **match: str) -> web.Response:
+        return await self.forward(request, "GET", ACCOUNTS_PATH)
+
+    async def post(self, request: web.Request, **match: str) -> web.Response:
+        return await self.forward(request, "POST", ACCOUNTS_PATH, with_body=True)
+
+
+class AdminAccountView(AdminView):
+    url = _ACCOUNT
+    name = "api:hearth_brain:admin:account"
+
+    async def patch(self, request: web.Request, **match: str) -> web.Response:
+        return await self.forward(request, "PATCH", _account_path(request), with_body=True)
+
+    async def delete(self, request: web.Request, **match: str) -> web.Response:
+        """Removes the account; a 2xx also drops its email fingerprint."""
+        target = self.target(request)
+        if isinstance(target, web.Response):
+            return target
+        registry = await async_get_registry(target.hass)
+        async with registry.lock:
+            upstream = Upstream("DELETE", _account_path(request))
+            reply = await self.send(target, upstream)
+            if isinstance(reply, web.Response):
+                return reply
+            if 200 <= reply.status < 300:
+                account_id = request.match_info["account_id"]
+                await registry.async_drop(target.entry.entry_id, [account_id])
+            return self.answer(target, upstream, reply)
+
+
+class AdminBindingView(AdminView):
+    url = f"{_ACCOUNT}/bindings/{{install_id:{UUID_PATTERN}}}"
+    name = "api:hearth_brain:admin:binding"
+
+    async def delete(self, request: web.Request, **match: str) -> web.Response:
+        install_id = request.match_info["install_id"].lower()
+        path = _account_path(request, f"/bindings/{install_id}")
+        return await self.forward(request, "DELETE", path)
+
+
+class AdminSnapshotView(AdminView):
+    url = f"{_ACCOUNT}/snapshot"
+    name = "api:hearth_brain:admin:snapshot"
+
+    async def get(self, request: web.Request, **match: str) -> web.Response:
+        path = _account_path(request, "/snapshot")
+        return await self.forward(request, "GET", path, query_keys=SNAPSHOT_QUERY_KEYS)
+
+
+class AdminRequestsView(AdminView):
+    url = f"{_ACCOUNT}/requests"
+    name = "api:hearth_brain:admin:requests"
+
+    async def get(self, request: web.Request, **match: str) -> web.Response:
+        path = _account_path(request, "/requests")
+        return await self.forward(request, "GET", path, query_keys=REQUESTS_QUERY_KEYS)
+
+
+class AdminCommandView(AdminView):
+    url = f"{_ACCOUNT}/command"
+    name = "api:hearth_brain:admin:command"
+
+    async def post(self, request: web.Request, **match: str) -> web.Response:
+        path = _account_path(request, "/command")
+        return await self.forward(request, "POST", path, with_body=True)
+
+
+class AdminCredentialsView(AdminView):
+    url = f"{_ACCOUNT}/credentials"
+    name = "api:hearth_brain:admin:credentials"
+
+    async def post(self, request: web.Request, **match: str) -> web.Response:
+        resolver = fixed_account(request.match_info["account_id"])
+        path = _account_path(request, "/credentials")
+        return await save_credentials(self, request, path, resolver)
+
+    async def delete(self, request: web.Request, **match: str) -> web.Response:
+        resolver = fixed_account(request.match_info["account_id"])
+        path = _account_path(request, "/credentials")
+        return await forget_credentials(self, request, path, resolver)
+
+
+class AdminLocationsView(AdminView):
+    url = f"{_ACCOUNT}/locations"
+    name = "api:hearth_brain:admin:locations"
+
+    async def get(self, request: web.Request, **match: str) -> web.Response:
+        path = _account_path(request, "/locations")
+        return await self.forward(request, "GET", path, query_keys=LOCATIONS_QUERY_KEYS)
+
+
+class AdminSettingsView(AdminView):
+    url = f"{_ACCOUNT}/settings"
+    name = "api:hearth_brain:admin:settings"
+
+    async def put(self, request: web.Request, **match: str) -> web.Response:
+        path = _account_path(request, "/settings")
+        return await self.forward(request, "PUT", path, with_body=True)
+
+
+class AdminPushView(AdminView):
+    url = f"{_ACCOUNT}/push"
+    name = "api:hearth_brain:admin:push"
+
+    async def post(self, request: web.Request, **match: str) -> web.Response:
+        path = _account_path(request, "/push/register")
+        return await self.forward(request, "POST", path, with_body=True)
+
+
+ADMIN_VIEWS: Final = (
+    AdminBrainView,
+    AdminAccountsView,
+    AdminAccountView,
+    AdminBindingView,
+    AdminSnapshotView,
+    AdminRequestsView,
+    AdminCommandView,
+    AdminCredentialsView,
+    AdminLocationsView,
+    AdminSettingsView,
+    AdminPushView,
+)

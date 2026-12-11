@@ -2,13 +2,17 @@
 
 - Discovery: the Supervisor sets `slug` and `uuid`; the add-on posts
   `{"host", "port", "secret"}`. Any add-on may list `discovery: [hearth_brain]`, so a
-  discovery is accepted only from the Hearth Brain add-on (`<8-hex>_hearth_brain` or
-  `local_hearth_brain`), and only when `host` is exactly that add-on's container hostname.
-- The first discovery is confirmed by an admin, after a check that the add-on accepts the
-  secret; the admin who confirms is the first allowlisted user.
-- A later discovery from the same add-on (it rotated its secret) updates the entry and reloads
-  it without a new confirm; one from a different add-on never re-points the entry: it aborts
-  with `wrong_addon`, one warning line and a repair issue.
+  discovery is accepted only from a Hearth Brain add-on (`(<8-hex>|local)_hearth_brain`, or
+  the same with `_sandbox`), and only when `host` is exactly that add-on's container hostname.
+- The slug names the instance (instances.py): production and the sandbox each get one entry
+  (unique id `hearth_brain`, unchanged from 0.2, and `hearth_brain_sandbox`), each with its own
+  secret and allowlist.
+- The first discovery of an instance is confirmed by an admin, after a check that the add-on
+  accepts the secret and, from a 0.3 brain, reports the slug's role; the admin who confirms is
+  the entry's first allowlisted user.
+- A later discovery from the same add-on (it rotated its secret) updates its entry and reloads
+  it without a new confirm; one from a different add-on of the same instance never re-points
+  the entry: it aborts with `wrong_addon`, one warning line and that instance's repair issue.
 - A discovery from the same add-on while its first flow is still unconfirmed updates that flow.
 - Options: `allowed_users`, picked from the people in Home Assistant (admins and non-admins;
   never a system-generated or inactive user), and an optional `notify_service` that also gets
@@ -45,7 +49,7 @@ from homeassistant.helpers.service_info.hassio import HassioServiceInfo
 
 from .api import BrainBadReply, BrainClient, BrainConnection, BrainSecretMismatch, BrainUnreachable
 from .const import (
-    ADDON_SLUG,
+    BRAIN_PATH,
     CONF_ALLOWED_USERS,
     CONF_HOST,
     CONF_NOTIFY_SERVICE,
@@ -61,11 +65,9 @@ from .const import (
     SNAPSHOT_PATH,
     UNOFFERED_NOTIFY_SERVICES,
 )
+from .instances import Instance, instance_of_slug
 from .redact import register_secret
 
-# The Supervisor's slug for this add-on: `<repository hash>_hearth_brain` for an add-on from a
-# repository, `local_hearth_brain` for a local one. Core add-ons (`core_*`) are not ours.
-_ADDON_FULL_SLUG: Final = re.compile(rf"^(?:[0-9a-f]{{8}}|local)_{ADDON_SLUG}$")
 # A Supervisor discovery id (`Discovery.uuid.hex`).
 _DISCOVERY_UUID: Final = re.compile(r"^[0-9a-f]{32}$")
 # brain/Sources/BrainCore/Server/BrainSecret.swift: 32 random bytes as lowercase hex.
@@ -89,6 +91,7 @@ class Discovered:
     connection: BrainConnection
     slug: str
     uuid: str
+    instance: Instance
 
     def entry_data(self) -> dict[str, Any]:
         return {
@@ -107,7 +110,8 @@ def discovered_from(info: HassioServiceInfo) -> Discovered | None:
     container or an outside name.
     """
     slug, uuid = info.slug, info.uuid
-    if not isinstance(slug, str) or not _ADDON_FULL_SLUG.match(slug):
+    instance = instance_of_slug(slug)
+    if not isinstance(slug, str) or instance is None:
         return None
     if not isinstance(uuid, str) or not _DISCOVERY_UUID.match(uuid):
         return None
@@ -121,7 +125,10 @@ def discovered_from(info: HassioServiceInfo) -> Discovered | None:
     if not isinstance(secret, str) or not _SECRET.match(secret):
         return None
     return Discovered(
-        connection=BrainConnection(host=host, port=port, secret=secret), slug=slug, uuid=uuid
+        connection=BrainConnection(host=host, port=port, secret=secret),
+        slug=slug,
+        uuid=uuid,
+        instance=instance,
     )
 
 
@@ -138,24 +145,27 @@ def confirming_user_id() -> str | None:
 
 
 @callback
-def report_wrong_addon(hass: HomeAssistant, configured: str, other: str) -> None:
-    """One warning line and a repair, only when the repair is not raised already."""
-    if ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_WRONG_ADDON) is not None:
+def report_wrong_addon(
+    hass: HomeAssistant, instance: Instance, configured: str, other: str
+) -> None:
+    """One warning line and the instance's repair, only when it is not raised already."""
+    issue_id = instance.scoped(ISSUE_WRONG_ADDON)
+    if ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None:
         return
     LOGGER.warning(
-        "Ignored a Hearth Brain discovery from another add-on (%s); the integration stays "
-        "connected to %s",
+        "Ignored a %s discovery from another add-on (%s); the integration stays connected to %s",
+        instance.label,
         other,
         configured,
     )
     ir.async_create_issue(
         hass,
         DOMAIN,
-        ISSUE_WRONG_ADDON,
+        issue_id,
         is_fixable=False,
         is_persistent=False,
         severity=ir.IssueSeverity.WARNING,
-        translation_key=ISSUE_WRONG_ADDON,
+        translation_key=issue_id,
         translation_placeholders={"configured": configured, "other": other},
     )
 
@@ -183,10 +193,13 @@ class HearthBrainConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="invalid_discovery_info")
         register_secret(discovered.connection.secret)
         self._discovered = discovered
-        # One brain per Home Assistant. Not raised on progress: a flow already waiting for its
+        # One brain per instance. Not raised on progress: a flow already waiting for its
         # confirm is updated instead (is_matching).
-        await self.async_set_unique_id(DOMAIN, raise_on_progress=False)
-        entry = self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, DOMAIN)
+        instance = discovered.instance
+        await self.async_set_unique_id(instance.unique_id, raise_on_progress=False)
+        entry = self.hass.config_entries.async_entry_for_domain_unique_id(
+            DOMAIN, instance.unique_id
+        )
         if entry is not None:
             if entry.source == SOURCE_IGNORE:
                 return self.async_abort(reason="already_configured")
@@ -194,7 +207,7 @@ class HearthBrainConfigFlow(ConfigFlow, domain=DOMAIN):
             if configured != discovered.slug:
                 # Another add-on: never re-point the entry (the proxy carries the password).
                 report_wrong_addon(
-                    self.hass, str(configured or "an unknown add-on"), discovered.slug
+                    self.hass, instance, str(configured or "an unknown add-on"), discovered.slug
                 )
                 return self.async_abort(reason="wrong_addon")
             # The same add-on (a rotated secret): update, reload, abort; no confirm.
@@ -203,7 +216,10 @@ class HearthBrainConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="already_in_progress")
         # The Supervisor's own name and slug for the add-on (never the payload's), so the owner
         # sees which add-on asks to connect before confirming.
-        self._placeholders = {"name": discovery_info.name or NAME, "slug": discovered.slug}
+        self._placeholders = {
+            "name": discovery_info.name or instance.label,
+            "slug": discovered.slug,
+        }
         self.context["title_placeholders"] = self._placeholders
         return await self.async_step_hassio_confirm()
 
@@ -223,7 +239,7 @@ class HearthBrainConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None and self._discovered is not None:
-            errors = await _check(self.hass, self._discovered.connection)
+            errors = await _check(self.hass, self._discovered)
             if not errors:
                 return self._create_entry(self._discovered)
         self._set_confirm_only()
@@ -241,21 +257,35 @@ class HearthBrainConfigFlow(ConfigFlow, domain=DOMAIN):
                 "its views until someone is added in the integration's options"
             )
         return self.async_create_entry(
-            title=NAME,
+            title=discovered.instance.label,
             data=discovered.entry_data(),
             options={CONF_ALLOWED_USERS: [] if user_id is None else [user_id]},
         )
 
 
-async def _check(hass: HomeAssistant, connection: BrainConnection) -> dict[str, str]:
-    """Errors for the confirm form: the add-on must answer the snapshot with this secret."""
+async def _check(hass: HomeAssistant, discovered: Discovered) -> dict[str, str]:
+    """Errors for the confirm form: the add-on must answer with this secret.
+
+    A 0.3 brain answers `/v1/brain`, whose role must be the slug's instance. A 0.2.x brain has
+    no `/v1/brain` (404) and must answer the snapshot instead.
+    """
     try:
         # Setup is not the runtime: a refused secret here is a form error, not a repair.
-        client = BrainClient(hass, connection, track_secret_mismatch=False)
-        reply = await client.request("GET", SNAPSHOT_PATH)
+        client = BrainClient(
+            hass,
+            discovered.connection,
+            instance=discovered.instance,
+            track_secret_mismatch=False,
+        )
+        reply = await client.request("GET", BRAIN_PATH)
         if reply.status == 200:
-            reply.json_object()
-            return {}
+            role = reply.json_object().get("role")
+            return {} if role == discovered.instance.value else {"base": "wrong_role"}
+        if reply.status == 404:
+            reply = await client.request("GET", SNAPSHOT_PATH)
+            if reply.status == 200:
+                reply.json_object()
+                return {}
     except BrainSecretMismatch:
         return {"base": "invalid_auth"}
     except BrainUnreachable, BrainBadReply:

@@ -1,9 +1,14 @@
-"""Sensors: the waitlist, the session age, the day's counters and the brain's health."""
+"""Sensors: the waitlist, the session age, the day's counters and the brain's health.
+
+Each account (0.3) also has a status sensor (its sign-in health, with its line, run and
+counts) and a last-seen sensor (when its phone last called).
+"""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -17,10 +22,19 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
+from .accounts import Account
 from .const import HEALTH_STATES
 from .coordinator import HearthBrainConfigEntry, HearthBrainCoordinator
-from .entity import HearthBrainEntity
-from .snapshot import count_at, flag_at, session_age_minutes, text_at, value_at, waitlist_text
+from .entity import HearthBrainAccountEntity, HearthBrainEntity, track_accounts
+from .snapshot import (
+    count_at,
+    flag_at,
+    session_age_minutes,
+    text_at,
+    time_at,
+    value_at,
+    waitlist_text,
+)
 
 # The coordinator does the polling; entities never update on their own.
 PARALLEL_UPDATES = 0
@@ -121,6 +135,54 @@ SENSORS: tuple[HearthBrainSensorDescription, ...] = (
 )
 
 
+def _account_health(summary: Mapping[str, Any]) -> str | None:
+    health = text_at(summary, "status", "health")
+    return health if health in HEALTH_STATES else None
+
+
+def _account_attributes(summary: Mapping[str, Any]) -> dict[str, StateType]:
+    phones = value_at(summary, "phones")
+    return {
+        "state": text_at(summary, "state"),
+        "test": flag_at(summary, "test"),
+        "in_line": flag_at(summary, "status", "inLine"),
+        "charging": flag_at(summary, "status", "charging"),
+        "auto_on": flag_at(summary, "status", "autoOn"),
+        "watch_only": flag_at(summary, "status", "watchOnly"),
+        "phones": len(phones) if isinstance(phones, list) else None,
+        "requests_today": count_at(summary, "counts", "today", "requests"),
+        "failed_today": count_at(summary, "counts", "today", "failed"),
+        "dropped_today": count_at(summary, "counts", "today", "dropped"),
+        "sign_ins_today": count_at(summary, "counts", "today", "signIns"),
+    }
+
+
+@dataclass(frozen=True, kw_only=True)
+class HearthBrainAccountSensorDescription(SensorEntityDescription):
+    """An account sensor and how it reads its state from the account's summary."""
+
+    value: Callable[[Mapping[str, Any]], StateType | datetime]
+    attributes: Callable[[Mapping[str, Any]], dict[str, StateType]] | None = None
+
+
+ACCOUNT_SENSORS: tuple[HearthBrainAccountSensorDescription, ...] = (
+    HearthBrainAccountSensorDescription(
+        key="account_status",
+        translation_key="account_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(HEALTH_STATES),
+        value=_account_health,
+        attributes=_account_attributes,
+    ),
+    HearthBrainAccountSensorDescription(
+        key="last_seen",
+        translation_key="last_seen",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value=lambda summary: time_at(summary, "lastSeenAt"),
+    ),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: HearthBrainConfigEntry,
@@ -128,6 +190,14 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities(HearthBrainSensor(coordinator, description) for description in SENSORS)
+    track_accounts(entry, _account_sensors, async_add_entities)
+
+
+def _account_sensors(coordinator: HearthBrainCoordinator, account: Account) -> list[SensorEntity]:
+    return [
+        HearthBrainAccountSensor(coordinator, account, description)
+        for description in ACCOUNT_SENSORS
+    ]
 
 
 class HearthBrainSensor(HearthBrainEntity, SensorEntity):
@@ -149,3 +219,27 @@ class HearthBrainSensor(HearthBrainEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, StateType] | None:
         attributes = self.entity_description.attributes
         return None if attributes is None else attributes(self.snapshot)
+
+
+class HearthBrainAccountSensor(HearthBrainAccountEntity, SensorEntity):
+    """One value of one account's summary."""
+
+    entity_description: HearthBrainAccountSensorDescription
+
+    def __init__(
+        self,
+        coordinator: HearthBrainCoordinator,
+        account: Account,
+        description: HearthBrainAccountSensorDescription,
+    ) -> None:
+        super().__init__(coordinator, account, description.key)
+        self.entity_description = description
+
+    @property
+    def native_value(self) -> StateType | datetime:
+        return self.entity_description.value(self.summary)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, StateType] | None:
+        attributes = self.entity_description.attributes
+        return None if attributes is None else attributes(self.summary)

@@ -1,0 +1,334 @@
+"""The phone routes: `/api/hearth_brain/{instance}/phone/…` (ruling M1)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from homeassistant.auth.models import User
+from homeassistant.core import HomeAssistant
+from multidict import CIMultiDict
+
+from .helpers import (
+    BASE,
+    HOST,
+    INSTALL_ID,
+    MAIN_ID,
+    SANDBOX_BASE,
+    SANDBOX_HOST,
+    SANDBOX_SECRET,
+    SECRET,
+    AiohttpClientMocker,
+    assert_never_logged,
+    bearer_of,
+    calls_to,
+    setup_both,
+    wire,
+    wire_bytes,
+)
+
+# (method, phone route, brain path, body)
+PHONE_ROUTES: list[tuple[str, str, str, Any]] = [
+    ("get", "snapshot", "/v1/phone/snapshot", None),
+    ("get", "requests", "/v1/phone/requests", None),
+    ("post", "command", "/v1/phone/command", wire("request-phone-watch-only-off")),
+    ("post", "credentials", "/v1/phone/credentials", wire("request-credentials")),
+    ("delete", "credentials", "/v1/phone/credentials", None),
+    ("get", "locations", "/v1/phone/locations", None),
+    ("put", "settings", "/v1/phone/settings", wire("request-phone-settings")),
+    ("post", "push", "/v1/phone/push/register", {"deviceId": INSTALL_ID}),
+    ("get", "link", "/v1/phone/link", None),
+    ("post", "link", "/v1/phone/link", wire("request-phone-link-create")),
+    ("delete", "link", "/v1/phone/link", None),
+]
+PHONE = {"X-Hearth-Install": INSTALL_ID}
+
+
+def mock_phone_routes(mock: AiohttpClientMocker, base: str, status: int = 200) -> None:
+    # The credentials views read the install's link first.
+    mock.get(f"{base}/v1/phone/link", status=status, json=wire("phone-link-bound"))
+    for method, _, brain_path, _ in PHONE_ROUTES:
+        mock.request(method, f"{base}{brain_path}", status=status, json={})
+
+
+async def call(
+    client: Any, method: str, path: str, body: Any, headers: dict[str, str] | None = None
+) -> Any:
+    kwargs: dict[str, Any] = {"headers": PHONE if headers is None else headers}
+    if body is not None:
+        kwargs["json"] = body
+    return await getattr(client, method)(path, **kwargs)
+
+
+def hearth_headers(upstream_call: tuple[Any, ...]) -> dict[str, str]:
+    headers = upstream_call[3] or {}
+    return {k: v for k, v in headers.items() if k.lower().startswith("x-hearth-")}
+
+
+@pytest.fixture
+async def both(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> AiohttpClientMocker:
+    await setup_both(hass, aioclient_mock, [hass_admin_user.id], [hass_admin_user.id])
+    return aioclient_mock
+
+
+async def test_every_phone_route_reaches_its_own_instance(
+    hass: HomeAssistant, hass_client: Any, hass_admin_user: User, both: AiohttpClientMocker
+) -> None:
+    mock_phone_routes(both, BASE)
+    mock_phone_routes(both, SANDBOX_BASE)
+    client = await hass_client()
+
+    for instance, host, secret, other in (
+        ("production", HOST, SECRET, SANDBOX_HOST),
+        ("sandbox", SANDBOX_HOST, SANDBOX_SECRET, HOST),
+    ):
+        for method, route, brain_path, body in PHONE_ROUTES:
+            both.mock_calls.clear()
+            path = f"/api/hearth_brain/{instance}/phone/{route}"
+            response = await call(client, method, path, body)
+            await hass.async_block_till_done()
+            assert response.status == 200, (instance, method, route)
+            mine = calls_to(both, host)
+            forwarded = [c for c in mine if c[1].path == brain_path and c[0].lower() == method]
+            assert len(forwarded) == 1, (instance, method, route)
+            assert all(bearer_of(c) == f"Bearer {secret}" for c in mine)
+            assert hearth_headers(forwarded[0]) == {
+                "X-Hearth-Install": INSTALL_ID,
+                "X-Hearth-User": hass_admin_user.id,
+            }
+            assert calls_to(both, other) == []
+
+
+async def test_the_query_keys_are_todays_allowlists(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    mock_phone_routes(both, BASE)
+    client = await hass_client()
+
+    for route, query, kept in (
+        ("snapshot", {"client": "iphone", "x": "y"}, {"client": "iphone"}),
+        (
+            "requests",
+            {"filter": "failed", "limit": "5", "accountId": "acc_X"},
+            {"filter": "failed", "limit": "5"},
+        ),
+        ("locations", {"lat": "1", "lon": "2", "installId": INSTALL_ID}, {"lat": "1", "lon": "2"}),
+    ):
+        both.mock_calls.clear()
+        response = await client.get(
+            f"/api/hearth_brain/production/phone/{route}", params=query, headers=PHONE
+        )
+        assert response.status == 200
+        assert dict(both.mock_calls[0][1].query) == kept
+
+
+async def test_a_spoofed_install_header_is_stripped(
+    hass: HomeAssistant, hass_client: Any, hass_admin_user: User, both: AiohttpClientMocker
+) -> None:
+    """spoofedInstallHeaderStripped: only the integration's own X-Hearth-* reach the brain."""
+    mock_phone_routes(both, BASE)
+    client = await hass_client()
+    spoofed = {
+        "X-Hearth-Install": INSTALL_ID.upper(),
+        "X-Hearth-User": "someone-else",
+        "X-Hearth-Account": MAIN_ID,
+        "x-hearth-role": "production",
+    }
+
+    response = await client.get("/api/hearth_brain/production/phone/snapshot", headers=spoofed)
+
+    assert response.status == 200
+    upstream = both.mock_calls[0]
+    # The install id is the caller's (validated, in lowercase); the user is the signed-in one.
+    assert hearth_headers(upstream) == {
+        "X-Hearth-Install": INSTALL_ID,
+        "X-Hearth-User": hass_admin_user.id,
+    }
+    assert set(upstream[3]) == {"Authorization", "Accept", "X-Hearth-Install", "X-Hearth-User"}
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"X-Hearth-Install": ""},
+        {"X-Hearth-Install": "not-a-uuid"},
+        {"X-Hearth-Install": INSTALL_ID.replace("-", "")},
+        {"X-Hearth-Install": f"{{{INSTALL_ID}}}"},
+        {"X-Hearth-Install": f"urn:uuid:{INSTALL_ID}"},
+        {"X-Hearth-Install": f"{INSTALL_ID}\x00"},
+        {"X-Hearth-Install": INSTALL_ID[:-1] + "g"},
+    ],
+)
+async def test_a_bad_install_id_is_400(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker, headers: dict[str, str]
+) -> None:
+    """badInstallIdIs400: nothing is forwarded without exactly one valid install id."""
+    mock_phone_routes(both, BASE)
+    client = await hass_client()
+
+    for method, route, _, body in PHONE_ROUTES:
+        path = f"/api/hearth_brain/production/phone/{route}"
+        try:
+            response = await call(client, method, path, body, headers)
+        except ValueError:
+            # aiohttp itself refuses to send a header with a NUL in it.
+            continue
+        assert response.status == 400, (method, route)
+        assert await response.json() == {
+            "error": "X-Hearth-Install must be the app's install id (a UUID)"
+        }
+    assert both.mock_calls == []
+
+
+async def test_two_install_headers_are_400(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    client = await hass_client()
+    headers = CIMultiDict([("X-Hearth-Install", INSTALL_ID), ("X-Hearth-Install", INSTALL_ID)])
+
+    response = await client.get("/api/hearth_brain/production/phone/snapshot", headers=headers)
+
+    assert response.status == 400
+    assert both.mock_calls == []
+
+
+async def test_a_brain_too_old_for_the_phone_routes_is_501(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    """brainTooOldOnPhoneRoute: a 0.2.x brain's 404 tells the app to use the legacy routes."""
+    for method, _, brain_path, _ in PHONE_ROUTES:
+        both.request(method, f"{BASE}{brain_path}", status=404, text="")
+    both.get(f"{BASE}/v1/phone/link", status=404, text="")
+    client = await hass_client()
+
+    for method, route, _, body in PHONE_ROUTES:
+        both.mock_calls.clear()
+        path = f"/api/hearth_brain/production/phone/{route}"
+        response = await call(client, method, path, body)
+        assert response.status == 501, (method, route)
+        assert await response.json() == wire("error-brain-too-old")
+        # A credentials save is never forwarded to a brain that cannot place it.
+        if route == "credentials" and method == "post":
+            assert [c[1].path for c in both.mock_calls] == ["/v1/phone/link"]
+
+
+@pytest.mark.parametrize(
+    ("status", "fixture"),
+    [(409, "error-not-bound"), (409, "error-account-bound"), (409, "error-accounts-full")],
+)
+async def test_the_brains_phone_refusals_pass_through(
+    hass: HomeAssistant,
+    hass_client: Any,
+    both: AiohttpClientMocker,
+    status: int,
+    fixture: str,
+) -> None:
+    both.post(f"{BASE}/v1/phone/link", status=status, json=wire(fixture))
+    client = await hass_client()
+
+    response = await client.post(
+        "/api/hearth_brain/production/phone/link",
+        data=wire_bytes("request-phone-link-pick"),
+        headers={**PHONE, "Content-Type": "application/json"},
+    )
+
+    assert response.status == status
+    assert await response.json() == wire(fixture)
+
+
+@pytest.mark.parametrize("fixture", ["phone-link-bound", "phone-link-unbound"])
+async def test_the_link_passes_through(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker, fixture: str
+) -> None:
+    both.get(f"{BASE}/v1/phone/link", json=wire(fixture))
+    client = await hass_client()
+
+    response = await client.get("/api/hearth_brain/production/phone/link", headers=PHONE)
+
+    assert response.status == 200
+    assert await response.json() == wire(fixture)
+
+
+async def test_a_link_body_is_forwarded_byte_for_byte_and_refreshes(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    both.post(f"{BASE}/v1/phone/link", json=wire("phone-link-bound"))
+    client = await hass_client()
+    body = wire_bytes("request-phone-link-create")
+
+    response = await client.post(
+        "/api/hearth_brain/production/phone/link",
+        data=body,
+        headers={**PHONE, "Content-Type": "application/json"},
+    )
+    await hass.async_block_till_done()
+
+    assert response.status == 200
+    posts = [c for c in both.mock_calls if c[1].path == "/v1/phone/link"]
+    assert posts[0][2] == body
+    # The new binding shows at once: the instance's brain was polled again.
+    assert [c for c in calls_to(both, HOST) if c[1].path == "/v1/accounts"]
+
+
+async def test_not_allowlisted_is_403_before_the_install_check(
+    hass: HomeAssistant,
+    hass_client: Any,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    await setup_both(hass, aioclient_mock, [hass_admin_user.id], ["someone-else"])
+    client = await hass_client()
+
+    for method, route, _, body in PHONE_ROUTES:
+        path = f"/api/hearth_brain/sandbox/phone/{route}"
+        response = await call(client, method, path, body, {})
+        assert response.status == 403, (method, route)
+    assert aioclient_mock.mock_calls == []
+
+
+async def test_phone_routes_require_home_assistant_auth(
+    hass: HomeAssistant, hass_client_no_auth: Any, both: AiohttpClientMocker
+) -> None:
+    client = await hass_client_no_auth()
+
+    for method, route, _, body in PHONE_ROUTES:
+        response = await call(client, method, f"/api/hearth_brain/production/phone/{route}", body)
+        assert response.status == 401, (method, route)
+    assert both.mock_calls == []
+
+
+async def test_there_is_no_unprefixed_phone_route(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    client = await hass_client()
+
+    for path in ("/api/hearth_brain/phone/snapshot", "/api/hearth_brain/staging/phone/link"):
+        response = await client.get(path, headers=PHONE)
+        assert response.status == 404, path
+    assert both.mock_calls == []
+
+
+async def test_the_install_id_and_user_are_never_logged(
+    hass: HomeAssistant,
+    hass_client: Any,
+    hass_admin_user: User,
+    both: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = await hass_client()
+    for outcome in (
+        {"status": 200, "json": {}},
+        {"status": 404, "text": ""},
+        {"exc": TimeoutError()},
+    ):
+        for method, route, brain_path, body in PHONE_ROUTES:
+            both.clear_requests()
+            both.get(f"{BASE}/v1/phone/link", **outcome)
+            both.request(method, f"{BASE}{brain_path}", **outcome)
+            await call(client, method, f"/api/hearth_brain/production/phone/{route}", body)
+            await hass.async_block_till_done()
+
+    assert_never_logged(caplog, INSTALL_ID, INSTALL_ID.upper(), hass_admin_user.id, SECRET)

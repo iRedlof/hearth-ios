@@ -1,0 +1,292 @@
+"""0.3: one device per account, the "Hearth Brain" entities on the first-bound account."""
+
+from __future__ import annotations
+
+import copy
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.auth.models import User
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+
+from custom_components.hearth_brain.accounts import first_bound, parse_accounts
+from custom_components.hearth_brain.const import DOMAIN
+from custom_components.hearth_brain.instances import Instance
+
+from .helpers import (
+    BASE,
+    FRIEND_ID,
+    MAIN_ID,
+    NO_ACCOUNTS,
+    SANDBOX_BASE,
+    AiohttpClientMocker,
+    MockConfigEntry,
+    async_fire_time_changed,
+    make_entry,
+    mock_multi_brain,
+    setup_entry,
+    snapshot,
+    wire,
+)
+
+POLL = timedelta(seconds=15)
+SNAPSHOTS = {MAIN_ID: snapshot(health="retrying"), FRIEND_ID: snapshot(health="noCredentials")}
+
+
+async def set_up(
+    hass: HomeAssistant,
+    user: User,
+    mock: AiohttpClientMocker,
+    instance: Instance = Instance.PRODUCTION,
+    **kwargs: Any,
+) -> MockConfigEntry:
+    kwargs.setdefault("snapshots", SNAPSHOTS)
+    mock_multi_brain(mock, instance, **kwargs)
+    entry = make_entry([user.id], instance=instance)
+    await setup_entry(hass, entry)
+    return entry
+
+
+async def poll(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock: AiohttpClientMocker,
+    instance: Instance = Instance.PRODUCTION,
+    **kwargs: Any,
+) -> None:
+    mock.clear_requests()
+    kwargs.setdefault("snapshots", SNAPSHOTS)
+    mock_multi_brain(mock, instance, **kwargs)
+    freezer.tick(POLL)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+
+def entity_of(hass: HomeAssistant, entry: MockConfigEntry, account_id: str, key: str) -> Any:
+    registry = er.async_get(hass)
+    domain = "binary_sensor" if key == "paused" else "sensor"
+    entity_id = registry.async_get_entity_id(domain, DOMAIN, f"{entry.entry_id}_{account_id}_{key}")
+    return None if entity_id is None else hass.states.get(entity_id)
+
+
+def device_of(hass: HomeAssistant, entry: MockConfigEntry, identifier: str) -> Any:
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    return next((d for d in devices if (DOMAIN, identifier) in d.identifiers), None)
+
+
+def account_device(hass: HomeAssistant, entry: MockConfigEntry, account_id: str) -> Any:
+    return device_of(hass, entry, f"{entry.entry_id}_{account_id}")
+
+
+async def test_each_account_has_its_own_device(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    entry = await set_up(hass, hass_admin_user, aioclient_mock)
+
+    main = account_device(hass, entry, MAIN_ID)
+    friend = account_device(hass, entry, FRIEND_ID)
+    assert main.name == "production · Main"
+    assert friend.name == "production · Friend"
+    assert device_of(hass, entry, entry.entry_id).name == "Hearth Brain"
+
+    status = entity_of(hass, entry, MAIN_ID, "account_status")
+    assert status.state == "signedIn"
+    assert status.attributes["friendly_name"] == "production · Main Status"
+    assert {k: status.attributes[k] for k in ("in_line", "auto_on", "watch_only", "phones")} == {
+        "in_line": True,
+        "auto_on": True,
+        "watch_only": True,
+        "phones": 2,
+    }
+    assert status.attributes["requests_today"] == 6
+    assert status.attributes["sign_ins_today"] == 1
+    assert status.attributes["state"] == "active"
+    assert status.attributes["test"] is False
+    assert entity_of(hass, entry, FRIEND_ID, "account_status").state == STATE_UNKNOWN
+    assert entity_of(hass, entry, MAIN_ID, "last_seen").state == "2026-12-08T16:55:00+00:00"
+    assert entity_of(hass, entry, FRIEND_ID, "last_seen").state == STATE_UNKNOWN
+    assert entity_of(hass, entry, MAIN_ID, "paused").state == STATE_OFF
+    assert entity_of(hass, entry, FRIEND_ID, "paused").state == STATE_ON
+
+
+async def test_the_brain_entities_follow_the_first_bound_account(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await set_up(hass, hass_admin_user, aioclient_mock)
+
+    # Main is bound (Friend has no phone): the legacy entities show Main's snapshot.
+    assert hass.states.get("sensor.hearth_brain_health").state == "retrying"  # type: ignore[union-attr]
+    assert hass.states.get("sensor.hearth_brain_waitlist").state == "#2 in line"  # type: ignore[union-attr]
+
+
+async def test_without_a_bound_account_the_brain_entities_are_unavailable(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A fresh sandbox: the entry loads (it is not a failed poll); nothing to show yet."""
+    entry = await set_up(
+        hass, hass_admin_user, aioclient_mock, Instance.SANDBOX, accounts=NO_ACCOUNTS
+    )
+
+    assert entry.state is ConfigEntryState.LOADED
+    state = hass.states.get("sensor.hearth_brain_sandbox_health")
+    assert state is not None
+    assert state.state == STATE_UNAVAILABLE
+    service = device_of(hass, entry, entry.entry_id)
+    assert service.name == "Hearth Brain sandbox"
+
+
+async def test_accounts_come_rename_and_go(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    only_main = {"accounts": [wire("accounts")["accounts"][0]]}
+    entry = await set_up(hass, hass_admin_user, aioclient_mock, accounts=only_main)
+    assert account_device(hass, entry, FRIEND_ID) is None
+
+    # Friend appears.
+    await poll(hass, freezer, aioclient_mock)
+    assert entity_of(hass, entry, FRIEND_ID, "paused").state == STATE_ON
+
+    # Main is renamed.
+    renamed = wire("accounts")
+    renamed["accounts"][0]["nickname"] = "Main car"
+    await poll(hass, freezer, aioclient_mock, accounts=renamed)
+    assert account_device(hass, entry, MAIN_ID).name == "production · Main car"
+
+    # Friend is removed: its device and entities go; Main's stay.
+    await poll(hass, freezer, aioclient_mock, accounts=only_main)
+    assert account_device(hass, entry, FRIEND_ID) is None
+    assert entity_of(hass, entry, FRIEND_ID, "paused") is None
+    assert entity_of(hass, entry, MAIN_ID, "paused").state == STATE_OFF
+    assert account_device(hass, entry, MAIN_ID) is not None
+
+
+async def test_an_account_snapshot_that_fails_leaves_only_that_account_without_one(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    entry = await set_up(hass, hass_admin_user, aioclient_mock)
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(
+        f"{BASE}/v1/accounts/{MAIN_ID}/snapshot", status=423, json={"error": "paused"}
+    )
+    mock_multi_brain(aioclient_mock, snapshots={FRIEND_ID: snapshot()})
+    freezer.tick(POLL)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    assert entry.runtime_data.last_update_success
+    # The first-bound account's snapshot is missing: the brain entities have nothing to show.
+    assert hass.states.get("sensor.hearth_brain_health").state == STATE_UNAVAILABLE  # type: ignore[union-attr]
+    assert entity_of(hass, entry, MAIN_ID, "account_status").state == "signedIn"
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{BASE}/v1/accounts/{MAIN_ID}/snapshot", text="not json")
+    mock_multi_brain(aioclient_mock, snapshots={FRIEND_ID: snapshot()})
+    freezer.tick(POLL)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.last_update_success
+    assert MAIN_ID not in entry.runtime_data.data.snapshots
+    assert FRIEND_ID in entry.runtime_data.data.snapshots
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        {"brain": {"status": 500, "json": {}}},
+        {"accounts": {"status": 503, "json": {"error": "brain starting"}}},
+        {"accounts": {"status": 200, "text": "not json"}},
+    ],
+)
+async def test_a_failed_brain_or_accounts_poll_makes_everything_unavailable(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    failure: dict[str, Any],
+) -> None:
+    entry = await set_up(hass, hass_admin_user, aioclient_mock)
+
+    aioclient_mock.clear_requests()
+    base = "http://a0d7b954-hearth-brain:8099"
+    if "brain" in failure:
+        aioclient_mock.get(f"{base}/v1/brain", **failure["brain"])
+    else:
+        aioclient_mock.get(f"{base}/v1/brain", json=wire("brain"))
+        aioclient_mock.get(f"{base}/v1/accounts", **failure["accounts"])
+    freezer.tick(POLL)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    assert not entry.runtime_data.last_update_success
+    assert entity_of(hass, entry, MAIN_ID, "account_status").state == STATE_UNAVAILABLE
+    assert hass.states.get("sensor.hearth_brain_health").state == STATE_UNAVAILABLE  # type: ignore[union-attr]
+
+
+async def test_the_sandbox_accounts_are_named_for_the_sandbox(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    test_account = copy.deepcopy(wire("accounts")["accounts"][0])
+    test_account["nickname"] = "Test"
+    test_account["test"] = True
+    entry = await set_up(
+        hass,
+        hass_admin_user,
+        aioclient_mock,
+        Instance.SANDBOX,
+        accounts={"accounts": [test_account]},
+    )
+
+    assert account_device(hass, entry, MAIN_ID).name == "sandbox · Test"
+    assert entity_of(hass, entry, MAIN_ID, "account_status").attributes["test"] is True
+    assert SANDBOX_BASE  # the sandbox brain answered every poll
+
+
+def test_parse_accounts_keeps_only_valid_ids() -> None:
+    main = wire("accounts")["accounts"][0]
+    body = {
+        "accounts": [
+            main,
+            {**main, "id": "acc_bad"},
+            "not a summary",
+            {**main, "nickname": "again"},
+            {**main, "id": FRIEND_ID, "nickname": "  ", "phones": "none"},
+        ]
+    }
+
+    accounts = parse_accounts(body)
+
+    assert [a.id for a in accounts] == [MAIN_ID, FRIEND_ID]
+    assert accounts[0].nickname == "Main"
+    assert accounts[1].nickname == FRIEND_ID
+    assert accounts[1].first_bound_at is None
+    assert parse_accounts({"accounts": "x"}) == ()
+    assert parse_accounts({}) == ()
+
+
+def test_first_bound_is_the_oldest_binding() -> None:
+    main, friend = copy.deepcopy(wire("accounts")["accounts"])
+    friend["phones"] = [
+        {"appVersion": None, "deviceModel": None, "boundAt": "2026-11-30T10:00:00-08:00"},
+        {"appVersion": None, "deviceModel": None, "boundAt": "not a time"},
+        "not a phone",
+    ]
+
+    accounts = parse_accounts({"accounts": [main, friend]})
+
+    first = first_bound(accounts)
+    assert first is not None
+    assert first.id == FRIEND_ID
+    assert first_bound(parse_accounts({"accounts": [wire("accounts")["accounts"][1]]})) is None
