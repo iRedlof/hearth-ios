@@ -7,6 +7,18 @@ enum CpLiveIsland {
     static let orange = Color(argb: BeaconTone.orange.fillARGB)
     static let ink = Color.white
     static let soft = Color.white.opacity(0.62)
+
+    // The expanded island is a rounded shape (about a 44 pt corner) as tall as its content, so the
+    // regions' outer lines sit where its corners curve. These insets, on top of ActivityKit's own
+    // margins, keep every glyph inside that curve (HIG: content stays in the island's safe area).
+    /// Leading and trailing, beside the top corners: the word, the mark and the "Checked" stamp.
+    static let cornerInset: CGFloat = 12
+    /// The bottom region's sides: its last line sits in the bottom corners, which curve deepest.
+    static let bottomCornerInset: CGFloat = 16
+    /// Under the bottom region's last line, lifting it out of the bottom corners' curve.
+    static let bottomLift: CGFloat = 4
+    /// How far a one-line label may shrink before it truncates (it is never pushed out of its region).
+    static let lineShrink: CGFloat = 0.7
 }
 
 /// ChargePoint's mark in its orange.
@@ -133,7 +145,9 @@ struct CpLiveExpandedLeading: View {
             .font(.system(size: Self.heroSize, weight: .heavy)).monospacedDigit().tracking(PanelMetrics.heroTracking)
             .foregroundStyle(CpLiveIsland.orange).lineLimit(1).minimumScaleFactor(0.7)
         }
-        .padding(.leading, 4)
+        // Take the region's width (never more), so a long line shrinks inside it.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, CpLiveIsland.cornerInset)
     }
     static let heroSize: CGFloat = 30
 }
@@ -156,7 +170,8 @@ struct CpLiveExpandedTrailing: View {
                     .foregroundStyle(CpLiveIsland.orange).lineLimit(1).minimumScaleFactor(0.7)
             }
         }
-        .padding(.trailing, 4)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.trailing, CpLiveIsland.cornerInset)
     }
 }
 
@@ -173,14 +188,18 @@ struct CpLiveExpandedBottom: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
+                // The lead (what the clock is for, the snooze note) keeps its width first; the site
+                // beside it shrinks and truncates before the lead loses a word.
                 Text(lead).font(.system(size: 13, weight: .semibold)).foregroundStyle(CpLiveIsland.ink)
-                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .lineLimit(1).minimumScaleFactor(CpLiveIsland.lineShrink).layoutPriority(1)
                 Spacer(minLength: 4)
                 Text(content.phase == .inLine ? content.site : content.bodyDetail ?? content.site).font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(CpLiveIsland.soft).lineLimit(1).minimumScaleFactor(0.8)
+                    .foregroundStyle(CpLiveIsland.soft).lineLimit(1).minimumScaleFactor(CpLiveIsland.lineShrink)
             }
             if !content.keys.isEmpty { CpLiveKeyRow(content: content) }
         }
-        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, CpLiveIsland.bottomCornerInset)
+        .padding(.bottom, CpLiveIsland.bottomLift)
     }
 }
