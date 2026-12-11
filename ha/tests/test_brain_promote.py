@@ -377,7 +377,9 @@ def change(repo: Path, rel: str, text: str = "change\n") -> None:
         "ha/hearth_brain/rootfs/usr/local/bin/hearth-brain-start",
     ],
 )
-def test_guard_fails_an_image_change_under_a_published_version(repo: Path, fake_bin: Path, rel: str) -> None:
+def test_guard_fails_an_image_change_under_a_published_version(
+    repo: Path, fake_bin: Path, rel: str
+) -> None:
     change(repo, rel)
 
     result = run(repo, fake_bin, "--guard-version", "main", registry="ok")
@@ -422,7 +424,9 @@ def test_guard_ignores_what_is_not_in_the_image(repo: Path, fake_bin: Path, rel:
 
 
 @pytest.mark.parametrize("registry", ["error", "down"])
-def test_guard_fails_closed_when_ghcr_cannot_tell(repo: Path, fake_bin: Path, registry: str) -> None:
+def test_guard_fails_closed_when_ghcr_cannot_tell(
+    repo: Path, fake_bin: Path, registry: str
+) -> None:
     change(repo, "brain/Sources/BrainCore/BrainVersion.swift")
 
     result = run(repo, fake_bin, "--guard-version", "main", registry=registry)
