@@ -210,19 +210,24 @@ import Testing
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let secrets = SecretRegistry()
-        let store = try await EventStore(path: dir.appendingPathComponent("brain.sqlite").path, timeZone: losAngeles,
-                                         secrets: { await secrets.all() })
-        let config = BrainRuntimeConfig(dataDirectory: dir, timeZone: losAngeles, clockSync: ManualClockSync(false),
+        let config = BrainRuntimeConfig(timeZone: losAngeles, clockSync: ManualClockSync(false),
                                         logSink: LogCapture().sink)
+        let record = AccountRecord(id: harnessAccount, nickname: "Main", test: false, state: .active, bindings: [],
+                                   createdAt: t0, lastSeenAt: nil)
 
         let synced = try await withCpHTTP { http in
-            let runtime = BrainRuntime.production(
-                store: store, credentials: CredentialStore(path: dir.appendingPathComponent("credentials.json"), secrets: secrets),
-                udid: StubAccount.udid, secrets: secrets, http: http, config: config)
-            return await runtime.snapshot().clockSynced
+            let master = try MasterKey.loadOrCreate(at: dir.appendingPathComponent(MasterKey.fileName))
+            let factory = AccountHost.productionFactory(role: .production, gate: StubGate(), http: http,
+                                                        secrets: secrets, keyDirectory: dir, master: master,
+                                                        config: config)
+            let unit = try await factory(record, dir.appendingPathComponent("accounts/\(harnessAccount.rawValue)"),
+                                         PauseSwitch())
+            return await unit.runtime.snapshot().clockSynced
         }
 
         #expect(synced == false)
+        #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent(
+            "accounts/\(harnessAccount.rawValue)/device.json").path), "each account has its own udid")
     }
 
     @Test func snapshotCarriesTheDashboardShape() async throws {

@@ -79,7 +79,7 @@ enum CpBrainPlugRefresh {
                 defaults?.removeObject(forKey: legacyAskedKey)
             },
             send: {
-                let result = await CpBrainPlugCheck.send(calls: CpBrainCommandCalls(HaClient(config), deviceId: CpPushIdentity.installId))
+                let result = await CpBrainPlugCheck.send(calls: CpBrainCommands.calls(config))
                 logger.notice("checkPlugs: \(result == .done ? "done" : "not done", privacy: .public)")
                 return result
             },

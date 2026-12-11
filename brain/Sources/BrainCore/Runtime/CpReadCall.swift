@@ -22,16 +22,99 @@ final class CpReplyTap: @unchecked Sendable {
     /// (`CpActionDelivery.neverLeft`).
     var started: Bool { lock.withLock { handedOver } }
 
+    /// Whether the gate or the pause refused the call before it left (`CallNotSent`).
+    var refused: Bool { lock.withLock { notSent } }
+    /// Until when the gate's hold refused it (`GateRefusal.held`); nil otherwise.
+    var refusedUntil: Date? { lock.withLock { heldUntil } }
+    private var notSent = false
+    private var heldUntil: Date?
+
     /// `base` with the reply recorded. `cookie`, when given, replaces the request's `Cookie`
-    /// header (an empty one removes it).
+    /// header (an empty one removes it). Every request is sent on the lane its work chose
+    /// (`CpLane.sending`). A call the gate or the account's pause refused (`CallNotSent`) never
+    /// left: it is not `started`.
     func wrapping(_ base: @escaping CpClient.Transport, cookie: String? = nil) -> CpClient.Transport {
         { [self] request in
             var sent = request
             if let cookie { sent.setValue(cookie.isEmpty ? nil : cookie, forHTTPHeaderField: "Cookie") }
             lock.withLock { handedOver = true }
-            let (data, response) = try await base(sent)
-            lock.withLock { recorded = (data, response) }
-            return (data, response)
+            do {
+                let (data, response) = try await CpLane.sending { try await base(sent) }
+                lock.withLock { recorded = (data, response) }
+                return (data, response)
+            } catch let refused as any CallNotSent {
+                lock.withLock {
+                    handedOver = false
+                    notSent = true
+                    if case .held(let until)? = refused as? GateRefusal { heldUntil = until }
+                }
+                throw refused
+            }
+        }
+    }
+}
+
+/// The gate lane of every ChargePoint call (spec §4): set by the work the call belongs to
+/// (`working`), and put in `GateLane.current` right at the send (`sending`), so the shared gate
+/// (`ChargePointGate.transport`) orders it. Work that names no lane sends on lane 4, the
+/// background, explicitly.
+enum CpLane {
+    /// The lane the running work chose; nil: none (the background).
+    @TaskLocal static var chosen: GateLane?
+    /// A test probe: true inside `sending`, so a stub transport can tell a call that went
+    /// through it from one that bypassed it.
+    @TaskLocal static var explicit = false
+
+    /// Runs `body` as work on `lane`: every call it makes is sent on that lane.
+    nonisolated(nonsending) static func working<T>(_ lane: GateLane,
+                                                   _ body: nonisolated(nonsending) () async throws -> T)
+        async rethrows -> T {
+        try await $chosen.withValue(lane, operation: body)
+    }
+
+    /// Runs one act's WHOLE flow (its preflight, the act, a re-sign-in it needs, its confirming
+    /// read, a stop's acknowledgement polls; or "Sign in now") as one `GateAct`, a new id each
+    /// time: during a DataDome hold the gate lets exactly one act per account per hold step through
+    /// (`ChargePointGate`). Nothing inside may start an unstructured `Task` that calls ChargePoint
+    /// (it would lose the act).
+    nonisolated(nonsending) static func act<T>(_ kind: GateAct.Kind,
+                                               _ body: nonisolated(nonsending) () async throws -> T)
+        async rethrows -> T {
+        try await GateAct.$current.withValue(GateAct(kind: kind), operation: body)
+    }
+
+    /// The gate's act kind of an acting command; nil for one that calls no action.
+    static func actKind(_ kind: BrainCommandKind) -> GateAct.Kind? {
+        switch kind {
+        case .accept: .accept
+        case .snooze: .snooze
+        case .rejoin: .unsnooze
+        case .still, .done: .answer
+        case .join: .join
+        case .leave: .leave
+        case .stop: .stop
+        case .signIn, .autoOn, .autoOff, .watchOnlyOn, .watchOnlyOff, .checkPlugs: nil
+        }
+    }
+
+    /// Sends one call: `GateLane.current` is the work's lane, or the background.
+    nonisolated(nonsending) static func sending<T>(_ body: nonisolated(nonsending) () async throws -> T)
+        async rethrows -> T {
+        try await GateLane.$current.withValue(chosen ?? .background) {
+            try await $explicit.withValue(true, operation: body)
+        }
+    }
+
+    /// Whether a sign-in on the current work is a background one (not for an owner's action).
+    static var background: Bool { (chosen ?? .background) >= .runRead }
+
+    /// The lane of an owner command's work (spec §4): offer-window acts first, then join, leave
+    /// and stop (with the sign-in they need); a plug check is background. Nil: no call.
+    static func of(_ kind: BrainCommandKind) -> GateLane {
+        switch kind {
+        case .accept, .snooze, .rejoin, .still, .done: .offerWindow
+        case .join, .leave, .stop, .signIn, .autoOn, .autoOff, .watchOnlyOn, .watchOnlyOff: .joinLeave
+        case .checkPlugs: .background
         }
     }
 }
@@ -40,7 +123,7 @@ final class CpReplyTap: @unchecked Sendable {
 ///
 /// These and `CpActionCall` are the only ChargePoint calls the runtime makes (besides the
 /// password sign-in and the public stations search). Every `CpActionCall` is gated by watch-only
-/// (`BrainRuntime.actsAllowed`), checked right before it is sent.
+/// (`AccountRuntime.actsAllowed`), checked right before it is sent.
 struct CpRead: Sendable {
     let host: CpHost
     /// The secret-free name stored in events and shown in request steps.
@@ -88,7 +171,8 @@ enum CpReadOutcome: Equatable, Sendable {
             default: return .refused(code: code)
             }
         }
-        if error is CancellationError || Task.isCancelled { return .cancelled }
+        // Refused before it left (the gate's hold, a paused account): no call to record.
+        if error is CancellationError || error is any CallNotSent || Task.isCancelled { return .cancelled }
         return .unreachable(reason: cpUnreachableReason(error))
     }
 

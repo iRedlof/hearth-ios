@@ -7,6 +7,8 @@
 # - `init` is `true`: Docker's init (tini) is PID 1 and forwards the Supervisor's SIGTERM to the
 #   brain, which drains within about 9 s, inside the Supervisor's 10 s stop timeout.
 name: "Hearth Brain"
+# Moves only in a promote commit (scripts/brain-promote.sh): CI refuses a version without a
+# sandbox pass record (ha/releases/README.md). New versions go to ha/hearth_brain_sandbox first.
 version: "0.2.16"
 slug: hearth_brain
 description: "Watches your ChargePoint waitlist for the Hearth app (watch-only)."
@@ -18,6 +20,11 @@ startup: services
 discovery:
   - hearth_brain
 hassio_api: true
+# The role is fixed here, never by a user option: `options` has no role key, and `legacy` stays
+# off, so no option is ever passed to the container as an environment variable. The brain treats
+# a missing or unknown role as sandbox (fails safe). ha/tests/test_addon_configs.py checks this.
+environment:
+  HEARTH_BRAIN_ROLE: production
 options:
   time_zone: "America/Los_Angeles"
   retention_days: 90
@@ -30,11 +37,14 @@ schema:
   log_level: "list(debug|info|warning|error)"
   active_read_seconds: "int(5,300)"
   deadline_read_seconds: "int(2,60)"
-# The ChargePoint password and session, the shared secret, the event database, the phones' push
-# tokens and the APNs key stay out of backups. signin.json (the sign-in attempt history behind the 5-per-hour lockout guard) and
-# device.json (the brain's stable device id) are kept in, so a restore cannot reset the guard
-# or make ChargePoint see a new device. settings.json (watch-only, location, accept mode, alerts)
-# and run.json (the brain's run) hold no secret and are kept in too (BrainSettingsTests checks).
+# Backups leave out every secret: the ChargePoint password and session, the shared secret, the
+# event database, the phones' push tokens and the APNs key, and from 0.3 each account's sealed
+# credentials, data key, session, push tokens and database, and the master key that wraps the data
+# keys. Kept in: signin.json (the sign-in attempt history behind the 5-per-hour lockout guard) and
+# device.json (the brain's stable device id), so a restore cannot reset the guard or make
+# ChargePoint see a new device; settings.json (watch-only, location, accept mode, alerts) and
+# run.json (the brain's run) hold no secret (BrainSettingsTests checks); and accounts.json and
+# gate.json hold no secret either. The globs match from the right, at any depth.
 backup_exclude:
   - "credentials.json"
   - "credentials.json.tmp-*"
@@ -45,3 +55,9 @@ backup_exclude:
   - "brain.sqlite*"
   - "push-tokens.json*"
   - "apns-key.json*"
+  - "accounts/*/credentials.sealed*"
+  - "accounts/*/dek.wrapped*"
+  - "accounts/*/session.json*"
+  - "accounts/*/push-tokens.json*"
+  - "accounts/*/brain.sqlite*"
+  - "master.key*"

@@ -41,7 +41,7 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     /// The card with this command's state drawn on it, as the phone's own commands are
     /// (`cpApplyingOperation`); the card unchanged once the feedback has had its time.
     public func applied(to display: CpSnapshot, now: Date) -> CpSnapshot {
-        if done { return display }
+        if done || CpBrainCommandRequest.settingsOnlyWords.contains(command) { return display }
         if let failure, let endedAt {
             guard now.timeIntervalSince(endedAt) < Self.failureShownFor else { return display }
             return cpApplyingOperation(display, operation(error: failure), now: now)
@@ -76,7 +76,10 @@ public struct CpBrainCommandFeedbackStore: Sendable {
     }
 
     /// A command is being sent: it takes the place of any earlier one.
+    /// Settings' own commands (`CpBrainCommandRequest.settingsOnlyWords`) are not recorded: the
+    /// card keeps whatever it shows.
     public func begin(scope: String, command: String, requestId: String, at date: Date) throws {
+        guard !CpBrainCommandRequest.settingsOnlyWords.contains(command) else { return }
         let record = CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId, startedAt: date,
                                             endedAt: nil, failure: nil, done: false)
         try storage.update { _ in try JSONEncoder().encode(record) }

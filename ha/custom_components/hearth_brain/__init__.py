@@ -1,11 +1,15 @@
 """Hearth Brain: the companion integration of the Hearth Brain add-on (spec §5.4).
 
-- Found through the add-on's Supervisor discovery (config_flow.py).
-- Owns the `hearth_brain` entities, from one coordinator polling the add-on's snapshot.
-- Serves the allowlisted views
-  `/api/hearth_brain/{snapshot,requests,command,credentials,locations,settings}`, which forward
-  to the add-on with its shared secret (views.py).
-- Shows the brain's alert as a persistent notification, and optionally sends it with the
+- Found through each add-on's Supervisor discovery (config_flow.py): one config entry for the
+  production brain and one for the sandbox (instances.py).
+- Owns each entry's `hearth_brain` entities, from one coordinator per entry polling its add-on
+  (coordinator.py): a service device for the account bound first, and one device per account.
+- Serves the allowlisted views `/api/hearth_brain/[{instance}/][phone/|admin/]…`, which forward
+  to the instance's add-on with its shared secret (views.py).
+- Refuses a ChargePoint account already in the other instance (fingerprints.py, M2; kept by
+  instance, so removing an entry keeps them for the one re-added) and relays the home IP's
+  DataDome hold between the instances (relay.py, M3).
+- Shows each account's alert as a persistent notification, and optionally sends it with the
   notify service chosen in the options (alerts.py, ruling P4).
 """
 
@@ -22,6 +26,7 @@ from . import redact  # noqa: F401  (installs the redacting log filter first)
 from .alerts import AlertNotifier
 from .const import DOMAIN
 from .coordinator import HearthBrainConfigEntry, HearthBrainCoordinator
+from .entity import AccountDevices
 from .views import async_register_views
 
 PLATFORMS: Final = [Platform.BINARY_SENSOR, Platform.SENSOR]
@@ -42,6 +47,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthBrainConfigEntry) 
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     AlertNotifier(hass, entry, coordinator).async_start()
+    AccountDevices(hass, entry).async_start()
     return True
 
 

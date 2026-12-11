@@ -1,4 +1,5 @@
 import APNSCore
+import HearthCore
 import Foundation
 
 /// The brain's pushes to the owner's iPhone (Phase 3b): the registered tokens
@@ -6,7 +7,7 @@ import Foundation
 /// environment, and a queue sent one push at a time (`PushCenter+Send.swift`).
 ///
 /// It holds no ChargePoint transport and reads no ChargePoint state: what to push is decided by
-/// the runtime (`BrainRuntime+Push.swift`) from what it already read, so a push can never cause a
+/// the runtime (`AccountRuntime+Push.swift`) from what it already read, so a push can never cause a
 /// ChargePoint call. Every token and the key's PEM are registered with the `SecretRegistry`
 /// before they are kept, so the redactor masks them everywhere.
 public actor PushCenter {
@@ -44,13 +45,15 @@ public actor PushCenter {
     private let wakes: AsyncStream<Void>
     private let wake: AsyncStream<Void>.Continuation
 
-    init(directory: URL, secrets: SecretRegistry, store: EventStore, log: BrainLog, clock: any BrainClock,
-                clients: ApnsClients = .production,
+    /// `directory`: the account's (its push-tokens.json); `keyDirectory`: where the brain's one
+    /// apns-key.json lives (the data root), `directory` when not given.
+    init(directory: URL, keyDirectory: URL? = nil, secrets: SecretRegistry, store: EventStore, log: BrainLog,
+         clock: any BrainClock, clients: ApnsClients = .production,
                 pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
                 directorySync: @escaping OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync,
                 runPhone: RunPhone = RunPhone()) {
         tokensFile = directory.appendingPathComponent("push-tokens.json")
-        keyFile = directory.appendingPathComponent("apns-key.json")
+        keyFile = (keyDirectory ?? directory).appendingPathComponent(Self.keyFileName)
         self.secrets = secrets
         self.store = store
         self.log = log
@@ -151,19 +154,71 @@ public actor PushCenter {
         }
     }
 
+    /// The phone `deviceId` left this account (unlinked, linked elsewhere, or the account went):
+    /// `ending`, when given, ends its Live Activity first (sent now, while its tokens are still
+    /// known); then the phone is forgotten, with anything still queued for it. It is never
+    /// pushed to from this account again, unless it registers here again.
+    func forgetDevice(_ deviceId: String, ending: CpLiveContent?) async {
+        await ensureLoaded()
+        let id = deviceId.lowercased()
+        guard let device = book.device(id) else { return }
+        if let ending, !device.activityTokens.isEmpty {
+            _ = await process(PushJob(deviceId: id, message: .liveEnd(ending, dismissNow: true)))
+        }
+        queue.removeAll { $0.deviceId == id }
+        let next = PushBook(devices: book.devices.filter { $0.deviceId != id })
+        let saved = Result { try writeBook(next) }
+        await adopt(next)
+        if case .failure(let error) = saved {
+            await log.error("push-tokens.json could not be saved after forgetting \(device.label): \(error)")
+        }
+        await log.info("Forgot \(device.label): it left this account")
+    }
+
     /// Keeps the owner's APNs key; the clients are made again with it.
     public func saveKey(_ new: ApnsKey) async throws {
         await ensureLoaded()
-        await secrets.add(credentials: new.secretForms)
-        try OwnerOnlyFile.write(try Self.encoder.encode(new), to: keyFile, directorySync: directorySync)
+        try await Self.storeKey(new, at: keyFile, secrets: secrets, directorySync: directorySync)
         key = new
         await closeClients()
         await log.info("APNs key \(new.keyId) saved (team \(new.teamId))")
     }
 
+    static let keyFileName = "apns-key.json"
+
+    /// The one write of the brain's APNs key: a secret first, then apns-key.json (0600, atomic).
+    static func storeKey(_ key: ApnsKey, at file: URL, secrets: SecretRegistry,
+                         directorySync: @escaping OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync)
+        async throws {
+        await secrets.add(credentials: key.secretForms)
+        try OwnerOnlyFile.write(try encoder.encode(key), to: file, directorySync: directorySync)
+    }
+
+    static func storeKey(_ key: ApnsKey, in directory: URL, secrets: SecretRegistry) async throws {
+        try await storeKey(key, at: directory.appendingPathComponent(keyFileName), secrets: secrets)
+    }
+
+    /// The one removal of apns-key.json.
+    static func eraseKey(at file: URL,
+                         directorySync: @escaping OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync) throws {
+        _ = try OwnerOnlyFile.remove(file, directorySync: directorySync)
+    }
+
+    static func eraseKey(in directory: URL) throws { try eraseKey(at: directory.appendingPathComponent(keyFileName)) }
+
+    /// Another account's center saved (or forgot, nil) the brain's one key: this center uses it
+    /// from now on, without writing the file again.
+    public func adoptKey(_ new: ApnsKey?) async {
+        await ensureLoaded()
+        if let new { await secrets.add(credentials: new.secretForms) }
+        guard key != new else { return }
+        key = new
+        await closeClients()
+    }
+
     public func forgetKey() async throws {
         await ensureLoaded()
-        try OwnerOnlyFile.remove(keyFile, directorySync: directorySync)
+        try Self.eraseKey(at: keyFile, directorySync: directorySync)
         key = nil
         await closeClients()
         await log.info("APNs key forgotten; no pushes are sent until it is set again")

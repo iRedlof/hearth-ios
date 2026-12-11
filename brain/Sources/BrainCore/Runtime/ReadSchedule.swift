@@ -36,46 +36,65 @@ public enum ReadPolicy {
 /// session happens as soon as there is one. Every step also pulls each time in to at most one
 /// period ahead, so a clock stepped backwards never stalls the reads or the prune.
 /// `mapPeriod` is the current map period: `mapEvery`, or longer while backing off.
+///
+/// `idleReads` is false in the sandbox (`SandboxRules`): its reads are due only while a run is
+/// active. The first reads after boot wait `stagger` (the account's slot, `ChargePointGate`), so
+/// several accounts never read at the same moment.
 struct ReadSchedule: Equatable, Sendable {
-    let nextMap: Date
-    let nextAccount: Date
-    let nextPrune: Date
+    private(set) var nextMap: Date
+    private(set) var nextAccount: Date
+    private(set) var nextPrune: Date
     var mapPeriod: TimeInterval = ReadPolicy.mapEvery
+    private(set) var idleReads = true
 
-    /// At boot: both reads are due at once; the prune waits for the next 03:00.
-    static func boot(at now: Date, days: LocalDays) -> ReadSchedule {
-        ReadSchedule(nextMap: now, nextAccount: now,
-                     nextPrune: days.next(hour: ReadPolicy.pruneHour, after: now))
+    init(nextMap: Date, nextAccount: Date, nextPrune: Date, mapPeriod: TimeInterval = ReadPolicy.mapEvery,
+         idleReads: Bool = true) {
+        self.nextMap = nextMap
+        self.nextAccount = nextAccount
+        self.nextPrune = nextPrune
+        self.mapPeriod = mapPeriod
+        self.idleReads = idleReads
+    }
+
+    /// At boot: both reads are due at once (after `stagger`); the prune waits for the next 03:00.
+    static func boot(at now: Date, days: LocalDays, idleReads: Bool = true, stagger: TimeInterval = 0) -> ReadSchedule {
+        ReadSchedule(nextMap: now + stagger, nextAccount: now + stagger,
+                     nextPrune: days.next(hour: ReadPolicy.pruneHour, after: now), idleReads: idleReads)
     }
 
     func normalized(at now: Date, days: LocalDays) -> ReadSchedule {
-        ReadSchedule(nextMap: min(nextMap, now + mapPeriod),
-                     nextAccount: min(nextAccount, now + ReadPolicy.accountEvery),
-                     nextPrune: min(nextPrune, days.next(hour: ReadPolicy.pruneHour, after: now)),
-                     mapPeriod: mapPeriod)
+        changed {
+            $0.nextMap = min(nextMap, now + mapPeriod)
+            $0.nextAccount = min(nextAccount, now + ReadPolicy.accountEvery)
+            $0.nextPrune = min(nextPrune, days.next(hour: ReadPolicy.pruneHour, after: now))
+        }
     }
 
-    func mapDue(at now: Date) -> Bool { now >= nextMap }
-    func accountDue(at now: Date) -> Bool { now >= nextAccount }
+    /// Whether the map read is due; `running`: a run is active (the sandbox reads only then).
+    func mapDue(at now: Date, running: Bool = true) -> Bool { now >= nextMap && (idleReads || running) }
+    func accountDue(at now: Date, running: Bool = true) -> Bool { now >= nextAccount && (idleReads || running) }
     func pruneDue(at now: Date) -> Bool { now >= nextPrune }
 
     func afterMap(at now: Date, period: TimeInterval = ReadPolicy.mapEvery) -> ReadSchedule {
-        ReadSchedule(nextMap: now + period, nextAccount: nextAccount, nextPrune: nextPrune, mapPeriod: period)
+        changed {
+            $0.nextMap = now + period
+            $0.mapPeriod = period
+        }
     }
 
     /// The same schedule with the next map read at `next` (the run's cadence, `RunCadence`).
-    func withNextMap(_ next: Date) -> ReadSchedule {
-        ReadSchedule(nextMap: next, nextAccount: nextAccount, nextPrune: nextPrune, mapPeriod: mapPeriod)
-    }
+    func withNextMap(_ next: Date) -> ReadSchedule { changed { $0.nextMap = next } }
 
-    func afterAccount(at now: Date) -> ReadSchedule {
-        ReadSchedule(nextMap: nextMap, nextAccount: now + ReadPolicy.accountEvery, nextPrune: nextPrune,
-                     mapPeriod: mapPeriod)
-    }
+    func afterAccount(at now: Date) -> ReadSchedule { changed { $0.nextAccount = now + ReadPolicy.accountEvery } }
 
     func afterPrune(at now: Date, days: LocalDays) -> ReadSchedule {
-        ReadSchedule(nextMap: nextMap, nextAccount: nextAccount,
-                     nextPrune: days.next(hour: ReadPolicy.pruneHour, after: now), mapPeriod: mapPeriod)
+        changed { $0.nextPrune = days.next(hour: ReadPolicy.pruneHour, after: now) }
+    }
+
+    private func changed(_ change: (inout ReadSchedule) -> Void) -> ReadSchedule {
+        var next = self
+        change(&next)
+        return next
     }
 }
 

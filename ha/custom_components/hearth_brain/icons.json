@@ -1,7 +1,8 @@
 {
   "entity": {
     "binary_sensor": {
-      "signed_in": { "default": "mdi:account-check", "state": { "off": "mdi:account-off" } }
+      "signed_in": { "default": "mdi:account-check", "state": { "off": "mdi:account-off" } },
+      "paused": { "default": "mdi:play-circle-outline", "state": { "on": "mdi:pause-circle" } }
     },
     "sensor": {
       "waitlist": { "default": "mdi:ev-station" },
@@ -17,7 +18,9 @@
       "refused_today": { "default": "mdi:cancel" },
       "blocked_today": { "default": "mdi:shield-alert-outline" },
       "errors_today": { "default": "mdi:alert-outline" },
-      "health": { "default": "mdi:heart-pulse" }
+      "health": { "default": "mdi:heart-pulse" },
+      "account_status": { "default": "mdi:account-circle" },
+      "last_seen": { "default": "mdi:cellphone-check" }
     }
   }
 }

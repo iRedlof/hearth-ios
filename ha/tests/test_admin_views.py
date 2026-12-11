@@ -1,0 +1,372 @@
+"""The admin routes: `/api/hearth_brain/{instance}/admin/…`, for the dashboard."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from homeassistant.auth.models import User
+from homeassistant.core import HomeAssistant
+
+from .helpers import (
+    BASE,
+    FRIEND_ID,
+    HOST,
+    INSTALL_ID,
+    MAIN_ID,
+    SANDBOX_BASE,
+    SANDBOX_HOST,
+    SANDBOX_SECRET,
+    SECRET,
+    AiohttpClientMocker,
+    bearer_of,
+    calls_to,
+    setup_both,
+    wire,
+    wire_bytes,
+)
+
+ADMIN = "/api/hearth_brain/{instance}/admin"
+# wire-0.3/accounts.json: Main's first phone (its opaque id, never the install id).
+PHONE_ID = wire("accounts")["accounts"][0]["phones"][0]["id"]
+# (method, admin route, brain path, body)
+ADMIN_ROUTES: list[tuple[str, str, str, Any]] = [
+    ("get", "brain", "/v1/brain", None),
+    ("get", "accounts", "/v1/accounts", None),
+    ("post", "accounts", "/v1/accounts", wire("request-account-create")),
+    ("patch", f"accounts/{MAIN_ID}", f"/v1/accounts/{MAIN_ID}", wire("request-account-patch")),
+    ("delete", f"accounts/{MAIN_ID}", f"/v1/accounts/{MAIN_ID}", None),
+    (
+        "delete",
+        f"accounts/{MAIN_ID}/bindings/{INSTALL_ID}",
+        f"/v1/accounts/{MAIN_ID}/bindings/{INSTALL_ID}",
+        None,
+    ),
+    (
+        "delete",
+        f"accounts/{MAIN_ID}/phones/{PHONE_ID}",
+        f"/v1/accounts/{MAIN_ID}/phones/{PHONE_ID}",
+        None,
+    ),
+    ("get", f"accounts/{MAIN_ID}/snapshot", f"/v1/accounts/{MAIN_ID}/snapshot", None),
+    ("get", f"accounts/{MAIN_ID}/requests", f"/v1/accounts/{MAIN_ID}/requests", None),
+    (
+        "post",
+        f"accounts/{MAIN_ID}/command",
+        f"/v1/accounts/{MAIN_ID}/command",
+        {"command": "signIn", "source": "dashboard", "requestId": INSTALL_ID},
+    ),
+    (
+        "post",
+        f"accounts/{MAIN_ID}/credentials",
+        f"/v1/accounts/{MAIN_ID}/credentials",
+        wire("request-credentials"),
+    ),
+    ("delete", f"accounts/{MAIN_ID}/credentials", f"/v1/accounts/{MAIN_ID}/credentials", None),
+    ("get", f"accounts/{MAIN_ID}/locations", f"/v1/accounts/{MAIN_ID}/locations", None),
+    (
+        "put",
+        f"accounts/{MAIN_ID}/settings",
+        f"/v1/accounts/{MAIN_ID}/settings",
+        wire("request-phone-settings"),
+    ),
+    ("post", f"accounts/{MAIN_ID}/push", f"/v1/accounts/{MAIN_ID}/push/register", {"x": 1}),
+]
+
+
+def mock_admin_routes(mock: AiohttpClientMocker, base: str, status: int = 200) -> None:
+    for method, _, brain_path, _ in ADMIN_ROUTES:
+        mock.request(method, f"{base}{brain_path}", status=status, json={})
+
+
+async def call(client: Any, method: str, path: str, body: Any) -> Any:
+    if body is None:
+        return await getattr(client, method)(path)
+    return await getattr(client, method)(path, json=body)
+
+
+@pytest.fixture
+async def both(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> AiohttpClientMocker:
+    await setup_both(hass, aioclient_mock, [hass_admin_user.id], [hass_admin_user.id])
+    return aioclient_mock
+
+
+async def test_every_admin_route_reaches_its_own_instance(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    mock_admin_routes(both, BASE)
+    mock_admin_routes(both, SANDBOX_BASE)
+    client = await hass_client()
+
+    for instance, host, secret, other in (
+        ("production", HOST, SECRET, SANDBOX_HOST),
+        ("sandbox", SANDBOX_HOST, SANDBOX_SECRET, HOST),
+    ):
+        for method, route, brain_path, body in ADMIN_ROUTES:
+            both.mock_calls.clear()
+            path = f"{ADMIN.format(instance=instance)}/{route}"
+            response = await call(client, method, path, body)
+            await hass.async_block_till_done()
+            assert response.status == 200, (instance, method, route)
+            mine = calls_to(both, host)
+            forwarded = [c for c in mine if c[1].path == brain_path and c[0].lower() == method]
+            assert len(forwarded) == 1, (instance, method, route)
+            assert all(bearer_of(c) == f"Bearer {secret}" for c in mine)
+            # No phone headers on an admin route.
+            assert not [h for h in forwarded[0][3] if h.lower().startswith("x-hearth-")]
+            assert calls_to(both, other) == []
+
+
+async def test_the_brain_and_accounts_replies_pass_through(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    both.clear_requests()
+    both.get(f"{SANDBOX_BASE}/v1/brain", json=wire("brain"))
+    both.get(f"{SANDBOX_BASE}/v1/accounts", json=wire("accounts"))
+    both.post(f"{SANDBOX_BASE}/v1/accounts", status=201, json=wire("accounts")["accounts"][1])
+    client = await hass_client()
+
+    brain = await client.get("/api/hearth_brain/sandbox/admin/brain")
+    accounts = await client.get("/api/hearth_brain/sandbox/admin/accounts")
+    created = await client.post(
+        "/api/hearth_brain/sandbox/admin/accounts",
+        data=wire_bytes("request-account-create"),
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert await brain.json() == wire("brain")
+    assert await accounts.json() == wire("accounts")
+    assert created.status == 201
+    assert await created.json() == wire("accounts")["accounts"][1]
+    posted = [c for c in both.mock_calls if c[0] == "POST"]
+    assert posted[0][2] == wire_bytes("request-account-create")
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "accounts/acc_fake0001",  # lowercase
+        "accounts/acc_FAKE000I",  # I is not Crockford base32
+        "accounts/acc_FAKE000",  # too short
+        "accounts/acc_FAKE00011",  # too long
+        "accounts/ACC_FAKE0001",
+        "accounts/..",
+        "accounts/%2e%2e",
+        f"accounts/{MAIN_ID}%2F..%2F{FRIEND_ID}/snapshot",
+        # Dot segments are resolved before routing: this is `admin/ip-hold`, which is no route.
+        f"accounts/{MAIN_ID}/../../ip-hold",
+        f"accounts/{MAIN_ID}/snapshot/extra",
+        f"accounts/{MAIN_ID}/credentials/x",
+        f"accounts/{MAIN_ID}/unknown",
+        f"accounts/{MAIN_ID}/push/register",
+        f"accounts/{MAIN_ID}/bindings",
+        f"accounts/{MAIN_ID}/bindings/not-a-uuid",
+        f"accounts/{MAIN_ID}/bindings/{INSTALL_ID}/x",
+        f"accounts/{MAIN_ID}/bindings/{INSTALL_ID.replace('-', '')}",
+        # A phone id is 12 Crockford base32 characters, in uppercase.
+        f"accounts/{MAIN_ID}/phones",
+        f"accounts/{MAIN_ID}/phones/{PHONE_ID.lower()}",
+        f"accounts/{MAIN_ID}/phones/{PHONE_ID[:-1]}",
+        f"accounts/{MAIN_ID}/phones/{PHONE_ID}0",
+        f"accounts/{MAIN_ID}/phones/FAKEPH00000I",
+        f"accounts/{MAIN_ID}/phones/FAKEPH00000U",
+        f"accounts/{MAIN_ID}/phones/{INSTALL_ID}",
+        f"accounts/{MAIN_ID}/phones/{PHONE_ID}/x",
+        f"accounts/{MAIN_ID}/phones/..%2F{PHONE_ID}",
+        "ip-hold",
+        "accounts/",
+    ],
+)
+async def test_a_bad_path_never_reaches_a_brain(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker, path: str
+) -> None:
+    """Path parameters are only an AccountId and a UUID: no `..`, no extra segment."""
+    mock_admin_routes(both, BASE)
+    client = await hass_client()
+
+    for method in ("get", "post", "put", "patch", "delete"):
+        response = await getattr(client, method)(f"/api/hearth_brain/production/admin/{path}")
+        # Home Assistant's security filter answers 400 to an encoded slash.
+        assert response.status in (400, 404, 405), (method, path)
+    assert both.mock_calls == []
+
+
+async def test_an_uppercase_install_id_is_unlinked_in_lowercase(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    both.delete(f"{BASE}/v1/accounts/{MAIN_ID}/bindings/{INSTALL_ID}", status=204)
+    client = await hass_client()
+
+    response = await client.delete(
+        f"/api/hearth_brain/production/admin/accounts/{MAIN_ID}/bindings/{INSTALL_ID.upper()}"
+    )
+
+    assert response.status == 204
+    deletes = [c for c in both.mock_calls if c[0] == "DELETE"]
+    assert deletes[0][1].path == f"/v1/accounts/{MAIN_ID}/bindings/{INSTALL_ID}"
+
+
+async def test_the_query_keys_are_todays_allowlists(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    mock_admin_routes(both, BASE)
+    client = await hass_client()
+
+    for route, query, kept in (
+        ("snapshot", {"client": "dashboard", "x": "y"}, {"client": "dashboard"}),
+        (
+            "requests",
+            {"filter": "all", "before": INSTALL_ID, "id": FRIEND_ID},
+            {"filter": "all", "before": INSTALL_ID},
+        ),
+        ("locations", {"lat": "1", "lon": "2", "account": FRIEND_ID}, {"lat": "1", "lon": "2"}),
+    ):
+        both.mock_calls.clear()
+        response = await client.get(
+            f"/api/hearth_brain/production/admin/accounts/{MAIN_ID}/{route}", params=query
+        )
+        assert response.status == 200
+        assert dict(both.mock_calls[0][1].query) == kept
+    for route in ("brain", "accounts"):
+        both.mock_calls.clear()
+        await client.get(f"/api/hearth_brain/production/admin/{route}", params={"id": MAIN_ID})
+        assert dict(both.mock_calls[0][1].query) == {}
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected_status", "expected"),
+    [
+        (404, {"error": "unknown-account"}, 404, {"error": "unknown-account"}),
+        (404, {"error": "Not Found"}, 501, {"error": "brain-too-old"}),
+        (404, None, 501, {"error": "brain-too-old"}),
+        (423, {"error": "paused"}, 423, {"error": "paused"}),
+        (409, {"error": "accounts-full"}, 409, {"error": "accounts-full"}),
+        (500, {"error": "boom"}, 502, {"error": "brain error"}),
+    ],
+)
+async def test_admin_replies(
+    hass: HomeAssistant,
+    hass_client: Any,
+    both: AiohttpClientMocker,
+    status: int,
+    body: dict[str, str] | None,
+    expected_status: int,
+    expected: dict[str, str],
+) -> None:
+    both.clear_requests()
+    both.get(f"{BASE}/v1/accounts/{MAIN_ID}/snapshot", status=status, json=body)
+    client = await hass_client()
+
+    response = await client.get(f"/api/hearth_brain/production/admin/accounts/{MAIN_ID}/snapshot")
+
+    assert response.status == expected_status
+    assert await response.json() == expected
+
+
+async def test_not_allowlisted_is_403_per_entry(
+    hass: HomeAssistant,
+    hass_client: Any,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    await setup_both(hass, aioclient_mock, ["someone-else"], [hass_admin_user.id])
+    client = await hass_client()
+
+    for method, route, _, body in ADMIN_ROUTES:
+        path = f"{ADMIN.format(instance='production')}/{route}"
+        response = await call(client, method, path, body)
+        assert response.status == 403, (method, route)
+    assert aioclient_mock.mock_calls == []
+
+
+async def test_an_admin_change_refreshes_that_instance_only(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    both.patch(f"{SANDBOX_BASE}/v1/accounts/{MAIN_ID}", json={})
+    client = await hass_client()
+
+    response = await client.patch(
+        f"/api/hearth_brain/sandbox/admin/accounts/{MAIN_ID}", json={"paused": True}
+    )
+    await hass.async_block_till_done()
+
+    assert response.status == 200
+    assert [c for c in calls_to(both, SANDBOX_HOST) if c[1].path == "/v1/brain"]
+    assert calls_to(both, HOST) == []
+
+
+async def test_a_brain_sourced_request_row_passes_through(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    """The sandbox's auto-off rows carry source `brain` (Task 3); nothing here filters sources."""
+    rows = {"requests": [{"id": INSTALL_ID, "source": "brain", "command": "autoOff"}]}
+    both.get(f"{SANDBOX_BASE}/v1/accounts/{MAIN_ID}/requests", json=rows)
+    client = await hass_client()
+
+    response = await client.get(f"/api/hearth_brain/sandbox/admin/accounts/{MAIN_ID}/requests")
+
+    assert response.status == 200
+    assert await response.json() == rows
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (204, None),
+        (404, {"error": "unknown-account"}),
+        (409, {"error": "not-bound"}),
+    ],
+)
+async def test_unlinking_a_phone_by_its_id(
+    hass: HomeAssistant,
+    hass_client: Any,
+    both: AiohttpClientMocker,
+    status: int,
+    body: dict[str, str] | None,
+) -> None:
+    """`DELETE …/phones/{phoneId}` reaches only its own instance; the brain's reply passes."""
+    url = f"{SANDBOX_BASE}/v1/accounts/{MAIN_ID}/phones/{PHONE_ID}"
+    both.delete(url, status=status, json=body)
+    client = await hass_client()
+
+    response = await client.delete(
+        f"/api/hearth_brain/sandbox/admin/accounts/{MAIN_ID}/phones/{PHONE_ID}"
+    )
+    await hass.async_block_till_done()
+
+    assert response.status == status
+    if body is not None:
+        assert await response.json() == body
+    deletes = [c for c in both.mock_calls if c[0] == "DELETE"]
+    assert [(c[1].host, c[1].path) for c in deletes] == [
+        (SANDBOX_HOST, f"/v1/accounts/{MAIN_ID}/phones/{PHONE_ID}")
+    ]
+
+
+async def test_a_phone_unlink_on_a_brain_without_the_route_is_brain_too_old(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    both.delete(f"{BASE}/v1/accounts/{MAIN_ID}/phones/{PHONE_ID}", status=404, text="")
+    client = await hass_client()
+
+    response = await client.delete(
+        f"/api/hearth_brain/production/admin/accounts/{MAIN_ID}/phones/{PHONE_ID}"
+    )
+
+    assert response.status == 501
+    assert await response.json() == wire("error-brain-too-old")
+
+
+async def test_an_accounts_snapshot_account_block_passes_through(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    """The 0.3 snapshot's `account` (`{hint, paused, idle}`) reaches the dashboard as it is."""
+    body = {"health": "signedIn", "account": wire("snapshot-account")}
+    both.get(f"{BASE}/v1/accounts/{MAIN_ID}/snapshot", json=body)
+    client = await hass_client()
+
+    response = await client.get(f"/api/hearth_brain/production/admin/accounts/{MAIN_ID}/snapshot")
+
+    assert await response.json() == body

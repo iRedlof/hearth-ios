@@ -9,13 +9,16 @@
     },
     "error": {
       "cannot_connect": "The Hearth Brain add-on did not answer. Check that it is running, then try again.",
-      "invalid_auth": "The Hearth Brain add-on refused the shared secret. Restart the add-on, then try again."
+      "invalid_auth": "The Hearth Brain add-on refused the shared secret. Restart the add-on, then try again.",
+      "wrong_role": "This add-on's brain does not run as the instance its slug names (production or sandbox). Check the add-on's configuration, then try again.",
+      "brain_too_old": "The sandbox add-on must run Hearth Brain 0.3 or later, as the sandbox. Update the add-on, then try again."
     },
     "abort": {
       "already_configured": "Hearth Brain is already set up; its connection details were updated.",
       "invalid_discovery_info": "The Hearth Brain add-on sent invalid connection details.",
       "wrong_addon": "Hearth Brain is already connected to another add-on; this discovery was ignored.",
-      "already_in_progress": "Hearth Brain is already waiting to be set up; it now uses the add-on's latest details."
+      "already_in_progress": "Hearth Brain is already waiting to be set up; it now uses the add-on's latest details.",
+      "wrong_repository": "This Hearth Brain add-on comes from a different add-on repository than the other Hearth Brain instance, so it was ignored. Production and the sandbox must come from the same repository."
     }
   },
   "options": {
@@ -41,6 +44,9 @@
     "binary_sensor": {
       "signed_in": {
         "name": "Signed in"
+      },
+      "paused": {
+        "name": "Paused"
       }
     },
     "sensor": {
@@ -140,6 +146,59 @@
           "capped": "Sign-in limit reached",
           "noCredentials": "No ChargePoint credentials"
         }
+      },
+      "account_status": {
+        "name": "Status",
+        "state_attributes": {
+          "state": {
+            "name": "Account state"
+          },
+          "test": {
+            "name": "Test account"
+          },
+          "in_line": {
+            "name": "In line"
+          },
+          "charging": {
+            "name": "Charging"
+          },
+          "auto_on": {
+            "name": "Auto armed"
+          },
+          "watch_only": {
+            "name": "Watch-only"
+          },
+          "dormant": {
+            "name": "Dormant"
+          },
+          "phones": {
+            "name": "Linked phones"
+          },
+          "requests_today": {
+            "name": "Requests today"
+          },
+          "failed_today": {
+            "name": "Failed today"
+          },
+          "dropped_today": {
+            "name": "Dropped today"
+          },
+          "sign_ins_today": {
+            "name": "Sign-ins today"
+          }
+        },
+        "state": {
+          "signedIn": "Signed in",
+          "signingIn": "Signing in",
+          "retrying": "Retrying sign-in",
+          "rejected": "Sign-in rejected",
+          "blocked": "Blocked by ChargePoint",
+          "capped": "Sign-in limit reached",
+          "noCredentials": "No ChargePoint credentials"
+        }
+      },
+      "last_seen": {
+        "name": "Last seen"
       }
     }
   },
@@ -151,6 +210,22 @@
     "wrong_addon": {
       "title": "Another add-on announced itself as Hearth Brain",
       "description": "Home Assistant is connected to the Hearth Brain add-on {configured}, and the add-on {other} also announced itself as Hearth Brain. The integration ignored it and stays connected to {configured}. If you replaced the add-on on purpose, remove the Hearth Brain integration and set it up again from the new add-on; otherwise, uninstall {other}."
+    },
+    "secret_mismatch_sandbox": {
+      "title": "Hearth Brain sandbox refuses Home Assistant",
+      "description": "The Hearth Brain sandbox add-on refused the shared secret Home Assistant has for it, so its entities are unavailable and the Hearth app's debug builds cannot reach it. Restart the sandbox add-on: it then sends its current secret and the integration picks it up."
+    },
+    "wrong_addon_sandbox": {
+      "title": "Another add-on announced itself as Hearth Brain sandbox",
+      "description": "Home Assistant is connected to the Hearth Brain sandbox add-on {configured}, and the add-on {other} also announced itself as the sandbox. The integration ignored it and stays connected to {configured}. If you replaced the sandbox add-on on purpose, remove the Hearth Brain sandbox entry and set it up again from the new add-on; otherwise, uninstall {other}."
+    },
+    "wrong_role": {
+      "title": "Hearth Brain runs with the wrong role",
+      "description": "The Hearth Brain add-on reports the role {reported}, but its Home Assistant entry is for {expected}. Until it reports {expected} again, its DataDome hold is not relayed to the other instance and no account fingerprint is dropped for it. Check the add-on's HEARTH_BRAIN_ROLE (config.yaml), then restart it."
+    },
+    "wrong_role_sandbox": {
+      "title": "Hearth Brain sandbox runs with the wrong role",
+      "description": "The Hearth Brain sandbox add-on reports the role {reported}, but its Home Assistant entry is for {expected}. Until it reports {expected} again, its DataDome hold is not relayed to production and no account fingerprint is dropped for it. Check the sandbox add-on's HEARTH_BRAIN_ROLE (config.yaml), then restart it."
     }
   }
 }

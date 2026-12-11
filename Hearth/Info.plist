@@ -35,6 +35,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>HearthBrainInstance</key>
+	<string>$(HEARTH_BRAIN_INSTANCE)</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_home-assistant._tcp</string>

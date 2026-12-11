@@ -111,7 +111,7 @@ public enum CpBrainSettingsText {
     public static let runsOn = "Runs on: Home Assistant (Hearth Brain)"
     public static let lastSyncTitle = "Last sync"
     public static let brainPageTitle = "Hearth Brain page"
-    public static let brainPageSubtitle = "Sign-in, place and request log, in Home Assistant"
+    public static let brainPageSubtitle = "Request log and accounts, in Home Assistant"
     public static let heroNote = "Hearth Brain in Home Assistant signs in and runs the waitlist."
     public static let openChargePoint = "Open the ChargePoint app"
     public static let openChargePointSubtitle = "Join or leave there until Hearth Brain answers"

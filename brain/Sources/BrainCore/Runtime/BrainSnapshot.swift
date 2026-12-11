@@ -115,6 +115,10 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     /// Whether the APNs key is set, how many phones registered for pushes (Phase 3b), and the
     /// phone they go to (0.2.8).
     public let push: PushStatus
+    /// The admin paused the account (0.3, `PATCH /v1/accounts/{id}`).
+    public var accountPaused = false
+    /// The account is dormant: no phone call for 7 days and no run (0.3, `DormancyPolicy`).
+    public var accountIdle = false
 }
 
 /// A client that names itself when it reads the snapshot (`GET /v1/snapshot?client=`).
@@ -145,7 +149,7 @@ public struct RunStatus: Sendable, Equatable {
     }
 }
 
-extension BrainRuntime {
+extension AccountRuntime {
     /// The dashboard's view of the brain now. Reads only; never calls ChargePoint. `client`, when
     /// given, is remembered as having read it now (the owner can see the iPhone is connected).
     public func snapshot(client: SnapshotClient? = nil) async -> BrainSnapshotDTO {
@@ -172,7 +176,8 @@ extension BrainRuntime {
             settings: settings, run: .from(runRecord, spot: spot), phone: phoneView(at: now),
             target: currentTarget(), stopTarget: currentStopTarget(), plugs: plugCounts(), lastReadAt: lastReadAt,
             accountHint: saved.map { AccountHint.mask($0.email) }, historyDays: config.retentionDays,
-            clients: clientReads, push: await pushStatus())
+            clients: clientReads, push: await pushStatus(), accountPaused: context.pause.isOn,
+            accountIdle: isDormant(at: now))
     }
 }
 

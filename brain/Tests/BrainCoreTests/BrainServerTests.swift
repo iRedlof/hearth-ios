@@ -84,7 +84,7 @@ import Testing
         let signal = ManualSignal()
         let port = Port()
         let server = BrainServer(
-            runtime: h.runtime, store: h.store, secret: apiSecret, log: log, timeZone: losAngeles,
+            host: try await h.singleHost(), secret: apiSecret, log: log, timeZone: losAngeles,
             settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: discovery, http: http,
             signal: signal, onListening: { port.set($0) })
 
@@ -125,7 +125,7 @@ import Testing
         let port = Port()
         // One capture for the runtime's lines and the server's, in the order they were logged.
         let server = BrainServer(
-            runtime: h.runtime, store: h.store, secret: apiSecret,
+            host: try await h.singleHost(), secret: apiSecret,
             log: BrainLog(secrets: h.secrets, clock: h.clock, sink: h.logs.sink), timeZone: losAngeles,
             settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: nil, http: http,
             signal: signal, onListening: { port.set($0) })
@@ -156,7 +156,7 @@ import Testing
         let signal = ManualSignal()
         let port = Port()
         let server = BrainServer(
-            runtime: h.runtime, store: h.store, secret: apiSecret,
+            host: try await h.singleHost(), secret: apiSecret,
             log: BrainLog(secrets: h.secrets, clock: h.clock, sink: h.logs.sink), timeZone: losAngeles,
             settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: nil, http: CpHTTPClient(),
             signal: signal, onListening: { port.set($0) })
@@ -179,7 +179,7 @@ import Testing
         let signal = ManualSignal()
         let port = Port()
         let server = BrainServer(
-            runtime: h.runtime, store: h.store, secret: apiSecret,
+            host: try await h.singleHost(), secret: apiSecret,
             log: BrainLog(secrets: h.secrets, clock: h.clock, sink: { _ in }), timeZone: losAngeles,
             settings: BrainServerSettings(host: "127.0.0.1", port: 0, idleTimeout: .seconds(1)), discovery: nil,
             http: CpHTTPClient(), signal: signal, onListening: { port.set($0) })
@@ -209,7 +209,7 @@ import Testing
         let signal = ManualSignal()
         signal.fire()
         let server = BrainServer(
-            runtime: h.runtime, store: h.store, secret: apiSecret,
+            host: try await h.singleHost(), secret: apiSecret,
             log: BrainLog(secrets: h.secrets, clock: h.clock, sink: { _ in }), timeZone: losAngeles,
             settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: nil, http: CpHTTPClient(),
             signal: signal)

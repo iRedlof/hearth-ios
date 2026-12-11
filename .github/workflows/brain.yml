@@ -12,7 +12,12 @@ name: Hearth Brain
 # SQLite.swift is built with its SwiftToolchainCSQLite trait (SQLite compiled from source), so no
 # libsqlite3-dev is needed.
 #
-# The add-on (ha/hearth_brain): `addon-lint` checks config.yaml the way the Supervisor reads it.
+# The add-ons: production (ha/hearth_brain) and the sandbox (ha/hearth_brain_sandbox) run one
+# image. `addon-lint` checks both config.yaml files the way the Supervisor reads them, and that the
+# sandbox's version is BrainVersion.current: a new version reaches the sandbox first.
+# The promotion gate (production's version needs a sandbox pass record) is its own workflow,
+# promotion-gate.yml: it runs on every pull request and push to main, with no path filter, so it
+# can be a required check without blocking pull requests this workflow skips.
 # `brain-image` builds the image on every run (never pushing) and smoke-tests it: health on 8099
 # within 20 s with no Supervisor and no network, 0600 files under /data, a restart over
 # root-owned files and a planted symlink, and a clean exit within 10 s of SIGTERM.
@@ -20,11 +25,13 @@ name: Hearth Brain
 # (stubbed add-on, no real Home Assistant), ruff and mypy --strict, on two Home Assistant
 # versions: 2026.10.x, the owner's line (pytest-homeassistant-custom-component 0.13.375 =
 # homeassistant 2026.10.4), and the newest release (Home Assistant's own pytest-homeassistant).
-# `brain-image-publish` runs on main only, after every other job passed. The registry is the
-# gate: it publishes ghcr.io/iredlof/hearth-brain-amd64:<config.yaml version> only when that tag
-# is not in GHCR yet, so a failed or replaced run is recovered by the next push to main or by
-# running the workflow by hand (workflow_dispatch) on main. It builds, smoke-tests and pushes
-# that one image.
+# `brain-image-publish` runs on main only, after the test, lint and image jobs passed (its
+# `needs`). It doesn't wait for the promotion gate: publishing the sandbox's version doesn't
+# depend on production's, and production's version can only name an image already published. The
+# registry is the gate: it publishes ghcr.io/iredlof/hearth-brain-amd64:<the sandbox config.yaml
+# version> only when that tag is not in GHCR yet, so a failed or replaced run is recovered by the
+# next push to main or by running the workflow by hand (workflow_dispatch) on main. It builds,
+# smoke-tests and pushes that one image.
 
 on:
   pull_request:
@@ -33,6 +40,9 @@ on:
       - "HearthKit/**"
       - "brain/**"
       - "ha/**"
+      - "scripts/brain-promote.sh"
+      # The release-script tests read its check list.
+      - "scripts/brain-e2e.sh"
       - ".github/workflows/brain.yml"
   push:
     branches:
@@ -42,6 +52,9 @@ on:
       - "HearthKit/**"
       - "brain/**"
       - "ha/**"
+      - "scripts/brain-promote.sh"
+      # The release-script tests read its check list.
+      - "scripts/brain-e2e.sh"
       - ".github/workflows/brain.yml"
   # Manual recovery of a publish (the publish job still runs on main only).
   workflow_dispatch:
@@ -60,7 +73,10 @@ defaults:
 
 env:
   IMAGE: ghcr.io/iredlof/hearth-brain-amd64
-  ADDON_DIR: ha/hearth_brain
+  # Production's add-on folder holds the image's Dockerfile, rootfs and smoke test too.
+  PRODUCTION_DIR: ha/hearth_brain
+  # The sandbox's config.yaml version is the version built and published.
+  SANDBOX_DIR: ha/hearth_brain_sandbox
   # One scope name for every run. GitHub's Actions cache is isolated by ref: a pull request's
   # run can read main's entries but writes its own, and main never reads a pull request's.
   CACHE_SCOPE: hearth-brain-amd64
@@ -104,25 +120,35 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Home Assistant add-on linter
+      - name: Home Assistant add-on linter (production)
         uses: frenck/action-app-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
         with:
           path: "./ha/hearth_brain"
 
-      - name: Add-on version matches BrainVersion.current
-        run: |
-          addon=$(sed -n 's/^version: "\(.*\)"$/\1/p' "$ADDON_DIR/config.yaml")
-          brain=$(sed -n 's/^ *public static let current = "\(.*\)"$/\1/p' brain/Sources/BrainCore/BrainVersion.swift)
-          echo "config.yaml ${addon:-<none>}, BrainVersion.current ${brain:-<none>}"
-          [[ -n "$addon" && "$addon" == "$brain" ]] || { echo "::error::The add-on and brain versions differ"; exit 1; }
+      - name: Home Assistant add-on linter (sandbox)
+        uses: frenck/action-app-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
+        with:
+          path: "./ha/hearth_brain_sandbox"
 
-      - name: Icon is a 256x256 PNG
+      # Production's version moves only in a promote commit; promotion-gate.yml checks it.
+      - name: Sandbox add-on version matches BrainVersion.current
         run: |
-          file "$ADDON_DIR/icon.png"
-          file "$ADDON_DIR/icon.png" | grep -q 'PNG image data, 256 x 256'
+          addon=$(sed -n 's/^version: "\(.*\)"$/\1/p' "$SANDBOX_DIR/config.yaml")
+          brain=$(sed -n 's/^ *public static let current = "\(.*\)"$/\1/p' brain/Sources/BrainCore/BrainVersion.swift)
+          echo "sandbox config.yaml ${addon:-<none>}, BrainVersion.current ${brain:-<none>}"
+          [[ -n "$addon" && "$addon" == "$brain" ]] || { echo "::error::Sandbox and brain versions differ"; exit 1; }
+
+      - name: Icons are 256x256 PNGs
+        run: |
+          for dir in "$PRODUCTION_DIR" "$SANDBOX_DIR"; do
+            file "$dir/icon.png"
+            file "$dir/icon.png" | grep -q 'PNG image data, 256 x 256'
+          done
 
       - name: Shell scripts
-        run: shellcheck "$ADDON_DIR/tools/smoke-test.sh" "$ADDON_DIR/rootfs/usr/local/bin/hearth-brain-start" ha/deploy.sh
+        run: |
+          shellcheck "$PRODUCTION_DIR/tools/smoke-test.sh" "$PRODUCTION_DIR/rootfs/usr/local/bin/hearth-brain-start" \
+            ha/deploy.sh scripts/brain-promote.sh
 
   ha-integration-test:
     name: HA integration (${{ matrix.ha }})
@@ -180,11 +206,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Add-on version
+      - name: Add-on version (the sandbox's)
         id: version
         run: |
-          version=$(sed -n 's/^version: "\(.*\)"$/\1/p' "$ADDON_DIR/config.yaml")
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::config.yaml has no x.y.z version"; exit 1; }
+          version=$(sed -n 's/^version: "\(.*\)"$/\1/p' "$SANDBOX_DIR/config.yaml")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::the sandbox config.yaml has no x.y.z version"; exit 1; }
           echo "version=$version" >>"$GITHUB_OUTPUT"
           echo "Version $version"
 
@@ -236,9 +262,9 @@ jobs:
         run: |
           previous="<unknown>"
           if [[ "$BEFORE" =~ ^[0-9a-f]{40}$ && ! "$BEFORE" =~ ^0+$ ]] && git fetch -q --no-tags --depth=1 origin "$BEFORE"; then
-            previous=$(git show "$BEFORE:$ADDON_DIR/config.yaml" 2>/dev/null | sed -n 's/^version: "\(.*\)"$/\1/p' || true)
+            previous=$(git show "$BEFORE:$SANDBOX_DIR/config.yaml" 2>/dev/null | sed -n 's/^version: "\(.*\)"$/\1/p' || true)
           fi
-          echo "config.yaml version before this push: ${previous:-<none>}; now: $VERSION"
+          echo "sandbox config.yaml version before this push: ${previous:-<none>}; now: $VERSION"
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:

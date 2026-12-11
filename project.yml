@@ -60,6 +60,10 @@ targets:
         NSSupportsLiveActivities: true
         # Hearth Brain pushes the activity (Phase 3b): the higher push budget, for deadline updates.
         NSSupportsLiveActivitiesFrequentUpdates: true
+        # Which Hearth Brain add-on this build talks to (HaBrainInstance.bundled): production in
+        # Release, the sandbox in Debug. HearthCore also forces production for any Release device
+        # build and the sandbox for every Simulator build, whatever this says. No in-app switch.
+        HearthBrainInstance: "$(HEARTH_BRAIN_INSTANCE)"
     entitlements:
       path: Hearth/Hearth.entitlements
       properties:
@@ -86,6 +90,11 @@ targets:
         INFOPLIST_KEY_NSFaceIDUsageDescription: "Confirm it's you before disarming the alarm or unlocking the door."
         INFOPLIST_KEY_NSCalendarsUsageDescription: "Hearth reads your event times and places on this phone to suggest when to leave and when a trip is coming. Nothing leaves the device."
         INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "Hearth reads your event times and places on this phone to suggest when to leave and when a trip is coming. Nothing leaves the device."
+      configs:
+        Debug:
+          HEARTH_BRAIN_INSTANCE: sandbox
+        Release:
+          HEARTH_BRAIN_INSTANCE: production
 
   HearthWidgets:
     type: app-extension
@@ -101,6 +110,8 @@ targets:
         CFBundleDisplayName: Hearth
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        # The widget and its intents call the brain too: the same instance as the app.
+        HearthBrainInstance: "$(HEARTH_BRAIN_INSTANCE)"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
@@ -113,6 +124,11 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.rohit.hearth.widgets
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: "YES"
+      configs:
+        Debug:
+          HEARTH_BRAIN_INSTANCE: sandbox
+        Release:
+          HEARTH_BRAIN_INSTANCE: production
 
   # DEBUG-only render harness (docs/RENDER-HARNESS.md): the UI walker that launches the app with
   # -demoHouse, drives the real UI and writes PNGs. Not a dependency of the app and not in the

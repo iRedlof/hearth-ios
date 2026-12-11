@@ -46,7 +46,7 @@ public struct BrainAlertPrefs: Codable, Sendable, Equatable {
 /// - `watchOnly` defaults to on, and a file without the key reads as on;
 /// - a file that is not wholly valid (any key of the wrong type, an unknown older version) is
 ///   damaged, and a damaged, unreadable or newer file means the defaults, so watch-only on: it is
-///   never half-trusted (`BrainRuntime.loadSettingsAndRun`);
+///   never half-trusted (`AccountRuntime.loadSettingsAndRun`);
 /// - an accept mode this build does not know reads as the iOS default (`CpAcceptMode(stored:)`).
 public struct BrainSettings: Codable, Sendable, Equatable {
     static let currentVersion = 1

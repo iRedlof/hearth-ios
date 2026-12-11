@@ -187,6 +187,36 @@ final class CpBrainViewTests: XCTestCase {
         F.assertNothingActionable(signedOut.display)
     }
 
+    /// An install the brain has no account for (409 `not-bound`): the card and the widget ask for
+    /// the set-up in Settings, in the brain notices' style. Still brain mode; nothing on it can act,
+    /// and the last card (perhaps another account's, from the legacy route) is not kept on screen.
+    func testAnUnlinkedPhoneIsAskedToSetUpInSettings() async throws {
+        let store = store()
+        _ = await F.read(try F.body(F.offered), store: store)
+        let result = await F.failing(HaError(HaBrainText.notBound, code: 409), store: store,
+                                     at: t0.addingTimeInterval(60))
+        XCTAssertEqual(result.probe, .present, "the phone never runs ChargePoint itself")
+        XCTAssertEqual(result.failure, CpBrainFailure.notLinked)
+        XCTAssertNil(result.state)
+        XCTAssertNil(result.target)
+        XCTAssertFalse(result.canStop)
+        XCTAssertEqual(result.display.setupSentence, CpBrainText.notLinked)
+        XCTAssertEqual(result.display.statusDescription, CpBrainText.notLinked)
+        XCTAssertEqual(CpBrainText.notLinked, "Set up ChargePoint on Hearth Brain in Settings")
+        // Not the phone's "Set up" (that hero routes to the location or the Brain page): the brain
+        // notices' own word, and the tap opens Hearth, where Settings sets the account up.
+        XCTAssertEqual(result.display.bigAnswer, "Not linked")
+        XCTAssertEqual(result.display.actionLabel, CpBrainNotice.openHearth)
+        XCTAssertEqual(cpPrimaryKeyRoute(result.display, origin: "", brainMode: true), .openHearth)
+        // The last card may be another account's (from the legacy route): none of its names stay.
+        XCTAssertEqual(result.display.site, "ChargePoint")
+        XCTAssertEqual(result.display.account, "Hearth Brain")
+        XCTAssertNil(result.display.accountName)
+        XCTAssertTrue(result.display.showsFreshness)
+        F.assertNothingActionable(result.display)
+        XCTAssertNotNil(store.current(scope: scope, since: nil)?.failedAt, "the Live Activity stops following it")
+    }
+
     /// Only the verdict leaves brain mode; then, and only then, today's path runs.
     func testLeftBrainModeRunsTodaysPath() async throws {
         var left: Bool?

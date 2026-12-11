@@ -1,0 +1,390 @@
+"""A fake Home Assistant for the brain-e2e.sh tests: never a real HA, brain or ChargePoint.
+
+It serves, on 127.0.0.1 only:
+- the hearth_brain integration views the script calls (`/api/hearth_brain/{sandbox,production}/...`),
+  backed by a tiny in-memory sandbox brain (watch-only, Auto, line, settings, requests);
+- the add-on log (`/api/hassio/addons/local_hearth_brain_sandbox/logs`);
+- the websocket `supervisor/api` call for the add-on info;
+- a fake GHCR (`/token`, `/v2/.../manifests/<tag>`) for the image digest.
+
+Every request is appended to the JSONL file named by --request-log, so the tests can prove what the
+script did and did not call. The scenario (--scenario) bends one behaviour:
+
+  ok               everything answers as a healthy 0.3.0 sandbox
+  role-production  the sandbox view answers role "production" (a misrouted entry)
+  role-missing     the sandbox view answers no role at all
+  leak             the add-on log carries the test account's email
+  datadome         the sandbox reports a held ipHold
+  datadome-midrun  the hold appears once watch-only is turned off
+  prod-signin      production's signInsThisHour grows on every read
+  join-fails       the join request finishes "failed"
+  bound            the isolation probe's random install is answered 200 (not not-bound)
+  not-test         the sandbox's one account has test false
+  no-image         the Supervisor info names no image
+  ws-redirect      /api/websocket answers 302 to another host's websocket (it logs any token)
+  health-<h>       the account's sign-in health starts as <h> (signedIn after a signIn command)
+  join-slow        the join runs for JOIN_SLOW_SECONDS before it finishes (and the spot appears)
+  join-stuck       the join never finishes
+  prod-0216        production is 0.2.16: no admin/brain (404), only its legacy snapshot
+  prod-0216-signin the same, and production's legacy sign-ins today grow on every read
+  prod-blocked     production's legacy snapshot shows sign-in health "blocked"
+  prod-capped      ... health "capped"
+  prod-held        ... a signInHeldUntil in the future
+  prod-held-past   ... a signInHeldUntil in the past (no hold)
+  prod-alert       ... an alert naming DataDome
+  prod-note        ... a request 10 minutes ago whose note names DataDome
+  prod-note-old    ... such a request 3 hours ago (no hold)
+  prod-midrun      production turns "blocked" once the sandbox's watch-only is turned off
+
+`--nonce` makes it identify as the fake: tokenless GET /_fake/state answers {"nonce", ...}. Without
+it, /_fake/state is 404 like a real Home Assistant, so the script must treat it as a real one.
+Requests under /_fake/ (the script's probe, the tests' own state reads) are not logged.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import math
+import time
+from datetime import datetime, timedelta, timezone
+import uuid
+from pathlib import Path
+from typing import Any
+
+from aiohttp import WSMsgType, web
+
+TOKEN = "fake-ha-token-0123456789"
+EMAIL = "sandbox.tester@example.invalid"
+ACCOUNT_ID = "acc_7K3M9QZP"
+VERSION = "0.3.0"
+DIGEST = "sha256:" + "ab" * 32
+REGISTRY_TOKEN = "fake-registry-token"
+LOCATION_ID = "loc-sea41"
+# Longer than the tests' BRAIN_E2E_WAIT_SECONDS (5), shorter than two of them.
+JOIN_SLOW_SECONDS = 7
+
+
+class Brain:
+    def __init__(self, scenario: str) -> None:
+        self.scenario = scenario
+        self.watch_only = True
+        self.auto = False
+        self.in_line = False
+        self.accept_mode = "rightAway"
+        self.location: dict[str, Any] | None = {"id": LOCATION_ID, "name": "SEA41"}
+        self.requests: list[dict[str, Any]] = []
+        self.polls: dict[str, int] = {}
+        self.prod_reads = 0
+        self.held = scenario == "datadome"
+        self.commands = 0
+        self.health = scenario.removeprefix("health-") if scenario.startswith("health-") else "signedIn"
+        self.prod_health = {"prod-blocked": "blocked", "prod-capped": "capped"}.get(scenario, "signedIn")
+        self.prod_snapshot_reads = 0
+
+    def production_snapshot(self) -> dict[str, Any]:
+        """Production 0.2.16's legacy GET /v1/snapshot (the fields the script reads)."""
+        self.prod_snapshot_reads += 1
+        now = datetime.now(timezone.utc).astimezone()
+        stamp = lambda delta: (now + delta).isoformat(timespec="seconds")  # noqa: E731
+        held = {"prod-held": stamp(timedelta(hours=1)), "prod-held-past": stamp(-timedelta(hours=1))}
+        alert = "Sign-in blocked by DataDome" if self.scenario == "prod-alert" else None
+        logins = 3 + (self.prod_snapshot_reads if self.scenario == "prod-0216-signin" else 0)
+        requests = [{"id": "r1", "at": stamp(-timedelta(hours=5)), "command": "signIn",
+                     "outcome": "finished", "note": None, "steps": []}]
+        ago = {"prod-note": timedelta(minutes=10), "prod-note-old": timedelta(hours=3)}.get(self.scenario)
+        if ago is not None:
+            requests.insert(0, {"id": "r2", "at": stamp(-ago), "command": "signIn", "outcome": "failed",
+                                "note": "Sign-in held after a DataDome block", "steps": []})
+        return {"health": self.prod_health, "signInHeldUntil": held.get(self.scenario), "alert": alert,
+                "nextSignInAt": None, "watchOnly": True,
+                "signIn": {"loginsToday": logins, "failedLoginsToday": 1, "logoutsToday": 0},
+                "requests": requests}
+
+    def snapshot(self) -> dict[str, Any]:
+        return {
+            "health": self.health,
+            "watchOnly": self.watch_only,
+            "signInHeldUntil": None,
+            "spot": {"position": 3} if self.in_line else None,
+            "run": {"active": self.auto, "auto": self.auto},
+            "settings": {
+                "acceptMode": self.accept_mode,
+                "location": self.location,
+                "watchOnly": self.watch_only,
+                "alerts": {},
+                "historyDays": 90,
+            },
+            "requests": self.request_rows(),
+        }
+
+    def request_rows(self) -> list[dict[str, Any]]:
+        rows = []
+        for row in self.requests:
+            seen = self.polls.get(row["id"], 0)
+            self.polls[row["id"]] = seen + 1
+            # The first look sees it running, like a queued command on a real brain; a slow one
+            # runs until its time.
+            settle_at = row.get("settle_at", 0.0)
+            running = seen == 0 or time.monotonic() < settle_at
+            if not running and settle_at and not row.get("applied"):
+                row["applied"] = True
+                self.in_line = True
+            outcome = "running" if running else row["final"]
+            rows.append({"id": row["id"], "command": row["command"], "outcome": outcome})
+        return list(reversed(rows))
+
+    def brain(self, role: str | None) -> dict[str, Any]:
+        reply: dict[str, Any] = {
+            "version": VERSION,
+            "maxAccounts": 1,
+            "accounts": 1,
+            "gate": {"callsLastMinute": 0, "signInsThisHour": 0, "signInCap": 3},
+            "ipHold": {
+                "held": self.held,
+                "until": "2026-12-10T12:00:00-08:00" if self.held else None,
+                "cause": "dataDome" if self.held else None,
+            },
+        }
+        if role is not None:
+            reply["role"] = role
+        return reply
+
+    def command(self, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        word = body.get("command")
+        request_id = body.get("requestId")
+        if body.get("source") not in ("iphone", "dashboard"):
+            return 400, {"error": "source must be iphone or dashboard"}
+        try:
+            uuid.UUID(str(request_id))
+        except ValueError:
+            return 400, {"error": "requestId must be a UUID"}
+        acting = word in ("join", "leave")
+        if acting and self.watch_only:
+            return 409, {"error": "watch-only"}
+        final = "finished"
+        if word == "watchOnlyOff":
+            if body.get("confirmed") is not True:
+                return 400, {"error": "confirm"}
+            self.watch_only = False
+        elif word == "watchOnlyOn":
+            self.watch_only = True
+        elif word == "join":
+            if self.scenario == "join-fails":
+                final = "failed"
+            elif self.scenario in ("join-slow", "join-stuck"):
+                delay = JOIN_SLOW_SECONDS if self.scenario == "join-slow" else math.inf
+                self.requests.append({"id": request_id, "command": word, "final": final,
+                                      "settle_at": time.monotonic() + delay})
+                self.commands += 1
+                return 202, {"requestId": request_id}
+            else:
+                self.in_line = True
+        elif word == "leave":
+            self.in_line = False
+        elif word == "autoOn":
+            self.auto = True
+        elif word == "autoOff":
+            self.auto = False
+        elif word == "signIn":
+            self.health = "signedIn"
+        elif word != "checkPlugs":
+            return 400, {"error": "Unknown command"}
+        self.requests.append({"id": request_id, "command": word, "final": final})
+        self.commands += 1
+        if self.scenario == "datadome-midrun" and word == "watchOnlyOff":
+            self.held = True
+        if self.scenario == "prod-midrun" and word == "watchOnlyOff":
+            self.prod_health = "blocked"
+        return 202, {"requestId": request_id}
+
+
+def build_app(scenario: str, request_log: Path, nonce: str | None) -> web.Application:
+    brain = Brain(scenario)
+    prefix = "/api/hearth_brain/sandbox/admin/accounts/" + ACCOUNT_ID
+
+    @web.middleware
+    async def record(request: web.Request, handler: Any) -> web.StreamResponse:
+        entry = {
+            "method": request.method,
+            "path": request.path,
+            "query": request.query_string,
+            "install": request.headers.get("X-Hearth-Install"),
+            "ha_token": request.headers.get("Authorization") == f"Bearer {TOKEN}",
+        }
+        if request.path.startswith("/_fake/"):
+            return await handler(request)
+        body = await request.read()
+        if body:
+            try:
+                entry["body"] = json.loads(body)
+            except ValueError:
+                entry["body"] = "<not json>"
+        with request_log.open("a") as log:
+            log.write(json.dumps(entry) + "\n")
+        is_ha = request.path.startswith("/api/") and request.path != "/api/websocket"
+        if is_ha and not entry["ha_token"]:
+            return web.json_response({"message": "Unauthorized"}, status=401)
+        return await handler(request)
+
+    async def sandbox_brain(_: web.Request) -> web.Response:
+        role = {"role-production": "production", "role-missing": None}.get(scenario, "sandbox")
+        return web.json_response(brain.brain(role))
+
+    async def production_snapshot(request: web.Request) -> web.Response:
+        if request.query_string:
+            return web.json_response({"error": "the script reads production's snapshot plainly"}, status=400)
+        return web.json_response(brain.production_snapshot())
+
+    async def production_brain(_: web.Request) -> web.Response:
+        if scenario.startswith("prod-") and scenario != "prod-signin":
+            # 0.2.16 has no /v1/brain; the integration relays the brain's 404 as its error.
+            return web.json_response({"error": "brain error"}, status=502)
+        brain.prod_reads += 1
+        count = 2 + (brain.prod_reads if scenario == "prod-signin" else 0)
+        reply = brain.brain("production")
+        reply["version"] = "0.2.15"
+        reply["ipHold"] = {"held": False, "until": None, "cause": None}
+        reply["gate"] = {"callsLastMinute": 1, "signInsThisHour": count, "signInCap": 10}
+        return web.json_response(reply)
+
+    async def accounts(_: web.Request) -> web.Response:
+        summary = {
+            "id": ACCOUNT_ID,
+            "nickname": "Test",
+            "test": scenario != "not-test",
+            "state": "active",
+            "phones": [],
+            "status": {"health": brain.health, "inLine": brain.in_line, "charging": False,
+                       "autoOn": brain.auto, "watchOnly": brain.watch_only},
+        }
+        return web.json_response({"accounts": [summary]})
+
+    async def snapshot(_: web.Request) -> web.Response:
+        return web.json_response(brain.snapshot())
+
+    async def requests(_: web.Request) -> web.Response:
+        return web.json_response({"requests": brain.request_rows()})
+
+    async def command(request: web.Request) -> web.Response:
+        status, reply = brain.command(await request.json())
+        return web.json_response(reply, status=status)
+
+    async def locations(_: web.Request) -> web.Response:
+        return web.json_response({"locations": [
+            {"id": LOCATION_ID, "name": "SEA41", "address": "1 Test Way", "chargers": 6,
+             "deviceIds": [1, 2], "bounds": {}},
+        ]})
+
+    async def settings(request: web.Request) -> web.Response:
+        body = await request.json()
+        if "watchOnly" in body:
+            return web.json_response({"error": "watchOnly"}, status=400)
+        if "acceptMode" in body:
+            brain.accept_mode = body["acceptMode"]
+        if "location" in body:
+            if body["location"] != {"id": LOCATION_ID}:
+                return web.json_response({"error": "unknown-location"}, status=409)
+            brain.location = {"id": LOCATION_ID, "name": "SEA41"}
+        return web.json_response({"watchOnly": brain.watch_only, "acceptMode": brain.accept_mode,
+                                  "location": brain.location, "alerts": {}})
+
+    async def phone_snapshot(_: web.Request) -> web.Response:
+        if scenario == "bound":
+            return web.json_response(brain.snapshot())
+        return web.json_response({"error": "not-bound"}, status=409)
+
+    async def logs(_: web.Request) -> web.Response:
+        lines = ["[info] Hearth Brain 0.3.0 (sandbox) listening on 8099",
+                 "[info] Accepted checkPlugs 1b2c from dashboard"]
+        if scenario == "leak":
+            lines.append(f"[info] Signing in as {EMAIL.upper()}")
+        return web.Response(text="\n".join(lines) + "\n")
+
+    async def websocket(request: web.Request) -> web.StreamResponse:
+        if scenario == "ws-redirect" and request.path == "/api/websocket":
+            port = request.url.port
+            raise web.HTTPFound(f"http://localhost:{port}/evil-websocket")
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        await ws.send_json({"type": "auth_required"})
+        authed = False
+        async for msg in ws:
+            if msg.type != WSMsgType.TEXT:
+                break
+            data = json.loads(msg.data)
+            with request_log.open("a") as log:
+                safe = {k: v for k, v in data.items() if k != "access_token"}
+                log.write(json.dumps({"method": "WS", "path": request.path, "message": safe,
+                                      "has_token": "access_token" in data}) + "\n")
+            if data.get("type") == "auth":
+                authed = data.get("access_token") == TOKEN
+                await ws.send_json({"type": "auth_ok" if authed else "auth_invalid"})
+                if not authed:
+                    break
+            elif authed and data.get("type") == "supervisor/api":
+                ok = data.get("endpoint") == "/addons/local_hearth_brain_sandbox/info" and \
+                    data.get("method") == "get"
+                result = {"slug": "local_hearth_brain_sandbox", "version": VERSION, "state": "started",
+                          "image": None if scenario == "no-image" else "ghcr.io/iredlof/hearth-brain-amd64",
+                          "options": {}}
+                await ws.send_json({"id": data.get("id"), "type": "result", "success": ok,
+                                    "result": result if ok else None})
+        return ws
+
+    async def registry_token(request: web.Request) -> web.Response:
+        return web.json_response({"token": REGISTRY_TOKEN})
+
+    async def manifest(request: web.Request) -> web.Response:
+        if request.headers.get("Authorization") != f"Bearer {REGISTRY_TOKEN}":
+            return web.Response(status=401)
+        if request.match_info["tag"] != VERSION:
+            return web.json_response({"errors": [{"code": "MANIFEST_UNKNOWN"}]}, status=404)
+        return web.Response(status=200, headers={"Docker-Content-Digest": DIGEST})
+
+    async def state(_: web.Request) -> web.Response:
+        brain.request_rows()  # a slow join that has settled holds its place now
+        return web.json_response({"nonce": nonce, "watchOnly": brain.watch_only, "auto": brain.auto,
+                                  "inLine": brain.in_line, "acceptMode": brain.accept_mode,
+                                  "commands": brain.commands})
+
+    app = web.Application(middlewares=[record])
+    app.router.add_get("/api/hearth_brain/sandbox/admin/brain", sandbox_brain)
+    app.router.add_get("/api/hearth_brain/production/admin/brain", production_brain)
+    app.router.add_get("/api/hearth_brain/production/snapshot", production_snapshot)
+    app.router.add_get("/api/hearth_brain/sandbox/admin/accounts", accounts)
+    app.router.add_get(prefix + "/snapshot", snapshot)
+    app.router.add_get(prefix + "/requests", requests)
+    app.router.add_post(prefix + "/command", command)
+    app.router.add_get(prefix + "/locations", locations)
+    app.router.add_put(prefix + "/settings", settings)
+    app.router.add_get("/api/hearth_brain/sandbox/phone/snapshot", phone_snapshot)
+    app.router.add_get("/api/hassio/addons/local_hearth_brain_sandbox/logs", logs)
+    app.router.add_get("/api/websocket", websocket)
+    app.router.add_get("/evil-websocket", websocket)
+    app.router.add_get("/token", registry_token)
+    app.router.add_route("HEAD", "/v2/iredlof/hearth-brain-amd64/manifests/{tag}", manifest)
+    if nonce:
+        app.router.add_get("/_fake/state", state)
+    return app
+
+
+async def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--scenario", default="ok")
+    parser.add_argument("--request-log", type=Path, required=True)
+    parser.add_argument("--port-file", type=Path, required=True)
+    parser.add_argument("--nonce")
+    args = parser.parse_args()
+    runner = web.AppRunner(build_app(args.scenario, args.request_log, args.nonce), access_log=None)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]  # type: ignore[union-attr]
+    args.port_file.write_text(str(port))
+    await asyncio.Event().wait()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

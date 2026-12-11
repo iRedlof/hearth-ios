@@ -18,13 +18,16 @@ from homeassistant.helpers import issue_registry as ir
 from custom_components.hearth_brain.const import DOMAIN, HEALTH_STATES, ISSUE_SECRET_MISMATCH
 
 from .helpers import (
+    BRAIN_URL,
+    EMAIL,
+    PASSWORD,
     SECRET,
-    SNAPSHOT_URL,
     AiohttpClientMocker,
     MockConfigEntry,
     assert_never_logged,
     async_fire_time_changed,
     make_entry,
+    mock_snapshot,
     setup_entry,
     snapshot,
 )
@@ -61,7 +64,7 @@ POLL = timedelta(seconds=15)
 async def set_up(
     hass: HomeAssistant, user: User, mock: AiohttpClientMocker, **overrides: Any
 ) -> MockConfigEntry:
-    mock.get(SNAPSHOT_URL, json=snapshot(**overrides))
+    mock_snapshot(mock, json=snapshot(**overrides))
     entry = make_entry([user.id])
     await setup_entry(hass, entry)
     return entry
@@ -72,7 +75,7 @@ async def poll(
 ) -> None:
     """The next 15 s poll answers `response`."""
     mock.clear_requests()
-    mock.get(SNAPSHOT_URL, **response)
+    mock_snapshot(mock, **response)
     freezer.tick(POLL)
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
@@ -223,7 +226,8 @@ async def test_addon_down_makes_entities_unavailable(
 
     client = await hass_client()
     for method, path in VIEWS:
-        response = await getattr(client, method)(path, json={"command": "signIn"})
+        body = {"command": "signIn", "email": EMAIL, "password": PASSWORD}
+        response = await getattr(client, method)(path, json=body)
         assert response.status == 503, path
         assert await response.json() == {"error": "brain unreachable"}
 
@@ -233,7 +237,7 @@ async def test_addon_down_makes_entities_unavailable(
         state = hass.states.get(entity_id)
         assert state is not None
         assert state.state == expected, entity_id
-    assert_never_logged(caplog, SECRET)
+    assert_never_logged(caplog, SECRET, EMAIL, PASSWORD)
 
 
 @pytest.mark.parametrize(
@@ -271,8 +275,13 @@ async def test_coordinator_401_raises_a_repair_and_recovers(
     await set_up(hass, hass_admin_user, aioclient_mock)
     issues = ir.async_get(hass)
 
-    await poll(hass, freezer, aioclient_mock, status=401)
-    await poll(hass, freezer, aioclient_mock, status=401)
+    for _ in range(2):
+        # A brain that refuses the secret refuses it on every route.
+        aioclient_mock.clear_requests()
+        aioclient_mock.get(BRAIN_URL, status=401)
+        freezer.tick(POLL)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
 
     assert hass.states.get("sensor.hearth_brain_health").state == STATE_UNAVAILABLE  # type: ignore[union-attr]
     issue = issues.async_get_issue(DOMAIN, ISSUE_SECRET_MISMATCH)
@@ -295,7 +304,7 @@ async def test_setup_retries_while_the_addon_is_down(
     aioclient_mock: AiohttpClientMocker,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    aioclient_mock.get(SNAPSHOT_URL, exc=ClientConnectionError())
+    mock_snapshot(aioclient_mock, exc=ClientConnectionError())
     entry = make_entry([hass_admin_user.id])
 
     await setup_entry(hass, entry)
@@ -371,7 +380,7 @@ async def test_waitlist_shows_no_run_attributes_without_a_run_in_the_snapshot(
     hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
 ) -> None:
     """A Phase 1 brain has no `run`."""
-    aioclient_mock.get(SNAPSHOT_URL, json={k: v for k, v in snapshot().items() if k != "run"})
+    mock_snapshot(aioclient_mock, json={k: v for k, v in snapshot().items() if k != "run"})
     await setup_entry(hass, make_entry([hass_admin_user.id]))
 
     state = hass.states.get("sensor.hearth_brain_waitlist")

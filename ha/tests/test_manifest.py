@@ -7,7 +7,16 @@ import re
 import struct
 from pathlib import Path
 
-from custom_components.hearth_brain.const import ADDON_SLUG, HEALTH_STATES
+import pytest
+
+from custom_components.hearth_brain.const import (
+    ADDON_SLUG,
+    HEALTH_STATES,
+    ISSUE_SECRET_MISMATCH,
+    ISSUE_WRONG_ADDON,
+    SANDBOX_ADDON_SLUG,
+)
+from custom_components.hearth_brain.instances import Instance
 
 HA_DIR = Path(__file__).parent.parent
 COMPONENT = HA_DIR / "custom_components" / "hearth_brain"
@@ -29,7 +38,7 @@ def test_manifest_has_the_planned_keys() -> None:
 
     assert manifest["domain"] == "hearth_brain"
     assert manifest["name"] == "Hearth Brain"
-    assert manifest["version"] == "0.2.2"
+    assert manifest["version"] == "0.3.0"
     assert manifest["config_flow"] is True
     assert manifest["iot_class"] == "local_polling"
     assert manifest["integration_type"] == "service"
@@ -54,6 +63,30 @@ def test_the_add_on_slug_is_the_add_ons() -> None:
     slugs = re.findall(r"^slug: *(\S+)$", config, flags=re.MULTILINE)
 
     assert slugs == [ADDON_SLUG]
+
+
+SANDBOX_CONFIG = HA_DIR / "hearth_brain_sandbox" / "config.yaml"
+
+
+@pytest.mark.skipif(not SANDBOX_CONFIG.exists(), reason="the sandbox add-on is Task 5's")
+def test_the_sandbox_add_on_slug_is_the_sandboxs() -> None:
+    slugs = re.findall(r"^slug: *(\S+)$", SANDBOX_CONFIG.read_text(), flags=re.MULTILINE)
+
+    assert slugs == [SANDBOX_ADDON_SLUG]
+
+
+def test_every_issue_and_error_the_integration_raises_is_translated() -> None:
+    strings = json.loads((COMPONENT / "strings.json").read_text())
+
+    for instance in Instance:
+        assert instance.scoped(ISSUE_SECRET_MISMATCH) in strings["issues"]
+        assert instance.scoped(ISSUE_WRONG_ADDON) in strings["issues"]
+        assert instance.scoped("wrong_role") in strings["issues"]
+    assert "wrong_role" in strings["config"]["error"]
+    for key in ("account_status", "last_seen"):
+        assert key in strings["entity"]["sensor"]
+    assert set(strings["entity"]["sensor"]["account_status"]["state"]) == set(HEALTH_STATES)
+    assert "paused" in strings["entity"]["binary_sensor"]
 
 
 def test_health_states_are_the_brains_and_all_translated() -> None:

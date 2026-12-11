@@ -17,15 +17,20 @@ from custom_components.hearth_brain.const import CONF_ALLOWED_USERS, DOMAIN, ISS
 from custom_components.hearth_brain.views import is_allowed
 
 from .helpers import (
+    BASE,
     COMMAND_URL,
     CREDENTIALS_URL,
     EMAIL,
+    HOST,
     LOCATIONS_URL,
     PASSWORD,
     PUSH_KEY_URL,
     PUSH_REGISTER_URL,
     REQUEST_ID,
     REQUESTS_URL,
+    SANDBOX_BASE,
+    SANDBOX_HOST,
+    SANDBOX_SECRET,
     SECRET,
     SETTINGS_URL,
     SNAPSHOT_URL,
@@ -33,9 +38,14 @@ from .helpers import (
     MockConfigEntry,
     assert_never_logged,
     bearer_of,
+    calls_to,
     make_entry,
+    mock_legacy_brain,
+    mock_snapshot,
+    setup_both,
     setup_entry,
     snapshot,
+    wire,
 )
 
 UNREACHABLE = {"error": "brain unreachable"}
@@ -76,9 +86,11 @@ async def loaded(
     hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
 ) -> AiohttpClientMocker:
     """The integration set up with the admin allowlisted; upstream calls cleared."""
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
     await setup_entry(hass, make_entry([hass_admin_user.id]))
     aioclient_mock.clear_requests()
+    # A 0.2.x brain: the credentials views ask it for its accounts (404) first.
+    mock_legacy_brain(aioclient_mock)
     return aioclient_mock
 
 
@@ -91,7 +103,7 @@ async def call(client: Any, method: str, path: str, body: dict[str, Any] | None)
 async def test_view_rejects_user_not_allowlisted(
     hass: HomeAssistant, hass_client: Any, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
     await setup_entry(hass, make_entry(["someone-else"]))
     aioclient_mock.clear_requests()
     client = await hass_client()
@@ -110,7 +122,7 @@ async def test_view_rejects_a_system_generated_user_even_when_listed(
     system = await hass.auth.async_create_system_user("Service", group_ids=[GROUP_ID_USER])
     refresh = await hass.auth.async_create_refresh_token(system, token_type=TOKEN_TYPE_SYSTEM)
     token = hass.auth.async_create_access_token(refresh)
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
     await setup_entry(hass, make_entry([system.id]))
     aioclient_mock.clear_requests()
     client = await hass_client_no_auth()
@@ -152,7 +164,7 @@ async def test_views_require_home_assistant_auth(
 async def test_view_proxies_snapshot(
     hass: HomeAssistant, hass_client: Any, loaded: AiohttpClientMocker
 ) -> None:
-    loaded.get(SNAPSHOT_URL, json=snapshot(health="retrying"))
+    mock_snapshot(loaded, json=snapshot(health="retrying"))
     client = await hass_client()
 
     response = await client.get("/api/hearth_brain/snapshot")
@@ -187,7 +199,7 @@ async def test_view_proxies_requests_with_only_known_query_parameters(
 async def test_view_proxies_snapshot_with_only_its_client(
     hass: HomeAssistant, hass_client: Any, loaded: AiohttpClientMocker
 ) -> None:
-    loaded.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(loaded, json=snapshot())
     client = await hass_client()
 
     response = await client.get("/api/hearth_brain/snapshot", params={"client": "iphone", "x": "y"})
@@ -201,7 +213,7 @@ async def test_view_proxies_command(
     hass: HomeAssistant, hass_client: Any, loaded: AiohttpClientMocker
 ) -> None:
     loaded.post(COMMAND_URL, status=202, json={"requestId": REQUEST_ID})
-    loaded.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(loaded, json=snapshot())
     client = await hass_client()
 
     response = await client.post("/api/hearth_brain/command", json=COMMAND)
@@ -241,7 +253,7 @@ async def test_view_passes_brain_refusals_through(
 async def test_view_maps_an_unexpected_brain_error_to_502(
     hass: HomeAssistant, hass_client: Any, loaded: AiohttpClientMocker
 ) -> None:
-    loaded.get(SNAPSHOT_URL, status=500, json={"error": "boom"})
+    mock_snapshot(loaded, status=500, json={"error": "boom"})
     client = await hass_client()
 
     response = await client.get("/api/hearth_brain/snapshot")
@@ -253,7 +265,7 @@ async def test_view_maps_an_unexpected_brain_error_to_502(
 async def test_view_refuses_a_reply_that_is_not_json(
     hass: HomeAssistant, hass_client: Any, loaded: AiohttpClientMocker
 ) -> None:
-    loaded.get(SNAPSHOT_URL, status=200, text="<html>not the brain</html>")
+    mock_snapshot(loaded, status=200, text="<html>not the brain</html>")
     client = await hass_client()
 
     response = await client.get("/api/hearth_brain/snapshot")
@@ -283,7 +295,7 @@ async def test_upstream_401_is_503_with_one_log_line_and_a_repair(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A secret mismatch is reported once, and the repair clears when the brain answers."""
-    loaded.get(SNAPSHOT_URL, status=401)
+    mock_snapshot(loaded, status=401)
     client = await hass_client()
     caplog.clear()
 
@@ -301,7 +313,7 @@ async def test_upstream_401_is_503_with_one_log_line_and_a_repair(
     assert mismatch_lines[0].levelname == "ERROR"
 
     loaded.clear_requests()
-    loaded.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(loaded, json=snapshot())
     response = await client.get("/api/hearth_brain/snapshot")
     assert response.status == 200
     assert issues.async_get_issue(DOMAIN, ISSUE_SECRET_MISMATCH) is None
@@ -358,13 +370,16 @@ async def test_credentials_post_not_logged(
 
     for outcome, status in zip(outcomes, expected, strict=True):
         loaded.clear_requests()
+        mock_legacy_brain(loaded)
         loaded.post(CREDENTIALS_URL, **outcome)
         response = await client.post("/api/hearth_brain/credentials", json=CREDENTIALS)
         assert response.status == status
         # The body is forwarded exactly once, unchanged.
-        assert loaded.call_count == 1
-        assert json.loads(loaded.mock_calls[0][2]) == CREDENTIALS
+        posts = [c for c in loaded.mock_calls if str(c[1]) == CREDENTIALS_URL]
+        assert len(posts) == 1
+        assert json.loads(posts[0][2]) == CREDENTIALS
     loaded.clear_requests()
+    mock_legacy_brain(loaded)
     loaded.delete(CREDENTIALS_URL, status=204)
     response = await client.delete("/api/hearth_brain/credentials")
     assert response.status == 204
@@ -384,7 +399,7 @@ async def test_no_view_ever_logs_the_bearer(
             loaded.clear_requests()
             loaded.request(method, url, **outcome)
             # An accepted command or settings change polls the snapshot straight after.
-            loaded.get(SNAPSHOT_URL, json=snapshot())
+            mock_snapshot(loaded, json=snapshot())
             await call(client, method, path, body)
             await hass.async_block_till_done()
 
@@ -429,7 +444,7 @@ async def test_views_answer_503_when_the_entry_is_disabled_or_removed(
     hass_admin_user: User,
     aioclient_mock: AiohttpClientMocker,
 ) -> None:
-    aioclient_mock.get(SNAPSHOT_URL, json=snapshot())
+    mock_snapshot(aioclient_mock, json=snapshot())
     entry = make_entry([hass_admin_user.id])
     await setup_entry(hass, entry)
     client = await hass_client()
@@ -500,7 +515,7 @@ async def test_view_proxies_settings_and_refreshes_the_entities(
     hass: HomeAssistant, hass_client: Any, loaded: AiohttpClientMocker
 ) -> None:
     loaded.put(SETTINGS_URL, json=SETTINGS_REPLY)
-    loaded.get(SNAPSHOT_URL, json=snapshot(health="retrying"))
+    mock_snapshot(loaded, json=snapshot(health="retrying"))
     client = await hass_client()
 
     response = await client.put("/api/hearth_brain/settings", json=SETTINGS)
@@ -523,7 +538,7 @@ async def test_an_accepted_command_refreshes_the_entities_at_once(
     hass: HomeAssistant, hass_client: Any, loaded: AiohttpClientMocker
 ) -> None:
     loaded.post(COMMAND_URL, status=202, json={"requestId": REQUEST_ID})
-    loaded.get(SNAPSHOT_URL, json=snapshot(spot=None))
+    mock_snapshot(loaded, json=snapshot(spot=None))
     client = await hass_client()
 
     response = await client.post("/api/hearth_brain/command", json=COMMAND)
@@ -645,7 +660,7 @@ async def test_an_accepted_change_while_the_entry_retries_does_not_refresh(
     aioclient_mock: AiohttpClientMocker,
 ) -> None:
     """The entry waits to retry (the first poll failed): its own retry polls, not the view."""
-    aioclient_mock.get(SNAPSHOT_URL, exc=TimeoutError())
+    mock_snapshot(aioclient_mock, exc=TimeoutError())
     entry = make_entry([hass_admin_user.id])
     await setup_entry(hass, entry)
     assert entry.state is ConfigEntryState.SETUP_RETRY
@@ -676,7 +691,7 @@ async def test_settings_and_locations_never_log_the_body_or_the_bearer(
         loaded.clear_requests()
         loaded.put(SETTINGS_URL, **outcome)
         loaded.get(LOCATIONS_URL, **outcome)
-        loaded.get(SNAPSHOT_URL, json=snapshot())
+        mock_snapshot(loaded, json=snapshot())
         await client.put("/api/hearth_brain/settings", json=SETTINGS)
         await client.get("/api/hearth_brain/locations", params={"lat": "1", "lon": "2"})
         await hass.async_block_till_done()
@@ -762,3 +777,165 @@ async def test_push_tokens_and_the_key_are_never_logged(
         await client.put("/api/hearth_brain/push_key", json=PUSH_KEY)
 
     assert_never_logged(caplog, SECRET, PUSH_TOKEN, "PRIVATE KEY", "ZmFrZQ")
+
+
+# 0.3: two instances (Task 4).
+
+# (method, route, brain path, body): every legacy route, with or without an `{instance}`.
+LEGACY_ROUTES: list[tuple[str, str, str, dict[str, Any] | None]] = [
+    ("get", "snapshot", "/v1/snapshot", None),
+    ("get", "requests", "/v1/requests", None),
+    ("post", "command", "/v1/command", COMMAND),
+    ("post", "credentials", "/v1/credentials", CREDENTIALS),
+    ("delete", "credentials", "/v1/credentials", None),
+    ("get", "locations", "/v1/locations", None),
+    ("put", "settings", "/v1/settings", SETTINGS),
+    ("post", "push", "/v1/push/register", REGISTRATION),
+    ("put", "push_key", "/v1/push/key", PUSH_KEY),
+    ("delete", "push_key", "/v1/push/key", None),
+]
+
+
+def mock_every_route(mock: AiohttpClientMocker, base: str) -> None:
+    for method, _, brain_path, _ in LEGACY_ROUTES:
+        status = 204 if method == "delete" or brain_path == "/v1/credentials" else 200
+        mock.request(
+            method, f"{base}{brain_path}", status=status, json={} if status == 200 else None
+        )
+
+
+async def test_instances_never_cross_route(
+    hass: HomeAssistant,
+    hass_client: Any,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """instancesNeverCrossRoute: each `{instance}` reaches its own add-on, with its own secret."""
+    # A bound account, so the legacy credentials routes have one to act on.
+    await setup_both(
+        hass, aioclient_mock, [hass_admin_user.id], [hass_admin_user.id], accounts=wire("accounts")
+    )
+    mock_every_route(aioclient_mock, BASE)
+    mock_every_route(aioclient_mock, SANDBOX_BASE)
+    client = await hass_client()
+
+    for instance, host, secret in (
+        ("production", HOST, SECRET),
+        ("sandbox", SANDBOX_HOST, SANDBOX_SECRET),
+    ):
+        other = SANDBOX_HOST if instance == "production" else HOST
+        for method, route, brain_path, body in LEGACY_ROUTES:
+            aioclient_mock.mock_calls.clear()
+            response = await call(client, method, f"/api/hearth_brain/{instance}/{route}", body)
+            await hass.async_block_till_done()
+            assert response.status < 300, (instance, route)
+            mine = calls_to(aioclient_mock, host)
+            forwarded = [c for c in mine if c[1].path == brain_path]
+            assert len(forwarded) == 1, (instance, route)
+            assert all(bearer_of(c) == f"Bearer {secret}" for c in mine)
+            assert calls_to(aioclient_mock, other) == [], (instance, route)
+
+
+async def test_unprefixed_views_are_production(
+    hass: HomeAssistant,
+    hass_client: Any,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """unprefixedIsProduction: today's builds keep reaching production, never the sandbox."""
+    # A bound account, so the legacy credentials routes have one to act on.
+    await setup_both(
+        hass, aioclient_mock, [hass_admin_user.id], [hass_admin_user.id], accounts=wire("accounts")
+    )
+    mock_every_route(aioclient_mock, BASE)
+    client = await hass_client()
+
+    for method, route, brain_path, body in LEGACY_ROUTES:
+        aioclient_mock.mock_calls.clear()
+        response = await call(client, method, f"/api/hearth_brain/{route}", body)
+        await hass.async_block_till_done()
+        assert response.status < 300, route
+        assert [c[1].path for c in calls_to(aioclient_mock, HOST)].count(brain_path) == 1
+        assert calls_to(aioclient_mock, SANDBOX_HOST) == []
+
+
+async def test_without_a_sandbox_entry_the_sandbox_is_unreachable(
+    hass: HomeAssistant, hass_client: Any, loaded: AiohttpClientMocker
+) -> None:
+    """No fallback: a sandbox call never reaches production's add-on."""
+    client = await hass_client()
+
+    for method, route, _, body in LEGACY_ROUTES:
+        response = await call(client, method, f"/api/hearth_brain/sandbox/{route}", body)
+        assert response.status == 503, route
+        assert await response.json() == UNREACHABLE
+    assert loaded.call_count == 0
+
+
+async def test_an_unknown_instance_is_404(
+    hass: HomeAssistant, hass_client: Any, loaded: AiohttpClientMocker
+) -> None:
+    client = await hass_client()
+
+    for instance in ("staging", "Production", "SANDBOX", "production2", "..", "%2e%2e", "phone"):
+        response = await client.get(f"/api/hearth_brain/{instance}/snapshot")
+        assert response.status == 404, instance
+    assert loaded.call_count == 0
+
+
+async def test_not_allowlisted_is_403_per_entry(
+    hass: HomeAssistant,
+    hass_client: Any,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """notAllowlistedIs403PerEntry: each instance checks its own entry's allowlist."""
+    await setup_both(hass, aioclient_mock, [hass_admin_user.id], ["someone-else"])
+    mock_every_route(aioclient_mock, BASE)
+    client = await hass_client()
+
+    for method, route, _, body in LEGACY_ROUTES:
+        response = await call(client, method, f"/api/hearth_brain/sandbox/{route}", body)
+        assert response.status == 403, route
+        assert await response.json() == {"error": "forbidden"}
+    assert calls_to(aioclient_mock, SANDBOX_HOST) == []
+
+    response = await client.get("/api/hearth_brain/production/snapshot")
+    assert response.status == 200
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (423, {"error": "paused"}),
+        (501, {"error": "brain-too-old"}),
+        (404, {"error": "unknown-account"}),
+    ],
+)
+async def test_the_0_3_refusals_pass_through(
+    hass: HomeAssistant,
+    hass_client: Any,
+    loaded: AiohttpClientMocker,
+    status: int,
+    body: dict[str, str],
+) -> None:
+    loaded.post(COMMAND_URL, status=status, json=body)
+    client = await hass_client()
+
+    response = await client.post("/api/hearth_brain/command", json=COMMAND)
+
+    assert response.status == status
+    assert await response.json() == body
+
+
+async def test_a_legacy_route_404_is_still_a_brain_error(
+    hass: HomeAssistant, hass_client: Any, loaded: AiohttpClientMocker
+) -> None:
+    """Only the 0.3 routes read a 404 as a brain too old; the legacy ones are in every brain."""
+    loaded.get(SNAPSHOT_URL, status=404, text="")
+    client = await hass_client()
+
+    response = await client.get("/api/hearth_brain/snapshot")
+
+    assert response.status == 502
+    assert await response.json() == {"error": "brain error"}

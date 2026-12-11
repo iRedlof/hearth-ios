@@ -18,3 +18,9 @@ The user owns the priorities. Carry authorized work through implementation, nati
 - If a work block produces no useful discriminator or deliverable, stop the loop, explain the blocker, reprioritize, and move another authorized outcome forward.
 - Preserve unrelated work, user data, credentials, and security protections. Never turn an incomplete or failed check into a pass.
 - Finish a verified iteration with a scoped commit and the authorized release. Keep release blockers explicit; do not mark the larger goal complete at a checkpoint.
+
+## Testing
+
+- All automated and Simulator brain testing targets the sandbox. Production is touched only by the owner and by `brain-promote.sh`.
+- Follow `docs/BRAIN-TESTING.md`: the live E2E is `scripts/brain-e2e.sh` (sandbox only, at most 2 runs an hour, stop on any DataDome hold). Never sign in to or act on any of production's accounts.
+- Test the E2E script itself with `scripts/brain-e2e/test/run-tests.sh` (a fake Home Assistant; no real HA or ChargePoint).

@@ -33,6 +33,8 @@ struct ChargePointPage: View {
     @State private var brain: CpBrainStatus?
     /// Which read path the brain probe chose; nil while it runs (`CpSettingsLoad.Phase.checking`).
     @State private var loadPath: CpSettingsLoad.Path?
+    /// This iPhone's Hearth Brain account calls (`CpBrainAccountSection`); nil for a mock runtime.
+    @State private var brainActions: CpBrainAccountActions?
     @FocusState private var nameFocused: Bool
     @Environment(\.openURL) private var openURL
 
@@ -51,6 +53,16 @@ struct ChargePointPage: View {
         let initial = runtime.loadCp()
         _cp = State(initialValue: initial)
         _brain = State(initialValue: runtime.brainStatus())
+        _brainActions = State(initialValue: Self.accountActions(runtime))
+    }
+
+    /// The live runtime's account calls; a mock runtime (previews, render fixtures) has none, so
+    /// it keeps today's rows and never reaches Home Assistant.
+    private static func accountActions(_ runtime: any SettingsRuntime) -> CpBrainAccountActions? {
+        #if DEBUG
+        if let fixture = CpBrainAccountActions.launchFixture { return fixture }
+        #endif
+        return runtime is LiveSettingsRuntime ? CpBrainAccountActions.live() : nil
     }
 
     var body: some View {
@@ -59,7 +71,11 @@ struct ChargePointPage: View {
                 // Hearth Brain runs ChargePoint: no sign-in, no on-device Auto on this phone.
                 brainHero(brain)
                 brainGroup(brain)
-                brainWaitlistGroup
+                // This iPhone's own account on the brain, then the Waitlist rows (spec §7).
+                CpBrainAccountSection(enabled: brain.verdict.mode == .on && !brain.verdict.haSignInNeeded,
+                                      actions: brainActions) { indented in
+                    commuteLink(indented: indented)
+                }
                 if liveActivitiesOff { liveActivitiesOffNote }
                 widgetGroup
             } else if phase == .checking {
@@ -70,6 +86,10 @@ struct ChargePointPage: View {
                 phoneContent
             }
         }
+        #if DEBUG
+        // Render harness: `-cpPageScrollBottom` opens the page scrolled to its end. Inert without it.
+        .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-cpPageScrollBottom") ? .bottom : nil)
+        #endif
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showHelp = true } label: {
@@ -285,22 +305,19 @@ struct ChargePointPage: View {
         }
     }
 
-    /// Morning commute stays: Hearth sends its Auto on/off to the brain, so the owner can still
-    /// turn it off here. Everything else about Auto lives on the Hearth Brain page.
-    @ViewBuilder
-    private var brainWaitlistGroup: some View {
-        HearthGroup("Waitlist") {
-            NavigationLink {
-                MorningCommutePage()
-            } label: {
-                HearthRow(icon: "figure.walk", hue: .blue, title: "Morning commute",
-                          subtitle: commuteRowSubtitle(enabled: CommuteStore.enabled, place: cp.location?.title)) {
-                    HearthChevron()
-                }
+    /// Morning commute stays in brain mode: Hearth sends its Auto on/off to the brain. Indented
+    /// under the account's Auto-waitlist when that row shows.
+    private func commuteLink(indented: Bool) -> some View {
+        NavigationLink {
+            MorningCommutePage()
+        } label: {
+            HearthRow(icon: "figure.walk", hue: .blue, title: "Morning commute",
+                      subtitle: commuteRowSubtitle(enabled: CommuteStore.enabled, place: cp.location?.title)) {
+                HearthChevron()
             }
-            .buttonStyle(.plain)
+            .padding(.leading, indented ? HearthMetrics.childRowIndent : 0)
         }
-        HearthFootnote(CpBrainSettingsText.waitlistFootnote)
+        .buttonStyle(.plain)
     }
 
     private func openChargePointApp() {
@@ -717,15 +734,21 @@ struct ChargePointPage: View {
 
 // MARK: - Accept Offers Sheet
 
-/// "Accept offers": when Auto-waitlist takes an offer. Nothing is saved until Save.
+/// "Accept offers": when Auto-waitlist takes an offer. Nothing is saved until Save. Shared with
+/// the Hearth Brain account rows (`CpBrainAccountSection`), which word the footnote for the brain.
 @MainActor
-private struct AcceptOffersSheet: View {
+struct AcceptOffersSheet: View {
+    static let phoneFootnote = "Hearth acts when your ChargePoint widget refreshes, and iPhone decides when that is. Waiting for the last 2 minutes can miss an offer. Right away starts your time to plug in sooner."
+
     @State private var mode: CpAcceptMode
+    let footnote: String
     let onSave: (CpAcceptMode) -> Void
     let onCancel: () -> Void
 
-    init(mode: CpAcceptMode, onSave: @escaping (CpAcceptMode) -> Void, onCancel: @escaping () -> Void) {
+    init(mode: CpAcceptMode, footnote: String = phoneFootnote, onSave: @escaping (CpAcceptMode) -> Void,
+         onCancel: @escaping () -> Void) {
         _mode = State(initialValue: mode)
+        self.footnote = footnote
         self.onSave = onSave
         self.onCancel = onCancel
     }
@@ -737,7 +760,7 @@ private struct AcceptOffersSheet: View {
                     HearthGroup(dividerInset: HearthMetrics.rowSidePadding) {
                         ForEach(CpAcceptMode.allCases, id: \.self) { choice($0) }
                     }
-                    HearthFootnote("Hearth acts when your ChargePoint widget refreshes, and iPhone decides when that is. Waiting for the last 2 minutes can miss an offer. Right away starts your time to plug in sooner.")
+                    HearthFootnote(footnote)
                 }
             }
             .hearthCloseButton("Cancel", action: onCancel)
