@@ -150,6 +150,26 @@ jobs:
           shellcheck "$PRODUCTION_DIR/tools/smoke-test.sh" "$PRODUCTION_DIR/rootfs/usr/local/bin/hearth-brain-start" \
             ha/deploy.sh scripts/brain-promote.sh
 
+  # A pull request that changes what goes into the brain image must ship under a version GHCR
+  # doesn't have yet: the publish job pushes only an absent tag, so code merged under a published
+  # version is never built (2026-12-11: 0.3.2 was published from #146; #147's brain half never
+  # shipped). Fails until the branch bumps BrainVersion and the sandbox config.yaml.
+  version-guard:
+    name: Brain version not yet published
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+          # The merge base with the target branch, for the diff.
+          fetch-depth: 0
+
+      - name: An image change needs an unpublished version
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: scripts/brain-promote.sh --guard-version "origin/$BASE_REF"
+
   ha-integration-test:
     name: HA integration (${{ matrix.ha }})
     runs-on: ubuntu-latest

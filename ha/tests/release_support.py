@@ -17,11 +17,22 @@ E2E_SCRIPT = Path("scripts/brain-e2e.sh")
 DIGEST = "sha256:" + "a" * 64
 
 # GHCR stand-in: a token for /token, the digest header for /manifests/<tag>. FAKE_REGISTRY picks
-# the reply: `ok` (FAKE_DIGEST for every tag), `missing` (404) or `down` (no connection).
+# the reply: `ok` (FAKE_DIGEST for every tag), `missing` (404), `error` (500) or `down` (no
+# connection). A status read (`-w %{http_code}`, no `-f`) prints the status code alone.
 FAKE_CURL = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >>"$FAKE_CURL_LOG"
 url="${*: -1}"
+if [[ "$*" == *"%{http_code}"* && "$url" != */token* ]]; then
+    case "$FAKE_REGISTRY" in
+        down) echo "curl: (7) Failed to connect" >&2; exit 7 ;;
+        missing) printf '404' ;;
+        error) printf '500' ;;
+        *) printf '200' ;;
+    esac
+    exit 0
+fi
 case "$FAKE_REGISTRY" in
+    error) [[ "$url" == */token* ]] || { echo "curl: (22) 500" >&2; exit 22; } ;;
     down) echo "curl: (7) Failed to connect" >&2; exit 7 ;;
     missing) [[ "$url" == */token* ]] || { echo "curl: (22) 404" >&2; exit 22; } ;;
 esac

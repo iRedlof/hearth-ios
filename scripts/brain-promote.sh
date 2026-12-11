@@ -9,6 +9,14 @@
 #   scripts/brain-promote.sh --sandbox-published
 #                                      GHCR serves the sandbox config.yaml version's tag (ha/deploy.sh
 #                                      runs it, so a deploy can't start before the publish job ends).
+#   scripts/brain-promote.sh --guard-version <base>
+#                                      The brain workflow on pull requests: when the branch changes
+#                                      what goes into the brain image since <base> (IMAGE_PATHS),
+#                                      GHCR must NOT have the sandbox version's tag yet. The publish
+#                                      job pushes only an absent tag, so code merged under a
+#                                      published version would never be built (2026-12-11: 0.3.2 was
+#                                      published from #146 and #147's brain half never shipped).
+#                                      Bump the version (BrainVersion and the sandbox config.yaml).
 #
 # A version is allowed when ha/releases/<x.y.z>.json is a pass record of the sandbox's live E2E
 # (scripts/brain-e2e.sh --write-record; the format is in ha/releases/README.md) listing exactly
@@ -44,7 +52,7 @@ fail() {
 }
 
 usage() {
-    echo "usage: scripts/brain-promote.sh <x.y.z> | --check | --sandbox-published" >&2
+    echo "usage: scripts/brain-promote.sh <x.y.z> | --check | --sandbox-published | --guard-version <base>" >&2
     exit 2
 }
 
@@ -168,6 +176,55 @@ check_sandbox_published() {
     echo "The sandbox version is published: $REGISTRY/$repository:$version ($digest)."
 }
 
+# What goes into the brain image (ha/hearth_brain/Dockerfile): the brain's sources and package
+# files, and the add-on's Dockerfile, its ignore file and rootfs. Not the brain's tests, the
+# add-ons' config.yaml (a promote or a version bump moves them), their docs or icons.
+IMAGE_PATHS='^(brain/(Sources/|Package\.swift$|Package\.resolved$)|ha/hearth_brain/(Dockerfile$|Dockerfile\.dockerignore$|rootfs/))'
+
+# GHCR's HTTP status for <repository>:<tag> (200 published, 404 not), read anonymously. No answer
+# at all refuses: the guard must never pass because GHCR could not be asked.
+registry_status() {
+    local repository="$1" tag="$2" token status
+    token=$(curl -fsS --max-time 30 --retry 3 --retry-connrefused "https://$REGISTRY/token?scope=repository:$repository:pull" | jq -er '.token') ||
+        fail "could not get a GHCR pull token for $repository; refusing"
+    status=$(curl -sS -o /dev/null -I --max-time 30 --retry 3 --retry-connrefused -w '%{http_code}' \
+        -H "Authorization: Bearer $token" -H "Accept: $MANIFEST_TYPES" \
+        "https://$REGISTRY/v2/$repository/manifests/$tag") ||
+        fail "GHCR could not be reached for $REGISTRY/$repository:$tag; refusing"
+    echo "$status"
+}
+
+# The branch may change the image only under a version GHCR doesn't have yet.
+check_guard_version() {
+    local base="$1" changed version repository status
+    git -C "$ROOT" rev-parse --verify --quiet "$base^{commit}" >/dev/null ||
+        fail "no commit \"$base\" to compare with; fetch the base branch first"
+    changed=$(git -C "$ROOT" diff --name-only "$base...HEAD" | grep -E "$IMAGE_PATHS" || true)
+    if [ -z "$changed" ]; then
+        echo "Since $base nothing that goes into the brain image changed: no new version needed."
+        return
+    fi
+    check_same_image
+    version=$(config_version "$ROOT/$SANDBOX_REL")
+    [[ "$version" =~ $VERSION_RE ]] || fail "$SANDBOX_REL has no x.y.z version (found \"$version\")"
+    repository=$(production_repository)
+    status=$(registry_status "$repository" "$version")
+    case "$status" in
+        404)
+            echo "The brain image changes, and $version is not published yet: the publish job will build it."
+            ;;
+        200)
+            fail "$version is already published ($REGISTRY/$repository:$version), but this branch changes the brain image:
+$changed
+The publish job pushes only a tag that is absent, so this code would never ship. Bump the version
+(brain/Sources/BrainCore/BrainVersion.swift and $SANDBOX_REL) first."
+            ;;
+        *)
+            fail "GHCR answered $status for $REGISTRY/$repository:$version, so it can't tell whether it is published; refusing"
+            ;;
+    esac
+}
+
 promote() {
     local version="$1" current branch newest
     cd "$ROOT"
@@ -211,6 +268,10 @@ promote() {
     echo "(see \"Rolling back\" in ha/releases/README.md)."
 }
 
+if [ "$#" -eq 2 ] && [ "$1" = "--guard-version" ]; then
+    check_guard_version "$2"
+    exit 0
+fi
 [ "$#" -eq 1 ] || usage
 case "$1" in
     --check) check_gate ;;
