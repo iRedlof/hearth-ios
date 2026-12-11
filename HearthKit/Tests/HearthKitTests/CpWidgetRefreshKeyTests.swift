@@ -17,15 +17,27 @@ import Testing
         let app = App()
         await app.tapRefresh(brainMode: true, at: Self.t0)
         #expect(app.sends == 1, "the first tap asks the brain for the plug counts")
-        #expect(app.events == ["checkPlugs", "reread", "reload"],
-                "sent, read again, then the widget redrawn from that read")
+        #expect(app.events == ["checkPlugs", "reread", "reload", "liveActivity"],
+                "sent, read again, the widget redrawn from that read, then the Live Activity")
 
         await app.tapRefresh(brainMode: true, at: Self.t0.addingTimeInterval(90))
         #expect(app.sends == 1, "a second tap within 2 minutes sends nothing")
-        #expect(app.events.suffix(2) == ["read", "reload"], "it still reads the brain and redraws")
+        #expect(app.events.suffix(3) == ["read", "liveActivity", "reload"], "it still reads the brain and redraws")
 
         await app.tapRefresh(brainMode: true, at: Self.t0.addingTimeInterval(121))
         #expect(app.sends == 2, "after 2 minutes the key asks again")
+    }
+
+    /// Live 2026-12-11: the widget showed the hold, the Live Activity still read "in line #1", and
+    /// the refresh key left it so. Every brain read the key makes brings the running activity in
+    /// line with it (Android updates its ongoing notification on every read).
+    @Test func everyBrainReadOfTheKeyUpdatesTheLiveActivity() async {
+        let app = App()
+        await app.tapRefresh(brainMode: true, at: Self.t0)
+        await app.tapRefresh(brainMode: true, at: Self.t0.addingTimeInterval(30))
+        #expect(app.events.filter { $0 == "liveActivity" }.count == 2, "\(app.events)")
+        #expect(app.events.firstIndex(of: "liveActivity")! > app.events.firstIndex(of: "reread")!,
+                "after the read it follows")
     }
 
     @Test func outsideBrainModeTheKeyOnlyReloads() async {
@@ -77,6 +89,7 @@ private final class App: @unchecked Sendable {
                                            reread: { self.add("reread") }, reload: { self.add("reload") })
             },
             read: { self.add("read") },
+            syncLiveActivity: { self.add("liveActivity") },
             reload: { self.add("reload") })
     }
 }

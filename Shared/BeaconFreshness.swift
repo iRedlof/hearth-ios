@@ -52,7 +52,10 @@ struct BeaconFreshness: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity))
             }
-            if interactionsEnabled && (kind != "com.rohit.hearth.thermostat" || thermostatSelection != nil) {
+            if interactionsEnabled && kind == CpWidgetRefreshIntent.kind {
+                // ChargePoint's refresh runs in the app's process, so it can update the Live Activity.
+                Button(intent: CpWidgetRefreshIntent()) { refreshLabel }.buttonStyle(.plain)
+            } else if interactionsEnabled && (kind != "com.rohit.hearth.thermostat" || thermostatSelection != nil) {
                 Button(intent: WidgetRefreshIntent(kind, thermostatOrigin: thermostatOriginBinding(thermostatSelection))) { refreshLabel }
                     .buttonStyle(.plain)
             } else {

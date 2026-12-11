@@ -246,7 +246,7 @@ public struct CpBeaconView: View {
             Button(intent: CpCommandIntent(command, origin: keyOrigin)) { label() }.buttonStyle(.plain)
         case .openApp:
             Link(destination: URL(string: "chargepoint://")!) { label() }.accessibilityLabel(cpOpenAppKeySpokenLabel)
-        case .checkAgain: Button(intent: WidgetRefreshIntent(Self.kind)) { label() }.buttonStyle(.plain)
+        case .checkAgain: Button(intent: CpWidgetRefreshIntent()) { label() }.buttonStyle(.plain)
         case .signIn: Button(intent: CpSetupIntent("signin")) { label() }.buttonStyle(.plain)
         case .location: Button(intent: CpSetupIntent("location")) { label() }.buttonStyle(.plain)
         // The Hearth Brain page in Home Assistant, by way of the app (`hearth://brain-page`).
