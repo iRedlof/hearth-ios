@@ -352,6 +352,92 @@ def test_sandbox_published_refuses_when_the_images_differ(repo: Path, fake_bin: 
     assert "image" in result.stderr
 
 
+# ---- The version guard (`--guard-version <base>`, the brain workflow on pull requests) ---------
+# A PR that changes what goes into the brain image must ship under a version GHCR doesn't have yet:
+# the publish job only pushes a tag that is absent, so code merged under a published version would
+# never be built (2026-12-11: 0.3.2 was published from #146; #147's brain half never shipped).
+
+
+def change(repo: Path, rel: str, text: str = "change\n") -> None:
+    path = repo / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", f"change {rel}")
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "brain/Sources/BrainCore/Runtime/AccountRuntime.swift",
+        "brain/Package.swift",
+        "brain/Package.resolved",
+        "ha/hearth_brain/Dockerfile",
+        "ha/hearth_brain/Dockerfile.dockerignore",
+        "ha/hearth_brain/rootfs/usr/local/bin/hearth-brain-start",
+    ],
+)
+def test_guard_fails_an_image_change_under_a_published_version(repo: Path, fake_bin: Path, rel: str) -> None:
+    change(repo, rel)
+
+    result = run(repo, fake_bin, "--guard-version", "main", registry="ok")
+
+    assert result.returncode != 0
+    sandbox_version = version_of(repo / SANDBOX)
+    assert f"{sandbox_version} is already published" in result.stderr
+    assert rel in result.stderr, "names what changed"
+
+
+def test_guard_passes_an_image_change_under_a_new_version(repo: Path, fake_bin: Path) -> None:
+    set_version(repo / SANDBOX, "9.9.9")
+    change(repo, "brain/Sources/BrainCore/BrainVersion.swift")
+
+    result = run(repo, fake_bin, "--guard-version", "main", registry="missing")
+
+    assert result.returncode == 0, result.stderr
+    assert "9.9.9 is not published yet" in result.stdout
+    log = (fake_bin / "curl.log").read_text()
+    assert "ghcr.io/v2/iredlof/hearth-brain-amd64/manifests/9.9.9" in log
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "brain/Tests/BrainCoreTests/SomeTests.swift",
+        "ha/hearth_brain/config.yaml",
+        "ha/hearth_brain/DOCS.md",
+        "ha/hearth_brain_sandbox/DOCS.md",
+        "ha/releases/9.9.9.json",
+        "Hearth/HearthApp.swift",
+    ],
+)
+def test_guard_ignores_what_is_not_in_the_image(repo: Path, fake_bin: Path, rel: str) -> None:
+    change(repo, rel)
+
+    result = run(repo, fake_bin, "--guard-version", "main", registry="ok")
+
+    assert result.returncode == 0, result.stderr
+    assert "nothing that goes into the brain image changed" in result.stdout
+    assert not (fake_bin / "curl.log").exists(), "GHCR is not asked"
+
+
+@pytest.mark.parametrize("registry", ["error", "down"])
+def test_guard_fails_closed_when_ghcr_cannot_tell(repo: Path, fake_bin: Path, registry: str) -> None:
+    change(repo, "brain/Sources/BrainCore/BrainVersion.swift")
+
+    result = run(repo, fake_bin, "--guard-version", "main", registry=registry)
+
+    assert result.returncode != 0
+    assert "GHCR" in result.stderr
+
+
+def test_guard_needs_a_base_it_can_compare_with(repo: Path, fake_bin: Path) -> None:
+    result = run(repo, fake_bin, "--guard-version", "no-such-branch")
+
+    assert result.returncode != 0
+    assert "no-such-branch" in result.stderr
+
+
 def test_promotion_gate_refuses_a_record_that_is_not_json(repo: Path, fake_bin: Path) -> None:
     commit_production(repo, "0.3.0")
     (repo / RELEASES / "0.3.0.json").write_text("{not json")
