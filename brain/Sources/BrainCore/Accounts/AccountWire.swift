@@ -6,7 +6,7 @@ import Foundation
 // token, installId or HA user id.
 
 /// `GET /v1/brain`.
-public struct BrainInfo: Codable, Sendable, Equatable {
+public struct BrainInfo: Codable, Sendable, Equatable, WireBody {
     public let version: String
     public let role: BrainRole
     public let maxAccounts: Int
@@ -26,7 +26,7 @@ public struct BrainInfo: Codable, Sendable, Equatable {
 }
 
 /// `GET /v1/accounts`.
-public struct AccountList: Codable, Sendable, Equatable {
+public struct AccountList: Codable, Sendable, Equatable, WireBody {
     public let accounts: [AccountSummary]
 
     public init(accounts: [AccountSummary]) { self.accounts = accounts }
@@ -170,9 +170,10 @@ public struct PhoneLinkAccount: Codable, Sendable, Equatable {
 }
 
 /// `GET /v1/phone/link`: this install's account, or the unbound accounts and whether one can be
-/// created. The wire always carries all four keys, `{bound, account, accounts, canCreate}`; a body
+/// created. The wire always carries all four keys, `{bound, account, accounts, canCreate}` (`account`
+/// is required even when null); a body
 /// whose `bound` disagrees with `account` does not decode.
-public enum PhoneLink: Codable, Sendable, Equatable {
+public enum PhoneLink: Codable, Sendable, Equatable, WireBody {
     case bound(PhoneLinkAccount)
     case unbound(accounts: [PhoneLinkAccount], canCreate: Bool)
 
@@ -181,6 +182,11 @@ public enum PhoneLink: Codable, Sendable, Equatable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let bound = try c.decode(Bool.self, forKey: .bound)
+        // The key is required even when its value is null.
+        guard c.contains(.account) else {
+            throw DecodingError.keyNotFound(CodingKeys.account, .init(codingPath: c.codingPath,
+                                                                      debugDescription: "account is required"))
+        }
         let account = try c.decodeIfPresent(PhoneLinkAccount.self, forKey: .account)
         let accounts = try c.decode([PhoneLinkAccount].self, forKey: .accounts)
         let canCreate = try c.decode(Bool.self, forKey: .canCreate)
@@ -230,7 +236,7 @@ public enum BrainErrorCode: String, Codable, Sendable, CaseIterable {
     case paused
 }
 
-public struct BrainErrorReply: Codable, Sendable, Equatable {
+public struct BrainErrorReply: Codable, Sendable, Equatable, WireBody {
     public let error: BrainErrorCode
 
     public init(_ error: BrainErrorCode) { self.error = error }

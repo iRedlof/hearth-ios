@@ -11,8 +11,8 @@ extension WireContractTests {
         "request-ip-hold", "request-credentials", "request-phone-settings", "request-phone-watch-only-off",
     ]
 
-    static func decodes<T: Decodable>(_ type: T.Type, _ json: String) -> Bool {
-        (try? dashboardDecoder().decode(T.self, from: Data(json.utf8))) != nil
+    static func decodes<T: WireBody>(_ type: T.Type, _ json: String) -> Bool {
+        (try? T.decoded(from: Data(json.utf8))) != nil
     }
 
     @Test func phoneLinkRequestsRoundTrip() throws {
@@ -43,8 +43,8 @@ extension WireContractTests {
     @Test func accountPatchLeavesOutWhatItDoesNotChange() throws {
         let data = try BrainJSON.encoder(timeZone: .gmt).encode(AccountPatchRequest(nickname: nil, paused: false))
         #expect(String(decoding: data, as: UTF8.self) == #"{"paused":false}"#)
-        #expect(try dashboardDecoder().decode(AccountPatchRequest.self, from: Data("{}".utf8))
-            == AccountPatchRequest(nickname: nil, paused: nil))
+        #expect(try AccountPatchRequest.decoded(from: Data(#"{"paused":false}"#.utf8))
+            == AccountPatchRequest(nickname: nil, paused: false))
     }
 
     @Test func ipHoldRelayRoundTrips() throws {

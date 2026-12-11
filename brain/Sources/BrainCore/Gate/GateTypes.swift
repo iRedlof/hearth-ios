@@ -84,8 +84,10 @@ public struct IpHoldStatus: Codable, Sendable, Equatable {
 }
 
 /// `PUT /v1/ip-hold`: the other instance's hold, relayed by the integration (ruling M3). The
-/// relay carries no cause: today the only one is DataDome.
-public struct IpHoldRelayRequest: Codable, Sendable, Equatable {
+/// relay carries no cause: today the only one is DataDome. A receiver refuses a relay whose
+/// `source` is its own role (`isRelayable(to:)`): its own hold never comes back to it, so such a
+/// body is a mis-wired relay.
+public struct IpHoldRelayRequest: Codable, Sendable, Equatable, WireBody {
     public let until: Date
     public let source: BrainRole
 
@@ -95,4 +97,7 @@ public struct IpHoldRelayRequest: Codable, Sendable, Equatable {
     }
 
     public var hold: IpHold { IpHold(until: until, cause: IpHold.dataDome, source: source) }
+
+    /// Whether an instance of role `receiver` may apply it: only a hold from the other instance.
+    public func isRelayable(to receiver: BrainRole) -> Bool { source != receiver }
 }
