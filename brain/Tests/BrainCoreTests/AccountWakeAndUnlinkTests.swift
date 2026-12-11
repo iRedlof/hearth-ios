@@ -43,7 +43,16 @@ import Testing
         paused.pause.isOn = true
         paused.clock.advance(3600)
         #expect(await Self.wake(paused) >= ReadPolicy.mapEvery, "paused")
-        for h in [sandbox, dormant, paused] {
+        // A paused account whose damaged signin.json hold has run out (its end is overdue).
+        let held = try await RuntimeHarness.make()
+        defer { held.cleanup() }
+        try Data("not a sign-in state".utf8).write(to: held.file("signin.json"))
+        held.pause.isOn = true
+        await held.runtime.tick()
+        #expect(await held.runtime.snapshot().signInHeldUntil != nil, "the damaged file holds sign-ins")
+        held.clock.advance(SignInPolicy.capWindow + 600)
+        #expect(await Self.wake(held) >= ReadPolicy.mapEvery, "paused, the hold's end overdue")
+        for h in [sandbox, dormant, paused, held] {
             let calls = h.stub.requests.count
             await h.runFor(1800)
             #expect(h.stub.requests.count == calls)

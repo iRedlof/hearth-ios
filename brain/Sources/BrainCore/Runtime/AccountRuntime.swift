@@ -338,10 +338,13 @@ public actor AccountRuntime {
         }
         // A reading Auto has not seen yet (the re-read after its own step) is taken at once.
         if calling, auto.pending != nil { due.append(now) }
-        if let hold = signInState?.holdUntil {
-            due.append(hold)
-        } else if calling, let timer = signInTimer {
-            due.append(timer)
+        // The damaged-file hold's end (`endHoldIfDue`) and the timer are acted on only while calling.
+        if calling {
+            if let hold = signInState?.holdUntil {
+                due.append(hold)
+            } else if let timer = signInTimer {
+                due.append(timer)
+            }
         }
         let earliest = due.min() ?? now + ReadPolicy.mapEvery
         return min(max(earliest, now + ReadPolicy.shortestNap), now + ReadPolicy.mapEvery)
