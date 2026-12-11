@@ -273,6 +273,25 @@ enum BrainPhone {
         return StopTarget(sessionId: session)
     }
 
+    /// ChargePoint's waitlist state the view draws once a snooze has ended (`snoozeEnded`).
+    static let backInLineState = "WAITING"
+
+    /// A snooze whose back-in-line time has passed is drawn back in line (2026-12-11, final live
+    /// test of 0.3.3): ChargePoint went on reporting `PASS` for 1.5 min after the end, and the
+    /// card, the widget and the Live Activity read "Snoozed · — · Time elapsed" until the next
+    /// offer. The place is kept, so it is in line again; the next reading says what follows.
+    /// Only what is drawn: Auto reads ChargePoint's own state (`auto.lastIdentity`).
+    static func snoozeEnded(_ reading: PhoneReading, at now: Date) -> PhoneReading {
+        let provider = reading.provider
+        guard case let .inLine(place, "PASS", stations, offer?, auto) = provider.waitlist, offer.untilMs > 0,
+              now.timeIntervalSince1970 * 1000 >= Double(offer.untilMs) else { return reading }
+        let back = CpProviderReading(waitlist: .inLine(place: place, state: backInLineState, stations: stations,
+                                                       offer: nil, auto: auto),
+                                     charging: provider.charging, availability: provider.availability,
+                                     floors: provider.floors, snoozesLeft: provider.snoozesLeft)
+        return PhoneReading(observation: reading.observation, observedAt: reading.observedAt, provider: back)
+    }
+
     /// The reading with the checked plug counts in it, when its card shows them (the app's idle
     /// reading carries them) and it has none of its own, or the counts were read after it (an
     /// owner's check during a run, between the run's map reads).
@@ -298,9 +317,10 @@ enum BrainPhone {
     /// as the app's own store does (`cpViewState`).
     static func view(_ evidence: PhoneEvidence, signedIn: Bool, email: String?, location: CpLocation?,
                      autoOn: Bool, passSpent: Bool = false, now: Date, plugs: PlugCounts? = nil) -> BrainPhoneView {
-        let reading = withPlugs(evidence.reading, plugs)
+        let base = snoozeEnded(evidence.reading, at: now)
+        let reading = withPlugs(base, plugs)
         // The card draws something from the checked counts (the merged reading differs).
-        let drawsCounts = reading.provider != evidence.reading.provider
+        let drawsCounts = reading.provider != base.provider
         let state = cpViewState(reading: reading.provider, signedIn: signedIn, hasCredential: signedIn,
                                 expired: false, joinExpired: false, location: location, autoOn: autoOn,
                                 passSpent: passSpent)

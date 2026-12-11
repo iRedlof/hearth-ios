@@ -43,6 +43,17 @@ struct WidgetMoment: Sendable, Equatable {
 }
 
 extension AccountRuntime {
+    /// When the run's snooze ends (`PASS` and its deadline, from the last reading), while it is to
+    /// come: the loop wakes then (`nextWake`), draws the account back in line
+    /// (`BrainPhone.snoozeEnded`) and pushes the widgets and the Live Activity, with no
+    /// ChargePoint call of its own (a read due then is the run's own).
+    func snoozeEnd() -> Date? {
+        guard runRecord != nil, let identity = auto.lastIdentity, identity.phase == "PASS",
+              let ms = identity.deadlineMs else { return nil }
+        let end = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
+        return end > clock.now() ? end : nil
+    }
+
     /// After each reading and each command: a widget push to the account's phones when the
     /// moment changed. The first view after a start only sets the baseline (the phones' widgets
     /// read the brain on their own timeline), so a restart pushes nothing.

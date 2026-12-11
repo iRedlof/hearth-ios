@@ -22,6 +22,10 @@ enum PushMessage: Sendable, Equatable {
 
     static let startKind = "liveStart"
 
+    /// Every `kind`, for the event store's vocabulary (`StoreVocabulary.pushKinds`): a kind added
+    /// here is a `push` event the store takes (0.3.3 logged `invalidPushKind("widgets")`).
+    static let allKinds = ["liveUpdate", startKind, "liveEnd", "alert", "widgets"]
+
     /// The `push` event's word.
     var kind: String {
         switch self {
