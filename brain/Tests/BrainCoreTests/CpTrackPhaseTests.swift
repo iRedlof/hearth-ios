@@ -19,10 +19,11 @@ import Testing
 
         init(armed: Bool = false, snoozeUsed: Bool = false, drivePushed: Bool = false, startedAt: Int64 = 0,
              offerPushed: Bool = false, phase: String = "", phaseUntil: Int64? = nil, outReads: Int = 0,
-             lastAct: String = "", notice: String = "") {
+             lastAct: String = "", notice: String = "", lastReadAt: Int64? = nil) {
             run = CpRun(armed: armed, snoozeUsed: snoozeUsed, drivePushed: drivePushed, startedAt: startedAt,
                         offerPushed: offerPushed)
-            track = RunTrack(phase: phase, phaseUntil: phaseUntil, outReads: outReads, lastAct: lastAct, notice: notice)
+            track = RunTrack(phase: phase, phaseUntil: phaseUntil, outReads: outReads, lastAct: lastAct, notice: notice,
+                             lastReadAt: lastReadAt)
         }
 
         init(_ run: CpRun, _ track: RunTrack) {
@@ -35,9 +36,9 @@ import Testing
     let armed = Self.armed
 
     private func track(_ r: Run, _ live: String?, until: Int64? = nil, start: Int64? = nil, out: Bool? = nil,
-                       at: Int64? = nil) -> (run: Run, event: CpTrackEvent) {
+                       charging: Bool = false, at: Int64? = nil) -> (run: Run, event: CpTrackEvent) {
         let t = cpTrackPhase(r.run, r.track, live: live, liveUntil: until, liveStart: start,
-                             outOfQueue: out ?? (live == nil), now: at ?? now)
+                             outOfQueue: out ?? (live == nil), charging: charging, now: at ?? now)
         return (Run(t.run, t.track), t.event)
     }
 
@@ -51,7 +52,7 @@ import Testing
 
     @Test func noRunStillFollowsThePhaseSilently() {
         let t = track(Run(), "WAITING")
-        #expect(t.run == Run(phase: "WAITING"))
+        #expect(t.run == Run(phase: "WAITING", lastReadAt: now))
         #expect(t.event == .none)
         let none = track(Run(), nil)
         #expect(none.run == Run())
@@ -71,8 +72,10 @@ import Testing
         #expect(track(passed, "WAITING").run.run.snoozeUsed)
     }
 
+    /// Android's case is an open hold; here an open offer (an open hold waits for its plug-in, see
+    /// `emptyReadsDuringAnOpenHoldWaitForThePlugIn`).
     @Test func outOfLineEndsTheRunOnlyWhenASecondReadAgrees() {
-        let held = with(armed) { $0.track.phase = "PENDING_PLUG_IN"; $0.track.phaseUntil = now + 600_000 }
+        let held = with(armed) { $0.track.phase = "ACCEPT_PENDING"; $0.track.phaseUntil = now + 600_000 }
         let first = track(held, nil)
         #expect(first.event == .confirmOut)
         #expect(first.run.run.armed)
@@ -285,6 +288,72 @@ import Testing
             $0.track.phase = "PENDING_PLUG_IN"; $0.track.phaseUntil = now + 60_000; $0.track.lastAct = CP_ACT_SNOOZE
         }, "PASS", until: now + 3_600_000, start: now)
         #expect(snoozed.event == .none)
+    }
+
+    // MARK: - The review fixes (PR #117)
+
+    /// The tracking fields are compared without `lastReadAt` (each read stamps it).
+    private func unstamped(_ r: Run) -> Run {
+        with(r) { $0.track.lastReadAt = nil }
+    }
+
+    @Test func aLiveSessionIsNeverAMissedHold() {
+        let held = with(armed) { $0.track.phase = "PENDING_PLUG_IN"; $0.track.phaseUntil = now - 60_000 }
+        #expect(track(held, "CHARGING_FAULT", until: now + 600_000, charging: true).event == .none)
+        #expect(track(held, "CHARGING_FAULT", until: now + 600_000).event == .missed(.missedHold, untilMs: now - 60_000),
+                "no session: Android's rule")
+    }
+
+    @Test func emptyReadsDuringAnOpenHoldWaitForThePlugIn() {
+        let held = with(armed) { $0.track.phase = "PENDING_PLUG_IN"; $0.track.phaseUntil = now + 120_000 }
+        let waiting = track(held, nil)
+        #expect(waiting.event == .awaitPlugIn(untilMs: now + 120_000))
+        #expect(unstamped(waiting.run) == held, "nothing counted toward the end")
+        #expect(track(waiting.run, nil).event == .awaitPlugIn(untilMs: now + 120_000))
+        // The deadline passed: Android's two readings, then "Hold ran out".
+        let first = track(waiting.run, nil, at: now + 121_000)
+        #expect(first.event == .confirmOut)
+        #expect(track(first.run, nil, at: now + 141_000).event == .ended(.holdRanOut, alert: true, untilMs: now + 120_000))
+        // A Leave or our snooze sent during the hold: the empty readings are its doing, no wait.
+        #expect(track(with(held) { $0.track.lastAct = CP_ACT_LEAVE }, nil).event == .confirmOut)
+        #expect(track(with(held) { $0.track.lastAct = CP_ACT_SNOOZE }, nil).event == .confirmOut)
+    }
+
+    @Test func aRunWhoseLeaveWasSentEndsSilently() {
+        let left = with(armed) { $0.track.phase = "WAITING"; $0.track.lastAct = CP_ACT_LEAVE; $0.track.outReads = 1 }
+        #expect(track(left, nil).event == .ended(.removed, alert: false, untilMs: nil))
+    }
+
+    @Test func aTrackRestoredFromBefore0216KeepsTheOneShotFlags() {
+        let restored = Run(armed: true, drivePushed: true, startedAt: 1_000, offerPushed: true)
+        let offer = track(restored, "ACCEPT_PENDING", until: now + 600_000).run
+        #expect(offer.run.offerPushed, "the offer was announced before the upgrade")
+        #expect(track(restored, "PENDING_PLUG_IN", until: now + 600_000).run.run.drivePushed)
+        // Once the track has a phase, the flags are per offer and per hold again.
+        #expect(!track(offer, "ACCEPT_PENDING", until: now + 900_000).run.run.offerPushed)
+    }
+
+    @Test func aStaleTrackIsNoMissButStillSpendsThePass() {
+        let offer = with(armed) {
+            $0.track.phase = "ACCEPT_PENDING"; $0.track.phaseUntil = now - 60_000
+            $0.track.lastReadAt = now - CP_TRACK_STALE_MS - 1
+        }
+        let stale = track(offer, "WAITING")
+        #expect(stale.event == .none)
+        #expect(stale.run.run.snoozeUsed)
+        #expect(stale.run.track.lastReadAt == now)
+        let fresh = with(offer) { $0.track.lastReadAt = now - 30_000 }
+        #expect(track(fresh, "WAITING").event == .missed(.missedOffer, untilMs: now - 60_000))
+    }
+
+    @Test func parsedReadsStampTheTrackAtMostOnceAMinute() {
+        #expect(track(armed, "WAITING").run.track.lastReadAt == now)
+        let inLine = with(armed) { $0.track.phase = "WAITING"; $0.track.lastReadAt = now - CP_TRACK_READ_STEP_MS }
+        #expect(track(inLine, "WAITING").run.track.lastReadAt == now)
+        #expect(track(inLine, nil).run.track.lastReadAt == now)
+        #expect(track(inLine, nil, out: false).run.track.lastReadAt == inLine.track.lastReadAt, "an unreadable reply is no read")
+        let recent = with(inLine) { $0.track.lastReadAt = now - 5_000 }
+        #expect(track(recent, "WAITING").run == recent, "a read 5 s later rewrites nothing")
     }
 
     // MARK: - The notes (ChargePointNotify.kt `cpAutoNote`, as posted with no Join button)

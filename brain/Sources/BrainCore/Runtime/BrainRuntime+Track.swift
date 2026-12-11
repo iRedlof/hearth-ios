@@ -10,15 +10,22 @@ extension BrainRuntime {
     /// may not after a first reading out of line, nor once the run has ended).
     func trackLine(_ observation: CpObservation, started: Date, at now: Date) async -> Bool {
         let identity = observation.identity
-        // Android's `line?.state` and `cpShowsOutOfQueue`: the waitlist the reply parsed to (a
-        // session with no waitlist section reads as in line, CHARGING).
+        // Android's `line?.state` and `cpShowsOutOfQueue`: the waitlist the reply parsed to. A
+        // live session is in line, as `hasWaitlist` has it: with no waitlist section, or one that
+        // says NOT_QUEUED, it reads as CHARGING, and it is never a miss.
+        let charging = Self.charging(identity)
         let live: String?
-        if case .inLine(_, let state, _, _, _) = observation.provider.waitlist { live = state } else { live = nil }
+        if case .inLine(_, let state, _, _, _) = observation.provider.waitlist {
+            live = state
+        } else {
+            live = charging ? "CHARGING" : nil
+        }
         let nowMs = epochMs(now)
         var tracked: CpTrack?
         let kept = await keepRecord(started: started) { current in
             let step = cpTrackPhase(current.run, current.track, live: live, liveUntil: identity.deadlineMs,
-                                    liveStart: identity.startMs, outOfQueue: live == nil, now: nowMs)
+                                    liveStart: identity.startMs, outOfQueue: live == nil, charging: charging,
+                                    now: nowMs)
             tracked = step
             return current.with(run: step.run).with(track: step.track)
         }
@@ -33,10 +40,15 @@ extension BrainRuntime {
         case .confirmOut:
             // One empty reply isn't proof: read again shortly, and that read decides.
             await log.warning("Auto: out of line after \(tracked.track.phase): confirming")
-            if tracked.run.armed, let schedule {
+            // Never while the map host backs off (ruling R15), as `planRunReads`.
+            if tracked.run.armed, freshSessionRefusals == 0, let schedule {
                 let soon = now + TimeInterval(CP_AUTO_OUT_CONFIRM_MS) / 1000
                 self.schedule = schedule.withNextMap(min(schedule.nextMap, soon))
             }
+            return false
+        case .awaitPlugIn(let untilMs):
+            let by = ActionAlerts.clockTime(Self.date(ms: untilMs), in: config.timeZone)
+            await log.info("Auto: out of line during the hold (plug in by \(by)): waiting for the plug-in, run kept")
             return false
         case .ended(let cause, let alert, let untilMs):
             await log.warning("Auto: run ended: out of line (\(cpRunEndName(cause))) alert=\(alert)")

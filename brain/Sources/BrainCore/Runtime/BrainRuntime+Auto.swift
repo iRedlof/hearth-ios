@@ -335,6 +335,13 @@ extension BrainRuntime {
         return next
     }
 
+    /// The track after a Leave was sent for the run (`CP_ACT_LEAVE`).
+    static func leftFrom(_ track: RunTrack) -> RunTrack {
+        var next = track
+        next.lastAct = CP_ACT_LEAVE
+        return next
+    }
+
     static func charging(_ identity: CpObservedIdentity) -> Bool {
         identity.sessionID != nil || identity.phase == "CHARGING"
     }

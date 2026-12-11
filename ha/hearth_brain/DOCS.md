@@ -106,7 +106,8 @@ one a run is using, and never the last iPhone left. Your alert settings decide w
 get. As on Android, a few alerts are always sent: an offer or hold that ran out unanswered
 ("Offer missed", "Hold missed"), and the run ending because ChargePoint no longer has you in
 line ("Out of the waitlist", "You lost your place", "Hold ran out"). The run ends once two
-readings in a row show you out of line.
+readings in a row show you out of line, but not while a hold's plug-in deadline is still ahead
+(ChargePoint can be slow to show the session), and a Leave you sent ends it without a note.
 
 It needs your APNs key, the `.p8` file Apple gave you for "Hearth Brain push". **Set it once**,
 from a Mac, in a Terminal:
