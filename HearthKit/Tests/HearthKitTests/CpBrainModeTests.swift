@@ -529,7 +529,39 @@ final class CpBrainAccountControlTests: XCTestCase {
         XCTAssertEqual(inLine.autoSteps(on: true).map(\.word), ["autoOn"])
         XCTAssertEqual(inLine.autoSteps(on: false).map(\.word), ["autoOff"])
         let idle = try XCTUnwrap(CpBrainSnapshotRead(json: Data(#"{"settings":{"watchOnly":false,"acceptMode":"rightAway"}}"#.utf8)).account)
-        XCTAssertEqual(idle.autoSteps(on: true).map(\.word), ["join", "autoOn"], "Join & auto-run, as on the phone")
+        XCTAssertEqual(idle.autoSteps(on: true), [], "Settings never joins: Join & auto-run is the card's, behind its confirm")
+        XCTAssertEqual(idle.autoSteps(on: false).map(\.word), ["autoOff"])
+    }
+
+    /// The incident of TestFlight 70: right under Watch-only, the Auto-waitlist switch joined a
+    /// real queue (join, then autoOn) with no confirm. Not in line, the row is words only.
+    func testTheAutoRowIsWordsOnlyUntilYouJoin() throws {
+        let inLine = try XCTUnwrap(CpBrainSnapshotRead(json: Data(Self.snapshot.utf8)).account)
+        XCTAssertEqual(inLine.autoRow, .toggle(on: inLine.autoOn))
+        let idle = try XCTUnwrap(CpBrainSnapshotRead(json: Data(#"{"settings":{"watchOnly":false,"acceptMode":"rightAway"}}"#.utf8)).account)
+        XCTAssertEqual(idle.autoRow, .joinFirst)
+        XCTAssertFalse(CpSettingsAutoText.joinFirst.contains("…"))
+        XCTAssertNil(CpSettingsAutoText.joinFirst.rangeOfCharacter(from: .decimalDigits))
+    }
+
+    /// Settings' Auto switch, on both pages (the phone's own and the brain account's): on arms
+    /// Auto only for a place in line, off disarms it, and it never asks for `.join`.
+    func testTheSettingsSwitchNeverJoins() {
+        XCTAssertEqual(CpSettingsAutoRow(autoOn: false, inLine: false), .joinFirst)
+        XCTAssertEqual(CpSettingsAutoRow(autoOn: false, inLine: true), .toggle(on: false))
+        XCTAssertEqual(CpSettingsAutoRow(autoOn: true, inLine: true), .toggle(on: true))
+        XCTAssertEqual(CpSettingsAutoRow(autoOn: true, inLine: false), .toggle(on: true), "on can always be turned off")
+        XCTAssertEqual(CpSettingsAutoRow.desired(on: true, inLine: true), .resume)
+        XCTAssertNil(CpSettingsAutoRow.desired(on: true, inLine: false))
+        XCTAssertEqual(CpSettingsAutoRow.desired(on: false, inLine: false), .pause)
+        XCTAssertEqual(CpSettingsAutoRow.desired(on: false, inLine: true), .pause)
+        for desired in [CpDesiredAutoAction.resume, .pause] { XCTAssertTrue(CpSettingsAutoRow.allows(desired)) }
+        XCTAssertFalse(CpSettingsAutoRow.allows(.join), "a Settings edit can never join")
+        for inLine in [false, true] {
+            for on in [false, true] {
+                XCTAssertNotEqual(CpSettingsAutoRow.desired(on: on, inLine: inLine), .join)
+            }
+        }
     }
 
     func testSignInRowSubtitle() {

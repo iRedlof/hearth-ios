@@ -261,14 +261,7 @@ struct CpBrainAccountSection<Commute: View>: View {
 
     private func waitlistGroup(_ account: CpBrainAccountSettings) -> some View {
         HearthGroup("Waitlist") {
-            HearthRow(icon: "arrow.clockwise", hue: .orange, title: "Auto-waitlist",
-                      subtitle: CpBrainAccountText.autoSubtitle) {
-                HearthSwitch(isOn: Binding(
-                    get: { account.autoOn },
-                    set: { run(account.autoSteps(on: $0)) }
-                ))
-            }
-            .accessibilityIdentifier("cp.brain.auto")
+            autoRow(account)
 
             commute(true)
 
@@ -294,6 +287,28 @@ struct CpBrainAccountSection<Commute: View>: View {
             .buttonStyle(.plain)
         }
         .disabled(busy)
+    }
+
+    /// Auto-waitlist: a switch only while there is a place in line to arm (or Auto to turn off).
+    /// Never a join from here: not in line, the row says Auto turns on with the card's "Join &
+    /// auto-run", which asks first (`CpSettingsAutoRow`).
+    @ViewBuilder
+    private func autoRow(_ account: CpBrainAccountSettings) -> some View {
+        switch account.autoRow {
+        case .toggle(let on):
+            HearthRow(icon: "arrow.clockwise", hue: .orange, title: "Auto-waitlist",
+                      subtitle: CpBrainAccountText.autoSubtitle) {
+                HearthSwitch(isOn: Binding(
+                    get: { on },
+                    set: { run(account.autoSteps(on: $0)) }
+                ))
+            }
+            .accessibilityIdentifier("cp.brain.auto")
+        case .joinFirst:
+            HearthRow(icon: "arrow.clockwise", hue: .orange, title: "Auto-waitlist",
+                      subtitle: CpSettingsAutoText.joinFirst) { EmptyView() }
+                .accessibilityIdentifier("cp.brain.auto")
+        }
     }
 
     /// Today's Waitlist group in brain mode: Morning commute alone, and where the rest is set.

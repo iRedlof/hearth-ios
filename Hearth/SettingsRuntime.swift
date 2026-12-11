@@ -192,6 +192,9 @@ final class LiveSettingsRuntime: SettingsRuntime {
             localEdit = .locationName(name)
         case .signOut:
             localEdit = .signOut
+        case .auto(let desired, _) where !CpSettingsAutoRow.allows(desired):
+            // A Settings switch never joins the waitlist: that is the card's, behind its confirm.
+            throw HaError(CpSettingsAutoText.joinFirst)
         case .auto(let desired, _) where CpBrainModeCache.runsChargePoint:
             // Hearth Brain runs Auto: the switch sends autoOn / autoOff, never the phone's setAuto.
             SettingsEffectAudit.reached("transport")

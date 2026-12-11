@@ -532,9 +532,14 @@ struct ChargePointPage: View {
 
     // MARK: - Waitlist Group
 
+    /// Auto-waitlist: a switch only while there is a place in line to arm (or Auto to turn off).
+    /// Never a join from here: not in line, the row says Auto turns on with the card's "Join &
+    /// auto-run", which asks first (`CpSettingsAutoRow`).
     @ViewBuilder
-    private var waitlistGroup: some View {
-        HearthGroup("Waitlist") {
+    private var autoWaitlistRow: some View {
+        let inLine = cp.autoControl != .join
+        switch CpSettingsAutoRow(autoOn: cp.auto, inLine: inLine) {
+        case .toggle(let on):
             HearthRow(
                 icon: "arrow.clockwise",
                 hue: .orange,
@@ -542,13 +547,24 @@ struct ChargePointPage: View {
                 subtitle: "When you tap Join & auto-run, Hearth takes the plug, snoozes once, then tells you to drive"
             ) {
                 HearthSwitch(isOn: Binding(
-                    get: { cp.auto },
-                    set: { on in
-                        perform(.auto(on ? (cp.autoControl == .join ? .join : .resume) : .pause, cp.renderedOrigin))
+                    get: { on },
+                    set: { next in
+                        guard let desired = CpSettingsAutoRow.desired(on: next, inLine: inLine) else { return }
+                        perform(.auto(desired, cp.renderedOrigin))
                     }
                 ))
             }
             .disabled(!cp.auto && (cp.autoControl == .disabled || cp.renderedOrigin == nil))
+        case .joinFirst:
+            HearthRow(icon: "arrow.clockwise", hue: .orange, title: "Auto-waitlist",
+                      subtitle: CpSettingsAutoText.joinFirst) { EmptyView() }
+        }
+    }
+
+    @ViewBuilder
+    private var waitlistGroup: some View {
+        HearthGroup("Waitlist") {
+            autoWaitlistRow
 
             // Part of Auto-waitlist: indented under it.
             NavigationLink {
