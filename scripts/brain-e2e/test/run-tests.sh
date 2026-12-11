@@ -464,6 +464,48 @@ expect "it raises ATTENTION for the run" out_has "ATTENTION"
 expect "a lingering run: watch-only is on" watch_only_on
 expect "a lingering run: no record" no_record
 
+echo "- the clean-up's watch-only off runs every guard first"
+start_fake autoon-fails-then-prod-hold
+run_e2e --write-record
+expect "a hold seen only by the clean-up: the run fails" [ "$RC" -ne 0 ]
+expect "the clean-up sends no second watch-only off" \
+    [ "$(count_requests '.body.command == "watchOnlyOff"')" -eq 1 ]
+expect "the clean-up sends no leave" [ "$(count_requests '.body.command == "leave"')" -eq 0 ]
+expect "it raises ATTENTION" out_has "ATTENTION"
+expect "it says production is held" out_has "STOP: production reports"
+expect "it writes the hold marker" hold_marked
+expect "watch-only stays on" watch_only_on
+expect "no Auto/watch-only violation" no_violations
+
+echo "- a TERM during the clean-up can't skip the final watch-only on"
+start_fake join-slow
+TERM_OUT="$CASE_DIR/term-run.out"
+env -i PATH="$PATH" HOME="$CASE_DIR" TMPDIR="$CASE_DIR" HEARTH_HA_URL="$FAKE_URL" HEARTH_HA_TOKEN="$FAKE_TOKEN" \
+    BRAIN_E2E_TEST_EMAIL="$FAKE_EMAIL" BRAIN_E2E_LAT="47.6205" BRAIN_E2E_LON="-122.3493" \
+    BRAIN_E2E_STATE_DIR="$CASE_DIR/state" BRAIN_E2E_RELEASES_DIR="$CASE_DIR/releases" \
+    BRAIN_E2E_REGISTRY_URL="$FAKE_URL" BRAIN_E2E_POLL_SECONDS="0.1" BRAIN_E2E_WAIT_SECONDS="5" \
+    BRAIN_E2E_FAKE_NONCE="$FAKE_NONCE" bash "$SCRIPT" >"$TERM_OUT" 2>&1 &
+TERM_PID=$!
+# The checks end ("E2E FAILED"), then the exit trap waits up to 5 s for the slow join: TERM then.
+tries=0
+until grep -q "E2E FAILED" "$TERM_OUT" 2>/dev/null || [ "$tries" -gt 300 ]; do
+    sleep 0.1
+    tries=$((tries + 1))
+done
+sleep 0.5
+kill -TERM "$TERM_PID" 2>/dev/null || true
+sleep 0.2
+kill -TERM "$TERM_PID" 2>/dev/null || true
+set +e
+wait "$TERM_PID"
+set -e
+OUT="$(cat "$TERM_OUT")"
+expect "the clean-up was reached before the TERM" out_has "E2E FAILED"
+expect "the clean-up still left the line" not_in_line
+expect "the clean-up still turned watch-only back on" watch_only_on
+expect "the last command was watchOnlyOn" \
+    [ "$(jq -sr '[.[] | select(.path | endswith("/command")) | .body.command] | last' "$REQUEST_LOG")" = watchOnlyOn ]
+
 echo "- sign-in: one Sign in now only when signed out"
 start_fake health-retrying
 run_e2e

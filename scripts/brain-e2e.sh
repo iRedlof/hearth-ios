@@ -74,6 +74,8 @@ readonly CHECK_COUNT=11
 
 on_exit() {
     local rc=$?
+    # First: no signal may cut the clean-up short (it ends with watch-only back on).
+    trap '' INT TERM HUP
     trap - EXIT
     if [ -n "${WORK_DIR:-}" ]; then
         restore_account || [ "$rc" -ne 0 ] || rc="$EXIT_CHECK_FAILED"
@@ -122,7 +124,7 @@ main() {
     load_config
     lock_state
     trap on_exit EXIT
-    trap 'exit 130' INT TERM
+    trap 'exit 130' INT TERM HUP
     refuse_if_held
     count_run
     http_setup

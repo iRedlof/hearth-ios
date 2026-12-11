@@ -13,8 +13,10 @@ HELD=0
 CLEANING=0
 ACCOUNT_ID=""
 readonly ACCOUNT_ID_SHAPE='^acc_[0-9A-HJKMNP-TV-Z]{8}$'
-# Commands that make a ChargePoint call (or arm a run that will): the guard runs before each.
-readonly CHARGEPOINT_COMMANDS=" checkPlugs signIn join leave autoOn "
+# Commands that make a ChargePoint call, arm a run that will, or open the way to one (watchOnlyOff,
+# which precedes every join and leave, the clean-up's too): the sandbox guard, the production
+# guard and the hold check run before each. A failed guard sends nothing.
+readonly CHARGEPOINT_COMMANDS=" checkPlugs signIn join leave autoOn watchOnlyOff "
 
 # stop_for_hold <until> [production <reason>]: a DataDome hold, the sandbox's or production's.
 # Stop now; later runs refuse (remember_hold). In the exit trap it only marks the hold, so the

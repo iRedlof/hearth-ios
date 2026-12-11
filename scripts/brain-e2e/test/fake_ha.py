@@ -34,6 +34,8 @@ The Supervisor info is fixtures/supervisor-addon-info.json: the real reply's key
   leave-fails      every leave finishes "failed" (the place stays)
   autooff-fails    every autoOff finishes "failed" (Auto stays on)
   run-lingers      the run stays active after the leave
+  autoon-fails-then-prod-hold  autoOn fails, and production turns blocked once autoOff arrives (so
+                   only the clean-up can see the hold, just before its watch-only off)
 
 Like the real brain (AccountRuntime+Run autoOn), autoOn with no run fails "Not in line at the saved
 location: join first" unless the account is in line. The snapshot and request rows take the real
@@ -229,6 +231,11 @@ class Brain:
         elif word == "autoOn":
             if self.watch_only is False:
                 self.violations += 1
+            if self.scenario == "autoon-fails-then-prod-hold":
+                self.requests.append({"id": request_id, "command": word, "final": "failed",
+                                      "note": "Auto couldn't be saved; nothing changed"})
+                self.commands += 1
+                return 202, {"requestId": request_id}
             if not self.run_active and not self.in_line:
                 self.requests.append({"id": request_id, "command": word, "final": "failed",
                                       "note": NOT_IN_LINE})
@@ -237,6 +244,8 @@ class Brain:
             self.auto = True
             self.run_active = True
         elif word == "autoOff":
+            if self.scenario == "autoon-fails-then-prod-hold":
+                self.prod_health = "blocked"
             if self.scenario == "autooff-fails":
                 final = "failed"
             else:
