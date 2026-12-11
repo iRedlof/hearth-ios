@@ -6,10 +6,14 @@
 #                                      and commit `chore(brain): promote <x.y.z> to production`.
 #   scripts/brain-promote.sh --check   The CI job promotion-gate: production's current version must
 #                                      be allowed. It changes nothing.
+#   scripts/brain-promote.sh --sandbox-published
+#                                      GHCR serves the sandbox config.yaml version's tag (ha/deploy.sh
+#                                      runs it, so a deploy can't start before the publish job ends).
 #
 # A version is allowed when ha/releases/<x.y.z>.json is a pass record of the sandbox's live E2E
-# (scripts/brain-e2e.sh --write-record; the format is in ha/releases/README.md) and the record's
-# imageDigest equals GHCR's digest for that tag of production's `image:`. So production can't move
+# (scripts/brain-e2e.sh --write-record; the format is in ha/releases/README.md) listing exactly
+# that script's CHECKS, in order, all passed, and the record's imageDigest equals GHCR's digest for
+# that tag of production's `image:`. So production can't move
 # to a version that never passed on the sandbox, or whose image was replaced after it passed, and
 # hand-editing config.yaml only makes CI fail. The one exception is PRE_GATE_VERSION, the version
 # production ran before this gate existed: it is allowed without a record and is never a target.
@@ -30,6 +34,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PRODUCTION_REL="ha/hearth_brain/config.yaml"
 PRODUCTION="$ROOT/$PRODUCTION_REL"
 SANDBOX_REL="ha/hearth_brain_sandbox/config.yaml"
+E2E_REL="scripts/brain-e2e.sh"
+CHECK_NAME_RE='^[a-z0-9]+(-[a-z0-9]+)*$'
 RELEASES_REL="ha/releases"
 
 fail() {
@@ -38,7 +44,7 @@ fail() {
 }
 
 usage() {
-    echo "usage: scripts/brain-promote.sh <x.y.z> | --check" >&2
+    echo "usage: scripts/brain-promote.sh <x.y.z> | --check | --sandbox-published" >&2
     exit 2
 }
 
@@ -85,14 +91,39 @@ registry_digest() {
     echo "$digest"
 }
 
+# The live E2E's check names, one per line in run order: the `name` of each `name:function` in
+# scripts/brain-e2e.sh's `readonly CHECKS="..."`, which must agree with its CHECK_COUNT. Read from
+# the script, never copied, so a record can't pass with an older or shorter list. Fails closed.
+e2e_check_names() {
+    local script="$ROOT/$E2E_REL" names count expected name
+    [ -f "$script" ] || fail "$E2E_REL is missing: the gate reads the E2E's check list from it"
+    names=$(awk '
+        /^readonly CHECKS="/ { on = 1; sub(/^readonly CHECKS="/, "") }
+        on { done = sub(/".*$/, ""); print; if (done) exit }' "$script" |
+        tr -s '[:blank:]' '\n' | sed -e '/^$/d' -e 's/:.*$//')
+    [ -n "$names" ] || fail "$E2E_REL has no readable CHECKS list; refusing"
+    while IFS= read -r name; do
+        [[ "$name" =~ $CHECK_NAME_RE ]] || fail "$E2E_REL CHECKS has an unreadable name \"$name\"; refusing"
+    done <<<"$names"
+    count=$(wc -l <<<"$names" | tr -d ' ')
+    expected=$(sed -n 's/^readonly CHECK_COUNT=\([0-9][0-9]*\)$/\1/p' "$script")
+    [ "$count" = "$expected" ] ||
+        fail "$E2E_REL lists $count CHECKS but CHECK_COUNT is ${expected:-<none>}; refusing"
+    [ "$(sort -u <<<"$names" | wc -l | tr -d ' ')" = "$count" ] || fail "$E2E_REL CHECKS repeats a name; refusing"
+    echo "$names"
+}
+
 # Refuses unless ha/releases/<version>.json is a complete pass record whose digest GHCR serves.
 check_record() {
     local version="$1" record_rel="$RELEASES_REL/$1.json" record problem recorded published repository
+    local names
     record="$ROOT/$record_rel"
     [ -f "$record" ] || fail "$version has no pass record ($record_rel): run scripts/brain-e2e.sh --write-record against the sandbox first"
     jq -e 'type == "object"' "$record" >/dev/null 2>&1 || fail "$record_rel is not a JSON object"
+    names=$(e2e_check_names)
 
-    problem=$(jq -r --arg v "$version" --arg digest "$DIGEST_RE" --arg runAt "$RUN_AT_RE" '
+    problem=$(jq -r --arg v "$version" --arg digest "$DIGEST_RE" --arg runAt "$RUN_AT_RE" \
+        --argjson names "$(jq -R . <<<"$names" | jq -cs .)" '
         if .version != $v then "version is \(.version | tojson), not \($v | tojson)"
         elif .sandboxE2E != "passed" then "sandboxE2E is \(.sandboxE2E | tojson), not \"passed\""
         elif (.imageDigest | type) != "string" or (.imageDigest | test($digest) | not) then "imageDigest is not sha256:<64 hex>"
@@ -100,7 +131,9 @@ check_record() {
         elif .runner != "brain-e2e.sh" then "runner is \(.runner | tojson), not \"brain-e2e.sh\""
         elif (.checks | type) != "array" or (.checks | length) == 0 then "checks is not a non-empty list"
         elif any(.checks[]; (type != "object") or ((.name | type) != "string") or (.name == "") or (.result != "passed"))
-            then "checks has an entry that is unnamed or not \"passed\""
+            then "checks has an entry that is unnamed or not \"passed\" (scripts/brain-e2e.sh records only a full pass)"
+        elif [.checks[].name] != $names
+            then "checks are \([.checks[].name] | join(",")), not scripts/brain-e2e.sh CHECKS in order (\($names | join(",")))"
         else empty end' "$record")
     [ -z "$problem" ] || fail "$record_rel does not show a sandbox pass: $problem"
 
@@ -122,6 +155,17 @@ check_gate() {
     fi
     check_record "$version"
     echo "Production $version has a sandbox pass record whose image digest GHCR serves."
+}
+
+# The sandbox's version is the tag the publish job pushes; until it exists the add-on can't install.
+check_sandbox_published() {
+    local version repository digest
+    check_same_image
+    version=$(config_version "$ROOT/$SANDBOX_REL")
+    [[ "$version" =~ $VERSION_RE ]] || fail "$SANDBOX_REL has no x.y.z version (found \"$version\")"
+    repository=$(production_repository)
+    digest=$(registry_digest "$repository" "$version")
+    echo "The sandbox version is published: $REGISTRY/$repository:$version ($digest)."
 }
 
 promote() {
@@ -160,11 +204,17 @@ promote() {
 
     git commit --quiet --only -m "chore(brain): promote $version to production" -- "$PRODUCTION_REL"
     echo "Promoted production to $version ($(git rev-parse --short HEAD)). Push the branch and open a PR."
+    echo
+    echo "BEFORE you update production in Home Assistant: take a full Home Assistant backup"
+    echo "(Settings > System > Backups > Backup now), right before the update. It is the only way back:"
+    echo "a rollback restores that backup and sets production's version back to $PRE_GATE_VERSION"
+    echo "(see \"Rolling back\" in ha/releases/README.md)."
 }
 
 [ "$#" -eq 1 ] || usage
 case "$1" in
     --check) check_gate ;;
+    --sandbox-published) check_sandbox_published ;;
     -*) usage ;;
     *)
         [[ "$1" =~ $VERSION_RE ]] || fail "the version must be x.y.z (got \"$1\")"

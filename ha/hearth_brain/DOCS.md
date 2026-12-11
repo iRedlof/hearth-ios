@@ -230,6 +230,30 @@ Never delete `signin.json`: it holds the sign-in history, so the 5-tries-an-hour
 holds after the fix. A damaged `signin.json` is set aside by the brain itself, which then
 pauses signing in for an hour.
 
+## Updating, and rolling back
+
+**Take a full Home Assistant backup right before you update this add-on** (Settings > System >
+Backups > Backup now). A new version reaches this add-on only after it passed its checks on
+Hearth Brain (sandbox), but that backup is still your only way back.
+
+To roll back from 0.3 to 0.2.16:
+
+1. Restore the Hearth Brain add-on from that backup (Settings > System > Backups). This brings back
+   the previous version and its data.
+2. In the Hearth repository, set `version:` in `ha/hearth_brain/config.yaml` back to `0.2.16`,
+   merge it and run `ha/deploy.sh`, so the add-on store stops offering the newer version.
+   `ha/releases/README.md` has the details.
+3. Wait an hour, then enter your ChargePoint password again on the Hearth Brain page.
+4. Set the APNs key again ("Pushes to your iPhone") and open Hearth on your iPhone, so it
+   registers again.
+
+**Why not just install the old version over the new one?** The first 0.3 start reorganizes the
+add-on's private folder for several accounts. It deletes the old password, sign-in and push files,
+and moves the sign-in history, device ID and settings into `legacy-0.2/`. 0.2.16 doesn't look
+there. Started on that folder, it would have no password and no push addresses. ChargePoint would
+see a new device, the 5-tries-an-hour history would be forgotten, and your settings would go back
+to the defaults. Only the backup from before the update has the files the way 0.2.16 left them.
+
 ## Privacy and security
 
 - Every file the brain keeps is readable only by the brain.

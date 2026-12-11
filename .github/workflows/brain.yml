@@ -15,9 +15,9 @@ name: Hearth Brain
 # The add-ons: production (ha/hearth_brain) and the sandbox (ha/hearth_brain_sandbox) run one
 # image. `addon-lint` checks both config.yaml files the way the Supervisor reads them, and that the
 # sandbox's version is BrainVersion.current: a new version reaches the sandbox first.
-# `promotion-gate` refuses a production version without a sandbox pass record
-# (ha/releases/<version>.json) whose image digest GHCR serves (scripts/brain-promote.sh --check;
-# see ha/releases/README.md). It reads GHCR anonymously and publishes nothing.
+# The promotion gate (production's version needs a sandbox pass record) is its own workflow,
+# promotion-gate.yml: it runs on every pull request and push to main, with no path filter, so it
+# can be a required check without blocking pull requests this workflow skips.
 # `brain-image` builds the image on every run (never pushing) and smoke-tests it: health on 8099
 # within 20 s with no Supervisor and no network, 0600 files under /data, a restart over
 # root-owned files and a planted symlink, and a clean exit within 10 s of SIGTERM.
@@ -26,8 +26,8 @@ name: Hearth Brain
 # versions: 2026.10.x, the owner's line (pytest-homeassistant-custom-component 0.13.375 =
 # homeassistant 2026.10.4), and the newest release (Home Assistant's own pytest-homeassistant).
 # `brain-image-publish` runs on main only, after the test, lint and image jobs passed (its
-# `needs`). It doesn't wait for `promotion-gate`: publishing the sandbox's version doesn't depend
-# on production's, and production's version can only name an image already published. The
+# `needs`). It doesn't wait for the promotion gate: publishing the sandbox's version doesn't
+# depend on production's, and production's version can only name an image already published. The
 # registry is the gate: it publishes ghcr.io/iredlof/hearth-brain-amd64:<the sandbox config.yaml
 # version> only when that tag is not in GHCR yet, so a failed or replaced run is recovered by the
 # next push to main or by running the workflow by hand (workflow_dispatch) on main. It builds,
@@ -41,6 +41,8 @@ on:
       - "brain/**"
       - "ha/**"
       - "scripts/brain-promote.sh"
+      # The release-script tests read its check list.
+      - "scripts/brain-e2e.sh"
       - ".github/workflows/brain.yml"
   push:
     branches:
@@ -51,6 +53,8 @@ on:
       - "brain/**"
       - "ha/**"
       - "scripts/brain-promote.sh"
+      # The release-script tests read its check list.
+      - "scripts/brain-e2e.sh"
       - ".github/workflows/brain.yml"
   # Manual recovery of a publish (the publish job still runs on main only).
   workflow_dispatch:
@@ -126,7 +130,7 @@ jobs:
         with:
           path: "./ha/hearth_brain_sandbox"
 
-      # Production's version moves only in a promote commit; promotion-gate checks it.
+      # Production's version moves only in a promote commit; promotion-gate.yml checks it.
       - name: Sandbox add-on version matches BrainVersion.current
         run: |
           addon=$(sed -n 's/^version: "\(.*\)"$/\1/p' "$SANDBOX_DIR/config.yaml")
@@ -145,19 +149,6 @@ jobs:
         run: |
           shellcheck "$PRODUCTION_DIR/tools/smoke-test.sh" "$PRODUCTION_DIR/rootfs/usr/local/bin/hearth-brain-start" \
             ha/deploy.sh scripts/brain-promote.sh
-
-  promotion-gate:
-    name: Promotion gate (production has a sandbox pass record)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
-        with:
-          persist-credentials: false
-
-      # Fails closed: no record, an incomplete record, an unreadable GHCR or a digest other than
-      # the record's all fail. It needs no credentials (the package is public) and changes nothing.
-      - name: Production's version passed on the sandbox, with the image GHCR serves
-        run: scripts/brain-promote.sh --check
 
   ha-integration-test:
     name: HA integration (${{ matrix.ha }})
