@@ -37,10 +37,14 @@ public func cpLiveShouldEnd(_ state: CpState) -> Bool { cpLiveContent(state) == 
 ///   the activity shows changes nothing, so the app and the widget extension, which both update
 ///   it, never put an older state back over a newer one. A nil `checkedAt` (no reading), or an
 ///   activity showing content without one, is not older: the update proceeds.
+/// - `updatedAt`: Hearth Brain's state time for `state` (brain mode). Older than the state the
+///   activity shows (a push may have landed since this answer was read): nothing changes. The same
+///   state again changes nothing either, whatever its `checkedAt`.
 public func cpLiveDecide(_ state: CpState, origin: String, current: CpLiveContent?,
-                         canStart: Bool, offerAlert: Bool, checkedAt: Date? = nil) -> CpLiveAction {
-    if cpLiveReadIsOlder(checkedAt, than: current) { return .none }
-    guard let content = cpLiveContent(state, origin: origin, checkedAt: checkedAt) else {
+                         canStart: Bool, offerAlert: Bool, checkedAt: Date? = nil,
+                         updatedAt: Date? = nil) -> CpLiveAction {
+    if cpLiveReadIsOlder(checkedAt, updatedAt: updatedAt, than: current) { return .none }
+    guard let content = cpLiveContent(state, origin: origin, checkedAt: checkedAt, updatedAt: updatedAt) else {
         guard let current else { return .none }
         // Done and gone: the Complete card stays a while. Leaving or signing out removes it now.
         let keepsFinal = !state.signedOut && current.phase == .done
@@ -50,7 +54,7 @@ public func cpLiveDecide(_ state: CpState, origin: String, current: CpLiveConten
         return canStart && cpLiveShouldStart(state) ? .start(content) : .none
     }
     let alert = offerAlert && content.phase == .offer
-    if content == current && !alert { return .none }
+    if content.showsSame(as: current) && !alert { return .none }
     return .update(content, alert: alert)
 }
 
@@ -65,7 +69,8 @@ public func cpLiveUpdateOnly(_ action: CpLiveAction) -> CpLiveAction {
 /// The app and the extension can both decide to update at once, and whichever `update` lands last
 /// is what shows. So after writing `written`, the writer reads the store again: when that read is
 /// newer than what it wrote, it sends one follow-up update from it (`cpLiveFollowUp`), at most once.
-public func cpLiveNeedsFollowUp(written: CpLiveContent, freshCheckedAt: Date?) -> Bool {
+public func cpLiveNeedsFollowUp(written: CpLiveContent, freshCheckedAt: Date?, freshUpdatedAt: Date? = nil) -> Bool {
+    if let freshUpdatedAt, let wrote = written.updatedAt { return freshUpdatedAt > wrote }
     guard let freshCheckedAt, let wrote = written.checkedAt else { return false }
     return freshCheckedAt > wrote
 }
@@ -73,10 +78,11 @@ public func cpLiveNeedsFollowUp(written: CpLiveContent, freshCheckedAt: Date?) -
 /// The one follow-up update after `written`, from the fresh read; `.none` when the fresh read is no
 /// newer or changes nothing. Update only: never starts, ends or alerts.
 public func cpLiveFollowUp(written: CpLiveContent, fresh state: CpState, origin: String,
-                           freshCheckedAt: Date?) -> CpLiveAction {
-    guard cpLiveNeedsFollowUp(written: written, freshCheckedAt: freshCheckedAt) else { return .none }
+                           freshCheckedAt: Date?, freshUpdatedAt: Date? = nil) -> CpLiveAction {
+    guard cpLiveNeedsFollowUp(written: written, freshCheckedAt: freshCheckedAt, freshUpdatedAt: freshUpdatedAt)
+    else { return .none }
     return cpLiveUpdateOnly(cpLiveDecide(state, origin: origin, current: written, canStart: false,
-                                         offerAlert: false, checkedAt: freshCheckedAt))
+                                         offerAlert: false, checkedAt: freshCheckedAt, updatedAt: freshUpdatedAt))
 }
 
 // MARK: - Asking iOS to run the app again

@@ -1,0 +1,125 @@
+import Foundation
+import Testing
+@testable import HearthCore
+
+/// Hearth Brain's state time (`CpLiveContent.updatedAt`) orders every Live Activity update, pushed
+/// or local (2026-12-11, production 0.3.1 on a real iPhone: the brain's `liveUpdate (held)` push was
+/// accepted by APNs and the activity stayed "in line"; ActivityKit drops a push whose `timestamp` is
+/// older than the last update, and the app's local updates were stamped with the phone's own now).
+@Suite struct CpLiveBrainOrderTests {
+    static let reading = Date(timeIntervalSince1970: 1_800_000_000)
+    static let u1 = reading.addingTimeInterval(2)
+    static let u2 = reading.addingTimeInterval(5)
+    static let u3 = reading.addingTimeInterval(9)
+
+    static func state(_ status: String?, auto: Bool = true) -> CpState {
+        let offer = CpOffer(deviceId: 1, port: 1, charger: "SEA41 - 29 P3",
+                            untilMs: Int64(reading.addingTimeInterval(1687).timeIntervalSince1970 * 1000))
+        return CpState(signedOut: false, account: cpAccount(hasSession: true, expired: false),
+                       location: CpLocation(name: "Amazon Day 1", address: "", deviceIds: [1],
+                                            bounds: CpBounds(swLat: 0, swLon: 0, neLat: 0, neLon: 0)),
+                       now: nil,
+                       waitlist: status.map { .inLine(place: 3, state: $0, stations: 43, offer: offer, auto: auto) } ?? .notQueued,
+                       charging: nil, autoOn: auto, snoozesLeft: 1)
+    }
+
+    static func shown(_ status: String, auto: Bool = true, updatedAt: Date?) throws -> CpLiveContent {
+        try #require(cpLiveContent(state(status, auto: auto), checkedAt: reading, updatedAt: updatedAt))
+    }
+
+    // MARK: Older brain state never goes back over newer
+
+    /// The production order: the brain pushed "Auto off" (u2) with the reading it already had; the
+    /// app then synced from its cached answer (u1, Auto on, the same reading). Same `checkedAt`, so
+    /// the reading's time alone let the older state back over the push.
+    @Test func anOlderBrainStateWithTheSameReadingChangesNothing() throws {
+        let pushed = try Self.shown("WAITING", auto: false, updatedAt: Self.u2)
+        for canStart in [true, false] {
+            #expect(cpLiveDecide(Self.state("WAITING", auto: true), origin: "", current: pushed, canStart: canStart,
+                                 offerAlert: false, checkedAt: Self.reading, updatedAt: Self.u1) == .none)
+        }
+    }
+
+    @Test func anOlderBrainStateNeverEndsANewerOne() throws {
+        let pushed = try Self.shown("PENDING_PLUG_IN", updatedAt: Self.u2)
+        #expect(cpLiveDecide(Self.state(nil), origin: "", current: pushed, canStart: true, offerAlert: false,
+                             checkedAt: Self.reading, updatedAt: Self.u1) == .none)
+    }
+
+    /// The brain's state time decides over the reading's: an answer about an older state is older,
+    /// even if its reading looks newer (a re-read before a command's outcome was taken).
+    @Test func theBrainsTimeDecidesOverTheReadingsTime() throws {
+        let pushed = try Self.shown("PENDING_PLUG_IN", updatedAt: Self.u3)
+        #expect(cpLiveDecide(Self.state("ACCEPT_PENDING"), origin: "", current: pushed, canStart: false,
+                             offerAlert: false, checkedAt: Self.reading.addingTimeInterval(60), updatedAt: Self.u2) == .none)
+    }
+
+    @Test func aNewerBrainStateWithTheSameReadingIsSentWithItsTime() throws {
+        let shown = try Self.shown("WAITING", auto: true, updatedAt: Self.u1)
+        let action = cpLiveDecide(Self.state("WAITING", auto: false), origin: "", current: shown, canStart: true,
+                                  offerAlert: false, checkedAt: Self.reading, updatedAt: Self.u2)
+        guard case .update(let sent, alert: false) = action else { Issue.record("expected an update: \(action)"); return }
+        #expect(!sent.autoOn)
+        #expect(sent.updatedAt == Self.u2)
+        #expect(sent.activityTimestamp == Self.u2, "ActivityKit's timestamp is the brain's state time")
+    }
+
+    /// The same brain state read again (a later answer of an unchanged state) sends nothing: a
+    /// local update of it would only add an update for ActivityKit to order.
+    @Test func theSameBrainStateAgainChangesNothing() throws {
+        let pushed = try Self.shown("PENDING_PLUG_IN", updatedAt: Self.u2)
+        #expect(cpLiveDecide(Self.state("PENDING_PLUG_IN"), origin: "", current: pushed, canStart: true,
+                             offerAlert: false, checkedAt: Self.reading, updatedAt: Self.u2) == .none)
+        // A newer stamp on content that draws the same: nothing to send either.
+        #expect(cpLiveDecide(Self.state("PENDING_PLUG_IN"), origin: "", current: pushed, canStart: true,
+                             offerAlert: false, checkedAt: Self.reading, updatedAt: Self.u3) == .none)
+    }
+
+    /// An activity showing content from a brain before 0.3.2 (no state time) still follows the
+    /// reading's time, as before.
+    @Test func withoutABrainTimeOnEitherSideTheReadingDecides() throws {
+        let old = try Self.shown("PENDING_PLUG_IN", updatedAt: nil)
+        #expect(cpLiveReadIsOlder(Self.reading.addingTimeInterval(-1), updatedAt: Self.u3, than: old))
+        #expect(!cpLiveReadIsOlder(Self.reading, updatedAt: Self.u3, than: old))
+        let stamped = try Self.shown("PENDING_PLUG_IN", updatedAt: Self.u2)
+        // A read without a brain time against stamped content: its reading's time decides.
+        #expect(cpLiveReadIsOlder(Self.reading.addingTimeInterval(-60), updatedAt: nil, than: stamped))
+        #expect(!cpLiveReadIsOlder(Self.reading, updatedAt: nil, than: stamped))
+    }
+
+    // MARK: The follow-up re-read
+
+    @Test func theFollowUpIsOrderedByTheBrainsTime() throws {
+        let written = try Self.shown("WAITING", auto: true, updatedAt: Self.u1)
+        #expect(cpLiveNeedsFollowUp(written: written, freshCheckedAt: Self.reading, freshUpdatedAt: Self.u2))
+        #expect(!cpLiveNeedsFollowUp(written: written, freshCheckedAt: Self.reading.addingTimeInterval(60),
+                                     freshUpdatedAt: Self.u1))
+        let followUp = cpLiveFollowUp(written: written, fresh: Self.state("WAITING", auto: false), origin: "",
+                                      freshCheckedAt: Self.reading, freshUpdatedAt: Self.u2)
+        guard case .update(let next, alert: false) = followUp else { Issue.record("expected a follow-up"); return }
+        #expect(next.updatedAt == Self.u2 && !next.autoOn)
+    }
+
+    // MARK: Stale date and the wire
+
+    @Test func theStaleDateIsTheDeadlineElseFifteenMinutesAfterTheBrainsTime() throws {
+        let offer = try Self.shown("ACCEPT_PENDING", updatedAt: Self.u2)
+        #expect(offer.activityStaleDate == offer.deadline)
+        let inLine = try Self.shown("WAITING", updatedAt: Self.u2)
+        #expect(inLine.activityStaleDate == Self.u2.addingTimeInterval(15 * 60))
+        #expect(try Self.shown("WAITING", updatedAt: nil).activityStaleDate == nil, "phone mode: as before")
+    }
+
+    /// Content from TestFlight 72 and brain 0.3.1 carries no `updatedAt`; it decodes, with none,
+    /// and new content round-trips it as ActivityKit's default decoder reads it.
+    @Test func contentWithoutTheBrainTimeDecodesAndNewContentRoundTrips() throws {
+        let stamped = try Self.shown("WAITING", updatedAt: Self.u2)
+        var json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(stamped)) as? [String: Any])
+        #expect(json["updatedAt"] as? Double == Self.u2.timeIntervalSinceReferenceDate, "seconds since 2001")
+        #expect(try JSONDecoder().decode(CpLiveContent.self, from: JSONEncoder().encode(stamped)) == stamped)
+        json.removeValue(forKey: "updatedAt")
+        let old = try JSONDecoder().decode(CpLiveContent.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(old.updatedAt == nil)
+        #expect(old.showsSame(as: stamped))
+    }
+}

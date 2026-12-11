@@ -75,7 +75,7 @@ enum CpLiveActivityController {
                 // Brain mode with no view, an old answer, or a failed read since: never start or
                 // update from it; an activity already showing is marked stale at once, unless the
                 // brain pushed it a newer reading than that answer.
-                await markShowingStale(now: now, unlessNewerThan: brainCachedCheckedAt())
+                await markShowingStale(now: now, unlessNewerThan: CpBrainViewCache.current())
                 CpLiveOfferAlerts.flushAsNotification()
                 return
             }
@@ -105,7 +105,8 @@ enum CpLiveActivityController {
             // The keys carry Hearth Brain's origin: Accept, Snooze and Leave go to the brain.
             return .read(CpLiveRead(state: state, origin: CpBrainCard.keyOrigin(record) ?? "",
                                     accountName: record.display.accountName,
-                                    checkedAt: record.observedAt ?? record.brainNow))
+                                    checkedAt: record.observedAt ?? record.brainNow,
+                                    updatedAt: record.liveStateTime))
         }
     }
 
@@ -114,7 +115,7 @@ enum CpLiveActivityController {
         return CpLiveRead(state: try snapshot.viewState,
                           origin: CpSessionStore.encodedActionOrigin(snapshot.renderedOrigin),
                           accountName: try snapshot.displaySnapshot(now: now).accountName,
-                          checkedAt: snapshot.reading?.observedAt)
+                          checkedAt: snapshot.reading?.observedAt, updatedAt: nil)
     }
 
     /// Brain mode just ended: the phone's own store holds only what it read before brain mode, so
@@ -138,29 +139,24 @@ enum CpLiveActivityController {
         }
     }
 
-    /// The reading the brain's cached answer holds, as the activity's `checkedAt` would carry it.
-    private static func brainCachedCheckedAt() -> Date? {
-        CpBrainViewCache.current().map { $0.observedAt ?? $0.brainNow }
-    }
-
     /// Keeps the activity's last content but makes it stale now, so the Lock Screen stops
-    /// presenting it as current. In brain mode (`cachedCheckedAt` from the brain's cached answer)
+    /// presenting it as current. In brain mode (`cached`, the brain's cached answer)
     /// content read after that answer came by push and is left alone (`CpLiveAdoption.marksStale`).
-    private static func markShowingStale(now: Date, unlessNewerThan cachedCheckedAt: Date?) async {
+    private static func markShowingStale(now: Date, unlessNewerThan cached: CpBrainViewRecord?) async {
         let seen = Activity<CpLiveActivityAttributes>.activities.count
         guard let live = showing else {
             log.notice("Live Activity: old Hearth Brain answer, no activity showing")
             if inExtension { CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .staleSkipped, at: now, activitiesSeen: seen)) }
             return
         }
-        if CpBrainModeCache.runsChargePoint,
-           !CpLiveAdoption.marksStale(shownCheckedAt: live.content.state.checkedAt, cachedCheckedAt: cachedCheckedAt) {
+        if CpBrainModeCache.runsChargePoint, !CpLiveAdoption.marksStale(shown: live.content.state, cached: cached) {
             log.notice("Live Activity not marked stale: Hearth Brain pushed a newer reading than the cached answer")
             if inExtension { CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .unchanged, at: now, activitiesSeen: seen)) }
             return
         }
         log.notice("Live Activity marked stale: the brain answer has no view, is old or its last read failed")
-        await live.update(ActivityContent(state: live.content.state, staleDate: now))
+        // The same state, so the same brain time: a newer push that lands meanwhile still wins.
+        await write(live, live.content.state, staleDate: now)
         if inExtension { CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .markedStale, at: now, activitiesSeen: seen)) }
     }
 
@@ -168,7 +164,7 @@ enum CpLiveActivityController {
     /// meanwhile (its update may have landed first and this one over it), sends that once. No loop.
     private static func update(_ live: Activity<CpLiveActivityAttributes>, with content: CpLiveContent,
                                alert: AlertConfiguration? = nil) async {
-        await live.update(ActivityContent(state: content, staleDate: content.staleDate), alertConfiguration: alert)
+        await write(live, content, staleDate: content.activityStaleDate, alert: alert)
         let fresh: CpLiveRead
         do {
             // The follow-up asks the same guard: a stale brain answer never follows up.
@@ -180,10 +176,39 @@ enum CpLiveActivityController {
             return
         }
         guard live.attributes.accountName == fresh.accountName,
-              case .update(let next, _) = cpLiveFollowUp(written: content, fresh: fresh.state,
-                                                         origin: fresh.origin, freshCheckedAt: fresh.checkedAt) else { return }
+              case .update(let next, _) = cpLiveFollowUp(written: content, fresh: fresh.state, origin: fresh.origin,
+                                                         freshCheckedAt: fresh.checkedAt, freshUpdatedAt: fresh.updatedAt)
+        else { return }
         log.notice("Live Activity follow-up: a newer read landed during the update")
-        await live.update(ActivityContent(state: next, staleDate: next.staleDate))
+        await write(live, next, staleDate: next.activityStaleDate)
+    }
+
+    /// Every content the app or the extension sends goes out with Hearth Brain's time for its state
+    /// as ActivityKit's `timestamp` (`CpLiveContent.activityTimestamp`), the time the brain's own push
+    /// of that state carries. ActivityKit ignores an update older than the last one, pushed or local,
+    /// so an answer read before a push landed can no longer go back over it, and the push is no longer
+    /// "obsolete" because this update was stamped with the phone's now (2026-12-11, reproduced on the
+    /// Simulator: `liveactivitiesd` "Event is obsolete for activity"). Phone mode, or a brain before
+    /// 0.3.2: no brain time, ActivityKit's own now, as before.
+    private static func write(_ live: Activity<CpLiveActivityAttributes>, _ content: CpLiveContent,
+                              staleDate: Date?, alert: AlertConfiguration? = nil) async {
+        let state = ActivityContent(state: content, staleDate: staleDate)
+        if #available(iOS 17.2, *), let stamp = content.activityTimestamp {
+            await live.update(state, alertConfiguration: alert, timestamp: stamp)
+        } else {
+            await live.update(state, alertConfiguration: alert)
+        }
+    }
+
+    /// An end, with the brain's time of the answer that ended it when there is one (as `write`).
+    private static func finish(_ live: Activity<CpLiveActivityAttributes>, final: CpLiveContent?, stamp: Date?,
+                               dismissalPolicy: ActivityUIDismissalPolicy) async {
+        let content = final.map { ActivityContent(state: $0, staleDate: nil) }
+        if #available(iOS 17.2, *), let stamp {
+            await live.end(content, dismissalPolicy: dismissalPolicy, timestamp: stamp)
+        } else {
+            await live.end(content, dismissalPolicy: dismissalPolicy)
+        }
     }
 
     /// The app's path: start, update or end, with the offer alert when one rides on it.
@@ -199,7 +224,8 @@ enum CpLiveActivityController {
             live = nil
         }
         let action = cpLiveDecide(read.state, origin: read.origin, current: live?.content.state,
-                                  canStart: canStart, offerAlert: pending != nil, checkedAt: read.checkedAt)
+                                  canStart: canStart, offerAlert: pending != nil, checkedAt: read.checkedAt,
+                                  updatedAt: read.updatedAt)
         if let showing = cpLiveAlreadyShowingRecord(read.state, current: live?.content.state, canStart: canStart, at: Date()) {
             CpLiveDiagnostics.recordStart(showing)
         }
@@ -220,8 +246,9 @@ enum CpLiveActivityController {
             } : nil
             if let live { await update(live, with: content, alert: config) }
         case .end(let final):
-            await live?.end(final.map { ActivityContent(state: $0, staleDate: nil) },
-                            dismissalPolicy: final == nil ? .immediate : .default)
+            if let live {
+                await finish(live, final: final, stamp: read.updatedAt, dismissalPolicy: final == nil ? .immediate : .default)
+            }
         }
     }
 
@@ -238,7 +265,7 @@ enum CpLiveActivityController {
         let current = live.attributes.accountName == read.accountName ? live.content.state : nil
         let action = current == nil ? .none : cpLiveUpdateOnly(
             cpLiveDecide(read.state, origin: read.origin, current: current, canStart: false,
-                         offerAlert: false, checkedAt: read.checkedAt))
+                         offerAlert: false, checkedAt: read.checkedAt, updatedAt: read.updatedAt))
         guard case .update(let content, _) = action else {
             CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .unchanged, at: now, activitiesSeen: all.count))
             return
@@ -256,7 +283,7 @@ enum CpLiveActivityController {
     private static func endDuplicates() async {
         let shown = Activity<CpLiveActivityAttributes>.activities.filter { [.active, .stale].contains($0.activityState) }
         let extra = CpLiveAdoption.duplicates(showing: shown.map {
-            CpLiveAdoption.Shown(id: $0.id, hasPushToken: $0.pushToken != nil, checkedAt: $0.content.state.checkedAt)
+            CpLiveAdoption.Shown.order(id: $0.id, hasPushToken: $0.pushToken != nil, content: $0.content.state)
         })
         guard !extra.isEmpty else { return }
         log.notice("Live Activity: \(extra.count, privacy: .public) duplicate ended, one kept")
@@ -293,7 +320,7 @@ enum CpLiveActivityController {
     /// without one rather than not at all, and the brain pushes alerts instead.
     private static func request(_ content: CpLiveContent, accountName: String?, forPush: Bool) throws {
         let attributes = CpLiveActivityAttributes(accountName: accountName)
-        let state = ActivityContent(state: content, staleDate: content.staleDate)
+        let state = ActivityContent(state: content, staleDate: content.activityStaleDate)
         guard forPush else {
             _ = try Activity.request(attributes: attributes, content: state, pushType: nil)
             return
@@ -373,8 +400,11 @@ private struct CpLiveRead {
     let state: CpState
     let origin: String
     let accountName: String?
-    /// The stored reading's time: the "Checked" stamp, and the order of updates.
+    /// The stored reading's time: the "Checked" stamp, and the order of updates without a brain time.
     let checkedAt: Date?
+    /// Hearth Brain's time for this state (brain mode, brain 0.3.2): the order of updates, and
+    /// ActivityKit's timestamp. nil in phone mode and from an older brain.
+    let updatedAt: Date?
 }
 
 /// The widget extension's last Live Activity attempt, the app's last start attempt, and the last

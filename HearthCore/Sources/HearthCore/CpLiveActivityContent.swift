@@ -43,13 +43,28 @@ public struct CpLiveContent: Codable, Sendable, Hashable {
     /// "Checked"). It orders updates: an older read never replaces a newer one. nil: no reading
     /// (and content sent before this field existed decodes as nil).
     public var checkedAt: Date?
+    /// Hearth Brain's time for the state this content shows (the brain's clock, whole seconds): it
+    /// advances whenever the shown state changes, and a push and a snapshot answer of the same state
+    /// carry the same time. It is the ActivityKit `timestamp` of every update, pushed or local
+    /// (`cpLiveActivityTimestamp`), so ActivityKit itself drops an older state that arrives late
+    /// (2026-12-11: a local update made after the brain stamped its push threw the push away).
+    /// nil outside brain mode, from a brain before 0.3.2, and in content sent before this field.
+    public var updatedAt: Date?
 
     public init(phase: CpLivePhase, word: String, place: Int? = nil, chargers: Int? = nil, deadline: Date? = nil,
                 level: String? = nil, charger: String? = nil, site: String, snoozesLeft: Int? = nil,
-                kwh: Double? = nil, autoOn: Bool, origin: String = "", checkedAt: Date? = nil) {
+                kwh: Double? = nil, autoOn: Bool, origin: String = "", checkedAt: Date? = nil, updatedAt: Date? = nil) {
         self.phase = phase; self.word = word; self.place = place; self.chargers = chargers; self.deadline = deadline
         self.level = level; self.charger = charger; self.site = site; self.snoozesLeft = snoozesLeft
         self.kwh = kwh; self.autoOn = autoOn; self.origin = origin; self.checkedAt = checkedAt
+        self.updatedAt = updatedAt
+    }
+
+    /// The same content apart from `updatedAt`: what the activity draws is unchanged.
+    public func showsSame(as other: CpLiveContent) -> Bool {
+        var mine = self
+        mine.updatedAt = other.updatedAt
+        return mine == other
     }
 
     /// ActivityKit's limit for the whole content payload.
@@ -179,9 +194,30 @@ public extension CpLiveContent {
 
 /// True when a read made at `checkedAt` is older than the one `current` shows: it must not replace
 /// it. Unknown on either side is not older (content from before the stamp, or no reading yet).
-public func cpLiveReadIsOlder(_ checkedAt: Date?, than current: CpLiveContent?) -> Bool {
+/// With Hearth Brain's state time on both sides (`updatedAt`), that time decides instead: a state
+/// can change without a new reading (Auto turned off, an accept confirmed), so two contents with
+/// the same reading are ordered by the brain alone.
+public func cpLiveReadIsOlder(_ checkedAt: Date?, updatedAt: Date? = nil, than current: CpLiveContent?) -> Bool {
+    if let updatedAt, let shown = current?.updatedAt { return updatedAt < shown }
     guard let checkedAt, let shown = current?.checkedAt else { return false }
     return checkedAt < shown
+}
+
+/// How long content Hearth Brain sent stays current with no word from it: its own stale date (an
+/// offer's deadline), else this long after the brain's state time. The brain pushes the "Checked"
+/// time at least every 10 minutes during a run, so a brain that has gone quiet shows as old.
+public let CP_LIVE_BRAIN_STALE_SECONDS: TimeInterval = 15 * 60
+
+public extension CpLiveContent {
+    /// The ActivityKit `timestamp` for this content: Hearth Brain's state time, the same for a push
+    /// and a local update of one state. nil: no brain time, so ActivityKit's own (now) is used.
+    var activityTimestamp: Date? { updatedAt }
+
+    /// The stale date this content goes out with, pushed or local: its own (the time to act by),
+    /// else, with a brain state time, `CP_LIVE_BRAIN_STALE_SECONDS` after it; else none.
+    var activityStaleDate: Date? {
+        staleDate ?? updatedAt.map { $0.addingTimeInterval(CP_LIVE_BRAIN_STALE_SECONDS) }
+    }
 }
 
 
@@ -191,7 +227,8 @@ public func cpLiveReadIsOlder(_ checkedAt: Date?, than current: CpLiveContent?) 
 /// not charging, signed out, no site). `origin` is the encoded rendered origin; it is dropped
 /// when it would take the payload past its budget, which leaves the keys inert. `checkedAt` is
 /// the stored reading's time (`CpStoreSnapshot.reading?.observedAt`).
-public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date? = nil) -> CpLiveContent? {
+public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date? = nil,
+                          updatedAt: Date? = nil) -> CpLiveContent? {
     guard !state.signedOut, !state.account.needsReauth, let location = state.location else { return nil }
     let status: String
     let place: Int?
@@ -219,7 +256,8 @@ public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date
         kwh: state.charging?.energyKwh,
         autoOn: state.autoOn,
         origin: origin,
-        checkedAt: checkedAt)
+        checkedAt: checkedAt,
+        updatedAt: updatedAt)
     if content.encodedSize > CpLiveContent.payloadBudgetBytes { content.origin = "" }
     return content
 }

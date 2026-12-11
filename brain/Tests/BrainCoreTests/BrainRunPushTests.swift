@@ -75,9 +75,13 @@ import Testing
                                               from: JSONSerialization.data(withJSONObject: try #require(body["target"])))
         let origin = try #require(CpBrainKeyOrigin(scope: PushFixtures.scope, target: target).encoded)
         let view = try #require(await h.runtime.phoneView(at: h.clock.now()))
-        let expected = try #require(cpLiveContent(view.state, origin: origin, checkedAt: view.observedAt))
+        let expected = try #require(cpLiveContent(view.state, origin: origin, checkedAt: view.observedAt,
+                                                  updatedAt: view.updatedAt))
         var pushed = try sent.contentState()
         pushed.checkedAt = expected.checkedAt
+        // The brain's time moved with the later reading's "Checked" time (`LiveRevision`).
+        #expect(try #require(pushed.updatedAt) <= (try #require(expected.updatedAt)))
+        pushed.updatedAt = expected.updatedAt
         #expect(pushed == expected)
     }
 

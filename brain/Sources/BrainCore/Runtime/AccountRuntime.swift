@@ -180,6 +180,8 @@ public actor AccountRuntime {
     var auto = AutoState()
     /// What the run's phone was last pushed (`AccountRuntime+Push.swift`).
     var pushTrack = PushTrack()
+    /// The brain's time for the state the Live Activity shows (`LiveRevision`).
+    var liveRevision = LiveRevision()
 
     private var gate = FIFOGate()
     /// Every settings.json / run.json change, one at a time in call order

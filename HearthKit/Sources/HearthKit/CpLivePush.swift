@@ -27,12 +27,18 @@ public enum CpLiveAdoption {
         public init(id: String, hasPushToken: Bool, checkedAt: Date?) {
             self.id = id; self.hasPushToken = hasPushToken; self.checkedAt = checkedAt
         }
+
+        /// One showing `content`, ordered by the brain's time for its state when it has one.
+        public static func order(id: String, hasPushToken: Bool, content: CpLiveContent) -> Shown {
+            Shown(id: id, hasPushToken: hasPushToken, checkedAt: content.updatedAt ?? content.checkedAt)
+        }
     }
 
     /// The ids to end so that one shows. Two show only when the brain started one by push at the
     /// moment the app requested its own. Kept: the newest (by its reading) that the brain can
     /// update; with none that it can, the first.
     public static func duplicates(showing: [Shown]) -> [String] {
+        // `checkedAt` is the content's order: the brain's time when it has one (`Shown.order`).
         guard let kept = keep(showing) else { return [] }
         return showing.map(\.id).filter { $0 != kept }
     }
@@ -51,6 +57,14 @@ public enum CpLiveAdoption {
         guard let shown = shownCheckedAt else { return true }
         guard let cached = cachedCheckedAt else { return false }
         return shown <= cached
+    }
+
+    /// `marksStale` by the brain's time when the activity's content carries one (a push of brain
+    /// 0.3.2, or the phone's own update from an answer, `CpBrainViewRecord.liveStateTime`): a state
+    /// the brain gave after the cached answer is left alone. Else by the reading's time, as before.
+    public static func marksStale(shown: CpLiveContent, cached: CpBrainViewRecord?) -> Bool {
+        if let shownTime = shown.updatedAt, let cached { return shownTime <= cached.liveStateTime }
+        return marksStale(shownCheckedAt: shown.checkedAt, cachedCheckedAt: cached.map { $0.observedAt ?? $0.brainNow })
     }
 
     /// What an activity arriving (the app's start, or the brain's by push) runs.

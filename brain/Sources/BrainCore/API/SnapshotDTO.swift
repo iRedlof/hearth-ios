@@ -178,11 +178,11 @@ struct TargetJSON: Encodable {
 
 /// The phone view (ruling R22): `version` (1), `state` (HearthCore's `CpState` wire), `display`
 /// (HearthCore's `CpSnapshot`, in its own Codable shape: an unset optional is left out) and
-/// `observedAt`. The iPhone decodes `state` and `display` with HearthCore itself.
+/// `observedAt`, and `updatedAt` (0.3.2). The iPhone decodes `state` and `display` with HearthCore itself.
 struct PhoneJSON: Encodable {
     let view: BrainPhoneView
 
-    private enum CodingKeys: String, CodingKey { case version, state, display, observedAt }
+    private enum CodingKeys: String, CodingKey { case version, state, display, observedAt, updatedAt }
 
     func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -190,6 +190,8 @@ struct PhoneJSON: Encodable {
         try c.encode(view.state, forKey: .state)
         try c.encode(view.display, forKey: .display)
         try c.encode(view.observedAt, forKey: .observedAt)
+        // The Live Activity's order (0.3.2): the same time the pushes of this state carry.
+        try c.encodeIfPresent(view.updatedAt, forKey: .updatedAt)
     }
 }
 

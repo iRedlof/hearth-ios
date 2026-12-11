@@ -1,6 +1,7 @@
 import APNS
 import APNSCore
 import Foundation
+import HearthCore
 
 /// The fixed values of the brain's pushes (Phase 3b plan, Global Constraints).
 public enum PushPolicy {
@@ -30,7 +31,7 @@ public enum PushPolicy {
     static let alertExpiry: TimeInterval = 60 * 60
     /// A pushed state with no deadline of its own goes stale this long after the push, so the Lock
     /// Screen shows it as old if the brain stops; `refreshAfter` keeps a live run fresh.
-    static let staleAfter: TimeInterval = 15 * 60
+    static let staleAfter: TimeInterval = CP_LIVE_BRAIN_STALE_SECONDS
     /// An update that changes only the "Checked" time waits until the last push is this old.
     static let refreshAfter: TimeInterval = 10 * 60
 }
