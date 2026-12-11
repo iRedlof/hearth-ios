@@ -22,8 +22,9 @@ All automated, Simulator and agent testing of the brain targets the **sandbox** 
    most one "Sign in now". It never signs in after a rejected or capped sign-in, or when there are no
    saved credentials.
 5. **Leave it as you found it.** Every exit leaves the test account out of line, with Auto off,
-   watch-only on and its accept mode unchanged. If that can't be done, the script says
-   `ATTENTION` and you fix it on `/dashboard/brain-sandbox`.
+   watch-only on and its accept mode unchanged. A join that is still running when a step fails is
+   given time to settle, and the place it took is then left. If that can't be done, or the line
+   state can't be seen, the script says `ATTENTION` and you fix it on `/dashboard/brain-sandbox`.
 
 Production is unreachable from the script by construction. The instance is a constant, and
 `--instance` or `BRAIN_E2E_INSTANCE` naming anything but `sandbox` is refused (exit 64). Before the
@@ -121,18 +122,36 @@ scripts/brain-e2e/test/run-tests.sh
 ```
 
 This runs `brain-e2e.sh` against a fake Home Assistant (`scripts/brain-e2e/test/fake_ha.py`, on
-127.0.0.1, with a fake GHCR). It never reaches a real HA, brain or ChargePoint. The test-only
-overrides only work when `HEARTH_HA_URL` is plain http on loopback, that is, the fake. Against a
-real HA they are refused (exit 78), polling never drops under 1 s, and the Keychain is the only
-source of the secrets the env doesn't give. The overrides are `BRAIN_E2E_STATE_DIR`,
-`BRAIN_E2E_RELEASES_DIR`, `BRAIN_E2E_REGISTRY_URL` and polling under 1 s. The tests prove that
+127.0.0.1, with a fake GHCR). It never reaches a real HA, brain or ChargePoint.
+
+The script's test mode is on only when three things hold, and a real Home Assistant can't meet them,
+not even a loopback SSH tunnel to one:
+
+1. `HEARTH_HA_URL` is plain http on loopback.
+2. `BRAIN_E2E_FAKE_NONCE` holds the nonce the tests generate for that run.
+3. A tokenless `GET /_fake/state` echoes that nonce. A real HA answers 404 or 401.
+
+Only in test mode are the overrides `BRAIN_E2E_STATE_DIR`, `BRAIN_E2E_RELEASES_DIR` and
+`BRAIN_E2E_REGISTRY_URL` honoured, and polling under 1 s or waiting under 60 s allowed. Anything
+else gets every real-mode guard: the overrides are refused (exit 78), the Keychain supplies the
+secrets the env doesn't, and the hourly limit and the hold marker live in
+`~/.local/state/hearth/brain-e2e`.
+
+No proxy is ever used. The script unsets every `*_proxy` variable, gives every curl
+`--noproxy '*'`, and runs aiohttp with `trust_env` off, so the HA token goes only to
+`HEARTH_HA_URL`.
+
+The tests prove that
 the script:
 
 - refuses production, a non-sandbox role, the test-only overrides against a real HA and a missing
   test email;
 - sends exactly one "Sign in now" when signed out, and none when the credentials are missing or the
   sign-in is rejected, capped or blocked;
-- never sends the HA token to a websocket that redirected;
+- never sends the HA token to a websocket that redirected, or through a proxy;
+- gives a loopback server that isn't the fake every real-mode guard;
+- waits for a join still running at a failure and leaves the place it took, or raises ATTENTION
+  when no place appears;
 - fails on a leaked email, a production sign-in, a bound probe or an add-on info with no image;
 - stops on DataDome holds;
 - enforces the hourly limit;

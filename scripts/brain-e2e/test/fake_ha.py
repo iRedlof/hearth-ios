@@ -23,6 +23,12 @@ script did and did not call. The scenario (--scenario) bends one behaviour:
   no-image         the Supervisor info names no image
   ws-redirect      /api/websocket answers 302 to another host's websocket (it logs any token)
   health-<h>       the account's sign-in health starts as <h> (signedIn after a signIn command)
+  join-slow        the join runs for JOIN_SLOW_SECONDS before it finishes (and the spot appears)
+  join-stuck       the join never finishes
+
+`--nonce` makes it identify as the fake: tokenless GET /_fake/state answers {"nonce", ...}. Without
+it, /_fake/state is 404 like a real Home Assistant, so the script must treat it as a real one.
+Requests under /_fake/ (the script's probe, the tests' own state reads) are not logged.
 """
 
 from __future__ import annotations
@@ -30,6 +36,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -43,6 +51,8 @@ VERSION = "0.3.0"
 DIGEST = "sha256:" + "ab" * 32
 REGISTRY_TOKEN = "fake-registry-token"
 LOCATION_ID = "loc-sea41"
+# Longer than the tests' BRAIN_E2E_WAIT_SECONDS (5), shorter than two of them.
+JOIN_SLOW_SECONDS = 7
 
 
 class Brain:
@@ -82,8 +92,14 @@ class Brain:
         for row in self.requests:
             seen = self.polls.get(row["id"], 0)
             self.polls[row["id"]] = seen + 1
-            # The first look sees it running, like a queued command on a real brain.
-            outcome = "running" if seen == 0 else row["final"]
+            # The first look sees it running, like a queued command on a real brain; a slow one
+            # runs until its time.
+            settle_at = row.get("settle_at", 0.0)
+            running = seen == 0 or time.monotonic() < settle_at
+            if not running and settle_at and not row.get("applied"):
+                row["applied"] = True
+                self.in_line = True
+            outcome = "running" if running else row["final"]
             rows.append({"id": row["id"], "command": row["command"], "outcome": outcome})
         return list(reversed(rows))
 
@@ -125,6 +141,12 @@ class Brain:
         elif word == "join":
             if self.scenario == "join-fails":
                 final = "failed"
+            elif self.scenario in ("join-slow", "join-stuck"):
+                delay = JOIN_SLOW_SECONDS if self.scenario == "join-slow" else math.inf
+                self.requests.append({"id": request_id, "command": word, "final": final,
+                                      "settle_at": time.monotonic() + delay})
+                self.commands += 1
+                return 202, {"requestId": request_id}
             else:
                 self.in_line = True
         elif word == "leave":
@@ -144,7 +166,7 @@ class Brain:
         return 202, {"requestId": request_id}
 
 
-def build_app(scenario: str, request_log: Path) -> web.Application:
+def build_app(scenario: str, request_log: Path, nonce: str | None) -> web.Application:
     brain = Brain(scenario)
     prefix = "/api/hearth_brain/sandbox/admin/accounts/" + ACCOUNT_ID
 
@@ -157,6 +179,8 @@ def build_app(scenario: str, request_log: Path) -> web.Application:
             "install": request.headers.get("X-Hearth-Install"),
             "ha_token": request.headers.get("Authorization") == f"Bearer {TOKEN}",
         }
+        if request.path.startswith("/_fake/"):
+            return await handler(request)
         body = await request.read()
         if body:
             try:
@@ -278,7 +302,8 @@ def build_app(scenario: str, request_log: Path) -> web.Application:
         return web.Response(status=200, headers={"Docker-Content-Digest": DIGEST})
 
     async def state(_: web.Request) -> web.Response:
-        return web.json_response({"watchOnly": brain.watch_only, "auto": brain.auto,
+        brain.request_rows()  # a slow join that has settled holds its place now
+        return web.json_response({"nonce": nonce, "watchOnly": brain.watch_only, "auto": brain.auto,
                                   "inLine": brain.in_line, "acceptMode": brain.accept_mode,
                                   "commands": brain.commands})
 
@@ -297,7 +322,8 @@ def build_app(scenario: str, request_log: Path) -> web.Application:
     app.router.add_get("/evil-websocket", websocket)
     app.router.add_get("/token", registry_token)
     app.router.add_route("HEAD", "/v2/iredlof/hearth-brain-amd64/manifests/{tag}", manifest)
-    app.router.add_get("/_fake/state", state)
+    if nonce:
+        app.router.add_get("/_fake/state", state)
     return app
 
 
@@ -306,8 +332,9 @@ async def main() -> None:
     parser.add_argument("--scenario", default="ok")
     parser.add_argument("--request-log", type=Path, required=True)
     parser.add_argument("--port-file", type=Path, required=True)
+    parser.add_argument("--nonce")
     args = parser.parse_args()
-    runner = web.AppRunner(build_app(args.scenario, args.request_log), access_log=None)
+    runner = web.AppRunner(build_app(args.scenario, args.request_log, args.nonce), access_log=None)
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 0)
     await site.start()

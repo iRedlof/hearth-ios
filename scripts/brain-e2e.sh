@@ -33,6 +33,10 @@
 # shellcheck source-path=SCRIPTDIR/brain-e2e
 set -euo pipefail
 
+# No proxy ever sees the HA token: curl also gets --noproxy '*', and aiohttp ignores the
+# environment (trust_env is off).
+unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY ftp_proxy FTP_PROXY no_proxy NO_PROXY
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 E2E_DIR="$SCRIPT_DIR/brain-e2e"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"

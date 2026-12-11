@@ -87,15 +87,18 @@ keychain_read() {
 readonly VENV_PYTHON_REL=".local/share/hearth/brain-e2e-venv/bin/python3"
 readonly LOOPBACK_URL='^http://(127\.0\.0\.1|localhost)(:[0-9]{1,5})?$'
 readonly HTTPS_URL='^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$'
-# Below this, polling is only for the tests' fake HA.
+# Below these, polling and waiting are only for the tests' fake HA.
 readonly MIN_POLL_SECONDS=1
+readonly MIN_WAIT_SECONDS=60
+readonly FAKE_NONCE_SHAPE='^[0-9a-f]{32}$'
 
 # load_config: HA_BASE, HA_TOKEN, TEST_EMAIL, SEARCH_LAT/LON, STATE_DIR, RELEASES_DIR, REGISTRY_BASE,
 # POLL_SECONDS, WAIT_SECONDS, PYTHON. A missing or malformed value refuses before any call.
 #
-# TEST_HARNESS is 1 only when HEARTH_HA_URL is plain http on loopback (the tests' fake HA). Only
-# then are the test overrides honoured (state and releases directories, the registry, polling
-# under 1 s), and the Keychain is never read. Against a real HA they are refused.
+# TEST_HARNESS is 1 only for the tests' fake HA (is_fake_ha). Only then are the test overrides
+# honoured (state and releases directories, the registry, polling and waiting under the floors),
+# and the Keychain is never read. Anything else, a loopback SSH tunnel to the real HA included,
+# gets every real-mode guard and has the overrides refused.
 load_config() {
     local tool
     for tool in curl jq python3; do
@@ -108,12 +111,10 @@ load_config() {
 
     HA_BASE="${HEARTH_HA_URL:-}"
     [ -n "$HA_BASE" ] || refuse "$EXIT_CONFIG" "set HEARTH_HA_URL to your Home Assistant base URL (https://…)"
-    TEST_HARNESS=0
-    if [[ "$HA_BASE" =~ $LOOPBACK_URL ]]; then
-        TEST_HARNESS=1
-    elif ! [[ "$HA_BASE" =~ $HTTPS_URL ]]; then
+    [[ "$HA_BASE" =~ $HTTPS_URL || "$HA_BASE" =~ $LOOPBACK_URL ]] ||
         refuse "$EXIT_CONFIG" "HEARTH_HA_URL must be https://host[:port] with no path"
-    fi
+    TEST_HARNESS=0
+    is_fake_ha && TEST_HARNESS=1
     if [ "$TEST_HARNESS" = 0 ]; then
         local name
         for name in BRAIN_E2E_STATE_DIR BRAIN_E2E_RELEASES_DIR BRAIN_E2E_REGISTRY_URL; do
@@ -149,9 +150,21 @@ load_config() {
     WAIT_SECONDS="${BRAIN_E2E_WAIT_SECONDS:-240}"
     [[ "$POLL_SECONDS" =~ ^[0-9]+(\.[0-9]+)?$ && "$WAIT_SECONDS" =~ ^[0-9]+$ ]] ||
         refuse "$EXIT_CONFIG" "BRAIN_E2E_POLL_SECONDS and BRAIN_E2E_WAIT_SECONDS must be numbers"
-    if [ "$TEST_HARNESS" = 0 ] && [ "${POLL_SECONDS%%.*}" -lt "$MIN_POLL_SECONDS" ]; then
-        POLL_SECONDS="$MIN_POLL_SECONDS"
+    if [ "$TEST_HARNESS" = 0 ]; then
+        [ "${POLL_SECONDS%%.*}" -ge "$MIN_POLL_SECONDS" ] || POLL_SECONDS="$MIN_POLL_SECONDS"
+        [ "$WAIT_SECONDS" -ge "$MIN_WAIT_SECONDS" ] || WAIT_SECONDS="$MIN_WAIT_SECONDS"
     fi
+}
+
+# is_fake_ha: 0 only for the tests' fake HA. It needs all three, none of which a real Home Assistant
+# (or a tunnel to one) can meet: a loopback http URL, the run's nonce in BRAIN_E2E_FAKE_NONCE, and
+# that nonce echoed by a tokenless GET /_fake/state (a real HA answers 404 or 401). No token is sent.
+is_fake_ha() {
+    local nonce="${BRAIN_E2E_FAKE_NONCE:-}" answer
+    [[ "$HA_BASE" =~ $LOOPBACK_URL && "$nonce" =~ $FAKE_NONCE_SHAPE ]] || return 1
+    answer="$(curl -sS --noproxy '*' --proto '=http' --max-redirs 0 -m 5 "$HA_BASE/_fake/state" 2>/dev/null |
+        jq -r '.nonce // empty' 2>/dev/null)" || return 1
+    [ "$answer" = "$nonce" ]
 }
 
 now_epoch() { date +%s; }

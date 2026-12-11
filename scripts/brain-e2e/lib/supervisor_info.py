@@ -39,7 +39,8 @@ def came_straight_from(ws: aiohttp.ClientWebSocketResponse, expected: URL) -> bo
 async def info(base: str, token: str) -> dict[str, object]:
     url = base.replace("https://", "wss://", 1).replace("http://", "ws://", 1) + "/api/websocket"
     timeout = aiohttp.ClientTimeout(total=TIMEOUT_SECONDS)
-    async with aiohttp.ClientSession(timeout=timeout) as session:
+    # trust_env=False: no proxy from the environment ever sees the token.
+    async with aiohttp.ClientSession(timeout=timeout, trust_env=False) as session:
         async with session.ws_connect(url, max_msg_size=2**22, autoclose=True) as ws:
             if not came_straight_from(ws, URL(url)):
                 raise RuntimeError("the websocket was redirected; the token is not sent")

@@ -19,11 +19,13 @@ PROMOTE_REF="origin/feat/brain-mt-sandbox"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/brain-e2e-test.XXXXXX")"
 FAKE_PID=""
+PROXY_PID=""
 PASSED=0
 FAILED=0
 
 cleanup() {
     stop_fake
+    stop_proxy
     rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -36,32 +38,69 @@ stop_fake() {
     fi
 }
 
-# start_fake <scenario>: a fresh fake HA, a fresh request log and a fresh state directory.
-start_fake() {
+stop_proxy() {
+    if [ -n "$PROXY_PID" ]; then
+        kill "$PROXY_PID" 2>/dev/null || true
+        wait "$PROXY_PID" 2>/dev/null || true
+        PROXY_PID=""
+    fi
+}
+
+wait_for_port() { # wait_for_port <port file>
+    local tries=0
+    while [ ! -s "$1" ]; do
+        tries=$((tries + 1))
+        if [ "$tries" -gt 100 ]; then
+            echo "a fake server did not start" >&2
+            exit 1
+        fi
+        sleep 0.1
+    done
+}
+
+# start_fake <scenario>: a fresh fake HA that identifies itself with a fresh per-run nonce (the
+# script's test mode), a fresh request log and a fresh state directory.
+start_fake() { launch_fake "$1" "$(python3 -I -c 'import secrets; print(secrets.token_hex(16))')"; }
+
+# start_real <scenario>: the same server without the nonce: /_fake/state is 404, as on a real
+# Home Assistant (or an SSH tunnel to one), so the script must apply every real-mode guard.
+start_real() { launch_fake "$1" ""; }
+
+launch_fake() { # launch_fake <scenario> <nonce or empty>
     stop_fake
     CASE_DIR="$WORK/$1.$RANDOM"
     mkdir -p "$CASE_DIR/state" "$CASE_DIR/releases"
     REQUEST_LOG="$CASE_DIR/requests.jsonl"
     : >"$REQUEST_LOG"
-    python3 -I "$TEST_DIR/fake_ha.py" --scenario "$1" --request-log "$REQUEST_LOG" \
-        --port-file "$CASE_DIR/port" &
+    FAKE_NONCE="$2"
+    if [ -n "$FAKE_NONCE" ]; then
+        python3 -I "$TEST_DIR/fake_ha.py" --scenario "$1" --request-log "$REQUEST_LOG" \
+            --port-file "$CASE_DIR/port" --nonce "$FAKE_NONCE" &
+    else
+        python3 -I "$TEST_DIR/fake_ha.py" --scenario "$1" --request-log "$REQUEST_LOG" \
+            --port-file "$CASE_DIR/port" &
+    fi
     FAKE_PID=$!
-    local tries=0
-    while [ ! -s "$CASE_DIR/port" ]; do
-        tries=$((tries + 1))
-        if [ "$tries" -gt 100 ]; then
-            echo "fake HA did not start" >&2
-            exit 1
-        fi
-        sleep 0.1
-    done
+    wait_for_port "$CASE_DIR/port"
     FAKE_URL="http://127.0.0.1:$(cat "$CASE_DIR/port")"
+}
+
+# start_proxy: a second server standing in for an HTTP proxy; PROXY_LOG records anything sent.
+start_proxy() {
+    stop_proxy
+    PROXY_LOG="$CASE_DIR/proxy.jsonl"
+    : >"$PROXY_LOG"
+    python3 -I "$TEST_DIR/fake_ha.py" --scenario ok --request-log "$PROXY_LOG" \
+        --port-file "$CASE_DIR/proxy-port" &
+    PROXY_PID=$!
+    wait_for_port "$CASE_DIR/proxy-port"
+    PROXY_URL="http://127.0.0.1:$(cat "$CASE_DIR/proxy-port")"
 }
 
 # run_e2e [args...]: the script against the fake; sets RC and OUT (stdout + stderr).
 run_e2e() {
     set +e
-    # shellcheck disable=SC2086 # EXTRA_ENV is one NAME=value word or nothing
+    # shellcheck disable=SC2086 # EXTRA_ENV is NAME=value words (no spaces in a value) or nothing
     OUT="$(env -i PATH="$PATH" HOME="$CASE_DIR" TMPDIR="$CASE_DIR" \
         HEARTH_HA_URL="$FAKE_URL" \
         HEARTH_HA_TOKEN="$FAKE_TOKEN" \
@@ -72,13 +111,14 @@ run_e2e() {
         BRAIN_E2E_REGISTRY_URL="$FAKE_URL" \
         BRAIN_E2E_POLL_SECONDS="0.1" \
         BRAIN_E2E_WAIT_SECONDS="5" \
+        BRAIN_E2E_FAKE_NONCE="${FAKE_NONCE:-}" \
         ${EXTRA_ENV:-} \
         bash "$SCRIPT" "$@" 2>&1)"
     RC=$?
     set -e
 }
 
-fake_state() { curl -sS "$FAKE_URL/_fake/state"; }
+fake_state() { curl -sS --noproxy '*' "$FAKE_URL/_fake/state"; }
 
 # How many logged requests match a jq filter.
 count_requests() { jq -s "[.[] | select($1)] | length" "$REQUEST_LOG"; }
@@ -144,6 +184,43 @@ expect "the refused overrides make no request" no_requests
 EXTRA_ENV="BRAIN_E2E_TEST_EMAIL=" run_e2e
 expect "a missing test email exits 78" rc_is 78
 expect "a missing test email makes no request" no_requests
+
+echo "- a loopback server that is not the fake gets every real-mode guard"
+start_real ok
+run_e2e
+expect "the test overrides are refused (78)" rc_is 78
+expect "it names the override" out_has "BRAIN_E2E_STATE_DIR is only for the tests"
+expect "it makes no request" no_requests
+start_fake ok
+EXTRA_ENV="BRAIN_E2E_FAKE_NONCE=" run_e2e
+expect "the fake without the run's nonce gets real mode (78)" rc_is 78
+start_fake ok
+EXTRA_ENV="BRAIN_E2E_FAKE_NONCE=0123456789abcdef0123456789abcdef" run_e2e
+expect "a wrong nonce gets real mode (78)" rc_is 78
+expect "a wrong nonce makes no request" no_requests
+start_real ok
+REAL_STATE="$CASE_DIR/.local/state/hearth/brain-e2e"
+mkdir -p "$REAL_STATE"
+date +%s >"$REAL_STATE/runs"
+date +%s >>"$REAL_STATE/runs"
+real_mode_env="BRAIN_E2E_STATE_DIR= BRAIN_E2E_RELEASES_DIR= BRAIN_E2E_REGISTRY_URL="
+EXTRA_ENV="$real_mode_env" run_e2e
+expect "real mode keeps the 2-an-hour limit in the real state directory (75)" rc_is 75
+expect "the limited run makes no request" no_requests
+printf '%s\n' "$(($(date +%s) + 3600))" >"$REAL_STATE/hold-until"
+: >"$REAL_STATE/runs"
+EXTRA_ENV="$real_mode_env" run_e2e
+expect "real mode keeps the DataDome hold (75)" rc_is 75
+expect "the held run makes no request" no_requests
+
+echo "- a set proxy is never used"
+start_fake ok
+start_proxy
+EXTRA_ENV="http_proxy=$PROXY_URL HTTP_PROXY=$PROXY_URL https_proxy=$PROXY_URL HTTPS_PROXY=$PROXY_URL all_proxy=$PROXY_URL ALL_PROXY=$PROXY_URL" \
+    run_e2e
+expect "the run passes with proxies set" rc_is 0
+expect "the proxy received nothing" [ "$(wc -l <"$PROXY_LOG" | tr -d ' ')" -eq 0 ]
+stop_proxy
 
 echo "- refuses an instance whose role is not sandbox"
 start_fake role-production
@@ -281,6 +358,21 @@ expect "a failed join writes no record" no_record
 
 expect "a failed join sends no leave (no place in line)" \
     [ "$(count_requests '.body.command == "leave"')" -eq 0 ]
+
+echo "- a join still running at a failure is waited for, then left"
+start_fake join-slow
+run_e2e --write-record
+expect "a slow join fails the run" rc_is 1
+expect "the clean-up leaves once the join settles" [ "$(count_requests '.body.command == "leave"')" -eq 1 ]
+expect "not in line afterwards" not_in_line
+expect "watch-only is back on" watch_only_on
+expect "a slow join writes no record" no_record
+start_fake join-stuck
+run_e2e
+expect "a join that never settles fails the run" rc_is 1
+expect "it raises ATTENTION" out_has "ATTENTION"
+expect "it sends no leave for a place it never saw" [ "$(count_requests '.body.command == "leave"')" -eq 0 ]
+expect "watch-only is back on after a stuck join" watch_only_on
 
 echo "- sign-in: one Sign in now only when signed out"
 start_fake health-retrying

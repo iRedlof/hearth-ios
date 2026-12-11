@@ -9,7 +9,9 @@
 # - registry_digest: GHCR's digest for the image tag, as brain-promote.sh reads it (no HA token).
 #
 # Every call sets HTTP_STATUS and leaves the reply body in "$HTTP_BODY" (a file). The token is
-# passed in a 0600 header file, never on a command line. Redirects are never followed.
+# passed in a 0600 header file, never on a command line. Redirects are never followed, and no
+# proxy is ever used (--noproxy '*'; brain-e2e.sh also unsets every *_proxy variable), so the token
+# goes only to HEARTH_HA_URL.
 
 readonly CURL_TIMEOUT=60
 
@@ -30,7 +32,7 @@ http_teardown() {
 # _ha_request <method> <path under the HA base> [json body] [extra header]
 _ha_request() {
     local method="$1" path="$2" body="${3:-}" header="${4:-}"
-    local args=(-sS --proto '=https,http' --max-redirs 0 -m "$CURL_TIMEOUT" -o "$HTTP_BODY"
+    local args=(-sS --noproxy '*' --proto '=https,http' --max-redirs 0 -m "$CURL_TIMEOUT" -o "$HTTP_BODY"
         -w '%{http_code}' -X "$method" -H "@$AUTH_HEADER")
     if [ -n "$body" ]; then
         printf '%s' "$body" >"$WORK_DIR/request"
@@ -87,9 +89,9 @@ readonly DIGEST_RE='^sha256:[0-9a-f]{64}$'
 registry_digest() {
     local repository="$1" tag="$2" token headers digest
     [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0
-    token=$(curl -fsS --max-time 30 --retry 3 --retry-connrefused "$REGISTRY_BASE/token?scope=repository:$repository:pull" 2>/dev/null |
+    token=$(curl -fsS --noproxy '*' --max-time 30 --retry 3 --retry-connrefused "$REGISTRY_BASE/token?scope=repository:$repository:pull" 2>/dev/null |
         jq -er '.token' 2>/dev/null) || return 0
-    headers=$(curl -fsSI --max-time 30 --retry 3 --retry-connrefused -H "Authorization: Bearer $token" -H "Accept: $MANIFEST_TYPES" \
+    headers=$(curl -fsSI --noproxy '*' --max-time 30 --retry 3 --retry-connrefused -H "Authorization: Bearer $token" -H "Accept: $MANIFEST_TYPES" \
         "$REGISTRY_BASE/v2/$repository/manifests/$tag" 2>/dev/null) || return 0
     digest=$(tr -d '\r' <<<"$headers" | awk -F': ' 'tolower($1) == "docker-content-digest" { print $2 }' | tail -n 1)
     [[ "$digest" =~ $DIGEST_RE ]] && printf '%s\n' "$digest"

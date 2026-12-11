@@ -6,6 +6,7 @@
 # What the run changed, so the exit trap can put it back.
 WATCH_ONLY_OFF=0
 JOINED=0
+JOIN_REQUEST_ID=""
 AUTO_ON=0
 ACCEPT_MODE_ORIGINAL=""
 HELD=0
@@ -65,9 +66,11 @@ snapshot() {
 
 snap() { jq -r "$1" "$SNAPSHOT" 2>/dev/null || true; }
 
-# post_command <command> [extra JSON object]: 202 with our requestId, else 1. Sets REQUEST_ID.
+# post_command <command> [extra JSON object]: 202 with our requestId, else 1. Sets REQUEST_ID, and
+# POSTED (1 once the request was sent, whatever the answer).
 post_command() {
     local word="$1" extra="{}" body
+    POSTED=0
     [ $# -ge 2 ] && extra="$2"
     if [[ "$CHARGEPOINT_COMMANDS" == *" $word "* ]]; then
         guard_sandbox || return 1
@@ -79,6 +82,9 @@ post_command() {
     REQUEST_ID="$(new_request_id)"
     body="$(jq -cn --arg c "$word" --arg id "$REQUEST_ID" --argjson extra "$extra" \
         '{command: $c, source: "dashboard", requestId: $id} + $extra')"
+    POSTED=1
+    # A join is remembered the moment it is sent, so the exit trap can settle it.
+    [ "$word" = join ] && JOIN_REQUEST_ID="$REQUEST_ID"
     sandbox_call POST "admin/accounts/$ACCOUNT_ID/command" "$body"
     if [ "$HTTP_STATUS" != 202 ] || [ "$(json_field '.requestId // empty')" != "$REQUEST_ID" ]; then
         COMMAND_PROBLEM="$word answered $HTTP_STATUS $(reply_error)"
@@ -132,6 +138,37 @@ wait_snapshot() {
     return 1
 }
 
+# restore_line: after a join that may have taken a place. The leave is skipped only when the
+# join's own request ended failed or dropped. Otherwise the join gets WAIT_SECONDS to settle,
+# then a place the snapshot shows is left. No place seen is a problem (ATTENTION), never assumed
+# away. Sets LINE_PROBLEM (empty when the line is clear) and JOINED.
+restore_line() {
+    local outcome
+    LINE_PROBLEM=""
+    if [ -z "$JOIN_REQUEST_ID" ]; then
+        JOINED=0 # the join was never sent (a guard or a hold stopped it first)
+        return 0
+    fi
+    wait_request "$JOIN_REQUEST_ID"
+    outcome="$WAIT_OUTCOME"
+    case "$outcome" in
+        failed | dropped)
+            JOINED=0
+            return 0
+            ;;
+    esac
+    if ! snapshot || [ "$(snap '.spot != null')" != true ]; then
+        LINE_PROBLEM=" join-$outcome-but-no-place-seen"
+        return 0
+    fi
+    if [ "$HELD" = 0 ] && run_command leave; then
+        JOINED=0
+    else
+        LINE_PROBLEM=" still-in-line"
+    fi
+    return 0
+}
+
 # restore_account: the exit trap's clean-up. Leave the line (unless held), Auto off, watch-only on,
 # the accept mode back. Loud when something could not be put back.
 restore_account() {
@@ -139,14 +176,8 @@ restore_account() {
     CLEANING=1
     local problems=""
     if [ "$JOINED" = 1 ]; then
-        # Leave only a place the snapshot shows (a failed join holds none); never during a hold.
-        if snapshot && [ "$(snap '.spot == null')" = true ]; then
-            JOINED=0
-        elif [ "$HELD" = 0 ] && run_command leave; then
-            JOINED=0
-        else
-            problems="$problems still-in-line"
-        fi
+        restore_line
+        problems="$problems$LINE_PROBLEM"
     fi
     if [ "$AUTO_ON" = 1 ]; then
         if run_command autoOff; then AUTO_ON=0; else problems="$problems auto-may-be-on"; fi
