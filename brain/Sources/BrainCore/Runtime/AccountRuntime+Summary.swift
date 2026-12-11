@@ -8,7 +8,8 @@ extension AccountRuntime {
     func summaryParts() async -> (status: AccountStatus, counts: AccountCounts) {
         let status = AccountStatus(health: signInState?.machine.health, inLine: spot != nil,
                                    charging: auto.lastIdentity.map(Self.charging) ?? false,
-                                   autoOn: runRecord?.run.armed ?? false, watchOnly: !actsAllowed)
+                                   autoOn: runRecord?.run.armed ?? false, watchOnly: !actsAllowed,
+                                   dormant: isDormant(at: clock.now()))
         do {
             return (status, try await counts(at: clock.now()))
         } catch {
@@ -33,5 +34,27 @@ extension AccountRuntime {
             day = days.bounds(for: day).start - 1
         }
         return AccountCounts(today: today, week: week)
+    }
+}
+
+/// Spec §4: an account whose phone has not called for `after` and that has no run makes no
+/// ChargePoint call of its own accord (reads, timer sign-ins) until a phone calls again. Only the
+/// phone routes count as a call (`AccountHost.lease(.install)`); the admin's do not. An explicit
+/// owner command still runs: it is the owner's own call.
+public enum DormancyPolicy {
+    public static let after: TimeInterval = 7 * 86_400
+}
+
+extension AccountRuntime {
+    /// Whether the account is dormant at `now`.
+    func isDormant(at now: Date) -> Bool {
+        runRecord == nil && now.timeIntervalSince(lastPhoneCallAt) >= DormancyPolicy.after
+    }
+
+    /// A phone route reached this account at `at`: it is awake again (the loop re-plans at once).
+    public func notePhoneCall(at: Date) {
+        let wasDormant = isDormant(at: at)
+        lastPhoneCallAt = max(lastPhoneCallAt, at)
+        if wasDormant { wakeEarly() }
     }
 }

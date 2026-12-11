@@ -46,8 +46,8 @@ extension AccountRuntime {
             + "credentials \(read == nil ? "unreadable" : saved == nil ? "not saved" : "saved"), session \(session.isLive ? "kept" : "none"), "
             + "watch-only \(settings.watchOnly ? "on" : "off"), run \(runRecord == nil ? "none" : "active")")
         guard state.holdUntil == nil else { return }
-        // Paused: no sign-in until the owner resumes the account (`step`).
-        if context.pause.isOn { reconcileAfterPause = true } else { await reconcile(at: now) }
+        // Paused or dormant: no sign-in until the owner resumes it or a phone calls (`step`).
+        if context.pause.isOn || isDormant(at: now) { reconcileAfterPause = true } else { await reconcile(at: now) }
     }
 
     /// Brings the machine up to date at boot (or when a hold ends), with exactly one entry:

@@ -119,14 +119,21 @@ extension AccountRuntime {
     /// Until when a password sign-in may not go now; nil: it may. Asked before every one:
     /// - never while the account is paused;
     /// - in the sandbox, never a background one outside a run (`SandboxRules`);
+    /// - a dormant account's background one never (`DormancyPolicy`);
     /// - the brain-wide gate's rules (`SignInAdmission`: its cap, spacing and DataDome hold).
     private func signInRefusal(at now: Date) async -> Date? {
         if context.pause.isOn { return now + ReadPolicy.mapEvery }
         let background = CpLane.background
+        if background, isDormant(at: now) { return now + ReadPolicy.mapEvery }
         if background, !SandboxRules.allowsBackgroundSignIn(role, runActive: runRecord != nil) {
             return now + SignInPolicy.capWindow
         }
-        return await context.admission.admitSignIn(account: id, background: background)
+        // Asked on the sign-in's own lane, so the gate orders and holds it as the call itself.
+        let admission = context.admission
+        let account = id
+        return await GateLane.$current.withValue(CpLane.chosen ?? .background) {
+            await admission.admitSignIn(account: account, background: background)
+        }
     }
 
     /// The sign-in `attempt` was not admitted: nothing was sent, it is not counted, and it waits

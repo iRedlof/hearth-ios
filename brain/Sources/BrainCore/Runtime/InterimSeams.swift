@@ -148,6 +148,8 @@ public actor InterimGate: CallGate {
 
     public func recordSignIn(account: AccountId, at: Date) {}
 
+    public func forget(account: AccountId) {}
+
     public func applyRelayedHold(_ hold: IpHold) {
         if relayed.map({ $0.until < hold.until }) ?? true { relayed = hold }
     }

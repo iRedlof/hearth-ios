@@ -10,7 +10,9 @@ import Hummingbird
 // - `POST /v1/accounts {nickname}` (1–40 characters): 201 `AccountSummary`, or 409 `accounts-full`;
 // - `PATCH /v1/accounts/{id} {nickname?, paused?}`: 200 `AccountSummary`;
 // - `DELETE /v1/accounts/{id}`: 204 once its runtime has stopped and its files are gone;
-// - `DELETE /v1/accounts/{id}/bindings/{installId}`: 204.
+// - `DELETE /v1/accounts/{id}/phones/{phoneId}`: 204 (the opaque `phones[].id`; an id the account
+//   has no phone for is 409 `not-bound`);
+// - `DELETE /v1/accounts/{id}/bindings/{installId}`: 204 (the brief's form, by install id).
 // An id that is not an account's is 404 `{"error":"unknown-account"}`.
 extension BrainAPI {
     func mountAdminRoutes(_ router: Router<BasicRequestContext>) {
@@ -23,6 +25,17 @@ extension BrainAPI {
         }
         router.delete("/v1/accounts/:id") { _, context in
             await self.withId(context) { await self.removeAccount($0) }
+        }
+        router.delete("/v1/accounts/:id/phones/:phoneId") { _, context in
+            await self.withId(context) { id in
+                guard let phoneId = context.parameters.get("phoneId") else { return await self.refusal(.notBound) }
+                do {
+                    try await self.host.unlinkPhone(id, phoneId: phoneId)
+                    return Response(status: .noContent)
+                } catch {
+                    return await self.failed(error, doing: "unlink a phone")
+                }
+            }
         }
         router.delete("/v1/accounts/:id/bindings/:installId") { _, context in
             await self.withId(context) { id in

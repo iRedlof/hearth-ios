@@ -35,11 +35,14 @@ public struct AccountContext: Sendable {
     /// How long the first periodic reads after boot wait: this account's slot
     /// (`CallGate.staggerOffset`), so several accounts never read at once.
     public let readStagger: TimeInterval
+    /// When a phone last called this account (`AccountRecord.lastSeenAt`, else its creation); nil:
+    /// now. Seven days after it, with no run, the account is dormant (`DormancyPolicy`).
+    public let phoneSeenAt: Date?
 
     public init(id: AccountId, role: BrainRole, directory: URL, keyDirectory: URL? = nil, store: EventStore,
                 credentials: CredentialStore, transport: @escaping CpClient.Transport, clock: any BrainClock,
                 udid: String, secrets: SecretRegistry, admission: any SignInAdmission = OpenAdmission(),
-                pause: PauseSwitch = PauseSwitch(), readStagger: TimeInterval = 0) {
+                pause: PauseSwitch = PauseSwitch(), readStagger: TimeInterval = 0, phoneSeenAt: Date? = nil) {
         self.id = id
         self.role = role
         self.directory = directory
@@ -53,6 +56,7 @@ public struct AccountContext: Sendable {
         self.admission = admission
         self.pause = pause
         self.readStagger = max(0, readStagger)
+        self.phoneSeenAt = phoneSeenAt
     }
 }
 
@@ -109,6 +113,8 @@ public protocol CallGate: Actor, SignInAdmission {
     /// Wraps one account's transport: every call waits for its lane's turn (`GateLane.current`).
     nonisolated func transport(_ base: @escaping CpClient.Transport, account: AccountId) -> CpClient.Transport
     func applyRelayedHold(_ hold: IpHold)
+    /// The account is gone: the gate drops what it kept for it.
+    func forget(account: AccountId)
     var ipHold: IpHold? { get }
     var status: GateStatus { get }
     func staggerOffset(account: AccountId, period: TimeInterval) -> TimeInterval

@@ -48,7 +48,7 @@ extension AccountRuntime {
     /// Runs an accepted "Sign in now" and finishes its row. The machine's `signInNow` is used
     /// here and only here (carry-forward item 6); it is still held to the hourly cap.
     public func runSignIn(requestId: UUID) async {
-        await CpLane.working(.joinLeave) { await runSignInOnLane(requestId: requestId) }
+        await CpLane.working(.joinLeave) { await CpLane.act { await runSignInOnLane(requestId: requestId) } }
     }
 
     private func runSignInOnLane(requestId: UUID) async {

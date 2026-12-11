@@ -52,7 +52,7 @@ public actor PushCenter {
                 directorySync: @escaping OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync,
                 runPhone: RunPhone = RunPhone()) {
         tokensFile = directory.appendingPathComponent("push-tokens.json")
-        keyFile = (keyDirectory ?? directory).appendingPathComponent("apns-key.json")
+        keyFile = (keyDirectory ?? directory).appendingPathComponent(Self.keyFileName)
         self.secrets = secrets
         self.store = store
         self.log = log
@@ -156,12 +156,33 @@ public actor PushCenter {
     /// Keeps the owner's APNs key; the clients are made again with it.
     public func saveKey(_ new: ApnsKey) async throws {
         await ensureLoaded()
-        await secrets.add(credentials: new.secretForms)
-        try OwnerOnlyFile.write(try Self.encoder.encode(new), to: keyFile, directorySync: directorySync)
+        try await Self.storeKey(new, at: keyFile, secrets: secrets, directorySync: directorySync)
         key = new
         await closeClients()
         await log.info("APNs key \(new.keyId) saved (team \(new.teamId))")
     }
+
+    static let keyFileName = "apns-key.json"
+
+    /// The one write of the brain's APNs key: a secret first, then apns-key.json (0600, atomic).
+    static func storeKey(_ key: ApnsKey, at file: URL, secrets: SecretRegistry,
+                         directorySync: @escaping OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync)
+        async throws {
+        await secrets.add(credentials: key.secretForms)
+        try OwnerOnlyFile.write(try encoder.encode(key), to: file, directorySync: directorySync)
+    }
+
+    static func storeKey(_ key: ApnsKey, in directory: URL, secrets: SecretRegistry) async throws {
+        try await storeKey(key, at: directory.appendingPathComponent(keyFileName), secrets: secrets)
+    }
+
+    /// The one removal of apns-key.json.
+    static func eraseKey(at file: URL,
+                         directorySync: @escaping OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync) throws {
+        _ = try OwnerOnlyFile.remove(file, directorySync: directorySync)
+    }
+
+    static func eraseKey(in directory: URL) throws { try eraseKey(at: directory.appendingPathComponent(keyFileName)) }
 
     /// Another account's center saved (or forgot, nil) the brain's one key: this center uses it
     /// from now on, without writing the file again.
@@ -175,7 +196,7 @@ public actor PushCenter {
 
     public func forgetKey() async throws {
         await ensureLoaded()
-        try OwnerOnlyFile.remove(keyFile, directorySync: directorySync)
+        try Self.eraseKey(at: keyFile, directorySync: directorySync)
         key = nil
         await closeClients()
         await log.info("APNs key forgotten; no pushes are sent until it is set again")

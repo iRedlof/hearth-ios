@@ -43,7 +43,7 @@ import Testing
         ("error-accounts-full", .accountsFull),
     ]
 
-    static let allFixtures = ["brain", "accounts", "phone-link-unbound", "phone-link-bound"]
+    static let allFixtures = ["brain", "accounts", "phone-link-unbound", "phone-link-bound", "snapshot-account"]
         + errorFixtures.map(\.0)
 
     // MARK: - Round trips
@@ -143,14 +143,27 @@ import Testing
         let record = AccountRecord(id: try #require(AccountId(rawValue: "acc_FAKE0001")), nickname: "Main",
                                    test: false, state: .active, bindings: [binding], createdAt: t0, lastSeenAt: nil)
         let zero = AccountCountTotals(requests: 0, failed: 0, dropped: 0, signIns: 0)
+        let ids = PhoneIds(key: Data(repeating: 7, count: 32))
         let summary = AccountSummary(
             record: record,
-            status: AccountStatus(health: nil, inLine: false, charging: false, autoOn: false, watchOnly: true),
-            counts: AccountCounts(today: zero, week: zero))
-        #expect(summary.phones == [AccountPhone(deviceModel: "iPhone17,1", appVersion: "1.4.0", boundAt: t0)])
+            status: AccountStatus(health: nil, inLine: false, charging: false, autoOn: false, watchOnly: true,
+                                  dormant: false),
+            counts: AccountCounts(today: zero, week: zero), phoneId: ids.id)
+        #expect(summary.phones == [AccountPhone(id: ids.id(installId), deviceModel: "iPhone17,1",
+                                                appVersion: "1.4.0", boundAt: t0)])
+        #expect(ids.id(installId).wholeMatch(of: #/[0-9A-HJKMNP-TV-Z]{12}/#) != nil, "12 Crockford base32 characters")
+        #expect(ids.id(installId) == ids.id(installId) && ids.id(installId) != ids.id(UUID()), "stable and distinct")
+        #expect(PhoneIds(key: Data(repeating: 8, count: 32)).id(installId) != ids.id(installId), "keyed per brain")
         let text = String(decoding: try BrainJSON.encoder(timeZone: .gmt).encode(summary), as: UTF8.self)
         #expect(!text.contains(installId.uuidString) && !text.lowercased().contains(installId.uuidString.lowercased()))
         #expect(!text.contains("ha-user-fake"))
+    }
+
+    /// The snapshot's `account` (0.3 adds `paused` and `idle` beside today's `hint`).
+    @Test func snapshotAccountMatchesItsFixture() throws {
+        let encoded = try Self.encoded(AccountJSON(hint: nil, paused: true, idle: true))
+        #expect(String(decoding: encoded, as: UTF8.self) == String(decoding: try Self.fixture("snapshot-account"),
+                                                                    as: UTF8.self))
     }
 
     // MARK: - Role fails safe

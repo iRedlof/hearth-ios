@@ -55,6 +55,7 @@ import Testing
         try await withTimeout(seconds: 10) { await removal.result }.get()
         #expect(!FileManager.default.fileExists(atPath: a.dir.path), "its directory is gone")
         #expect(await a.runtime.isRetired)
+        #expect(await h.gate.forgotten == [Self.accountA], "the gate forgets it")
         let logs = a.logs.lines.joined(separator: "\n")
         #expect(logs.contains("Signed in to ChargePoint"), "the call in flight finished")
         #expect(logs.contains("Dropped signIn \(waiting.uuidString.lowercased()): Account removed"))
@@ -116,6 +117,7 @@ import Testing
         #expect(seen.filter { $0.path.hasSuffix("/account/login") }.map(\.lane) == [.background, .joinLeave])
         #expect(await gate.admissions.map(\.1) == [true, false], "the boot's sign-in is background, the owner's not")
         #expect(await gate.signIns.count == 2, "each sign-in sent is counted at the gate")
+        #expect(await gate.admissionLanes == [.background, .joinLeave], "the gate is asked on the sign-in's own lane")
     }
 
     @Test func gateRefusalHoldsSignInWithoutCounting() async throws {
@@ -195,6 +197,44 @@ import Testing
             try await h.accounts[$0]!.credentials.load()?.email
         }
         #expect(emails.filter { $0 == "race@example.invalid" }.count == 1)
+    }
+
+    @Test func aFailedFileRemovalIsFinishedByARetriedDelete() async throws {
+        let h = try await HostHarness.make(ids: [Self.accountA])
+        defer { h.cleanup() }
+        _ = try await h.linked(Self.installA, nickname: "Main")
+        await h.registry.failNextRemove()
+        try await h.test { client in
+            let uri = "/v1/accounts/\(Self.accountA.rawValue)"
+            try await client.execute(uri: uri, method: .delete, headers: authorized()) {
+                #expect($0.status == .internalServerError)
+            }
+            try await client.execute(uri: "\(uri)/snapshot", method: .get, headers: authorized()) {
+                #expect($0.status == .notFound, "its runtime is stopped: no route reaches it")
+            }
+            try await client.execute(uri: uri, method: .delete, headers: authorized()) {
+                #expect($0.status == .noContent, "the retry deletes it")
+            }
+            try await client.execute(uri: uri, method: .delete, headers: authorized()) { #expect($0.status == .notFound) }
+        }
+        #expect(try await h.registry.load().isEmpty)
+    }
+
+    @Test func dormantAccountMakesNoCallsUntilAPhoneCalls() async throws {
+        let h = try await RuntimeHarness.make()
+        defer { h.cleanup() }
+        await h.runFor(DormancyPolicy.after - 3600)
+        #expect(await !h.runtime.isDormant(at: h.clock.now()))
+        await h.runFor(2 * 3600)
+        let asleep = h.stub.requests.count
+        #expect(await h.runtime.isDormant(at: h.clock.now()))
+        #expect(await h.runtime.summaryParts().status.dormant)
+        await h.runFor(12 * 3600)
+        #expect(h.stub.requests.count == asleep, "no read and no sign-in while dormant")
+        await h.runtime.notePhoneCall(at: h.clock.now())
+        await h.runFor(60)
+        #expect(h.stub.count(.userStatus) > 0 && h.stub.requests.count > asleep, "awake again")
+        #expect(await !h.runtime.summaryParts().status.dormant)
     }
 
     @Test func eachRuntimeLogsItsAccount() async throws {

@@ -49,7 +49,13 @@ extension AccountRuntime {
     /// A stop ChargePoint took is finished outside the gate: its acknowledgement is polled for at
     /// most `stopAckLimit` (`awaitStopAck`), so the gate is held for one stopSession call only.
     public func runCommand(_ command: BrainCommand) async {
-        await CpLane.working(CpLane.of(command.kind)) { await runCommandOnLane(command) }
+        await CpLane.working(CpLane.of(command.kind)) {
+            if command.kind.action != nil {
+                await CpLane.act { await runCommandOnLane(command) }
+            } else {
+                await runCommandOnLane(command)
+            }
+        }
     }
 
     private func runCommandOnLane(_ command: BrainCommand) async {

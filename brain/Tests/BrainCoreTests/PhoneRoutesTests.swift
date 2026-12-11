@@ -42,27 +42,41 @@ import Testing
         }
     }
 
-    /// Every phone route, called by `install`, with bodies that change something.
+    /// Every per-account route under `prefix` (`/v1/phone`, or `/v1/accounts/{id}` for the
+    /// admin), called with `headers`, with bodies that change something.
     static func everyRoute(_ client: any TestClientProtocol, _ install: UUID) async throws -> [Int] {
-        let headers = phone(install)
+        try await everyRoute(client, prefix: "/v1/phone", headers: phone(install))
+    }
+
+    static func everyRoute(_ client: any TestClientProtocol, prefix: String, headers: HTTPFields) async throws -> [Int] {
         var codes: [Int] = []
         func call(_ uri: String, _ method: HTTPRequest.Method, _ body: [String: Any]? = nil) async throws {
             codes.append(try await client.execute(uri: uri, method: method, headers: headers,
                                                   body: body.map(jsonBody)) { Int($0.status.code) })
         }
-        try await call("/v1/phone/snapshot", .get)
-        try await call("/v1/phone/requests", .get)
-        try await call("/v1/phone/command", .post, ["command": "signIn", "source": "iphone",
-                                                    "requestId": UUID().uuidString.lowercased()])
-        try await call("/v1/phone/settings", .put, ["acceptMode": "lastTwoMinutes"])
-        try await call("/v1/phone/locations?lat=37.39&lon=-122.03", .get)
-        try await call("/v1/phone/push/register", .post, BrainPushAPITests.registration())
-        try await call("/v1/phone/credentials", .post, ["email": "other@example.invalid", "password": "fake-pass-2"])
-        try await call("/v1/phone/credentials", .delete)
+        try await call("\(prefix)/snapshot", .get)
+        try await call("\(prefix)/requests", .get)
+        try await call("\(prefix)/command", .post, ["command": "signIn", "source": "iphone",
+                                                   "requestId": UUID().uuidString.lowercased()])
+        try await call("\(prefix)/settings", .put, ["acceptMode": "lastTwoMinutes"])
+        try await call("\(prefix)/locations?lat=37.39&lon=-122.03", .get)
+        try await call("\(prefix)/push/register", .post, BrainPushAPITests.registration())
+        try await call("\(prefix)/credentials", .post, ["email": "other@example.invalid", "password": "fake-pass-2"])
+        try await call("\(prefix)/credentials", .delete)
         return codes
     }
 
     @Test func phoneRoutesNeverCrossAccounts() async throws {
+        try await Self.neverCrosses { _, install in ("/v1/phone", phone(install)) }
+    }
+
+    @Test func adminAccountRoutesNeverCrossAccounts() async throws {
+        try await Self.neverCrosses { id, _ in ("/v1/accounts/\(id.rawValue)", authorized()) }
+    }
+
+    /// Every route of one account (`route` gives its prefix and headers), for A then for B: the
+    /// other account's calls, request log, credentials and files are untouched.
+    static func neverCrosses(_ route: @escaping @Sendable (AccountId, UUID) -> (String, HTTPFields)) async throws {
         let h = try await Self.twoLinked()
         defer { h.cleanup() }
         let a = try #require(h.accounts[Self.accountA])
@@ -71,7 +85,8 @@ import Testing
         for (actor, other, install) in [(a, b, Self.installA), (b, a, Self.installB)] {
             let untouched = try await Footprint.of(other)
             let before = try await Footprint.of(actor)
-            let codes = try await h.test { try await Self.everyRoute($0, install) }
+            let (prefix, headers) = route(actor.runtime.id, install)
+            let codes = try await h.test { try await Self.everyRoute($0, prefix: prefix, headers: headers) }
             #expect(codes == [200, 200, 202, 200, 502, 204, 204, 204], "every route answered on its own account")
             // The queued signIn runs on the caller's own queue only.
             let queue = try #require(h.accounts.queue(actor.runtime.id))

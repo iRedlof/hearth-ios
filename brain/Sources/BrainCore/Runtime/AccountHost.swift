@@ -69,6 +69,8 @@ public actor AccountHost {
     let clock: any BrainClock
     /// Where the brain's one APNs key lives (the data root).
     let keyDirectory: URL
+    /// Each bound phone's opaque id (`AccountPhone.id`).
+    public nonisolated let phoneIds: PhoneIds
 
     private var units: [AccountId: AccountUnit] = [:]
     /// Routes running on each account.
@@ -83,7 +85,9 @@ public actor AccountHost {
     private var credentialSaves = FIFOGate()
 
     public init(role: BrainRole, registry: any AccountRegistry, gate: any CallGate, secrets: SecretRegistry,
-                log: BrainLog, clock: any BrainClock, keyDirectory: URL, factory: @escaping AccountUnitFactory) {
+                log: BrainLog, clock: any BrainClock, keyDirectory: URL, phoneIds: PhoneIds,
+                factory: @escaping AccountUnitFactory) {
+        self.phoneIds = phoneIds
         self.role = role
         self.registry = registry
         self.gate = gate
@@ -198,7 +202,10 @@ public actor AccountHost {
             guard let id = await registry.account(forInstall: install), units[id] != nil, !leaving.contains(id) else {
                 return .failure(.notBound)
             }
-            await registry.touch(id, at: clock.now())
+            let now = clock.now()
+            await registry.touch(id, at: now)
+            // A phone called: the account is awake (`DormancyPolicy`); admin routes never count.
+            await units[id]?.runtime.notePhoneCall(at: now)
             resolved = id
         case .firstBound:
             guard let id = await firstBound() else { return .failure(.notBound) }
@@ -251,7 +258,7 @@ public actor AccountHost {
         var summaries: [AccountSummary] = []
         for record in try await registry.load().sorted(by: { $0.createdAt < $1.createdAt }) {
             if let unit = units[record.id], !leaving.contains(record.id) {
-                summaries.append(await Self.summary(record, unit))
+                summaries.append(await summary(record, unit))
             }
         }
         return summaries
@@ -261,12 +268,12 @@ public actor AccountHost {
         guard let unit = units[id], let record = try await registry.load().first(where: { $0.id == id }) else {
             throw HostRefusal.unknownAccount
         }
-        return await Self.summary(record, unit)
+        return await summary(record, unit)
     }
 
-    private static func summary(_ record: AccountRecord, _ unit: AccountUnit) async -> AccountSummary {
+    private func summary(_ record: AccountRecord, _ unit: AccountUnit) async -> AccountSummary {
         let parts = await unit.runtime.summaryParts()
-        return AccountSummary(record: record, status: parts.status, counts: parts.counts)
+        return AccountSummary(record: record, status: parts.status, counts: parts.counts, phoneId: phoneIds.id)
     }
 
     /// A new account (`POST /v1/accounts`): its runtime is built and, while the host runs,
@@ -316,7 +323,14 @@ public actor AccountHost {
     /// stops (the command in flight finishes, the waiting ones are dropped), then its directory
     /// is deleted.
     public func remove(_ id: AccountId) async throws {
-        guard let unit = units[id], !leaving.contains(id) else { throw HostRefusal.unknownAccount }
+        guard !leaving.contains(id) else { throw HostRefusal.unknownAccount }
+        guard let unit = units[id] else {
+            // Its runtime already stopped, but an earlier removal could not delete its files: a
+            // retried DELETE finishes it (never a record without a runtime left behind).
+            guard try await registry.load().contains(where: { $0.id == id }) else { throw HostRefusal.unknownAccount }
+            try await finishRemoval(id)
+            return
+        }
         leaving.insert(id)
         if (leases[id] ?? 0) > 0 { await withCheckedContinuation { leaseWaiters[id, default: []].append($0) } }
         await unit.commands.close(dropping: unit.runtime)
@@ -328,10 +342,18 @@ public actor AccountHost {
         await unit.runtime.pushes.shutdown()
         units[id] = nil
         leaving.remove(id)
+        await gate.forget(account: id)
+        try await finishRemoval(id)
+    }
+
+    /// Deletes a stopped account's record and directory. On a failure the record stays (no route
+    /// reaches it: it has no runtime), and a retried DELETE tries again.
+    private func finishRemoval(_ id: AccountId) async throws {
         do {
             try await registry.remove(id)
         } catch {
-            await log.error("Account \(id.rawValue) stopped, but its files could not be removed: \(error)")
+            await log.error("Account \(id.rawValue) stopped, but its files could not be removed (\(error)); "
+                + "DELETE it again")
             throw error
         }
         await log.info("Account \(id.rawValue) removed")
@@ -347,6 +369,16 @@ public actor AccountHost {
             throw map(error)
         }
         await log.info("A phone was unlinked from \(id.rawValue)")
+    }
+
+    /// `DELETE /v1/accounts/{id}/phones/{phoneId}`: the account's own phone with that opaque id.
+    public func unlinkPhone(_ id: AccountId, phoneId: String) async throws {
+        guard units[id] != nil, !leaving.contains(id) else { throw HostRefusal.unknownAccount }
+        guard let record = try await registry.load().first(where: { $0.id == id }),
+              let binding = record.bindings.first(where: { phoneIds.id($0.installId) == phoneId }) else {
+            throw HostRefusal.notBound
+        }
+        try await unbind(id, install: binding.installId)
     }
 
     // MARK: - Phone link
@@ -386,7 +418,11 @@ public actor AccountHost {
             try await registry.bind(install, to: target, model: Self.label(request.deviceModel),
                                     appVersion: Self.label(request.appVersion), haUserId: haUserId)
         } catch {
-            if created { try? await remove(target) } // `try?`: the bind failure is the one reported.
+            // A new account is taken back only while nothing is bound to it (another phone may
+            // have picked it meanwhile). `try?`: the bind failure is the one reported.
+            if created, try await registry.load().first(where: { $0.id == target })?.bindings.isEmpty == true {
+                try? await remove(target)
+            }
             throw map(error)
         }
         await log.info("A phone was linked to \(target.rawValue)\(created ? " (new account)" : "")")
@@ -431,20 +467,19 @@ public actor AccountHost {
 
     // MARK: - The APNs key (one per brain)
 
+    /// The key is kept once, at the root (`PushCenter.storeKey`, the same write the centers use),
+    /// and every account's center takes it.
     public func saveKey(_ key: ApnsKey) async throws {
-        await secrets.add(credentials: key.secretForms)
-        try OwnerOnlyFile.write(try PushCenter.encoder.encode(key), to: keyFile)
+        try await PushCenter.storeKey(key, in: keyDirectory, secrets: secrets)
         for unit in units.values { await unit.runtime.pushes.adoptKey(key) }
         await log.info("APNs key \(key.keyId) saved (team \(key.teamId))")
     }
 
     public func forgetKey() async throws {
-        _ = try OwnerOnlyFile.remove(keyFile)
+        try PushCenter.eraseKey(in: keyDirectory)
         for unit in units.values { await unit.runtime.pushes.adoptKey(nil) }
         await log.info("APNs key forgotten; no pushes are sent until it is set again")
     }
-
-    private var keyFile: URL { keyDirectory.appendingPathComponent("apns-key.json") }
 
     // MARK: - Rules
 
@@ -468,7 +503,8 @@ public actor AccountHost {
         case .alreadyBound?: return HostRefusal.accountBound
         case .installBound?: return HostRefusal.installBound
         case .badNickname?: return HostRefusal.badNickname
-        case .duplicateEmail?, nil: return error
+        case .duplicateEmail?: return HostRefusal.duplicateEmail
+        case nil: return error
         }
     }
 }

@@ -77,7 +77,7 @@ let gate = InterimGate(clock: WallClock())
 let config = BrainRuntimeConfig(timeZone: options.timeZone, retentionDays: options.retentionDays,
                                 logLevel: options.logLevel, runCadence: options.runCadence)
 let host = AccountHost(role: role, registry: accounts, gate: gate, secrets: registry, log: log,
-                       clock: WallClock(), keyDirectory: dataDirectory,
+                       clock: WallClock(), keyDirectory: dataDirectory, phoneIds: PhoneIds(key: Data(secret.value.utf8)),
                        factory: AccountHost.productionFactory(role: role, gate: gate, http: http, secrets: registry,
                                                               keyDirectory: dataDirectory, config: config))
 

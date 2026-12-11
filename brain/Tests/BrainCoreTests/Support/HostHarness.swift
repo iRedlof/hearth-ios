@@ -12,6 +12,9 @@ import Testing
 // binding rules), a recording gate (`StubGate`, Task 2's surface), and one `RuntimeHarness` per
 // account (its own temp directory, stub ChargePoint, store and credentials), all on one manual clock.
 
+/// The phone ids every test host gives (a fixed fake key).
+let testPhoneIds = PhoneIds(key: Data(repeating: 0x5a, count: 32))
+
 /// The install a single-account API harness is bound to (never used as a command's deviceId).
 let harnessInstall = UUID(uuidString: "0a0a0a0a-1111-4222-8333-444455556666")!
 
@@ -77,8 +80,15 @@ actor StubRegistry: AccountRegistry {
     private(set) var flushes = 0
     func flush() throws { flushes += 1 }
 
+    private var failRemove = false
+    func failNextRemove() { failRemove = true }
+
     func remove(_ id: AccountId) throws {
         guard records.contains(where: { $0.id == id }) else { throw Refusal.unknown }
+        if failRemove {
+            failRemove = false
+            throw CocoaError(.fileWriteUnknown)
+        }
         let directory = directory(for: id)
         if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
         records.removeAll { $0.id == id }
@@ -117,6 +127,8 @@ actor StubGate: CallGate {
     private(set) var relayed: [IpHold] = []
     private(set) var signIns: [(AccountId, Date)] = []
     private(set) var admissions: [(AccountId, Bool)] = []
+    /// The lane each sign-in was asked about on (`GateLane.current` at `admitSignIn`).
+    private(set) var admissionLanes: [GateLane] = []
     var refuseSignInsUntil: Date?
     var stagger: TimeInterval = 0
 
@@ -133,11 +145,14 @@ actor StubGate: CallGate {
 
     func admitSignIn(account: AccountId, background: Bool) -> Date? {
         admissions.append((account, background))
+        admissionLanes.append(GateLane.current)
         return refuseSignInsUntil
     }
 
     func recordSignIn(account: AccountId, at: Date) { signIns.append((account, at)) }
     func applyRelayedHold(_ hold: IpHold) { relayed.append(hold) }
+    private(set) var forgotten: [AccountId] = []
+    func forget(account: AccountId) { forgotten.append(account) }
     var ipHold: IpHold? { relayed.last }
     var status: GateStatus { GateStatus(callsLastMinute: sightings.count, signInsThisHour: signIns.count, signInCap: 10) }
     func staggerOffset(account: AccountId, period: TimeInterval) -> TimeInterval { stagger }
@@ -157,7 +172,7 @@ extension RuntimeHarness {
         let unit = AccountUnit(id: runtime.id, runtime: runtime, commands: commands, pause: pause)
         let host = AccountHost(role: role, registry: registry, gate: StubGate(), secrets: secrets,
                                log: log ?? BrainLog(secrets: secrets, clock: clock, sink: logs.sink), clock: clock,
-                               keyDirectory: dir, factory: { _, _, _ in unit })
+                               keyDirectory: dir, phoneIds: testPhoneIds, factory: { _, _, _ in unit })
         try await host.start()
         return host
     }
@@ -214,14 +229,15 @@ struct HostHarness {
             let h = try await RuntimeHarness.forHost(
                 dir: directory, secrets: secrets, clock: clock, saved: saved, stub: stub, role: role, id: record.id,
                 admission: gate, transport: gate.transport(wrap?(record.id, stub.transport) ?? stub.transport,
-                                                           account: record.id), pause: pause)
+                                                           account: record.id), pause: pause,
+                phoneSeenAt: record.lastSeenAt ?? record.createdAt)
             let queue = CommandQueue()
             accounts.add(h, queue)
             return AccountUnit(id: record.id, runtime: h.runtime, commands: queue, pause: pause)
         }
         let log = BrainLog(secrets: secrets, clock: clock, sink: logs.sink)
         let host = AccountHost(role: role, registry: registry, gate: gate, secrets: secrets, log: log, clock: clock,
-                               keyDirectory: root, factory: factory)
+                               keyDirectory: root, phoneIds: testPhoneIds, factory: factory)
         try await host.start()
         let api = BrainAPI(host: host, secret: apiSecret, log: log, timeZone: losAngeles)
         return HostHarness(root: root, clock: clock, secrets: secrets, registry: registry, gate: gate, host: host,

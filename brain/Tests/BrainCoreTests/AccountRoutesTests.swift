@@ -213,4 +213,71 @@ import Testing
         }
         #expect(await h.gate.relayed.map(\.cause) == [IpHold.dataDome])
     }
+
+    @Test func pausingOneAccountLeavesTheOtherActing() async throws {
+        let h = try await PhoneRoutesTests.twoLinked()
+        defer { h.cleanup() }
+        try await h.test { client in
+            try await client.execute(uri: "/v1/accounts/\(Self.accountA.rawValue)", method: .patch,
+                                     headers: authorized(), body: jsonBody(["paused": true])) { #expect($0.status == .ok) }
+            for (install, code) in [(Self.installA, 423), (Self.installB, 202)] {
+                try await client.execute(uri: "/v1/phone/command", method: .post, headers: phone(install),
+                                         body: signInBody(UUID().uuidString, source: "iphone")) {
+                    #expect(Int($0.status.code) == code)
+                }
+            }
+            try await client.execute(uri: "/v1/accounts/\(Self.accountB.rawValue)/command", method: .post,
+                                     headers: authorized(), body: signInBody(UUID().uuidString)) {
+                #expect($0.status == .accepted, "B's admin route acts too")
+            }
+        }
+        #expect(h.accounts[Self.accountB]!.pause.isOn == false)
+        #expect(try await h.accounts[Self.accountA]!.store.requests(filter: nil, limit: 5).isEmpty)
+    }
+
+    @Test func phonesAreUnlinkedByTheirOpaqueId() async throws {
+        let h = try await PhoneRoutesTests.twoLinked()
+        defer { h.cleanup() }
+        let phoneId = testPhoneIds.id(Self.installA)
+        try await h.test { client in
+            try await client.execute(uri: "/v1/accounts", method: .get, headers: authorized()) { response in
+                let list = try dashboardDecoder().decode(AccountList.self, from: Data(response.text.utf8))
+                #expect(list.accounts.first?.phones.map(\.id) == [phoneId])
+                #expect(!response.text.contains(Self.installA.uuidString.lowercased()))
+            }
+            // Another account's phone id names nothing here.
+            try await client.execute(uri: "/v1/accounts/\(Self.accountB.rawValue)/phones/\(phoneId)", method: .delete,
+                                     headers: authorized()) { #expect($0.status == .conflict) }
+            try await client.execute(uri: "/v1/accounts/\(Self.accountA.rawValue)/phones/\(phoneId)", method: .delete,
+                                     headers: authorized()) { #expect($0.status == .noContent) }
+            try await client.execute(uri: "/v1/phone/snapshot", method: .get, headers: phone(Self.installA)) {
+                #expect($0.status == .conflict, "the phone is unlinked")
+            }
+        }
+        #expect(await h.registry.account(forInstall: Self.installB) == Self.accountB, "B's phone is untouched")
+    }
+
+    @Test func dormantAccountWakesOnlyOnAPhoneCall() async throws {
+        let h = try await PhoneRoutesTests.twoLinked()
+        defer { h.cleanup() }
+        func dormant(_ id: AccountId) async throws -> Bool {
+            try await h.host.summaries().first { $0.id == id }!.status.dormant
+        }
+        #expect(try await !dormant(Self.accountA))
+        h.clock.advance(DormancyPolicy.after + 60)
+        let both = (try await dormant(Self.accountA), try await dormant(Self.accountB))
+        #expect(both == (true, true))
+        try await h.test { client in
+            try await client.execute(uri: "/v1/accounts/\(Self.accountA.rawValue)/snapshot", method: .get,
+                                     headers: authorized()) { #expect($0.status == .ok) }
+        }
+        #expect(try await dormant(Self.accountA), "an admin route is no phone call")
+        try await h.test { client in
+            try await client.execute(uri: "/v1/phone/snapshot", method: .get, headers: phone(Self.installA)) {
+                #expect($0.status == .ok)
+            }
+        }
+        #expect(try await !dormant(Self.accountA), "the phone called")
+        #expect(try await dormant(Self.accountB), "B's phone did not")
+    }
 }

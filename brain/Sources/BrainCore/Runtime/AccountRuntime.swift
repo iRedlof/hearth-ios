@@ -200,6 +200,8 @@ public actor AccountRuntime {
     /// Boot found the account paused: the machine is brought up to date (`reconcile`, which may
     /// sign in) at the first step after the pause ends.
     var reconcileAfterPause = false
+    /// When a phone last called this account (`notePhoneCall`); the dormancy clock.
+    var lastPhoneCallAt: Date
 
     /// `context.store` must have been opened with `context.secrets` as its secret source
     /// (`{ await secrets.all() }`), and `context.credentials` must register into the same
@@ -217,6 +219,7 @@ public actor AccountRuntime {
         secrets = context.secrets
         self.config = config
         runCadence = SandboxRules.cadence(context.role, configured: config.runCadence)
+        lastPhoneCallAt = context.phoneSeenAt ?? context.clock.now()
         log = BrainLog(secrets: secrets, clock: clock, sink: config.logSink, minimumLevel: config.logLevel,
                        prefix: "[\(context.id.rawValue)] ")
         paths = RuntimePaths(directory: context.directory)
@@ -261,8 +264,9 @@ public actor AccountRuntime {
         let now = clock.now()
         guard !retired else { return now + ReadPolicy.mapEvery }
         guard await bootIfReady(at: now) else { return now + ClockSyncPolicy.recheck }
-        // A paused account makes no ChargePoint call: only the prune runs (`AccountHost`).
-        guard !context.pause.isOn else {
+        // A paused account makes no ChargePoint call, nor does a dormant one of its own accord:
+        // only the prune runs (`AccountHost`, `DormancyPolicy`).
+        guard !context.pause.isOn, !isDormant(at: now) else {
             await pruneIfDue()
             return nextWake()
         }
@@ -462,5 +466,7 @@ struct FIFOGate {
 }
 
 /// The 0.2 name, kept only so the 0.2.16 Runtime track (`extension BrainRuntime`) merges without
-/// edits; remove once it has merged.
+/// edits.
+/// TODO(PR #117 merge into feat/brain-multi-account): rename its `extension BrainRuntime` files and
+/// remove this alias.
 typealias BrainRuntime = AccountRuntime

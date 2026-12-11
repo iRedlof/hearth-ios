@@ -110,12 +110,13 @@ struct RuntimeHarness {
     /// One account of a `HostHarness`: in `dir`, on the host's shared registry and clock.
     static func forHost(dir: URL, secrets: SecretRegistry, clock: ManualClock, saved: CpCredentials?,
                         stub: StubChargePoint, role: BrainRole, id: AccountId, admission: any SignInAdmission,
-                        transport: @escaping CpClient.Transport, pause: PauseSwitch) async throws -> RuntimeHarness {
+                        transport: @escaping CpClient.Transport, pause: PauseSwitch,
+                        phoneSeenAt: Date? = nil) async throws -> RuntimeHarness {
         let credentials = CredentialStore(path: dir.appendingPathComponent("credentials.json"), secrets: secrets)
         if let saved { _ = try await credentials.save(saved) }
         return try await open(dir: dir, stub: stub, clock: clock, sync: ManualClockSync(true), secrets: secrets,
                               credentials: credentials, role: role, id: id, admission: admission,
-                              transport: transport, pause: pause)
+                              transport: transport, pause: pause, phoneSeenAt: phoneSeenAt)
     }
 
     private static func open(
@@ -123,7 +124,7 @@ struct RuntimeHarness {
         secrets: SecretRegistry, credentials: CredentialStore, directorySync: OwnerOnlyFile.DirectorySync? = nil,
         keptFiles: KeptFileOps? = nil, role: BrainRole = .production, id: AccountId = harnessAccount,
         admission: any SignInAdmission = OpenAdmission(), transport: CpClient.Transport? = nil,
-        pause: PauseSwitch = PauseSwitch()
+        pause: PauseSwitch = PauseSwitch(), phoneSeenAt: Date? = nil
     ) async throws -> RuntimeHarness {
         let store = try await EventStore(path: dir.appendingPathComponent("brain.sqlite").path,
                                          timeZone: losAngeles, secrets: { await secrets.all() }, now: clock.now())
@@ -136,7 +137,8 @@ struct RuntimeHarness {
         config.pushPause = { _ in }
         let context = AccountContext(id: id, role: role, directory: dir, store: store, credentials: credentials,
                                      transport: pause.guarding(transport ?? stub.transport), clock: clock,
-                                     udid: StubAccount.udid, secrets: secrets, admission: admission, pause: pause)
+                                     udid: StubAccount.udid, secrets: secrets, admission: admission, pause: pause,
+                                     phoneSeenAt: phoneSeenAt)
         let runtime = AccountRuntime(context: context, config: config)
         return RuntimeHarness(dir: dir, stub: stub, clock: clock, sync: sync, secrets: secrets, store: store,
                               credentials: credentials, runtime: runtime, logs: logs, apns: apns, pause: pause,

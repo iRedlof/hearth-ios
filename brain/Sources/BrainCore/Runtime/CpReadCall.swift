@@ -60,6 +60,13 @@ enum CpLane {
         try await $chosen.withValue(lane, operation: body, isolation: isolation)
     }
 
+    /// One owner act's calls (its preflight, the act, a re-sign-in it needs and its confirming
+    /// read, or "Sign in now"): THE seam for Task 2's task-local `GateAct` (one act per account per
+    /// hold step during a DataDome hold). Today it only runs `body`.
+    static func act<T>(isolation: isolated (any Actor)? = #isolation, _ body: () async throws -> T) async rethrows -> T {
+        try await body()
+    }
+
     /// Sends one call: `GateLane.current` is the work's lane, or the background.
     static func sending<T>(isolation: isolated (any Actor)? = #isolation,
                            _ body: () async throws -> T) async rethrows -> T {

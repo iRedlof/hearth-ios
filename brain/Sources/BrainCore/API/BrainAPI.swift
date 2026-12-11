@@ -105,8 +105,10 @@ public struct BrainAPI: Sendable {
         router.get("/v1/health") { _, _ in
             await self.json(.ok, HealthJSON(ok: true, version: BrainVersion.current))
         }
-        // Today's routes on the account bound first (removed in 0.3.1), the same on any account
+        // Today's routes on the account bound first, the same on any account
         // by id (admin), and on the phone's own account (`X-Hearth-Install`).
+        // TODO(brain 0.3.1, plan Task 9 step 7: legacy routes): remove this line once the phone uses
+        // /v1/phone/*.
         mountAccountRoutes(router, prefix: "/v1", scope: .legacy)
         mountAccountRoutes(router, prefix: "/v1/accounts/:id", scope: .account)
         mountAccountRoutes(router, prefix: "/v1/phone", scope: .phone)

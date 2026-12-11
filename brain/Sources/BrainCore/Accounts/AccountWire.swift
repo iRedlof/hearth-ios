@@ -55,11 +55,13 @@ public struct AccountSummary: Codable, Sendable, Equatable {
         self.lastSeenAt = lastSeenAt
     }
 
-    /// From the stored record: the bindings become phones without their installId or HA user.
-    public init(record: AccountRecord, status: AccountStatus, counts: AccountCounts) {
+    /// From the stored record: the bindings become phones without their installId or HA user;
+    /// `phoneId` gives each its opaque id (`PhoneIds`), never the installId.
+    public init(record: AccountRecord, status: AccountStatus, counts: AccountCounts,
+                phoneId: (UUID) -> String) {
         self.init(id: record.id, nickname: record.nickname, test: record.test, state: record.state,
-                  phones: record.bindings.map(AccountPhone.init(binding:)), status: status, counts: counts,
-                  lastSeenAt: record.lastSeenAt)
+                  phones: record.bindings.map { AccountPhone(binding: $0, id: phoneId($0.installId)) },
+                  status: status, counts: counts, lastSeenAt: record.lastSeenAt)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -79,26 +81,31 @@ public struct AccountSummary: Codable, Sendable, Equatable {
     }
 }
 
-/// A bound phone, as shown: never its installId or HA user.
+/// A bound phone, as shown: never its installId or HA user. `id` is opaque and stable (12
+/// Crockford base32 characters of an HMAC of the installId under a per-brain key): the admin's
+/// `DELETE /v1/accounts/{id}/phones/{phoneId}` names it.
 public struct AccountPhone: Codable, Sendable, Equatable {
+    public let id: String
     public let deviceModel: String?
     public let appVersion: String?
     public let boundAt: Date
 
-    public init(deviceModel: String?, appVersion: String?, boundAt: Date) {
+    public init(id: String, deviceModel: String?, appVersion: String?, boundAt: Date) {
+        self.id = id
         self.deviceModel = deviceModel
         self.appVersion = appVersion
         self.boundAt = boundAt
     }
 
-    public init(binding: InstallBinding) {
-        self.init(deviceModel: binding.deviceModel, appVersion: binding.appVersion, boundAt: binding.boundAt)
+    public init(binding: InstallBinding, id: String) {
+        self.init(id: id, deviceModel: binding.deviceModel, appVersion: binding.appVersion, boundAt: binding.boundAt)
     }
 
-    private enum CodingKeys: String, CodingKey { case deviceModel, appVersion, boundAt }
+    private enum CodingKeys: String, CodingKey { case id, deviceModel, appVersion, boundAt }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
         try c.encodeExplicitly(deviceModel, forKey: .deviceModel)
         try c.encodeExplicitly(appVersion, forKey: .appVersion)
         try c.encode(boundAt, forKey: .boundAt)
@@ -106,22 +113,27 @@ public struct AccountPhone: Codable, Sendable, Equatable {
 }
 
 /// The account's runtime at a glance. `health` is null before the account's sign-in machine loads.
+/// `dormant`: no phone has called for 7 days and there is no run, so the brain makes no
+/// background ChargePoint call for it until a phone calls again (spec §4).
 public struct AccountStatus: Codable, Sendable, Equatable {
     public let health: SignInHealth?
     public let inLine: Bool
     public let charging: Bool
     public let autoOn: Bool
     public let watchOnly: Bool
+    public let dormant: Bool
 
-    public init(health: SignInHealth?, inLine: Bool, charging: Bool, autoOn: Bool, watchOnly: Bool) {
+    public init(health: SignInHealth?, inLine: Bool, charging: Bool, autoOn: Bool, watchOnly: Bool,
+                dormant: Bool) {
         self.health = health
         self.inLine = inLine
         self.charging = charging
         self.autoOn = autoOn
         self.watchOnly = watchOnly
+        self.dormant = dormant
     }
 
-    private enum CodingKeys: String, CodingKey { case health, inLine, charging, autoOn, watchOnly }
+    private enum CodingKeys: String, CodingKey { case health, inLine, charging, autoOn, watchOnly, dormant }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -130,6 +142,7 @@ public struct AccountStatus: Codable, Sendable, Equatable {
         try c.encode(charging, forKey: .charging)
         try c.encode(autoOn, forKey: .autoOn)
         try c.encode(watchOnly, forKey: .watchOnly)
+        try c.encode(dormant, forKey: .dormant)
     }
 }
 

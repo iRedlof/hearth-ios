@@ -28,7 +28,8 @@ extension AccountHost {
                 id: record.id, role: role, directory: directory, keyDirectory: keyDirectory, store: store,
                 credentials: credentials, transport: transport, clock: WallClock(), udid: identity.udid,
                 secrets: secrets, admission: gate, pause: pause,
-                readStagger: await gate.staggerOffset(account: record.id, period: ReadPolicy.mapEvery))
+                readStagger: await gate.staggerOffset(account: record.id, period: ReadPolicy.mapEvery),
+                phoneSeenAt: record.lastSeenAt ?? record.createdAt)
             var accountConfig = config
             accountConfig.watchOnlySince = identity.createdAt
             return AccountUnit(id: record.id, runtime: AccountRuntime(context: context, config: accountConfig),
