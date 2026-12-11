@@ -56,6 +56,6 @@ on every pull request and push to `main`. It fails when:
 - GHCR's digest for the tag differs from the record's `imageDigest` (the image was replaced
   after the sandbox run).
 
-**The one exception:** `0.2.15`, the version production ran before this gate existed, is allowed
+**The one exception:** `0.2.16`, the version production runs from before this gate existed, is allowed
 without a record (`PRE_GATE_VERSION` in `scripts/brain-promote.sh`). No version can be promoted
 to it, because a promotion must move to a newer version.
