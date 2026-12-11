@@ -22,6 +22,10 @@ public struct PushDevice: Codable, Sendable, Equatable {
     public let pushToStartToken: String?
     /// The update token of each Live Activity showing on the phone (`pushTokenUpdates`).
     public let activityTokens: [String]
+    /// For WidgetKit push updates (iOS 26's `WidgetPushHandler`): a `widgets` push reloads the
+    /// phone's ChargePoint widget at once. nil on an older iOS, and in a file from before 0.3.2
+    /// (left out when nil, so such a file reads and writes the same).
+    public let widgetToken: String?
     /// The phone's first registration (a registration again keeps it).
     public let registeredAt: Date
     /// Its latest registration (since 0.2.8; a file from before has none, see `PushBook(loaded:at:)`).
@@ -34,14 +38,16 @@ public struct PushDevice: Codable, Sendable, Equatable {
     public let activityStartedAt: Date?
 
     public init(deviceId: String, environment: PushEnvironment, scope: String, alertToken: String?,
-                pushToStartToken: String?, activityTokens: [String], registeredAt: Date,
-                lastRegisteredAt: Date? = nil, lastCommandAt: Date? = nil, activityStartedAt: Date? = nil) {
+                pushToStartToken: String?, activityTokens: [String], widgetToken: String? = nil,
+                registeredAt: Date, lastRegisteredAt: Date? = nil, lastCommandAt: Date? = nil,
+                activityStartedAt: Date? = nil) {
         self.deviceId = deviceId
         self.environment = environment
         self.scope = scope
         self.alertToken = alertToken
         self.pushToStartToken = pushToStartToken
         self.activityTokens = activityTokens
+        self.widgetToken = widgetToken
         self.registeredAt = registeredAt
         self.lastRegisteredAt = lastRegisteredAt
         self.lastCommandAt = lastCommandAt
@@ -49,7 +55,9 @@ public struct PushDevice: Codable, Sendable, Equatable {
     }
 
     /// Every token it holds.
-    var tokens: [String] { [alertToken, pushToStartToken].compactMap { $0 } + activityTokens }
+    var tokens: [String] {
+        [alertToken, pushToStartToken].compactMap { $0 } + activityTokens + [widgetToken].compactMap { $0 }
+    }
 
     var hasNoTokens: Bool { tokens.isEmpty }
 
@@ -69,7 +77,8 @@ public struct PushDevice: Codable, Sendable, Equatable {
         PushDevice(deviceId: deviceId, environment: environment, scope: scope,
                    alertToken: alertToken == token ? nil : alertToken,
                    pushToStartToken: pushToStartToken == token ? nil : pushToStartToken,
-                   activityTokens: activityTokens.filter { $0 != token }, registeredAt: registeredAt,
+                   activityTokens: activityTokens.filter { $0 != token },
+                   widgetToken: widgetToken == token ? nil : widgetToken, registeredAt: registeredAt,
                    lastRegisteredAt: lastRegisteredAt, lastCommandAt: lastCommandAt, activityStartedAt: activityStartedAt)
     }
 
@@ -84,8 +93,9 @@ public struct PushDevice: Codable, Sendable, Equatable {
     /// The same tokens, with these times.
     func timed(registeredAt: Date, lastRegisteredAt: Date?, lastCommandAt: Date?) -> PushDevice {
         PushDevice(deviceId: deviceId, environment: environment, scope: scope, alertToken: alertToken,
-                   pushToStartToken: pushToStartToken, activityTokens: activityTokens, registeredAt: registeredAt,
-                   lastRegisteredAt: lastRegisteredAt, lastCommandAt: lastCommandAt, activityStartedAt: activityStartedAt)
+                   pushToStartToken: pushToStartToken, activityTokens: activityTokens, widgetToken: widgetToken,
+                   registeredAt: registeredAt, lastRegisteredAt: lastRegisteredAt, lastCommandAt: lastCommandAt,
+                   activityStartedAt: activityStartedAt)
     }
 }
 

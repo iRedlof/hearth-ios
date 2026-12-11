@@ -84,7 +84,7 @@ import Testing
         #expect(step["detail"] is NSNull, "a missing optional is an explicit null")
         #expect(json["runDevice"] is NSNull)
         // What this brain supports, so a client enables Auto only when the brain has it.
-        #expect(json["capabilities"] as? [String: Bool] == ["auto": true, "stop": true])
+        #expect(json["capabilities"] as? [String: Bool] == ["auto": true, "stop": true, "widgetPush": true])
     }
 
     @Test func snapshotBeforeBootHasExplicitNulls() async throws {

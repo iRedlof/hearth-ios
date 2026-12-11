@@ -104,12 +104,14 @@ enum PushFixtures {
     static let start = token("b", length: 160)
     static let activity = token("c", length: 160)
     static let otherActivity = token("d", length: 160)
+    /// A WidgetKit push token (iOS 26's `WidgetPushHandler`).
+    static let widget = token("9", length: 128)
 
     static func device(_ id: String = deviceA, environment: PushEnvironment = .production,
                        alert: String? = PushFixtures.alert, start: String? = PushFixtures.start,
-                       activities: [String] = [], at: Date = t0) -> PushDevice {
+                       activities: [String] = [], widget: String? = nil, at: Date = t0) -> PushDevice {
         PushDevice(deviceId: id, environment: environment, scope: scope, alertToken: alert,
-                   pushToStartToken: start, activityTokens: activities, registeredAt: at)
+                   pushToStartToken: start, activityTokens: activities, widgetToken: widget, registeredAt: at)
     }
 
     /// A fresh P-256 key in PKCS#8 PEM, as Apple's .p8 files are. Made per test, never a real key.

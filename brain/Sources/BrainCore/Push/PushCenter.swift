@@ -148,7 +148,8 @@ public actor PushCenter {
             await log.info("\(device.label) unregistered from pushes")
         } else {
             let parts = [device.alertToken.map { _ in "alerts" }, device.pushToStartToken.map { _ in "push-to-start" },
-                         "\(device.activityTokens.count) Live Activity token(s)"].compactMap { $0 }
+                         "\(device.activityTokens.count) Live Activity token(s)",
+                       device.widgetToken.map { _ in "widgets" }].compactMap { $0 }
             await log.info("Push tokens registered for \(device.label) (\(device.environment.rawValue)): "
                 + parts.joined(separator: ", "))
         }
@@ -232,13 +233,22 @@ public actor PushCenter {
     // MARK: - The queue
 
     /// Queues `message` for `deviceId`. A Live Activity update still waiting for the same phone is
-    /// replaced by this newer one; an alert never is. A `ticket` asks for the result
-    /// (`takeOutcomes`).
+    /// replaced by this newer one, and a widget push by a newer widget push; an alert never is. A
+    /// `ticket` asks for the result (`takeOutcomes`).
     func enqueue(_ message: PushMessage, for deviceId: String, ticket: PushTicket? = nil) {
-        let replaces = message.supersedable || { if case .liveEnd = message { return true }; return false }()
-        let kept = replaces ? queue.filter { !($0.deviceId == deviceId && $0.message.supersedable) } : queue
+        let kept = queue.filter { !($0.deviceId == deviceId && message.supersedes($0.message)) }
         queue = kept + [PushJob(deviceId: deviceId, message: message, ticket: ticket)]
         wake.yield()
+    }
+
+    /// Queues a widget push for every phone of this account with a widget token: each one's
+    /// ChargePoint widget shows the account. Returns how many phones were queued.
+    @discardableResult
+    func enqueueWidgets() async -> Int {
+        await current()
+        let phones = book.devices.filter { $0.widgetToken != nil }
+        for phone in phones { enqueue(.widgets, for: phone.deviceId) }
+        return phones.count
     }
 
     /// The results of ticketed pushes since the last call, oldest first.
@@ -373,6 +383,7 @@ public actor PushCenter {
     private static func sameTokens(_ a: PushDevice, _ b: PushDevice) -> Bool {
         a.environment == b.environment && a.scope == b.scope && a.alertToken == b.alertToken
             && a.pushToStartToken == b.pushToStartToken && a.activityTokens == b.activityTokens
+            && a.widgetToken == b.widgetToken
     }
 }
 

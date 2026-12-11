@@ -5,7 +5,8 @@ import Hummingbird
 // every body, nothing a caller sends is logged or echoed: each refusal names the rule only.
 extension APIInput {
     static let registrationKeys: Set<String> = ["deviceId", "environment", "scope", "alertToken",
-                                                "pushToStartToken", "activityTokens", "activityStartedAt"]
+                                                "pushToStartToken", "activityTokens", "activityStartedAt",
+                                                "widgetToken"]
     /// The longest scope taken (the phone's Home Assistant account scope is a UUID).
     static let scopeLength = 1...128
     /// An APNs token in hex: device tokens are 64 characters today, Live Activity tokens longer;
@@ -33,7 +34,10 @@ extension APIInput {
         }
         let alert = optionalToken(object["alertToken"], rule: "alertToken must be a hex push token or null")
         let start = optionalToken(object["pushToStartToken"], rule: "pushToStartToken must be a hex push token or null")
-        if let problem = alert.problem ?? start.problem { return .failure(.bad(problem)) }
+        // Since 0.3.2: the WidgetKit push token (iOS 26). A brain before it refuses the key, so the
+        // phone sends it only when the snapshot's `capabilities.widgetPush` says it is taken.
+        let widget = optionalToken(object["widgetToken"], rule: "widgetToken must be a hex push token or null")
+        if let problem = alert.problem ?? start.problem ?? widget.problem { return .failure(.bad(problem)) }
         guard let activities = activityTokens(object["activityTokens"]) else {
             return .failure(.bad("activityTokens must be a list of at most \(maxActivityTokens) hex push tokens"))
         }
@@ -41,7 +45,8 @@ extension APIInput {
             return .failure(.bad("activityStartedAt must be seconds since 1970 or null"))
         }
         return .success(PushDevice(deviceId: deviceId, environment: environment, scope: scope, alertToken: alert.value,
-                                   pushToStartToken: start.value, activityTokens: activities, registeredAt: now,
+                                   pushToStartToken: start.value, activityTokens: activities,
+                                   widgetToken: widget.value, registeredAt: now,
                                    activityStartedAt: activities.isEmpty ? nil : started))
     }
 
