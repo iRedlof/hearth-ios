@@ -60,8 +60,27 @@ public enum CpBrainViewDecoder {
         (try? decoder.decode(CapabilitiesBody.self, from: data))?.capabilities?.stop == true
     }
 
+    /// The snapshot's `capabilities.widgetPush` (brain 0.3.2): the brain takes the phone's widget
+    /// push token in a registration and pushes the widgets. False when missing (an older brain,
+    /// which refuses the key) or not a boolean.
+    public static func takesWidgetToken(_ data: Data) -> Bool {
+        (try? decoder.decode(CapabilitiesBody.self, from: data))?.capabilities?.widgetPush == true
+    }
+
     private struct CapabilitiesBody: Decodable {
-        struct Capabilities: Decodable { let stop: Bool? }
+        struct Capabilities: Decodable {
+            let stop: Bool?
+            let widgetPush: Bool?
+
+            private enum Keys: String, CodingKey { case stop, widgetPush }
+
+            /// Each flag on its own: a damaged one never hides the other.
+            init(from decoder: any Decoder) throws {
+                let container = try decoder.container(keyedBy: Keys.self)
+                stop = try? container.decodeIfPresent(Bool.self, forKey: .stop)
+                widgetPush = try? container.decodeIfPresent(Bool.self, forKey: .widgetPush)
+            }
+        }
         let capabilities: Capabilities?
 
         private enum Keys: String, CodingKey { case capabilities }

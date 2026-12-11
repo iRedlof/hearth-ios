@@ -345,3 +345,39 @@ async def test_the_phone_snapshots_account_block_passes_through(
 
     assert response.status == 200
     assert await response.json() == body
+
+
+async def test_a_push_registration_with_a_widget_token_is_forwarded_byte_for_byte(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    """Brain 0.3.2: the phone's WidgetKit push token rides in the registration; the integration
+    passes the body through untouched (it never reads, logs or drops a token)."""
+    both.post(f"{SANDBOX_BASE}/v1/phone/push/register", status=204)
+    client = await hass_client()
+    body = wire_bytes("request-phone-push-register")
+
+    response = await client.post(
+        "/api/hearth_brain/sandbox/phone/push",
+        data=body,
+        headers={**PHONE, "Content-Type": "application/json"},
+    )
+    await hass.async_block_till_done()
+
+    assert response.status == 204
+    posts = [c for c in both.mock_calls if c[1].path == "/v1/phone/push/register"]
+    assert len(posts) == 1
+    assert posts[0][2] == body
+    assert not [c for c in calls_to(both, HOST) if c[1].path == "/v1/phone/push/register"]
+
+
+async def test_the_snapshots_widget_push_capability_passes_through(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    body = {"capabilities": {"auto": True, "stop": True, "widgetPush": True}}
+    both.get(f"{SANDBOX_BASE}/v1/phone/snapshot", json=body)
+    client = await hass_client()
+
+    response = await client.get("/api/hearth_brain/sandbox/phone/snapshot", headers=PHONE)
+
+    assert response.status == 200
+    assert await response.json() == body

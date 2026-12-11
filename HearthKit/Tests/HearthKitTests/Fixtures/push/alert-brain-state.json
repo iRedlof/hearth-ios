@@ -1,0 +1,13 @@
+{
+  "aps": {
+    "alert": {
+      "body": "I'll accept MG-29 at the deadline.",
+      "title": "Your turn"
+    },
+    "interruption-level": "time-sensitive",
+    "mutable-content": 1,
+    "sound": "default",
+    "thread-id": "cp"
+  },
+  "brainState": "{\"capabilities\":{\"auto\":true,\"stop\":true,\"widgetPush\":true},\"location\":{\"plugs\":{\"checkedAt\":\"2026-12-08T09:04:00-08:00\"}},\"now\":\"2026-12-08T09:05:30-08:00\",\"phone\":{\"display\":{\"account\":\"person\",\"accountName\":\"person\",\"actionLabel\":\"Open\",\"autoControl\":\"resume\",\"autoOn\":false,\"bigAnswer\":\"You're up\",\"checkedAt\":\"9:05 AM\",\"deadline\":\"2026-12-08T09:19:00-08:00\",\"floors\":[],\"freeDetail\":[],\"goTo\":\"MG1 P2\",\"goToLabel\":\"Go to level\",\"goToLabelIsStatus\":false,\"keys\":[{\"command\":\"accept\",\"label\":\"Accept\"},{\"command\":\"snooze\",\"label\":\"Snooze\"}],\"railHeadline\":\"You're up\",\"railNotes\":[\"1 snooze left\"],\"showOpen\":false,\"site\":\"MG1\",\"stale\":false,\"stats\":[],\"sub\":\"By 9:19 AM\",\"subIsDeadline\":true,\"tone\":\"orange\",\"unit\":\"to accept\",\"working\":false},\"observedAt\":\"2026-12-08T09:05:00-08:00\",\"state\":{\"account\":{\"needsReauth\":false,\"signedIn\":true,\"text\":\"Signed in · Join & charging expire ~2h after sign-in\"},\"autoOn\":false,\"floors\":[],\"location\":{\"address\":\"1 Main St\",\"bounds\":{\"neLat\":37.4016,\"neLon\":-122.0306,\"swLat\":37.400600000000004,\"swLon\":-122.0316},\"city\":\"Sunnyvale\",\"deviceIds\":[101,102],\"label\":\"\",\"name\":\"MG1\",\"state\":\"California\"},\"signedOut\":false,\"snoozesLeft\":1,\"waitlist\":{\"auto\":false,\"kind\":\"inLine\",\"offer\":{\"charger\":\"MG1 P2\",\"deviceId\":102,\"port\":1,\"startMs\":1796749140000,\"untilMs\":1796750340000},\"place\":3,\"state\":\"ACCEPT_PENDING\",\"stations\":2}},\"version\":1},\"scope\":\"scope-home\",\"stopTarget\":null,\"target\":{\"deviceId\":102,\"phase\":\"ACCEPT_PENDING\",\"port\":1,\"startMs\":1796749140000,\"stationIds\":[101,102]}}"
+}

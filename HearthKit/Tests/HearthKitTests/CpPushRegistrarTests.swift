@@ -109,6 +109,25 @@ import Testing
         #expect(harness.record.value != nil, "the brain holds this phone now")
     }
 
+    /// 0.3.2: the widget's WidgetKit push token goes to a brain that takes one, never to an older
+    /// brain (it refuses the key); a brain that starts taking it hears it at once.
+    @Test func theWidgetTokenGoesOnlyToABrainThatTakesIt() async throws {
+        let widget = String(repeating: "9a", count: 64)
+        let harness = Harness(Self.context(brainMode: true))
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.registrar.setWidgetToken(widget)
+        await harness.settle()
+        #expect(await harness.log.sent.last?.widgetToken == nil, "a 0.3.1 brain refuses the key")
+
+        harness.context.set(CpPushContext(brainMode: true, deviceId: Self.installId, environment: .sandbox,
+                                          scope: "scope-home", takesWidgetToken: true))
+        await harness.registrar.nudge()
+        await harness.settle()
+        #expect(await harness.log.sent.count == 2)
+        #expect(await harness.log.sent.last?.widgetToken == widget)
+        #expect(await harness.log.sent.last?.alertToken == Self.alert)
+    }
+
     @Test func noResendWhenUnchanged() async throws {
         let harness = Harness(Self.context(brainMode: true))
         await harness.registrar.setAlertToken(Self.alert)

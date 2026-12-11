@@ -80,12 +80,16 @@ public struct CpPushContext: Sendable, Equatable {
     /// The brain takes the activities' start time (`CpPushRegistration.activityStartedAt`, brain
     /// 0.3.2, known by its answers' `phone.updatedAt`). An older brain refuses the key.
     public let sendsActivityStart: Bool
+    /// The brain's snapshot says it takes a widget push token (`capabilities.widgetPush`, 0.3.2).
+    public let takesWidgetToken: Bool
 
     public init(brainMode: Bool, deviceId: String, environment: CpPushEnvironment, scope: String,
-                instance: HaBrainInstance = .production, account: String? = nil, sendsActivityStart: Bool = false) {
+                instance: HaBrainInstance = .production, account: String? = nil, sendsActivityStart: Bool = false,
+                takesWidgetToken: Bool = false) {
         self.brainMode = brainMode; self.deviceId = deviceId; self.environment = environment; self.scope = scope
         destination = CpPushDestination(instance: instance, account: account)
         self.sendsActivityStart = sendsActivityStart
+        self.takesWidgetToken = takesWidgetToken
     }
 }
 
@@ -177,6 +181,8 @@ public actor CpPushRegistrar {
     private var activityTokens: [String: String] = [:]
     /// Activity id → when this phone started it (its own `Activity.request`), by the phone's clock.
     private var activityStarts: [String: Date] = [:]
+    /// The WidgetKit push token (iOS 26), sent only to a brain that takes it.
+    private var widgetToken: String?
     private var sent: CpPushSentRecord?
     private var generation = 0
     private var pending: Task<Void, Never>?
@@ -207,6 +213,13 @@ public actor CpPushRegistrar {
     public func setPushToStartToken(_ token: String?) {
         guard token != pushToStartToken else { return }
         pushToStartToken = token
+        schedule()
+    }
+
+    /// The widget extension's WidgetKit push token (`WidgetPushHandler`), nil when there is none.
+    public func setWidgetToken(_ token: String?) {
+        guard token != widgetToken else { return }
+        widgetToken = token
         schedule()
     }
 
@@ -297,7 +310,8 @@ public actor CpPushRegistrar {
         return CpPushRegistration(deviceId: context.deviceId, environment: context.environment, scope: context.scope,
                                   alertToken: alertToken, pushToStartToken: pushToStartToken,
                                   activityTokens: activityTokens.sorted { $0.key < $1.key }.map(\.value),
-                                  activityStartedAt: context.sendsActivityStart ? started : nil)
+                                  activityStartedAt: context.sendsActivityStart ? started : nil,
+                                  widgetToken: context.takesWidgetToken ? widgetToken : nil)
     }
 }
 

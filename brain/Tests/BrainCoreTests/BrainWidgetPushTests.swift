@@ -1,5 +1,6 @@
 import Foundation
 import HearthCore
+import Hummingbird
 import Testing
 @testable import BrainCore
 
@@ -84,6 +85,27 @@ import Testing
         #expect(await again.center.device(PushFixtures.deviceA)?.widgetToken == PushFixtures.widget)
     }
 
+    /// The phone's registration (`Fixtures/wire-0.3/request-phone-push-register.json`, which the
+    /// Home Assistant tests forward byte for byte) is taken with its widget token.
+    @Test func theRegistrationRouteTakesTheWidgetToken() async throws {
+        let h = try await APIHarness.make()
+        defer { h.cleanup() }
+        let fixture = try WireContractTests.fixture("request-phone-push-register")
+        let body = try #require(try JSONSerialization.jsonObject(with: fixture) as? [String: Any])
+        let (status, text) = try await BrainPushAPITests.send(h, "/v1/push/register", .post, body)
+        #expect(status == .noContent, "\(text)")
+        let device = try #require(await h.runtime.runtime.pushes.device(PushFixtures.deviceA))
+        #expect(device.widgetToken == PushFixtures.widget)
+        #expect(device.activityTokens == [PushFixtures.activity])
+        #expect(!h.allLogs.joined().contains(PushFixtures.widget))
+
+        var bad = body
+        bad["widgetToken"] = "not-hex"
+        let refused = try await BrainPushAPITests.send(h, "/v1/push/register", .post, bad)
+        #expect(refused.0 == .badRequest)
+        #expect(refused.1 == #"{"error":"widgetToken must be a hex push token or null"}"#)
+    }
+
     @Test func aWidgetTokenAloneKeepsThePhone() async throws {
         let h = try await PushHarness.make()
         defer { h.cleanup() }
@@ -114,6 +136,19 @@ import Testing
         #expect(push.aps["mutable-content"] as? Int == 1, "the Notification Service Extension runs on it")
         #expect(push.json["brainState"] as? String == state.json)
         #expect(push.headers["apns-collapse-id"] == "cp.offer")
+    }
+
+    /// The wire contract with the phone's extension (`Fixtures/push/alert-brain-state.json`, copied
+    /// to HearthKit's tests, which decode its `brainState` into the widget's cache record).
+    @Test func theAlertWithAPhoneViewIsTheFixture() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/push/alert-brain-state.json")
+        let fixture = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let state = PushBrainState(json: try #require(fixture["brainState"] as? String))
+        let notification = PushMessage.alertNotification(Self.yourTurn, timeSensitive: true, state: state, at: 0)
+        let encoded = try JSONSerialization.jsonObject(with: ApnsClients.encoder.encode(notification))
+        #expect(encoded as? NSDictionary == fixture as NSDictionary)
+        #expect(try ApnsClients.encoder.encode(notification).count <= PushPolicy.alertPayloadLimit)
     }
 
     @Test func anAlertWithoutAPhoneViewIsAsBefore() async throws {
