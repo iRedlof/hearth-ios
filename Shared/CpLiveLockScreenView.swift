@@ -180,7 +180,10 @@ struct CpLiveCheckedStamp: View {
         }
         .font(HearthFont.caption.font)
         .lineLimit(1)
-        .fixedSize(horizontal: true, vertical: false)
+        // The card keeps its stamp whole; the island's one line shrinks to its region instead of
+        // overflowing it (a fixed width ran "Checked 12:46 PM" past the island's corner).
+        .minimumScaleFactor(oneLine ? CpLiveIsland.lineShrink : 1)
+        .fixedSize(horizontal: !oneLine, vertical: false)
         .foregroundStyle(ink)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Checked \(time)")
