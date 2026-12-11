@@ -125,9 +125,41 @@ def test_both_configs_exclude_the_same_files() -> None:
     assert load(SANDBOX)["backup_exclude"] == load(PRODUCTION)["backup_exclude"]
 
 
+def png_size(path: Path) -> tuple[int, int]:
+    data = path.read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", f"{path} is not a PNG"
+    assert data[12:16] == b"IHDR"
+    return int.from_bytes(data[16:20]), int.from_bytes(data[20:24])
+
+
 @pytest.mark.parametrize("path", CONFIGS.values(), ids=CONFIGS.keys())
 def test_add_on_folder_is_complete(path: Path) -> None:
     folder = path.parent
 
     assert (folder / "DOCS.md").is_file()
-    assert (folder / "icon.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert png_size(folder / "icon.png") == (256, 256)
+
+
+def test_sandbox_icon_differs_from_production() -> None:
+    """The add-ons sit side by side in Home Assistant: the sandbox must not look like production."""
+    production = (PRODUCTION.parent / "icon.png").read_bytes()
+    sandbox = (SANDBOX.parent / "icon.png").read_bytes()
+
+    assert sandbox != production
+
+
+@pytest.mark.parametrize(
+    "image_file",
+    [
+        HA_DIR / "hearth_brain" / "Dockerfile",
+        HA_DIR / "hearth_brain" / "rootfs" / "usr" / "local" / "bin" / "hearth-brain-start",
+    ],
+    ids=["Dockerfile", "hearth-brain-start"],
+)
+def test_image_never_sets_the_role(image_file: Path) -> None:
+    """One image runs both add-ons: only each config.yaml's `environment` may set the role.
+
+    A role baked into the image (ENV, ARG or an export in the entrypoint) would give the sandbox
+    production's role, or override the Supervisor's value.
+    """
+    assert ROLE_KEY not in image_file.read_text()

@@ -29,6 +29,7 @@ MANIFEST_TYPES="application/vnd.oci.image.index.v1+json, application/vnd.oci.ima
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PRODUCTION_REL="ha/hearth_brain/config.yaml"
 PRODUCTION="$ROOT/$PRODUCTION_REL"
+SANDBOX_REL="ha/hearth_brain_sandbox/config.yaml"
 RELEASES_REL="ha/releases"
 
 fail() {
@@ -46,22 +47,37 @@ config_version() {
     sed -n 's/^version: "\(.*\)"$/\1/p' "$1"
 }
 
+# The `image: "..."` line of an add-on config.yaml.
+config_image() {
+    sed -n 's/^image: "\(.*\)"$/\1/p' "$1"
+}
+
+# A pass record vouches for the image the sandbox ran, so production must pull the same one.
+check_same_image() {
+    local production sandbox
+    production=$(config_image "$PRODUCTION")
+    sandbox=$(config_image "$ROOT/$SANDBOX_REL")
+    [ -n "$production" ] || fail "$PRODUCTION_REL has no image"
+    [ "$production" = "$sandbox" ] ||
+        fail "$PRODUCTION_REL image \"$production\" is not the sandbox's image \"$sandbox\" ($SANDBOX_REL); refusing"
+}
+
 # Production's image repository, `ghcr.io/<owner>/<name>` with {arch} filled in.
 production_repository() {
     local image
-    image=$(sed -n 's/^image: "\(.*\)"$/\1/p' "$PRODUCTION")
+    image=$(config_image "$PRODUCTION")
     image="${image//\{arch\}/$ARCH}"
     [[ "$image" == "$REGISTRY/"* ]] || fail "$PRODUCTION_REL: image \"$image\" is not on $REGISTRY"
     echo "${image#"$REGISTRY/"}"
 }
 
 # GHCR's manifest digest for <repository>:<tag>, read anonymously (the package is public, as the
-# Supervisor pulls it without credentials). Any error refuses.
+# Supervisor pulls it without credentials). Transient failures are retried; any other error refuses.
 registry_digest() {
     local repository="$1" tag="$2" token headers digest
-    token=$(curl -fsS --max-time 30 "https://$REGISTRY/token?scope=repository:$repository:pull" | jq -er '.token') ||
+    token=$(curl -fsS --max-time 30 --retry 3 --retry-connrefused "https://$REGISTRY/token?scope=repository:$repository:pull" | jq -er '.token') ||
         fail "could not get a GHCR pull token for $repository; refusing"
-    headers=$(curl -fsSI --max-time 30 -H "Authorization: Bearer $token" -H "Accept: $MANIFEST_TYPES" \
+    headers=$(curl -fsSI --max-time 30 --retry 3 --retry-connrefused -H "Authorization: Bearer $token" -H "Accept: $MANIFEST_TYPES" \
         "https://$REGISTRY/v2/$repository/manifests/$tag") ||
         fail "GHCR has no readable $REGISTRY/$repository:$tag (not published, or GHCR unreachable); refusing"
     digest=$(tr -d '\r' <<<"$headers" | awk -F': ' 'tolower($1) == "docker-content-digest" { print $2 }' | tail -n 1)
@@ -99,6 +115,7 @@ check_gate() {
     local version
     version=$(config_version "$PRODUCTION")
     [[ "$version" =~ $VERSION_RE ]] || fail "$PRODUCTION_REL has no x.y.z version (found \"$version\")"
+    check_same_image
     if [ "$version" = "$PRE_GATE_VERSION" ]; then
         echo "Production is $version, the version from before the promotion gate: no pass record needed."
         return
@@ -119,6 +136,17 @@ promote() {
     branch=$(git symbolic-ref --quiet --short HEAD) || fail "HEAD is detached; promote on a branch and open a PR"
     [ "$branch" != "main" ] || fail "on main; promote on a branch and open a PR"
     git diff --quiet HEAD -- "$PRODUCTION_REL" || fail "$PRODUCTION_REL has uncommitted changes; commit or discard them first"
+    check_same_image
+
+    # The promote commit sits on top of the committed record it relied on, so the PR's gate checks
+    # exactly that record.
+    local record_rel="$RELEASES_REL/$version.json"
+    if [ -e "$record_rel" ]; then
+        git cat-file -e "HEAD:$record_rel" 2>/dev/null ||
+            fail "$record_rel is not committed; commit the pass record first, then promote"
+        git diff --quiet HEAD -- "$record_rel" ||
+            fail "$record_rel has uncommitted changes; the committed record is the one promoted"
+    fi
 
     check_record "$version"
 

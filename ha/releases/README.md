@@ -13,7 +13,9 @@ version.
    `scripts/brain-e2e.sh --write-record` against it. When every check passes, it writes
    `ha/releases/<version>.json`. Commit that file.
 3. `scripts/brain-promote.sh <version>` checks the record and GHCR, changes only production's
-   `version:` and commits `chore(brain): promote <version> to production`. Push it, open a PR,
+   `version:` and commits `chore(brain): promote <version> to production`. It refuses a record
+   that is not committed, or that has uncommitted changes: the promote commit sits on top of the
+   exact record it relied on. Push it, open a PR,
    and update production in Home Assistant after the merge.
 
 Production's `version:` changes in no other way. Editing it by hand only makes CI fail.
@@ -44,6 +46,8 @@ A record never holds an email, password, token, install id or account id.
 
 The CI job `promotion-gate` (`.github/workflows/brain.yml`) runs `scripts/brain-promote.sh --check`
 on every pull request and push to `main`. It fails when:
+
+- production's `image:` differs from the sandbox's (a record vouches only for the sandbox's image);
 
 - production's version has no record here;
 - the record is not a complete pass (any field above missing or different);

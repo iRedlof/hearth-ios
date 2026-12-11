@@ -134,10 +134,16 @@ def run(
     )
 
 
+def commit_record(repo: Path, version: str, body: dict[str, Any]) -> None:
+    write_record(repo, version, body)
+    git(repo, "add", str(RELEASES / f"{version}.json"))
+    git(repo, "commit", "-q", "-m", f"record {version}")
+
+
 def commit_production(repo: Path, version: str) -> None:
     """Edit production's version by hand and commit it, as a careless promote would."""
     set_version(repo / PRODUCTION, version)
-    git(repo, "commit", "-q", "-am", f"hand edit to {version}")
+    git(repo, "commit", "-q", "--allow-empty", "-am", f"hand edit to {version}")
 
 
 # ---- The gate (`--check`, the CI job promotion-gate) ------------------------------------------
@@ -175,6 +181,32 @@ def test_promotion_gate_passes_a_recorded_published_version(repo: Path, fake_bin
     assert "0.3.0" in result.stdout
     log = (fake_bin / "curl.log").read_text()
     assert "ghcr.io/v2/iredlof/hearth-brain-amd64/manifests/0.3.0" in log
+    calls = log.splitlines()
+    assert len(calls) == 2
+    for call in calls:
+        assert "--retry 3" in call
+        assert "--retry-connrefused" in call
+
+
+@pytest.mark.parametrize("production_version", [PRE_GATE, "0.3.0"])
+def test_promotion_gate_refuses_when_the_sandbox_runs_another_image(
+    repo: Path, fake_bin: Path, production_version: str
+) -> None:
+    """Production's version is vouched for by a sandbox run, so both must pull one image."""
+    commit_production(repo, production_version)
+    write_record(repo, "0.3.0", record("0.3.0"))
+    sandbox = repo / SANDBOX
+    sandbox.write_text(
+        sandbox.read_text().replace(
+            'image: "ghcr.io/iredlof/hearth-brain-{arch}"', 'image: "ghcr.io/other/brain-{arch}"'
+        )
+    )
+
+    result = run(repo, fake_bin, "--check")
+
+    assert result.returncode != 0
+    assert "image" in result.stderr
+    assert "ghcr.io/other/brain-{arch}" in result.stderr
 
 
 def test_promotion_gate_allows_only_the_pre_gate_version_without_a_record(
@@ -248,9 +280,7 @@ def test_promotion_gate_refuses_a_malformed_production_version(repo: Path, fake_
 
 
 def test_promote_edits_only_production_version_and_commits(repo: Path, fake_bin: Path) -> None:
-    write_record(repo, "0.3.0", record("0.3.0"))
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "record")
+    commit_record(repo, "0.3.0", record("0.3.0"))
     sandbox_before = (repo / SANDBOX).read_text()
 
     result = run(repo, fake_bin, "0.3.0")
@@ -269,9 +299,7 @@ def test_promote_edits_only_production_version_and_commits(repo: Path, fake_bin:
 
 
 def test_promote_commits_only_the_production_config(repo: Path, fake_bin: Path) -> None:
-    write_record(repo, "0.3.0", record("0.3.0"))
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "record")
+    commit_record(repo, "0.3.0", record("0.3.0"))
     (repo / RELEASES / "README.md").write_text("staged, not part of the promote\n")
     git(repo, "add", str(RELEASES / "README.md"))
 
@@ -292,14 +320,65 @@ def test_promote_refuses_untested(repo: Path, fake_bin: Path) -> None:
 
 
 def test_promote_refuses_digest_mismatch(repo: Path, fake_bin: Path) -> None:
-    write_record(repo, "0.3.0", record("0.3.0"))
+    commit_record(repo, "0.3.0", record("0.3.0"))
 
     result = run(repo, fake_bin, "0.3.0", digest=OTHER_DIGEST)
 
     assert result.returncode != 0
     assert "digest" in result.stderr
     assert version_of(repo / PRODUCTION) == PRE_GATE
+    assert git(repo, "log", "-1", "--format=%s").strip() == "record 0.3.0"
+
+
+def test_promote_refuses_an_uncommitted_record(repo: Path, fake_bin: Path) -> None:
+    """The promote commit must sit on top of the record it relied on, never beside it."""
+    write_record(repo, "0.3.0", record("0.3.0"))
+
+    result = run(repo, fake_bin, "0.3.0")
+
+    assert result.returncode != 0
+    assert "not committed" in result.stderr
+    assert version_of(repo / PRODUCTION) == PRE_GATE
     assert git(repo, "log", "-1", "--format=%s").strip() == "base"
+
+
+def test_promote_refuses_a_staged_but_uncommitted_record(repo: Path, fake_bin: Path) -> None:
+    write_record(repo, "0.3.0", record("0.3.0"))
+    git(repo, "add", str(RELEASES / "0.3.0.json"))
+
+    result = run(repo, fake_bin, "0.3.0")
+
+    assert result.returncode != 0
+    assert "not committed" in result.stderr
+    assert version_of(repo / PRODUCTION) == PRE_GATE
+
+
+def test_promote_refuses_a_record_edited_after_its_commit(repo: Path, fake_bin: Path) -> None:
+    commit_record(repo, "0.3.0", record("0.3.0", sandboxE2E="failed"))
+    write_record(repo, "0.3.0", record("0.3.0"))
+
+    result = run(repo, fake_bin, "0.3.0")
+
+    assert result.returncode != 0
+    assert "uncommitted changes" in result.stderr
+    assert version_of(repo / PRODUCTION) == PRE_GATE
+
+
+def test_promote_refuses_when_the_sandbox_runs_another_image(repo: Path, fake_bin: Path) -> None:
+    commit_record(repo, "0.3.0", record("0.3.0"))
+    sandbox = repo / SANDBOX
+    sandbox.write_text(
+        sandbox.read_text().replace(
+            'image: "ghcr.io/iredlof/hearth-brain-{arch}"', 'image: "ghcr.io/other/brain-{arch}"'
+        )
+    )
+    git(repo, "commit", "-q", "-am", "sandbox image")
+
+    result = run(repo, fake_bin, "0.3.0")
+
+    assert result.returncode != 0
+    assert "image" in result.stderr
+    assert version_of(repo / PRODUCTION) == PRE_GATE
 
 
 @pytest.mark.parametrize("version", [PRE_GATE, "0.2.9", "0.1.0"])

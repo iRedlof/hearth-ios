@@ -25,11 +25,13 @@ name: Hearth Brain
 # (stubbed add-on, no real Home Assistant), ruff and mypy --strict, on two Home Assistant
 # versions: 2026.10.x, the owner's line (pytest-homeassistant-custom-component 0.13.375 =
 # homeassistant 2026.10.4), and the newest release (Home Assistant's own pytest-homeassistant).
-# `brain-image-publish` runs on main only, after every other job passed. The registry is the
-# gate: it publishes ghcr.io/iredlof/hearth-brain-amd64:<the sandbox config.yaml version> only
-# when that tag is not in GHCR yet, so a failed or replaced run is recovered by the next push to
-# main or by running the workflow by hand (workflow_dispatch) on main. It builds, smoke-tests and
-# pushes that one image.
+# `brain-image-publish` runs on main only, after the test, lint and image jobs passed (its
+# `needs`). It doesn't wait for `promotion-gate`: publishing the sandbox's version doesn't depend
+# on production's, and production's version can only name an image already published. The
+# registry is the gate: it publishes ghcr.io/iredlof/hearth-brain-amd64:<the sandbox config.yaml
+# version> only when that tag is not in GHCR yet, so a failed or replaced run is recovered by the
+# next push to main or by running the workflow by hand (workflow_dispatch) on main. It builds,
+# smoke-tests and pushes that one image.
 
 on:
   pull_request:

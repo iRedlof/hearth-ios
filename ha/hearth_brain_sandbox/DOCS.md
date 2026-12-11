@@ -14,8 +14,10 @@ change. If the role were ever missing, the brain would still run as the sandbox.
 The sandbox's limits are built in, so this add-on has no read-rate options:
 
 - At most one account, and it is always the test account.
-- No ChargePoint reads at all unless a test run is going. In a run: one read a minute while in
-  line, every 10 seconds near a deadline, and never more than one call every 3 seconds.
+- No background or idle reads: outside a test run, the sandbox reads ChargePoint only when you
+  ask (checking the plugs, or searching for a location), with the usual cooldown. In a run: one
+  read a minute while in line, every 10 seconds near a deadline, and never more than one call
+  every 3 seconds.
 - At most 3 sign-ins in any hour and 6 a day, and never a background re-sign-in outside a run.
 - Auto switches itself off after 45 minutes, and a run ends after 3 hours.
 - While production reports a ChargePoint (DataDome) block, the sandbox makes no ChargePoint call.
