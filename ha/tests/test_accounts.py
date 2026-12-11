@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from datetime import timedelta
 from typing import Any
 
@@ -108,6 +109,7 @@ async def test_each_account_has_its_own_device(
     assert status.attributes["requests_today"] == 6
     assert status.attributes["sign_ins_today"] == 1
     assert status.attributes["state"] == "active"
+    assert status.attributes["dormant"] is False
     assert status.attributes["test"] is False
     assert entity_of(hass, entry, FRIEND_ID, "account_status").state == STATE_UNKNOWN
     assert entity_of(hass, entry, MAIN_ID, "last_seen").state == "2026-12-08T16:55:00+00:00"
@@ -386,3 +388,11 @@ def test_first_bound_ties_go_to_the_brains_order() -> None:
     assert first.id == MAIN_ID
     assert second is not None
     assert second.id == FRIEND_ID
+
+
+def test_the_phone_ids_are_opaque() -> None:
+    """Each phone carries the brain's 12-character id, never an install id."""
+    for account in wire("accounts")["accounts"]:
+        for phone in account["phones"]:
+            assert re.fullmatch(r"[0-9A-HJKMNP-TV-Z]{12}", phone["id"])
+            assert "installId" not in phone

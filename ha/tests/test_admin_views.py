@@ -27,6 +27,8 @@ from .helpers import (
 )
 
 ADMIN = "/api/hearth_brain/{instance}/admin"
+# wire-0.3/accounts.json: Main's first phone (its opaque id, never the install id).
+PHONE_ID = wire("accounts")["accounts"][0]["phones"][0]["id"]
 # (method, admin route, brain path, body)
 ADMIN_ROUTES: list[tuple[str, str, str, Any]] = [
     ("get", "brain", "/v1/brain", None),
@@ -38,6 +40,12 @@ ADMIN_ROUTES: list[tuple[str, str, str, Any]] = [
         "delete",
         f"accounts/{MAIN_ID}/bindings/{INSTALL_ID}",
         f"/v1/accounts/{MAIN_ID}/bindings/{INSTALL_ID}",
+        None,
+    ),
+    (
+        "delete",
+        f"accounts/{MAIN_ID}/phones/{PHONE_ID}",
+        f"/v1/accounts/{MAIN_ID}/phones/{PHONE_ID}",
         None,
     ),
     ("get", f"accounts/{MAIN_ID}/snapshot", f"/v1/accounts/{MAIN_ID}/snapshot", None),
@@ -157,6 +165,16 @@ async def test_the_brain_and_accounts_replies_pass_through(
         f"accounts/{MAIN_ID}/bindings/not-a-uuid",
         f"accounts/{MAIN_ID}/bindings/{INSTALL_ID}/x",
         f"accounts/{MAIN_ID}/bindings/{INSTALL_ID.replace('-', '')}",
+        # A phone id is 12 Crockford base32 characters, in uppercase.
+        f"accounts/{MAIN_ID}/phones",
+        f"accounts/{MAIN_ID}/phones/{PHONE_ID.lower()}",
+        f"accounts/{MAIN_ID}/phones/{PHONE_ID[:-1]}",
+        f"accounts/{MAIN_ID}/phones/{PHONE_ID}0",
+        f"accounts/{MAIN_ID}/phones/FAKEPH00000I",
+        f"accounts/{MAIN_ID}/phones/FAKEPH00000U",
+        f"accounts/{MAIN_ID}/phones/{INSTALL_ID}",
+        f"accounts/{MAIN_ID}/phones/{PHONE_ID}/x",
+        f"accounts/{MAIN_ID}/phones/..%2F{PHONE_ID}",
         "ip-hold",
         "accounts/",
     ],
@@ -291,3 +309,64 @@ async def test_a_brain_sourced_request_row_passes_through(
 
     assert response.status == 200
     assert await response.json() == rows
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (204, None),
+        (404, {"error": "unknown-account"}),
+        (409, {"error": "not-bound"}),
+    ],
+)
+async def test_unlinking_a_phone_by_its_id(
+    hass: HomeAssistant,
+    hass_client: Any,
+    both: AiohttpClientMocker,
+    status: int,
+    body: dict[str, str] | None,
+) -> None:
+    """`DELETE …/phones/{phoneId}` reaches only its own instance; the brain's reply passes."""
+    url = f"{SANDBOX_BASE}/v1/accounts/{MAIN_ID}/phones/{PHONE_ID}"
+    both.delete(url, status=status, json=body)
+    client = await hass_client()
+
+    response = await client.delete(
+        f"/api/hearth_brain/sandbox/admin/accounts/{MAIN_ID}/phones/{PHONE_ID}"
+    )
+    await hass.async_block_till_done()
+
+    assert response.status == status
+    if body is not None:
+        assert await response.json() == body
+    deletes = [c for c in both.mock_calls if c[0] == "DELETE"]
+    assert [(c[1].host, c[1].path) for c in deletes] == [
+        (SANDBOX_HOST, f"/v1/accounts/{MAIN_ID}/phones/{PHONE_ID}")
+    ]
+
+
+async def test_a_phone_unlink_on_a_brain_without_the_route_is_brain_too_old(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    both.delete(f"{BASE}/v1/accounts/{MAIN_ID}/phones/{PHONE_ID}", status=404, text="")
+    client = await hass_client()
+
+    response = await client.delete(
+        f"/api/hearth_brain/production/admin/accounts/{MAIN_ID}/phones/{PHONE_ID}"
+    )
+
+    assert response.status == 501
+    assert await response.json() == wire("error-brain-too-old")
+
+
+async def test_an_accounts_snapshot_account_block_passes_through(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    """The 0.3 snapshot's `account` (`{hint, paused, idle}`) reaches the dashboard as it is."""
+    body = {"health": "signedIn", "account": wire("snapshot-account")}
+    both.get(f"{BASE}/v1/accounts/{MAIN_ID}/snapshot", json=body)
+    client = await hass_client()
+
+    response = await client.get(f"/api/hearth_brain/production/admin/accounts/{MAIN_ID}/snapshot")
+
+    assert await response.json() == body

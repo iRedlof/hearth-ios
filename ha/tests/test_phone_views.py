@@ -332,3 +332,16 @@ async def test_the_install_id_and_user_are_never_logged(
             await hass.async_block_till_done()
 
     assert_never_logged(caplog, INSTALL_ID, INSTALL_ID.upper(), hass_admin_user.id, SECRET)
+
+
+async def test_the_phone_snapshots_account_block_passes_through(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    body = {"health": "signedIn", "account": wire("snapshot-account")}
+    both.get(f"{BASE}/v1/phone/snapshot", json=body)
+    client = await hass_client()
+
+    response = await client.get("/api/hearth_brain/production/phone/snapshot", headers=PHONE)
+
+    assert response.status == 200
+    assert await response.json() == body

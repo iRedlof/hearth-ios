@@ -41,6 +41,9 @@ INSTALL_HEADER: Final = "X-Hearth-Install"
 USER_HEADER: Final = "X-Hearth-User"
 # brain/Sources/BrainCore/Accounts/AccountTypes.swift `AccountId` (Crockford base32).
 ACCOUNT_ID_PATTERN: Final = r"acc_[0-9A-HJKMNP-TV-Z]{8}"
+# brain/Sources/BrainCore/Runtime/PhoneIds.swift: a bound phone's opaque id (`phones[].id`), the
+# first 12 Crockford base32 characters of a keyed hash of its install id.
+PHONE_ID_PATTERN: Final = r"[0-9A-HJKMNP-TV-Z]{12}"
 UUID_PATTERN: Final = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 # Query parameters `GET /v1/requests` and `GET /v1/locations` understand; nothing else is
 # forwarded.

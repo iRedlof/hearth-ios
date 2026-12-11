@@ -168,6 +168,9 @@
           "watch_only": {
             "name": "Watch-only"
           },
+          "dormant": {
+            "name": "Dormant"
+          },
           "phones": {
             "name": "Linked phones"
           },

@@ -3,14 +3,17 @@
 - `brain` (GET): the brain's `/v1/brain` (version, role, gate and IP hold).
 - `accounts` (GET, POST `{nickname}`) and `accounts/{id}` (PATCH `{nickname?, paused?}`,
   DELETE). A removal the brain accepted drops the account's email fingerprint (M2).
-- `accounts/{id}/bindings/{installId}` (DELETE): unlinks one phone.
+- `accounts/{id}/phones/{phoneId}` (DELETE): unlinks one phone by its opaque id (the summary's
+  `phones[].id`); the brain answers 204, 404 `unknown-account` or 409 `not-bound`.
+- `accounts/{id}/bindings/{installId}` (DELETE): unlinks one phone by its install id.
 - `accounts/{id}/{snapshot,requests,command,credentials,locations,settings,push}`: today's
   routes, for that account.
 
-`{id}` must be an `AccountId` (`acc_` and 8 Crockford base32 characters) and `{installId}` a
-UUID: the route patterns admit nothing else (no `/`, `.`, `%` or extra segment), so any other
-path is Home Assistant's 404 and never reaches a brain. Query keys are today's allowlists. A
-brain without these routes (0.2.x) answers 501 `{"error":"brain-too-old"}`.
+`{id}` must be an `AccountId` (`acc_` and 8 Crockford base32 characters), `{phoneId}` 12
+Crockford base32 characters and `{installId}` a UUID: the route patterns admit nothing else (no
+`/`, `.`, `%` or extra segment), so any other path is Home Assistant's 404 and never reaches a
+brain. Query keys are today's allowlists. A brain without these routes (0.2.x) answers 501
+`{"error":"brain-too-old"}`.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ from .const import (
     ACCOUNTS_PATH,
     BRAIN_PATH,
     LOCATIONS_QUERY_KEYS,
+    PHONE_ID_PATTERN,
     REQUESTS_QUERY_KEYS,
     SNAPSHOT_QUERY_KEYS,
     UUID_PATTERN,
@@ -88,6 +92,15 @@ class AdminAccountView(AdminView):
                 account_id = request.match_info["account_id"]
                 await registry.async_drop(target.entry.entry_id, [account_id])
             return self.answer(target, upstream, reply)
+
+
+class AdminPhoneView(AdminView):
+    url = f"{_ACCOUNT}/phones/{{phone_id:{PHONE_ID_PATTERN}}}"
+    name = "api:hearth_brain:admin:phone"
+
+    async def delete(self, request: web.Request, **match: str) -> web.Response:
+        path = _account_path(request, f"/phones/{request.match_info['phone_id']}")
+        return await self.forward(request, "DELETE", path)
 
 
 class AdminBindingView(AdminView):
@@ -173,6 +186,7 @@ ADMIN_VIEWS: Final = (
     AdminBrainView,
     AdminAccountsView,
     AdminAccountView,
+    AdminPhoneView,
     AdminBindingView,
     AdminSnapshotView,
     AdminRequestsView,

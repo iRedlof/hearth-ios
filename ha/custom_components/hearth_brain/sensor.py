@@ -149,6 +149,8 @@ def _account_attributes(summary: Mapping[str, Any]) -> dict[str, StateType]:
         "charging": flag_at(summary, "status", "charging"),
         "auto_on": flag_at(summary, "status", "autoOn"),
         "watch_only": flag_at(summary, "status", "watchOnly"),
+        # No phone call for 7 days and no run: the account makes no ChargePoint calls (§4).
+        "dormant": flag_at(summary, "status", "dormant"),
         "phones": len(phones) if isinstance(phones, list) else None,
         "requests_today": count_at(summary, "counts", "today", "requests"),
         "failed_today": count_at(summary, "counts", "today", "failed"),
