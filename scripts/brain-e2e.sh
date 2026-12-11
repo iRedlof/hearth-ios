@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+#
+# The live E2E for Hearth Brain, against the SANDBOX instance only (docs/BRAIN-TESTING.md).
+#
+# Usage: scripts/brain-e2e.sh [--write-record]
+#
+# It refuses, before any call, every other instance (there is no option that targets production),
+# a third run within an hour, and any run while an earlier DataDome hold lasts. Before the first
+# check, the sandbox's own GET /api/hearth_brain/sandbox/admin/brain must answer role "sandbox".
+# Production is read once before and once after (GET …/production/admin/brain, check 11) and is
+# never written to.
+#
+# Checks, in order (a failure skips the rest except 10 and 11):
+#   1 health-version         2 account-is-test       3 isolation-not-bound   4 sign-in-state
+#   5 check-plugs            6 location-search       7 settings-round-trip
+#   8 watch-only-join-leave  9 auto-on-off          10 no-secrets-in-log    11 production-untouched
+# On any exit the test account is put back: out of line, Auto off, watch-only on.
+#
+# --write-record writes ha/releases/<version>.json (Task 5's pass record) only when all 11 passed.
+#
+# Settings (environment):
+#   HEARTH_HA_URL            Home Assistant base URL, https://host[:port] (required)
+#   BRAIN_E2E_LAT/LON        the test location's coordinates, plain decimals (required)
+#   BRAIN_E2E_TEST_EMAIL     the test account's email, only grepped for in the log
+#                            (else Keychain hearth-cp-test-email, account claude)
+#   HEARTH_HA_TOKEN          else Keychain hearth-ha-token (account claude)
+#   BRAIN_E2E_STATE_DIR      run ledger and hold marker (default ~/.local/state/hearth/brain-e2e)
+#
+# Exit: 0 passed, 1 a check failed, 64 refused argument or instance, 65 not the sandbox,
+#       69 DataDome hold (stopped), 75 rate limit / hold / another run, 78 configuration.
+#
+# shellcheck source-path=SCRIPTDIR/brain-e2e
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+E2E_DIR="$SCRIPT_DIR/brain-e2e"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+. "$E2E_DIR/lib/guard.sh"
+. "$E2E_DIR/lib/http.sh"
+. "$E2E_DIR/lib/brain.sh"
+. "$E2E_DIR/lib/record.sh"
+. "$E2E_DIR/checks/01-health-version.sh"
+. "$E2E_DIR/checks/02-account-is-test.sh"
+. "$E2E_DIR/checks/03-isolation-not-bound.sh"
+. "$E2E_DIR/checks/04-sign-in-state.sh"
+. "$E2E_DIR/checks/05-check-plugs.sh"
+. "$E2E_DIR/checks/06-location-search.sh"
+. "$E2E_DIR/checks/07-settings-round-trip.sh"
+. "$E2E_DIR/checks/08-watch-only-join-leave.sh"
+. "$E2E_DIR/checks/09-auto-on-off.sh"
+. "$E2E_DIR/checks/10-no-secrets-in-log.sh"
+. "$E2E_DIR/checks/11-production-untouched.sh"
+
+# name:function, in run order. 10 and 11 run even after a failure.
+readonly CHECKS="health-version:check_health_version account-is-test:check_account_is_test
+isolation-not-bound:check_isolation_not_bound sign-in-state:check_sign_in_state
+check-plugs:check_check_plugs location-search:check_location_search
+settings-round-trip:check_settings_round_trip watch-only-join-leave:check_watch_only_join_leave
+auto-on-off:check_auto_on_off no-secrets-in-log:check_no_secrets_in_log
+production-untouched:check_production_untouched"
+readonly ALWAYS_RUN=" no-secrets-in-log production-untouched "
+readonly CHECK_COUNT=11
+
+on_exit() {
+    local rc=$?
+    trap - EXIT
+    if [ -n "${WORK_DIR:-}" ]; then
+        restore_account || [ "$rc" -ne 0 ] || rc="$EXIT_CHECK_FAILED"
+    fi
+    http_teardown
+    unlock_state
+    exit "$rc"
+}
+
+run_checks() { # run_checks <results file>
+    local results="$1" entry name fn skipping=0 failed=0
+    : >"$results"
+    for entry in $CHECKS; do
+        name="${entry%%:*}"
+        fn="${entry#*:}"
+        if [ "$skipping" = 1 ] && [[ "$ALWAYS_RUN" != *" $name "* ]]; then
+            say "  skip  $name"
+            printf '%s skipped\n' "$name" >>"$results"
+            continue
+        fi
+        CHECK_PROBLEM=""
+        if "$fn"; then
+            say "  pass  $name"
+            printf '%s passed\n' "$name" >>"$results"
+        else
+            say "  FAIL  $name: ${CHECK_PROBLEM:-failed}"
+            printf '%s failed\n' "$name" >>"$results"
+            skipping=1
+            failed=1
+        fi
+    done
+    return "$failed"
+}
+
+main() {
+    parse_args "$@"
+    load_config
+    lock_state
+    trap on_exit EXIT
+    trap 'exit 130' INT TERM
+    refuse_if_held
+    count_run
+    http_setup
+    say "Hearth Brain E2E: sandbox only"
+    guard_sandbox
+    production_baseline
+    local results="$WORK_DIR/results"
+    if ! run_checks "$results"; then
+        say "E2E FAILED; no record written."
+        exit "$EXIT_CHECK_FAILED"
+    fi
+    # Put the account back first: a record is written only for a run that also cleaned up.
+    restore_account || exit "$EXIT_CHECK_FAILED"
+    say "E2E passed: all $CHECK_COUNT checks."
+    if [ "$WRITE_RECORD" = 1 ]; then
+        write_record "$results"
+    fi
+}
+
+main "$@"

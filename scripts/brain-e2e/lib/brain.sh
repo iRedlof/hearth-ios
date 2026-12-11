@@ -1,0 +1,169 @@
+# shellcheck shell=bash
+#
+# brain-e2e sandbox helpers: the role guard, the DataDome stop, commands, waiting, and putting
+# the test account back the way the run found it (watch-only on, Auto off, out of line).
+
+# What the run changed, so the exit trap can put it back.
+WATCH_ONLY_OFF=0
+JOINED=0
+AUTO_ON=0
+ACCEPT_MODE_ORIGINAL=""
+HELD=0
+CLEANING=0
+ACCOUNT_ID=""
+readonly ACCOUNT_ID_SHAPE='^acc_[0-9A-HJKMNP-TV-Z]{8}$'
+# Commands that make a ChargePoint call (or arm a run that will): the guard runs before each.
+readonly CHARGEPOINT_COMMANDS=" checkPlugs signIn join leave autoOn "
+
+# stop_for_hold <until>: a DataDome hold. Stop now; later runs refuse (remember_hold). In the exit
+# trap it only marks the hold, so the clean-up skips every ChargePoint call.
+stop_for_hold() {
+    if [ "$HELD" = 0 ]; then
+        HELD=1
+        remember_hold "${1:-}"
+        warn "STOP: the sandbox reports a DataDome hold. No more ChargePoint calls; do not re-run before the hold ends (docs/BRAIN-TESTING.md)."
+    fi
+    [ "$CLEANING" = 1 ] && return 0
+    exit "$EXIT_DATADOME"
+}
+
+# guard_sandbox: the sandbox's own admin/brain must say role "sandbox", with no ipHold. Run before
+# the first check and before every ChargePoint-touching command. Sets BRAIN_VERSION.
+guard_sandbox() {
+    sandbox_call GET "admin/brain"
+    if [ "$HTTP_STATUS" != 200 ]; then
+        [ "$CLEANING" = 1 ] && return 1
+        refuse "$EXIT_NOT_SANDBOX" "GET …/$INSTANCE/admin/brain answered $HTTP_STATUS $(reply_error); cannot prove the target is the sandbox"
+    fi
+    local role
+    role="$(json_field '.role // "<none>"')"
+    if [ "$role" != "sandbox" ]; then
+        [ "$CLEANING" = 1 ] && return 1
+        refuse "$EXIT_NOT_SANDBOX" "the instance answered role \"$role\", not \"sandbox\"; nothing was done"
+    fi
+    BRAIN_VERSION="$(json_field '.version // empty')"
+    if [ "$(json_field '.ipHold.held == true')" = true ]; then
+        stop_for_hold "$(json_field '.ipHold.until // empty')"
+    fi
+    return 0
+}
+
+new_request_id() { python3 -I -c 'import uuid; print(uuid.uuid4())'; }
+
+# snapshot: the account's snapshot into $SNAPSHOT. A sign-in block or a held sign-in is a DataDome
+# hold (stop_for_hold).
+snapshot() {
+    sandbox_call GET "admin/accounts/$ACCOUNT_ID/snapshot?client=dashboard"
+    [ "$HTTP_STATUS" = 200 ] || return 1
+    SNAPSHOT="$WORK_DIR/snapshot"
+    cp "$HTTP_BODY" "$SNAPSHOT"
+    if [ "$(snap '.health == "blocked" or (.signInHeldUntil != null)')" = true ]; then
+        stop_for_hold "$(snap '.signInHeldUntil // empty')"
+    fi
+    return 0
+}
+
+snap() { jq -r "$1" "$SNAPSHOT" 2>/dev/null || true; }
+
+# post_command <command> [extra JSON object]: 202 with our requestId, else 1. Sets REQUEST_ID.
+post_command() {
+    local word="$1" extra="{}" body
+    [ $# -ge 2 ] && extra="$2"
+    if [[ "$CHARGEPOINT_COMMANDS" == *" $word "* ]]; then
+        guard_sandbox || return 1
+        if [ "$HELD" = 1 ]; then
+            COMMAND_PROBLEM="$word not sent: DataDome hold"
+            return 1
+        fi
+    fi
+    REQUEST_ID="$(new_request_id)"
+    body="$(jq -cn --arg c "$word" --arg id "$REQUEST_ID" --argjson extra "$extra" \
+        '{command: $c, source: "dashboard", requestId: $id} + $extra')"
+    sandbox_call POST "admin/accounts/$ACCOUNT_ID/command" "$body"
+    if [ "$HTTP_STATUS" != 202 ] || [ "$(json_field '.requestId // empty')" != "$REQUEST_ID" ]; then
+        COMMAND_PROBLEM="$word answered $HTTP_STATUS $(reply_error)"
+        return 1
+    fi
+    return 0
+}
+
+# wait_request <requestId>: sets WAIT_OUTCOME to the request's outcome (finished, failed, dropped)
+# once it is no longer running, or "timeout". Each poll re-runs the role guard and the hold checks
+# (never called in a subshell, so a hold stops the run itself).
+wait_request() {
+    local id="$1" deadline outcome
+    WAIT_OUTCOME="timeout"
+    deadline=$(($(now_epoch) + WAIT_SECONDS))
+    while [ "$(now_epoch)" -le "$deadline" ]; do
+        guard_sandbox || return 0
+        if snapshot; then
+            outcome="$(jq -r --arg id "$id" '[.requests[]? | select(.id == $id) | .outcome][0] // empty' "$SNAPSHOT" 2>/dev/null)"
+            if [ -n "$outcome" ] && [ "$outcome" != running ]; then
+                WAIT_OUTCOME="$outcome"
+                return 0
+            fi
+        fi
+        sleep "$POLL_SECONDS"
+    done
+    return 0
+}
+
+# run_command <command> [extra JSON]: post it and wait until it finished. 1 with COMMAND_PROBLEM.
+run_command() {
+    post_command "$@" || return 1
+    wait_request "$REQUEST_ID"
+    if [ "$WAIT_OUTCOME" != finished ]; then
+        COMMAND_PROBLEM="$1 ended $WAIT_OUTCOME"
+        return 1
+    fi
+    return 0
+}
+
+# wait_snapshot <jq condition>: 0 once the snapshot meets it, 1 at the deadline.
+wait_snapshot() {
+    local deadline
+    deadline=$(($(now_epoch) + WAIT_SECONDS))
+    while [ "$(now_epoch)" -le "$deadline" ]; do
+        if snapshot && [ "$(snap "$1")" = true ]; then
+            return 0
+        fi
+        sleep "$POLL_SECONDS"
+    done
+    return 1
+}
+
+# restore_account: the exit trap's clean-up. Leave the line (unless held), Auto off, watch-only on,
+# the accept mode back. Loud when something could not be put back.
+restore_account() {
+    [ -n "$ACCOUNT_ID" ] || return 0
+    CLEANING=1
+    local problems=""
+    if [ "$JOINED" = 1 ]; then
+        if [ "$HELD" = 0 ] && run_command leave; then JOINED=0; else problems="$problems still-in-line"; fi
+    fi
+    if [ "$AUTO_ON" = 1 ]; then
+        if run_command autoOff; then AUTO_ON=0; else problems="$problems auto-may-be-on"; fi
+    fi
+    if [ "$WATCH_ONLY_OFF" = 1 ]; then
+        if post_command watchOnlyOn && wait_snapshot '.watchOnly == true'; then
+            WATCH_ONLY_OFF=0
+        else
+            problems="$problems watch-only-may-be-off"
+        fi
+    fi
+    if [ -n "$ACCEPT_MODE_ORIGINAL" ]; then
+        sandbox_call PUT "admin/accounts/$ACCOUNT_ID/settings" "$(jq -cn --arg m "$ACCEPT_MODE_ORIGINAL" '{acceptMode: $m}')"
+        if [ "$HTTP_STATUS" = 200 ]; then ACCEPT_MODE_ORIGINAL=""; else problems="$problems accept-mode-changed"; fi
+    fi
+    if [ -n "$problems" ]; then
+        warn "ATTENTION: could not restore the sandbox test account:$problems. Fix it on /dashboard/brain-sandbox (watch-only ON, Auto off, not in line)."
+        return 1
+    fi
+    return 0
+}
+
+# problem <message>: a check's failure reason (printed by the runner), then 1.
+problem() {
+    CHECK_PROBLEM="$*"
+    return 1
+}

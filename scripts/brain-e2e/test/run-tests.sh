@@ -1,0 +1,306 @@
+#!/usr/bin/env bash
+#
+# Tests for scripts/brain-e2e.sh against a fake Home Assistant (fake_ha.py) on 127.0.0.1.
+# Nothing here reaches a real Home Assistant, brain or ChargePoint account.
+#
+# Usage: scripts/brain-e2e/test/run-tests.sh
+# Needs: python3 with aiohttp, jq, curl, shellcheck.
+#
+set -euo pipefail
+
+TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+E2E_DIR="$(cd "$TEST_DIR/.." && pwd)"
+SCRIPT="$(cd "$E2E_DIR/.." && pwd)/brain-e2e.sh"
+FAKE_TOKEN="fake-ha-token-0123456789"
+FAKE_EMAIL="sandbox.tester@example.invalid"
+FAKE_DIGEST="sha256:$(printf 'ab%.0s' $(seq 32))"
+REPO_ROOT="$(cd "$E2E_DIR/../.." && pwd)"
+PROMOTE_REF="origin/feat/brain-mt-sandbox"
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/brain-e2e-test.XXXXXX")"
+FAKE_PID=""
+PASSED=0
+FAILED=0
+
+cleanup() {
+    stop_fake
+    rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+stop_fake() {
+    if [ -n "$FAKE_PID" ]; then
+        kill "$FAKE_PID" 2>/dev/null || true
+        wait "$FAKE_PID" 2>/dev/null || true
+        FAKE_PID=""
+    fi
+}
+
+# start_fake <scenario>: a fresh fake HA, a fresh request log and a fresh state directory.
+start_fake() {
+    stop_fake
+    CASE_DIR="$WORK/$1.$RANDOM"
+    mkdir -p "$CASE_DIR/state" "$CASE_DIR/releases"
+    REQUEST_LOG="$CASE_DIR/requests.jsonl"
+    : >"$REQUEST_LOG"
+    python3 -I "$TEST_DIR/fake_ha.py" --scenario "$1" --request-log "$REQUEST_LOG" \
+        --port-file "$CASE_DIR/port" &
+    FAKE_PID=$!
+    local tries=0
+    while [ ! -s "$CASE_DIR/port" ]; do
+        tries=$((tries + 1))
+        if [ "$tries" -gt 100 ]; then
+            echo "fake HA did not start" >&2
+            exit 1
+        fi
+        sleep 0.1
+    done
+    FAKE_URL="http://127.0.0.1:$(cat "$CASE_DIR/port")"
+}
+
+# run_e2e [args...]: the script against the fake; sets RC and OUT (stdout + stderr).
+run_e2e() {
+    set +e
+    # shellcheck disable=SC2086 # EXTRA_ENV is one NAME=value word or nothing
+    OUT="$(env -i PATH="$PATH" HOME="$CASE_DIR" TMPDIR="$CASE_DIR" \
+        HEARTH_HA_URL="$FAKE_URL" \
+        HEARTH_HA_TOKEN="$FAKE_TOKEN" \
+        BRAIN_E2E_TEST_EMAIL="$FAKE_EMAIL" \
+        BRAIN_E2E_LAT="47.6205" BRAIN_E2E_LON="-122.3493" \
+        BRAIN_E2E_STATE_DIR="$CASE_DIR/state" \
+        BRAIN_E2E_RELEASES_DIR="$CASE_DIR/releases" \
+        BRAIN_E2E_REGISTRY_URL="$FAKE_URL" \
+        BRAIN_E2E_POLL_SECONDS="0.1" \
+        BRAIN_E2E_WAIT_SECONDS="5" \
+        ${EXTRA_ENV:-} \
+        bash "$SCRIPT" "$@" 2>&1)"
+    RC=$?
+    set -e
+}
+
+fake_state() { curl -sS "$FAKE_URL/_fake/state"; }
+
+# How many logged requests match a jq filter.
+count_requests() { jq -s "[.[] | select($1)] | length" "$REQUEST_LOG"; }
+
+pass() {
+    PASSED=$((PASSED + 1))
+    echo "  ok   $1"
+}
+
+fail() {
+    FAILED=$((FAILED + 1))
+    echo "  FAIL $1"
+    # shellcheck disable=SC2001 # indents every line
+    echo "$OUT" | sed 's/^/       | /'
+}
+
+expect() { # expect <name> <condition...>
+    local name="$1"
+    shift
+    if "$@" >/dev/null; then pass "$name"; else fail "$name"; fi
+}
+
+rc_is() { [ "$RC" -eq "$1" ]; }
+out_has() { grep -qF -- "$1" <<<"$OUT"; }
+out_lacks() { ! grep -qiF -- "$1" <<<"$OUT"; }
+no_requests() { [ "$(wc -l <"$REQUEST_LOG" | tr -d ' ')" -eq 0 ]; }
+no_commands() { [ "$(count_requests '.path | endswith("/command")')" -eq 0 ]; }
+no_record() { [ -z "$(ls -A "$CASE_DIR/releases")" ]; }
+# Production is only ever read, and only at its one admin/brain view.
+production_read_only() {
+    [ "$(count_requests '(.path | contains("/production/")) and (.method != "GET" or .path != "/api/hearth_brain/production/admin/brain")')" -eq 0 ]
+}
+# The HA token never leaves for the registry.
+registry_never_sees_ha_token() {
+    [ "$(count_requests '((.path == "/token") or (.path | startswith("/v2/"))) and .ha_token')" -eq 0 ]
+}
+watch_only_on() { [ "$(fake_state | jq -r .watchOnly)" = "true" ]; }
+auto_off() { [ "$(fake_state | jq -r .auto)" = "false" ]; }
+not_in_line() { [ "$(fake_state | jq -r .inLine)" = "false" ]; }
+
+echo "brain-e2e.sh guard tests"
+
+echo "- refuses production by flag, by environment, and any unknown argument"
+start_fake ok
+run_e2e --instance production
+expect "--instance production exits 64" rc_is 64
+expect "--instance production makes no request" no_requests
+run_e2e --instance=production
+expect "--instance=production exits 64" rc_is 64
+EXTRA_ENV="BRAIN_E2E_INSTANCE=production" run_e2e
+expect "BRAIN_E2E_INSTANCE=production exits 64" rc_is 64
+expect "BRAIN_E2E_INSTANCE=production makes no request" no_requests
+run_e2e --url https://example.invalid
+expect "an unknown flag exits 64" rc_is 64
+EXTRA_ENV="HEARTH_HA_URL=http://ha.example.invalid:8123" run_e2e
+expect "a plain-http HA that is not loopback exits 78" rc_is 78
+expect "a bad HA URL makes no request" no_requests
+
+echo "- refuses an instance whose role is not sandbox"
+start_fake role-production
+run_e2e --write-record
+expect "role production exits 65" rc_is 65
+expect "role production: only the one role read" [ "$(wc -l <"$REQUEST_LOG" | tr -d ' ')" -eq 1 ]
+expect "role production: no command" no_commands
+expect "role production: no record" no_record
+start_fake role-missing
+run_e2e
+expect "a missing role exits 65" rc_is 65
+expect "a missing role: no command" no_commands
+
+echo "- a full pass writes a valid record"
+start_fake ok
+run_e2e --write-record
+expect "the pass exits 0" rc_is 0
+RECORD="$CASE_DIR/releases/0.3.0.json"
+expect "the record is written" [ -f "$RECORD" ]
+expect "the record has exactly the schema's keys" \
+    jq -e 'keys == ["checks","imageDigest","runAt","runner","sandboxE2E","version"]' "$RECORD"
+# shellcheck disable=SC2016 # a jq program
+expect "the record carries the digest GHCR serves" jq -e --arg d "$FAKE_DIGEST" '.imageDigest == $d' "$RECORD"
+expect "the record names version, digest, runner and passed" \
+    jq -e '.version == "0.3.0" and .sandboxE2E == "passed" and .runner == "brain-e2e.sh"
+        and (.imageDigest | test("^sha256:[0-9a-f]{64}$"))
+        and (.runAt | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))' "$RECORD"
+expect "the record lists the 11 checks, all passed" \
+    jq -e '(.checks | length) == 11 and all(.checks[]; (keys == ["name","result"]) and .result == "passed")' "$RECORD"
+expect "the record's check names are in order" \
+    jq -e '[.checks[].name] == ["health-version","account-is-test","isolation-not-bound","sign-in-state",
+        "check-plugs","location-search","settings-round-trip","watch-only-join-leave","auto-on-off",
+        "no-secrets-in-log","production-untouched"]' "$RECORD"
+expect "watch-only is on afterwards" watch_only_on
+expect "Auto is off afterwards" auto_off
+expect "not in line afterwards" not_in_line
+expect "watchOnlyOff was sent confirmed" \
+    [ "$(count_requests '.body.command == "watchOnlyOff" and .body.confirmed == true')" -eq 1 ]
+expect "the isolation probe used a random install" \
+    [ "$(count_requests '.path == "/api/hearth_brain/sandbox/phone/snapshot" and (.install | test("^[0-9a-f-]{36}$"))')" -eq 1 ]
+expect "production is only read at admin/brain" production_read_only
+expect "production was read before and after" \
+    [ "$(count_requests '.path == "/api/hearth_brain/production/admin/brain"')" -eq 2 ]
+expect "the registry never sees the HA token" registry_never_sees_ha_token
+expect "no credentials are ever sent" [ "$(count_requests '.path | endswith("/credentials")')" -eq 0 ]
+expect "no signIn is sent while signed in" [ "$(count_requests '.body.command == "signIn"')" -eq 0 ]
+expect "the output never shows the email" out_lacks "$FAKE_EMAIL"
+expect "the output never shows the HA token" out_lacks "$FAKE_TOKEN"
+run_e2e --write-record
+expect "a second run refuses to overwrite the record" rc_is 1
+expect "the refusal comes before any command" \
+    [ "$(count_requests '.path | endswith("/command")')" -eq 7 ]
+
+echo "- the written record passes brain-promote.sh --check (the promotion gate)"
+promotion_gate() { # promotion_gate <digest GHCR serves>: brain-promote.sh --check on the record
+    local gate="$WORK/gate.$RANDOM"
+    mkdir -p "$gate/scripts" "$gate/ha/hearth_brain" "$gate/ha/releases" "$gate/bin"
+    if [ -f "$REPO_ROOT/scripts/brain-promote.sh" ]; then
+        cp "$REPO_ROOT/scripts/brain-promote.sh" "$gate/scripts/"
+    else # until Lane E's branch is merged here
+        git -C "$REPO_ROOT" show "$PROMOTE_REF:scripts/brain-promote.sh" >"$gate/scripts/brain-promote.sh" || return 2
+    fi
+    sed 's/^version: ".*"$/version: "0.3.0"/' "$REPO_ROOT/ha/hearth_brain/config.yaml" >"$gate/ha/hearth_brain/config.yaml"
+    cp "$RECORD" "$gate/ha/releases/0.3.0.json"
+    # The digest source: a fake curl standing in for GHCR (as Lane E's test_brain_promote.py does).
+    cat >"$gate/bin/curl" <<'CURL'
+#!/usr/bin/env bash
+url="${*: -1}"
+if [[ "$url" == https://ghcr.io/token* ]]; then
+    echo '{"token":"fake-token"}'
+elif [[ "$url" == https://ghcr.io/v2/iredlof/hearth-brain-amd64/manifests/0.3.0 ]]; then
+    printf 'HTTP/2 200\r\ndocker-content-digest: %s\r\n\r\n' "$FAKE_DIGEST"
+else
+    exit 22
+fi
+CURL
+    chmod +x "$gate/bin/curl"
+    set +e
+    OUT="$(PATH="$gate/bin:$PATH" FAKE_DIGEST="$1" bash "$gate/scripts/brain-promote.sh" --check 2>&1)"
+    RC=$?
+    set -e
+}
+promotion_gate "$FAKE_DIGEST"
+expect "brain-promote.sh --check accepts the record" rc_is 0
+promotion_gate "sha256:$(printf 'cd%.0s' $(seq 32))"
+expect "brain-promote.sh --check refuses it when GHCR serves another digest" rc_is 1
+
+echo "- a run without --write-record writes nothing"
+start_fake ok
+run_e2e
+expect "the pass exits 0" rc_is 0
+expect "no record without --write-record" no_record
+
+echo "- a leaked email fails the run"
+start_fake leak
+run_e2e --write-record
+expect "the leak exits 1" rc_is 1
+expect "the leak names the failed check" out_has "no-secrets-in-log"
+expect "the leak writes no record" no_record
+expect "the leak never prints the email" out_lacks "$FAKE_EMAIL"
+
+echo "- production's sign-in count must not change"
+start_fake prod-signin
+run_e2e --write-record
+expect "a production sign-in exits 1" rc_is 1
+expect "it names production-untouched" out_has "production-untouched"
+expect "it writes no record" no_record
+
+echo "- the isolation probe must be not-bound"
+start_fake bound
+run_e2e --write-record
+expect "a bound probe exits 1" rc_is 1
+expect "a bound probe acts on nothing" no_commands
+expect "a bound probe writes no record" no_record
+
+echo "- the account must be the test account"
+start_fake not-test
+run_e2e
+expect "a non-test account exits 1" rc_is 1
+expect "a non-test account acts on nothing" no_commands
+
+echo "- a failed step restores watch-only"
+start_fake join-fails
+run_e2e --write-record
+expect "a failed join exits 1" rc_is 1
+expect "watch-only is back on" watch_only_on
+expect "Auto is off" auto_off
+expect "a failed join writes no record" no_record
+
+echo "- a DataDome hold stops the run and later runs"
+start_fake datadome
+run_e2e --write-record
+expect "a hold exits 69" rc_is 69
+expect "a hold sends no command" no_commands
+expect "a hold writes no record" no_record
+: >"$REQUEST_LOG"
+run_e2e
+expect "the next run is refused (75)" rc_is 75
+expect "the refused run makes no request" no_requests
+start_fake datadome-midrun
+run_e2e --write-record
+expect "a hold mid-run exits 69" rc_is 69
+expect "a hold mid-run restores watch-only" watch_only_on
+expect "a hold mid-run sends no join or leave" \
+    [ "$(count_requests '.body.command == "join" or .body.command == "leave"')" -eq 0 ]
+
+echo "- at most 2 runs an hour"
+start_fake ok
+run_e2e
+run_e2e
+expect "two runs pass" rc_is 0
+: >"$REQUEST_LOG"
+run_e2e
+expect "the third run in an hour exits 75" rc_is 75
+expect "the third run makes no request" no_requests
+
+echo "- shellcheck"
+# -x follows brain-e2e.sh into every lib/ and checks/ file, so they are checked together.
+SHELL_FILES="$SCRIPT $TEST_DIR/run-tests.sh"
+# shellcheck disable=SC2016 # a literal $E2E_DIR in the pattern
+expect "every checks/ file is sourced by brain-e2e.sh" \
+    [ "$(find "$E2E_DIR/checks" -name '*.sh' | wc -l | tr -d ' ')" -eq "$(grep -c '^\. "\$E2E_DIR/checks/' "$SCRIPT")" ]
+# shellcheck disable=SC2086 # the list is word-split on purpose
+if OUT="$(shellcheck -x -S style $SHELL_FILES 2>&1)"; then pass "shellcheck is clean"; else fail "shellcheck"; fi
+
+echo
+echo "$PASSED passed, $FAILED failed"
+[ "$FAILED" -eq 0 ]

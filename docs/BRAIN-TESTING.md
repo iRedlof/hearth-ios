@@ -1,0 +1,112 @@
+# Testing Hearth Brain
+
+All automated, Simulator and agent testing of the brain targets the **sandbox** instance
+(`local_hearth_brain_sandbox`, `/api/hearth_brain/sandbox/…`), which holds only the ChargePoint
+**test** account. Production (`local_hearth_brain`) is touched only by the owner and by
+`scripts/brain-promote.sh`.
+
+## The rules
+
+1. **Only the sandbox.** No test, script, Simulator build or agent acts on production, and none
+   ever signs in to, or acts on, any of production's accounts. The owner's MAIN account is signed in
+   to only by the owner, on the phone.
+2. **At most 2 live E2E runs an hour.** `scripts/brain-e2e.sh` counts every run, passed or not, and
+   refuses a third (exit 75). Each run is real ChargePoint traffic from the home IP.
+3. **Stop on any DataDome hold.** If the sandbox or production reports one (an `ipHold`, a
+   `blocked` sign-in or a held sign-in), the script stops at once (exit 69) and refuses later runs
+   for at least 2 hours, or until the hold's end if later. Don't delete the marker
+   (`$BRAIN_E2E_STATE_DIR/hold-until`) to get around it, and don't retry by hand. Tell the owner.
+4. **Never send credentials.** The script never posts credentials. The owner enters the test
+   password once, on `/dashboard/brain-sandbox`. If the account is signed out, the script sends at
+   most one "Sign in now". It never signs in after a rejected or capped sign-in, or when there are no
+   saved credentials.
+5. **Leave it as you found it.** Every exit leaves the test account out of line, with Auto off,
+   watch-only on and its accept mode unchanged. If that can't be done, the script says
+   `ATTENTION` and you fix it on `/dashboard/brain-sandbox`.
+
+Production is unreachable from the script by construction. The instance is a constant, and
+`--instance` or `BRAIN_E2E_INSTANCE` naming anything but `sandbox` is refused (exit 64). Before the
+first check, the sandbox's own `GET …/sandbox/admin/brain` must answer `role: "sandbox"` (else
+exit 65). The only production call is a `GET …/production/admin/brain`, before and after the run
+(check 11).
+
+## Running the live E2E
+
+Set up once:
+
+| What | Where |
+|---|---|
+| HA token | Keychain `hearth-ha-token`, account `claude` (or `HEARTH_HA_TOKEN`) |
+| Test account email, only grepped for in the sandbox log | Keychain `hearth-cp-test-email`, account `claude` (or `BRAIN_E2E_TEST_EMAIL`) |
+| HA base URL | `HEARTH_HA_URL=https://<your HA host>` |
+| Test location | `BRAIN_E2E_LAT`, `BRAIN_E2E_LON`: a point the saved sandbox location is near |
+
+Keep the URL, the email and the coordinates out of the repository (it is public).
+
+Prerequisites on the sandbox (`/dashboard/brain-sandbox`): one account, "Test" (`test: true`),
+active, with the test password saved and the test location picked. Watch-only is on, Auto is off,
+and the account is not in line.
+
+```bash
+scripts/brain-e2e.sh                  # run the 11 checks
+scripts/brain-e2e.sh --write-record   # and, when all pass, write ha/releases/<version>.json
+```
+
+The checks, in order (a failure skips the rest except 10 and 11):
+
+1. health and version: the brain, the Supervisor info and GHCR's digest for the tag agree;
+2. the sandbox holds exactly one account, and it is `test`;
+3. isolation: a random install gets 409 `not-bound`;
+4. sign-in state (one "Sign in now" only if signed out);
+5. `checkPlugs`;
+6. location search, including the saved location;
+7. settings round trip (accept mode there and back, the location set again);
+8. watch-only off (confirmed), join, leave, watch-only on;
+9. Auto on, then off;
+10. no test email, HA token or probe install id in the sandbox add-on log;
+11. production untouched: its `signInsThisHour` is the same before and after.
+
+Exit codes: 0 passed, 1 a check failed, 64 refused argument or instance, 65 not the sandbox, 69
+DataDome hold, 75 rate limit, hold or another run, 78 configuration.
+
+`--write-record` writes the pass record only when all 11 checks passed and the account was put back.
+It never overwrites one. The `imageDigest` is read from GHCR exactly as `scripts/brain-promote.sh`
+reads it, so the promotion gate accepts it. Commit the record, then promote
+(`ha/releases/README.md`).
+
+## The Simulator on the sandbox
+
+Debug, Simulator and UI-test builds use the `sandbox` instance. Release builds use `production`,
+and there is no in-app switch.
+
+To bind the Simulator's install to the sandbox test account:
+
+1. On `/dashboard/brain-sandbox`, check the Test account's linked phone. If an old Simulator or a
+   device is linked, **Unlink** it first, because a bound account can't be re-linked. Erasing a
+   Simulator gives it a new install id, so it needs a new link.
+2. In the Simulator app: Settings → ChargePoint (brain mode) → **Set up ChargePoint on Hearth
+   Brain** → **pick** the unbound "Test" account. Don't create a new one: the sandbox holds at most
+   one.
+3. Confirm the dashboard shows the Simulator's model as the Test account's phone.
+
+Never sign the Simulator in to a ChargePoint account. The test account's password lives only in the
+sandbox brain.
+
+## Testing the script itself
+
+```bash
+scripts/brain-e2e/test/run-tests.sh
+```
+
+This runs `brain-e2e.sh` against a fake Home Assistant (`scripts/brain-e2e/test/fake_ha.py`, on
+127.0.0.1, with a fake GHCR). It never reaches a real HA, brain or ChargePoint. The tests prove that
+the script:
+
+- refuses production and a non-sandbox role;
+- fails on a leaked email, a production sign-in or a bound probe;
+- stops on DataDome holds;
+- enforces the hourly limit;
+- restores watch-only after a failure;
+- writes a valid record that `scripts/brain-promote.sh --check` accepts.
+
+The tests also run shellcheck. They need `python3` with `aiohttp`, `jq`, `curl` and `shellcheck`.
