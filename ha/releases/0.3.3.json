@@ -1,0 +1,53 @@
+{
+  "version": "0.3.3",
+  "imageDigest": "sha256:08311023e19f06f7ba14ec5a707ec9eae7100844d2a96cdb46972a647aa3b39a",
+  "sandboxE2E": "passed",
+  "runAt": "2026-12-11T22:29:50Z",
+  "runner": "brain-e2e.sh",
+  "checks": [
+    {
+      "name": "health-version",
+      "result": "passed"
+    },
+    {
+      "name": "account-is-test",
+      "result": "passed"
+    },
+    {
+      "name": "isolation-not-bound",
+      "result": "passed"
+    },
+    {
+      "name": "sign-in-state",
+      "result": "passed"
+    },
+    {
+      "name": "check-plugs",
+      "result": "passed"
+    },
+    {
+      "name": "location-search",
+      "result": "passed"
+    },
+    {
+      "name": "settings-round-trip",
+      "result": "passed"
+    },
+    {
+      "name": "join-and-auto-on-off",
+      "result": "passed"
+    },
+    {
+      "name": "leave-and-clean",
+      "result": "passed"
+    },
+    {
+      "name": "no-secrets-in-log",
+      "result": "passed"
+    },
+    {
+      "name": "production-untouched",
+      "result": "passed"
+    }
+  ]
+}
