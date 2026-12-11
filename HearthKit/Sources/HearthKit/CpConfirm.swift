@@ -1,4 +1,5 @@
 import Foundation
+import HearthCore
 
 // The ChargePoint widget's confirm and picker sheets, ported from Android's
 // `ChargePointConfirmActivity`. The widget can't ask, so each key Android confirms opens Hearth on
@@ -80,10 +81,13 @@ public struct CpConfirmContext: Equatable, Sendable {
     public var autoArmed: Bool
     /// The charger the card shows, for "Accept SEA41-29?"; nil when it names none.
     public var charger: String?
+    /// The brain's accept mode setting; nil when unknown (no brain settings available).
+    public var acceptMode: CpAcceptMode?
 
-    public init(site: String, address: String, chargers: Int, snoozesLeft: Int?, autoArmed: Bool, charger: String? = nil) {
+    public init(site: String, address: String, chargers: Int, snoozesLeft: Int?, autoArmed: Bool, charger: String? = nil, acceptMode: CpAcceptMode? = nil) {
         self.site = site; self.address = address; self.chargers = chargers
         self.snoozesLeft = snoozesLeft; self.autoArmed = autoArmed; self.charger = charger
+        self.acceptMode = acceptMode
     }
 }
 
@@ -145,8 +149,17 @@ public func cpConfirmContent(_ request: CpConfirmRequest, context: CpConfirmCont
             return ask(site, "Resume auto-run?", "Continue from the current phase. Your deadline, place and used snooze stay unchanged.",
                        CpConfirmChoice(title: "Resume auto", step: .setAuto(.resume)))
         case .join:
+            let acceptPhrase: String
+            switch context.acceptMode {
+            case .rightAway:
+                acceptPhrase = "right away"
+            case .lastTwoMinutes:
+                acceptPhrase = "near their deadline"
+            case nil:
+                acceptPhrase = "for you"
+            }
             return ask(site, "Start auto-run?",
-                       "You are not in the waitlist. Join, accept offers near their deadline, snooze once when allowed, then get an alert to plug in.",
+                       "You are not in the waitlist. Join, accept offers \(acceptPhrase), snooze once when allowed, then get an alert to plug in.",
                        CpConfirmChoice(title: "Join & start auto", step: .setAuto(.join)))
         }
     case .accept:
