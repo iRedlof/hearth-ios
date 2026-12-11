@@ -101,9 +101,12 @@ extension AccountRuntime {
         case .start(let content):
             if !device.activityTokens.isEmpty {
                 await send(.liveUpdate(content, alert: nil, urgent: true), to: device, showing: content, at: now)
-            } else if record.source != BrainRequestSource.iphone.rawValue || pushTrack.retied,
+            } else if LivePushStartPolicy.startsByPush(source: record.source, retied: pushTrack.retied,
+                                                       via: runStartVia?.run == record.startedAt ? runStartVia?.via : nil,
+                                                       startedAt: record.startedAt, now: now),
                       device.pushToStartToken != nil, !pushTrack.startSent {
-                // The phone did not start this run, so its activity is started by push (once).
+                // The phone did not start this run, or cannot (a widget's Join, the app in the
+                // background), or its token has not come: its activity is started by push (once).
                 pushTrack.startSent = true
                 await send(.liveStart(content, accountName: view.display.accountName), to: device, showing: content, at: now)
             }
