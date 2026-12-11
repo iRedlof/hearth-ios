@@ -37,7 +37,6 @@ targets:
     dependencies:
       - package: HearthKit
       - target: HearthWidgets
-      - target: HearthNotifications
     info:
       path: Hearth/Info.plist
       properties:
@@ -134,43 +133,10 @@ targets:
         Release:
           HEARTH_BRAIN_INSTANCE: production
 
-  # Hearth Brain alerts carry the account's phone view (brain 0.3.2, `brainState`): this extension
-  # writes it to the ChargePoint widget's App Group cache and reloads the widget before the alert
-  # shows. HearthKit only; no Home Assistant or ChargePoint call, no Live Activity.
-  HearthNotifications:
-    type: app-extension
-    platform: iOS
-    sources:
-      - HearthNotifications
-    dependencies:
-      - package: HearthKit
-      - sdk: WidgetKit.framework
-    info:
-      path: HearthNotifications/Info.plist
-      properties:
-        CFBundleDisplayName: Hearth
-        CFBundleShortVersionString: "$(MARKETING_VERSION)"
-        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        # The pushed state is written only for the account linked on this build's brain instance.
-        HearthBrainInstance: "$(HEARTH_BRAIN_INSTANCE)"
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.usernotifications.service
-          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).NotificationService"
-    entitlements:
-      path: HearthNotifications/HearthNotifications.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - group.com.rohit.hearth
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.rohit.hearth.notifications
-        TARGETED_DEVICE_FAMILY: "1"
-        SKIP_INSTALL: "YES"
-      configs:
-        Debug:
-          HEARTH_BRAIN_INSTANCE: sandbox
-        Release:
-          HEARTH_BRAIN_INSTANCE: production
+  # HearthNotifications (the Notification Service Extension that writes an alert's `brainState` to
+  # the widget's cache) is out of the build until group.com.rohit.hearth is associated to the App
+  # ID com.rohit.hearth.notifications in the developer portal: see HearthNotifications/README.md.
+  # iOS 26+ gets the same immediacy from the widget's WidgetKit push handler (HearthWidgets).
 
   # DEBUG-only render harness (docs/RENDER-HARNESS.md): the UI walker that launches the app with
   # -demoHouse, drives the real UI and writes PNGs. Not a dependency of the app and not in the
