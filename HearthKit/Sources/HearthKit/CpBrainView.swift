@@ -11,9 +11,14 @@ public struct CpBrainPhoneView: Codable, Sendable, Equatable {
     public let display: CpSnapshot
     /// When the brain's reading was taken (the card's "Checked" time).
     public let observedAt: Date?
+    /// The brain's time for the state the Live Activity shows (brain 0.3.2): the time its pushes of
+    /// this state carry, so the phone's own update of it is ordered with them. nil from an older brain.
+    public let updatedAt: Date?
 
-    public init(state: CpState, display: CpSnapshot, observedAt: Date?, version: Int = Self.supportedVersion) {
+    public init(state: CpState, display: CpSnapshot, observedAt: Date?, updatedAt: Date? = nil,
+                version: Int = Self.supportedVersion) {
         self.version = version; self.state = state; self.display = display; self.observedAt = observedAt
+        self.updatedAt = updatedAt
     }
 }
 
@@ -176,23 +181,35 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
     /// The brain's accept mode setting from the snapshot; nil in older cached records or when the
     /// snapshot has no account settings.
     public let acceptMode: CpAcceptMode?
+    /// The brain's time for the state the Live Activity shows (`CpBrainPhoneView.updatedAt`), the
+    /// Live Activity's order and ActivityKit timestamp. nil from a brain before 0.3.2, and in a
+    /// record written before it was read.
+    public let liveUpdatedAt: Date?
+
+    /// The brain time the phone's own Live Activity update of this answer carries (its order, and
+    /// ActivityKit's `timestamp`): the brain's time for the state (0.3.2), else, from an older
+    /// brain, the answer's own time. That is no earlier than the state it shows and on the brain's
+    /// clock, the clock 0.3.1 stamps its pushes with at sending, so a push of a newer state still
+    /// wins, and one sent before this answer no longer loses to the phone's own now.
+    public var liveStateTime: Date { liveUpdatedAt ?? brainNow }
 
     public init(scope: String, brainNow: Date, state: CpState?, display: CpSnapshot, observedAt: Date? = nil,
                 requestedAt: Date, receivedAt: Date, failedAt: Date? = nil, target: HaBrainTarget? = nil,
                 plugsCheckedAt: Date? = nil, canStop: Bool? = nil, stopTarget: HaBrainStopTarget? = nil,
-                acceptMode: CpAcceptMode? = nil) {
+                acceptMode: CpAcceptMode? = nil, liveUpdatedAt: Date? = nil) {
         version = Self.currentVersion
         self.scope = scope; self.brainNow = brainNow; self.state = state; self.display = display
         self.observedAt = observedAt; self.requestedAt = requestedAt; self.receivedAt = receivedAt
         self.failedAt = failedAt; self.target = target; self.plugsCheckedAt = plugsCheckedAt; self.canStop = canStop
         self.stopTarget = stopTarget; self.acceptMode = acceptMode
+        self.liveUpdatedAt = liveUpdatedAt
     }
 
     func failed(at date: Date) -> CpBrainViewRecord {
         CpBrainViewRecord(scope: scope, brainNow: brainNow, state: state, display: display, observedAt: observedAt,
                           requestedAt: requestedAt, receivedAt: receivedAt, failedAt: date, target: target,
                           plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
-                          acceptMode: acceptMode)
+                          acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt)
     }
 
     /// When the widget should next ask: just past the view's deadline when one is coming, the

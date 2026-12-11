@@ -71,9 +71,12 @@ public struct RunRecord: Codable, Sendable, Equatable {
     /// Android's run lifecycle fields (`RunTrack`, followed by `cpTrackPhase`). A file from before
     /// 0.2.16 has none: the next reading records the phase.
     public let track: RunTrack
+    /// The Live Activity's latest brain time when it ran ahead of the clock (`LiveRevision`, 0.3.2):
+    /// after a restart the next time is later than it. A file from before has none.
+    public let liveStampedAt: Date?
 
     public init(run: CpRun, startedAt: Date, source: String, device: String?, answered: [AnsweredOffer] = [],
-                deviceId: String? = nil, track: RunTrack = RunTrack()) {
+                deviceId: String? = nil, track: RunTrack = RunTrack(), liveStampedAt: Date? = nil) {
         runWire = cpRunToWire(run)
         self.startedAt = startedAt
         self.source = source
@@ -81,24 +84,31 @@ public struct RunRecord: Codable, Sendable, Equatable {
         self.answered = Array(answered.suffix(AnsweredOffer.limit))
         self.deviceId = deviceId
         self.track = track
+        self.liveStampedAt = liveStampedAt
+    }
+
+    /// The same run with `liveStampedAt` kept.
+    func with(liveStampedAt: Date?) -> RunRecord {
+        RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered,
+                  deviceId: deviceId, track: track, liveStampedAt: liveStampedAt)
     }
 
     /// The same run with `run` as its engine run.
     func with(run: CpRun) -> RunRecord {
         RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered,
-                  deviceId: deviceId, track: track)
+                  deviceId: deviceId, track: track, liveStampedAt: liveStampedAt)
     }
 
     /// The same run with `track` as its lifecycle.
     func with(track: RunTrack) -> RunRecord {
         RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered,
-                  deviceId: deviceId, track: track)
+                  deviceId: deviceId, track: track, liveStampedAt: liveStampedAt)
     }
 
     /// The same run with `offer` answered too.
     func answering(_ offer: AnsweredOffer) -> RunRecord {
         RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered + [offer],
-                  deviceId: deviceId, track: track)
+                  deviceId: deviceId, track: track, liveStampedAt: liveStampedAt)
     }
 
     /// The same run without the newest `offer` (a step that, after all, sent nothing).
@@ -106,19 +116,19 @@ public struct RunRecord: Codable, Sendable, Equatable {
         var kept = answered
         if let index = kept.lastIndex(of: offer) { kept.remove(at: index) }
         return RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: kept,
-                         deviceId: deviceId, track: track)
+                         deviceId: deviceId, track: track, liveStampedAt: liveStampedAt)
     }
 
     /// The same run, given to the phone `deviceId` (a run started off the phone), its source kept.
     func tied(to deviceId: String) -> RunRecord {
         RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered,
-                  deviceId: deviceId, track: track)
+                  deviceId: deviceId, track: track, liveStampedAt: liveStampedAt)
     }
 
     /// The same run, now the phone `deviceId`'s (a Join from another phone took it over).
     func taken(by deviceId: String) -> RunRecord {
         RunRecord(run: run, startedAt: startedAt, source: BrainRequestSource.iphone.rawValue, device: device,
-                  answered: answered, deviceId: deviceId, track: track)
+                  answered: answered, deviceId: deviceId, track: track, liveStampedAt: liveStampedAt)
     }
 
     /// Whether `action` was already sent for an offer that may be `identity`.
@@ -143,7 +153,9 @@ public struct RunRecord: Codable, Sendable, Equatable {
         return nil
     }
 
-    private enum CodingKeys: String, CodingKey { case version, runWire, startedAt, source, device, answered, deviceId, track }
+    private enum CodingKeys: String, CodingKey {
+        case version, runWire, startedAt, source, device, answered, deviceId, track, liveStampedAt
+    }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -158,6 +170,8 @@ public struct RunRecord: Codable, Sendable, Equatable {
         deviceId = try c.decodeIfPresent(String.self, forKey: .deviceId)
         // A file from before 0.2.16 has no lifecycle.
         track = try c.decodeIfPresent(RunTrack.self, forKey: .track) ?? RunTrack()
+        // A file from before 0.3.2 has no Live Activity time.
+        liveStampedAt = try c.decodeIfPresent(Date.self, forKey: .liveStampedAt)
         if let problem { throw KeptFileError(description: problem) }
     }
 
@@ -171,6 +185,7 @@ public struct RunRecord: Codable, Sendable, Equatable {
         try c.encode(answered, forKey: .answered)
         try c.encodeExplicitly(deviceId, forKey: .deviceId)
         try c.encode(track, forKey: .track)
+        try c.encodeIfPresent(liveStampedAt, forKey: .liveStampedAt)
     }
 }
 

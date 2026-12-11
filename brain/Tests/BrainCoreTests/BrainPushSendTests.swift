@@ -56,7 +56,7 @@ import Testing
         #expect(push.aps["stale-date"] as? Int == Int(Self.offer.deadline!.timeIntervalSince1970))
     }
 
-    @Test func anUndatedStateGoesStaleFifteenMinutesAfterThePush() async throws {
+    @Test func anUndatedStateGoesStaleThirtyMinutesAfterThePush() async throws {
         let h = try await Self.ready(Self.phone)
         defer { h.cleanup() }
         await h.center.enqueue(.liveUpdate(Self.inLine, alert: nil, urgent: false), for: PushFixtures.deviceA)
@@ -64,7 +64,7 @@ import Testing
 
         let push = try #require(h.apns.sent.first)
         #expect(push.priority == "5")
-        #expect(push.aps["stale-date"] as? Int == Int(t0.timeIntervalSince1970) + 15 * 60)
+        #expect(push.aps["stale-date"] as? Int == Int(t0.timeIntervalSince1970) + 30 * 60)
         #expect(push.aps["timestamp"] as? Int == Int(t0.timeIntervalSince1970))
     }
 

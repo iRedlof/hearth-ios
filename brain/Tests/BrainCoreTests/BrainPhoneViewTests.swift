@@ -18,7 +18,7 @@ import Testing
         let served = try await S.serve(phase)
         let phone = try S.decode(JSONSerialization.data(withJSONObject: served.phone))
         #expect(phone.version == BrainPhoneView.version)
-        #expect(Set(served.phone.keys) == ["version", "state", "display", "observedAt"])
+        #expect(Set(served.phone.keys) == ["version", "state", "display", "observedAt", "updatedAt"])
         #expect(phone.observedAt == served.observedAt)
         let stationsRead = try S.stationsRead(phase)
         let app = try S.iPhonePath(phase, location: served.location, stationsRead: stationsRead, at: served.observedAt)

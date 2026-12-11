@@ -6,7 +6,7 @@ import HearthCore
 /// the phone's tokens at send time, so a token dropped meanwhile is never used.
 enum PushMessage: Sendable, Equatable {
     /// A Live Activity content update; `alert` lights the screen (an offer), `urgent` is
-    /// priority 10 (a phase change), else 5.
+    /// priority 10 (anything the owner sees changed), else 5 (only the "Checked" time moved).
     case liveUpdate(CpLiveContent, alert: CpAlertContent?, urgent: Bool)
     /// Push-to-start, for a run the phone did not start.
     case liveStart(CpLiveContent, accountName: String?)
@@ -60,13 +60,13 @@ enum PushMessage: Sendable, Equatable {
             let notification = APNSLiveActivityNotification(
                 expiration: liveExpiry, priority: urgent || alert != nil ? .immediately : .consideringDevicePower,
                 appID: PushPolicy.app, contentState: content, event: .update,
-                alert: alert.map(Self.liveAlert), timestamp: seconds,
+                alert: alert.map(Self.liveAlert), timestamp: Self.timestamp(content, at: now),
                 staleDate: Self.staleDate(content, at: now))
             try await client.sendLiveActivityNotification(notification, deviceToken: token)
         case let .liveStart(content, accountName):
             let notification = APNSStartLiveActivityNotification(
                 expiration: liveExpiry, priority: .immediately, appID: PushPolicy.app, contentState: content,
-                timestamp: seconds, staleDate: Self.staleDate(content, at: now),
+                timestamp: Self.timestamp(content, at: now), staleDate: Self.staleDate(content, at: now),
                 attributes: LiveActivityAttributesWire(accountName: accountName),
                 attributesType: PushPolicy.attributesType,
                 alert: APNSAlertNotificationContent(title: .raw(content.word), body: .raw(content.site)),
@@ -75,7 +75,7 @@ enum PushMessage: Sendable, Equatable {
         case let .liveEnd(content, dismissNow):
             let notification = APNSLiveActivityNotification(
                 expiration: liveExpiry, priority: .immediately, appID: PushPolicy.app, contentState: content,
-                event: .end, timestamp: seconds, dismissalDate: dismissNow ? .immediately : .none)
+                event: .end, timestamp: Self.timestamp(content, at: now), dismissalDate: dismissNow ? .immediately : .none)
             try await client.sendLiveActivityNotification(notification, deviceToken: token)
         case let .alert(content, timeSensitive):
             let notification = APNSAlertNotification(
@@ -92,9 +92,19 @@ enum PushMessage: Sendable, Equatable {
         APNSAlertNotificationContent(title: .raw(content.title), body: .raw(content.body), sound: .default)
     }
 
-    /// The content's own stale date (an offer's deadline), else `staleAfter` from now.
+    /// ActivityKit's `timestamp`: the brain's time for the state the content shows
+    /// (`CpLiveContent.updatedAt`, `LiveRevision`), not the moment it is sent. The phone stamps its
+    /// own updates of a state with the same time, so ActivityKit keeps whichever state is newer
+    /// whatever order they arrive in (2026-12-11: a send-time stamp lost to the phone's local
+    /// update of the older state made a second later). Content with no brain time: now.
+    static func timestamp(_ content: CpLiveContent, at now: Date) -> Int {
+        Int((content.activityTimestamp ?? now).timeIntervalSince1970.rounded(.down))
+    }
+
+    /// The content's stale date as the phone sets it too (`activityStaleDate`: an offer's deadline,
+    /// else 30 minutes after the brain's time for the state), else `staleAfter` from now.
     static func staleDate(_ content: CpLiveContent, at now: Date) -> Int {
-        Int((content.staleDate ?? now + PushPolicy.staleAfter).timeIntervalSince1970)
+        Int((content.activityStaleDate ?? now + PushPolicy.staleAfter).timeIntervalSince1970)
     }
 
     /// The same alert replacing any earlier one with its id on the phone (`cp.offer`, ...).

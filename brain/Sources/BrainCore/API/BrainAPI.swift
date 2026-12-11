@@ -71,7 +71,7 @@ public enum BrainAPIPolicy {
 ///   that is changed only by its logged commands. Before boot, 503 `{"error":"brain starting"}`.
 ///   Each change, and each refused body, is a `saveSettings` request row.
 /// - `POST /v1/push/register` `{deviceId, environment, scope, alertToken?, pushToStartToken?,
-///   activityTokens?}`: the phone's whole push state (Phase 3b), 204. Ids and tokens are taken in
+///   activityTokens?, activityStartedAt?}`: the phone's whole push state (Phase 3b; the start, 0.3.2), 204. Ids and tokens are taken in
 ///   any case and kept in lowercase; no tokens at all forgets the phone. A bad field is 400 naming
 ///   the rule only.
 /// - `PUT /v1/push/key` `{keyId, teamId, key}` keeps the owner's APNs key and answers 200

@@ -71,19 +71,28 @@ extension AccountRuntime {
         guard let record = runRecord, session.isLive, let device = await runPushDevice(record) else { return }
         await applyPushOutcomes()
         let now = clock.now()
+        // A new activity token (the phone replaced its activity, or the one started by push sent its
+        // token) has been sent nothing yet: it gets the state now, not at the next change. Any
+        // activity this run has not pushed to yet gets a new brain time (`LiveRevision.bump`):
+        // ActivityKit stamps the phone's own start with the phone's clock, and drops a push older
+        // than that as obsolete.
+        let freshActivity = !device.activityTokens.isEmpty && device.activityTokens != pushTrack.shownTokens
+        let newToken = pushTrack.shown != nil && freshActivity
         guard let view = phoneView(at: now) else { return }
         let pending = pushTrack.offerAlert
         pushTrack.offerAlert = nil
         let origin = liveOrigin(scope: device.scope)
         var action = cpLiveDecide(view.state, origin: origin, current: pushTrack.shown,
-                                  canStart: true, offerAlert: pending != nil, checkedAt: view.observedAt)
-        // A new activity token (the phone replaced its activity, or the one started by push sent its
-        // token) has been sent nothing yet: it gets the state now, not at the next change.
-        let newToken = pushTrack.shown != nil && !device.activityTokens.isEmpty
-            && device.activityTokens != pushTrack.shownTokens
+                                  canStart: true, offerAlert: pending != nil, checkedAt: view.observedAt,
+                                  updatedAt: view.updatedAt)
         if newToken, action == .none,
-           let content = cpLiveContent(view.state, origin: origin, checkedAt: view.observedAt) {
+           let content = cpLiveContent(view.state, origin: origin, checkedAt: view.observedAt, updatedAt: view.updatedAt) {
             action = .update(content, alert: false)
+        }
+        // A new activity, and any push that carries an alert, get a new time: an alert equal to the
+        // phone's own update of the same state could be dropped as obsolete, and the offer with it.
+        if freshActivity || Self.carriesAlert(action) {
+            action = restamped(action, at: now, after: freshActivity ? device.activityStartedAt : nil)
         }
         var carried = false
         switch action {
@@ -101,7 +110,10 @@ extension AccountRuntime {
         case .update(let content, let alert):
             guard !device.activityTokens.isEmpty, alert || newToken || !onlyCheckedChanged(content, at: now) else { break }
             carried = alert
-            let urgent = alert || newToken || content.phase != pushTrack.shown?.phase
+            // Priority 10 for anything the owner sees change (the place in line, Auto, a snooze
+            // left, a phase); 5 only when the "Checked" time alone moved, which can wait for the
+            // device (Apple: mix 5 and 10; Info.plist asks for the frequent-updates budget).
+            let urgent = alert || newToken || !onlyCheckedDiffers(content)
             await send(.liveUpdate(content, alert: alert ? pending : nil, urgent: urgent), to: device, showing: content,
                  at: now)
         case .end(let final):
@@ -112,6 +124,21 @@ extension AccountRuntime {
         }
         // An offer the activity could not carry is never lost: it is the alert push.
         if let pending, !carried { await tell(.alert(pending, timeSensitive: true), device.deviceId) }
+        await keepLiveStamp(record, at: now)
+    }
+
+    /// The Live Activity's time, kept in run.json when it runs ahead of the clock (a bump, or two
+    /// states in one second), so a restart never reuses it (`LiveRevision.restore`). A time at or
+    /// behind the clock needs no keeping: the clock after a restart is later.
+    private func keepLiveStamp(_ record: RunRecord, at now: Date) async {
+        guard let at = liveRevision.at, at.timeIntervalSince1970 > now.timeIntervalSince1970.rounded(.down),
+              at != record.liveStampedAt else { return }
+        _ = await keepRecord(started: record.startedAt) { $0.with(liveStampedAt: at) }
+    }
+
+    static func carriesAlert(_ action: CpLiveAction) -> Bool {
+        if case .update(_, alert: true) = action { return true }
+        return false
     }
 
     /// The run is ending: one `end` for the activity this run pushed to. The Complete card stays a
@@ -120,7 +147,9 @@ extension AccountRuntime {
         guard let record = runRecord, let device = await runPushDevice(record) else { return }
         defer { pushTrack = PushTrack() }
         guard !device.activityTokens.isEmpty, !pushTrack.endSent else { return }
-        let latest = phoneView(at: clock.now()).flatMap { cpLiveContent($0.state, checkedAt: $0.observedAt) }
+        let latest = phoneView(at: clock.now()).flatMap {
+            cpLiveContent($0.state, checkedAt: $0.observedAt, updatedAt: $0.updatedAt)
+        }
         let final = [latest, pushTrack.shown].compactMap { $0 }.first { $0.phase == .done }
         guard let content = final ?? pushTrack.shown ?? latest else { return }
         await sendEnd(content, dismissNow: final == nil, to: device.deviceId)
@@ -172,7 +201,7 @@ extension AccountRuntime {
         let id = installId.lowercased()
         var ending: CpLiveContent?
         if let record = runRecord, (pushTrack.device ?? record.deviceId) == id {
-            if !pushTrack.endSent { ending = pushTrack.shown }
+            if !pushTrack.endSent { ending = pushTrack.shown.map { endingContent($0) } }
             pushTrack = PushTrack(run: record.startedAt)
         }
         await pushes.forgetDevice(id, ending: ending)
@@ -246,6 +275,8 @@ extension AccountRuntime {
             guard outcome.ticket.run == pushTrack.run, outcome.ticket.generation == pushTrack.generation else { continue }
             pushTrack.shown = nil
             pushTrack.shownAt = nil
+            // Nothing reached the activity: the next push is its first again, with a new time.
+            pushTrack.shownTokens = []
             if outcome.kind == PushMessage.startKind { pushTrack.startSent = false }
         }
     }
@@ -254,7 +285,30 @@ extension AccountRuntime {
     private func sendEnd(_ content: CpLiveContent, dismissNow: Bool, to deviceId: String) async {
         guard !pushTrack.endSent else { return }
         pushTrack.endSent = true
-        await tell(.liveEnd(content, dismissNow: dismissNow), deviceId)
+        await tell(.liveEnd(endingContent(content), dismissNow: dismissNow), deviceId)
+    }
+
+    /// The update or start for an activity this run has not pushed to, or one with an alert, with
+    /// a new brain time (later than the phone's start of it, `startedAt`, when known).
+    private func restamped(_ action: CpLiveAction, at now: Date, after startedAt: Date?) -> CpLiveAction {
+        func stamped(_ content: CpLiveContent) -> CpLiveContent {
+            var copy = content
+            copy.updatedAt = liveRevision.bump(at: now, after: startedAt)
+            return copy
+        }
+        switch action {
+        case .start(let content): return .start(stamped(content))
+        case .update(let content, let alert): return .update(stamped(content), alert: alert)
+        case .none, .end: return action
+        }
+    }
+
+    /// The content an `end` leaves, with a new brain time: later than every update before it, so
+    /// ActivityKit never drops the end as older than what the phone last showed.
+    private func endingContent(_ content: CpLiveContent) -> CpLiveContent {
+        var ending = content
+        ending.updatedAt = endStamp(at: clock.now())
+        return ending
     }
 
     /// Queues `message` for the run's phone.
@@ -275,10 +329,15 @@ extension AccountRuntime {
 
     /// Only the "Checked" time differs from what was pushed, and the last push is recent.
     private func onlyCheckedChanged(_ content: CpLiveContent, at now: Date) -> Bool {
+        let recent = pushTrack.shownAt.map { now.timeIntervalSince($0) < PushPolicy.refreshAfter } ?? false
+        return onlyCheckedDiffers(content) && recent
+    }
+
+    /// What the owner sees is what was pushed, apart from the "Checked" time (and the brain time).
+    private func onlyCheckedDiffers(_ content: CpLiveContent) -> Bool {
         guard var shown = pushTrack.shown else { return false }
         shown.checkedAt = content.checkedAt
-        let recent = pushTrack.shownAt.map { now.timeIntervalSince($0) < PushPolicy.refreshAfter } ?? false
-        return shown == content && recent
+        return shown.showsSame(as: content)
     }
 
     /// Queues a Live Activity update or start, with a ticket for its result

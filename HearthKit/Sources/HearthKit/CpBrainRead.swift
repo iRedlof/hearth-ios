@@ -80,18 +80,18 @@ public enum CpBrainRead {
         let acceptMode = CpBrainSnapshotRead(json: data).account?.acceptMode
         func record(_ now: Date, _ state: CpState?, _ display: CpSnapshot, _ observedAt: Date? = nil,
                     target: HaBrainTarget? = nil, canStop: Bool? = nil,
-                    stopTarget: HaBrainStopTarget? = nil) -> CpBrainViewRecord {
+                    stopTarget: HaBrainStopTarget? = nil, liveUpdatedAt: Date? = nil) -> CpBrainViewRecord {
             CpBrainViewRecord(scope: scope, brainNow: now, state: state, display: display, observedAt: observedAt,
                               requestedAt: requestedAt, receivedAt: receivedAt, target: target,
                               plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
-                              acceptMode: acceptMode)
+                              acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt)
         }
         let answer: CpBrainViewRecord
         switch CpBrainViewDecoder.decode(data) {
         case .view(let now, let view):
             answer = record(now, view.state, CpBrainNotice.card(for: view, checkedAt: receivedAt), view.observedAt,
                             target: CpBrainViewDecoder.target(data), canStop: CpBrainViewDecoder.canStop(data),
-                            stopTarget: HaBrainStopTarget(snapshot: data))
+                            stopTarget: HaBrainStopTarget(snapshot: data), liveUpdatedAt: view.updatedAt)
         case .notReadYet(let now):
             answer = record(now, nil, CpBrainNotice.notReadYet(from: last, checkedAt: receivedAt))
         case .unsupportedVersion(let now):

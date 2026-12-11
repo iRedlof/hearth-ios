@@ -75,6 +75,32 @@ import Testing
         #expect(await h.runtime.runtime.pushes.status.devices == 0)
     }
 
+    /// Brain 0.3.2: the phone's start of its activity, seconds since 1970 by its clock.
+    @Test func registerKeepsTheActivitysStart() async throws {
+        let h = try await APIHarness.make()
+        defer { h.cleanup() }
+        let started = t0.timeIntervalSince1970 - 3.5
+        let (status, text) = try await Self.send(h, "/v1/push/register", .post,
+                                                 Self.registration(["activityStartedAt": started]))
+        #expect(status == .noContent, "\(text)")
+        let device = try #require(await h.runtime.runtime.pushes.device(PushFixtures.deviceA))
+        #expect(device.activityStartedAt == Date(timeIntervalSince1970: started))
+        // Without an activity it means nothing.
+        _ = try await Self.send(h, "/v1/push/register", .post,
+                                Self.registration(["activityStartedAt": started, "activityTokens": []]))
+        #expect(await h.runtime.runtime.pushes.device(PushFixtures.deviceA)?.activityStartedAt == nil)
+    }
+
+    @Test(arguments: ["soon", true, -1.0, 99_999_999_999.0] as [any Sendable])
+    func registerRefusesABadActivityStart(_ value: any Sendable) async throws {
+        let h = try await APIHarness.make()
+        defer { h.cleanup() }
+        let (status, text) = try await Self.send(h, "/v1/push/register", .post,
+                                                 Self.registration(["activityStartedAt": value]))
+        #expect(status == .badRequest)
+        #expect(text == #"{"error":"activityStartedAt must be seconds since 1970 or null"}"#)
+    }
+
     @Test func registerRefusesAnUnknownKey() async throws {
         let h = try await APIHarness.make()
         defer { h.cleanup() }

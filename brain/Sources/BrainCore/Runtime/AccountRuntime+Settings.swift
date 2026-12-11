@@ -36,6 +36,8 @@ extension AccountRuntime {
         settings = loaded
         if watchOnlyAsked { settings.watchOnly = true }
         runRecord = runLoad.value
+        // The Live Activity's next time is later than any kept before the restart.
+        liveRevision.restore(runLoad.value?.liveStampedAt)
         settingsNewerOnDisk = { if case .newer = settingsLoad { return true }; return false }()
         runNewerOnDisk = { if case .newer = runLoad { return true }; return false }()
         pendingWatchOnlyOn = false

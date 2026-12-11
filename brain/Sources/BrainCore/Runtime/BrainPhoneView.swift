@@ -157,15 +157,32 @@ public struct PlugCounts: Sendable, Equatable {
     }
 }
 
-/// The snapshot's `phone`: `{version, state, display, observedAt}`.
+/// The snapshot's `phone`: `{version, state, display, observedAt, updatedAt}`.
 public struct BrainPhoneView: Sendable, Equatable {
-    /// The shape's version; an app refuses a version it does not know.
+    /// The shape's version; an app refuses a version it does not know. `updatedAt` (0.3.2) is an
+    /// addition an older app ignores, so the version stays 1.
     public static let version = 1
 
     public let state: CpState
     public let display: CpSnapshot
     /// When the reading the view is drawn from was made.
     public let observedAt: Date
+    /// The brain's time for the state the Live Activity content shows (`LiveRevision`); nil only in
+    /// a view not yet stamped (`BrainPhone.view`).
+    public var updatedAt: Date?
+
+    init(state: CpState, display: CpSnapshot, observedAt: Date, updatedAt: Date? = nil) {
+        self.state = state; self.display = display; self.observedAt = observedAt; self.updatedAt = updatedAt
+    }
+
+    /// The Live Activity content of this view, without the keys' origin or a time (what `LiveRevision` orders).
+    var liveContent: CpLiveContent? { cpLiveContent(state, checkedAt: observedAt) }
+
+    func stamped(_ time: Date) -> BrainPhoneView {
+        var copy = self
+        copy.updatedAt = time
+        return copy
+    }
 }
 
 /// The pure half of the phone view: the reads to make, and the mapping.

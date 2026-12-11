@@ -15,12 +15,21 @@ extension AccountRuntime {
     }
 
     /// The phone view now; nil until a map read has been mapped.
+    /// Stamped with the brain's time for the state its Live Activity content shows
+    /// (`liveRevision`): the snapshot and the pushes of one state carry the same `updatedAt`.
     func phoneView(at now: Date) -> BrainPhoneView? {
         let plugs = plugCounts().flatMap { PlugCheckPolicy.shown($0, at: now) ? $0 : nil }
-        return phone.evidence.map {
+        guard let view = phone.evidence.map({
             BrainPhone.view($0, signedIn: session.isLive, email: saved?.email, location: settings.location,
                             autoOn: runRecord?.run.armed ?? false, now: now, plugs: plugs)
-        }
+        }) else { return nil }
+        return view.stamped(liveRevision.stamp(view.liveContent, at: now))
+    }
+
+    /// A new brain time for "nothing shown" (the run's end, a phone that left): an `end` pushed
+    /// with it is later than every update before it, so ActivityKit never drops it as old.
+    func endStamp(at now: Date) -> Date {
+        liveRevision.stamp(nil, at: now)
     }
 
     /// The saved site's last good plug counts (an owner's check or a run's read), with when they

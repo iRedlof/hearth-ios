@@ -29,12 +29,18 @@ public struct CpPushRegistration: Sendable, Equatable {
     public let pushToStartToken: String?
     /// One per Live Activity showing, for its updates and its end.
     public let activityTokens: [String]
+    /// When this phone started the newest of those activities, by its own clock (brain 0.3.2):
+    /// ActivityKit stamps a start with the phone's clock, so the brain's first push to it must be
+    /// later. nil: none the phone started (the brain's by push), or a brain that does not take it
+    /// (the key is then left out: 0.3.1 refuses an unknown key).
+    public let activityStartedAt: Date?
 
     public init(deviceId: String, environment: CpPushEnvironment, scope: String, alertToken: String?,
-                pushToStartToken: String?, activityTokens: [String]) {
+                pushToStartToken: String?, activityTokens: [String], activityStartedAt: Date? = nil) {
         self.deviceId = deviceId; self.environment = environment; self.scope = scope
         self.alertToken = alertToken; self.pushToStartToken = pushToStartToken
         self.activityTokens = Array(activityTokens.prefix(Self.maxActivityTokens))
+        self.activityStartedAt = self.activityTokens.isEmpty ? nil : activityStartedAt
     }
 
     /// No token at all: the brain forgets this phone.
@@ -46,13 +52,15 @@ public struct CpPushRegistration: Sendable, Equatable {
                            pushToStartToken: nil, activityTokens: [])
     }
 
-    /// The JSON body, keys sorted; a missing token is `null`, as the brain reads it.
+    /// The JSON body, keys sorted; a missing token is `null`, as the brain reads it. The start
+    /// time is seconds since 1970, left out when there is none.
     public func body() throws -> Data {
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "deviceId": deviceId, "environment": environment.rawValue, "scope": scope,
             "alertToken": alertToken ?? NSNull(), "pushToStartToken": pushToStartToken ?? NSNull(),
             "activityTokens": activityTokens,
         ]
+        if let activityStartedAt { payload["activityStartedAt"] = activityStartedAt.timeIntervalSince1970 }
         return try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
     }
 }
