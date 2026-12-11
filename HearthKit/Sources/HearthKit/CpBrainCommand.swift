@@ -185,16 +185,18 @@ public struct CpBrainCommandCalls: Sendable {
     /// (`CpPushInstallId`): the phone route's `X-Hearth-Install` and every command's `deviceId`, so
     /// the brain acts on this install's account and pushes a run to the phone that started it.
     /// Both are required, so no path can leave them out (nil install is a deliberate "none").
-    public init(_ client: HaClient, instance: HaBrainInstance, install: String?) {
+    /// `via`: where on the phone the owner sent the commands from (the brain's request row); nil
+    /// sends none.
+    public init(_ client: HaClient, instance: HaBrainInstance, install: String?, via: HaBrainCommandVia? = nil) {
         self.init(send: { word, id, minutes, target in
-            try await client.brainCommand(word, requestId: id, minutes: minutes, target: target, instance: instance,
-                                          install: install)
+            try await client.brainCommand(word, requestId: id, minutes: minutes, target: target, via: via,
+                                          instance: instance, install: install)
         }, snapshotJson: { try await client.brainSnapshotJson(instance, install: install) }, sendStop: { id, stopTarget in
-            try await client.brainCommand("stop", requestId: id, minutes: nil, stopTarget: stopTarget,
+            try await client.brainCommand("stop", requestId: id, minutes: nil, stopTarget: stopTarget, via: via,
                                           instance: instance, install: install)
         }, sendConfirmed: { word, id in
-            try await client.brainCommand(word, requestId: id, minutes: nil, confirmed: true, instance: instance,
-                                          install: install)
+            try await client.brainCommand(word, requestId: id, minutes: nil, confirmed: true, via: via,
+                                          instance: instance, install: install)
         })
     }
 }

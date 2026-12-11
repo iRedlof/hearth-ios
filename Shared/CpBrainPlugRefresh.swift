@@ -16,14 +16,15 @@ enum CpBrainPlugRefresh {
     private static let widgetKind = "com.rohit.hearth.chargepoint"
 
     /// `bumpApp`: also tell the app's Home to read again (not when its own refresh follows).
-    static func ask(_ trigger: CpBrainPlugCheck.Trigger, bumpApp: Bool) async {
+    /// `via`: where the ask came from, for the brain's request row.
+    static func ask(_ trigger: CpBrainPlugCheck.Trigger, bumpApp: Bool, via: HaBrainCommandVia) async {
         #if DEBUG
         if CpSessionStore.fixtureActive || CpSessionStore.demoTransportProvider != nil || CpSessionStore.demoAccountsStored {
             return
         }
         #endif
         // One ask at a time: a second one (launch and foreground together) waits and sends nothing.
-        let asked = await CpBrainPlugAskGate.shared.run { await askNow(trigger, bumpApp: bumpApp) }
+        let asked = await CpBrainPlugAskGate.shared.run { await askNow(trigger, bumpApp: bumpApp, via: via) }
         if !asked { logger.debug("checkPlugs not due") }
     }
 
@@ -39,7 +40,7 @@ enum CpBrainPlugRefresh {
         #endif
         await CpWidgetRefreshKey.run(
             brainMode: CpBrainModeCache.runsChargePoint,
-            askPlugs: { await CpBrainPlugAskGate.shared.run { await askNow(.checkNow, bumpApp: false) } },
+            askPlugs: { await CpBrainPlugAskGate.shared.run { await askNow(.checkNow, bumpApp: false, via: .widget) } },
             read: { _ = await CpBrainViewCache.read() },
             // Runs in the app's process (`CpWidgetRefreshIntent` is a LiveActivityIntent): the
             // widget extension cannot update the app's activity.
@@ -59,7 +60,7 @@ enum CpBrainPlugRefresh {
         _ = await CpBrainForeground.gate.run {
             await CpBrainForeground.run(
                 brainMode: CpBrainModeCache.runsChargePoint,
-                askPlugs: { await CpBrainPlugAskGate.shared.run { await askNow(.foreground, bumpApp: false) } },
+                askPlugs: { await CpBrainPlugAskGate.shared.run { await askNow(.foreground, bumpApp: false, via: .card) } },
                 read: { _ = await CpBrainViewCache.read() },
                 redraw: {
                     await CpLiveActivityController.syncFromStore()
@@ -70,7 +71,7 @@ enum CpBrainPlugRefresh {
     }
 
     /// Reads the stamp, and when due stamps it and asks (`CpBrainPlugCheck.run`).
-    private static func askNow(_ trigger: CpBrainPlugCheck.Trigger, bumpApp: Bool) async -> Bool {
+    private static func askNow(_ trigger: CpBrainPlugCheck.Trigger, bumpApp: Bool, via: HaBrainCommandVia) async -> Bool {
         guard let config = HaConfigStore.context()?.config else { return false }
         let defaults = UserDefaults(suiteName: HaConfigStore.appGroup)
         return await CpBrainPlugCheck.run(
@@ -82,7 +83,7 @@ enum CpBrainPlugRefresh {
                 defaults?.removeObject(forKey: legacyAskedKey)
             },
             send: {
-                let result = await CpBrainPlugCheck.send(calls: CpBrainCommands.calls(config))
+                let result = await CpBrainPlugCheck.send(calls: CpBrainCommands.calls(config, via: via))
                 logger.notice("checkPlugs: \(result == .done ? "done" : "not done", privacy: .public)")
                 return result
             },

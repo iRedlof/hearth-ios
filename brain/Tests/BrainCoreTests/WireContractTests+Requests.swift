@@ -9,6 +9,7 @@ extension WireContractTests {
     static let requestFixtures = [
         "request-phone-link-create", "request-phone-link-pick", "request-account-create", "request-account-patch",
         "request-ip-hold", "request-credentials", "request-phone-settings", "request-phone-watch-only-off",
+        "request-phone-command",
     ]
 
     static func decodes<T: WireBody>(_ type: T.Type, _ json: String) -> Bool {
@@ -86,7 +87,7 @@ extension WireContractTests {
     @Test func watchOnlyOffNeedsConfirmed() throws {
         let body = try Self.roundTrips(PhoneWatchOnlyOffRequest.self, "request-phone-watch-only-off")
         #expect(body == PhoneWatchOnlyOffRequest(
-            requestId: try #require(UUID(uuidString: "00000000-0000-4000-8000-000000000001"))))
+            requestId: try #require(UUID(uuidString: "00000000-0000-4000-8000-000000000001")), via: .settings))
         let base = #""command":"watchOnlyOff","requestId":"00000000-0000-4000-8000-000000000001","source":"iphone""#
         #expect(Self.decodes(PhoneWatchOnlyOffRequest.self, "{\(base),\"confirmed\":true}"))
         for refused in ["{\(base)}", "{\(base),\"confirmed\":false}", "{\(base),\"confirmed\":\"true\"}",
@@ -97,6 +98,22 @@ extension WireContractTests {
         #expect(!Self.decodes(PhoneWatchOnlyOffRequest.self, "{\(otherCommand),\"confirmed\":true}"))
         let dashboard = base.replacingOccurrences(of: "iphone", with: "dashboard")
         #expect(!Self.decodes(PhoneWatchOnlyOffRequest.self, "{\(dashboard),\"confirmed\":true}"))
+        // `via` (0.3.2) is optional; a word outside the fixed set is dropped, never refused.
+        let noVia = try PhoneWatchOnlyOffRequest.decoded(from: Data("{\(base),\"confirmed\":true}".utf8))
+        #expect(noVia.via == nil)
+        let unknown = try PhoneWatchOnlyOffRequest.decoded(
+            from: Data("{\(base),\"confirmed\":true,\"via\":\"fridge\"}".utf8))
+        #expect(unknown.via == nil)
+    }
+
+    /// A phone command names where on the phone it came from (`via`, 0.3.2); the iPhone's
+    /// `HaBrain.commandBody` sends exactly this body (HaBrainAccountTests).
+    @Test func aPhoneCommandCarriesItsVia() throws {
+        let object = try #require(try JSONSerialization.jsonObject(with: Self.fixture("request-phone-command"))
+            as? [String: Any])
+        let command = try #require(try APIInput.command(object: object).get().command)
+        #expect(command.kind == .join && command.source == .iphone && command.via == .card)
+        #expect(command.requestId == UUID(uuidString: "00000000-0000-4000-8000-000000000002"))
     }
 
     @Test func watchOnlyOffWritesALowercaseRequestId() throws {

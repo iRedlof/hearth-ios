@@ -36,7 +36,7 @@ extension AccountRuntime {
     public func acceptCommand(_ command: BrainCommand) async throws -> Bool {
         let fresh = try await store.receive(id: command.requestId, source: command.source.rawValue,
                                             command: command.kind.rawValue,
-                                            label: "Received from \(command.source.title)", at: clock.now())
+                                            label: command.receivedLabel, at: clock.now())
         if fresh { ownerCommandReceived(command) }
         if fresh, let phone = Self.phoneId(command) { await pushes.noteCommand(from: phone) }
         return fresh

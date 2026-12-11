@@ -363,7 +363,8 @@ import FoundationNetworking
         let requestId = "00000000-0000-4000-8000-000000000001"
         let replies = BrainReplies([.status(202, #"{"requestId":"\#(requestId)"}"#)])
         let reply = try await Self.client(replies).brainCommand("watchOnlyOff", requestId: requestId, minutes: nil,
-                                                        confirmed: true, instance: .sandbox, install: Self.install)
+                                                        confirmed: true, via: .settings, instance: .sandbox,
+                                                        install: Self.install)
         #expect(reply == .accepted(requestId: requestId))
         let sent = await replies.sent
         let sentBody = try #require(sent.first?.httpBody)
@@ -372,5 +373,32 @@ import FoundationNetworking
         let data = try JSONSerialization.data(withJSONObject: body)
         #expect(try Self.canonical(data) == Self.canonical(Self.fixture("request-phone-watch-only-off")))
         #expect(sent.first?.url?.path == "/api/hearth_brain/sandbox/phone/command")
+    }
+
+    // MARK: - Where on the phone a command came from (`via`, brain 0.3.2)
+
+    @Test func aCommandNamesWhereOnThePhoneItCameFrom() async throws {
+        let requestId = "00000000-0000-4000-8000-000000000002"
+        let replies = BrainReplies([.status(202, #"{"requestId":"\#(requestId)"}"#)])
+        _ = try await Self.client(replies).brainCommand("join", requestId: requestId, minutes: nil, via: .card,
+                                                        instance: .sandbox, install: Self.install)
+        let sentBody = try #require(await replies.sent.first?.httpBody)
+        var body = try #require(try JSONSerialization.jsonObject(with: sentBody) as? [String: Any])
+        #expect(body.removeValue(forKey: "deviceId") as? String == Self.install)
+        let data = try JSONSerialization.data(withJSONObject: body)
+        #expect(try Self.canonical(data) == Self.canonical(Self.fixture("request-phone-command")))
+    }
+
+    @Test func theOriginsAreTheBrainsFixedSet() {
+        #expect(HaBrainCommandVia.allCases.map(\.rawValue)
+            == ["settings", "card", "widget", "liveActivity", "commute", "intent"])
+    }
+
+    @Test func aCommandWithNoOriginSendsNone() throws {
+        let (_, body) = try HaClient.commandBody("join", requestId: "00000000-0000-4000-8000-000000000002",
+                                                 minutes: nil, target: nil, stopTarget: nil, deviceId: nil,
+                                                 confirmed: false, via: nil)
+        let object = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(object["via"] == nil)
     }
 }

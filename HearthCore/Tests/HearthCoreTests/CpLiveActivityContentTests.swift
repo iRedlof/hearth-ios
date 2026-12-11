@@ -70,6 +70,16 @@ final class CpLiveActivityContentTests: XCTestCase {
         XCTAssertTrue(c.keys.isEmpty)
     }
 
+    func testTheSnoozedIslandLineNamesTheSnoozesLeftBesidePlaceKept() throws {
+        XCTAssertEqual(try XCTUnwrap(cpLiveContent(state("PASS", snoozes: 0))).snoozedIslandLine,
+                       "0 snoozes left · Place kept")
+        XCTAssertEqual(try XCTUnwrap(cpLiveContent(state("PASS", snoozes: 1))).snoozedIslandLine,
+                       "1 snooze left · Place kept")
+        XCTAssertNil(try XCTUnwrap(cpLiveContent(state("PASS", snoozes: nil))).snoozedIslandLine,
+                     "an unknown count is left out, not guessed")
+        XCTAssertNil(try XCTUnwrap(cpLiveContent(state("PENDING_PLUG_IN", snoozes: 0))).snoozedIslandLine)
+    }
+
     func testInLineShowsThePlace() throws {
         let c = try XCTUnwrap(cpLiveContent(state("WAITING")))
         XCTAssertEqual(c.phase, .inLine)

@@ -16,6 +16,27 @@ public enum BrainRequestSource: String, Sendable, CaseIterable {
     }
 }
 
+/// Where on the phone an `iphone` command was sent from (`via`, 0.3.2), for its request row:
+/// "Received from iPhone (Settings)". A fixed set: any other word is dropped, never refused, so a
+/// newer phone's word cannot fail a command.
+public enum BrainCommandVia: String, Sendable, Equatable, CaseIterable {
+    case settings, card, widget, liveActivity, commute, intent
+
+    var title: String {
+        switch self {
+        case .settings: "Settings"
+        case .card: "Card"
+        case .widget: "Widget"
+        case .liveActivity: "Live Activity"
+        case .commute: "Commute"
+        case .intent: "Shortcut"
+        }
+    }
+
+    /// The phone's `via` value; nil for anything outside the set (or not a string).
+    static func from(_ raw: Any?) -> BrainCommandVia? { (raw as? String).flatMap(BrainCommandVia.init(rawValue:)) }
+}
+
 // The owner's entries: "Sign in now", saving and forgetting the credentials.
 extension AccountRuntime {
     /// The alert while credentials saved by the owner cannot be read back.

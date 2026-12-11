@@ -104,10 +104,13 @@ public struct PhoneWatchOnlyOffRequest: Codable, Sendable, Equatable, WireBody {
     public let requestId: UUID
     /// The sending phone; nil when left out or null.
     public let deviceId: UUID?
+    /// Where on the phone (0.3.2); nil when left out or not one of the set (dropped, not refused).
+    public let via: BrainCommandVia?
 
-    public init(requestId: UUID, deviceId: UUID? = nil) {
+    public init(requestId: UUID, deviceId: UUID? = nil, via: BrainCommandVia? = nil) {
         self.requestId = requestId
         self.deviceId = deviceId
+        self.via = via
     }
 
     /// Whether the body's `deviceId`, when it names one, is the header's install.
@@ -115,7 +118,9 @@ public struct PhoneWatchOnlyOffRequest: Codable, Sendable, Equatable, WireBody {
         deviceId.map { $0 == installId } ?? true
     }
 
-    private enum CodingKeys: String, CodingKey { case command, source, requestId, minutes, target, deviceId, confirmed }
+    private enum CodingKeys: String, CodingKey {
+        case command, source, requestId, minutes, target, deviceId, confirmed, via
+    }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -141,6 +146,7 @@ public struct PhoneWatchOnlyOffRequest: Codable, Sendable, Equatable, WireBody {
         }
         guard c.lenient(Bool.self, .confirmed) == true else { throw WireBodyRefusal(Self.confirmRule) }
         self.requestId = requestId
+        via = c.lenient(String.self, .via).flatMap(BrainCommandVia.init(rawValue:))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -150,5 +156,6 @@ public struct PhoneWatchOnlyOffRequest: Codable, Sendable, Equatable, WireBody {
         try c.encode(requestId.uuidString.lowercased(), forKey: .requestId)
         try c.encodeIfPresent(deviceId?.uuidString.lowercased(), forKey: .deviceId)
         try c.encode(true, forKey: .confirmed)
+        try c.encodeIfPresent(via?.rawValue, forKey: .via)
     }
 }

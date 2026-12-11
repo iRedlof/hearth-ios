@@ -272,7 +272,8 @@ public struct CpStoreSnapshot: Sendable, Equatable {
         get throws {
             cpViewState(reading: reading?.provider, signedIn: session.isSignedIn,
                         hasCredential: session.hasCredential, expired: session.expired,
-                        joinExpired: session.joinExpired, location: location, autoOn: run.armed)
+                        joinExpired: session.joinExpired, location: location, autoOn: run.armed,
+                        passSpent: run.snoozeUsed)
         }
     }
 

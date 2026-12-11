@@ -21,7 +21,8 @@ extension AccountRuntime {
         let plugs = plugCounts().flatMap { PlugCheckPolicy.shown($0, at: now) ? $0 : nil }
         guard let view = phone.evidence.map({
             BrainPhone.view($0, signedIn: session.isLive, email: saved?.email, location: settings.location,
-                            autoOn: runRecord?.run.armed ?? false, now: now, plugs: plugs)
+                            autoOn: runRecord?.run.armed ?? false, passSpent: runRecord?.run.snoozeUsed ?? false,
+                            now: now, plugs: plugs)
         }) else { return nil }
         return view.stamped(liveRevision.stamp(view.liveContent, at: now))
     }

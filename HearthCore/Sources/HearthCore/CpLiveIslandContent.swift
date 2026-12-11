@@ -14,7 +14,8 @@ public extension CpLiveContent {
         switch phase {
         case .inLine: return goToLabel
         case .charging: return unitLine ?? word
-        case .snoozed: return [unitLine, noteLine].compactMap { $0 }.joined(separator: " · ")
+        // The snoozes left beside "Place kept" once known ("0 snoozes left · Place kept").
+        case .snoozed: return snoozedIslandLine ?? [unitLine, noteLine].compactMap { $0 }.joined(separator: " · ")
         case .offer, .held: return [unitLine, railByLine, noteLine].compactMap { $0 }.joined(separator: " · ")
         case .done: return [unitLine, railByLine].compactMap { $0 }.joined(separator: " · ")
         }

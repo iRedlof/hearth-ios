@@ -18,7 +18,8 @@ struct CpJoinIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        await CpWidgetOperation.perform("join", origin: origin)
+        // On no surface of its own (the ownership harness's): an App Intent run as such.
+        await CpWidgetOperation.perform("join", origin: origin, via: .intent)
         return .result()
     }
 }

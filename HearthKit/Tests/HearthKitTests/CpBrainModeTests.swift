@@ -380,6 +380,25 @@ final class CpBrainAccountControlTests: XCTestCase {
         XCTAssertEqual(command["source"] as? String, "iphone")
     }
 
+    /// Every call names where on the phone it was sent from (`via`, brain 0.3.2): the brain's
+    /// request row then reads "Received from iPhone (Widget)". Calls made without one send none.
+    func testCommandCallsNameWhereOnThePhoneTheyCameFrom() async throws {
+        let replies = (0..<3).map { _ in (202, #"{"requestId":"\#(Self.requestId)"}"#) }
+        let recorder = Recorder(replies)
+        let calls = CpBrainCommandCalls(client(recorder), instance: .sandbox, install: Self.install, via: .liveActivity)
+        _ = try await calls.send("join", Self.requestId, nil, nil)
+        let stop = try XCTUnwrap(HaBrainStopTarget(snapshot: Data(#"{"stopTarget":{"sessionId":42}}"#.utf8)))
+        _ = try await calls.sendStop?(Self.requestId, stop)
+        _ = try await calls.sendConfirmed?("watchOnlyOff", Self.requestId)
+        XCTAssertEqual(try recorder.sent.map { try body($0)["via"] as? String },
+                       ["liveActivity", "liveActivity", "liveActivity"])
+
+        let plain = Recorder([(202, #"{"requestId":"\#(Self.requestId)"}"#)])
+        _ = try await CpBrainCommandCalls(client(plain), instance: .sandbox, install: Self.install)
+            .send("join", Self.requestId, nil, nil)
+        XCTAssertNil(try body(plain.sent.first)["via"])
+    }
+
     func testWatchOnlyOffIsNeverSentUnconfirmed() async {
         XCTAssertNil(CpBrainCommandRequest.watchOnlyOff(confirmed: false))
         XCTAssertNil(CpBrainCommandRequest.action("watchOnlyOff"), "no card or widget key can send it")

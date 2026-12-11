@@ -222,7 +222,7 @@ struct HomeView: View {
     /// A pull on the page: what the old ⋯ Refresh did, then Home's own reads again.
     private func refresh() async {
         // Brain mode: ask Hearth Brain for the plug counts first (when due); Home's read follows.
-        await CpBrainPlugRefresh.ask(.pullToRefresh, bumpApp: false)
+        await CpBrainPlugRefresh.ask(.pullToRefresh, bumpApp: false, via: .card)
         onRefresh?()
         await load()
     }

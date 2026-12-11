@@ -15,9 +15,12 @@ public extension CpStoredReading {
 
 /// The state the card is drawn from, from a kept reading (nil before the first one). `joinExpired`
 /// is the session's: the account host refused Join. While in line or charging the card keeps
-/// showing that (Android `cantJoin` only replaces the idle card).
+/// showing that (Android `cantJoin` only replaces the idle card). `passSpent`: the run knows its one
+/// pass is spent (`CpRun.snoozeUsed`). Snoozed (`PASS`) ChargePoint gives no count, so the card
+/// would say "Unknown"; with the pass spent it says 0, as Android's card does (`cpCardSnoozes`).
 public func cpViewState(reading: CpProviderReading?, signedIn: Bool, hasCredential: Bool, expired: Bool,
-                        joinExpired: Bool, location: CpLocation?, autoOn: Bool) -> CpState {
+                        joinExpired: Bool, location: CpLocation?, autoOn: Bool,
+                        passSpent: Bool = false) -> CpState {
     var joinNeedsSignIn = joinExpired
     if joinExpired, let reading {
         if reading.charging != nil { joinNeedsSignIn = false }
@@ -27,7 +30,14 @@ public func cpViewState(reading: CpProviderReading?, signedIn: Bool, hasCredenti
                    account: cpAccount(hasSession: hasCredential, expired: expired, joinExpired: joinNeedsSignIn),
                    location: location, now: reading?.availability, waitlist: reading?.waitlist ?? .notQueued,
                    charging: reading?.charging, autoOn: autoOn,
-                   floors: reading?.floors ?? [], snoozesLeft: reading?.snoozesLeft)
+                   floors: reading?.floors ?? [], snoozesLeft: cpSnoozesShown(reading, passSpent: passSpent))
+}
+
+/// The snoozes left the card shows: ChargePoint's own count, or 0 while snoozed once the run has
+/// spent its pass (ChargePoint reads none then). An offer or a hold keeps ChargePoint's count.
+func cpSnoozesShown(_ reading: CpProviderReading?, passSpent: Bool) -> Int? {
+    if passSpent, case .inLine(_, "PASS", _, _, _) = reading?.waitlist { return reading?.snoozesLeft ?? 0 }
+    return reading?.snoozesLeft
 }
 
 /// Whether a reading names something to act on (with no operation pending): a known queue entry

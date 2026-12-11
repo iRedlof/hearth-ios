@@ -294,13 +294,16 @@ enum BrainPhone {
     /// own idle reading's when this reading has none and the card can show them. The card's
     /// "Checked" time is then the counts' own, as the app stamps the public counts it shows
     /// (`displaySnapshot`), so counts read hours before the last map read are not passed off as new.
+    /// `passSpent`: the run's pass is spent (`CpRun.snoozeUsed`), so snoozed shows 0 snoozes left,
+    /// as the app's own store does (`cpViewState`).
     static func view(_ evidence: PhoneEvidence, signedIn: Bool, email: String?, location: CpLocation?,
-                     autoOn: Bool, now: Date, plugs: PlugCounts? = nil) -> BrainPhoneView {
+                     autoOn: Bool, passSpent: Bool = false, now: Date, plugs: PlugCounts? = nil) -> BrainPhoneView {
         let reading = withPlugs(evidence.reading, plugs)
         // The card draws something from the checked counts (the merged reading differs).
         let drawsCounts = reading.provider != evidence.reading.provider
         let state = cpViewState(reading: reading.provider, signedIn: signedIn, hasCredential: signedIn,
-                                expired: false, joinExpired: false, location: location, autoOn: autoOn)
+                                expired: false, joinExpired: false, location: location, autoOn: autoOn,
+                                passSpent: passSpent)
         let checked = drawsCounts ? (plugs?.checkedAt ?? reading.observedAt) : reading.observedAt
         var display = cpSnapshot(state, email: email, checkedAt: HearthTimeFormatter.shortTime(checked), now: now)
         if signedIn {
