@@ -2,8 +2,7 @@
 # Check 10: the sandbox add-on's log holds no test email, no probe install id and no HA token.
 # A match is reported by kind only: the matching line is never printed.
 check_no_secrets_in_log() {
-    [ -n "${TEST_EMAIL:-}" ] ||
-        { problem "no test email to look for: set BRAIN_E2E_TEST_EMAIL or Keychain $KEYCHAIN_EMAIL_SERVICE"; return 1; }
+    [ -n "${TEST_EMAIL:-}" ] || { problem "no test email to look for"; return 1; } # load_config refuses first
     sandbox_logs
     [ "$HTTP_STATUS" = 200 ] || { problem "the sandbox log answered $HTTP_STATUS"; return 1; }
     local log="$HTTP_BODY" patterns="$WORK_DIR/pattern"

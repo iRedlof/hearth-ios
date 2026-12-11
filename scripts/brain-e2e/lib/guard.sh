@@ -83,30 +83,57 @@ keychain_read() {
     security find-generic-password -s "$1" -a "$KEYCHAIN_ACCOUNT" -w 2>/dev/null || true
 }
 
+# The Python with aiohttp: this venv when it exists (docs/BRAIN-TESTING.md), else python3.
+readonly VENV_PYTHON_REL=".local/share/hearth/brain-e2e-venv/bin/python3"
+readonly LOOPBACK_URL='^http://(127\.0\.0\.1|localhost)(:[0-9]{1,5})?$'
+readonly HTTPS_URL='^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$'
+# Below this, polling is only for the tests' fake HA.
+readonly MIN_POLL_SECONDS=1
+
 # load_config: HA_BASE, HA_TOKEN, TEST_EMAIL, SEARCH_LAT/LON, STATE_DIR, RELEASES_DIR, REGISTRY_BASE,
-# POLL_SECONDS, WAIT_SECONDS. A missing or malformed value refuses before any call.
+# POLL_SECONDS, WAIT_SECONDS, PYTHON. A missing or malformed value refuses before any call.
+#
+# TEST_HARNESS is 1 only when HEARTH_HA_URL is plain http on loopback (the tests' fake HA). Only
+# then are the test overrides honoured (state and releases directories, the registry, polling
+# under 1 s), and the Keychain is never read. Against a real HA they are refused.
 load_config() {
     local tool
     for tool in curl jq python3; do
         command -v "$tool" >/dev/null 2>&1 || refuse "$EXIT_CONFIG" "$tool is required"
     done
-    python3 -I -c 'import aiohttp' 2>/dev/null ||
-        refuse "$EXIT_CONFIG" "python3 needs aiohttp for the Supervisor websocket (python3 -m pip install aiohttp)"
+    PYTHON="python3"
+    [ -x "$HOME/$VENV_PYTHON_REL" ] && PYTHON="$HOME/$VENV_PYTHON_REL"
+    "$PYTHON" -I -c 'import aiohttp' 2>/dev/null ||
+        refuse "$EXIT_CONFIG" "no aiohttp for the Supervisor websocket: create ~/$VENV_PYTHON_REL (docs/BRAIN-TESTING.md)"
 
     HA_BASE="${HEARTH_HA_URL:-}"
     [ -n "$HA_BASE" ] || refuse "$EXIT_CONFIG" "set HEARTH_HA_URL to your Home Assistant base URL (https://…)"
-    # https anywhere; plain http only on loopback (the tests' fake HA). No path, user or query.
-    if ! [[ "$HA_BASE" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ||
-        "$HA_BASE" =~ ^http://(127\.0\.0\.1|localhost)(:[0-9]{1,5})?$ ]]; then
+    TEST_HARNESS=0
+    if [[ "$HA_BASE" =~ $LOOPBACK_URL ]]; then
+        TEST_HARNESS=1
+    elif ! [[ "$HA_BASE" =~ $HTTPS_URL ]]; then
         refuse "$EXIT_CONFIG" "HEARTH_HA_URL must be https://host[:port] with no path"
     fi
+    if [ "$TEST_HARNESS" = 0 ]; then
+        local name
+        for name in BRAIN_E2E_STATE_DIR BRAIN_E2E_RELEASES_DIR BRAIN_E2E_REGISTRY_URL; do
+            [ -z "$(printenv "$name" || true)" ] || refuse "$EXIT_CONFIG" "$name is only for the tests' fake HA"
+        done
+    fi
 
-    HA_TOKEN="${HEARTH_HA_TOKEN:-$(keychain_read "$KEYCHAIN_TOKEN_SERVICE")}"
+    if [ "$TEST_HARNESS" = 1 ]; then
+        HA_TOKEN="${HEARTH_HA_TOKEN:-}"
+        TEST_EMAIL="${BRAIN_E2E_TEST_EMAIL:-}"
+    else
+        HA_TOKEN="${HEARTH_HA_TOKEN:-$(keychain_read "$KEYCHAIN_TOKEN_SERVICE")}"
+        TEST_EMAIL="${BRAIN_E2E_TEST_EMAIL:-$(keychain_read "$KEYCHAIN_EMAIL_SERVICE")}"
+    fi
     [ -n "$HA_TOKEN" ] || refuse "$EXIT_CONFIG" "no HA token: Keychain $KEYCHAIN_TOKEN_SERVICE (account $KEYCHAIN_ACCOUNT)"
     [[ "$HA_TOKEN" =~ ^[A-Za-z0-9._-]+$ ]] || refuse "$EXIT_CONFIG" "the HA token has an unexpected shape"
-
-    # Only grepped for in the sandbox log (check 10); never sent anywhere.
-    TEST_EMAIL="${BRAIN_E2E_TEST_EMAIL:-$(keychain_read "$KEYCHAIN_EMAIL_SERVICE")}"
+    # Only grepped for in the sandbox log (check 10); never sent anywhere. Without it check 10 could
+    # never pass, so the run is refused before any traffic.
+    [[ "$TEST_EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+$ ]] ||
+        refuse "$EXIT_CONFIG" "no test email: set Keychain $KEYCHAIN_EMAIL_SERVICE (account $KEYCHAIN_ACCOUNT) or BRAIN_E2E_TEST_EMAIL"
 
     SEARCH_LAT="${BRAIN_E2E_LAT:-}"
     SEARCH_LON="${BRAIN_E2E_LON:-}"
@@ -116,14 +143,15 @@ load_config() {
     STATE_DIR="${BRAIN_E2E_STATE_DIR:-$HOME/.local/state/hearth/brain-e2e}"
     RELEASES_DIR="${BRAIN_E2E_RELEASES_DIR:-$REPO_ROOT/ha/releases}"
     REGISTRY_BASE="${BRAIN_E2E_REGISTRY_URL:-https://ghcr.io}"
-    if ! [[ "$REGISTRY_BASE" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ||
-        "$REGISTRY_BASE" =~ ^http://(127\.0\.0\.1|localhost)(:[0-9]{1,5})?$ ]]; then
+    [[ "$REGISTRY_BASE" =~ $HTTPS_URL || "$REGISTRY_BASE" =~ $LOOPBACK_URL ]] ||
         refuse "$EXIT_CONFIG" "BRAIN_E2E_REGISTRY_URL must be https://host[:port]"
-    fi
     POLL_SECONDS="${BRAIN_E2E_POLL_SECONDS:-5}"
     WAIT_SECONDS="${BRAIN_E2E_WAIT_SECONDS:-240}"
     [[ "$POLL_SECONDS" =~ ^[0-9]+(\.[0-9]+)?$ && "$WAIT_SECONDS" =~ ^[0-9]+$ ]] ||
         refuse "$EXIT_CONFIG" "BRAIN_E2E_POLL_SECONDS and BRAIN_E2E_WAIT_SECONDS must be numbers"
+    if [ "$TEST_HARNESS" = 0 ] && [ "${POLL_SECONDS%%.*}" -lt "$MIN_POLL_SECONDS" ]; then
+        POLL_SECONDS="$MIN_POLL_SECONDS"
+    fi
 }
 
 now_epoch() { date +%s; }
@@ -148,7 +176,9 @@ refuse_if_held() {
     local file="$STATE_DIR/hold-until" until
     [ -f "$file" ] || return 0
     until="$(cat "$file")"
-    if [[ "$until" =~ ^[0-9]+$ ]] && [ "$(now_epoch)" -lt "$until" ]; then
+    [[ "$until" =~ ^[0-9]+$ ]] ||
+        refuse "$EXIT_TEMPFAIL" "$file is unreadable; a DataDome hold may be in force. Check with the owner before removing it (docs/BRAIN-TESTING.md)"
+    if [ "$(now_epoch)" -lt "$until" ]; then
         refuse "$EXIT_TEMPFAIL" "a DataDome hold was seen; no run until $(date -r "$until" 2>/dev/null || echo "$until") (docs/BRAIN-TESTING.md)"
     fi
     rm -f "$file"
@@ -158,7 +188,7 @@ refuse_if_held() {
 remember_hold() {
     local floor until
     floor=$(($(now_epoch) + MIN_HOLD_SECONDS))
-    until="$(python3 -I -c 'import sys, datetime
+    until="$("$PYTHON" -I -c 'import sys, datetime
 try:
     print(int(datetime.datetime.fromisoformat(sys.argv[1]).timestamp()))
 except ValueError:

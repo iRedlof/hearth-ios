@@ -16,7 +16,8 @@ check_health_version() {
     [ -n "$repository" ] || { problem "ha/hearth_brain/config.yaml names no GHCR image"; return 1; }
     image="$(json_field '.image // empty')"
     case "$image" in
-        "" | "ghcr.io/$repository" | "ghcr.io/${repository%-amd64}-{arch}") ;;
+        "ghcr.io/$repository" | "ghcr.io/${repository%-amd64}-{arch}") ;;
+        "") problem "the Supervisor info names no image"; return 1 ;;
         *) problem "the sandbox add-on runs an image other than ghcr.io/$repository"; return 1 ;;
     esac
     IMAGE_DIGEST="$(registry_digest "$repository" "$BRAIN_VERSION")"

@@ -20,6 +20,9 @@ script did and did not call. The scenario (--scenario) bends one behaviour:
   join-fails       the join request finishes "failed"
   bound            the isolation probe's random install is answered 200 (not not-bound)
   not-test         the sandbox's one account has test false
+  no-image         the Supervisor info names no image
+  ws-redirect      /api/websocket answers 302 to another host's websocket (it logs any token)
+  health-<h>       the account's sign-in health starts as <h> (signedIn after a signIn command)
 """
 
 from __future__ import annotations
@@ -55,10 +58,11 @@ class Brain:
         self.prod_reads = 0
         self.held = scenario == "datadome"
         self.commands = 0
+        self.health = scenario.removeprefix("health-") if scenario.startswith("health-") else "signedIn"
 
     def snapshot(self) -> dict[str, Any]:
         return {
-            "health": "signedIn",
+            "health": self.health,
             "watchOnly": self.watch_only,
             "signInHeldUntil": None,
             "spot": {"position": 3} if self.in_line else None,
@@ -129,6 +133,8 @@ class Brain:
             self.auto = True
         elif word == "autoOff":
             self.auto = False
+        elif word == "signIn":
+            self.health = "signedIn"
         elif word != "checkPlugs":
             return 400, {"error": "Unknown command"}
         self.requests.append({"id": request_id, "command": word, "final": final})
@@ -184,7 +190,7 @@ def build_app(scenario: str, request_log: Path) -> web.Application:
             "test": scenario != "not-test",
             "state": "active",
             "phones": [],
-            "status": {"health": "signedIn", "inLine": brain.in_line, "charging": False,
+            "status": {"health": brain.health, "inLine": brain.in_line, "charging": False,
                        "autoOn": brain.auto, "watchOnly": brain.watch_only},
         }
         return web.json_response({"accounts": [summary]})
@@ -230,7 +236,10 @@ def build_app(scenario: str, request_log: Path) -> web.Application:
             lines.append(f"[info] Signing in as {EMAIL.upper()}")
         return web.Response(text="\n".join(lines) + "\n")
 
-    async def websocket(request: web.Request) -> web.WebSocketResponse:
+    async def websocket(request: web.Request) -> web.StreamResponse:
+        if scenario == "ws-redirect" and request.path == "/api/websocket":
+            port = request.url.port
+            raise web.HTTPFound(f"http://localhost:{port}/evil-websocket")
         ws = web.WebSocketResponse()
         await ws.prepare(request)
         await ws.send_json({"type": "auth_required"})
@@ -241,7 +250,8 @@ def build_app(scenario: str, request_log: Path) -> web.Application:
             data = json.loads(msg.data)
             with request_log.open("a") as log:
                 safe = {k: v for k, v in data.items() if k != "access_token"}
-                log.write(json.dumps({"method": "WS", "path": "/api/websocket", "message": safe}) + "\n")
+                log.write(json.dumps({"method": "WS", "path": request.path, "message": safe,
+                                      "has_token": "access_token" in data}) + "\n")
             if data.get("type") == "auth":
                 authed = data.get("access_token") == TOKEN
                 await ws.send_json({"type": "auth_ok" if authed else "auth_invalid"})
@@ -251,7 +261,8 @@ def build_app(scenario: str, request_log: Path) -> web.Application:
                 ok = data.get("endpoint") == "/addons/local_hearth_brain_sandbox/info" and \
                     data.get("method") == "get"
                 result = {"slug": "local_hearth_brain_sandbox", "version": VERSION, "state": "started",
-                          "image": "ghcr.io/iredlof/hearth-brain-amd64", "options": {}}
+                          "image": None if scenario == "no-image" else "ghcr.io/iredlof/hearth-brain-amd64",
+                          "options": {}}
                 await ws.send_json({"id": data.get("id"), "type": "result", "success": ok,
                                     "result": result if ok else None})
         return ws
@@ -283,6 +294,7 @@ def build_app(scenario: str, request_log: Path) -> web.Application:
     app.router.add_get("/api/hearth_brain/sandbox/phone/snapshot", phone_snapshot)
     app.router.add_get("/api/hassio/addons/local_hearth_brain_sandbox/logs", logs)
     app.router.add_get("/api/websocket", websocket)
+    app.router.add_get("/evil-websocket", websocket)
     app.router.add_get("/token", registry_token)
     app.router.add_route("HEAD", "/v2/iredlof/hearth-brain-amd64/manifests/{tag}", manifest)
     app.router.add_get("/_fake/state", state)

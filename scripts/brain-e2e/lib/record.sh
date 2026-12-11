@@ -18,14 +18,19 @@ write_record() {
     [ ! -e "$path" ] || refuse "$EXIT_CHECK_FAILED" "$path already exists"
     checks="$(jq -R 'split(" ") | {name: .[0], result: .[1]}' "$results" | jq -cs .)"
     tmp="$path.tmp.$$"
+    RECORD_TMP="$tmp" # removed by the exit trap on any failure
     # runAt: when the run finished (ha/releases/README.md).
     RUN_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     jq -n --arg version "$BRAIN_VERSION" --arg digest "$IMAGE_DIGEST" --arg runAt "$RUN_AT" \
         --argjson checks "$checks" \
         '{version: $version, imageDigest: $digest, sandboxE2E: "passed", runAt: $runAt,
-          runner: "brain-e2e.sh", checks: $checks}' >"$tmp"
+          runner: "brain-e2e.sh", checks: $checks}' >"$tmp" ||
+        refuse "$EXIT_CHECK_FAILED" "could not write the record"
     jq -e '.sandboxE2E == "passed" and all(.checks[]; .result == "passed")' "$tmp" >/dev/null ||
-        { rm -f "$tmp"; refuse "$EXIT_CHECK_FAILED" "the record did not validate"; }
-    mv "$tmp" "$path"
+        refuse "$EXIT_CHECK_FAILED" "the record did not validate"
+    # ln is atomic and never replaces an existing record; then the temporary name goes.
+    ln "$tmp" "$path" 2>/dev/null || refuse "$EXIT_CHECK_FAILED" "$path already exists"
+    rm -f "$tmp"
+    RECORD_TMP=""
     say "Wrote $path"
 }

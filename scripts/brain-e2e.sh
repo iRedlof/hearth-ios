@@ -24,7 +24,8 @@
 #   BRAIN_E2E_TEST_EMAIL     the test account's email, only grepped for in the log
 #                            (else Keychain hearth-cp-test-email, account claude)
 #   HEARTH_HA_TOKEN          else Keychain hearth-ha-token (account claude)
-#   BRAIN_E2E_STATE_DIR      run ledger and hold marker (default ~/.local/state/hearth/brain-e2e)
+# Run ledger, lock and hold marker: ~/.local/state/hearth/brain-e2e. The BRAIN_E2E_STATE_DIR,
+# _RELEASES_DIR and _REGISTRY_URL overrides work only against the tests' loopback fake HA.
 #
 # Exit: 0 passed, 1 a check failed, 64 refused argument or instance, 65 not the sandbox,
 #       69 DataDome hold (stopped), 75 rate limit / hold / another run, 78 configuration.
@@ -68,6 +69,7 @@ on_exit() {
     if [ -n "${WORK_DIR:-}" ]; then
         restore_account || [ "$rc" -ne 0 ] || rc="$EXIT_CHECK_FAILED"
     fi
+    [ -n "${RECORD_TMP:-}" ] && rm -f "$RECORD_TMP"
     http_teardown
     unlock_state
     exit "$rc"

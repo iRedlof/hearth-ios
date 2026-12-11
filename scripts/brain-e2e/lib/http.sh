@@ -70,7 +70,7 @@ sandbox_logs() {
 # sandbox_addon_info: HTTP_STATUS 200 and {slug, version, state, image} in $HTTP_BODY, or 000.
 sandbox_addon_info() {
     : >"$HTTP_BODY"
-    if printf '%s' "$HA_TOKEN" | python3 -I "$E2E_DIR/lib/supervisor_info.py" "$HA_BASE" >"$HTTP_BODY" 2>/dev/null; then
+    if printf '%s' "$HA_TOKEN" | "$PYTHON" -I "$E2E_DIR/lib/supervisor_info.py" "$HA_BASE" >"$HTTP_BODY" 2>/dev/null; then
         HTTP_STATUS=200
     else
         HTTP_STATUS="000"
@@ -87,9 +87,9 @@ readonly DIGEST_RE='^sha256:[0-9a-f]{64}$'
 registry_digest() {
     local repository="$1" tag="$2" token headers digest
     [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0
-    token=$(curl -fsS --max-time 30 "$REGISTRY_BASE/token?scope=repository:$repository:pull" 2>/dev/null |
+    token=$(curl -fsS --max-time 30 --retry 3 --retry-connrefused "$REGISTRY_BASE/token?scope=repository:$repository:pull" 2>/dev/null |
         jq -er '.token' 2>/dev/null) || return 0
-    headers=$(curl -fsSI --max-time 30 -H "Authorization: Bearer $token" -H "Accept: $MANIFEST_TYPES" \
+    headers=$(curl -fsSI --max-time 30 --retry 3 --retry-connrefused -H "Authorization: Bearer $token" -H "Accept: $MANIFEST_TYPES" \
         "$REGISTRY_BASE/v2/$repository/manifests/$tag" 2>/dev/null) || return 0
     digest=$(tr -d '\r' <<<"$headers" | awk -F': ' 'tolower($1) == "docker-content-digest" { print $2 }' | tail -n 1)
     [[ "$digest" =~ $DIGEST_RE ]] && printf '%s\n' "$digest"

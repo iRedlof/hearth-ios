@@ -137,6 +137,14 @@ EXTRA_ENV="HEARTH_HA_URL=http://ha.example.invalid:8123" run_e2e
 expect "a plain-http HA that is not loopback exits 78" rc_is 78
 expect "a bad HA URL makes no request" no_requests
 
+EXTRA_ENV="HEARTH_HA_URL=https://ha.example.invalid" run_e2e
+expect "test-only overrides are refused against a real HA (78)" rc_is 78
+expect "it names the override" out_has "BRAIN_E2E_STATE_DIR is only for the tests"
+expect "the refused overrides make no request" no_requests
+EXTRA_ENV="BRAIN_E2E_TEST_EMAIL=" run_e2e
+expect "a missing test email exits 78" rc_is 78
+expect "a missing test email makes no request" no_requests
+
 echo "- refuses an instance whose role is not sandbox"
 start_fake role-production
 run_e2e --write-record
@@ -184,20 +192,25 @@ expect "no credentials are ever sent" [ "$(count_requests '.path | endswith("/cr
 expect "no signIn is sent while signed in" [ "$(count_requests '.body.command == "signIn"')" -eq 0 ]
 expect "the output never shows the email" out_lacks "$FAKE_EMAIL"
 expect "the output never shows the HA token" out_lacks "$FAKE_TOKEN"
+expect "the releases directory holds only the record (no temporary file)" \
+    [ "$(ls -A "$CASE_DIR/releases")" = "0.3.0.json" ]
+: >"$REQUEST_LOG"
 run_e2e --write-record
 expect "a second run refuses to overwrite the record" rc_is 1
-expect "the refusal comes before any command" \
-    [ "$(count_requests '.path | endswith("/command")')" -eq 7 ]
+expect "the refusal comes before any command" no_commands
 
 echo "- the written record passes brain-promote.sh --check (the promotion gate)"
 promotion_gate() { # promotion_gate <digest GHCR serves>: brain-promote.sh --check on the record
     local gate="$WORK/gate.$RANDOM"
-    mkdir -p "$gate/scripts" "$gate/ha/hearth_brain" "$gate/ha/releases" "$gate/bin"
-    if [ -f "$REPO_ROOT/scripts/brain-promote.sh" ]; then
-        cp "$REPO_ROOT/scripts/brain-promote.sh" "$gate/scripts/"
-    else # until Lane E's branch is merged here
-        git -C "$REPO_ROOT" show "$PROMOTE_REF:scripts/brain-promote.sh" >"$gate/scripts/brain-promote.sh" || return 2
-    fi
+    local rel
+    mkdir -p "$gate/scripts" "$gate/ha/hearth_brain" "$gate/ha/hearth_brain_sandbox" "$gate/ha/releases" "$gate/bin"
+    for rel in scripts/brain-promote.sh ha/hearth_brain_sandbox/config.yaml; do
+        if [ -f "$REPO_ROOT/$rel" ]; then
+            cp "$REPO_ROOT/$rel" "$gate/$rel"
+        else # until Lane E's branch is merged here
+            git -C "$REPO_ROOT" show "$PROMOTE_REF:$rel" >"$gate/$rel" || return 2
+        fi
+    done
     sed 's/^version: ".*"$/version: "0.3.0"/' "$REPO_ROOT/ha/hearth_brain/config.yaml" >"$gate/ha/hearth_brain/config.yaml"
     cp "$RECORD" "$gate/ha/releases/0.3.0.json"
     # The digest source: a fake curl standing in for GHCR (as Lane E's test_brain_promote.py does).
@@ -222,6 +235,7 @@ promotion_gate "$FAKE_DIGEST"
 expect "brain-promote.sh --check accepts the record" rc_is 0
 promotion_gate "sha256:$(printf 'cd%.0s' $(seq 32))"
 expect "brain-promote.sh --check refuses it when GHCR serves another digest" rc_is 1
+expect "the refusal is the digest comparison" out_has "the image changed after the sandbox run"
 
 echo "- a run without --write-record writes nothing"
 start_fake ok
@@ -265,6 +279,45 @@ expect "watch-only is back on" watch_only_on
 expect "Auto is off" auto_off
 expect "a failed join writes no record" no_record
 
+expect "a failed join sends no leave (no place in line)" \
+    [ "$(count_requests '.body.command == "leave"')" -eq 0 ]
+
+echo "- sign-in: one Sign in now only when signed out"
+start_fake health-retrying
+run_e2e
+expect "signed out: the run passes" rc_is 0
+expect "signed out: exactly one signIn" [ "$(count_requests '.body.command == "signIn"')" -eq 1 ]
+for health in noCredentials rejected capped; do
+    start_fake "health-$health"
+    run_e2e --write-record
+    expect "$health: exits 1" rc_is 1
+    expect "$health: no signIn" [ "$(count_requests '.body.command == "signIn"')" -eq 0 ]
+    expect "$health: names sign-in-state" out_has "FAIL  sign-in-state"
+    expect "$health: no record" no_record
+done
+start_fake health-blocked
+run_e2e --write-record
+expect "blocked (DataDome): stops with 69" rc_is 69
+expect "blocked: no signIn" [ "$(count_requests '.body.command == "signIn"')" -eq 0 ]
+expect "blocked: no record" no_record
+
+echo "- the Supervisor info must name the image"
+start_fake no-image
+run_e2e
+expect "no image exits 1" rc_is 1
+expect "no image acts on nothing" no_commands
+
+echo "- a redirected websocket never gets the token"
+start_fake ws-redirect
+run_e2e --write-record
+expect "a redirect fails health-version" out_has "FAIL  health-version"
+expect "a redirect exits 1" rc_is 1
+expect "the redirect target never receives the token" \
+    [ "$(count_requests '.path == "/evil-websocket" and .has_token')" -eq 0 ]
+expect "the redirect target is reached (the test redirects for real)" \
+    [ "$(count_requests '.path == "/evil-websocket"')" -ge 1 ]
+expect "a redirect acts on nothing" no_commands
+
 echo "- a DataDome hold stops the run and later runs"
 start_fake datadome
 run_e2e --write-record
@@ -281,6 +334,13 @@ expect "a hold mid-run exits 69" rc_is 69
 expect "a hold mid-run restores watch-only" watch_only_on
 expect "a hold mid-run sends no join or leave" \
     [ "$(count_requests '.body.command == "join" or .body.command == "leave"')" -eq 0 ]
+
+start_fake ok
+printf 'not-a-time\n' >"$CASE_DIR/state/hold-until"
+run_e2e
+expect "an unreadable hold marker refuses (75)" rc_is 75
+expect "an unreadable hold marker makes no request" no_requests
+expect "the unreadable marker is kept" [ -f "$CASE_DIR/state/hold-until" ]
 
 echo "- at most 2 runs an hour"
 start_fake ok

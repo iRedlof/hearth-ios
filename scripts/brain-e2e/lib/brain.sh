@@ -48,7 +48,7 @@ guard_sandbox() {
     return 0
 }
 
-new_request_id() { python3 -I -c 'import uuid; print(uuid.uuid4())'; }
+new_request_id() { "$PYTHON" -I -c 'import uuid; print(uuid.uuid4())'; }
 
 # snapshot: the account's snapshot into $SNAPSHOT. A sign-in block or a held sign-in is a DataDome
 # hold (stop_for_hold).
@@ -139,7 +139,14 @@ restore_account() {
     CLEANING=1
     local problems=""
     if [ "$JOINED" = 1 ]; then
-        if [ "$HELD" = 0 ] && run_command leave; then JOINED=0; else problems="$problems still-in-line"; fi
+        # Leave only a place the snapshot shows (a failed join holds none); never during a hold.
+        if snapshot && [ "$(snap '.spot == null')" = true ]; then
+            JOINED=0
+        elif [ "$HELD" = 0 ] && run_command leave; then
+            JOINED=0
+        else
+            problems="$problems still-in-line"
+        fi
     fi
     if [ "$AUTO_ON" = 1 ]; then
         if run_command autoOff; then AUTO_ON=0; else problems="$problems auto-may-be-on"; fi

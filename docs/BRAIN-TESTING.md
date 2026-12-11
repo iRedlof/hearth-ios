@@ -15,7 +15,8 @@ All automated, Simulator and agent testing of the brain targets the **sandbox** 
 3. **Stop on any DataDome hold.** If the sandbox or production reports one (an `ipHold`, a
    `blocked` sign-in or a held sign-in), the script stops at once (exit 69) and refuses later runs
    for at least 2 hours, or until the hold's end if later. Don't delete the marker
-   (`$BRAIN_E2E_STATE_DIR/hold-until`) to get around it, and don't retry by hand. Tell the owner.
+   (`~/.local/state/hearth/brain-e2e/hold-until`) to get around it, and don't retry by hand. Tell
+   the owner. An unreadable marker also refuses: check with the owner before removing it.
 4. **Never send credentials.** The script never posts credentials. The owner enters the test
    password once, on `/dashboard/brain-sandbox`. If the account is signed out, the script sends at
    most one "Sign in now". It never signs in after a rejected or capped sign-in, or when there are no
@@ -41,7 +42,20 @@ Set up once:
 | HA base URL | `HEARTH_HA_URL=https://<your HA host>` |
 | Test location | `BRAIN_E2E_LAT`, `BRAIN_E2E_LON`: a point the saved sandbox location is near |
 
-Keep the URL, the email and the coordinates out of the repository (it is public).
+Keep the URL, the email and the coordinates out of the repository (it is public). A missing test
+email refuses the run before any traffic (exit 78), because check 10 could never pass without it.
+
+The Supervisor info is read over HA's websocket, which needs `aiohttp`. The script runs Python
+with `-I` (isolated), which ignores user site-packages (`pip install --user`). Homebrew's Python
+also refuses a plain `pip install` (PEP 668). So install it in the venv the script looks for
+first:
+
+```bash
+python3 -m venv ~/.local/share/hearth/brain-e2e-venv
+~/.local/share/hearth/brain-e2e-venv/bin/pip install aiohttp
+```
+
+Without that venv the script uses `python3` and refuses (exit 78) if it can't import `aiohttp`.
 
 Prerequisites on the sandbox (`/dashboard/brain-sandbox`): one account, "Test" (`test: true`),
 active, with the test password saved and the test location picked. Watch-only is on, Auto is off,
@@ -68,6 +82,14 @@ The checks, in order (a failure skips the rest except 10 and 11):
 
 Exit codes: 0 passed, 1 a check failed, 64 refused argument or instance, 65 not the sandbox, 69
 DataDome hold, 75 rate limit, hold or another run, 78 configuration.
+
+**A stale lock.** One run at a time holds `~/.local/state/hearth/brain-e2e/lock`. If a run was
+killed (`kill -9`, a crash, a closed terminal) the lock stays, and every later run refuses with
+"another brain-e2e run holds …/lock" (exit 75). First make sure no run is still going
+(`pgrep -fl brain-e2e.sh` prints nothing). Then remove the lock with
+`rmdir ~/.local/state/hearth/brain-e2e/lock`. A killed run may also have left the test account
+changed, so check `/dashboard/brain-sandbox` (watch-only ON, Auto off, not in line). Never remove
+`hold-until` this way.
 
 `--write-record` writes the pass record only when all 11 checks passed and the account was put back.
 It never overwrites one. The `imageDigest` is read from GHCR exactly as `scripts/brain-promote.sh`
@@ -99,11 +121,19 @@ scripts/brain-e2e/test/run-tests.sh
 ```
 
 This runs `brain-e2e.sh` against a fake Home Assistant (`scripts/brain-e2e/test/fake_ha.py`, on
-127.0.0.1, with a fake GHCR). It never reaches a real HA, brain or ChargePoint. The tests prove that
+127.0.0.1, with a fake GHCR). It never reaches a real HA, brain or ChargePoint. The test-only
+overrides only work when `HEARTH_HA_URL` is plain http on loopback, that is, the fake. Against a
+real HA they are refused (exit 78), polling never drops under 1 s, and the Keychain is the only
+source of the secrets the env doesn't give. The overrides are `BRAIN_E2E_STATE_DIR`,
+`BRAIN_E2E_RELEASES_DIR`, `BRAIN_E2E_REGISTRY_URL` and polling under 1 s. The tests prove that
 the script:
 
-- refuses production and a non-sandbox role;
-- fails on a leaked email, a production sign-in or a bound probe;
+- refuses production, a non-sandbox role, the test-only overrides against a real HA and a missing
+  test email;
+- sends exactly one "Sign in now" when signed out, and none when the credentials are missing or the
+  sign-in is rejected, capped or blocked;
+- never sends the HA token to a websocket that redirected;
+- fails on a leaked email, a production sign-in, a bound probe or an add-on info with no image;
 - stops on DataDome holds;
 - enforces the hourly limit;
 - restores watch-only after a failure;
