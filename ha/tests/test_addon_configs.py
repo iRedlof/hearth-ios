@@ -1,0 +1,133 @@
+"""The two add-on configs: production (ha/hearth_brain) and the sandbox (ha/hearth_brain_sandbox).
+
+They run one image, the role is pinned by each config.yaml and no user option can change it, and
+every account secret stays out of backups. The Supervisor matches backup_exclude globs with
+`PurePath.match` against the file's full path (right-anchored), so these tests do the same.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+import pytest
+import yaml
+
+HA_DIR = Path(__file__).parent.parent
+PRODUCTION = HA_DIR / "hearth_brain" / "config.yaml"
+SANDBOX = HA_DIR / "hearth_brain_sandbox" / "config.yaml"
+ROLE_KEY = "HEARTH_BRAIN_ROLE"
+READ_RATE_OPTIONS = {"active_read_seconds", "deadline_read_seconds"}
+DATA = PurePosixPath("/data")
+ACCOUNT = "accounts/acc_0123ABCD"
+
+# 0.3 /data (spec §5): the secret files, and their atomic-write temporaries.
+SECRETS = [
+    "master.key",
+    "master.key.tmp-1a2b",
+    "secret",
+    "secret.tmp-1a2b",
+    "apns-key.json",
+    "credentials.json",
+    "session.json",
+    "brain.sqlite",
+    "push-tokens.json",
+    *(
+        f"{ACCOUNT}/{name}"
+        for name in (
+            "credentials.sealed",
+            "credentials.sealed.tmp-1a2b",
+            "dek.wrapped",
+            "dek.wrapped.tmp-1a2b",
+            "session.json",
+            "session.json.tmp-1a2b",
+            "push-tokens.json",
+            "push-tokens.json.tmp-1a2b",
+            "brain.sqlite",
+            "brain.sqlite-wal",
+            "brain.sqlite-shm",
+        )
+    ),
+]
+# Kept in backups: no secret, and a restore must not reset the sign-in guard or the device id.
+KEPT = [
+    "accounts.json",
+    "gate.json",
+    f"{ACCOUNT}/signin.json",
+    f"{ACCOUNT}/device.json",
+    f"{ACCOUNT}/settings.json",
+    f"{ACCOUNT}/run.json",
+    "legacy-0.2/signin.json",
+    "legacy-0.2/device.json",
+    "legacy-0.2/settings.json",
+]
+
+
+def load(path: Path) -> dict[str, Any]:
+    config = yaml.safe_load(path.read_text())
+    assert isinstance(config, dict)
+    return config
+
+
+def excluded(config: dict[str, Any], relative: str) -> bool:
+    full_path = DATA / relative
+    return any(full_path.match(pattern) for pattern in config["backup_exclude"])
+
+
+CONFIGS = {"production": PRODUCTION, "sandbox": SANDBOX}
+
+
+def test_both_configs_share_image() -> None:
+    production, sandbox = load(PRODUCTION), load(SANDBOX)
+
+    assert sandbox["image"] == production["image"]
+    assert sandbox["arch"] == production["arch"]
+    assert sandbox["discovery"] == production["discovery"]
+    assert production["slug"] == "hearth_brain"
+    assert sandbox["slug"] == "hearth_brain_sandbox"
+    assert sandbox["name"] == "Hearth Brain (sandbox)"
+
+
+@pytest.mark.parametrize(("role", "path"), CONFIGS.items())
+def test_role_env_pinned(role: str, path: Path) -> None:
+    config = load(path)
+
+    assert config["environment"] == {ROLE_KEY: role}
+    # `legacy` would pass top-level options into the container's environment.
+    assert config.get("legacy", False) is False
+    assert ROLE_KEY not in config["options"]
+    assert ROLE_KEY not in config["schema"]
+    assert not any("role" in key.lower() for key in config["options"])
+
+
+def test_sandbox_has_no_read_rate_options() -> None:
+    sandbox, production = load(SANDBOX), load(PRODUCTION)
+
+    assert not READ_RATE_OPTIONS & set(sandbox["options"])
+    assert not READ_RATE_OPTIONS & set(sandbox["schema"])
+    assert set(sandbox["options"]) == set(sandbox["schema"])
+    assert set(sandbox["options"]) == set(production["options"]) - READ_RATE_OPTIONS
+
+
+@pytest.mark.parametrize("path", CONFIGS.values(), ids=CONFIGS.keys())
+@pytest.mark.parametrize("secret", SECRETS)
+def test_excludes_cover_account_secrets(path: Path, secret: str) -> None:
+    assert excluded(load(path), secret), f"{secret} would be backed up"
+
+
+@pytest.mark.parametrize("path", CONFIGS.values(), ids=CONFIGS.keys())
+@pytest.mark.parametrize("kept", KEPT)
+def test_excludes_keep_the_files_without_a_secret(path: Path, kept: str) -> None:
+    assert not excluded(load(path), kept), f"{kept} would be left out of backups"
+
+
+def test_both_configs_exclude_the_same_files() -> None:
+    assert load(SANDBOX)["backup_exclude"] == load(PRODUCTION)["backup_exclude"]
+
+
+@pytest.mark.parametrize("path", CONFIGS.values(), ids=CONFIGS.keys())
+def test_add_on_folder_is_complete(path: Path) -> None:
+    folder = path.parent
+
+    assert (folder / "DOCS.md").is_file()
+    assert (folder / "icon.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
