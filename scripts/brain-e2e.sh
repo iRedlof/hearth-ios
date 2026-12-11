@@ -15,8 +15,10 @@
 # Checks, in order (a failure skips the rest except 10 and 11):
 #   1 health-version         2 account-is-test       3 isolation-not-bound   4 sign-in-state
 #   5 check-plugs            6 location-search       7 settings-round-trip
-#   8 watch-only-join-leave  9 auto-on-off          10 no-secrets-in-log    11 production-untouched
-# On any exit the test account is put back: out of line, Auto off, watch-only on.
+#   8 join-and-auto-on-off   9 leave-and-clean      10 no-secrets-in-log    11 production-untouched
+# 8: watch-only off (confirmed), join, watch-only on, Auto on, Auto off. 9: watch-only off, leave,
+# watch-only on, the run ends. Auto is only ever on while watch-only is on.
+# On any exit the test account is put back: Auto off first, then out of line, then watch-only on.
 #
 # --write-record writes ha/releases/<version>.json (Task 5's pass record) only when all 11 passed.
 #
@@ -55,8 +57,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$E2E_DIR/checks/05-check-plugs.sh"
 . "$E2E_DIR/checks/06-location-search.sh"
 . "$E2E_DIR/checks/07-settings-round-trip.sh"
-. "$E2E_DIR/checks/08-watch-only-join-leave.sh"
-. "$E2E_DIR/checks/09-auto-on-off.sh"
+. "$E2E_DIR/checks/08-join-and-auto-on-off.sh"
+. "$E2E_DIR/checks/09-leave-and-clean.sh"
 . "$E2E_DIR/checks/10-no-secrets-in-log.sh"
 . "$E2E_DIR/checks/11-production-untouched.sh"
 
@@ -64,8 +66,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 readonly CHECKS="health-version:check_health_version account-is-test:check_account_is_test
 isolation-not-bound:check_isolation_not_bound sign-in-state:check_sign_in_state
 check-plugs:check_check_plugs location-search:check_location_search
-settings-round-trip:check_settings_round_trip watch-only-join-leave:check_watch_only_join_leave
-auto-on-off:check_auto_on_off no-secrets-in-log:check_no_secrets_in_log
+settings-round-trip:check_settings_round_trip join-and-auto-on-off:check_join_and_auto_on_off
+leave-and-clean:check_leave_and_clean no-secrets-in-log:check_no_secrets_in_log
 production-untouched:check_production_untouched"
 readonly ALWAYS_RUN=" no-secrets-in-log production-untouched "
 readonly CHECK_COUNT=11

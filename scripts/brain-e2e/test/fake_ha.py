@@ -31,6 +31,15 @@ The Supervisor info is fixtures/supervisor-addon-info.json: the real reply's key
   health-<h>       the account's sign-in health starts as <h> (signedIn after a signIn command)
   join-slow        the join runs for JOIN_SLOW_SECONDS before it finishes (and the spot appears)
   join-stuck       the join never finishes
+  leave-fails      every leave finishes "failed" (the place stays)
+  autooff-fails    every autoOff finishes "failed" (Auto stays on)
+  run-lingers      the run stays active after the leave
+
+Like the real brain (AccountRuntime+Run autoOn), autoOn with no run fails "Not in line at the saved
+location: join first" unless the account is in line. The snapshot and request rows take the real
+brain's shapes (fixtures/brain-snapshot.json and brain-requests.json, recorded on the sandbox
+2026-12-11, stripped). `violations` in /_fake/state counts an autoOn while watch-only is off and a
+watchOnlyOff while Auto is on: the script must never do either.
   prod-0216        production is 0.2.16: no admin/brain (404), only its legacy snapshot
   prod-0216-signin the same, and production's legacy sign-ins today grow on every read
   prod-blocked     production's legacy snapshot shows sign-in health "blocked"
@@ -72,11 +81,29 @@ LOCATION_ID = "loc-sea41"
 JOIN_SLOW_SECONDS = 7
 
 
+FIXTURES = Path(__file__).parent / "fixtures"
+NOTES = {  # the real brain's notes (fixtures/brain-requests.json)
+    "watchOnlyOff": "Watch-only is off; the brain acts when asked",
+    "watchOnlyOn": "Watch-only is on; the brain won't act on ChargePoint",
+    "join": "Joined the waitlist", "leave": "Left the waitlist",
+    "autoOn": "Auto is on; watch-only is on, so Auto won't act until it's off",
+    "autoOff": "Auto is off", "checkPlugs": "N of M free", "signIn": "Signed in",
+}
+NOT_IN_LINE = "Not in line at the saved location: join first"
+
+
+def fixture(name: str) -> Any:
+    return json.loads((FIXTURES / name).read_text())
+
+
 class Brain:
     def __init__(self, scenario: str) -> None:
         self.scenario = scenario
         self.watch_only = True
         self.auto = False
+        self.run_active = False
+        self.violations = 0
+        self.row_shape = fixture("brain-requests.json")["requests"][0]
         self.in_line = False
         self.accept_mode = "rightAway"
         self.location: dict[str, Any] | None = {"id": LOCATION_ID, "name": "SEA41"}
@@ -109,21 +136,21 @@ class Brain:
                 "requests": requests}
 
     def snapshot(self) -> dict[str, Any]:
-        return {
-            "health": self.health,
-            "watchOnly": self.watch_only,
-            "signInHeldUntil": None,
-            "spot": {"position": 3} if self.in_line else None,
-            "run": {"active": self.auto, "auto": self.auto},
-            "settings": {
-                "acceptMode": self.accept_mode,
-                "location": self.location,
-                "watchOnly": self.watch_only,
-                "alerts": {},
-                "historyDays": 90,
-            },
-            "requests": self.request_rows(),
-        }
+        snap: dict[str, Any] = fixture("brain-snapshot.json")
+        spot = None
+        if self.in_line:  # QueueSpotJSON's keys
+            spot = {"position": 3, "building": "x", "chargers": 0, "joinedAt": snap["now"],
+                    "state": "WAITING", "offer": None}
+        snap.update({"health": self.health, "watchOnly": self.watch_only, "signInHeldUntil": None,
+                     "spot": spot, "acceptMode": self.accept_mode})
+        snap["run"] = {"active": self.run_active, "auto": self.auto, "deadline": None,
+                       "source": "dashboard" if self.run_active else None,
+                       "startedAt": snap["now"] if self.run_active else None,
+                       "state": "WAITING" if self.run_active else None}
+        snap["settings"].update({"acceptMode": self.accept_mode, "location": self.location,
+                                 "watchOnly": self.watch_only})
+        snap["requests"] = self.request_rows()
+        return snap
 
     def request_rows(self) -> list[dict[str, Any]]:
         rows = []
@@ -138,7 +165,10 @@ class Brain:
                 row["applied"] = True
                 self.in_line = True
             outcome = "running" if running else row["final"]
-            rows.append({"id": row["id"], "command": row["command"], "outcome": outcome})
+            rows.append({**self.row_shape, "id": row["id"], "command": row["command"], "outcome": outcome,
+                         "source": "dashboard", "title": row["command"],
+                         "note": None if running else row.get("note", NOTES.get(row["command"])),
+                         "durationMs": None if running else 50})
         return list(reversed(rows))
 
     def brain(self, role: str | None) -> dict[str, Any]:
@@ -173,6 +203,8 @@ class Brain:
         if word == "watchOnlyOff":
             if body.get("confirmed") is not True:
                 return 400, {"error": "confirm"}
+            if self.auto:
+                self.violations += 1
             self.watch_only = False
         elif word == "watchOnlyOn":
             self.watch_only = True
@@ -188,11 +220,29 @@ class Brain:
             else:
                 self.in_line = True
         elif word == "leave":
-            self.in_line = False
+            if self.scenario == "leave-fails":
+                final = "failed"
+            else:
+                self.in_line = False
+                if self.scenario != "run-lingers":
+                    self.run_active = False
         elif word == "autoOn":
+            if self.watch_only is False:
+                self.violations += 1
+            if not self.run_active and not self.in_line:
+                self.requests.append({"id": request_id, "command": word, "final": "failed",
+                                      "note": NOT_IN_LINE})
+                self.commands += 1
+                return 202, {"requestId": request_id}
             self.auto = True
+            self.run_active = True
         elif word == "autoOff":
-            self.auto = False
+            if self.scenario == "autooff-fails":
+                final = "failed"
+            else:
+                self.auto = False
+                if not self.in_line:
+                    self.run_active = False
         elif word == "signIn":
             self.health = "signedIn"
         elif word != "checkPlugs":
@@ -204,9 +254,6 @@ class Brain:
         if self.scenario == "prod-midrun" and word == "watchOnlyOff":
             self.prod_health = "blocked"
         return 202, {"requestId": request_id}
-
-
-FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def supervisor_info(scenario: str) -> dict[str, Any]:
@@ -369,7 +416,8 @@ def build_app(scenario: str, request_log: Path, nonce: str | None) -> web.Applic
         brain.request_rows()  # a slow join that has settled holds its place now
         return web.json_response({"nonce": nonce, "watchOnly": brain.watch_only, "auto": brain.auto,
                                   "inLine": brain.in_line, "acceptMode": brain.accept_mode,
-                                  "commands": brain.commands})
+                                  "commands": brain.commands, "runActive": brain.run_active,
+                                  "violations": brain.violations})
 
     app = web.Application(middlewares=[record])
     app.router.add_get("/api/hearth_brain/sandbox/admin/brain", sandbox_brain)

@@ -1,0 +1,9 @@
+{
+  "_source": "The shapes of BrainAPI's AcceptedJSON (202) and a refusal (409); the run's 202 bodies were not captured live, the snapshot and request fixtures were (2026-12-11, stripped)",
+  "accepted": {
+    "requestId": "00000000-0000-4000-8000-000000000000"
+  },
+  "refused": {
+    "error": "watch-only"
+  }
+}

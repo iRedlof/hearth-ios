@@ -163,6 +163,9 @@ registry_never_sees_ha_token() {
 watch_only_on() { [ "$(fake_state | jq -r .watchOnly)" = "true" ]; }
 auto_off() { [ "$(fake_state | jq -r .auto)" = "false" ]; }
 not_in_line() { [ "$(fake_state | jq -r .inLine)" = "false" ]; }
+# No autoOn while watch-only is off, and no watchOnlyOff while Auto is on (the fake counts both).
+no_violations() { [ "$(fake_state | jq -r .violations)" = "0" ]; }
+run_ended() { [ "$(fake_state | jq -r .runActive)" = "false" ]; }
 
 echo "brain-e2e.sh guard tests"
 
@@ -301,13 +304,18 @@ expect "the record lists the 11 checks, all passed" \
     jq -e '(.checks | length) == 11 and all(.checks[]; (keys == ["name","result"]) and .result == "passed")' "$RECORD"
 expect "the record's check names are in order" \
     jq -e '[.checks[].name] == ["health-version","account-is-test","isolation-not-bound","sign-in-state",
-        "check-plugs","location-search","settings-round-trip","watch-only-join-leave","auto-on-off",
+        "check-plugs","location-search","settings-round-trip","join-and-auto-on-off","leave-and-clean",
         "no-secrets-in-log","production-untouched"]' "$RECORD"
 expect "watch-only is on afterwards" watch_only_on
 expect "Auto is off afterwards" auto_off
 expect "not in line afterwards" not_in_line
-expect "watchOnlyOff was sent confirmed" \
-    [ "$(count_requests '.body.command == "watchOnlyOff" and .body.confirmed == true')" -eq 1 ]
+expect "watch-only was turned off twice, always confirmed" \
+    [ "$(count_requests '.body.command == "watchOnlyOff" and .body.confirmed == true')" -eq 2 ]
+expect "the commands ran in the approved order" \
+    [ "$(jq -sc '[.[] | select(.path | endswith("/command")) | .body.command]' "$REQUEST_LOG")" = \
+        '["checkPlugs","watchOnlyOff","join","watchOnlyOn","autoOn","autoOff","watchOnlyOff","leave","watchOnlyOn"]' ]
+expect "Auto was on only while watch-only was on" no_violations
+expect "the run ended" run_ended
 expect "the isolation probe used a random install" \
     [ "$(count_requests '.path == "/api/hearth_brain/sandbox/phone/snapshot" and (.install | test("^[0-9a-f-]{36}$"))')" -eq 1 ]
 expect "production is only read at admin/brain" production_read_only
@@ -340,6 +348,11 @@ promotion_gate() { # promotion_gate <digest GHCR serves>: brain-promote.sh --che
         fi
     done
     sed 's/^version: ".*"$/version: "0.3.0"/' "$REPO_ROOT/ha/hearth_brain/config.yaml" >"$gate/ha/hearth_brain/config.yaml"
+    if [ ! -f "$RECORD" ]; then # the full pass above failed: nothing to gate
+        RC=2
+        OUT="no record was written"
+        return 0
+    fi
     cp "$RECORD" "$gate/ha/releases/0.3.0.json"
     # The digest source: a fake curl standing in for GHCR (as Lane E's test_brain_promote.py does).
     cat >"$gate/bin/curl" <<'CURL'
@@ -424,6 +437,32 @@ expect "a join that never settles fails the run" rc_is 1
 expect "it raises ATTENTION" out_has "ATTENTION"
 expect "it sends no leave for a place it never saw" [ "$(count_requests '.body.command == "leave"')" -eq 0 ]
 expect "watch-only is back on after a stuck join" watch_only_on
+
+echo "- Auto is on only while watch-only is on, and off before any watch-only off"
+start_fake autooff-fails
+run_e2e --write-record
+expect "Auto that won't turn off fails the run" rc_is 1
+expect "it fails join-and-auto-on-off" out_has "FAIL  join-and-auto-on-off"
+expect "it raises ATTENTION" out_has "ATTENTION"
+expect "it never turns watch-only off while Auto is on" no_violations
+expect "it sends no leave (the leave needs watch-only off)" [ "$(count_requests '.body.command == "leave"')" -eq 0 ]
+expect "watch-only stays on" watch_only_on
+expect "it writes no record" no_record
+start_fake leave-fails
+run_e2e --write-record
+expect "a failed leave fails the run" rc_is 1
+expect "it fails leave-and-clean" out_has "FAIL  leave-and-clean"
+expect "it raises ATTENTION for the place it couldn't leave" out_has "ATTENTION"
+expect "a failed leave: no violation" no_violations
+expect "a failed leave: watch-only is back on" watch_only_on
+expect "a failed leave: Auto is off" auto_off
+start_fake run-lingers
+run_e2e --write-record
+expect "a run that doesn't end after the leave fails the run" rc_is 1
+expect "it fails leave-and-clean" out_has "FAIL  leave-and-clean"
+expect "it raises ATTENTION for the run" out_has "ATTENTION"
+expect "a lingering run: watch-only is on" watch_only_on
+expect "a lingering run: no record" no_record
 
 echo "- sign-in: one Sign in now only when signed out"
 start_fake health-retrying

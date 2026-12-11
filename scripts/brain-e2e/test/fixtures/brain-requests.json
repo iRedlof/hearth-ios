@@ -1,0 +1,220 @@
+{
+  "requests": [
+    {
+      "at": "2026-12-11T00:16:25-08:00",
+      "command": "autoOff",
+      "durationMs": 137,
+      "id": "x",
+      "note": "Auto is already off",
+      "outcome": "finished",
+      "source": "dashboard",
+      "steps": [
+        {
+          "at": "2026-12-11T00:16:25-08:00",
+          "detail": null,
+          "label": "Received from Dashboard",
+          "tone": "plain"
+        }
+      ],
+      "title": "Auto off"
+    },
+    {
+      "at": "2026-12-11T00:16:24-08:00",
+      "command": "autoOn",
+      "durationMs": 66,
+      "id": "x",
+      "note": "Not in line at the saved location: join first",
+      "outcome": "failed",
+      "source": "dashboard",
+      "steps": [
+        {
+          "at": "2026-12-11T00:16:24-08:00",
+          "detail": null,
+          "label": "Received from Dashboard",
+          "tone": "plain"
+        }
+      ],
+      "title": "Auto on"
+    },
+    {
+      "at": "2026-12-11T00:16:23-08:00",
+      "command": "watchOnlyOn",
+      "durationMs": 19,
+      "id": "x",
+      "note": "Watch-only is on; the brain won't act on ChargePoint",
+      "outcome": "finished",
+      "source": "dashboard",
+      "steps": [
+        {
+          "at": "2026-12-11T00:16:23-08:00",
+          "detail": null,
+          "label": "Received from Dashboard",
+          "tone": "plain"
+        }
+      ],
+      "title": "Watch-only on"
+    },
+    {
+      "at": "2026-12-11T00:16:08-08:00",
+      "command": "leave",
+      "durationMs": 10922,
+      "id": "x",
+      "note": "Left the waitlist",
+      "outcome": "finished",
+      "source": "dashboard",
+      "steps": [
+        {
+          "at": "2026-12-11T00:16:08-08:00",
+          "detail": null,
+          "label": "Received from Dashboard",
+          "tone": "plain"
+        }
+      ],
+      "title": "Leave"
+    },
+    {
+      "at": "2026-12-11T00:15:57-08:00",
+      "command": "join",
+      "durationMs": 9438,
+      "id": "x",
+      "note": "Joined the waitlist",
+      "outcome": "finished",
+      "source": "dashboard",
+      "steps": [
+        {
+          "at": "2026-12-11T00:15:57-08:00",
+          "detail": null,
+          "label": "Received from Dashboard",
+          "tone": "plain"
+        }
+      ],
+      "title": "Join"
+    },
+    {
+      "at": "2026-12-11T00:15:57-08:00",
+      "command": "watchOnlyOff",
+      "durationMs": 68,
+      "id": "x",
+      "note": "Watch-only is off; the brain acts when asked",
+      "outcome": "finished",
+      "source": "dashboard",
+      "steps": [
+        {
+          "at": "2026-12-11T00:15:57-08:00",
+          "detail": null,
+          "label": "Received from Dashboard",
+          "tone": "plain"
+        }
+      ],
+      "title": "Watch-only off"
+    },
+    {
+      "at": "2026-12-11T00:15:57-08:00",
+      "command": "saveSettings",
+      "durationMs": 19,
+      "id": "x",
+      "note": "Saved; nothing changed",
+      "outcome": "finished",
+      "source": "dashboard",
+      "steps": [
+        {
+          "at": "2026-12-11T00:15:57-08:00",
+          "detail": null,
+          "label": "Received from Dashboard",
+          "tone": "plain"
+        }
+      ],
+      "title": "Saved settings"
+    },
+    {
+      "at": "2026-12-11T00:15:57-08:00",
+      "command": "saveSettings",
+      "durationMs": 66,
+      "id": "x",
+      "note": "Saved: accept mode Right away",
+      "outcome": "finished",
+      "source": "dashboard",
+      "steps": [
+        {
+          "at": "2026-12-11T00:15:57-08:00",
+          "detail": null,
+          "label": "Received from Dashboard",
+          "tone": "plain"
+        }
+      ],
+      "title": "Saved settings"
+    },
+    {
+      "at": "2026-12-11T00:15:56-08:00",
+      "command": "saveSettings",
+      "durationMs": 110,
+      "id": "x",
+      "note": "Saved: accept mode In the last 2 minutes",
+      "outcome": "finished",
+      "source": "dashboard",
+      "steps": [
+        {
+          "at": "2026-12-11T00:15:56-08:00",
+          "detail": null,
+          "label": "Received from Dashboard",
+          "tone": "plain"
+        }
+      ],
+      "title": "Saved settings"
+    },
+    {
+      "at": "2026-12-11T00:15:49-08:00",
+      "command": "checkPlugs",
+      "durationMs": 1869,
+      "id": "x",
+      "note": "N of M free",
+      "outcome": "finished",
+      "source": "dashboard",
+      "steps": [
+        {
+          "at": "2026-12-11T00:15:49-08:00",
+          "detail": null,
+          "label": "Received from Dashboard",
+          "tone": "plain"
+        }
+      ],
+      "title": "Check plugs"
+    },
+    {
+      "at": "2026-12-11T00:03:01-08:00",
+      "command": "saveSettings",
+      "durationMs": 73,
+      "id": "x",
+      "note": "Saved: location SITE",
+      "outcome": "finished",
+      "source": "dashboard",
+      "steps": [
+        {
+          "at": "2026-12-11T00:03:01-08:00",
+          "detail": null,
+          "label": "Received from Dashboard",
+          "tone": "plain"
+        }
+      ],
+      "title": "Saved settings"
+    },
+    {
+      "at": "2026-12-11T00:00:33-08:00",
+      "command": "saveCredentials",
+      "durationMs": 122,
+      "id": "x",
+      "note": "Saved; signing in",
+      "outcome": "finished",
+      "source": "dashboard",
+      "steps": [
+        {
+          "at": "2026-12-11T00:00:33-08:00",
+          "detail": null,
+          "label": "Received from Dashboard",
+          "tone": "plain"
+        }
+      ],
+      "title": "Saved ChargePoint sign-in"
+    }
+  ]
+}
