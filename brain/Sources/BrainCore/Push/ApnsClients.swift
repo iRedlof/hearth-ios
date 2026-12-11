@@ -49,11 +49,17 @@ public struct ApnsClients: Sendable {
     /// ActivityKit's default `JSONDecoder` reads (seconds since 2001, `deferredToDate`).
     static var encoder: JSONEncoder { JSONEncoder() }
 
+    /// The APNs host for a phone's tokens: a sandbox (development) token only works at
+    /// api.sandbox.push.apple.com, a production one only at api.push.apple.com.
+    static func apnsEnvironment(_ environment: PushEnvironment) -> APNSEnvironment {
+        environment == .sandbox ? .development : .production
+    }
+
     public static let production = ApnsClients { key, environment in
         let method = APNSClientConfiguration.AuthenticationMethod.jwt(
             privateKey: try key.signingKey(), keyIdentifier: key.keyId, teamIdentifier: key.teamId)
         let configuration = APNSClientConfiguration(
-            authenticationMethod: method, environment: environment == .sandbox ? .development : .production)
+            authenticationMethod: method, environment: apnsEnvironment(environment))
         return APNSClient(configuration: configuration, responseDecoder: JSONDecoder(), requestEncoder: encoder)
     }
 }

@@ -176,9 +176,11 @@ extension PushCenter {
     @discardableResult
     private func finish(_ message: PushMessage, _ device: PushDevice, ok: Bool, note: String) async -> Bool {
         lastSkip = nil
-        let line = "Push \(message.kind) to \(device.label): \(note)"
+        // Every push is an info line, a Live Activity one with its phase: the add-on's log shows
+        // each update the phone was sent (2026-12-11: updates at debug looked like none was sent).
+        let line = "Push \(message.logName) to \(device.label): \(note)"
         if ok {
-            if message.supersedable { await log.debug(line) } else { await log.info(line) }
+            await log.info(line)
         } else {
             await log.warning(line)
         }
