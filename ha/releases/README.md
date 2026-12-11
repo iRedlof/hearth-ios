@@ -93,6 +93,16 @@ anything, it refuses unless:
 - GHCR has the tag for the sandbox's version (`scripts/brain-promote.sh --sandbox-published`).
   This catches a deploy started before the publish job finished.
 
+In both modes it also refuses unless each config.yaml keeps its identity: production
+`slug: hearth_brain` with `HEARTH_BRAIN_ROLE: production`, the sandbox `slug: hearth_brain_sandbox`
+with `HEARTH_BRAIN_ROLE: sandbox`.
+
+**Bump the version for any behaviour change.** A content change to production's config.yaml at the
+same version (for example an option, a schema or a backup exclude) is deployed without a record:
+the gate checks only the version and its image. So any change that alters behaviour must come
+with a new version, which then needs a sandbox pass record like every other. For now this rule is
+a convention, not a check.
+
 `ha/deploy.sh --sandbox-only` copies only the sandbox add-on folder: never production, never the
 integration. It skips the first three checks, which guard production, and still needs the
 published tag. Use it to refresh the sandbox add-on from a branch.

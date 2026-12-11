@@ -334,3 +334,53 @@ def test_sandbox_only_still_needs_the_published_tag(
     assert result.returncode != 0
     assert "GHCR" in result.stderr
     assert_nothing_copied(addons, config)
+
+
+# ---- Add-on identity (both modes) ---------------------------------------------------------------
+
+SWAPS = [
+    ("hearth_brain_sandbox", "slug: hearth_brain_sandbox\n", "slug: hearth_brain\n"),
+    ("hearth_brain_sandbox", "HEARTH_BRAIN_ROLE: sandbox\n", "HEARTH_BRAIN_ROLE: production\n"),
+    ("hearth_brain_sandbox", "  HEARTH_BRAIN_ROLE: sandbox\n", ""),
+    ("hearth_brain", "slug: hearth_brain\n", "slug: hearth_brain_sandbox\n"),
+    ("hearth_brain", "HEARTH_BRAIN_ROLE: production\n", "HEARTH_BRAIN_ROLE: sandbox\n"),
+    (
+        "hearth_brain",
+        "  HEARTH_BRAIN_ROLE: production\n",
+        "  HEARTH_BRAIN_ROLE: production\n  HEARTH_BRAIN_ROLE: sandbox\n",
+    ),
+]
+
+
+@pytest.mark.parametrize("mode", [[], ["--sandbox-only"]], ids=["full", "sandbox-only"])
+@pytest.mark.parametrize(
+    ("addon", "old", "new"),
+    SWAPS,
+    ids=[
+        "sandbox-slug",
+        "sandbox-role",
+        "sandbox-no-role",
+        "production-slug",
+        "production-role",
+        "production-two-roles",
+    ],
+)
+def test_deploy_refuses_a_config_with_the_wrong_identity(
+    repo: Path, volumes: Path, fake_bin: Path, mode: list[str], addon: str, old: str, new: str
+) -> None:
+    """A swapped slug or role would give one add-on the other's data or limits: never copy it."""
+    addons, config = shares(volumes)
+    path = repo / "ha" / addon / "config.yaml"
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new, 1))
+    git(repo, "commit", "-q", "-am", "swap")
+    git(repo, "push", "-q", "origin", "main")
+
+    result = run_deploy(repo, volumes, fake_bin, *mode)
+
+    assert result.returncode != 0
+    assert f"ha/{addon}/config.yaml" in result.stderr
+    assert "slug" in result.stderr or "HEARTH_BRAIN_ROLE" in result.stderr
+    assert_nothing_copied(addons, config)
+    assert not (fake_bin / "curl.log").exists()

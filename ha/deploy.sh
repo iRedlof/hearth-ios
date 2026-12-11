@@ -7,7 +7,12 @@
 #   ha/deploy.sh                 Both add-ons and the integration, from merged, gated code only.
 #   ha/deploy.sh --sandbox-only  Only the sandbox add-on folder, from any checkout (below).
 #
-# Before it copies anything, a full deploy refuses unless:
+# In both modes, before anything else, it refuses unless each add-on's config.yaml has its own
+# identity: `slug: hearth_brain` with `HEARTH_BRAIN_ROLE: production`, and `slug:
+# hearth_brain_sandbox` with `HEARTH_BRAIN_ROLE: sandbox`. A swapped slug or role would hand one
+# add-on the other's data or limits.
+#
+# Before it copies anything, a full deploy also refuses unless:
 #   - the working tree is clean (no modified, staged or untracked file; ignored files are fine);
 #   - HEAD is origin/main, after a `git fetch origin main`: only merged code reaches Home Assistant;
 #   - `scripts/brain-promote.sh --check` passes: production's version has a sandbox pass record
@@ -56,6 +61,21 @@ case "$#:${1:-}" in
     1:--sandbox-only) SANDBOX_ONLY=1 ;;
     *) usage ;;
 esac
+
+# Exactly one `slug:` line and one `HEARTH_BRAIN_ROLE:` line, with these values.
+check_identity() {
+    local addon="$1" slug="$2" role="$3" config="ha/$1/config.yaml" slugs roles
+    [ -f "$ROOT/$config" ] || fail "$config is missing; nothing was copied"
+    slugs=$(grep -E '^slug:' "$ROOT/$config" || true)
+    roles=$(grep -E '^[[:space:]]*HEARTH_BRAIN_ROLE:' "$ROOT/$config" || true)
+    [ "$slugs" = "slug: $slug" ] ||
+        fail "$config must have exactly \"slug: $slug\" (found: ${slugs:-none}); nothing was copied"
+    [ "$roles" = "  HEARTH_BRAIN_ROLE: $role" ] ||
+        fail "$config must set exactly HEARTH_BRAIN_ROLE: $role under environment (found: ${roles:-none}); nothing was copied"
+}
+
+check_identity hearth_brain hearth_brain production
+check_identity hearth_brain_sandbox hearth_brain_sandbox sandbox
 
 # Production's guards: only merged, gated code. Nothing has been copied yet when one refuses.
 check_release() {
