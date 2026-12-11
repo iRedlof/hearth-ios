@@ -56,10 +56,7 @@ struct CpSignInView: View {
             } catch { phase = friendlyError(error); unavailable = true }
         }
         .onDisappear {
-            if refused {
-                ContentUnavailableView("ChargePoint sign-in is off", systemImage: "lock.shield",
-                    description: Text(CpPhoneChargePointRule.refusal))
-            } else if let owner { try? CpSessionStore.repository().store.cancelSignIn(owner: owner) }
+            if let owner { try? CpSessionStore.repository().store.cancelSignIn(owner: owner) }
         }
     }
 
