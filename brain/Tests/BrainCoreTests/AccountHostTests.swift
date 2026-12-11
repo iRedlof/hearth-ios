@@ -221,10 +221,13 @@ import Testing
     }
 
     @Test func dormantAccountMakesNoCallsUntilAPhoneCalls() async throws {
-        let h = try await RuntimeHarness.make()
+        // The phone last called almost 7 days before the start (a week of ticks would only load
+        // the suite: the loop's work in between is the existing suites').
+        let h = try await RuntimeHarness.make(phoneSeenAt: t0 - DormancyPolicy.after + 3600)
         defer { h.cleanup() }
-        await h.runFor(DormancyPolicy.after - 3600)
+        await h.runFor(1800)
         #expect(await !h.runtime.isDormant(at: h.clock.now()))
+        #expect(h.stub.count(.userStatus) > 0, "it reads while a phone called within 7 days")
         await h.runFor(2 * 3600)
         let asleep = h.stub.requests.count
         #expect(await h.runtime.isDormant(at: h.clock.now()))

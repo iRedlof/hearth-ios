@@ -94,7 +94,7 @@ struct RuntimeHarness {
         stub: StubChargePoint = StubChargePoint(), directorySync: OwnerOnlyFile.DirectorySync? = nil,
         keptFiles: KeptFileOps? = nil, role: BrainRole = .production, id: AccountId = harnessAccount,
         admission: any SignInAdmission = OpenAdmission(), transport: CpClient.Transport? = nil,
-        clock: ManualClock? = nil
+        clock: ManualClock? = nil, phoneSeenAt: Date? = nil
     ) async throws -> RuntimeHarness {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("brain-runtime-\(UUID().uuidString)", isDirectory: true)
@@ -104,7 +104,8 @@ struct RuntimeHarness {
         if let saved { _ = try await credentials.save(saved) }
         return try await open(dir: dir, stub: stub, clock: clock ?? ManualClock(start), sync: ManualClockSync(synced),
                               secrets: secrets, credentials: credentials, directorySync: directorySync,
-                              keptFiles: keptFiles, role: role, id: id, admission: admission, transport: transport)
+                              keptFiles: keptFiles, role: role, id: id, admission: admission, transport: transport,
+                              phoneSeenAt: phoneSeenAt)
     }
 
     /// One account of a `HostHarness`: in `dir`, on the host's shared registry and clock.

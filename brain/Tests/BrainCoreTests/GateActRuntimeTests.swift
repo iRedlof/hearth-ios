@@ -1,5 +1,7 @@
 import Foundation
 import HearthCore
+import Hummingbird
+import HummingbirdTesting
 import Testing
 @testable import BrainCore
 
@@ -36,7 +38,7 @@ import Testing
         let driver = Task {
             while !Task.isCancelled {
                 if clock.sleeperCount > 0 { clock.advance(1) }
-                try? await Task.sleep(nanoseconds: 5_000_000)
+                try? await Task.sleep(nanoseconds: 20_000_000)
             }
         }
         defer { driver.cancel() }
@@ -109,5 +111,58 @@ import Testing
         _ = try GateBook.load(at: root.appendingPathComponent(GateBook.fileName), now: t0)
         let again = try await BrainBoot.prepare(dataDirectory: root, role: .production, clock: ManualClock(t0))
         #expect(again.migration == .alreadyMigrated)
+    }
+
+    /// What the image smoke test checks, natively: main's boot path (`BrainBoot`, `GateBook`,
+    /// the gate, the host) on an empty /data and on a 0.2.15 one, then `GET /v1/brain`.
+    @Test(arguments: [(false, BrainRole.sandbox), (false, .production), (true, .production)])
+    func bootLeavesThe03Layout(fromLegacy: Bool, role: BrainRole) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("brain-layout-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        if fromLegacy {
+            let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+                .appendingPathComponent("Fixtures/data-0.2.15")
+            try FileManager.default.copyItem(at: fixture, to: root)
+        } else {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        }
+        let clock = ManualClock(t0)
+        let secret = try BrainSecret.loadOrCreate(at: root.appendingPathComponent("secret"))
+        let prepared = try await BrainBoot.prepare(dataDirectory: root, role: role, clock: clock)
+        let book = try GateBook.load(at: root.appendingPathComponent(GateBook.fileName), now: clock.now())
+        let gate = ChargePointGate(policy: .forRole(role), book: book, clock: clock)
+        let secrets = SecretRegistry()
+        let log = BrainLog(secrets: secrets, clock: clock, sink: { _ in })
+        let config = BrainRuntimeConfig(timeZone: losAngeles, clockSync: ManualClockSync(false), logSink: { _ in })
+        let reply = try await withCpHTTP { http in
+            let host = AccountHost(
+                role: role, registry: prepared.accounts, gate: gate, secrets: secrets, log: log, clock: clock,
+                keyDirectory: root, phoneIds: PhoneIds(key: Data(secret.value.utf8)),
+                factory: AccountHost.productionFactory(role: role, gate: gate, http: http, secrets: secrets,
+                                                       keyDirectory: root, master: prepared.master, config: config))
+            try await host.start()
+            let api = BrainAPI(host: host, secret: secret.value, log: log, timeZone: losAngeles)
+            return try await Application(responder: api.responder()).test(.router) { client in
+                try await client.execute(uri: "/v1/brain", method: .get, headers: authorized(secret.value)) { $0.text }
+            }
+        }
+        let info = try dashboardDecoder().decode(BrainInfo.self, from: Data(reply.utf8))
+        #expect(info.role == role && info.version == BrainVersion.current && info.accounts == 0)
+
+        let names = Set(try FileManager.default.contentsOfDirectory(atPath: root.path))
+        for kept in ["secret", "accounts.json", MasterKey.fileName] + (fromLegacy ? ["gate.json", "legacy-0.2"] : []) {
+            #expect(names.contains(kept), "\(kept)")
+        }
+        for gone in ["credentials.json", "session.json", "push-tokens.json", "device.json", "signin.json",
+                     "brain.sqlite", "settings.json"] {
+            #expect(!names.contains(gone), "no root \(gone) in 0.3")
+        }
+        let legacy = Set((try? FileManager.default.contentsOfDirectory(
+            atPath: root.appendingPathComponent("legacy-0.2").path)) ?? [])
+        #expect(legacy.isDisjoint(with: ["credentials.json", "session.json", "push-tokens.json"]))
+        for name in names.subtracting(["options.json", "legacy-0.2", "accounts", "apns-key.json"]) {
+            let mode = try FileManager.default.attributesOfItem(atPath: root.appendingPathComponent(name).path)[.posixPermissions]
+            #expect((mode as? NSNumber)?.intValue == 0o600, "\(name) is 0600")
+        }
     }
 }
