@@ -15,6 +15,9 @@
 - The lock is held only for the in-memory check and the write, never across a brain call. A
   save reserves its fingerprint for its instance while its call is in flight (`reserve`), so a
   save of the same email to the other instance at the same time is refused, never both passed.
+  Each save holds its own reservation (a token): one save ending never frees another's.
+- Each record carries a revision (memory only), so a forget drops only the very record it saw
+  before its call, never one a re-save of the same email made meanwhile.
 
 The body is never logged and is forwarded byte for byte; it is parsed only for its email.
 """
@@ -24,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import itertools
 import json
 import re
 import secrets
@@ -108,8 +112,11 @@ class FingerprintRegistry:
         )
         self._key = b""
         self._entries: dict[str, dict[str, str]] = {}
-        # Saves in flight, `(instance, fingerprint)`: memory only (module docstring).
-        self._reserved: frozenset[tuple[str, str]] = frozenset()
+        # Saves in flight, by token: `(instance, fingerprint)`. Memory only (module docstring).
+        self._reserved: Mapping[int, tuple[str, str]] = {}
+        # Each record's revision, `(instance, account)`: bumped by every record. Memory only.
+        self._revisions: Mapping[tuple[str, str], int] = {}
+        self._tokens = itertools.count(1)
         self._loaded = False
         self._load_lock = asyncio.Lock()
         # Held for a check, a reservation or a write; never across a brain call.
@@ -150,25 +157,36 @@ class FingerprintRegistry:
         )
         return held or any(
             reserved == other and hmac.compare_digest(value, fingerprint)
-            for reserved, value in self._reserved
+            for reserved, value in self._reserved.values()
         )
 
-    def reserve(self, instance: Instance, fingerprint: str) -> None:
-        """Marks a save of `fingerprint` to `instance` in flight (call under `lock`)."""
-        self._reserved = self._reserved | {(instance.value, fingerprint)}
+    def reserve(self, instance: Instance, fingerprint: str) -> int:
+        """Marks one save of `fingerprint` to `instance` in flight (call under `lock`).
 
-    def release(self, instance: Instance, fingerprint: str) -> None:
-        self._reserved = self._reserved - {(instance.value, fingerprint)}
+        The token is this save's alone: `release` frees only it, never a concurrent save's.
+        """
+        token = next(self._tokens)
+        self._reserved = {**self._reserved, token: (instance.value, fingerprint)}
+        return token
+
+    def release(self, token: int) -> None:
+        self._reserved = {k: v for k, v in self._reserved.items() if k != token}
 
     def accounts_of(self, instance: Instance) -> frozenset[str]:
         return frozenset(self._entries.get(instance.value, {}))
 
-    def fingerprint_of(self, instance: Instance, account: str) -> str | None:
-        return self._entries.get(instance.value, {}).get(account)
+    def record_of(self, instance: Instance, account: str) -> tuple[str, int] | None:
+        """The account's fingerprint and its record's revision, or None."""
+        fingerprint = self._entries.get(instance.value, {}).get(account)
+        if fingerprint is None:
+            return None
+        return fingerprint, self._revisions.get((instance.value, account), 0)
 
     async def async_record(self, instance: Instance, account: str, fingerprint: str) -> None:
         accounts = {**self._entries.get(instance.value, {}), account: fingerprint}
         self._entries = {**self._entries, instance.value: accounts}
+        key = (instance.value, account)
+        self._revisions = {**self._revisions, key: self._revisions.get(key, 0) + 1}
         await self._save()
 
     async def async_drop(self, instance: Instance, accounts: Iterable[str]) -> None:
@@ -180,9 +198,9 @@ class FingerprintRegistry:
         self._entries = {**self._entries, instance.value: kept}
         await self._save()
 
-    async def async_drop_if(self, instance: Instance, account: str, fingerprint: str) -> None:
-        """Drops the account's fingerprint only if it is still `fingerprint` (a forget's)."""
-        if self.fingerprint_of(instance, account) == fingerprint:
+    async def async_drop_if(self, instance: Instance, account: str, seen: tuple[str, int]) -> None:
+        """Drops the account's record only if it is still the one a forget saw (`record_of`)."""
+        if self.record_of(instance, account) == seen:
             await self.async_drop(instance, [account])
 
     async def _save(self) -> None:

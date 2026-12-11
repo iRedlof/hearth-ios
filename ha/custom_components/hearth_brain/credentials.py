@@ -17,10 +17,10 @@ cannot be skipped through any of them:
 4. the body is forwarded byte for byte; a 2xx records the fingerprint against
    `(instance, account)`.
 
-A forget drops the account's fingerprint after the brain's 2xx, and only the fingerprint it
-saw before its call (a save that landed meanwhile keeps its own). The registry's lock is held
-for those checks and writes only, never across a brain call. The password passes through in
-the forwarded body: the integration never stores or logs it.
+A forget drops the account's fingerprint after the brain's 2xx, and only the very record it saw
+before its call (a save that landed meanwhile, even of the same email, keeps its own). The
+registry's lock is held for those checks and writes only, never across a brain call. The
+password passes through in the forwarded body: the integration never stores or logs it.
 """
 
 from __future__ import annotations
@@ -116,7 +116,7 @@ async def save_credentials(
                 instance.label,
             )
             return json_response(view, ACCOUNT_IN_OTHER_INSTANCE, HTTPStatus.CONFLICT)
-        registry.reserve(instance, fingerprint)
+        token = registry.reserve(instance, fingerprint)
     try:
         account = await view.resolve(resolver, target)
         if isinstance(account, web.Response):
@@ -133,7 +133,7 @@ async def save_credentials(
                 await registry.async_record(instance, account, fingerprint)
         return view.answer(target, upstream, reply)
     finally:
-        registry.release(instance, fingerprint)
+        registry.release(token)
 
 
 async def forget_credentials(
@@ -148,7 +148,7 @@ async def forget_credentials(
         return account
     registry = await async_get_registry(target.hass)
     async with registry.lock:
-        seen = None if account is None else registry.fingerprint_of(target.instance, account)
+        seen = None if account is None else registry.record_of(target.instance, account)
     upstream = Upstream("DELETE", path)
     reply = await view.send(target, upstream)
     if isinstance(reply, web.Response):

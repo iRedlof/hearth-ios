@@ -803,3 +803,73 @@ async def test_a_forget_never_drops_a_fingerprint_saved_while_it_ran(
     assert registry.held_elsewhere(Instance.PRODUCTION, newer)
     # The forgotten email itself is free again.
     assert (await save(client, Instance.PRODUCTION, "account")).status == 204
+
+
+async def test_two_saves_to_one_instance_each_hold_their_own_reservation(
+    hass: HomeAssistant, hass_client: Any, aioclient_mock: AiohttpClientMocker, both: Any
+) -> None:
+    """Sandbox saves A and B of one email: A ends (refused, nothing recorded) while B is in
+    flight. B's reservation still stands, so production is refused until B is done."""
+    client = await hass_client()
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_save(method: str, url: Any, data: Any) -> Any:
+        started.set()
+        await release.wait()
+        return AiohttpClientMockResponse(method, url, status=204)
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{SANDBOX_BASE}/v1/accounts", json=TEST_ACCOUNTS)
+    aioclient_mock.post(f"{SANDBOX_BASE}/v1/credentials", side_effect=slow_save)
+    aioclient_mock.post(
+        f"{SANDBOX_BASE}/v1/accounts/{MAIN_ID}/credentials",
+        status=400,
+        json={"error": "Enter a valid email address"},
+    )
+    mock_saves(aioclient_mock, Instance.PRODUCTION)
+    # An accepted save refreshes its instance's entities.
+    mock_multi_brain(aioclient_mock, Instance.PRODUCTION, accounts=TEST_ACCOUNTS)
+    mock_multi_brain(aioclient_mock, Instance.SANDBOX, accounts=TEST_ACCOUNTS)
+    save_b = asyncio.ensure_future(save(client, Instance.SANDBOX, "legacy"))
+    await started.wait()
+
+    assert (await save(client, Instance.SANDBOX, "account")).status == 400  # save A
+    assert (await save(client, Instance.PRODUCTION, "account")).status == 409
+
+    release.set()
+    assert (await save_b).status == 204
+    assert (await save(client, Instance.PRODUCTION, "account")).status == 409
+
+
+async def test_a_forget_never_drops_a_re_save_of_the_same_email(
+    hass: HomeAssistant, hass_client: Any, aioclient_mock: AiohttpClientMocker, both: Any
+) -> None:
+    """Forget, then the same email saved again while the forget is in flight: the brain holds
+    it again, so the record the re-save made stays."""
+    client = await hass_client()
+    assert (await save(client, Instance.SANDBOX, "account")).status == 204
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_forget(method: str, url: Any, data: Any) -> Any:
+        started.set()
+        await release.wait()
+        return AiohttpClientMockResponse(method, url, status=204)
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.delete(
+        f"{SANDBOX_BASE}/v1/accounts/{MAIN_ID}/credentials", side_effect=slow_forget
+    )
+    aioclient_mock.post(f"{SANDBOX_BASE}/v1/accounts/{MAIN_ID}/credentials", status=204)
+    mock_saves(aioclient_mock, Instance.PRODUCTION)
+    mock_multi_brain(aioclient_mock, Instance.PRODUCTION, accounts=TEST_ACCOUNTS)
+    mock_multi_brain(aioclient_mock, Instance.SANDBOX, accounts=TEST_ACCOUNTS)
+    forgetting = asyncio.ensure_future(forget(client, Instance.SANDBOX, "account"))
+    await started.wait()
+
+    assert (await save(client, Instance.SANDBOX, "account")).status == 204
+    release.set()
+
+    assert (await forgetting).status == 204
+    assert (await save(client, Instance.PRODUCTION, "account")).status == 409
