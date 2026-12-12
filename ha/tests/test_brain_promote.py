@@ -235,14 +235,12 @@ def test_promotion_gate_refuses_a_record_that_does_not_show_a_pass(
     assert reason in result.stderr
 
 
-def test_the_e2e_has_twelve_checks() -> None:
-    """The gate's list comes from scripts/brain-e2e.sh; this pins its 12 (the spec's 11, and
-    0.3.9's station-detail read right after the plug check)."""
+def test_the_e2e_has_eleven_checks() -> None:
+    """The gate's list comes from scripts/brain-e2e.sh; this pins that it is the 11 of the spec."""
     text = (REPO / E2E_SCRIPT).read_text()
-    assert len(E2E_CHECKS) == 12
-    assert len(set(E2E_CHECKS)) == 12
-    assert "readonly CHECK_COUNT=12" in text
-    assert E2E_CHECKS[E2E_CHECKS.index("check-plugs") + 1] == "shared-read"
+    assert len(E2E_CHECKS) == 11
+    assert len(set(E2E_CHECKS)) == 11
+    assert "readonly CHECK_COUNT=11" in text
     assert E2E_CHECKS[0] == "health-version"
     assert E2E_CHECKS[-1] == "production-untouched"
 
@@ -278,14 +276,14 @@ def test_promotion_gate_requires_exactly_the_e2e_checks_in_order(
 
 
 def test_promotion_gate_follows_the_e2e_script_s_checks(repo: Path, fake_bin: Path) -> None:
-    """The list is read from the script, not copied: a 13th check needs a 13-check record."""
+    """The list is read from the script, not copied: a 12th check needs a 12-check record."""
     script = repo / E2E_SCRIPT
     text = script.read_text()
     script.write_text(
         text.replace(
             'production-untouched:check_production_untouched"',
             'production-untouched:check_production_untouched new-check:check_new"',
-        ).replace("readonly CHECK_COUNT=12", "readonly CHECK_COUNT=13")
+        ).replace("readonly CHECK_COUNT=11", "readonly CHECK_COUNT=12")
     )
     commit_production(repo, "0.3.0")
     write_record(repo, "0.3.0", record("0.3.0"))
@@ -305,7 +303,7 @@ def test_promotion_gate_fails_closed_without_a_readable_e2e_check_list(
     if damage == "missing":
         script.unlink()
     elif damage == "count-mismatch":
-        script.write_text(script.read_text().replace("CHECK_COUNT=12", "CHECK_COUNT=10"))
+        script.write_text(script.read_text().replace("CHECK_COUNT=11", "CHECK_COUNT=10"))
     else:
         text = script.read_text()
         script.write_text(text.replace("readonly CHECKS=", "readonly OTHER="))

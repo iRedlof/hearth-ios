@@ -300,11 +300,11 @@ expect "the record names version, digest, runner and passed" \
     jq -e '.version == "0.3.0" and .sandboxE2E == "passed" and .runner == "brain-e2e.sh"
         and (.imageDigest | test("^sha256:[0-9a-f]{64}$"))
         and (.runAt | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))' "$RECORD"
-expect "the record lists the 12 checks, all passed" \
-    jq -e '(.checks | length) == 12 and all(.checks[]; (keys == ["name","result"]) and .result == "passed")' "$RECORD"
+expect "the record lists the 11 checks, all passed" \
+    jq -e '(.checks | length) == 11 and all(.checks[]; (keys == ["name","result"]) and .result == "passed")' "$RECORD"
 expect "the record's check names are in order" \
     jq -e '[.checks[].name] == ["health-version","account-is-test","isolation-not-bound","sign-in-state",
-        "check-plugs","shared-read","location-search","settings-round-trip","join-and-auto-on-off","leave-and-clean",
+        "check-plugs","location-search","settings-round-trip","join-and-auto-on-off","leave-and-clean",
         "no-secrets-in-log","production-untouched"]' "$RECORD"
 expect "watch-only is on afterwards" watch_only_on
 expect "Auto is off afterwards" auto_off
@@ -406,10 +406,10 @@ expect "a bound probe exits 1" rc_is 1
 expect "a bound probe acts on nothing" no_commands
 expect "a bound probe writes no record" no_record
 
-echo "- a brain without station details fails shared-read (0.3.9)"
+echo "- a brain without station details fails check-plugs (0.3.9)"
 start_fake no-shared
 run_e2e --write-record
-expect "no shared fields fails shared-read" out_has "FAIL  shared-read"
+expect "no shared fields fails check-plugs" out_has "FAIL  check-plugs: the stations list carries no shared fields"
 expect "it exits 1" rc_is 1
 expect "it writes no record" no_record
 expect "watch-only is back on" watch_only_on

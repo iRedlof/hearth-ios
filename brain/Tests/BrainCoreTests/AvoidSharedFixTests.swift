@@ -76,7 +76,10 @@ import Testing
         defer { h.cleanup() }
         #expect(h.stub.count(.accept) == 1, "\(branch): accepted at once")
         #expect(h.stub.count(.snooze) == (branch == "declined" ? 1 : 0), "\(branch)")
-        #expect(A.alerts(h).contains { $0.contains("Accepted at about 3.3 kW: no snoozes left") }, "\(A.alerts(h))")
+        // Ruling F-39: "no snoozes left" only when the count really is 0 or unknown.
+        let note = branch == "declined" ? "Accepted at about 3.3 kW: couldn't snooze"
+            : "Accepted at about 3.3 kW: no snoozes left"
+        #expect(A.alerts(h).contains { $0.contains(note) }, "\(A.alerts(h))")
         #expect(!Self.driveNow(h), "never Drive now for an offer not accepted")
         // Never another snooze try for the offer, whatever follows.
         h.stub.setDefault(.accept, .http(200, body: StubActionBodies.declined))
@@ -258,8 +261,9 @@ import Testing
         #expect(!Self.driveNow(h))
     }
 
-    /// M1: the gate refused the re-read (a DataDome hold): nothing is accepted, nothing told.
-    @Test func aGateHoldAcceptsNothing() async throws {
+    /// M1: the gate refused the re-read (a DataDome hold): not accepted at once, nothing told;
+    /// tried again quietly (and after the third try, ruling F-39, accepted as usual).
+    @Test func aGateHoldIsNotAcceptedAtOnce() async throws {
         let stub = StubChargePoint()
         let held = HeldFlag()
         held.on = false
@@ -275,10 +279,63 @@ import Testing
                                                                            deviceId: A.shared)))
         // The phone view reads the count; then the hold begins, before the snooze's own re-read.
         stub.onRequest { kind in if kind == .snoozeDetail { held.on = true } }
-        await h.runFor(150)
-        #expect(stub.count(.accept) == 0)
+        await h.runFor(31)
+        #expect(stub.count(.accept) == 0, "a hold is no reason to accept at once")
         #expect(stub.count(.snooze) == 0)
         #expect(!A.alerts(h).contains { $0.contains("Accepted at about") })
+        #expect(!Self.driveNow(h))
+    }
+
+    // MARK: - Ruling F-39
+
+    /// Three snooze tries that never left: Full speed stops applying to the offer, and Auto's own
+    /// accept resumes at the accept mode's time (here the last 2 minutes), with "couldn't snooze"
+    /// (the count was 1). Never Drive now, never a fourth snooze try.
+    @Test func afterThreeUnsentTriesTheOfferIsAcceptedInItsWindow() async throws {
+        let h = try await RuntimeHarness.auto(acceptMode: .lastTwoMinutes)
+        defer { h.cleanup() }
+        try await A.set(h) { $0.fullSpeedOnly = true }
+        await A.readShared(h)
+        // The phone view's read shows 1 left; every snooze re-read after it fails.
+        h.stub.script(.snoozeDetail, [.http(200, body: A.detail(left: 1))])
+        h.stub.setDefault(.snoozeDetail, .offline(.timedOut))
+        let deadline = h.clock.now() + 600
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 600,
+                                                                             deviceId: A.shared)))
+        let times = CallTimes(h)
+        await h.runFor(300)
+        #expect(h.stub.count(.snoozeDetail) == 1 + RunPolicy.unsentLimit, "the phone's read, then 3 tries")
+        #expect(h.stub.count(.accept) == 0, "not before the accept window")
+        #expect(h.logs.lines.contains { $0.contains("Full speed couldn't snooze this offer") })
+        await h.runFor(400)
+        #expect(h.stub.count(.snooze) == 0)
+        #expect(h.stub.count(.snoozeDetail) == 1 + RunPolicy.unsentLimit, "never a fourth try")
+        let accepts = times.times(.accept)
+        #expect(accepts.count == 1)
+        if let at = accepts.first { #expect(at >= deadline - 120 && at <= deadline, "\(at) vs \(deadline)") }
+        #expect(A.alerts(h).contains { $0.contains("Accepted at about 3.3 kW: couldn't snooze") }, "\(A.alerts(h))")
+        #expect(!Self.driveNow(h))
+    }
+
+    /// The fallback accept's own pre-check: a snooze that did land (ChargePoint's reply was lost)
+    /// shows the snooze, so the accept is never sent.
+    @Test func theAcceptsPreCheckBlocksWhenTheSnoozeLanded() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        try await A.set(h) { $0.fullSpeedOnly = true }
+        await A.readShared(h)
+        let stub = h.stub
+        let now = h.clock.now()
+        stub.setDefault(.snoozeDetail, .http(200, body: A.detail(left: 1)))
+        stub.setDefault(.snooze, .http(502, body: "<html>Bad gateway</html>"))
+        stub.onRequest { kind in
+            if kind == .snooze { stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.snoozed(now: now, secondsLeft: 3600))) }
+        }
+        stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: now, secondsLeft: 900,
+                                                                           deviceId: A.shared)))
+        await h.runFor(120)
+        #expect(stub.count(.snooze) == 1)
+        #expect(stub.count(.accept) == 0, "the pre-check saw the snooze")
         #expect(!Self.driveNow(h))
     }
 

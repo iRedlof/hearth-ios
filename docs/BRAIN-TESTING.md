@@ -90,7 +90,7 @@ active, with the test password saved and the test location picked. Watch-only is
 and the account is not in line.
 
 ```bash
-scripts/brain-e2e.sh                  # run the 12 checks
+scripts/brain-e2e.sh                  # run the 11 checks
 scripts/brain-e2e.sh --write-record   # and, when all pass, write ha/releases/<version>.json
 ```
 
@@ -100,11 +100,10 @@ The checks, in order (a failure skips the rest except 10 and 11):
 2. the sandbox holds exactly one account, and it is `test`;
 3. isolation: a random install gets 409 `not-bound`;
 4. sign-in state (one "Sign in now" only if signed out);
-5. `checkPlugs`;
-12. shared read (0.3.9, run right after 5): reading the stations list asks the brain for the site's
-    station details; within the wait at least one charger is read (`sharedRead`, `sharedCheckedAt`)
-    and every station carries `shared` and `autoExcluded`. At most one anonymous ChargePoint call
-    per 30 s, none for a site read within the week;
+5. `checkPlugs`, then the site's station details (0.3.9): reading the stations list asks the brain
+   for them. Within the wait at least one charger is read (`sharedRead`, `sharedCheckedAt`), and
+   every station carries `shared` and `autoExcluded`. At most one anonymous ChargePoint call per
+   30 s, and none for a site read within the week;
 6. location search, including the saved location;
 7. settings round trip (accept mode there and back, the location set again);
 8. join and Auto: watch-only off (confirmed), join, watch-only on, Auto on (in line), Auto off;
@@ -124,7 +123,7 @@ killed (`kill -9`, a crash, a closed terminal) the lock stays, and every later r
 changed, so check `/dashboard/brain-sandbox` (watch-only ON, Auto off, not in line). Never remove
 `hold-until` this way.
 
-`--write-record` writes the pass record only when all 12 checks passed and the account was put back.
+`--write-record` writes the pass record only when all 11 checks passed and the account was put back.
 It never overwrites one. The `imageDigest` is read from GHCR exactly as `scripts/brain-promote.sh`
 reads it, so the promotion gate accepts it. Commit the record, then promote
 (`ha/releases/README.md`).

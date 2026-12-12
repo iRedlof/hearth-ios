@@ -191,8 +191,9 @@ extension AccountRuntime {
         switch step {
         case .accept, .wakeAt:
             guard !run.snoozeUsed, left > 0, !gaveUp else {
+                // Full speed no longer applies: the engine's own accept, at the accept mode's time.
                 guard case .accept = step else { return (step, nil) }
-                return (step, Self.slowAccepted(about))
+                return (step, Self.slowAccepted(about, noneLeft: left <= 0))
             }
             let kw = cpKwText(about)
             var spent = run
@@ -205,9 +206,10 @@ extension AccountRuntime {
         }
     }
 
-    /// "Accepted at about 3.3 kW: no snoozes left".
-    static func slowAccepted(_ about: Double) -> CpAlertContent {
-        CpAlertContent(title: "Accepted at about \(cpKwText(about)) kW: no snoozes left",
+    /// "Accepted at about 3.3 kW: no snoozes left" when the count really is 0 or unknown, else
+    /// "Accepted at about 3.3 kW: couldn't snooze" (ruling F-39).
+    static func slowAccepted(_ about: Double, noneLeft: Bool) -> CpAlertContent {
+        CpAlertContent(title: "Accepted at about \(cpKwText(about)) kW: " + (noneLeft ? "no snoozes left" : "couldn't snooze"),
                        body: "The other port is in use.", id: "cp.accepted")
     }
 
@@ -215,12 +217,22 @@ extension AccountRuntime {
     /// re-read showed no snooze left (0, or no count). The offer is accepted at once, with the
     /// note, and never snoozed again (`fullSpeedGaveUp`). Never "Drive now": nothing holds a spot yet. The accept's
     /// own preflight re-reads the offer, so a snooze that did land is never answered twice.
-    private func acceptAfterFullSpeedSnooze(started: Date, on identity: CpObservedIdentity) async {
+    private func acceptAfterFullSpeedSnooze(started: Date, on identity: CpObservedIdentity, noneLeft: Bool) async {
         auto.fullSpeedGaveUp = identity.sameTargetKey
         guard identity.phase == "ACCEPT_PENDING", let run = runRecord?.run, run.armed,
               runRecord?.startedAt == started, let about = slowOfferKw(identity) else { return }
         await log.info("Auto: the Full-speed snooze did not land; accepting instead")
-        await act(.accept(run), run: run, started: started, on: identity, speedNote: Self.slowAccepted(about))
+        await act(.accept(run), run: run, started: started, on: identity, speedNote: Self.slowAccepted(about, noneLeft: noneLeft))
+    }
+
+    /// Full speed gave up on this offer after its unsent tries (ruling F-39): the park `settle`
+    /// left is lifted, so the engine decides the offer again as with Full speed off.
+    private func stopFullSpeed(started: Date, on identity: CpObservedIdentity) async {
+        auto.fullSpeedGaveUp = identity.sameTargetKey
+        auto.unsent = nil
+        auto.parkedTarget = nil
+        await log.info("Auto: Full speed couldn't snooze this offer; accepting it as usual instead")
+        _ = await keepRun(started: started) { cpAfterManual($0, .accept, true) }
     }
 
     // MARK: - The step
@@ -268,8 +280,14 @@ extension AccountRuntime {
             // never left (a failed re-read, the gate's hold, an owner command first, signed out)
             // is retried quietly at the next reading, Full speed still in force.
             let noneLeft = note == ActionNotes.notOpen(.snooze) && reread?.sameTargetKey == identity.sameTargetKey
-            guard sent || noneLeft else { return }
-            return await acceptAfterFullSpeedSnooze(started: started, on: identity)
+            if sent || noneLeft {
+                return await acceptAfterFullSpeedSnooze(started: started, on: identity, noneLeft: noneLeft)
+            }
+            // Ruling F-39: after the quiet retries, Full speed stops applying to this offer and
+            // Auto's own accept resumes, at the accept mode's time. A slow charge beats losing
+            // the place.
+            if gaveUp { await stopFullSpeed(started: started, on: identity) }
+            return
         }
         if kind == .snooze, case .failed(let note) = outcome,
            sent || gaveUp || (note == ActionNotes.notOpen(.snooze) && reread?.sameTargetKey == identity.sameTargetKey) {

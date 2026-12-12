@@ -39,7 +39,6 @@ exception is a rollback to the pre-gate version (see "Rolling back").
     { "name": "isolation-not-bound", "result": "passed" },
     { "name": "sign-in-state", "result": "passed" },
     { "name": "check-plugs", "result": "passed" },
-    { "name": "shared-read", "result": "passed" },
     { "name": "location-search", "result": "passed" },
     { "name": "settings-round-trip", "result": "passed" },
     { "name": "join-and-auto-on-off", "result": "passed" },
