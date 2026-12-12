@@ -42,9 +42,10 @@ public func cpLiveShouldEnd(_ state: CpState) -> Bool { cpLiveContent(state) == 
 ///   state again changes nothing either, whatever its `checkedAt`.
 public func cpLiveDecide(_ state: CpState, origin: String, current: CpLiveContent?,
                          canStart: Bool, offerAlert: Bool, checkedAt: Date? = nil,
-                         updatedAt: Date? = nil) -> CpLiveAction {
+                         updatedAt: Date? = nil, offerExcluded: Bool = false) -> CpLiveAction {
     if cpLiveReadIsOlder(checkedAt, updatedAt: updatedAt, than: current) { return .none }
-    guard let content = cpLiveContent(state, origin: origin, checkedAt: checkedAt, updatedAt: updatedAt) else {
+    guard let content = cpLiveContent(state, origin: origin, checkedAt: checkedAt, updatedAt: updatedAt,
+                                      offerExcluded: offerExcluded) else {
         guard let current else { return .none }
         // Done and gone: the Complete card stays a while. Leaving or signing out removes it now.
         let keepsFinal = !state.signedOut && current.phase == .done
@@ -78,11 +79,13 @@ public func cpLiveNeedsFollowUp(written: CpLiveContent, freshCheckedAt: Date?, f
 /// The one follow-up update after `written`, from the fresh read; `.none` when the fresh read is no
 /// newer or changes nothing. Update only: never starts, ends or alerts.
 public func cpLiveFollowUp(written: CpLiveContent, fresh state: CpState, origin: String,
-                           freshCheckedAt: Date?, freshUpdatedAt: Date? = nil) -> CpLiveAction {
+                           freshCheckedAt: Date?, freshUpdatedAt: Date? = nil,
+                           freshOfferExcluded: Bool = false) -> CpLiveAction {
     guard cpLiveNeedsFollowUp(written: written, freshCheckedAt: freshCheckedAt, freshUpdatedAt: freshUpdatedAt)
     else { return .none }
     return cpLiveUpdateOnly(cpLiveDecide(state, origin: origin, current: written, canStart: false,
-                                         offerAlert: false, checkedAt: freshCheckedAt, updatedAt: freshUpdatedAt))
+                                         offerAlert: false, checkedAt: freshCheckedAt, updatedAt: freshUpdatedAt,
+                                         offerExcluded: freshOfferExcluded))
 }
 
 // MARK: - Asking iOS to run the app again

@@ -42,6 +42,20 @@ extension BrainSettings {
     }
 }
 
+/// One excluded offer, as its note is told once (0.3.7): the offer (its start) and its charger
+/// (device and port). Not the deadline, which ChargePoint may move for the same offer.
+struct ExcludedOfferKey: Sendable, Equatable {
+    let deviceID: Int64
+    let port: Int?
+    let startMs: Int64?
+
+    init(_ deviceID: Int64, _ identity: CpObservedIdentity) {
+        self.deviceID = deviceID
+        port = identity.port
+        startMs = identity.startMs
+    }
+}
+
 /// What ChargePoint queued at the last reading: how many chargers, and how many of them are
 /// excluded (the spike's question: does ChargePoint honor a subset join?).
 public struct QueuedStations: Sendable, Equatable {
@@ -137,7 +151,8 @@ extension AccountRuntime {
     /// Tells the owner, once per offer, that Auto did not accept an excluded charger's offer: the
     /// snapshot's alert and the log always, a push when the offer alerts are on.
     func tellExcludedOffer(_ device: Int64, _ identity: CpObservedIdentity) async {
-        let key = identity.sameTargetKey
+        let key = ExcludedOfferKey(device, identity)
+        auto.excludedLapsing = key
         guard auto.excludedTold != key else { return }
         auto.excludedTold = key
         let charger = spot?.offerCharger ?? "charger \(device)"

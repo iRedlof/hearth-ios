@@ -60,6 +60,10 @@ public struct CpLiveContent: Codable, Sendable, Hashable {
     /// How many local step writes have gone out over this brain state (`cpLiveLocalWrite`): each is
     /// stamped just after the brain's time, and after the one before it. nil: none since the brain's.
     public var stepRevision: Int?
+    /// The offer is for a charger the owner excluded (brain 0.3.7): Auto lets it lapse, so the
+    /// activity says so ("Excluded charger · letting it lapse") and draws no Accept. nil or false:
+    /// an ordinary offer (and content sent before this field).
+    public var offerExcluded: Bool?
 
     public init(phase: CpLivePhase, word: String, place: Int? = nil, chargers: Int? = nil, deadline: Date? = nil,
                 level: String? = nil, charger: String? = nil, site: String, snoozesLeft: Int? = nil,
@@ -105,7 +109,7 @@ public extension CpLiveContent {
     /// The line that names the hero ("to accept", "place in line").
     var unitLine: String? {
         switch phase {
-        case .offer: return "to accept"
+        case .offer: return offerExcluded == true ? cpExcludedLapseUnit : "to accept"
         case .held: return "to plug in"
         case .snoozed: return "snooze left"
         case .done: return "to move"
@@ -181,7 +185,9 @@ public extension CpLiveContent {
         let second = (snoozesLeft ?? 0) > 0 ? CpLiveKey(command: "snooze", label: "Snooze")
                                             : CpLiveKey(command: "leave", label: "Leave")
         switch phase {
-        case .offer: return [CpLiveKey(command: "accept", label: "Accept"), second]
+        case .offer:
+            // An excluded charger's offer is let lapse: nothing invites Accept.
+            return offerExcluded == true ? [second] : [CpLiveKey(command: "accept", label: "Accept"), second]
         case .held: return [CpLiveKey(command: "open", label: cpOpenAppKeyLabel), second]
         case .done: return [CpLiveKey(command: "open", label: cpOpenAppKeyLabel)]
         case .inLine, .snoozed, .charging: return []
@@ -293,7 +299,7 @@ public extension CpLiveContent {
 /// when it would take the payload past its budget, which leaves the keys inert. `checkedAt` is
 /// the stored reading's time (`CpStoreSnapshot.reading?.observedAt`).
 public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date? = nil,
-                          updatedAt: Date? = nil) -> CpLiveContent? {
+                          updatedAt: Date? = nil, offerExcluded: Bool = false) -> CpLiveContent? {
     guard !state.signedOut, !state.account.needsReauth, let location = state.location else { return nil }
     let status: String
     let place: Int?
@@ -323,9 +329,19 @@ public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date
         origin: origin,
         checkedAt: checkedAt,
         updatedAt: updatedAt)
+    if offerExcluded, phase == .offer {
+        content.offerExcluded = true
+        content.word = CP_LIVE_EXCLUDED_WORD
+    }
     if content.encodedSize > CpLiveContent.payloadBudgetBytes { content.origin = "" }
     return content
 }
+
+/// An excluded charger's offer, which Auto lets lapse (brain 0.3.7): the activity's word, its
+/// unit line, and the card's status line (`CpSnapshot.statusLine`, with `offerExcluded`).
+public let CP_LIVE_EXCLUDED_WORD = "Excluded charger"
+public let cpExcludedLapseUnit = "letting it lapse"
+public let cpExcludedOfferLine = "Excluded charger · letting it lapse"
 
 func cpLivePhase(status: String, charging: Bool) -> CpLivePhase {
     if charging || status == "CHARGING" { return .charging }

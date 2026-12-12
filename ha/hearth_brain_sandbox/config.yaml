@@ -8,7 +8,7 @@
 # - `boot` (auto) and `init` (true) are left at their defaults, as in production: the add-on
 #   linter refuses an option set to its default value.
 name: "Hearth Brain (sandbox)"
-version: "0.3.6"
+version: "0.3.7"
 slug: hearth_brain_sandbox
 description: "The Hearth Brain test instance: the test ChargePoint account only, for releases."
 url: "https://github.com/iRedlof/hearth-ios"

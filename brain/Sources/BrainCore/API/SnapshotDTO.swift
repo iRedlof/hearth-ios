@@ -193,7 +193,7 @@ struct TargetJSON: Encodable {
 struct PhoneJSON: Encodable {
     let view: BrainPhoneView
 
-    private enum CodingKeys: String, CodingKey { case version, state, display, observedAt, updatedAt }
+    private enum CodingKeys: String, CodingKey { case version, state, display, observedAt, updatedAt, offerExcluded }
 
     func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -203,6 +203,8 @@ struct PhoneJSON: Encodable {
         try c.encode(view.observedAt, forKey: .observedAt)
         // The Live Activity's order (0.3.2): the same time the pushes of this state carry.
         try c.encodeIfPresent(view.updatedAt, forKey: .updatedAt)
+        // An excluded charger's offer, let lapse (0.3.7): left out otherwise.
+        if view.offerExcluded { try c.encode(true, forKey: .offerExcluded) }
     }
 }
 

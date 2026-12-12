@@ -40,6 +40,10 @@ public struct CpSnapshot: Sendable, Equatable, Codable {
     /// writes it, so its phone view is unchanged.
     public var brainOrigin: String? = nil
     public var statusDescription: String? = nil
+    /// The offer is for a charger the owner excluded, and Auto lets it lapse (brain 0.3.7): the
+    /// card draws no Accept and its status line says so (`cpExcludedOfferLine`). nil: an ordinary
+    /// offer, or a brain before it.
+    public var offerExcluded: Bool? = nil
     /// The account's name ("driver"), signed in or not, for the rail's footer. Nil when unknown.
     public var accountName: String? = nil
     /// The state word above a timed rail's countdown, in ChargePoint's own words ("You're up", "On hold").
