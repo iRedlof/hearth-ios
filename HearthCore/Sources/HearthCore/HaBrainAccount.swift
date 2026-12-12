@@ -68,8 +68,9 @@ enum HaBrainAccountId {
     }
 }
 
-/// A change to the account's settings (`PUT …/phone/settings`): any of location, accept mode and
-/// alerts. Watch-only is never a setting: it changes only by its commands (ruling T0-3, M7).
+/// A change to the account's settings (`PUT …/phone/settings`): any of location, accept mode,
+/// alerts and the excluded chargers. Watch-only is never a setting: it changes only by its commands
+/// (ruling T0-3, M7).
 public struct CpBrainSettingsPatch: Sendable, Equatable {
     public enum Location: Sendable, Equatable {
         /// No place: the brain forgets the saved one.
@@ -81,16 +82,25 @@ public struct CpBrainSettingsPatch: Sendable, Equatable {
     /// The alerts the brain has, in its order (brain `AlertsChange.names`).
     public static let alertNames = ["offer", "accepted", "snoozed", "second", "move"]
 
+    /// The most chargers the brain excludes (brain `ExcludedChargers.maximum`, 0.3.6).
+    public static let maxExcludedChargers = 20
+
     public var location: Location?
     public var acceptMode: CpAcceptMode?
     public var alerts: [String: Bool]?
+    /// The whole list of the saved site's chargers a join leaves out and Auto never accepts
+    /// (device ids, brain 0.3.6); empty excludes none.
+    public var excludedChargers: [Int64]?
 
-    public init(location: Location? = nil, acceptMode: CpAcceptMode? = nil, alerts: [String: Bool]? = nil) {
+    public init(location: Location? = nil, acceptMode: CpAcceptMode? = nil, alerts: [String: Bool]? = nil,
+                excludedChargers: [Int64]? = nil) {
         self.location = location; self.acceptMode = acceptMode; self.alerts = alerts
+        self.excludedChargers = excludedChargers
     }
 
     /// The body, keys sorted; a part left nil is left out (unchanged). Throws for an empty change,
-    /// an alert the brain does not have, or a location id it never hands out.
+    /// an alert the brain does not have, a location id it never hands out, or an excluded list the
+    /// brain would refuse (more than 20, or an id that is not a positive whole number).
     public func body() throws -> Data {
         var payload: [String: Any] = [:]
         switch location {
@@ -106,6 +116,12 @@ public struct CpBrainSettingsPatch: Sendable, Equatable {
                 throw HaError(HaBrainText.commandRefused)
             }
             payload["alerts"] = alerts
+        }
+        if let excludedChargers {
+            let ids = Array(Set(excludedChargers)).sorted()
+            guard ids.count <= Self.maxExcludedChargers else { throw HaError(HaBrainText.tooManyExcluded) }
+            guard ids.allSatisfy({ $0 > 0 }) else { throw HaError(HaBrainText.commandRefused) }
+            payload["excludedChargers"] = ids.map { NSNumber(value: $0) }
         }
         guard !payload.isEmpty else { throw HaError(HaBrainText.commandRefused) }
         return try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
@@ -286,7 +302,7 @@ extension HaClient {
     }
 
     /// An account call: only with a valid install id, only on the phone route.
-    private func accountSend(_ method: String, _ endpoint: HaBrainEndpoint, query: String = "", body: Data?,
+    func accountSend(_ method: String, _ endpoint: HaBrainEndpoint, query: String = "", body: Data?,
                              instance: HaBrainInstance, install: String) async throws -> (Data, Int) {
         guard HaBrainPath.install(install) != nil else { throw HaError(HaBrainText.noInstall) }
         return try await brainSend(method, endpoint, query: query, body: body, instance: instance, install: install)
@@ -303,10 +319,15 @@ extension HaClient {
             HaBrainReason.duplicateEmail: HaBrainText.duplicateEmail,
             HaBrainReason.unknownLocation: HaBrainText.unknownLocation,
             HaBrainReason.runActive: HaBrainText.runActive,
+            HaBrainReason.unknownCharger: HaBrainText.unknownCharger,
+            HaBrainReason.noLocation: HaBrainText.noStationsLocation,
         ]
         if code == 409, let reason, let line = words[reason] { return HaError(line, code: code) }
         if code == 404, reason == HaBrainReason.unknownAccount { return HaError(HaBrainText.accountGone, code: code) }
-        if isPhoneRouteMissing(code, data) { return tooOldFailure }
+        // Each names what to update: a plain 404 is Home Assistant's (the integration has no such
+        // route), the integration's 501 `brain-too-old` is the add-on's.
+        if code == 404, reason == nil { return HaError(HaBrainText.integrationTooOld, code: code) }
+        if code == 501, reason == HaBrainPath.tooOldReason { return HaError(HaBrainText.addOnTooOld, code: code) }
         switch code {
         case 400, 429: return HaError(reason ?? HaBrainText.commandRefused, code: code)
         case 502 where reason == "chargepoint unavailable": return HaError(HaBrainText.chargePointUnavailable, code: code)

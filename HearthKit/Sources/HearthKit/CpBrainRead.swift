@@ -77,21 +77,26 @@ public enum CpBrainRead {
         let receivedAt = clock()
         let last = cached?.display
         let plugsCheckedAt = CpBrainViewDecoder.plugsCheckedAt(data)
-        let acceptMode = CpBrainSnapshotRead(json: data).account?.acceptMode
+        let account = CpBrainSnapshotRead(json: data).account
+        let acceptMode = account?.acceptMode
+        let excludedChargers = account?.excludedChargers
         func record(_ now: Date, _ state: CpState?, _ display: CpSnapshot, _ observedAt: Date? = nil,
                     target: HaBrainTarget? = nil, canStop: Bool? = nil,
-                    stopTarget: HaBrainStopTarget? = nil, liveUpdatedAt: Date? = nil) -> CpBrainViewRecord {
+                    stopTarget: HaBrainStopTarget? = nil, liveUpdatedAt: Date? = nil,
+                    offerExcluded: Bool? = nil) -> CpBrainViewRecord {
             CpBrainViewRecord(scope: scope, brainNow: now, state: state, display: display, observedAt: observedAt,
                               requestedAt: requestedAt, receivedAt: receivedAt, target: target,
                               plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
-                              acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt)
+                              acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt, excludedChargers: excludedChargers,
+                              offerExcluded: offerExcluded)
         }
         let answer: CpBrainViewRecord
         switch CpBrainViewDecoder.decode(data) {
         case .view(let now, let view):
             answer = record(now, view.state, CpBrainNotice.card(for: view, checkedAt: receivedAt), view.observedAt,
                             target: CpBrainViewDecoder.target(data), canStop: CpBrainViewDecoder.canStop(data),
-                            stopTarget: HaBrainStopTarget(snapshot: data), liveUpdatedAt: view.updatedAt)
+                            stopTarget: HaBrainStopTarget(snapshot: data), liveUpdatedAt: view.updatedAt,
+                            offerExcluded: view.offerExcluded == true ? true : nil)
         case .notReadYet(let now):
             answer = record(now, nil, CpBrainNotice.notReadYet(from: last, checkedAt: receivedAt))
         case .unsupportedVersion(let now):

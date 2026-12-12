@@ -12,6 +12,8 @@ import HearthKit
         let location: CpLocation?
         let autoArmed: Bool
         let acceptMode: CpAcceptMode?
+        /// The chargers a join leaves out (Hearth Brain 0.3.6); nil: none, or the phone's own run.
+        var excludedChargers: [Int64]? = nil
     }
 
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpCardSource")
@@ -20,7 +22,8 @@ import HearthKit
         if CpBrainModeCache.runsChargePoint {
             guard let record = CpBrainViewCache.current() else { return nil }
             return Card(display: record.display, state: record.state, location: record.state?.location,
-                        autoArmed: record.state?.autoOn ?? record.display.autoOn, acceptMode: record.acceptMode)
+                        autoArmed: record.state?.autoOn ?? record.display.autoOn, acceptMode: record.acceptMode,
+                        excludedChargers: record.excludedChargers)
         }
         do {
             let stored = try CpSessionStore.context()
@@ -33,12 +36,15 @@ import HearthKit
     }
 
     /// The sheet's words about the site and the run; a card that can't be read says "ChargePoint".
+    /// The charger count is the ones a join includes: the excluded ones are left out.
     static func confirmContext(_ card: Card?) -> CpConfirmContext {
         CpConfirmContext(site: card?.location?.title ?? card?.display.site ?? "ChargePoint",
                          address: card?.location?.fullAddress ?? "",
-                         chargers: card?.location?.deviceIds.count ?? 0,
+                         chargers: cpIncludedChargerCount(deviceIds: card?.location?.deviceIds ?? [],
+                                                          excluded: card?.excludedChargers),
                          snoozesLeft: card?.state?.snoozesLeft, autoArmed: card?.autoArmed ?? false,
-                         charger: card?.display.goTo, acceptMode: card?.acceptMode)
+                         charger: card?.display.goTo, acceptMode: card?.acceptMode,
+                         siteChargers: card?.location.map { cpSiteChargerCount(deviceIds: $0.deviceIds) })
     }
 
     /// Sends the answer with the origin the key was drawn with (captured at the first tap); the

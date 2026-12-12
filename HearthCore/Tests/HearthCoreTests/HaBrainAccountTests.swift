@@ -132,7 +132,7 @@ import FoundationNetworking
 
     @Test(arguments: [("error-account-bound", 409, HaBrainText.accountBound),
                       ("error-accounts-full", 409, HaBrainText.accountsFull),
-                      ("error-brain-too-old", 501, HaBrainText.brainTooOld)])
+                      ("error-brain-too-old", 501, HaBrainText.addOnTooOld)])
     func linkRefusalsAreOwnerLines(fixture: String, code: Int, line: String) async throws {
         let replies = BrainReplies([.status(code, try Self.fixtureText(fixture))])
         let error = await thrownError {

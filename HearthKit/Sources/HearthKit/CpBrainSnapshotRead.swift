@@ -71,6 +71,11 @@ public struct CpBrainAccountSettings: Sendable, Equatable {
     /// (`account.idle`, the 7-day rule). Settings shows nothing for it: this phone's own call wakes
     /// it. Nil when the snapshot does not say.
     public let idle: Bool?
+    /// The saved site's chargers a join leaves out (`settings.excludedChargers`, brain 0.3.6); nil
+    /// from a brain without them (Settings shows no Excluded chargers row) or a list it can't read.
+    public let excludedChargers: [Int64]?
+    /// While in line: what ChargePoint's waitlist names (the snapshot's `stations`, 0.3.6).
+    public let queuedStations: CpBrainQueuedStations?
 
     init?(snapshot object: [String: Any]) {
         guard let settings = object["settings"] as? [String: Any],
@@ -95,6 +100,19 @@ public struct CpBrainAccountSettings: Sendable, Equatable {
         let hint = (accountObject?["hint"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         signInHint = hint?.isEmpty == false ? hint : nil
+        excludedChargers = Self.deviceIds(settings["excludedChargers"])
+        queuedStations = (object["stations"] as? [String: Any]).flatMap(CpBrainQueuedStations.init)
+    }
+
+    /// A list of positive whole device ids, else nil (a list read in part would mislead).
+    private static func deviceIds(_ value: Any?) -> [Int64]? {
+        guard let list = value as? [Any] else { return nil }
+        let ids = list.compactMap { item -> Int64? in
+            guard let number = item as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  number.doubleValue.rounded() == number.doubleValue, number.int64Value > 0 else { return nil }
+            return number.int64Value
+        }
+        return ids.count == list.count ? ids : nil
     }
 
     /// One alert's switch; one the brain did not send reads as off.
@@ -115,6 +133,22 @@ public struct CpBrainAccountSettings: Sendable, Equatable {
         // A JSON true/false, never a number (HearthKit is Apple-only: CoreFoundation's own check).
         guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
         return number.boolValue
+    }
+}
+
+/// What ChargePoint queued while in line (the snapshot's `stations`, brain 0.3.6): how many
+/// chargers its waitlist names, and how many of those are excluded (0 when the list was honoured).
+public struct CpBrainQueuedStations: Sendable, Equatable {
+    public let queued: Int
+    public let excludedQueued: Int
+
+    public init(queued: Int, excludedQueued: Int) { self.queued = queued; self.excludedQueued = excludedQueued }
+
+    init?(_ object: [String: Any]) {
+        guard let queued = object["queued"] as? NSNumber, let excluded = object["excludedQueued"] as? NSNumber,
+              CFGetTypeID(queued) != CFBooleanGetTypeID(), CFGetTypeID(excluded) != CFBooleanGetTypeID(),
+              queued.intValue >= 0, excluded.intValue >= 0 else { return nil }
+        self.init(queued: queued.intValue, excludedQueued: excluded.intValue)
     }
 }
 

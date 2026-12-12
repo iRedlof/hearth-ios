@@ -11,7 +11,9 @@ They act on the account the phone's install is bound to, which the brain resolve
 - a 404 from the brain (0.2.x has no phone routes) is 501 `{"error":"brain-too-old"}`.
 
 `link` reads (GET), makes (POST: create an account or pick an unbound one) and drops (DELETE)
-this install's binding. The install id and the user id are never logged.
+this install's binding. `location/stations` (GET, brain 0.3.6) reads the bound account's saved
+site's chargers from the brain's last map read; it takes no query, so no account can be named.
+The install id and the user id are never logged.
 """
 
 from __future__ import annotations
@@ -115,6 +117,14 @@ class PhoneLocationsView(PhoneView):
         )
 
 
+class PhoneLocationStationsView(PhoneView):
+    url = f"{_ROOT}/location/stations"
+    name = "api:hearth_brain:phone:location_stations"
+
+    async def get(self, request: web.Request, **match: str) -> web.Response:
+        return await self.forward(request, "GET", f"{PHONE_PATH}/location/stations")
+
+
 class PhoneSettingsView(PhoneView):
     url = f"{_ROOT}/settings"
     name = "api:hearth_brain:phone:settings"
@@ -151,6 +161,7 @@ PHONE_VIEWS: Final = (
     PhoneCommandView,
     PhoneCredentialsView,
     PhoneLocationsView,
+    PhoneLocationStationsView,
     PhoneSettingsView,
     PhonePushView,
     PhoneLinkView,

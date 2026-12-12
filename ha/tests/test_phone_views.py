@@ -35,6 +35,7 @@ PHONE_ROUTES: list[tuple[str, str, str, Any]] = [
     ("post", "credentials", "/v1/phone/credentials", wire("request-credentials")),
     ("delete", "credentials", "/v1/phone/credentials", None),
     ("get", "locations", "/v1/phone/locations", None),
+    ("get", "location/stations", "/v1/phone/location/stations", None),
     ("put", "settings", "/v1/phone/settings", wire("request-phone-settings")),
     ("post", "push", "/v1/phone/push/register", {"deviceId": INSTALL_ID}),
     ("get", "link", "/v1/phone/link", None),
@@ -403,3 +404,73 @@ async def test_the_snapshots_widget_push_capability_passes_through(
 
     assert response.status == 200
     assert await response.json() == body
+
+
+async def test_the_stations_list_reaches_the_installs_own_account_without_a_query(
+    hass: HomeAssistant, hass_client: Any, hass_admin_user: User, both: AiohttpClientMocker
+) -> None:
+    """Brain 0.3.6's charger list: the phone route of the account this install is bound to."""
+    stations = {
+        "location": {"id": "loc-00000000fa4e0001", "name": "Main garage"},
+        "checkedAt": "2026-12-12T03:42:00Z",
+        "stations": [
+            {
+                "deviceId": 101,
+                "name": "SEA41 - 27 P3",
+                "level": "P3",
+                "ports": 2,
+                "portPowerKw": [6.6, 6.6],
+                "maxPowerKw": 6.6,
+                "twoPort": True,
+                "excluded": False,
+            }
+        ],
+    }
+    both.get(f"{SANDBOX_BASE}/v1/phone/location/stations", json=stations)
+    client = await hass_client()
+
+    response = await client.get(
+        "/api/hearth_brain/sandbox/phone/location/stations",
+        params={"accountId": MAIN_ID, "installId": INSTALL_ID},
+        headers=PHONE,
+    )
+
+    assert response.status == 200
+    assert await response.json() == stations
+    (forwarded,) = calls_to(both, SANDBOX_HOST)
+    assert forwarded[1].path == "/v1/phone/location/stations"
+    # No account can be named from the phone: the brain resolves it from the install alone.
+    assert dict(forwarded[1].query) == {}
+    assert hearth_headers(forwarded) == {
+        "X-Hearth-Install": INSTALL_ID,
+        "X-Hearth-User": hass_admin_user.id,
+    }
+    assert calls_to(both, HOST) == []
+
+
+@pytest.mark.parametrize(("status", "error"), [(409, "no-location"), (409, "not-bound")])
+async def test_the_stations_lists_refusals_pass_through(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker, status: int, error: str
+) -> None:
+    both.get(f"{BASE}/v1/phone/location/stations", status=status, json={"error": error})
+    client = await hass_client()
+
+    response = await client.get(
+        "/api/hearth_brain/production/phone/location/stations", headers=PHONE
+    )
+
+    assert response.status == status
+    assert await response.json() == {"error": error}
+
+
+async def test_the_stations_list_is_read_only(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    client = await hass_client()
+
+    for method in ("post", "put", "delete"):
+        response = await call(
+            client, method, "/api/hearth_brain/production/phone/location/stations", None
+        )
+        assert response.status == 405, method
+    assert both.mock_calls == []

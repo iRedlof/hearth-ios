@@ -84,11 +84,15 @@ public struct CpConfirmContext: Equatable, Sendable {
     public var charger: String?
     /// The brain's accept mode setting; nil when unknown (no brain settings available).
     public var acceptMode: CpAcceptMode?
+    /// The site's chargers before any is excluded (brain 0.3.6); `chargers` is the ones a join
+    /// includes. nil: not known (then `chargers` is read as all of them).
+    public var siteChargers: Int?
 
-    public init(site: String, address: String, chargers: Int, snoozesLeft: Int?, autoArmed: Bool, charger: String? = nil, acceptMode: CpAcceptMode? = nil) {
+    public init(site: String, address: String, chargers: Int, snoozesLeft: Int?, autoArmed: Bool, charger: String? = nil,
+                acceptMode: CpAcceptMode? = nil, siteChargers: Int? = nil) {
         self.site = site; self.address = address; self.chargers = chargers
         self.snoozesLeft = snoozesLeft; self.autoArmed = autoArmed; self.charger = charger
-        self.acceptMode = acceptMode
+        self.acceptMode = acceptMode; self.siteChargers = siteChargers
     }
 }
 
@@ -147,8 +151,11 @@ public func cpConfirmContent(_ request: CpConfirmRequest, context: CpConfirmCont
     switch request.kind {
     case .join:
         // The owner's words (2026-12-12, B2), as Android's: the count when ChargePoint gave one.
+        // With some excluded: how many of the site's it joins.
+        let total = context.siteChargers ?? context.chargers
         let line = switch context.chargers {
         case ...0: "Join the line."
+        case _ where total > context.chargers: "Join the line for \(context.chargers) of \(total) chargers."
         case 1: "Join the line for the 1 charger."
         default: "Join the line for all \(context.chargers) chargers."
         }
