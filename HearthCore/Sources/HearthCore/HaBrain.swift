@@ -97,6 +97,10 @@ public enum HaBrainText {
     public static let unknownCharger = "That charger list is out of date — reload it and try again"
     /// More excluded chargers than the brain keeps (`CpBrainSettingsPatch.maxExcludedChargers`).
     public static let tooManyExcluded = "Exclude at most \(CpBrainSettingsPatch.maxExcludedChargers) chargers"
+    /// A plain Home Assistant 404 on an account call: the integration has no such route yet.
+    public static let integrationTooOld = "Update the Hearth Brain integration in Home Assistant to change this from iPhone"
+    /// The integration's 501 `brain-too-old` on an account call: the add-on has no such route yet.
+    public static let addOnTooOld = "Update the Hearth Brain add-on to change this from iPhone"
     /// 409 `no-location` on the charger list: no site is saved to list.
     public static let noStationsLocation = "Choose a place first — its chargers come from Hearth Brain’s read of it"
 }

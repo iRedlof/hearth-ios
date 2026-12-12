@@ -142,11 +142,33 @@ struct CpExcludedChargersTests {
         #expect(dropped.joiningLine == "Joining 8 of 11 chargers")
     }
 
-    @Test func aStationsOwnFlagAndTheSavedListAgree() {
-        // The list's flag and the snapshot's list are both the saved list; either names it.
+    /// Review #172: for a listed charger the fresh read's flag wins over the snapshot's list, so a
+    /// stale snapshot can't re-exclude charger 12 behind the owner's back.
+    @Test func theReadsFlagWinsForAListedCharger() throws {
+        var fresh = Self.site
+        fresh[4] = Self.station(12, "SEA41 - 12 P1", "P1", excluded: false)   // included since the snapshot
+        let page = CpExcludedChargersDraft(stations: fresh, savedExcluded: [12, 29, 77])
+        #expect(page.isIncluded(12), "the read says included")
+        #expect(!page.isIncluded(29))
+        #expect(page.kept.map(\.deviceId) == [77], "only an id the read doesn't list comes from the snapshot")
+        let save = try #require(page.setting(11, included: false).patch)
+        #expect(save.excludedChargers == [11, 29, 77])
+    }
+
+    @Test func aStationsOwnFlagCountsWithNoSnapshotList() {
         let page = CpExcludedChargersDraft(stations: Self.site, savedExcluded: [])
         #expect(!page.isIncluded(12) && !page.isIncluded(29))
         #expect(page.kept.isEmpty)
+    }
+
+    @Test func everyChargerOffWarnsAndIsNotSaved() {
+        var page = CpExcludedChargersDraft(stations: Self.site)
+        for station in Self.site { page = page.setting(station.deviceId, included: false) }
+        #expect(page.includedCount == 0)
+        #expect(page.isNoneIncluded)
+        #expect(page.patch == nil)
+        #expect(CpExcludedChargersText.noneIncluded == "Every charger is off. Join won’t work until you include at least one.")
+        #expect(!page.setting(11, included: true).isNoneIncluded)
     }
 
     @Test func eachChargerSaysItsPortsAndPower() {

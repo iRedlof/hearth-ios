@@ -20,11 +20,18 @@ public struct CpExcludedChargersDraft: Sendable, Equatable {
     /// The excluded list as the switches stand.
     public let excluded: Set<Int64>
 
-    /// `savedExcluded`: the snapshot's excluded list. An id in it that the last read did not list
-    /// is kept (`kept`): Save never drops one the owner did not switch on.
+    /// `savedExcluded`: the snapshot's excluded list. For a charger the read lists, the read's own
+    /// flag is the truth (a stale snapshot never re-excludes it); an id the read doesn't list comes
+    /// from the snapshot and is kept (`kept`): Save never drops one the owner did not switch on.
     public init(stations: [CpBrainStation], savedExcluded: [Int64] = []) {
-        let saved = Set(stations.filter(\.excluded).map(\.deviceId)).union(savedExcluded)
+        let listed = Set(stations.map(\.deviceId))
+        let saved = Set(stations.filter(\.excluded).map(\.deviceId)).union(Set(savedExcluded).subtracting(listed))
         self.init(stations: stations, saved: saved, excluded: saved)
+    }
+
+    /// This draft as the brain now has it (after its Save went through).
+    public func asSaved() -> CpExcludedChargersDraft {
+        CpExcludedChargersDraft(stations: stations, saved: excluded, excluded: excluded)
     }
 
     private init(stations: [CpBrainStation], saved: Set<Int64>, excluded: Set<Int64>) {
@@ -41,8 +48,16 @@ public struct CpExcludedChargersDraft: Sendable, Equatable {
         }
     }
 
-    /// Every row's charger: the listed ones and the kept ones.
+    /// Every row's charger: the listed ones and the kept ones. Its count is the page's "of M": the
+    /// chargers the owner can switch. The Join step's M is the saved site's charger list (its
+    /// `deviceIds`, what a join sends); the two agree whenever the last read is current, and the
+    /// page can't count a charger it has neither read nor saved.
     private var all: [CpBrainStation] { stations + kept }
+
+    /// The chargers a join would include as the switches stand.
+    public var includedCount: Int { all.filter { isIncluded($0.deviceId) }.count }
+    /// Every charger is off: a join would send none, so Save is refused.
+    public var isNoneIncluded: Bool { !all.isEmpty && includedCount == 0 }
 
     /// The levels in natural order (P1, P2 … P10), each level's chargers by name the same way.
     public var levels: [Level] {
@@ -64,14 +79,13 @@ public struct CpExcludedChargersDraft: Sendable, Equatable {
 
     /// What Save sends: the whole excluded list; nil with nothing to save or more than the brain keeps.
     public var patch: CpBrainSettingsPatch? {
-        guard isDirty, !isTooMany else { return nil }
+        guard isDirty, !isTooMany, !isNoneIncluded else { return nil }
         return CpBrainSettingsPatch(excludedChargers: excluded.sorted())
     }
 
     public var joiningLine: String {
         let rows = all
-        let joined = rows.filter { isIncluded($0.deviceId) }.count
-        return "Joining \(joined) of \(rows.count) \(rows.count == 1 ? "charger" : "chargers")"
+        return "Joining \(includedCount) of \(rows.count) \(rows.count == 1 ? "charger" : "chargers")"
     }
 
     /// The line after a save of this draft.
@@ -91,6 +105,9 @@ public func cpIncludedChargerCount(deviceIds: [Int64], excluded: [Int64]?) -> In
     return left.count
 }
 
+/// The site's chargers, each once: the Join step's "of M".
+public func cpSiteChargerCount(deviceIds: [Int64]) -> Int { Set(deviceIds).count }
+
 /// The row's and the page's words.
 public enum CpExcludedChargersText {
     public static let rowTitle = "Excluded chargers"
@@ -101,6 +118,12 @@ public enum CpExcludedChargersText {
     public static let twoPort = "2-port"
     public static let tooMany = HaBrainText.tooManyExcluded
     public static let noPlace = HaBrainText.noStationsLocation
+    public static let noneIncluded = "Every charger is off. Join won’t work until you include at least one."
+    /// A Save refused as out of date (409 `unknown-charger`): the list was read again.
+    public static let listChanged = "The charger list changed. It’s been reloaded — make your changes again."
+    /// The linked account (or brain) changed while the page was open: its list was read instead.
+    public static let accountChanged = "This iPhone is linked to another account now. Its charger list has been loaded — nothing was saved."
+    public static let saveFailedTitle = "Couldn’t save"
 
     /// A saved excluded charger the brain's last read did not list.
     public static func keptName(_ deviceId: Int64) -> String { "Charger \(deviceId) (not in the last read)" }

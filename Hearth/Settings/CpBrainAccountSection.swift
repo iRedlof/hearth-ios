@@ -20,6 +20,8 @@ struct CpBrainAccountActions: Sendable {
     let locations: @Sendable (_ lat: Double, _ lon: Double) async throws -> [CpBrainLocation]
     /// The saved site's chargers from the brain's last map read (brain 0.3.6).
     var stations: @Sendable () async throws -> CpBrainLocationStations = { throw HaError(HaBrainText.brainTooOld) }
+    /// After an excluded-chargers Save: the kept brain answer takes the new list (the Join step's count).
+    var excludedSaved: @Sendable (_ ids: [Int64]) -> Void = { _ in }
     /// Brain commands in order (Auto's steps, watch-only, Sign in now), with the card's feedback.
     let send: @Sendable ([CpBrainCommandRequest]) async -> CpBrainCommandResult
     let zones: @Sendable () async -> [HaZone]
@@ -47,6 +49,12 @@ struct CpBrainAccountActions: Sendable {
             change: { try await client.brainSettings(instance, install: install, $0) },
             locations: { try await client.brainLocations(instance, install: install, lat: $0, lon: $1) },
             stations: { try await client.brainLocationStations(instance, install: install) },
+            excludedSaved: { ids in
+                guard let scope = HaConfigStore.context()?.scope else { return }
+                do { try CpBrainViewCache.store?.setExcludedChargers(ids, scope: scope) } catch {
+                    cpBrainAccountLogger.error("kept brain answer not updated after a save: \(error.localizedDescription, privacy: .public)")
+                }
+            },
             send: { steps in
                 guard steps.count == 1, let step = steps.first else {
                     return await CpBrainCommands.send(steps: steps, via: .settings)
@@ -378,8 +386,30 @@ struct CpBrainAccountSection<Commute: View>: View {
         return CpExcludedChargersPage(
             site: account?.place?.name,
             queued: account?.inLine == true ? account?.queuedStations : nil,
-            savedExcluded: account?.excludedChargers ?? [],
-            load: {
+            calls: excludedChargersCalls,
+            checkPlugs: {
+                guard let actions else { return .failed(HaBrainText.noInstall) }
+                return await actions.send([CpBrainPlugCheck.request])
+            },
+            onLeave: { Task { await load() } })
+    }
+
+    /// The page's calls for this iPhone's linked account on this build's brain: the account is read
+    /// again before each save, and the snapshot's excluded list with each list.
+    private var excludedChargersCalls: CpExcludedChargersCalls {
+        let actions = actions
+        let instance = HaBrainInstance.bundled.rawValue
+        return CpExcludedChargersCalls(
+            account: {
+                guard let actions else { throw HaError(HaBrainText.noInstall) }
+                guard case .bound(let accountId, _) = try await actions.link() else { throw HaError(HaBrainText.notBound) }
+                return "\(instance)|\(accountId)"
+            },
+            savedExcluded: {
+                guard let actions else { throw HaError(HaBrainText.noInstall) }
+                return try await actions.snapshot().account?.excludedChargers
+            },
+            stations: {
                 guard let actions else { throw HaError(HaBrainText.noInstall) }
                 return try await actions.stations()
             },
@@ -387,11 +417,7 @@ struct CpBrainAccountSection<Commute: View>: View {
                 guard let actions else { throw HaError(HaBrainText.noInstall) }
                 try await actions.change(patch)
             },
-            checkPlugs: {
-                guard let actions else { return .failed(HaBrainText.noInstall) }
-                return await actions.send([CpBrainPlugCheck.request])
-            },
-            onLeave: { Task { await load() } })
+            didSave: { ids in actions?.excludedSaved(ids) })
     }
 
     private var acceptModeSheet: some View {

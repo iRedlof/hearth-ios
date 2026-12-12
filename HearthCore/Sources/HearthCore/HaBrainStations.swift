@@ -76,7 +76,7 @@ public struct CpBrainLocationStations: Sendable, Equatable {
         switch object["checkedAt"] {
         case is NSNull, nil: checkedAt = nil
         case let text as String:
-            guard let date = ISO8601DateFormatter().date(from: text) else { return nil }
+            guard let date = try? Date.ISO8601FormatStyle().parse(text) else { return nil }
             checkedAt = date
         default: return nil
         }

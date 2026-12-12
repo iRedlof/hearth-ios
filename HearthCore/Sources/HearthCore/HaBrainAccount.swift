@@ -324,7 +324,10 @@ extension HaClient {
         ]
         if code == 409, let reason, let line = words[reason] { return HaError(line, code: code) }
         if code == 404, reason == HaBrainReason.unknownAccount { return HaError(HaBrainText.accountGone, code: code) }
-        if isPhoneRouteMissing(code, data) { return tooOldFailure }
+        // Each names what to update: a plain 404 is Home Assistant's (the integration has no such
+        // route), the integration's 501 `brain-too-old` is the add-on's.
+        if code == 404, reason == nil { return HaError(HaBrainText.integrationTooOld, code: code) }
+        if code == 501, reason == HaBrainPath.tooOldReason { return HaError(HaBrainText.addOnTooOld, code: code) }
         switch code {
         case 400, 429: return HaError(reason ?? HaBrainText.commandRefused, code: code)
         case 502 where reason == "chargepoint unavailable": return HaError(HaBrainText.chargePointUnavailable, code: code)

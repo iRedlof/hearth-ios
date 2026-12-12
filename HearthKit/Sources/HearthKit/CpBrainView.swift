@@ -237,6 +237,15 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
         self.offerExcluded = offerExcluded
     }
 
+    /// This answer with the excluded list a Save just set (the rest as the brain sent it).
+    func excluding(_ ids: [Int64]) -> CpBrainViewRecord {
+        CpBrainViewRecord(scope: scope, brainNow: brainNow, state: state, display: display, observedAt: observedAt,
+                          requestedAt: requestedAt, receivedAt: receivedAt, failedAt: failedAt, target: target,
+                          plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
+                          acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt, excludedChargers: ids,
+                          offerExcluded: offerExcluded)
+    }
+
     func failed(at date: Date) -> CpBrainViewRecord {
         CpBrainViewRecord(scope: scope, brainNow: brainNow, state: state, display: display, observedAt: observedAt,
                           requestedAt: requestedAt, receivedAt: receivedAt, failedAt: date, target: target,
@@ -317,6 +326,15 @@ public struct CpBrainViewStore: Sendable {
         try storage.update { data in
             guard let cached = Self.decode(data), cached.scope == scope, date >= cached.receivedAt else { return nil }
             return try JSONEncoder().encode(cached.failed(at: date))
+        }
+    }
+
+    /// After a Save of the excluded chargers: this account's stored answer takes the new list, so
+    /// the Join step counts the included chargers before the brain is read again.
+    public func setExcludedChargers(_ ids: [Int64], scope: String) throws {
+        try storage.update { data in
+            guard let cached = Self.decode(data), cached.scope == scope else { return nil }
+            return try JSONEncoder().encode(cached.excluding(ids))
         }
     }
 

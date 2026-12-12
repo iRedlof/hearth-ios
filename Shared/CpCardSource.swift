@@ -43,7 +43,8 @@ import HearthKit
                          chargers: cpIncludedChargerCount(deviceIds: card?.location?.deviceIds ?? [],
                                                           excluded: card?.excludedChargers),
                          snoozesLeft: card?.state?.snoozesLeft, autoArmed: card?.autoArmed ?? false,
-                         charger: card?.display.goTo, acceptMode: card?.acceptMode)
+                         charger: card?.display.goTo, acceptMode: card?.acceptMode,
+                         siteChargers: card?.location.map { cpSiteChargerCount(deviceIds: $0.deviceIds) })
     }
 
     /// Sends the answer with the origin the key was drawn with (captured at the first tap); the

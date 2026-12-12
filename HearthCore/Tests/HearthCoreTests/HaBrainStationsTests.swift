@@ -76,13 +76,24 @@ import FoundationNetworking
 
     @Test(arguments: [(409, #"{"error":"no-location"}"#, HaBrainText.noStationsLocation),
                       (409, #"{"error":"not-bound"}"#, HaBrainText.notBound),
-                      (501, #"{"error":"brain-too-old"}"#, HaBrainText.brainTooOld)])
+                      (501, #"{"error":"brain-too-old"}"#, HaBrainText.addOnTooOld),
+                      (404, "404: Not Found", HaBrainText.integrationTooOld)])
     func theListsRefusalsAreOwnerLines(code: Int, body: String, line: String) async throws {
         let replies = BrainReplies([.status(code, body)])
         let error = await thrownError {
             _ = try await Self.client(replies).brainLocationStations(.sandbox, install: Self.install)
         }
         #expect((error as? HaError)?.message == line)
+    }
+
+    /// A plain Home Assistant 404 is an integration without the route; the integration's own 501
+    /// is an add-on (brain) without it. Each names what to update.
+    @Test func whatToUpdateIsNamed() {
+        #expect(HaBrainText.integrationTooOld == "Update the Hearth Brain integration in Home Assistant to change this from iPhone")
+        #expect(HaBrainText.addOnTooOld == "Update the Hearth Brain add-on to change this from iPhone")
+        #expect(HaClient.accountFailure(404, Data("404: Not Found".utf8)).message == HaBrainText.integrationTooOld)
+        #expect(HaClient.accountFailure(501, Data(#"{"error":"brain-too-old"}"#.utf8)).message == HaBrainText.addOnTooOld)
+        #expect(HaClient.accountFailure(404, Data(#"{"error":"unknown-account"}"#.utf8)).message == HaBrainText.accountGone)
     }
 
     @Test func theListNeedsAnInstallId() async {
