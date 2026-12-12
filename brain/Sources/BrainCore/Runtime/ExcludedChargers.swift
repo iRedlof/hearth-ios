@@ -108,6 +108,12 @@ public struct LocationStations: Sendable, Equatable {
         public let portPowerKw: [Double?]
         public let maxPowerKw: Double?
         public let excluded: Bool
+        /// Shared power (0.3.9, `SharedStatus`); nil when not shared or not known.
+        public var shared: SharedPower? = nil
+        /// Left out by Avoid-shared (shared, not switched back on, not in the manual list).
+        public var autoExcluded = false
+        /// Shared and switched back on by the owner.
+        public var includedShared = false
         /// A two-port unit: a hint that two offers may share one pedestal's power.
         public var twoPort: Bool { ports == 2 }
     }
@@ -115,6 +121,10 @@ public struct LocationStations: Sendable, Equatable {
     public let location: CpLocation
     public let checkedAt: Date?
     public let stations: [Station]?
+    /// The newest station-detail answer for the site's chargers (0.3.9); nil before any.
+    public var sharedCheckedAt: Date? = nil
+    /// How many of the site's chargers the station detail has answered for.
+    public var sharedRead = 0
 
     static func build(_ location: CpLocation, read: (value: [CpStation], at: Date)?, ports: [Int64: StationPorts],
                       excluded: [Int64]) -> LocationStations {

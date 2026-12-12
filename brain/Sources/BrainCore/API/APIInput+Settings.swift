@@ -5,15 +5,21 @@ import Hummingbird
 // `GET /v1/locations?lat=&lon=` and `PUT /v1/settings` input. Like every body, nothing a caller
 // sends is logged or echoed: each refusal names the rule only.
 extension APIInput {
-    static let settingKeys: Set<String> = ["location", "acceptMode", "alerts", "excludedChargers"]
+    static let settingKeys: Set<String> = ["location", "acceptMode", "alerts", "excludedChargers",
+                                           "avoidShared", "includeShared", "fullSpeedOnly"]
     static let watchOnlyRefusal = "watchOnly is changed only by the watchOnlyOn and watchOnlyOff commands"
     static let watchOnlyNote = "Watch-only can't be changed here"
-    static let nothingToChange = "Name a setting to change: location, acceptMode, alerts or excludedChargers"
+    static let nothingToChange = "Name a setting to change: location, acceptMode, alerts, excludedChargers, "
+        + "avoidShared, includeShared or fullSpeedOnly"
     static let locationRule = "location must be null or {\"id\": ...} from GET /v1/locations"
     static let acceptModeRule = "acceptMode must be rightAway or lastTwoMinutes"
     static let alertsRule = "alerts must name offer, accepted, snoozed, second or move, each true or false"
     static let excludedChargersRule = "excludedChargers must be a list of at most "
         + "\(ExcludedChargersPolicy.maxCount) different charger ids (positive whole numbers) from the location"
+    static let avoidSharedRule = "avoidShared must be true or false"
+    static let fullSpeedOnlyRule = "fullSpeedOnly must be true or false"
+    static let includeSharedRule = "includeShared must be a list of at most "
+        + "\(LocationPolicy.maxChargers) different charger ids (positive whole numbers) from the location"
     static let latRule = "lat must be a number from -90 to 90"
     static let lonRule = "lon must be a number from -180 to 180"
     /// Up to 3 whole digits and 17 decimals (a double's full precision, as Home Assistant's zones
@@ -71,8 +77,21 @@ extension APIInput {
             guard let parsed = excludedChange(raw) else { return .failure(.bad(excludedChargersRule)) }
             excluded = parsed
         }
-        return .success(SettingsChange(location: location, acceptMode: acceptMode, alerts: alerts,
-                                       excludedChargers: excluded))
+        var change = SettingsChange(location: location, acceptMode: acceptMode, alerts: alerts,
+                                    excludedChargers: excluded)
+        if let raw = object["avoidShared"] {
+            guard let on = jsonBoolean(raw) else { return .failure(.bad(avoidSharedRule)) }
+            change.avoidShared = on
+        }
+        if let raw = object["fullSpeedOnly"] {
+            guard let on = jsonBoolean(raw) else { return .failure(.bad(fullSpeedOnlyRule)) }
+            change.fullSpeedOnly = on
+        }
+        if let raw = object["includeShared"] {
+            guard let ids = idList(raw), validIncluded(ids) else { return .failure(.bad(includeSharedRule)) }
+            change.includeShared = ids
+        }
+        return .success(change)
     }
 
     /// `null`, or exactly `{"id": "loc-…"}`: a caller never describes a site (its chargers or
@@ -86,6 +105,17 @@ extension APIInput {
 
     /// A JSON list of whole positive numbers (never booleans or strings), as `validExcluded` says.
     private static func excludedChange(_ raw: Any) -> [Int64]? {
+        idList(raw).flatMap { validExcluded($0) ? $0 : nil }
+    }
+
+    /// At most `LocationPolicy.maxChargers` ids, each positive, none twice (0.3.9). Whether they
+    /// are the location's is the runtime's check, as for the excluded list.
+    static func validIncluded(_ ids: [Int64]) -> Bool {
+        ids.count <= LocationPolicy.maxChargers && ids.allSatisfy { $0 > 0 } && Set(ids).count == ids.count
+    }
+
+    /// A JSON list of whole numbers (never booleans, strings or fractions); nil for anything else.
+    private static func idList(_ raw: Any) -> [Int64]? {
         guard let list = raw as? [Any] else { return nil }
         var ids: [Int64] = []
         for value in list {
@@ -94,7 +124,7 @@ extension APIInput {
             guard NSNumber(value: id).isEqual(to: number) else { return nil }
             ids.append(id)
         }
-        return validExcluded(ids) ? ids : nil
+        return ids
     }
 
     /// At most `ExcludedChargersPolicy.maxCount` ids, each positive, none twice. Whether they are

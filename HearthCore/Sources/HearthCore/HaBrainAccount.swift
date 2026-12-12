@@ -91,12 +91,25 @@ public struct CpBrainSettingsPatch: Sendable, Equatable {
     /// The whole list of the saved site's chargers a join leaves out and Auto never accepts
     /// (device ids, brain 0.3.6); empty excludes none.
     public var excludedChargers: [Int64]?
+    /// "Avoid shared chargers" (brain 0.3.9): a join also leaves out the shared chargers, less
+    /// `includeShared`, and Auto never accepts one.
+    public var avoidShared: Bool?
+    /// The whole list of shared chargers the owner switched back on (device ids, brain 0.3.9).
+    public var includeShared: [Int64]?
+    /// "Full speed only" under Accept offers (brain 0.3.9): Auto snoozes an offer on a shared
+    /// charger whose other port is in use, while snoozes are left.
+    public var fullSpeedOnly: Bool?
 
     public init(location: Location? = nil, acceptMode: CpAcceptMode? = nil, alerts: [String: Bool]? = nil,
-                excludedChargers: [Int64]? = nil) {
+                excludedChargers: [Int64]? = nil, avoidShared: Bool? = nil, includeShared: [Int64]? = nil,
+                fullSpeedOnly: Bool? = nil) {
         self.location = location; self.acceptMode = acceptMode; self.alerts = alerts
         self.excludedChargers = excludedChargers
+        self.avoidShared = avoidShared; self.includeShared = includeShared; self.fullSpeedOnly = fullSpeedOnly
     }
+
+    /// The most shared chargers the brain keeps switched back on (brain `LocationPolicy.maxChargers`).
+    public static let maxIncludedShared = 250
 
     /// The body, keys sorted; a part left nil is left out (unchanged). Throws for an empty change,
     /// an alert the brain does not have, a location id it never hands out, or an excluded list the
@@ -122,6 +135,15 @@ public struct CpBrainSettingsPatch: Sendable, Equatable {
             guard ids.count <= Self.maxExcludedChargers else { throw HaError(HaBrainText.tooManyExcluded) }
             guard ids.allSatisfy({ $0 > 0 }) else { throw HaError(HaBrainText.commandRefused) }
             payload["excludedChargers"] = ids.map { NSNumber(value: $0) }
+        }
+        if let avoidShared { payload["avoidShared"] = avoidShared }
+        if let fullSpeedOnly { payload["fullSpeedOnly"] = fullSpeedOnly }
+        if let includeShared {
+            let ids = Array(Set(includeShared)).sorted()
+            guard ids.count <= Self.maxIncludedShared, ids.allSatisfy({ $0 > 0 }) else {
+                throw HaError(HaBrainText.commandRefused)
+            }
+            payload["includeShared"] = ids.map { NSNumber(value: $0) }
         }
         guard !payload.isEmpty else { throw HaError(HaBrainText.commandRefused) }
         return try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])

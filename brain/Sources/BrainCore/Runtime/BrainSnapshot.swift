@@ -122,6 +122,26 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     /// What ChargePoint queued at the last reading, and how many of those are excluded (0.3.6);
     /// nil while not in line.
     public var stations: QueuedStations?
+    /// "Avoid shared chargers" at the saved site now (0.3.9, `SharedSiteView`).
+    public var shared = SharedSiteView.none
+}
+
+/// The saved site's shared chargers as the settings show them (0.3.9): which ones Avoid-shared
+/// leaves out now, how many of the site's chargers the station detail has answered for and when it
+/// last did, and whether every charger is excluded.
+public struct SharedSiteView: Sendable, Equatable {
+    /// Shared, not switched back on, not in the manual list; empty with the setting off.
+    public let autoExcluded: [Int64]
+    /// Every charger known shared at the site (any source), sorted.
+    public let shared: [Int64]
+    /// How many of the site's chargers the station detail has answered for.
+    public let read: Int
+    /// The newest such answer; nil before any.
+    public let checkedAt: Date?
+    /// Every charger at the site is excluded (manual and auto): a join is refused.
+    public let zeroIncluded: Bool
+
+    public static let none = SharedSiteView(autoExcluded: [], shared: [], read: 0, checkedAt: nil, zeroIncluded: false)
 }
 
 /// A client that names itself when it reads the snapshot (`GET /v1/snapshot?client=`).

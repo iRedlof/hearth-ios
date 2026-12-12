@@ -21,16 +21,28 @@ public struct SettingsRequest: Codable, Sendable, Equatable, WireBody {
     public let alerts: [String: Bool]?
     /// The whole excluded list (empty clears it); nil leaves it as it is.
     public let excludedChargers: [Int64]?
+    /// "Avoid shared chargers" (0.3.9, a JSON boolean); nil leaves it as it is.
+    public let avoidShared: Bool?
+    /// The whole list of shared chargers switched back on (0.3.9, `APIInput.validIncluded`).
+    public let includeShared: [Int64]?
+    /// "Full speed only" (0.3.9, a JSON boolean); nil leaves it as it is.
+    public let fullSpeedOnly: Bool?
 
     public init(location: Location?, acceptMode: CpAcceptMode?, alerts: [String: Bool]?,
-                excludedChargers: [Int64]? = nil) {
+                excludedChargers: [Int64]? = nil, avoidShared: Bool? = nil, includeShared: [Int64]? = nil,
+                fullSpeedOnly: Bool? = nil) {
         self.location = location
         self.acceptMode = acceptMode
         self.alerts = alerts
         self.excludedChargers = excludedChargers
+        self.avoidShared = avoidShared
+        self.includeShared = includeShared
+        self.fullSpeedOnly = fullSpeedOnly
     }
 
-    private enum CodingKeys: String, CodingKey { case location, acceptMode, alerts, excludedChargers }
+    private enum CodingKeys: String, CodingKey {
+        case location, acceptMode, alerts, excludedChargers, avoidShared, includeShared, fullSpeedOnly
+    }
     private enum LocationKeys: String, CodingKey { case id }
 
     public init(from decoder: any Decoder) throws {
@@ -59,6 +71,23 @@ public struct SettingsRequest: Codable, Sendable, Equatable, WireBody {
         } else {
             excludedChargers = nil
         }
+        avoidShared = try Self.flag(c, .avoidShared, rule: APIInput.avoidSharedRule)
+        fullSpeedOnly = try Self.flag(c, .fullSpeedOnly, rule: APIInput.fullSpeedOnlyRule)
+        if c.contains(.includeShared) {
+            guard let ids = c.lenient([Int64].self, .includeShared), APIInput.validIncluded(ids) else {
+                throw WireBodyRefusal(APIInput.includeSharedRule)
+            }
+            includeShared = ids
+        } else {
+            includeShared = nil
+        }
+    }
+
+    /// A JSON boolean when the key is named; nil when it is not.
+    private static func flag(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys, rule: String) throws -> Bool? {
+        guard c.contains(key) else { return nil }
+        guard let on = c.lenient(Bool.self, key) else { throw WireBodyRefusal(rule) }
+        return on
     }
 
     /// `null`, or exactly `{"id": "loc-…"}`.
@@ -100,6 +129,9 @@ public struct SettingsRequest: Codable, Sendable, Equatable, WireBody {
         try c.encodeIfPresent(acceptMode?.rawValue, forKey: .acceptMode)
         try c.encodeIfPresent(alerts, forKey: .alerts)
         try c.encodeIfPresent(excludedChargers, forKey: .excludedChargers)
+        try c.encodeIfPresent(avoidShared, forKey: .avoidShared)
+        try c.encodeIfPresent(includeShared, forKey: .includeShared)
+        try c.encodeIfPresent(fullSpeedOnly, forKey: .fullSpeedOnly)
     }
 }
 

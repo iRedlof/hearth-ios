@@ -32,6 +32,12 @@ struct SettingsChange: Sendable, Equatable {
     let alerts: AlertsChange?
     /// The whole list (an empty one clears it); nil leaves it as it is.
     var excludedChargers: [Int64]? = nil
+    /// "Avoid shared chargers" (0.3.9); nil leaves it as it is.
+    var avoidShared: Bool? = nil
+    /// The whole list of shared chargers switched back on (0.3.9); nil leaves it as it is.
+    var includeShared: [Int64]? = nil
+    /// "Full speed only" (0.3.9); nil leaves it as it is.
+    var fullSpeedOnly: Bool? = nil
 }
 
 /// The alerts a change names, each on or off; the others are left as they are.
