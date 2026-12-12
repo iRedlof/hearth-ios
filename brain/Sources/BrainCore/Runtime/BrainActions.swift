@@ -113,7 +113,7 @@ extension AccountRuntime {
             snoozeSeconds = minutes * 60
         }
         if action == .join, settings.location == nil { return .failed(ActionNotes.noLocation) }
-        if action == .join, settings.joinLocation == nil { return .failed(ActionNotes.allExcluded) }
+        if action == .join, await joinLocation() == nil { return .failed(ActionNotes.allExcluded) }
         // New credentials not yet applied: the session is the old details' account.
         guard !credentialsChanged else { return .failed(ActionNotes.newCredentials) }
         guard session.isLive else { return .failed(ActionNotes.notSignedIn) }
@@ -175,8 +175,8 @@ extension AccountRuntime {
             }
             // A join names the location's chargers less the excluded ones (`joinLocation`), which a
             // settings change during the preflight may have left empty.
-            if action == .join, settings.joinLocation == nil { return .failed(ActionNotes.allExcluded) }
-            guard let call = CpActionCall.make(action, identity: observation.identity, location: settings.joinLocation,
+            if action == .join, await joinLocation() == nil { return .failed(ActionNotes.allExcluded) }
+            guard let call = CpActionCall.make(action, identity: observation.identity, location: joinLocationNow(),
                                                snoozeSeconds: snoozeSeconds, udid: udid) else {
                 return await refuseUnusable(command)
             }

@@ -64,6 +64,9 @@ public struct CpLiveContent: Codable, Sendable, Hashable {
     /// activity says so ("Excluded charger · letting it lapse") and draws no Accept. nil or false:
     /// an ordinary offer (and content sent before this field).
     public var offerExcluded: Bool?
+    /// The other port's line under the charger (brain 0.3.9, `CpPortNote`): the offer's speed or
+    /// the live session's. nil: none (and content sent before this field).
+    public var portNote: CpPortNote?
 
     public init(phase: CpLivePhase, word: String, place: Int? = nil, chargers: Int? = nil, deadline: Date? = nil,
                 level: String? = nil, charger: String? = nil, site: String, snoozesLeft: Int? = nil,
@@ -299,7 +302,8 @@ public extension CpLiveContent {
 /// when it would take the payload past its budget, which leaves the keys inert. `checkedAt` is
 /// the stored reading's time (`CpStoreSnapshot.reading?.observedAt`).
 public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date? = nil,
-                          updatedAt: Date? = nil, offerExcluded: Bool = false) -> CpLiveContent? {
+                          updatedAt: Date? = nil, offerExcluded: Bool = false,
+                          portNote: CpPortNote? = nil) -> CpLiveContent? {
     guard !state.signedOut, !state.account.needsReauth, let location = state.location else { return nil }
     let status: String
     let place: Int?
@@ -333,6 +337,7 @@ public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date
         content.offerExcluded = true
         content.word = CP_LIVE_EXCLUDED_WORD
     }
+    if content.offerExcluded != true, [.offer, .charging].contains(phase) { content.portNote = portNote }
     if content.encodedSize > CpLiveContent.payloadBudgetBytes { content.origin = "" }
     return content
 }

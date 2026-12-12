@@ -23,6 +23,18 @@ struct WidgetMoment: Sendable, Equatable {
     let offer: CpOffer?
     let charging: Int64?
     let autoOn: Bool
+    /// 0.3.9: the offer's speed line (stable for an offer), whether the session's line is the slowed
+    /// one (never its kW, which moves every read), and every charger excluded.
+    var offerNote: CpPortNote?
+    var slowed = false
+    var zeroIncluded = false
+
+    init(_ view: BrainPhoneView) {
+        self.init(view.state)
+        if view.state.charging == nil { offerNote = view.display.portNote }
+        slowed = view.chargingPower?.slowed ?? false
+        zeroIncluded = view.zeroIncluded
+    }
 
     init(_ state: CpState) {
         signedOut = state.signedOut
@@ -57,7 +69,7 @@ extension AccountRuntime {
     /// read the brain on their own timeline), so a restart pushes nothing.
     func pushWidgetsIfChanged() async {
         guard let view = phoneView(at: clock.now()) else { return }
-        let moment = WidgetMoment(view.state)
+        let moment = WidgetMoment(view)
         let previous = widgetMoment
         widgetMoment = moment
         guard let previous, previous != moment else { return }

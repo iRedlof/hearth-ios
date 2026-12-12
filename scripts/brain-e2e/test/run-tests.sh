@@ -406,6 +406,14 @@ expect "a bound probe exits 1" rc_is 1
 expect "a bound probe acts on nothing" no_commands
 expect "a bound probe writes no record" no_record
 
+echo "- a brain without station details fails check-plugs (0.3.9)"
+start_fake no-shared
+run_e2e --write-record
+expect "no shared fields fails check-plugs" out_has "FAIL  check-plugs: the stations list carries no shared fields"
+expect "it exits 1" rc_is 1
+expect "it writes no record" no_record
+expect "watch-only is back on" watch_only_on
+
 echo "- the account must be the test account"
 start_fake not-test
 run_e2e

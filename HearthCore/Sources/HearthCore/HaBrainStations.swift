@@ -5,6 +5,37 @@ import Foundation
 // owner switches some off; the whole excluded list goes back in a settings change
 // (`CpBrainSettingsPatch.excludedChargers`).
 
+/// Why a charger counts as shared (brain 0.3.9, `stations[].shared`).
+public struct CpBrainShared: Sendable, Equatable {
+    public enum Source: String, Sendable, Equatable {
+        /// ChargePoint's station detail says `sharedPower`.
+        case flag
+        /// One of this account's sessions ran at about half power on it (`measuredAt`, `kw`).
+        case measured
+        /// ChargePoint's station detail says `reducedPower`: treated as shared.
+        case reduced
+    }
+
+    public let source: Source
+    /// When a session measured it (`measured` only).
+    public let measuredAt: Date?
+    /// About what each port gets with both in use; for `measured`, what the session ran at.
+    public let kw: Double?
+
+    public init(source: Source, measuredAt: Date? = nil, kw: Double? = nil) {
+        self.source = source; self.measuredAt = measuredAt; self.kw = kw
+    }
+
+    /// From `{source, measuredAt?, kw?}`; nil for anything else (the badge is then not drawn).
+    init?(_ value: Any?) {
+        guard let object = value as? [String: Any], let raw = object["source"] as? String,
+              let source = Source(rawValue: raw) else { return nil }
+        let at = (object["measuredAt"] as? String).flatMap { try? Date.ISO8601FormatStyle().parse($0) }
+        let kw = (object["kw"] as? NSNumber).flatMap { !$0.isJSONBoolean && $0.doubleValue.isFinite ? $0.doubleValue : nil }
+        self.init(source: source, measuredAt: at, kw: kw)
+    }
+}
+
 /// One charger of the saved site.
 public struct CpBrainStation: Sendable, Equatable, Identifiable {
     /// ChargePoint's device id: what the excluded list names.
@@ -20,13 +51,21 @@ public struct CpBrainStation: Sendable, Equatable, Identifiable {
     public let twoPort: Bool
     /// In the account's saved excluded list.
     public let excluded: Bool
+    /// Shared power (brain 0.3.9): nil when not shared, not read yet, or from an older brain.
+    public let shared: CpBrainShared?
+    /// Left out by "Avoid shared chargers" (shared, not switched back on, not in the manual list).
+    public let autoExcluded: Bool
+    /// Shared and switched back on by the owner (`settings.includeShared`).
+    public let includedShared: Bool
 
     public var id: Int64 { deviceId }
 
     public init(deviceId: Int64, name: String, level: String, ports: Int, maxPowerKw: Double?, twoPort: Bool,
-                excluded: Bool) {
+                excluded: Bool, shared: CpBrainShared? = nil, autoExcluded: Bool = false,
+                includedShared: Bool = false) {
         self.deviceId = deviceId; self.name = name; self.level = level; self.ports = ports
         self.maxPowerKw = maxPowerKw; self.twoPort = twoPort; self.excluded = excluded
+        self.shared = shared; self.autoExcluded = autoExcluded; self.includedShared = includedShared
     }
 
     init?(_ object: [String: Any]) {
@@ -40,7 +79,9 @@ public struct CpBrainStation: Sendable, Equatable, Identifiable {
         default: return nil
         }
         self.init(deviceId: id, name: name, level: level, ports: Int(ports), maxPowerKw: power, twoPort: twoPort,
-                  excluded: excluded)
+                  excluded: excluded, shared: CpBrainShared(object["shared"]),
+                  autoExcluded: Self.bool(object["autoExcluded"]) ?? false,
+                  includedShared: Self.bool(object["includedShared"]) ?? false)
     }
 
     private static func whole(_ value: Any?) -> Int64? {
@@ -62,9 +103,13 @@ public struct CpBrainLocationStations: Sendable, Equatable {
     public let locationName: String
     public let checkedAt: Date?
     public let stations: [CpBrainStation]?
+    /// When ChargePoint's station detail last answered for one of the site's chargers (brain
+    /// 0.3.9); nil before any, or from an older brain.
+    public let sharedCheckedAt: Date?
 
-    public init(locationName: String, checkedAt: Date?, stations: [CpBrainStation]?) {
+    public init(locationName: String, checkedAt: Date?, stations: [CpBrainStation]?, sharedCheckedAt: Date? = nil) {
         self.locationName = locationName; self.checkedAt = checkedAt; self.stations = stations
+        self.sharedCheckedAt = sharedCheckedAt
     }
 
     /// Read whole or not at all: a list missing a charger it could not read would, once saved, drop
@@ -89,7 +134,8 @@ public struct CpBrainLocationStations: Sendable, Equatable {
             stations = read
         default: return nil
         }
-        self.init(locationName: name, checkedAt: checkedAt, stations: stations)
+        let sharedAt = (object["sharedCheckedAt"] as? String).flatMap { try? Date.ISO8601FormatStyle().parse($0) }
+        self.init(locationName: name, checkedAt: checkedAt, stations: stations, sharedCheckedAt: sharedAt)
     }
 }
 

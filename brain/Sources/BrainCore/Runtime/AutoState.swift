@@ -11,6 +11,37 @@ enum RunPolicy {
     static let ownerAnswerWithoutDeadline: TimeInterval = 2 * 3600
 }
 
+/// Full speed only's time box (rulings F-41, F-42), counted in real ChargePoint requests. The
+/// whole snooze episode must end by `deadline − acceptWorst`, so the accept always fits after it,
+/// even when every request runs to its time-out.
+enum FullSpeedPolicy {
+    /// Ruling F-44: "Full speed only" ships disabled in 0.3.9 (it returns with one design shared
+    /// with Android). While false the snapshot has no `settings.fullSpeedOnly`, a settings change
+    /// naming it is a 400 `unsupported-setting`, and Auto never takes the Full-speed path. Tests
+    /// turn it on per runtime (`AccountRuntime.setFullSpeedEnabled`).
+    static let fullSpeedEnabled = false
+
+    /// A snooze attempt: its preflight `user_status`, the notification detail re-read, the snooze.
+    static let snoozeRequests = 3
+    /// An accept: its preflight `user_status` and the accept.
+    static let acceptRequests = 2
+    /// The longest one request may take: the brain's transport (AsyncHTTPClient) bounds the WHOLE
+    /// call, connect, TLS, send, wait and read, by this one deadline (`CpNoRedirect`).
+    static let requestTimeout = CpNoRedirect.resourceTimeout
+    /// The slowest gate pace before a request (the sandbox's: one call per 3 s).
+    static let slowestPace: TimeInterval = 3
+    static let margin: TimeInterval = 15
+    /// 2 × (30 + 3) + 15 = 81 s: the most an accept can take.
+    static let acceptWorst = Double(acceptRequests) * (requestTimeout + slowestPace) + margin
+    /// 3 × (30 + 3) = 99 s: the most one snooze attempt can take.
+    static let snoozeAttemptWorst = Double(snoozeRequests) * (requestTimeout + slowestPace)
+
+    /// Whether another snooze attempt still fits in the box at `now` (a known deadline only).
+    static func attemptFits(deadline: Date, now: Date) -> Bool {
+        deadline.timeIntervalSince(now) - acceptWorst >= snoozeAttemptWorst
+    }
+}
+
 /// The words of Auto's commands and of its own requests (dashboard copy).
 enum AutoNotes {
     static let on = "Auto is on"
@@ -66,6 +97,10 @@ struct AutoState: Sendable {
     /// The snoozes left for one held offer, read once per offer (nil: the read failed; it is not
     /// repeated for that offer).
     var snoozes: ForTarget<Int?>?
+    /// The offer's notification detail beyond its count (0.3.9: the other port, the site's limit).
+    var offerDetail: ForTarget<OfferDetail>?
+    /// The offer whose Full-speed snooze did not land (0.3.9): it is accepted, never snoozed again.
+    var fullSpeedGaveUp: CpObservedIdentity?
     /// The owner's answer with no run, as last kept (owner-answer.json): this process's newest,
     /// used before the file. And whether its last write failed.
     var ownerAnswer: OwnerAnswer?
@@ -102,6 +137,8 @@ struct AutoState: Sendable {
         parkedTarget = nil
         unsent = nil
         snoozes = nil
+        offerDetail = nil
+        fullSpeedGaveUp = nil
         lastSkip = nil
         excludedLapsing = nil
     }

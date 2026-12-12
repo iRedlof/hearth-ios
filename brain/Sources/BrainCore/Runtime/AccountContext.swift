@@ -39,11 +39,14 @@ public struct AccountContext: Sendable {
     /// When a phone last called this account (`AccountRecord.lastSeenAt`, else its creation); nil:
     /// now. Seven days after it, with no run, the account is dormant (`DormancyPolicy`).
     public let phoneSeenAt: Date?
+    /// The station details of the saved sites (0.3.9), shared by every account of the brain.
+    public let stationInfo: StationInfoBook
 
     public init(id: AccountId, role: BrainRole, directory: URL, keyDirectory: URL? = nil, store: EventStore,
                 credentials: any CredentialVault, transport: @escaping CpClient.Transport, clock: any BrainClock,
                 udid: String, secrets: SecretRegistry, admission: any SignInAdmission = OpenAdmission(),
-                pause: PauseSwitch = PauseSwitch(), readStagger: TimeInterval = 0, phoneSeenAt: Date? = nil) {
+                pause: PauseSwitch = PauseSwitch(), readStagger: TimeInterval = 0, phoneSeenAt: Date? = nil,
+                stationInfo: StationInfoBook = StationInfoBook()) {
         self.id = id
         self.role = role
         self.directory = directory
@@ -58,6 +61,7 @@ public struct AccountContext: Sendable {
         self.pause = pause
         self.readStagger = max(0, readStagger)
         self.phoneSeenAt = phoneSeenAt
+        self.stationInfo = stationInfo
     }
 }
 

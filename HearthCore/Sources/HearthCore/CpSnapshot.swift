@@ -7,6 +7,21 @@ public struct CpStat: Sendable, Equatable, Codable {
     public init(label: String, value: String) { self.label = label; self.value = value }
 }
 
+/// The other port's effect on this charger's speed (brain 0.3.9, "Avoid shared chargers"): one
+/// line under the charger on the card, the widget and the Live Activity, e.g. "Other port free ·
+/// full 6.6 kW" or "Charging · 6.6 kW · move by 2:15 PM". `slowed`: this charger gets about half
+/// (the other port of a shared charger is in use, or the session slowed down), drawn in amber.
+public struct CpPortNote: Sendable, Hashable, Codable {
+    public let text: String
+    public let slowed: Bool
+    public init(_ text: String, slowed: Bool) { self.text = text; self.slowed = slowed }
+}
+
+/// Every charger at the saved site is excluded (brain 0.3.9): nothing to join. The card's status
+/// line, and its one key (`actionLabel`), which opens Settings › ChargePoint › Excluded chargers.
+public let cpZeroIncludedLine = "Every charger is excluded"
+public let cpExcludedChargersActionLabel = "Excluded chargers"
+
 /// The body's label over an offered level.
 public let cpGoToLabel = "Go to level"
 
@@ -63,6 +78,12 @@ public struct CpSnapshot: Sendable, Equatable, Codable {
     /// Not signed in, or no site chosen: one sentence in the body saying what the card needs. The
     /// header then has no "Checked" time and no reload, as there is nothing to check yet.
     public var setupSentence: String? = nil
+    /// The other port's line under the charger (brain 0.3.9, `CpPortNote`): an offer's speed, or
+    /// the live session's. nil: none (unknown sharing, or a brain before it).
+    public var portNote: CpPortNote? = nil
+    /// Every charger at the saved site is excluded (brain 0.3.9): no Join key; `actionLabel` is
+    /// `cpExcludedChargersActionLabel` and `statusLine` `cpZeroIncludedLine`. nil: not so.
+    public var zeroIncluded: Bool? = nil
 
     public init(site: String, account: String, bigAnswer: String, unit: String, sub: String,
                 plugsFree: String?, autoOn: Bool, actionLabel: String, keys: [CpKey] = [],

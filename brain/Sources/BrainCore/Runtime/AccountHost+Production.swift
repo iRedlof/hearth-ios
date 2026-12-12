@@ -15,7 +15,9 @@ extension AccountHost {
     public static func productionFactory(role: BrainRole, gate: any CallGate, http: CpHTTPClient,
                                          secrets: SecretRegistry, keyDirectory: URL, master: MasterKey,
                                          config: BrainRuntimeConfig) -> AccountUnitFactory {
-        { record, directory, pause in
+        // One book for every account: station details are public data (0.3.9).
+        let stationInfo = StationInfoBook(url: keyDirectory.appendingPathComponent("station-info.json"))
+        return { record, directory, pause in
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
             let identity = try DeviceIdentity.loadOrCreate(path: directory.appendingPathComponent("device.json"))
@@ -30,7 +32,7 @@ extension AccountHost {
                 credentials: credentials, transport: transport, clock: WallClock(), udid: identity.udid,
                 secrets: secrets, admission: gate, pause: pause,
                 readStagger: await gate.staggerOffset(account: record.id, period: ReadPolicy.mapEvery),
-                phoneSeenAt: record.lastSeenAt ?? record.createdAt)
+                phoneSeenAt: record.lastSeenAt ?? record.createdAt, stationInfo: stationInfo)
             var accountConfig = config
             accountConfig.watchOnlySince = identity.createdAt
             return AccountUnit(id: record.id, runtime: AccountRuntime(context: context, config: accountConfig),

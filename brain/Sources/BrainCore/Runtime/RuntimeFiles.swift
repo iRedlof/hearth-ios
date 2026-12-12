@@ -134,6 +134,10 @@ struct RuntimePaths: Sendable {
     let runNewer: URL
     /// The offer the owner answered while there was no run (`OwnerAnswer`).
     let ownerAnswer: URL
+    /// The chargers this account's own sessions measured as shared (0.3.9, `MeasuredChargers`).
+    let measuredChargers: URL
+    /// The live session's told alerts (0.3.9, `PowerKept`), so a restart never repeats one.
+    let power: URL
 
     init(directory: URL) {
         session = directory.appendingPathComponent("session.json")
@@ -148,6 +152,8 @@ struct RuntimePaths: Sendable {
         runEnded = directory.appendingPathComponent("run.json.ended")
         runNewer = directory.appendingPathComponent("run.json.newer")
         ownerAnswer = directory.appendingPathComponent("owner-answer.json")
+        measuredChargers = directory.appendingPathComponent("measured-chargers.json")
+        power = directory.appendingPathComponent("power.json")
     }
 }
 

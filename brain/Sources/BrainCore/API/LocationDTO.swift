@@ -30,8 +30,12 @@ struct LocationsJSON: Encodable {
 /// none is saved; `watchOnly` is shown, never changed by this route.
 struct SettingsJSON: Encodable {
     let settings: BrainSettings
+    /// F-44: `fullSpeedOnly` is left out while the feature is disabled.
+    var fullSpeedEnabled = FullSpeedPolicy.fullSpeedEnabled
 
-    private enum CodingKeys: String, CodingKey { case watchOnly, location, acceptMode, alerts, excludedChargers }
+    private enum CodingKeys: String, CodingKey {
+        case watchOnly, location, acceptMode, alerts, excludedChargers, avoidShared, includeShared, fullSpeedOnly
+    }
 
     func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -41,22 +45,29 @@ struct SettingsJSON: Encodable {
         try c.encode(settings.acceptMode.rawValue, forKey: .acceptMode)
         try c.encode(settings.alerts, forKey: .alerts)
         try c.encode(settings.excludedChargers, forKey: .excludedChargers)
+        try c.encode(settings.avoidShared, forKey: .avoidShared)
+        try c.encode(settings.includeShared, forKey: .includeShared)
+        if fullSpeedEnabled { try c.encode(settings.fullSpeedOnly, forKey: .fullSpeedOnly) }
     }
 }
 
 /// `GET /v1/location/stations`: `{location{id, name}, checkedAt, stations: [{deviceId, name, level,
 /// ports, portPowerKw, maxPowerKw, twoPort, excluded}] | null}`, from the last map read for the
-/// saved site (null until one). Never an address or a coordinate.
+/// saved site (null until one). Never an address or a coordinate. From 0.3.9 each station also has
+/// `shared` (`{source, measuredAt?, kw?}` or null), `autoExcluded` and `includedShared`, and the
+/// reply `sharedCheckedAt` (null before any station detail answered) and `sharedRead` (how many
+/// of the site's chargers it answered for).
 struct LocationStationsJSON: Encodable {
     let view: LocationStations
 
-    private enum CodingKeys: String, CodingKey { case location, checkedAt, stations }
+    private enum CodingKeys: String, CodingKey { case location, checkedAt, stations, sharedCheckedAt, sharedRead }
     private struct Site: Encodable { let id: String; let name: String }
 
     private struct Station: Encodable {
         let station: LocationStations.Station
         private enum CodingKeys: String, CodingKey {
             case deviceId, name, level, ports, portPowerKw, maxPowerKw, twoPort, excluded
+            case shared, autoExcluded, includedShared
         }
         func encode(to encoder: any Encoder) throws {
             var c = encoder.container(keyedBy: CodingKeys.self)
@@ -68,6 +79,9 @@ struct LocationStationsJSON: Encodable {
             try c.encodeExplicitly(station.maxPowerKw, forKey: .maxPowerKw)
             try c.encode(station.twoPort, forKey: .twoPort)
             try c.encode(station.excluded, forKey: .excluded)
+            try c.encodeExplicitly(station.shared.map(SharedPowerJSON.init), forKey: .shared)
+            try c.encode(station.autoExcluded, forKey: .autoExcluded)
+            try c.encode(station.includedShared, forKey: .includedShared)
         }
     }
 
@@ -77,5 +91,22 @@ struct LocationStationsJSON: Encodable {
                      forKey: .location)
         try c.encodeExplicitly(view.checkedAt, forKey: .checkedAt)
         try c.encodeExplicitly(view.stations?.map(Station.init), forKey: .stations)
+        try c.encodeExplicitly(view.sharedCheckedAt, forKey: .sharedCheckedAt)
+        try c.encode(view.sharedRead, forKey: .sharedRead)
+    }
+}
+
+/// One charger's shared status: `{source: "flag"|"measured"|"reduced", measuredAt, kw}`, with
+/// `measuredAt` and `kw` explicit nulls when not known.
+struct SharedPowerJSON: Encodable {
+    let shared: SharedPower
+
+    private enum CodingKeys: String, CodingKey { case source, measuredAt, kw }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(shared.source.rawValue, forKey: .source)
+        try c.encodeExplicitly(shared.measuredAt, forKey: .measuredAt)
+        try c.encodeExplicitly(shared.kw, forKey: .kw)
     }
 }

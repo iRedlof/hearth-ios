@@ -62,10 +62,12 @@ extension AccountRuntime {
             // The detail read suspended: the gates are checked again before deciding.
             guard await autoMayStep(observation) else { return }
         }
-        let step = cpAutoDecide(run, state: identity.phase, untilMs: identity.deadlineMs, snoozesLeft: snoozesLeft,
+        var step = cpAutoDecide(run, state: identity.phase, untilMs: identity.deadlineMs, snoozesLeft: snoozesLeft,
                                 charging: identity.sessionID != nil, now: epochMs(now),
                                 acceptMarginMs: settings.acceptMode.marginMs,
                                 chargerKnown: cpChargerKnown(deviceId: identity.deviceID, port: identity.port))
+        let speed = fullSpeedStep(step, run: run, identity, now: now)
+        step = speed.step
         switch step {
         case .accept, .snooze:
             if changed, !(await keepRun(started: started, { [run] _ in run })) { return }
@@ -83,7 +85,7 @@ extension AccountRuntime {
                 }
                 return
             }
-            await act(step, run: run, started: started, on: identity)
+            await act(step, run: run, started: started, on: identity, speedNote: speed.note)
         case .alert(let alert, let updated):
             if await keepRun(started: started, { _ in updated }) { await autoAlert(alert, identity) }
         case .done:
@@ -157,6 +159,7 @@ extension AccountRuntime {
             // One retry only: a second 401 is not signed in for again (the next map read decides).
             if detail == .unauthorized, await lapse(.portal) { detail = await read(.snoozeDetail(encodedToken: segment)) }
             if case .ok(_, let body) = detail {
+                noteOfferDetail(body, for: identity)
                 left = cpSnoozesFrom(body)
                 if left == nil { await logUncountedDetail(body, by: "Auto") }
             }
@@ -173,11 +176,95 @@ extension AccountRuntime {
         await log.warning("snooze detail has no count (\(reader)): \(cpSnoozeDetailShape(body))")
     }
 
+    // MARK: - Full speed only
+
+    /// Test seam: turns "Full speed only" on or off for this runtime (`FullSpeedPolicy`).
+    func setFullSpeedEnabled(_ on: Bool) { fullSpeedEnabled = on }
+
+    /// Full speed only (0.3.9, rule 6): an offer on a shared charger whose other port is in use is
+    /// snoozed instead while snoozes are left (Auto's own snooze unspent and ChargePoint's count
+    /// known above 0); with none left it is accepted as the engine decided, with the note. Ruling:
+    /// a slow charge beats losing the place. An unknown count is no snooze left (the snooze's own
+    /// admission would refuse it anyway). Any other step, or the setting off, is left as it is.
+    ///
+    /// Rulings F-41 and F-42: a snooze attempt starts only while it fits in the box
+    /// (`FullSpeedPolicy.attemptFits`: its worst case before `deadline − acceptWorst`); else the
+    /// offer is accepted now. An offer with no deadline has no box: accepted now, "couldn't snooze".
+    func fullSpeedStep(_ step: CpAutoStep, run: CpRun, _ identity: CpObservedIdentity, now: Date)
+        -> (step: CpAutoStep, note: CpAlertContent?) {
+        // F-44: disabled, Auto follows the Accept offers mode exactly, whatever the setting says.
+        guard fullSpeedEnabled, settings.fullSpeedOnly, let about = slowOfferKw(identity) else { return (step, nil) }
+        let key = identity.sameTargetKey
+        let left = auto.snoozes.flatMap { $0.target == key ? $0.value : nil } ?? 0
+        let gaveUp = auto.fullSpeedGaveUp == key
+        let note = Self.slowAccepted(about, noneLeft: left <= 0)
+        switch step {
+        case .accept, .wakeAt:
+            if !gaveUp, !run.snoozeUsed, left > 0, fullSpeedOutOfTime(identity, now: now) {
+                // F-42: no room in the box for a snooze attempt (or no deadline): accept now.
+                auto.fullSpeedGaveUp = key
+                return (.accept(run), Self.slowAccepted(about, noneLeft: false))
+            }
+            guard !run.snoozeUsed, left > 0, !gaveUp else {
+                // An offer with no deadline Full speed gave up on: accept now.
+                if gaveUp, identity.deadlineMs == nil { return (.accept(run), note) }
+                // Full speed no longer applies: the engine's own accept, at the accept mode's time.
+                guard case .accept = step else { return (step, nil) }
+                return (step, note)
+            }
+            let kw = cpKwText(about)
+            var spent = run
+            spent.snoozeUsed = true
+            return (.snooze(spent), CpAlertContent(title: "Snoozed: other port in use (about \(kw) kW)",
+                                                   body: "Back in line about an hour. Still automating.",
+                                                   id: "cp.snoozed"))
+        default:
+            return (step, nil)
+        }
+    }
+
+    /// Whether a Full-speed snooze attempt no longer fits in the box (F-42): no deadline, or less
+    /// than `acceptWorst + snoozeAttemptWorst` before it.
+    func fullSpeedOutOfTime(_ identity: CpObservedIdentity, now: Date) -> Bool {
+        guard let ms = identity.deadlineMs else { return true }
+        return !FullSpeedPolicy.attemptFits(deadline: Self.date(ms: ms), now: now)
+    }
+
+    /// "Accepted at about 3.3 kW: no snoozes left" when the count really is 0 or unknown, else
+    /// "Accepted at about 3.3 kW: couldn't snooze" (ruling F-39).
+    static func slowAccepted(_ about: Double, noneLeft: Bool) -> CpAlertContent {
+        CpAlertContent(title: "Accepted at about \(cpKwText(about)) kW: " + (noneLeft ? "no snoozes left" : "couldn't snooze"),
+                       body: "The other port is in use.", id: "cp.accepted")
+    }
+
+    /// A Full-speed snooze did not land: ChargePoint refused it or did not confirm it, or its
+    /// re-read showed no snooze left (0, or no count). The offer is accepted at once, with the
+    /// note, and never snoozed again (`fullSpeedGaveUp`). Never "Drive now": nothing holds a spot yet. The accept's
+    /// own preflight re-reads the offer, so a snooze that did land is never answered twice.
+    private func acceptAfterFullSpeedSnooze(started: Date, on identity: CpObservedIdentity, noneLeft: Bool) async {
+        auto.fullSpeedGaveUp = identity.sameTargetKey
+        guard identity.phase == "ACCEPT_PENDING", let run = runRecord?.run, run.armed,
+              runRecord?.startedAt == started, let about = slowOfferKw(identity) else { return }
+        await log.info("Auto: the Full-speed snooze did not land; accepting instead")
+        await act(.accept(run), run: run, started: started, on: identity, speedNote: Self.slowAccepted(about, noneLeft: noneLeft))
+    }
+
+    /// Full speed gave up on this offer after its unsent tries (ruling F-39): the park `settle`
+    /// left is lifted, so the engine decides the offer again as with Full speed off.
+    private func stopFullSpeed(started: Date, on identity: CpObservedIdentity) async {
+        auto.fullSpeedGaveUp = identity.sameTargetKey
+        auto.unsent = nil
+        auto.parkedTarget = nil
+        await log.info("Auto: Full speed couldn't snooze this offer; accepting it as usual instead")
+        _ = await keepRun(started: started) { cpAfterManual($0, .accept, true) }
+    }
+
     // MARK: - The step
 
     /// Runs an accept or snooze step as a request of source `auto`, through `perform` (its
     /// preflight re-read checks the offer is still the one decided on).
-    private func act(_ step: CpAutoStep, run: CpRun, started: Date, on identity: CpObservedIdentity) async {
+    private func act(_ step: CpAutoStep, run: CpRun, started: Date, on identity: CpObservedIdentity,
+                     speedNote: CpAlertContent? = nil) async {
         let kind: BrainCommandKind = if case .accept = step { .accept } else { .snooze }
         let target = CommandTarget(phase: identity.phase,
                                    stationIds: identity.stationIDs.isEmpty ? nil : identity.stationIDs,
@@ -211,11 +298,31 @@ extension AccountRuntime {
         let gaveUp = await settle(step, before: run, parked: parked, started: started, answered: answered,
                                   on: sent ? answeredOffer : identity, outcome: outcome, sent: sent)
         let told = sent ? answeredOffer : identity
+        if kind == .snooze, speedNote != nil, case .failed(let note) = outcome {
+            // Full speed only: a snooze ChargePoint refused, or one its re-read showed no snooze
+            // left for (0, or no count), never costs the place: accept at once. Anything else that
+            // never left (a failed re-read, the gate's hold, an owner command first, signed out)
+            // is retried quietly at the next reading, Full speed still in force.
+            let noneLeft = note == ActionNotes.notOpen(.snooze) && reread?.sameTargetKey == identity.sameTargetKey
+            if sent || noneLeft {
+                return await acceptAfterFullSpeedSnooze(started: started, on: identity, noneLeft: noneLeft)
+            }
+            // Ruling F-42: the box is spent (the attempt ran long): accept in this same step, so
+            // no later wake or reading can delay it.
+            if fullSpeedOutOfTime(identity, now: clock.now()) {
+                return await acceptAfterFullSpeedSnooze(started: started, on: identity, noneLeft: false)
+            }
+            // Ruling F-39: after the quiet retries, Full speed stops applying to this offer and
+            // Auto's own accept resumes, at the accept mode's time. A slow charge beats losing
+            // the place.
+            if gaveUp { await stopFullSpeed(started: started, on: identity) }
+            return
+        }
         if kind == .snooze, case .failed(let note) = outcome,
            sent || gaveUp || (note == ActionNotes.notOpen(.snooze) && reread?.sameTargetKey == identity.sameTargetKey) {
             await driveNowAfterFailedSnooze(started: started, on: told)
         } else {
-            await pushStepOutcome(kind, outcome, sent: sent, gaveUp: gaveUp, on: told)
+            await pushStepOutcome(kind, outcome, sent: sent, gaveUp: gaveUp, on: told, speedNote: speedNote)
         }
     }
 
@@ -330,12 +437,19 @@ extension AccountRuntime {
     /// could not send to (`gaveUp`). A step that sent nothing is tried again first, in silence. A
     /// snooze that failed is told as Drive now instead (`driveNowAfterFailedSnooze`).
     private func pushStepOutcome(_ kind: BrainCommandKind, _ outcome: RequestOutcome, sent: Bool, gaveUp: Bool,
-                                 on identity: CpObservedIdentity) async {
+                                 on identity: CpObservedIdentity, speedNote: CpAlertContent? = nil) async {
         let alert: CpAlert
         switch outcome {
         case .finished: alert = kind == .accept ? .accepted : .snoozed
         case .failed where sent || gaveUp: alert = .failed
         case .failed: return
+        }
+        if case .finished = outcome, let speedNote {
+            // Full speed only (0.3.9): the owner is told why, in the plan's words.
+            actionAlert = speedNote.title
+            await log.info("Auto alert: \(speedNote.title)")
+            guard cpAlertAllowed(alert, prefs: settings.alerts.cpPrefs) else { return }
+            return await pushAlert(alert, speedNote)
         }
         guard cpAlertAllowed(alert, prefs: settings.alerts.cpPrefs) else { return }
         let subjects = alertSubjects(auto.lastIdentity ?? identity)

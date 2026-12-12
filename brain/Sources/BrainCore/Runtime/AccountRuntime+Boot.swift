@@ -32,6 +32,7 @@ extension AccountRuntime {
         // No session to keep: the one the store still has open ended with the last process.
         if !session.isLive { await record(.sessionEnded(reason: .restarted), at: now) }
         await loadSettingsAndRun(at: now)
+        await loadSharedFiles()
         noteSandboxAutoAtBoot()
         let state = await loadSignInState(at: now, revision: revision)
         if read != nil, saved != nil, state.machine.health == .noCredentials || state.credentialsRevision != revision {

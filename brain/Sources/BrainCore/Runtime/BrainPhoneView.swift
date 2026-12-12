@@ -172,13 +172,21 @@ public struct BrainPhoneView: Sendable, Equatable {
     public var updatedAt: Date?
     /// The offer is for an excluded charger and Auto lets it lapse (0.3.7, `excludingOffer`).
     public private(set) var offerExcluded = false
+    /// The offered charger's other port and sharing (0.3.9, `withPortSpeed`); nil without an offer.
+    public private(set) var offerPort: OfferPort?
+    /// The live session's power, move-by and slowdown (0.3.9, `withPortSpeed`); nil unless charging.
+    public private(set) var chargingPower: ChargingPower?
+    /// Every charger at the saved site is excluded (0.3.9, `withZeroIncluded`).
+    public private(set) var zeroIncluded = false
 
     init(state: CpState, display: CpSnapshot, observedAt: Date, updatedAt: Date? = nil) {
         self.state = state; self.display = display; self.observedAt = observedAt; self.updatedAt = updatedAt
     }
 
     /// The Live Activity content of this view, without the keys' origin or a time (what `LiveRevision` orders).
-    var liveContent: CpLiveContent? { cpLiveContent(state, checkedAt: observedAt, offerExcluded: offerExcluded) }
+    var liveContent: CpLiveContent? {
+        cpLiveContent(state, checkedAt: observedAt, offerExcluded: offerExcluded, portNote: display.portNote)
+    }
 
     /// This view when its offer is at one of `excluded` and Auto is on (`autoOn`): Auto lets it
     /// lapse, so the card invites no Accept and says "Excluded charger · letting it lapse"; the
@@ -195,11 +203,63 @@ public struct BrainPhoneView: Sendable, Equatable {
         return copy
     }
 
+    /// This view with the offer's port and its speed line (0.3.9, `withPortSpeed`).
+    func withOffer(_ port: OfferPort, note: CpPortNote?) -> BrainPhoneView {
+        var copy = self
+        copy.offerPort = port
+        copy.display.portNote = note
+        return copy
+    }
+
+    /// This view with the session's power and its line (0.3.9, `withPortSpeed`).
+    func withPower(_ power: ChargingPower, note: CpPortNote?) -> BrainPhoneView {
+        var copy = self
+        copy.chargingPower = power
+        copy.display.portNote = note
+        return copy
+    }
+
+    /// Every charger at the saved site is excluded (0.3.9): where the card would offer Join, it
+    /// says "Every charger is excluded" and its one key opens the Excluded chargers page instead.
+    /// No Join, and no Join + Auto.
+    func withZeroIncluded(_ zero: Bool) -> BrainPhoneView {
+        guard zero, display.actionLabel == "Join" else { return self }
+        var copy = self
+        copy.zeroIncluded = true
+        copy.display.zeroIncluded = true
+        copy.display.actionLabel = cpExcludedChargersActionLabel
+        copy.display.statusLine = cpZeroIncludedLine
+        copy.display.keys.removeAll { $0.command == "join" }
+        if copy.display.autoControl == .join { copy.display.autoControl = .disabled }
+        return copy
+    }
+
     func stamped(_ time: Date) -> BrainPhoneView {
         var copy = self
         copy.updatedAt = time
         return copy
     }
+}
+
+/// The offered charger's other port and sharing, as the phone view carries them (0.3.9).
+public struct OfferPort: Sendable, Equatable {
+    /// `otherPortDetail.status` of the offer's notification detail; nil when not known.
+    public let otherPort: CpOtherPort?
+    /// True: shared (any source); false: known not shared; nil: not known.
+    public let shared: Bool?
+    /// The charger's own per-port power, kW; nil when not known.
+    public let portKw: Double?
+}
+
+/// The live session's power as the phone view carries it (0.3.9).
+public struct ChargingPower: Sendable, Equatable {
+    /// The session's power now, kW; nil before a read.
+    public let kw: Double?
+    /// Session start + the site's longest charge; nil when the limit is not known.
+    public let moveBy: Date?
+    /// The session slowed down (`SlowdownRule`) at `slowedKw`.
+    public let slowed: Bool
+    public let slowedKw: Double?
 }
 
 /// The pure half of the phone view: the reads to make, and the mapping.

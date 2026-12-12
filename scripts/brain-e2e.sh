@@ -16,6 +16,7 @@
 #   1 health-version         2 account-is-test       3 isolation-not-bound   4 sign-in-state
 #   5 check-plugs            6 location-search       7 settings-round-trip
 #   8 join-and-auto-on-off   9 leave-and-clean      10 no-secrets-in-log    11 production-untouched
+# 5 also reads the site's station details (0.3.9, "Avoid shared chargers").
 # 8: watch-only off (confirmed), join, watch-only on, Auto on, Auto off. 9: watch-only off, leave,
 # watch-only on, the run ends. Auto is only ever on while watch-only is on.
 # On any exit the test account is put back: Auto off first, then out of line, then watch-only on.

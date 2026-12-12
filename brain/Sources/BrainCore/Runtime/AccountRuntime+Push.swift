@@ -84,10 +84,11 @@ extension AccountRuntime {
         let origin = liveOrigin(scope: device.scope)
         var action = cpLiveDecide(view.state, origin: origin, current: pushTrack.shown,
                                   canStart: true, offerAlert: pending != nil, checkedAt: view.observedAt,
-                                  updatedAt: view.updatedAt, offerExcluded: view.offerExcluded)
+                                  updatedAt: view.updatedAt, offerExcluded: view.offerExcluded,
+                                  portNote: view.display.portNote)
         if newToken, action == .none,
            let content = cpLiveContent(view.state, origin: origin, checkedAt: view.observedAt, updatedAt: view.updatedAt,
-                                       offerExcluded: view.offerExcluded) {
+                                       offerExcluded: view.offerExcluded, portNote: view.display.portNote) {
             action = .update(content, alert: false)
         }
         // A new activity, and any push that carries an alert, get a new time: an alert equal to the
@@ -152,7 +153,8 @@ extension AccountRuntime {
         defer { pushTrack = PushTrack() }
         guard !device.activityTokens.isEmpty, !pushTrack.endSent else { return }
         let latest = phoneView(at: clock.now()).flatMap {
-            cpLiveContent($0.state, checkedAt: $0.observedAt, updatedAt: $0.updatedAt, offerExcluded: $0.offerExcluded)
+            cpLiveContent($0.state, checkedAt: $0.observedAt, updatedAt: $0.updatedAt, offerExcluded: $0.offerExcluded,
+                          portNote: $0.display.portNote)
         }
         let final = [latest, pushTrack.shown].compactMap { $0 }.first { $0.phase == .done }
         guard let content = final ?? pushTrack.shown ?? latest else { return }

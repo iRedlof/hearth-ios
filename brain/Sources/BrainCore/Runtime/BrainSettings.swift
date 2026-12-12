@@ -61,6 +61,15 @@ public struct BrainSettings: Codable, Sendable, Equatable {
     /// The saved location's chargers a join leaves out and Auto never accepts (0.3.6); a file
     /// without the key excludes none.
     public var excludedChargers: [Int64] = []
+    /// "Avoid shared chargers" (0.3.9): a join also leaves out the site's shared chargers, less
+    /// `includeShared`, and Auto never accepts an offer for one (`SharedChargersPolicy`). Off in a
+    /// file without the key.
+    public var avoidShared = false
+    /// Shared chargers the owner switched back on (0.3.9), sorted; none in a file without the key.
+    public var includeShared: [Int64] = []
+    /// "Full speed only" under Accept offers (0.3.9): Auto snoozes an offer on a shared charger whose
+    /// other port is in use while snoozes are left. Off in a file without the key.
+    public var fullSpeedOnly = false
 
     public init(watchOnly: Bool = true, location: CpLocation? = nil,
                 acceptMode: CpAcceptMode = .iosDefault, alerts: BrainAlertPrefs = BrainAlertPrefs()) {
@@ -70,7 +79,9 @@ public struct BrainSettings: Codable, Sendable, Equatable {
         self.alerts = alerts
     }
 
-    private enum CodingKeys: String, CodingKey { case version, watchOnly, location, acceptMode, alerts, excludedChargers }
+    private enum CodingKeys: String, CodingKey {
+        case version, watchOnly, location, acceptMode, alerts, excludedChargers, avoidShared, includeShared, fullSpeedOnly
+    }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -81,6 +92,9 @@ public struct BrainSettings: Codable, Sendable, Equatable {
         acceptMode = CpAcceptMode(stored: try c.decodeIfPresent(String.self, forKey: .acceptMode))
         alerts = try c.decodeIfPresent(BrainAlertPrefs.self, forKey: .alerts) ?? defaults.alerts
         excludedChargers = try c.decodeIfPresent([Int64].self, forKey: .excludedChargers) ?? []
+        avoidShared = try c.decodeIfPresent(Bool.self, forKey: .avoidShared) ?? false
+        includeShared = try c.decodeIfPresent([Int64].self, forKey: .includeShared) ?? []
+        fullSpeedOnly = try c.decodeIfPresent(Bool.self, forKey: .fullSpeedOnly) ?? false
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -91,6 +105,9 @@ public struct BrainSettings: Codable, Sendable, Equatable {
         try c.encode(acceptMode.rawValue, forKey: .acceptMode)
         try c.encode(alerts, forKey: .alerts)
         try c.encode(excludedChargers, forKey: .excludedChargers)
+        try c.encode(avoidShared, forKey: .avoidShared)
+        try c.encode(includeShared, forKey: .includeShared)
+        try c.encode(fullSpeedOnly, forKey: .fullSpeedOnly)
     }
 }
 

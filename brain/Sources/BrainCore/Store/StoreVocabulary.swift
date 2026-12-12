@@ -60,7 +60,9 @@ enum StoreVocabulary {
     static let saveSettings = "saveSettings"
     /// Calls that carry no session (`call` event names): their 401 is never "refused signed out".
     static let publicStations = "public stations"
-    static let sessionlessCalls: Set<String> = [publicStations]
+    /// ChargePoint's station detail, read anonymously for its shared-power flags (0.3.9).
+    static let stationInfo = "station info"
+    static let sessionlessCalls: Set<String> = [publicStations, stationInfo]
     /// `requests(filter:)` values; nil and "all" mean every request.
     static let all = "all"
     static let filters: Set<String> = outcomes.union([all])

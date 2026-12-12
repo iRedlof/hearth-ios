@@ -100,7 +100,10 @@ The checks, in order (a failure skips the rest except 10 and 11):
 2. the sandbox holds exactly one account, and it is `test`;
 3. isolation: a random install gets 409 `not-bound`;
 4. sign-in state (one "Sign in now" only if signed out);
-5. `checkPlugs`;
+5. `checkPlugs`, then the site's station details (0.3.9): reading the stations list asks the brain
+   for them. Within the wait at least one charger is read (`sharedRead`, `sharedCheckedAt`), and
+   every station carries `shared` and `autoExcluded`. At most one anonymous ChargePoint call per
+   30 s, and none for a site read within the week;
 6. location search, including the saved location;
 7. settings round trip (accept mode there and back, the location set again);
 8. join and Auto: watch-only off (confirmed), join, watch-only on, Auto on (in line), Auto off;
