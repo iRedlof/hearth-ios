@@ -97,6 +97,8 @@ public actor AccountRuntime {
     var spot: SeenSpot?
     /// The phone view's evidence and held-back side reads (ruling R22).
     var phone = PhoneTrack()
+    /// The ports of the stations the last map reads listed (`StationPorts`), by charger.
+    var stationPorts: [Int64: StationPorts] = [:]
     /// The owner's plug check waiting or running (`checkPlugs`); another one joins it.
     var plugCheck: UUID?
     /// The public station map's block back-off and the owner's hourly budget (`PublicMapGuard`).

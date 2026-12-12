@@ -113,6 +113,7 @@ extension AccountRuntime {
             snoozeSeconds = minutes * 60
         }
         if action == .join, settings.location == nil { return .failed(ActionNotes.noLocation) }
+        if action == .join, settings.joinLocation == nil { return .failed(ActionNotes.allExcluded) }
         // New credentials not yet applied: the session is the old details' account.
         guard !credentialsChanged else { return .failed(ActionNotes.newCredentials) }
         guard session.isLive else { return .failed(ActionNotes.notSignedIn) }
@@ -172,7 +173,10 @@ extension AccountRuntime {
             guard cpPermits(action, observation: observation, now: clock.now()) else {
                 return .failed(ActionNotes.notOpen(action))
             }
-            guard let call = CpActionCall.make(action, identity: observation.identity, location: settings.location,
+            // A join names the location's chargers less the excluded ones (`joinLocation`), which a
+            // settings change during the preflight may have left empty.
+            if action == .join, settings.joinLocation == nil { return .failed(ActionNotes.allExcluded) }
+            guard let call = CpActionCall.make(action, identity: observation.identity, location: settings.joinLocation,
                                                snoozeSeconds: snoozeSeconds, udid: udid) else {
                 return await refuseUnusable(command)
             }

@@ -8,6 +8,8 @@
 - `accounts/{id}/bindings/{installId}` (DELETE): unlinks one phone by its install id.
 - `accounts/{id}/{snapshot,requests,command,credentials,locations,settings,push}`: today's
   routes, for that account.
+- `accounts/{id}/location/stations` (GET, brain 0.3.6): the saved site's chargers from the
+  brain's last map read; the brain makes no ChargePoint call for it.
 
 `{id}` must be an `AccountId` (`acc_` and 8 Crockford base32 characters), `{phoneId}` 12
 Crockford base32 characters and `{installId}` a UUID: the route patterns admit nothing else (no
@@ -167,6 +169,15 @@ class AdminLocationsView(AdminView):
         return await self.forward(request, "GET", path, query_keys=LOCATIONS_QUERY_KEYS)
 
 
+class AdminLocationStationsView(AdminView):
+    url = f"{_ACCOUNT}/location/stations"
+    name = "api:hearth_brain:admin:location_stations"
+
+    async def get(self, request: web.Request, **match: str) -> web.Response:
+        path = _account_path(request, "/location/stations")
+        return await self.forward(request, "GET", path)
+
+
 class AdminSettingsView(AdminView):
     url = f"{_ACCOUNT}/settings"
     name = "api:hearth_brain:admin:settings"
@@ -196,6 +207,7 @@ ADMIN_VIEWS: Final = (
     AdminCommandView,
     AdminCredentialsView,
     AdminLocationsView,
+    AdminLocationStationsView,
     AdminSettingsView,
     AdminPushView,
 )

@@ -119,6 +119,9 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     public var accountPaused = false
     /// The account is dormant: no phone call for 7 days and no run (0.3, `DormancyPolicy`).
     public var accountIdle = false
+    /// What ChargePoint queued at the last reading, and how many of those are excluded (0.3.6);
+    /// nil while not in line.
+    public var stations: QueuedStations?
 }
 
 /// A client that names itself when it reads the snapshot (`GET /v1/snapshot?client=`).
@@ -177,7 +180,8 @@ extension AccountRuntime {
             target: currentTarget(), stopTarget: currentStopTarget(), plugs: plugCounts(), lastReadAt: lastReadAt,
             accountHint: saved.map { AccountHint.mask($0.email) }, historyDays: config.retentionDays,
             clients: clientReads, push: await pushStatus(), accountPaused: context.pause.isOn,
-            accountIdle: isDormant(at: now))
+            accountIdle: isDormant(at: now),
+            stations: QueuedStations.from(auto.lastIdentity, excluded: settings.excludedChargers))
     }
 }
 

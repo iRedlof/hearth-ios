@@ -5,13 +5,15 @@ import Hummingbird
 // `GET /v1/locations?lat=&lon=` and `PUT /v1/settings` input. Like every body, nothing a caller
 // sends is logged or echoed: each refusal names the rule only.
 extension APIInput {
-    static let settingKeys: Set<String> = ["location", "acceptMode", "alerts"]
+    static let settingKeys: Set<String> = ["location", "acceptMode", "alerts", "excludedChargers"]
     static let watchOnlyRefusal = "watchOnly is changed only by the watchOnlyOn and watchOnlyOff commands"
     static let watchOnlyNote = "Watch-only can't be changed here"
-    static let nothingToChange = "Name a setting to change: location, acceptMode or alerts"
+    static let nothingToChange = "Name a setting to change: location, acceptMode, alerts or excludedChargers"
     static let locationRule = "location must be null or {\"id\": ...} from GET /v1/locations"
     static let acceptModeRule = "acceptMode must be rightAway or lastTwoMinutes"
     static let alertsRule = "alerts must name offer, accepted, snoozed, second or move, each true or false"
+    static let excludedChargersRule = "excludedChargers must be a list of at most "
+        + "\(ExcludedChargersPolicy.maxCount) different charger ids (positive whole numbers) from the location"
     static let latRule = "lat must be a number from -90 to 90"
     static let lonRule = "lon must be a number from -180 to 180"
     /// Up to 3 whole digits and 17 decimals (a double's full precision, as Home Assistant's zones
@@ -36,7 +38,8 @@ extension APIInput {
     }
 
     /// A `PUT /v1/settings` body: any of `location` (null, or `{"id"}` of an offered site),
-    /// `acceptMode` and `alerts`. A body naming `watchOnly` is refused whole.
+    /// `acceptMode`, `alerts` and `excludedChargers` (a list of the location's charger ids). A body
+    /// naming `watchOnly` is refused whole.
     static func settingsChange(from request: Request) async -> Result<SettingsChange, InputRefusal> {
         let object: [String: Any]
         switch await jsonObject(request) {
@@ -63,7 +66,13 @@ extension APIInput {
             guard let parsed = alertsChange(raw) else { return .failure(.bad(alertsRule)) }
             alerts = parsed
         }
-        return .success(SettingsChange(location: location, acceptMode: acceptMode, alerts: alerts))
+        var excluded: [Int64]?
+        if let raw = object["excludedChargers"] {
+            guard let parsed = excludedChange(raw) else { return .failure(.bad(excludedChargersRule)) }
+            excluded = parsed
+        }
+        return .success(SettingsChange(location: location, acceptMode: acceptMode, alerts: alerts,
+                                       excludedChargers: excluded))
     }
 
     /// `null`, or exactly `{"id": "loc-…"}`: a caller never describes a site (its chargers or
@@ -73,6 +82,25 @@ extension APIInput {
         guard let object = raw as? [String: Any], object.count == 1, let id = object["id"] as? String,
               LocationPolicy.isID(id) else { return nil }
         return .offered(id: id)
+    }
+
+    /// A JSON list of whole positive numbers (never booleans or strings), as `validExcluded` says.
+    private static func excludedChange(_ raw: Any) -> [Int64]? {
+        guard let list = raw as? [Any] else { return nil }
+        var ids: [Int64] = []
+        for value in list {
+            guard let number = value as? NSNumber, jsonBoolean(number) == nil else { return nil }
+            let id = number.int64Value
+            guard NSNumber(value: id).isEqual(to: number) else { return nil }
+            ids.append(id)
+        }
+        return validExcluded(ids) ? ids : nil
+    }
+
+    /// At most `ExcludedChargersPolicy.maxCount` ids, each positive, none twice. Whether they are
+    /// the location's is the runtime's check (`SettingsChangeError.unknownCharger`).
+    static func validExcluded(_ ids: [Int64]) -> Bool {
+        ids.count <= ExcludedChargersPolicy.maxCount && ids.allSatisfy { $0 > 0 } && Set(ids).count == ids.count
     }
 
     private static func alertsChange(_ raw: Any) -> AlertsChange? {

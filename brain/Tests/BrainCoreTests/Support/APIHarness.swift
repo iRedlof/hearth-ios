@@ -188,7 +188,7 @@ struct DashboardSnapshot: Decodable {
     static let extraKeys: Set<String> = ["health", "watchOnly", "clockSynced", "alert", "nextSignInAt",
                                          "signInHeldUntil", "storeProblem", "location", "acceptMode", "run",
                                          "capabilities", "phone", "target", "settings", "lastReadAt", "account", "clients", "stopTarget",
-                                         "push"]
+                                         "push", "excludedChargers", "stations"]
     static var keys: Set<String> { dashboardKeys.union(extraKeys) }
     /// Phase 2: the saved location (null when none) and the run (always present; `active` says).
     static let locationKeys: Set<String> = ["name", "address", "chargers", "plugs"]

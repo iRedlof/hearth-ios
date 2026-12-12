@@ -76,6 +76,8 @@ struct AutoState: Sendable {
     var lastSkip: String?
     /// The hold the readings show, watched until it ends (`HoldWatch`).
     var watchedHold: WatchedHold?
+    /// The excluded offer (its `sameTargetKey`) the owner was last told about, so once per offer.
+    var excludedTold: CpObservedIdentity?
 
     /// The account changed (new credentials applied, or Forget): nothing read for the old one is
     /// kept, so Auto, autoOn and the cadence wait for the new account's first reading.

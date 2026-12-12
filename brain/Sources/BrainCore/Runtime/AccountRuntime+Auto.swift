@@ -18,6 +18,8 @@ import HearthCore
 //   for that offer (the iPhone's `parkAutomaticFailure`). One that never left the brain, or was
 //   refused with a 401 (nothing happened), is tried
 //   again at the next reading, at most `RunPolicy.unsentLimit` times.
+// - An offer for an excluded charger (0.3.6) is never accepted and never left: the owner is told
+//   once per offer and it lapses (`excludedOffer`).
 // - Runs only inside the loop's step, under the gate.
 extension AccountRuntime {
     /// Feeds the newest reading to the run: its end rules, then Auto.
@@ -45,6 +47,12 @@ extension AccountRuntime {
             changed = true
         }
         if unpark(&run, for: identity) { changed = true }
+        if let device = excludedOffer(identity) {
+            // Never accepted, never left: the owner is told once and the offer lapses.
+            if changed { _ = await keepRun(started: started) { [run] _ in run } }
+            await tellExcludedOffer(device, identity)
+            return
+        }
         var snoozesLeft: Int?
         if CP_HELD.contains(identity.phase), !run.snoozeUsed {
             // The hold's own count only (Android `cpSnoozesNow`: an offer's is never carried in).
