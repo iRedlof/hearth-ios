@@ -1,0 +1,76 @@
+import XCTest
+
+/// "Avoid shared chargers" and the other port's speed (brain 0.3.9), light and dark, the seven
+/// screens of the owner-approved mock (2026-12-12) drawn by the shipped views from the brain's own
+/// JSON (`Hearth/AvoidSharedFixture.swift`). `scripts/render/compose_avoid_shared.py` lays them out
+/// as the mock's files. Images are `as-<screen>-<appearance>` (`as-<screen>-<i>-<appearance>` where
+/// the screen scrolls).
+@MainActor
+final class AvoidSharedRenderTests: XCTestCase {
+    private let group = "30 Avoid shared"
+    private let brain = ["-cpPageBrain", "on"]
+
+    override func setUp() {
+        continueAfterFailure = true
+        Render.beginTest()
+    }
+
+    /// Settings → ChargePoint with the switch on and off, Excluded chargers with it on, and Accept
+    /// offers with Full speed only. 8 launches.
+    func testSettings() {
+        for appearance in [Render.Appearance.light, .dark] {
+            for state in ["on", "off"] {
+                let args = brain + ["-cpBrainAccount", state == "on" ? "avoidShared" : "avoidSharedOff"]
+                let app = Render.launch(args, appearance: appearance, demoHouse: false)
+                XCTAssertTrue(app.descendants(matching: .any)["cp.brain.avoidShared"].waitForExistence(timeout: 10),
+                              "\(state): the Avoid shared row shows")
+                Render.captureScroll(Render.scrollView(app), base: "as-01-settings-\(state)", appearance: appearance,
+                                     group: group, reached: "launch " + args.joined(separator: " "),
+                                     shows: "ChargePoint page, Avoid shared chargers \(state)", source: "brain 0.3.9 JSON fixture")
+                app.terminate()
+            }
+            let pageArgs = brain + ["-cpBrainAccount", "avoidShared", "-cpBrainShowExcluded"]
+            let page = Render.launch(pageArgs, appearance: appearance, demoHouse: false)
+            XCTAssertTrue(page.staticTexts["Joining 34 of 43 chargers"].waitForExistence(timeout: 10), "the page lists 34 of 43")
+            Render.settle(1)
+            Render.captureScroll(Render.scrollView(page), base: "as-02-excluded", appearance: appearance, group: group,
+                                 reached: "launch " + pageArgs.joined(separator: " "),
+                                 shows: "Excluded chargers, shared ones left out", source: "brain 0.3.9 JSON fixture", maxSteps: 14)
+            page.terminate()
+
+            let acceptArgs = brain + ["-cpBrainAccount", "avoidShared", "-cpBrainShowAcceptMode"]
+            let accept = Render.launch(acceptArgs, appearance: appearance, demoHouse: false)
+            XCTAssertTrue(accept.staticTexts["Full speed only"].waitForExistence(timeout: 10), "the sheet shows the switch")
+            Render.settle(1.5)
+            Render.shot("as-06-accept-offers-\(appearance.rawValue)", group: group,
+                        reached: "launch " + acceptArgs.joined(separator: " "), shows: "Accept offers, Full speed only",
+                        source: "brain 0.3.9 JSON fixture")
+            accept.terminate()
+        }
+    }
+
+    /// The ChargePoint widget page's preview of each offer, and the three boards. 10 launches.
+    func testCardsAndActivities() {
+        for appearance in [Render.Appearance.light, .dark] {
+            let style = appearance == .light ? ["-demoCardStyle", "colour:snow"] : []
+            for variant in ["offerFree", "offerBusy"] {
+                let args = ["-widgetPage", "chargePoint", "-cpBrainFixtureCard", variant] + style
+                Render.launch(args, appearance: appearance)
+                Render.settle(2.5)
+                Render.shot("as-03-card-\(variant)-\(appearance.rawValue)", group: group,
+                            reached: "launch -demoHouse " + args.joined(separator: " "),
+                            shows: "ChargePoint widget page, \(variant)", source: "demo house + brain card JSON")
+                XCUIApplication().terminate()
+            }
+            for board in ["offerWidget", "offerLive", "charging"] {
+                let args = ["-avoidSharedBoard", board]
+                Render.launch(args, appearance: appearance, demoHouse: false)
+                Render.settle(1.5)
+                Render.shot("as-board-\(board)-\(appearance.rawValue)", group: group,
+                            reached: "launch " + args.joined(separator: " "), shows: "Board: \(board)",
+                            source: "brain card JSON")
+                XCUIApplication().terminate()
+            }
+        }
+    }
+}
