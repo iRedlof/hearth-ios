@@ -230,6 +230,9 @@ struct CpLiveExpandedBottom: View {
                 Text(content.islandAside).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(CpLiveIsland.soft).lineLimit(1).minimumScaleFactor(CpLiveIsland.lineShrink)
             }
+            // The other port's line (brain 0.3.9), under the lead as on the Lock Screen; left out
+            // under a time bar and keys, where the 160 pt island would clip the keys.
+            if cpLiveIslandShowsPortNote(content), let note = content.portNote { CpLiveIslandPortNote(note: note) }
             if !content.keys.isEmpty { CpLiveKeyRow(content: content, style: .island) }
         }
         .frame(maxWidth: .infinity)

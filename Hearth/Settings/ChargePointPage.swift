@@ -73,7 +73,7 @@ struct ChargePointPage: View {
                 brainGroup(brain)
                 // This iPhone's own account on the brain, then the Waitlist rows (spec §7).
                 CpBrainAccountSection(enabled: brain.verdict.mode == .on && !brain.verdict.haSignInNeeded,
-                                      actions: brainActions) { indented in
+                                      actions: brainActions, opensExcluded: initialRoute == .excludedChargers) { indented in
                     commuteLink(indented: indented)
                 }
                 if liveActivitiesOff { liveActivitiesOffNote }
@@ -200,7 +200,7 @@ struct ChargePointPage: View {
         .sheet(isPresented: $showAcceptOffers) {
             AcceptOffersSheet(
                 mode: cp.acceptMode,
-                onSave: { mode in
+                onSave: { mode, _, _ in
                     showAcceptOffers = false
                     perform(.acceptMode(mode))
                 },
@@ -246,7 +246,8 @@ struct ChargePointPage: View {
         switch initialRoute {
         case .signin?: showSignIn = true
         case .location?: showLocation = true
-        case nil: break
+        // Excluded chargers is the brain's (`CpBrainAccountSection.opensExcluded`); the phone has none.
+        case .excludedChargers?, nil: break
         }
     }
 
@@ -757,13 +758,20 @@ struct AcceptOffersSheet: View {
     static let phoneFootnote = "Hearth acts when your ChargePoint widget refreshes, and iPhone decides when that is. Waiting for the last 2 minutes can miss an offer. Right away starts your time to plug in sooner."
 
     @State private var mode: CpAcceptMode
+    /// "Full speed only" (Hearth Brain 0.3.9); nil: no switch (the phone's own Auto, or an older brain).
+    @State private var fullSpeedOnly: Bool?
+    /// "Full speed only" as the sheet opened with it: Save sends it only when the owner changed it.
+    @State private var openedFullSpeedOnly: Bool?
     let footnote: String
-    let onSave: (CpAcceptMode) -> Void
+    let onSave: (CpAcceptMode, _ fullSpeedOnly: Bool?, _ opened: Bool?) -> Void
     let onCancel: () -> Void
 
-    init(mode: CpAcceptMode, footnote: String = phoneFootnote, onSave: @escaping (CpAcceptMode) -> Void,
+    init(mode: CpAcceptMode, footnote: String = phoneFootnote, fullSpeedOnly: Bool? = nil,
+         onSave: @escaping (CpAcceptMode, _ fullSpeedOnly: Bool?, _ opened: Bool?) -> Void,
          onCancel: @escaping () -> Void) {
         _mode = State(initialValue: mode)
+        _fullSpeedOnly = State(initialValue: fullSpeedOnly)
+        _openedFullSpeedOnly = State(initialValue: fullSpeedOnly)
         self.footnote = footnote
         self.onSave = onSave
         self.onCancel = onCancel
@@ -778,9 +786,20 @@ struct AcceptOffersSheet: View {
                     }
                     HearthFootnote(footnote)
                 }
+                if let on = fullSpeedOnly {
+                    // Under the choice: Auto snoozes an offer that would charge at about half.
+                    HearthGroup {
+                        HearthRow(icon: "bolt.fill", hue: .green, title: CpAvoidSharedText.fullSpeedTitle,
+                                  subtitle: CpAvoidSharedText.fullSpeedSubtitle) {
+                            HearthSwitch(isOn: Binding(get: { on }, set: { fullSpeedOnly = $0 }))
+                                .accessibilityLabel(CpAvoidSharedText.fullSpeedTitle)
+                        }
+                    }
+                    .accessibilityIdentifier("cp.accept.fullSpeedOnly")
+                }
             }
             .hearthCloseButton("Cancel", action: onCancel)
-            .hearthSaveButton { onSave(mode) }
+            .hearthSaveButton { onSave(mode, fullSpeedOnly, openedFullSpeedOnly) }
         }
     }
 

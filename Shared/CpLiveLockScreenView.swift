@@ -137,6 +137,11 @@ struct CpLiveLockScreenView: View {
                 Text(detail).font(HearthFont.callout.font.weight(.bold)).foregroundStyle(surfaceInk)
                     .lineLimit(1).minimumScaleFactor(0.85)
             }
+            // What the other port means for this charger's speed (brain 0.3.9).
+            if let note = content.portNote {
+                CpPortNoteLine(note: note, look: beaconLook(.default), lines: content.keys.isEmpty ? 2 : 1)
+                    .padding(.top, 1)
+            }
         }
     }
 
@@ -283,7 +288,9 @@ struct CpLiveKeyRow: View {
     }
 
     @ViewBuilder private func stepButton(_ button: CpPendingConfirmButton, token: String) -> some View {
-        if button.isChoice {
+        if button.answer == .choose(.openExcludedChargers) {
+            Link(destination: cpExcludedChargersLink) { stepFace(button) }
+        } else if button.isChoice {
             Button(intent: CpConfirmAnswerIntent(.liveActivity, token: token, answer: button.answer)) {
                 stepFace(button)
             }

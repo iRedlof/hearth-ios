@@ -35,6 +35,11 @@ struct CpExcludedChargersPage: View {
             }
             content
             HearthFootnote(CpExcludedChargersText.footnote)
+            if showsSharedExplainer {
+                // What "shared" means, at the foot of the page (brain 0.3.9).
+                HearthFootnote(CpAvoidSharedText.explainer, icon: "arrow.triangle.branch")
+                    .accessibilityIdentifier("cp.excluded.sharedExplainer")
+            }
         }
         .hearthSaveButton(disabled: model.draft?.patch == nil || busy, prominent: true) { saveDraft() }
         .task { await reload() }
@@ -104,12 +109,20 @@ struct CpExcludedChargersPage: View {
         if let notice = model.notice { HearthFootnote(notice) }
     }
 
+    /// The footer that says what sharing means: once any listed charger is known to share power.
+    private var showsSharedExplainer: Bool {
+        model.draft?.stations.contains { $0.shared != nil || $0.autoExcluded || $0.includedShared } == true
+    }
+
     private func row(_ station: CpBrainStation, in draft: CpExcludedChargersDraft) -> some View {
         HearthRow(icon: "ev.charger", hue: draft.isIncluded(station.deviceId) ? .orange : .neutral,
                   title: station.name,
-                  subtitle: station.level.isEmpty ? nil : CpExcludedChargersText.detail(station)) {
+                  subtitle: station.level.isEmpty ? nil : draft.caption(station) ?? CpExcludedChargersText.detail(station)) {
             HStack(spacing: HearthMetrics.smallPadding) {
-                if station.twoPort { StatusPill(CpExcludedChargersText.twoPort, tone: .neutral).fixedSize() }
+                if let badge = draft.badge(station) {
+                    // "Shared" in amber (brain 0.3.9), else the plain "2-port".
+                    StatusPill(badge, tone: badge == CpAvoidSharedText.badge ? .warn : .neutral).fixedSize()
+                }
                 HearthSwitch(isOn: Binding(
                     get: { draft.isIncluded(station.deviceId) },
                     set: { model = model.editing(station.deviceId, included: $0) }

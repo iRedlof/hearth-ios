@@ -5,8 +5,9 @@ public struct CpExcludedChargersCalls: Sendable {
     /// The linked account and the brain it is on ("sandbox|acc_…"): a list is only ever saved to the
     /// account it was read from.
     public let account: @Sendable () async throws -> String
-    /// The snapshot's excluded list, read again with each list (nil: the brain sends none).
-    public let savedExcluded: @Sendable () async throws -> [Int64]?
+    /// The snapshot's excluded list and Avoid shared settings, read again with each list (nil: the
+    /// brain sends no list).
+    public let saved: @Sendable () async throws -> CpExcludedChargersSaved?
     public let stations: @Sendable () async throws -> CpBrainLocationStations
     public let save: @Sendable (CpBrainSettingsPatch) async throws -> Void
     /// After a Save went through: the kept brain answer takes the new list, so the Join step counts
@@ -14,12 +15,22 @@ public struct CpExcludedChargersCalls: Sendable {
     public let didSave: @Sendable ([Int64]) -> Void
 
     public init(account: @escaping @Sendable () async throws -> String,
+                saved: @escaping @Sendable () async throws -> CpExcludedChargersSaved?,
+                stations: @escaping @Sendable () async throws -> CpBrainLocationStations,
+                save: @escaping @Sendable (CpBrainSettingsPatch) async throws -> Void,
+                didSave: @escaping @Sendable ([Int64]) -> Void) {
+        self.account = account; self.saved = saved; self.stations = stations
+        self.save = save; self.didSave = didSave
+    }
+
+    /// A brain before Avoid shared: the excluded list alone.
+    public init(account: @escaping @Sendable () async throws -> String,
                 savedExcluded: @escaping @Sendable () async throws -> [Int64]?,
                 stations: @escaping @Sendable () async throws -> CpBrainLocationStations,
                 save: @escaping @Sendable (CpBrainSettingsPatch) async throws -> Void,
                 didSave: @escaping @Sendable ([Int64]) -> Void) {
-        self.account = account; self.savedExcluded = savedExcluded; self.stations = stations
-        self.save = save; self.didSave = didSave
+        self.init(account: account, saved: { try await savedExcluded().map { CpExcludedChargersSaved(excluded: $0) } },
+                  stations: stations, save: save, didSave: didSave)
     }
 }
 
@@ -75,14 +86,15 @@ public struct CpExcludedChargersPageModel: Sendable, Equatable {
     public func reloaded(_ calls: CpExcludedChargersCalls, keepDraft: Bool = true) async -> CpExcludedChargersPageModel {
         do {
             let current = try await calls.account()
-            let saved = try await calls.savedExcluded() ?? []
+            let snapshot = try await calls.saved() ?? CpExcludedChargersSaved(excluded: [])
             let read = try await calls.stations()
             let accountChanged = account != nil && account != current
             if keepDraft, !accountChanged, let draft, draft.isDirty {
                 return copy(readAt: .some(read.checkedAt), reloadError: .some(nil))
             }
-            let phase: Phase = read.stations.map { .list(CpExcludedChargersDraft(stations: $0, savedExcluded: saved)) } ?? .noList
-            return CpExcludedChargersPageModel(phase: phase, readAt: read.checkedAt, account: current, savedExcluded: saved,
+            let phase: Phase = read.stations.map { .list(CpExcludedChargersDraft(stations: $0, saved: snapshot)) } ?? .noList
+            return CpExcludedChargersPageModel(phase: phase, readAt: read.checkedAt, account: current,
+                                               savedExcluded: snapshot.excluded,
                                                notice: accountChanged ? nil : notice, reloadError: nil,
                                                alert: accountChanged ? CpExcludedChargersText.accountChanged : alert)
         } catch {
@@ -108,10 +120,11 @@ public struct CpExcludedChargersPageModel: Sendable, Equatable {
             let fresh = await copy(notice: .some(nil)).reloaded(calls, keepDraft: false)
             return fresh.copy(alert: .some(CpExcludedChargersText.listChanged))
         }
-        let ids = patch.excludedChargers ?? []
-        calls.didSave(ids)
+        // The kept answer takes what a join now leaves out: the manual list and Avoid shared's.
+        calls.didSave(draft.effectiveExcluded)
         let saved = CpExcludedChargersPageModel(phase: .list(draft.asSaved()), readAt: readAt, account: account,
-                                                savedExcluded: ids, notice: draft.savedLine, reloadError: nil, alert: nil)
+                                                savedExcluded: draft.excluded.sorted(), notice: draft.savedLine,
+                                                reloadError: nil, alert: nil)
         return await saved.reloaded(calls, keepDraft: false)
     }
 

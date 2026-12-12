@@ -38,13 +38,16 @@ import HearthKit
     /// The sheet's words about the site and the run; a card that can't be read says "ChargePoint".
     /// The charger count is the ones a join includes: the excluded ones are left out.
     static func confirmContext(_ card: Card?) -> CpConfirmContext {
-        CpConfirmContext(site: card?.location?.title ?? card?.display.site ?? "ChargePoint",
+        var context = CpConfirmContext(site: card?.location?.title ?? card?.display.site ?? "ChargePoint",
                          address: card?.location?.fullAddress ?? "",
                          chargers: cpIncludedChargerCount(deviceIds: card?.location?.deviceIds ?? [],
                                                           excluded: card?.excludedChargers),
                          snoozesLeft: card?.state?.snoozesLeft, autoArmed: card?.autoArmed ?? false,
                          charger: card?.display.goTo, acceptMode: card?.acceptMode,
                          siteChargers: card?.location.map { cpSiteChargerCount(deviceIds: $0.deviceIds) })
+        // Brain 0.3.9: Join and Auto-run then offer Excluded chargers, never a join of none.
+        context.zeroIncluded = card?.display.zeroIncluded == true
+        return context
     }
 
     /// Sends the answer with the origin the key was drawn with (captured at the first tap); the
@@ -56,6 +59,8 @@ import HearthKit
             await CpWidgetOperation.perform(name, origin: origin, snoozeMinutes: minutes, via: via)
         case .setAuto(let mode):
             await CpWidgetOperation.setAuto(mode.rawValue, origin: origin, via: via)
+        // Nothing to send: the step's key links to Excluded chargers (`cpExcludedChargersLink`).
+        case .openExcludedChargers: break
         }
     }
 

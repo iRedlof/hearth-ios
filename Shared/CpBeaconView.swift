@@ -154,6 +154,8 @@ public struct CpBeaconView: View {
                         .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(Self.heroShrink)
                 }
                 if !snap.unit.isEmpty { names(snap.unit, lines: 2) }
+                // "Every charger is excluded" (brain 0.3.9): the one status line an idle card has.
+                if let status = snap.statusLine { names(status, lines: 2) }
                 if showsDetail {
                     ForEach(cpRailDetailLines(snap.freeDetail, withAccount: showsAccount), id: \.self) { detail($0, lines: 1) }
                 }
@@ -253,6 +255,8 @@ public struct CpBeaconView: View {
         // The Hearth Brain page in Home Assistant, by way of the app (`hearth://brain-page`).
         case .brainPage: Link(destination: cpBrainPageLink) { label() }
         case .openHearth: Link(destination: cpHearthHomeLink) { label() }
+        // Every charger excluded: Settings › ChargePoint › Excluded chargers, by way of the app.
+        case .excludedChargers: Link(destination: cpExcludedChargersLink) { label() }
         case .off: label()
         }
     }
@@ -327,6 +331,12 @@ public struct CpBeaconView: View {
                 // even gaps around it.
                 ViewThatFits(in: .vertical) {
                     ForEach(Self.levelSizes, id: \.self) { size in levelStack(level: level, charger: goTo, size: size) }
+                    // With the other port's line (brain 0.3.9): the level beside the charger, the line under them.
+                    if let note = snap.portNote {
+                        ForEach(Self.levelRowSizes, id: \.self) { size in
+                            levelRow(level: level, charger: goTo, size: size, note: note)
+                        }
+                    }
                     HStack(spacing: 8) {
                         Text(level).font(HearthFont.title3.font(scale: textScale).weight(.heavy)).foregroundStyle(fill)
                         Text(cpChargerShort(goTo)).font(HearthFont.callout.font(scale: textScale).weight(.bold))
@@ -348,15 +358,22 @@ public struct CpBeaconView: View {
                 }
             }
         } else if !snap.stats.isEmpty {
-            // Charging: the right panel carries Est. distance / Time elapsed / Charger rows (Android parity).
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(snap.stats, id: \.label) { s in
-                    HStack(spacing: 4) {
-                        Text(s.label).font(HearthFont.caption.font(scale: textScale)).foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
-                        Spacer(minLength: 4)
-                        Text(s.value).font(HearthFont.footnote.font(scale: textScale).weight(.semibold)).foregroundStyle(surfaceInk).lineLimit(1).minimumScaleFactor(0.8)
+            if let note = snap.portNote {
+                // The session's line (live kW, move-by, a slowdown) under the stats; the stats give
+                // way from the top (the charger last) so the line and the key keep their room.
+                ViewThatFits(in: .vertical) {
+                    ForEach([3, 2, 1], id: \.self) { rows in
+                        VStack(alignment: .leading, spacing: 4) {
+                            statRows(Array(snap.stats.suffix(rows)))
+                            CpPortNoteLine(note: note, look: look, lines: 2).padding(.top, 2)
+                        }
                     }
+                    // Last resort (the largest text, a short widget): the line alone, on one line.
+                    CpPortNoteLine(note: note, look: look, lines: 1)
                 }
+            } else {
+                // Charging: the right panel carries Est. distance / Time elapsed / Charger rows (Android parity).
+                VStack(alignment: .leading, spacing: 4) { statRows(snap.stats) }
             }
         } else if !snap.floors.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
@@ -367,6 +384,34 @@ public struct CpBeaconView: View {
                 Image(systemName: "powerplug.fill").font(HearthFont.footnote.font).foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
                 Text(plugs).font(HearthFont.footnote.font(scale: textScale)).foregroundStyle(surfaceInk).lineLimit(1).minimumScaleFactor(0.8)
             }
+        }
+    }
+
+    @ViewBuilder private func statRows(_ stats: [CpStat]) -> some View {
+        ForEach(stats, id: \.label) { s in
+            HStack(spacing: 4) {
+                Text(s.label).font(HearthFont.caption.font(scale: textScale)).foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
+                Spacer(minLength: 4)
+                Text(s.value).font(HearthFont.footnote.font(scale: textScale).weight(.semibold)).foregroundStyle(surfaceInk).lineLimit(1).minimumScaleFactor(0.8)
+            }
+        }
+    }
+
+    /// The level's sizes beside the charger, over the other port's line.
+    private static let levelRowSizes: [CGFloat] = [32, 28, 24, 20]
+
+    private func levelRow(level: String, charger: String, size: CGFloat, note: CpPortNote) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            goToLabel(snap.goToLabel)
+            Spacer(minLength: 0)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(level).font(.system(size: size * textScale, weight: .heavy))
+                    .foregroundStyle(fill).lineLimit(1).fixedSize()
+                Text(cpChargerShort(charger)).font(HearthFont.callout.font(scale: textScale).weight(.bold))
+                    .foregroundStyle(surfaceInk).lineLimit(1).minimumScaleFactor(0.85)
+            }
+            Spacer(minLength: 0)
+            CpPortNoteLine(note: note, look: look)
         }
     }
 
@@ -384,6 +429,8 @@ public struct CpBeaconView: View {
             Spacer(minLength: 0)
             Text(cpChargerShort(charger)).font(HearthFont.callout.font(scale: textScale).weight(.bold))
                 .foregroundStyle(surfaceInk).lineLimit(1).minimumScaleFactor(0.85)
+            // What the other port means for this charger's speed (brain 0.3.9).
+            if let note = snap.portNote { CpPortNoteLine(note: note, look: look).padding(.top, 1) }
         }
     }
 

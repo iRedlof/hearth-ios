@@ -79,7 +79,8 @@ public enum CpBrainRead {
         let plugsCheckedAt = CpBrainViewDecoder.plugsCheckedAt(data)
         let account = CpBrainSnapshotRead(json: data).account
         let acceptMode = account?.acceptMode
-        let excludedChargers = account?.excludedChargers
+        // The Join step counts what a join sends: the manual list and Avoid shared's (0.3.9).
+        let excludedChargers = account?.effectiveExcluded
         func record(_ now: Date, _ state: CpState?, _ display: CpSnapshot, _ observedAt: Date? = nil,
                     target: HaBrainTarget? = nil, canStop: Bool? = nil,
                     stopTarget: HaBrainStopTarget? = nil, liveUpdatedAt: Date? = nil,
@@ -166,7 +167,10 @@ public enum CpBrainNotice {
     /// own cards ("Sign in", "Set up"); in brain mode those keys open the Hearth Brain page
     /// (`cpPrimaryKeyRoute`), where the brain's sign-in and location live.
     public static func card(for view: CpBrainPhoneView, checkedAt: Date) -> CpSnapshot {
-        view.display
+        var card = view.display
+        // Every charger excluded (brain 0.3.9): no "Join" over the plugs free; the status line says why.
+        if card.zeroIncluded == true, card.railHeadline == "Join" { card.railHeadline = nil }
+        return card
     }
 
     public static func unreachable(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {

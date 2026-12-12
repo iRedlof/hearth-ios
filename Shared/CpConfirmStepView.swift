@@ -75,7 +75,10 @@ struct CpConfirmStepView: View {
     /// the alert colour (`CpConfirmStepKey`).
     @ViewBuilder private func key(_ button: CpPendingConfirmButton) -> some View {
         let label = CpConfirmStepKey(button: button)
-        if button.isChoice {
+        if button.answer == .choose(.openExcludedChargers) {
+            // Every charger excluded: the page that fixes it, by way of the app.
+            Link(destination: cpExcludedChargersLink) { label }
+        } else if button.isChoice {
             Button(intent: CpConfirmAnswerIntent(.widget, token: step.token, answer: button.answer)) { label }
                 .buttonStyle(.plain)
         } else {

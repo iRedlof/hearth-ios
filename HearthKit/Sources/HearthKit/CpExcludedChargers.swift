@@ -4,8 +4,24 @@ import Foundation
 // saved site's chargers by level with a switch each (on: a join includes it; off: excluded, and
 // Auto never accepts it), "Joining N of M chargers", and Save, which sends the whole excluded list.
 
+/// What the brain has saved for the page, as the snapshot says it: the manual excluded list, and
+/// (brain 0.3.9) "Avoid shared chargers" and the shared chargers switched back on.
+public struct CpExcludedChargersSaved: Sendable, Equatable {
+    public let excluded: [Int64]
+    public let avoidShared: Bool
+    public let includeShared: [Int64]
+
+    public init(excluded: [Int64], avoidShared: Bool = false, includeShared: [Int64] = []) {
+        self.excluded = excluded; self.avoidShared = avoidShared; self.includeShared = includeShared
+    }
+}
+
 /// The page's switches: the chargers as the brain last read them, and the excluded list as edited.
 /// Each change makes a new draft; nothing is sent until Save (`patch`).
+///
+/// With "Avoid shared chargers" on (brain 0.3.9) a shared charger is off unless the owner switched
+/// it back on (`include`): such a charger is auto-excluded, not in the manual list, so it never
+/// counts toward the manual list's 20. A switch on a shared charger moves it in or out of `include`.
 public struct CpExcludedChargersDraft: Sendable, Equatable {
     /// One garage level's chargers.
     public struct Level: Sendable, Equatable, Identifiable {
@@ -15,27 +31,46 @@ public struct CpExcludedChargersDraft: Sendable, Equatable {
     }
 
     public let stations: [CpBrainStation]
-    /// The excluded list the brain has now.
+    /// The manual excluded list the brain has now.
     public let saved: Set<Int64>
-    /// The excluded list as the switches stand.
+    /// The manual excluded list as the switches stand.
     public let excluded: Set<Int64>
+    /// Avoid shared chargers is on: shared chargers are left out unless in `include`.
+    public let avoidShared: Bool
+    /// The shared chargers switched back on, as the brain has them now.
+    public let savedInclude: Set<Int64>
+    /// The shared chargers switched back on, as the switches stand.
+    public let include: Set<Int64>
 
     /// `savedExcluded`: the snapshot's excluded list. For a charger the read lists, the read's own
     /// flag is the truth (a stale snapshot never re-excludes it); an id the read doesn't list comes
     /// from the snapshot and is kept (`kept`): Save never drops one the owner did not switch on.
     public init(stations: [CpBrainStation], savedExcluded: [Int64] = []) {
+        self.init(stations: stations, saved: CpExcludedChargersSaved(excluded: savedExcluded))
+    }
+
+    /// The same, with the snapshot's Avoid shared settings. The read's own flags win for the
+    /// chargers it lists here too (`includedShared`, and `autoExcluded`, which means the switch is on).
+    public init(stations: [CpBrainStation], saved snapshot: CpExcludedChargersSaved) {
         let listed = Set(stations.map(\.deviceId))
-        let saved = Set(stations.filter(\.excluded).map(\.deviceId)).union(Set(savedExcluded).subtracting(listed))
-        self.init(stations: stations, saved: saved, excluded: saved)
+        let saved = Set(stations.filter(\.excluded).map(\.deviceId)).union(Set(snapshot.excluded).subtracting(listed))
+        let include = Set(stations.filter(\.includedShared).map(\.deviceId))
+            .union(Set(snapshot.includeShared).subtracting(listed))
+        let avoidShared = snapshot.avoidShared || stations.contains(where: \.autoExcluded)
+        self.init(stations: stations, saved: saved, excluded: saved, avoidShared: avoidShared,
+                  savedInclude: include, include: include)
     }
 
     /// This draft as the brain now has it (after its Save went through).
     public func asSaved() -> CpExcludedChargersDraft {
-        CpExcludedChargersDraft(stations: stations, saved: excluded, excluded: excluded)
+        CpExcludedChargersDraft(stations: stations, saved: excluded, excluded: excluded, avoidShared: avoidShared,
+                                savedInclude: include, include: include)
     }
 
-    private init(stations: [CpBrainStation], saved: Set<Int64>, excluded: Set<Int64>) {
+    private init(stations: [CpBrainStation], saved: Set<Int64>, excluded: Set<Int64>, avoidShared: Bool,
+                 savedInclude: Set<Int64>, include: Set<Int64>) {
         self.stations = stations; self.saved = saved; self.excluded = excluded
+        self.avoidShared = avoidShared; self.savedInclude = savedInclude; self.include = include
     }
 
     /// The saved excluded ids the last read did not list, each as its own row ("Charger 77 (not in
@@ -54,10 +89,22 @@ public struct CpExcludedChargersDraft: Sendable, Equatable {
     /// page can't count a charger it has neither read nor saved.
     private var all: [CpBrainStation] { stations + kept }
 
+    /// The listed chargers that share power (a badge, and with Avoid shared on, off by default).
+    private var shared: Set<Int64> {
+        Set(stations.filter { $0.shared != nil || $0.autoExcluded || $0.includedShared }.map(\.deviceId))
+    }
+
+    /// Avoid shared leaves this charger out as the switches stand.
+    private func isAutoExcluded(_ deviceId: Int64) -> Bool {
+        avoidShared && shared.contains(deviceId) && !include.contains(deviceId) && !excluded.contains(deviceId)
+    }
+
     /// The chargers a join would include as the switches stand.
     public var includedCount: Int { all.filter { isIncluded($0.deviceId) }.count }
     /// Every charger is off: a join would send none, so Save is refused.
     public var isNoneIncluded: Bool { !all.isEmpty && includedCount == 0 }
+    /// What a join leaves out as the switches stand: the manual list and the auto-excluded ones.
+    public var effectiveExcluded: [Int64] { all.map(\.deviceId).filter { !isIncluded($0) }.sorted() }
 
     /// The levels in natural order (P1, P2 … P10), each level's chargers by name the same way.
     public var levels: [Level] {
@@ -66,21 +113,31 @@ public struct CpExcludedChargersDraft: Sendable, Equatable {
             .sorted { Self.natural($0.level, $1.level) }
     }
 
-    public func isIncluded(_ deviceId: Int64) -> Bool { !excluded.contains(deviceId) }
+    public func isIncluded(_ deviceId: Int64) -> Bool { !excluded.contains(deviceId) && !isAutoExcluded(deviceId) }
 
-    /// The draft with one charger switched.
+    /// The draft with one charger switched. With Avoid shared on, a shared charger's switch is its
+    /// override: on adds it to `include` (and takes it out of the manual list), off takes it out of
+    /// `include` (auto-excluded again, never newly into the manual list; one the brain had there by
+    /// hand goes back, so on then off again changes nothing).
     public func setting(_ deviceId: Int64, included: Bool) -> CpExcludedChargersDraft {
-        CpExcludedChargersDraft(stations: stations, saved: saved,
-                                excluded: included ? excluded.subtracting([deviceId]) : excluded.union([deviceId]))
+        let overrides = avoidShared && shared.contains(deviceId)
+        let restoresManual = overrides && !included && saved.contains(deviceId)
+        let nextExcluded = restoresManual || (!included && !overrides) ? excluded.union([deviceId])
+            : excluded.subtracting([deviceId])
+        let nextInclude = !overrides ? include : included ? include.union([deviceId]) : include.subtracting([deviceId])
+        return CpExcludedChargersDraft(stations: stations, saved: saved, excluded: nextExcluded, avoidShared: avoidShared,
+                                       savedInclude: savedInclude, include: nextInclude)
     }
 
-    public var isDirty: Bool { excluded != saved }
+    public var isDirty: Bool { excluded != saved || include != savedInclude }
     public var isTooMany: Bool { excluded.count > CpBrainSettingsPatch.maxExcludedChargers }
 
-    /// What Save sends: the whole excluded list; nil with nothing to save or more than the brain keeps.
+    /// What Save sends: the whole manual list and the whole override list, each only when it
+    /// changed; nil with nothing to save or more than the brain keeps.
     public var patch: CpBrainSettingsPatch? {
         guard isDirty, !isTooMany, !isNoneIncluded else { return nil }
-        return CpBrainSettingsPatch(excludedChargers: excluded.sorted())
+        return CpBrainSettingsPatch(excludedChargers: excluded != saved ? excluded.sorted() : nil,
+                                    includeShared: include != savedInclude ? include.sorted() : nil)
     }
 
     public var joiningLine: String {
@@ -90,7 +147,28 @@ public struct CpExcludedChargersDraft: Sendable, Equatable {
 
     /// The line after a save of this draft.
     public var savedLine: String {
-        excluded.isEmpty ? "Saved — every charger is joined" : "Saved — \(excluded.count) excluded"
+        let left = effectiveExcluded.count
+        return left == 0 ? "Saved — every charger is joined" : "Saved — \(left) excluded"
+    }
+
+    /// The row's badge: "Shared" for a charger that shares power (whenever the brain has read it),
+    /// else "2-port" for a two-port one; nil for neither.
+    public func badge(_ station: CpBrainStation) -> String? {
+        if shared.contains(station.deviceId) { return CpAvoidSharedText.badge }
+        return station.twoPort ? CpExcludedChargersText.twoPort : nil
+    }
+
+    /// A shared charger's caption in place of its ports line: "Included by you", the measured
+    /// session, or "Auto-excluded · shared power"; nil for the ports line.
+    public func caption(_ station: CpBrainStation, locale: Locale = .current,
+                        timeZone: TimeZone = .current) -> String? {
+        let id = station.deviceId
+        guard shared.contains(id), !excluded.contains(id) else { return nil }
+        if avoidShared && include.contains(id) { return CpAvoidSharedText.includedByYou }
+        if let share = station.shared, share.source == .measured, let kw = share.kw, let at = share.measuredAt {
+            return CpAvoidSharedText.measured(kw: kw, on: at, locale: locale, timeZone: timeZone)
+        }
+        return isAutoExcluded(id) ? CpAvoidSharedText.autoExcluded : nil
     }
 
     private static func natural(_ a: String, _ b: String) -> Bool {

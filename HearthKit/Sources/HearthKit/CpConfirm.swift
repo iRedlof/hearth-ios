@@ -87,6 +87,9 @@ public struct CpConfirmContext: Equatable, Sendable {
     /// The site's chargers before any is excluded (brain 0.3.6); `chargers` is the ones a join
     /// includes. nil: not known (then `chargers` is read as all of them).
     public var siteChargers: Int?
+    /// Every charger at the site is excluded (brain 0.3.9): Join and Auto-run offer Excluded
+    /// chargers instead of a join that would send none.
+    public var zeroIncluded = false
 
     public init(site: String, address: String, chargers: Int, snoozesLeft: Int?, autoArmed: Bool, charger: String? = nil,
                 acceptMode: CpAcceptMode? = nil, siteChargers: Int? = nil) {
@@ -100,6 +103,8 @@ public struct CpConfirmContext: Equatable, Sendable {
 public enum CpConfirmStep: Codable, Equatable, Sendable {
     case perform(String, snoozeMinutes: Int? = nil)
     case setAuto(CpDesiredAutoAction)
+    /// Nothing sent: Hearth opens Settings › ChargePoint › Excluded chargers (`cpExcludedChargersLink`).
+    case openExcludedChargers
 }
 
 /// One answer on the sheet: a confirm button, or one of Join's and Snooze's options.
@@ -147,6 +152,11 @@ public func cpConfirmContent(_ request: CpConfirmRequest, context: CpConfirmCont
              _ choice: CpConfirmChoice) -> CpConfirmContent {
         CpConfirmContent(eyebrow: eyebrow, title: title, message: message, cancelTitle: cancel, choices: [choice],
                          listsChoices: false)
+    }
+    if context.zeroIncluded, request.kind == .join || (request.kind == .auto && (request.autoMode ?? .join) == .join) {
+        return ask(site, cpZeroIncludedLine,
+                   "Switch on at least one charger in Excluded chargers to join the line.",
+                   CpConfirmChoice(title: cpExcludedChargersActionLabel, step: .openExcludedChargers))
     }
     switch request.kind {
     case .join:

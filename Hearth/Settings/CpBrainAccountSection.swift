@@ -116,11 +116,20 @@ struct CpBrainAccountSection<Commute: View>: View {
     @State private var confirmWatchOnlyOff = false
     @State private var showPick = false
     @State private var showExcluded = false
+    /// Avoid shared chargers as just switched, until the brain's next read says (no flick back).
+    @State private var pendingAvoidShared: Bool?
+    /// Counts the snapshot reads that landed, so a change's follow-up uses only a read made after it.
+    @State private var readGeneration = 0
+
+    /// Open Excluded chargers once the rows show (the zero-included card's key, `cpExcludedChargersLink`).
+    let opensExcluded: Bool
 
     init(enabled: Bool, actions: CpBrainAccountActions?, initial: Phase = .loading,
-         read: CpBrainSnapshotRead? = nil, @ViewBuilder commute: @escaping (_ indented: Bool) -> Commute) {
+         read: CpBrainSnapshotRead? = nil, opensExcluded: Bool = false,
+         @ViewBuilder commute: @escaping (_ indented: Bool) -> Commute) {
         self.enabled = enabled
         self.actions = actions
+        self.opensExcluded = opensExcluded
         self.commute = commute
         _phase = State(initialValue: initial)
         _read = State(initialValue: read)
@@ -143,6 +152,7 @@ struct CpBrainAccountSection<Commute: View>: View {
         }
         .task(id: enabled) {
             await load()
+            if opensExcluded, case .bound = phase, read?.account?.excludedChargers != nil { showExcluded = true }
             #if DEBUG
             // Render harness: open the sign-in sheet or the watch-only confirm once the rows show.
             // Inert without the launch arguments.
@@ -150,6 +160,7 @@ struct CpBrainAccountSection<Commute: View>: View {
             if case .bound = phase, arguments.contains("-cpBrainShowSignIn") { showSignIn = true }
             if case .bound = phase, arguments.contains("-cpBrainConfirmWatchOnlyOff") { confirmWatchOnlyOff = true }
             if case .bound = phase, arguments.contains("-cpBrainShowExcluded") { showExcluded = true }
+            if case .bound = phase, arguments.contains("-cpBrainShowAcceptMode") { showAcceptMode = true }
             #endif
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
@@ -259,8 +270,28 @@ struct CpBrainAccountSection<Commute: View>: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("cp.brain.place")
 
-            if let excluded = account.excludedChargers {
-                // Brain 0.3.6: the chargers a join leaves out.
+            if account.excludedChargers != nil, let avoidShared = account.avoidShared {
+                // Brain 0.3.9: leave the shared chargers out of a join, above the list it adds to.
+                HearthRow(icon: "arrow.triangle.branch", hue: .orange, title: CpAvoidSharedText.rowTitle,
+                          subtitle: CpAvoidSharedText.rowSubtitle(on: avoidShared, leavingOut: account.sharedExcluded.count,
+                                                                 checkedAt: account.sharedCheckedAt)) {
+                    HearthSwitch(isOn: Binding(
+                        get: { pendingAvoidShared ?? avoidShared },
+                        set: { on in
+                            pendingAvoidShared = on
+                            perform("avoidShared", then: { actions, fresh in
+                                // The Join step counts the new effective list at once, not at the next read.
+                                if let effective = fresh?.account?.effectiveExcluded { actions.excludedSaved(effective) }
+                            }) { try await $0.change(CpBrainSettingsPatch(avoidShared: on)) }
+                        }
+                    ))
+                    .accessibilityLabel(CpAvoidSharedText.rowTitle)
+                }
+                .padding(.leading, HearthMetrics.childRowIndent)
+                .accessibilityIdentifier("cp.brain.avoidShared")
+            }
+            if let excluded = account.effectiveExcluded {
+                // Brain 0.3.6: the chargers a join leaves out (0.3.9: with Avoid shared's).
                 Button { showExcluded = true } label: {
                     HearthRow(icon: "ev.charger", hue: .orange, title: CpExcludedChargersText.rowTitle,
                               subtitle: CpExcludedChargersText.rowSubtitle(excluded)) { HearthChevron() }
@@ -405,9 +436,13 @@ struct CpBrainAccountSection<Commute: View>: View {
                 guard case .bound(let accountId, _) = try await actions.link() else { throw HaError(HaBrainText.notBound) }
                 return "\(instance)|\(accountId)"
             },
-            savedExcluded: {
+            saved: {
                 guard let actions else { throw HaError(HaBrainText.noInstall) }
-                return try await actions.snapshot().account?.excludedChargers
+                guard let account = try await actions.snapshot().account, let excluded = account.excludedChargers else {
+                    return nil
+                }
+                return CpExcludedChargersSaved(excluded: excluded, avoidShared: account.avoidShared ?? false,
+                                               includeShared: account.includeShared)
             },
             stations: {
                 guard let actions else { throw HaError(HaBrainText.noInstall) }
@@ -421,11 +456,14 @@ struct CpBrainAccountSection<Commute: View>: View {
     }
 
     private var acceptModeSheet: some View {
-        AcceptOffersSheet(mode: read?.account?.acceptMode ?? .iosDefault,
+        let account = read?.account
+        return AcceptOffersSheet(mode: account?.acceptMode ?? .iosDefault,
                           footnote: CpBrainAccountSectionText.acceptFootnote,
-                          onSave: { mode in
+                          fullSpeedOnly: account?.fullSpeedOnly,
+                          onSave: { mode, fullSpeedOnly, opened in
                               showAcceptMode = false
-                              perform("acceptMode") { try await $0.change(CpBrainSettingsPatch(acceptMode: mode)) }
+                              let patch = cpAcceptOffersPatch(mode: mode, fullSpeedOnly: fullSpeedOnly, opened: opened)
+                              perform("acceptMode") { try await $0.change(patch) }
                           },
                           onCancel: { showAcceptMode = false })
     }
@@ -455,6 +493,7 @@ struct CpBrainAccountSection<Commute: View>: View {
                     return
                 }
                 read = fresh
+                readGeneration += 1
                 readFailure = nil
                 // The snapshot's flag, when the brain sends one, decides the banner on open; a brain
                 // without it leaves the banner to the 423 of a refused change.
@@ -468,20 +507,30 @@ struct CpBrainAccountSection<Commute: View>: View {
     }
 
     /// One account call, then a fresh read. A pause shows as the banner, anything else in the alert.
-    private func perform(_ name: String, _ work: @escaping @Sendable (CpBrainAccountActions) async throws -> Void) {
+    /// `then`: after a change that went through, with the fresh read (nil when it failed).
+    private func perform(_ name: String,
+                         then: ((CpBrainAccountActions, CpBrainSnapshotRead?) -> Void)? = nil,
+                         _ work: @escaping @Sendable (CpBrainAccountActions) async throws -> Void) {
         guard let actions else { return }
         Task {
             busy = true
+            var done = false
             do {
                 try await work(actions)
                 paused = false
+                done = true
                 cpBrainAccountLogger.notice("brain \(name, privacy: .public): done")
             } catch {
                 cpBrainAccountLogger.notice("brain \(name, privacy: .public): refused")
                 show(friendlyError(error))
             }
             busy = false
+            let generation = readGeneration
             await load()
+            // Only a read made after the change speaks for it.
+            if done { then?(actions, readGeneration != generation ? read : nil) }
+            // The read shows what the brain has now: a refused switch goes back.
+            pendingAvoidShared = nil
         }
     }
 
@@ -634,6 +683,8 @@ extension CpBrainAccountActions {
             send: { _ in paused ? .failed(HaBrainText.paused) : .done }, zones: { [] })
     }
 
+    /// `-cpBrainAccount <avoidShared|avoidSharedOff>`: brain 0.3.9's Avoid shared chargers, read
+    /// from its own JSON (`CpAvoidSharedFixture`).
     /// `-cpBrainAccount <excluded|excludedEmpty|excludedInLine>`: the Excluded chargers page over
     /// the Sandbox render's site (8 chargers on P1-P3; 12 P1 and 29 P3 excluded). `excludedInLine`
     /// adds an id the last read misses and ChargePoint's queued count.
@@ -644,6 +695,15 @@ extension CpBrainAccountActions {
         let stations: CpBrainLocationStations
 
         init(_ state: String) {
+            if state.hasPrefix("avoidShared") {
+                // Brain 0.3.9: 43 chargers on P1-P5, 10 shared; with the switch on, 9 left out.
+                let on = state == "avoidShared"
+                inLine = false
+                settings = CpAvoidSharedFixture.settingsJson(on: on)
+                snapshotStations = ""
+                stations = CpAvoidSharedFixture.stations(on: on)
+                return
+            }
             inLine = state == "excludedInLine"
             let ids: [Int64] = inLine ? [5112712, 5112729, 5112799] : [5112712, 5112729]
             settings = state.hasPrefix("excluded") ? #","excludedChargers":["# + ids.map(String.init).joined(separator: ",") + "]" : ""
