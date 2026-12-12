@@ -11,23 +11,29 @@ enum RunPolicy {
     static let ownerAnswerWithoutDeadline: TimeInterval = 2 * 3600
 }
 
-/// Full speed only's time budget (ruling F-41): a snooze try is started only while it and the
-/// accept after it can still finish before the deadline, even when every call runs to its time-out.
+/// Full speed only's time box (rulings F-41, F-42), counted in real ChargePoint requests. The
+/// whole snooze episode must end by `deadline − acceptWorst`, so the accept always fits after it,
+/// even when every request runs to its time-out.
 enum FullSpeedPolicy {
-    /// A snooze try: its preflight `user_status`, the snooze detail re-read, the snooze itself.
-    static let snoozeCalls = 3
-    /// The accept after it: its preflight `user_status` and the accept.
-    static let acceptCalls = 2
-    /// The longest one call may take (the transport ends every call by then).
-    static let callTimeout = CpNoRedirect.resourceTimeout
-    /// The slowest gate pace between two calls (the sandbox's: one call per 3 s).
+    /// A snooze attempt: its preflight `user_status`, the notification detail re-read, the snooze.
+    static let snoozeRequests = 3
+    /// An accept: its preflight `user_status` and the accept.
+    static let acceptRequests = 2
+    /// The longest one request may take: the brain's transport (AsyncHTTPClient) bounds the WHOLE
+    /// call, connect, TLS, send, wait and read, by this one deadline (`CpNoRedirect`).
+    static let requestTimeout = CpNoRedirect.resourceTimeout
+    /// The slowest gate pace before a request (the sandbox's: one call per 3 s).
     static let slowestPace: TimeInterval = 3
-    /// One reading at the default deadline cadence, before the next step can start.
-    static let readingCadence = TimeInterval(RunCadence.defaultDeadlineSeconds)
-    /// 5 calls × (30 s + 3 s) + 5 s = 170 s: with less left than this, accept now.
-    static let snoozeBudget = Double(snoozeCalls + acceptCalls) * (callTimeout + slowestPace) + readingCadence
-    /// An offer with no deadline: Full speed tries this long at most, then accepts.
-    static let noDeadlineLimit: TimeInterval = 60
+    static let margin: TimeInterval = 15
+    /// 2 × (30 + 3) + 15 = 81 s: the most an accept can take.
+    static let acceptWorst = Double(acceptRequests) * (requestTimeout + slowestPace) + margin
+    /// 3 × (30 + 3) = 99 s: the most one snooze attempt can take.
+    static let snoozeAttemptWorst = Double(snoozeRequests) * (requestTimeout + slowestPace)
+
+    /// Whether another snooze attempt still fits in the box at `now` (a known deadline only).
+    static func attemptFits(deadline: Date, now: Date) -> Bool {
+        deadline.timeIntervalSince(now) - acceptWorst >= snoozeAttemptWorst
+    }
 }
 
 /// The words of Auto's commands and of its own requests (dashboard copy).
@@ -89,8 +95,6 @@ struct AutoState: Sendable {
     var offerDetail: ForTarget<OfferDetail>?
     /// The offer whose Full-speed snooze did not land (0.3.9): it is accepted, never snoozed again.
     var fullSpeedGaveUp: CpObservedIdentity?
-    /// When Full speed first saw an offer with no deadline (F-41's 60 s).
-    var fullSpeedSeen: ForTarget<Date>?
     /// The owner's answer with no run, as last kept (owner-answer.json): this process's newest,
     /// used before the file. And whether its last write failed.
     var ownerAnswer: OwnerAnswer?
@@ -129,7 +133,6 @@ struct AutoState: Sendable {
         snoozes = nil
         offerDetail = nil
         fullSpeedGaveUp = nil
-        fullSpeedSeen = nil
         lastSkip = nil
         excludedLapsing = nil
     }

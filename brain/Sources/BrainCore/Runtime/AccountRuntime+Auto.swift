@@ -184,10 +184,9 @@ extension AccountRuntime {
     /// a slow charge beats losing the place. An unknown count is no snooze left (the snooze's own
     /// admission would refuse it anyway). Any other step, or the setting off, is left as it is.
     ///
-    /// Ruling F-41: a snooze is tried only while another try and an accept still fit before the
-    /// deadline (`FullSpeedPolicy.snoozeBudget`); else the offer is accepted now. An offer with no
-    /// deadline is accepted now once Full speed has tried it for `FullSpeedPolicy.noDeadlineLimit`,
-    /// or after the unsent tries (ruling F-39), whichever comes first.
+    /// Rulings F-41 and F-42: a snooze attempt starts only while it fits in the box
+    /// (`FullSpeedPolicy.attemptFits`: its worst case before `deadline − acceptWorst`); else the
+    /// offer is accepted now. An offer with no deadline has no box: accepted now, "couldn't snooze".
     func fullSpeedStep(_ step: CpAutoStep, run: CpRun, _ identity: CpObservedIdentity, now: Date)
         -> (step: CpAutoStep, note: CpAlertContent?) {
         guard settings.fullSpeedOnly, let about = slowOfferKw(identity) else { return (step, nil) }
@@ -198,12 +197,12 @@ extension AccountRuntime {
         switch step {
         case .accept, .wakeAt:
             if !gaveUp, !run.snoozeUsed, left > 0, fullSpeedOutOfTime(identity, now: now) {
-                // F-41: no time for another snooze try and an accept: accept now.
+                // F-42: no room in the box for a snooze attempt (or no deadline): accept now.
                 auto.fullSpeedGaveUp = key
                 return (.accept(run), Self.slowAccepted(about, noneLeft: false))
             }
             guard !run.snoozeUsed, left > 0, !gaveUp else {
-                // An offer with no deadline Full speed gave up on: accept now (F-41).
+                // An offer with no deadline Full speed gave up on: accept now.
                 if gaveUp, identity.deadlineMs == nil { return (.accept(run), note) }
                 // Full speed no longer applies: the engine's own accept, at the accept mode's time.
                 guard case .accept = step else { return (step, nil) }
@@ -220,16 +219,11 @@ extension AccountRuntime {
         }
     }
 
-    /// Whether a Full-speed snooze try no longer fits (F-41): less than `snoozeBudget` before the
-    /// deadline, or, with no deadline, Full speed has been at this offer `noDeadlineLimit`.
-    private func fullSpeedOutOfTime(_ identity: CpObservedIdentity, now: Date) -> Bool {
-        if let ms = identity.deadlineMs {
-            return Self.date(ms: ms).timeIntervalSince(now) < FullSpeedPolicy.snoozeBudget
-        }
-        let key = identity.sameTargetKey
-        if auto.fullSpeedSeen?.target != key { auto.fullSpeedSeen = AutoState.ForTarget(target: key, value: now) }
-        let since = auto.fullSpeedSeen?.value ?? now
-        return now.timeIntervalSince(since) >= FullSpeedPolicy.noDeadlineLimit
+    /// Whether a Full-speed snooze attempt no longer fits in the box (F-42): no deadline, or less
+    /// than `acceptWorst + snoozeAttemptWorst` before it.
+    func fullSpeedOutOfTime(_ identity: CpObservedIdentity, now: Date) -> Bool {
+        guard let ms = identity.deadlineMs else { return true }
+        return !FullSpeedPolicy.attemptFits(deadline: Self.date(ms: ms), now: now)
     }
 
     /// "Accepted at about 3.3 kW: no snoozes left" when the count really is 0 or unknown, else
@@ -308,6 +302,11 @@ extension AccountRuntime {
             let noneLeft = note == ActionNotes.notOpen(.snooze) && reread?.sameTargetKey == identity.sameTargetKey
             if sent || noneLeft {
                 return await acceptAfterFullSpeedSnooze(started: started, on: identity, noneLeft: noneLeft)
+            }
+            // Ruling F-42: the box is spent (the attempt ran long): accept in this same step, so
+            // no later wake or reading can delay it.
+            if fullSpeedOutOfTime(identity, now: clock.now()) {
+                return await acceptAfterFullSpeedSnooze(started: started, on: identity, noneLeft: false)
             }
             // Ruling F-39: after the quiet retries, Full speed stops applying to this offer and
             // Auto's own accept resumes, at the accept mode's time. A slow charge beats losing

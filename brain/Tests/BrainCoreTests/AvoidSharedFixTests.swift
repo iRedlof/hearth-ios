@@ -317,44 +317,50 @@ import Testing
         #expect(!Self.driveNow(h))
     }
 
-    // MARK: - Ruling F-41: the time budget
+    // MARK: - Rulings F-41 and F-42: the time box
 
-    /// Every snooze re-read after the phone view's takes 30 s on the fake clock and fails (a call
-    /// running to its time-out).
-    /// Returns when each accept reached ChargePoint, by the fake clock.
-    static func hangingReReads(_ h: RuntimeHarness) -> AcceptTimes {
-        let clock = h.clock, calls = CallCount(), accepts = AcceptTimes()
+    /// Every ChargePoint request from now on takes `latency` on the fake clock, and every snooze
+    /// re-read after the phone view's fails. Returns when each accept answered and each snooze
+    /// attempt began.
+    static func slowChargePoint(_ h: RuntimeHarness, latency: TimeInterval) -> AcceptTimes {
+        let clock = h.clock, details = CallCount(), times = AcceptTimes()
         h.stub.script(.snoozeDetail, [.http(200, body: A.detail(left: 1))])
         h.stub.setDefault(.snoozeDetail, .offline(.timedOut))
         h.stub.onRequest { kind in
-            if kind == .snoozeDetail, calls.next() > 1 {
-                accepts.tryStarted(clock.now())
-                clock.advance(CpNoRedirect.resourceTimeout)
-            }
-            if kind == .accept { accepts.add(clock.now()) }
+            if kind == .snoozeDetail, details.next() > 1 { times.tryStarted(clock.now()) }
+            clock.advance(latency)
+            if kind == .accept { times.add(clock.now()) }
         }
-        return accepts
+        return times
     }
 
-    @Test(arguments: [CpAcceptMode.rightAway, .lastTwoMinutes])
-    func hangingSnoozesNearTheDeadlineEndInAnAcceptBeforeIt(_ mode: CpAcceptMode) async throws {
+    static let latencies: [(CpAcceptMode, TimeInterval)] = [
+        (.rightAway, 13), (.lastTwoMinutes, 13),
+        (.rightAway, FullSpeedPolicy.requestTimeout), (.lastTwoMinutes, FullSpeedPolicy.requestTimeout),
+    ]
+
+    /// Every request answering in 13 s, or hanging to its time-out (30 s): the snooze episode stays
+    /// inside its box and the accept answers before the deadline, in both Accept offers modes.
+    @Test(arguments: latencies)
+    func slowRequestsNearTheDeadlineEndInAnAcceptBeforeIt(_ mode: CpAcceptMode, _ latency: TimeInterval)
+        async throws {
         let h = try await RuntimeHarness.auto(acceptMode: mode)
         defer { h.cleanup() }
         try await A.set(h) { $0.fullSpeedOnly = true }
         await A.readShared(h)
-        let deadline = h.clock.now() + 230
-        let times = Self.hangingReReads(h)
-        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 230,
+        let deadline = h.clock.now() + 200
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 200,
                                                                              deviceId: A.shared)))
+        let times = Self.slowChargePoint(h, latency: latency)
         await h.runFor(260)
         let accepts = times.all
-        #expect(accepts.count == 1, "\(mode)")
-        if let at = accepts.first { #expect(at < deadline, "\(mode): accepted \(deadline.timeIntervalSince(at)) s early") }
+        #expect(accepts.count == 1, "\(mode), \(latency) s")
+        if let at = accepts.first {
+            #expect(at < deadline, "\(mode), \(latency) s: answered \(at.timeIntervalSince(deadline)) s after the deadline")
+        }
         #expect(h.stub.count(.snooze) == 0)
-        // No snooze try was started with less than the budget left.
-        #expect(!times.tries.isEmpty)
         for start in times.tries {
-            #expect(deadline.timeIntervalSince(start) >= FullSpeedPolicy.snoozeBudget, "\(mode): a try too late")
+            #expect(FullSpeedPolicy.attemptFits(deadline: deadline, now: start), "\(mode): an attempt outside the box")
         }
         #expect(A.alerts(h).contains { $0.contains("Accepted at about 3.3 kW: couldn't snooze") }, "\(A.alerts(h))")
         #expect(!Self.driveNow(h))
@@ -367,34 +373,36 @@ import Testing
         try await A.set(h) { $0.fullSpeedOnly = true }
         await A.readShared(h)
         h.stub.setDefault(.snoozeDetail, .http(200, body: A.detail(left: 1)))
+        let tooShort = Int(FullSpeedPolicy.acceptWorst + FullSpeedPolicy.snoozeAttemptWorst) - 10
         h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(
-            now: h.clock.now(), secondsLeft: Int(FullSpeedPolicy.snoozeBudget) - 10, deviceId: A.shared)))
+            now: h.clock.now(), secondsLeft: tooShort, deviceId: A.shared)))
         await h.runFor(31)
         #expect(h.stub.count(.accept) == 1, "\(mode)")
         #expect(h.stub.count(.snooze) == 0)
-        #expect(h.stub.count(.snoozeDetail) == 1, "the phone view's read only: no snooze try")
+        #expect(h.stub.count(.snoozeDetail) == 1, "the phone view's read only: no snooze attempt")
         #expect(A.alerts(h).contains { $0.contains("couldn't snooze") })
     }
 
-    @Test func theBudgetIsSizedFromTheTimeOutsThePaceAndTheCadence() {
-        #expect(FullSpeedPolicy.snoozeBudget == 5 * (30 + 3) + 5)
+    @Test func theBoxIsCountedInRealRequests() {
+        #expect(FullSpeedPolicy.acceptWorst == 2 * (30 + 3) + 15)
+        #expect(FullSpeedPolicy.snoozeAttemptWorst == 3 * (30 + 3))
+        #expect(FullSpeedPolicy.attemptFits(deadline: t0 + 180, now: t0))
+        #expect(!FullSpeedPolicy.attemptFits(deadline: t0 + 179, now: t0))
     }
 
-    /// An offer with no deadline: after 60 s of Full speed (or the unsent tries), accept now.
-    @Test func anOfferWithNoDeadlineIsAcceptedWithin60Seconds() async throws {
+    /// An offer with no deadline has no box: accepted at once, "couldn't snooze".
+    @Test func anOfferWithNoDeadlineIsAcceptedAtOnce() async throws {
         let h = try await RuntimeHarness.auto()
         defer { h.cleanup() }
         try await A.set(h) { $0.fullSpeedOnly = true }
         await A.readShared(h)
-        h.stub.script(.snoozeDetail, [.http(200, body: A.detail(left: 1))])
-        h.stub.setDefault(.snoozeDetail, .offline(.timedOut))
-        let start = h.clock.now()
-        let times = CallTimes(h)
+        h.stub.setDefault(.snoozeDetail, .http(200, body: A.detail(left: 1)))
         h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offerWithoutWindow))
-        await h.runFor(150)
-        let accepts = times.times(.accept)
-        #expect(accepts.count == 1)
-        if let at = accepts.first { #expect(at.timeIntervalSince(start) <= FullSpeedPolicy.noDeadlineLimit + 31) }
+        await h.runFor(31)
+        #expect(h.stub.count(.accept) == 1)
+        #expect(h.stub.count(.snooze) == 0)
+        #expect(h.stub.count(.snoozeDetail) == 1, "no snooze attempt")
+        #expect(A.alerts(h).contains { $0.contains("Accepted at about 3.3 kW: couldn't snooze") }, "\(A.alerts(h))")
         #expect(!Self.driveNow(h))
     }
 
