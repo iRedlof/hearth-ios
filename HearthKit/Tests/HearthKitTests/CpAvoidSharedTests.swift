@@ -155,9 +155,9 @@ struct CpAvoidSharedTests {
         let draft = CpExcludedChargersDraft(stations: site, saved: CpExcludedChargersSaved(excluded: [12, 19],
                                                                                           includeShared: [16]))
         #expect(draft.joiningLine == "Joining 5 of 7 chargers")
-        #expect(draft.caption(Self.sharedSite[2]) == nil, "no auto caption")
+        #expect(draft.caption(Self.sharedSite[2], locale: Self.en, timeZone: Self.zone) == nil, "no auto caption")
         #expect(draft.badge(Self.sharedSite[2]) == CpAvoidSharedText.badge, "the badge shows whenever the data is there")
-        #expect(draft.caption(Self.sharedSite[5]) == "Measured · ran at 3.3 kW on Dec 3")
+        #expect(draft.caption(Self.sharedSite[5], locale: Self.en, timeZone: Self.zone) == "Measured · ran at 3.3 kW on Dec 3")
         let off = draft.setting(13, included: false)
         #expect(off.patch == CpBrainSettingsPatch(excludedChargers: [12, 13, 19]), "the manual list, as before")
     }
@@ -165,12 +165,12 @@ struct CpAvoidSharedTests {
     @Test func eachSharedRowSaysWhyItIsOnOrOff() {
         let draft = Self.draft()
         let rows = Dictionary(uniqueKeysWithValues: Self.sharedSite.map { ($0.deviceId, $0) })
-        #expect(draft.caption(rows[11]!) == nil)
-        #expect(draft.caption(rows[13]!) == "Auto-excluded · shared power")
-        #expect(draft.caption(rows[14]!) == "Auto-excluded · shared power")
-        #expect(draft.caption(rows[16]!) == "Included by you")
-        #expect(draft.caption(rows[18]!) == "Measured · ran at 3.3 kW on Dec 3")
-        #expect(draft.caption(rows[19]!) == nil, "off by the owner's own list")
+        #expect(draft.caption(rows[11]!, locale: Self.en, timeZone: Self.zone) == nil)
+        #expect(draft.caption(rows[13]!, locale: Self.en, timeZone: Self.zone) == "Auto-excluded · shared power")
+        #expect(draft.caption(rows[14]!, locale: Self.en, timeZone: Self.zone) == "Auto-excluded · shared power")
+        #expect(draft.caption(rows[16]!, locale: Self.en, timeZone: Self.zone) == "Included by you")
+        #expect(draft.caption(rows[18]!, locale: Self.en, timeZone: Self.zone) == "Measured · ran at 3.3 kW on Dec 3")
+        #expect(draft.caption(rows[19]!, locale: Self.en, timeZone: Self.zone) == nil, "off by the owner's own list")
         #expect(draft.badge(rows[11]!) == nil)
         #expect(draft.badge(rows[13]!) == "Shared")
         #expect(draft.badge(rows[18]!) == "Shared")
@@ -180,10 +180,25 @@ struct CpAvoidSharedTests {
                 == "Shared chargers split one circuit between two ports. When both are in use each gets about half (≈3.3 kW).")
     }
 
+    /// The measured day is the owner's own: the caption is formatted in the time zone it is given
+    /// (the app passes the current one), never the machine's. Dec 3, 4 PM in Seattle is already
+    /// Dec 4 in UTC and in Auckland.
+    @Test func theMeasuredDayIsInTheGivenTimeZone() throws {
+        let draft = Self.draft()
+        let measured = Self.sharedSite[5]
+        #expect(draft.caption(measured, locale: Self.en, timeZone: Self.zone) == "Measured · ran at 3.3 kW on Dec 3")
+        #expect(draft.caption(measured, locale: Self.en, timeZone: try #require(TimeZone(identifier: "UTC")))
+                == "Measured · ran at 3.3 kW on Dec 4")
+        #expect(draft.caption(measured, locale: Self.en, timeZone: try #require(TimeZone(identifier: "Pacific/Auckland")))
+                == "Measured · ran at 3.3 kW on Dec 4")
+        #expect(CpAvoidSharedText.measured(kw: 3.3, on: Self.measuredAt, locale: Self.en, timeZone: Self.zone)
+                == "Measured · ran at 3.3 kW on Dec 3")
+    }
+
     @Test func switchingOnAnAutoExcludedChargerIncludesItByYou() throws {
         let on = Self.draft().setting(13, included: true)
         #expect(on.isIncluded(13))
-        #expect(on.caption(Self.sharedSite[2]) == "Included by you")
+        #expect(on.caption(Self.sharedSite[2], locale: Self.en, timeZone: Self.zone) == "Included by you")
         #expect(on.joiningLine == "Joining 3 of 7 chargers")
         #expect(on.patch == CpBrainSettingsPatch(includeShared: [13, 16]), "only the overrides change")
         // And off again: auto-excluded once more, never into the manual list.
@@ -191,7 +206,7 @@ struct CpAvoidSharedTests {
         #expect(back.patch == nil)
         let offByYou = Self.draft().setting(16, included: false)
         #expect(offByYou.patch == CpBrainSettingsPatch(includeShared: []))
-        #expect(offByYou.caption(Self.sharedSite[4]) == "Auto-excluded · shared power")
+        #expect(offByYou.caption(Self.sharedSite[4], locale: Self.en, timeZone: Self.zone) == "Auto-excluded · shared power")
     }
 
     @Test func aSharedChargerInTheManualListComesBackIncludedByYou() {
@@ -207,7 +222,7 @@ struct CpAvoidSharedTests {
         #expect(back.patch == nil)
         #expect(!back.isDirty)
         #expect(back.excluded == [12, 19])
-        #expect(back.caption(Self.sharedSite[6]) == nil, "off by the owner's own list again")
+        #expect(back.caption(Self.sharedSite[6], locale: Self.en, timeZone: Self.zone) == nil, "off by the owner's own list again")
     }
 
     @Test func autoExcludedChargersNeverCountTowardTheTwenty() {
@@ -312,7 +327,7 @@ struct CpAvoidSharedTests {
         #expect(saved.notice == "Saved — 4 excluded")
         #expect(saved.draft?.isDirty == false)
         #expect(saved.draft?.isIncluded(13) == true)
-        #expect(saved.draft?.caption(Self.sharedSite[2]) == "Included by you")
+        #expect(saved.draft?.caption(Self.sharedSite[2], locale: Self.en, timeZone: Self.zone) == "Included by you")
     }
 
     @Test func onThenOffAgainThroughThePageSendsNothing() async throws {
