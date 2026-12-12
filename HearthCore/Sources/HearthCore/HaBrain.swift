@@ -93,6 +93,12 @@ public enum HaBrainText {
     public static let runActive = "Can’t change the place while Hearth Brain is running a charge"
     /// 502 `chargepoint unavailable` on a location search.
     public static let chargePointUnavailable = "ChargePoint isn’t answering — try again in a moment"
+    /// 409 `unknown-charger`: an excluded charger is no longer the saved site's (brain 0.3.6).
+    public static let unknownCharger = "That charger list is out of date — reload it and try again"
+    /// More excluded chargers than the brain keeps (`CpBrainSettingsPatch.maxExcludedChargers`).
+    public static let tooManyExcluded = "Exclude at most \(CpBrainSettingsPatch.maxExcludedChargers) chargers"
+    /// 409 `no-location` on the charger list: no site is saved to list.
+    public static let noStationsLocation = "Choose a place first — its chargers come from Hearth Brain’s read of it"
 }
 
 // MARK: - Instance
@@ -145,6 +151,8 @@ public enum HaBrainInstance: String, Sendable, Equatable, CaseIterable {
 /// Only snapshot, command and push have a legacy route; account control needs a 0.3 brain.
 enum HaBrainEndpoint: String, Sendable {
     case snapshot, command, push, link, credentials, settings, locations
+    /// The saved site's chargers (brain 0.3.6).
+    case stations = "location/stations"
 
     var phonePath: String {
         self == .snapshot ? "snapshot?client=\(HaBrainPath.source)" : rawValue
@@ -160,7 +168,7 @@ enum HaBrainEndpoint: String, Sendable {
         case .snapshot: HaBrainPath.snapshot
         case .command: HaBrainPath.command
         case .push: HaBrainPath.push
-        case .link, .credentials, .settings, .locations: nil
+        case .link, .credentials, .settings, .locations, .stations: nil
         }
     }
 }
@@ -440,4 +448,6 @@ enum HaBrainReason {
     static let unknownAccount = "unknown-account"
     static let unknownLocation = "unknown-location"
     static let runActive = "run-active"
+    static let unknownCharger = "unknown-charger"
+    static let noLocation = "no-location"
 }

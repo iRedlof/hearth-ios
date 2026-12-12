@@ -106,7 +106,7 @@ enum CpLiveActivityController {
             return .read(CpLiveRead(state: state, origin: CpBrainCard.keyOrigin(record) ?? "",
                                     accountName: record.display.accountName,
                                     checkedAt: record.observedAt ?? record.brainNow,
-                                    updatedAt: record.liveStateTime))
+                                    updatedAt: record.liveStateTime, offerExcluded: record.offerExcluded == true))
         }
     }
 
@@ -197,7 +197,8 @@ enum CpLiveActivityController {
     private static func storedContent(accountName: String?) -> CpLiveContent? {
         guard case .read(let read)? = try? source(now: Date()),   // no state: the shown content is the newest
               read.accountName == accountName else { return nil }
-        return cpLiveContent(read.state, origin: read.origin, checkedAt: read.checkedAt, updatedAt: read.updatedAt)
+        return cpLiveContent(read.state, origin: read.origin, checkedAt: read.checkedAt, updatedAt: read.updatedAt,
+                             offerExcluded: read.offerExcluded)
     }
 
     /// The target the activity's keys carry now; nil without an activity.
@@ -220,7 +221,8 @@ enum CpLiveActivityController {
         }
         guard live.attributes.accountName == fresh.accountName,
               case .update(let next, _) = cpLiveFollowUp(written: content, fresh: fresh.state, origin: fresh.origin,
-                                                         freshCheckedAt: fresh.checkedAt, freshUpdatedAt: fresh.updatedAt)
+                                                         freshCheckedAt: fresh.checkedAt, freshUpdatedAt: fresh.updatedAt,
+                                                         freshOfferExcluded: fresh.offerExcluded)
         else { return }
         log.notice("Live Activity follow-up: a newer read landed during the update")
         await write(live, next, staleDate: next.activityStaleDate)
@@ -298,7 +300,7 @@ enum CpLiveActivityController {
         }
         let action = cpLiveDecide(read.state, origin: read.origin, current: live?.content.state,
                                   canStart: canStart, offerAlert: pending != nil, checkedAt: read.checkedAt,
-                                  updatedAt: read.updatedAt)
+                                  updatedAt: read.updatedAt, offerExcluded: read.offerExcluded)
         if let showing = cpLiveAlreadyShowingRecord(read.state, current: live?.content.state, canStart: canStart, at: Date()) {
             CpLiveDiagnostics.recordStart(showing)
         }
@@ -338,7 +340,8 @@ enum CpLiveActivityController {
         let current = live.attributes.accountName == read.accountName ? live.content.state : nil
         let action = current == nil ? .none : cpLiveUpdateOnly(
             cpLiveDecide(read.state, origin: read.origin, current: current, canStart: false,
-                         offerAlert: false, checkedAt: read.checkedAt, updatedAt: read.updatedAt))
+                         offerAlert: false, checkedAt: read.checkedAt, updatedAt: read.updatedAt,
+                         offerExcluded: read.offerExcluded))
         guard case .update(let content, _) = action else {
             CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .unchanged, at: now, activitiesSeen: all.count))
             return
@@ -520,6 +523,9 @@ private struct CpLiveRead {
     /// Hearth Brain's time for this state (brain mode, brain 0.3.2): the order of updates, and
     /// ActivityKit's timestamp. nil in phone mode and from an older brain.
     let updatedAt: Date?
+    /// The offer is at an excluded charger and Auto lets it lapse (brain 0.3.7): every content built
+    /// from this read has no Accept, as the brain's push of it. Always false in phone mode.
+    var offerExcluded = false
 }
 
 /// The widget extension's last Live Activity attempt, the app's last start attempt, and the last

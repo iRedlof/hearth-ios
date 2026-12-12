@@ -303,6 +303,29 @@ final class HearthCaseRenderTests: XCTestCase {
         hung.terminate()
     }
 
+    /// Excluded chargers (brain 0.3.6): the Settings row, then the page with its list, before the
+    /// first map read, and while in line with an id the last read misses. Light and dark: 8 launches.
+    func testBrainExcludedChargers() {
+        for appearance in [Render.Appearance.light, .dark] {
+            let rowArgs = ["-cpPageBrain", "on", "-cpBrainAccount", "excluded"]
+            let page = Render.launch(rowArgs, appearance: appearance, demoHouse: false)
+            Render.captureScroll(Render.scrollView(page), base: "cp-brain-excluded-row", appearance: appearance,
+                                 group: "21 Hearth Brain", reached: "launch " + rowArgs.joined(separator: " "),
+                                 shows: "ChargePoint page, Excluded chargers row", source: "fixture (mock runtime)")
+            page.terminate()
+            for state in ["excluded", "excludedEmpty", "excludedInLine"] {
+                let args = ["-cpPageBrain", "on", "-cpBrainAccount", state, "-cpBrainShowExcluded"]
+                let app = Render.launch(args, appearance: appearance, demoHouse: false)
+                XCTAssertTrue(app.staticTexts["Excluded chargers"].waitForExistence(timeout: 10), "\(state): the page opens")
+                Render.settle(1)
+                Render.captureScroll(Render.scrollView(app), base: "cp-brain-excluded--\(state)", appearance: appearance,
+                                     group: "21 Hearth Brain", reached: "launch " + args.joined(separator: " "),
+                                     shows: "Excluded chargers page, \(state)", source: "fixture (mock runtime)")
+                app.terminate()
+            }
+        }
+    }
+
     private func brainPages(_ states: [String]) {
         for state in states {
             for appearance in [Render.Appearance.light, .dark] {

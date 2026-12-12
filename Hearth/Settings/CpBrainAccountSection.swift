@@ -18,6 +18,8 @@ struct CpBrainAccountActions: Sendable {
     let forgetSignIn: @Sendable () async throws -> Void
     let change: @Sendable (CpBrainSettingsPatch) async throws -> Void
     let locations: @Sendable (_ lat: Double, _ lon: Double) async throws -> [CpBrainLocation]
+    /// The saved site's chargers from the brain's last map read (brain 0.3.6).
+    var stations: @Sendable () async throws -> CpBrainLocationStations = { throw HaError(HaBrainText.brainTooOld) }
     /// Brain commands in order (Auto's steps, watch-only, Sign in now), with the card's feedback.
     let send: @Sendable ([CpBrainCommandRequest]) async -> CpBrainCommandResult
     let zones: @Sendable () async -> [HaZone]
@@ -44,6 +46,7 @@ struct CpBrainAccountActions: Sendable {
             forgetSignIn: { try await client.brainForgetCredentials(instance, install: install) },
             change: { try await client.brainSettings(instance, install: install, $0) },
             locations: { try await client.brainLocations(instance, install: install, lat: $0, lon: $1) },
+            stations: { try await client.brainLocationStations(instance, install: install) },
             send: { steps in
                 guard steps.count == 1, let step = steps.first else {
                     return await CpBrainCommands.send(steps: steps, via: .settings)
@@ -104,6 +107,7 @@ struct CpBrainAccountSection<Commute: View>: View {
     @State private var showAcceptMode = false
     @State private var confirmWatchOnlyOff = false
     @State private var showPick = false
+    @State private var showExcluded = false
 
     init(enabled: Bool, actions: CpBrainAccountActions?, initial: Phase = .loading,
          read: CpBrainSnapshotRead? = nil, @ViewBuilder commute: @escaping (_ indented: Bool) -> Commute) {
@@ -137,6 +141,7 @@ struct CpBrainAccountSection<Commute: View>: View {
             let arguments = ProcessInfo.processInfo.arguments
             if case .bound = phase, arguments.contains("-cpBrainShowSignIn") { showSignIn = true }
             if case .bound = phase, arguments.contains("-cpBrainConfirmWatchOnlyOff") { confirmWatchOnlyOff = true }
+            if case .bound = phase, arguments.contains("-cpBrainShowExcluded") { showExcluded = true }
             #endif
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
@@ -145,6 +150,7 @@ struct CpBrainAccountSection<Commute: View>: View {
         .sheet(isPresented: $showSignIn, onDismiss: { Task { await load() } }) { signInSheet }
         .sheet(isPresented: $showPlace, onDismiss: { Task { await load() } }) { placeSheet }
         .sheet(isPresented: $showAcceptMode) { acceptModeSheet }
+        .navigationDestination(isPresented: $showExcluded) { excludedChargersPage }
         .confirmationDialog(CpBrainAccountText.pickTitle, isPresented: $showPick, titleVisibility: .visible) {
             if case .unbound(let accounts, _) = phase {
                 ForEach(accounts) { account in
@@ -244,6 +250,17 @@ struct CpBrainAccountSection<Commute: View>: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("cp.brain.place")
+
+            if let excluded = account.excludedChargers {
+                // Brain 0.3.6: the chargers a join leaves out.
+                Button { showExcluded = true } label: {
+                    HearthRow(icon: "ev.charger", hue: .orange, title: CpExcludedChargersText.rowTitle,
+                              subtitle: CpExcludedChargersText.rowSubtitle(excluded)) { HearthChevron() }
+                        .padding(.leading, HearthMetrics.childRowIndent)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("cp.brain.excluded")
+            }
 
             HearthRow(icon: "eye.fill", hue: .purple, title: CpBrainAccountText.watchOnlyTitle,
                       subtitle: account.watchOnly ? CpBrainAccountText.watchOnlyOnSubtitle
@@ -354,6 +371,27 @@ struct CpBrainAccountSection<Commute: View>: View {
                 guard let actions else { throw HaError(HaBrainText.noInstall) }
                 try await actions.change(CpBrainSettingsPatch(location: .offered(id: site.id)))
             })
+    }
+
+    private var excludedChargersPage: some View {
+        let account = read?.account
+        return CpExcludedChargersPage(
+            site: account?.place?.name,
+            queued: account?.inLine == true ? account?.queuedStations : nil,
+            savedExcluded: account?.excludedChargers ?? [],
+            load: {
+                guard let actions else { throw HaError(HaBrainText.noInstall) }
+                return try await actions.stations()
+            },
+            save: { patch in
+                guard let actions else { throw HaError(HaBrainText.noInstall) }
+                try await actions.change(patch)
+            },
+            checkPlugs: {
+                guard let actions else { return .failed(HaBrainText.noInstall) }
+                return await actions.send([CpBrainPlugCheck.request])
+            },
+            onLeave: { Task { await load() } })
     }
 
     private var acceptModeSheet: some View {
@@ -552,11 +590,13 @@ extension CpBrainAccountActions {
         let watchOnly = state != "watchOff"
         let hint = state == "noSignIn" ? "null" : #""r•••@example.com""#
         let health = state == "noSignIn" ? "noCredentials" : "signedIn"
+        let excluded = ExcludedFixture(state)
         let snapshot = """
-        {"health":"\(health)","account":{"hint":\(hint),"paused":\(paused),"idle":false},"run":{"active":false,"auto":false},
+        {"health":"\(health)","account":{"hint":\(hint),"paused":\(paused),"idle":false},
+         "run":{"active":\(excluded.inLine),"auto":false}\(excluded.snapshotStations),
          "settings":{"acceptMode":"rightAway","watchOnly":\(watchOnly),
                      "alerts":{"offer":true,"accepted":true,"snoozed":false,"second":true,"move":true},
-                     "location":{"id":"loc-00000000fa4e0001","name":"Main garage"}}}
+                     "location":{"id":"loc-00000000fa4e0001","name":"Main garage"}\(excluded.settings)}}
         """
         let site = CpBrainLocation(id: "loc-00000000fa4e0001", name: "Main garage", address: "1 Fixture Way", chargers: 12)
         return CpBrainAccountActions(
@@ -564,7 +604,35 @@ extension CpBrainAccountActions {
             snapshot: { CpBrainSnapshotRead(json: Data(snapshot.utf8)) },
             saveSignIn: { _, _ in try refusal() }, forgetSignIn: { try refusal() },
             change: { _ in try refusal() }, locations: { _, _ in [site] },
+            stations: { excluded.stations },
             send: { _ in paused ? .failed(HaBrainText.paused) : .done }, zones: { [] })
+    }
+
+    /// `-cpBrainAccount <excluded|excludedEmpty|excludedInLine>`: the Excluded chargers page over
+    /// the Sandbox render's site (8 chargers on P1-P3; 12 P1 and 29 P3 excluded). `excludedInLine`
+    /// adds an id the last read misses and ChargePoint's queued count.
+    private struct ExcludedFixture {
+        let inLine: Bool
+        let settings: String
+        let snapshotStations: String
+        let stations: CpBrainLocationStations
+
+        init(_ state: String) {
+            inLine = state == "excludedInLine"
+            let ids: [Int64] = inLine ? [5112712, 5112729, 5112799] : [5112712, 5112729]
+            settings = state.hasPrefix("excluded") ? #","excludedChargers":["# + ids.map(String.init).joined(separator: ",") + "]" : ""
+            snapshotStations = inLine ? #","stations":{"queued":6,"excludedQueued":0}"# : ""
+            func charger(_ number: Int, _ level: String, twoPort: Bool = false) -> CpBrainStation {
+                let id = Int64(5_112_700 + number)
+                return CpBrainStation(deviceId: id, name: "SEA41 - \(number) \(level)", level: level, ports: twoPort ? 2 : 1,
+                                      maxPowerKw: 6.6, twoPort: twoPort, excluded: ids.contains(id))
+            }
+            let list = [charger(11, "P1"), charger(12, "P1"), charger(13, "P1", twoPort: true), charger(21, "P2"),
+                        charger(22, "P2"), charger(27, "P3", twoPort: true), charger(28, "P3"), charger(29, "P3")]
+            stations = CpBrainLocationStations(locationName: "Main garage",
+                                               checkedAt: state == "excludedEmpty" ? nil : Date().addingTimeInterval(-8 * 60),
+                                               stations: state == "excludedEmpty" ? nil : list)
+        }
     }
 }
 #endif

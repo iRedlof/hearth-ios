@@ -38,7 +38,7 @@ def test_manifest_has_the_planned_keys() -> None:
 
     assert manifest["domain"] == "hearth_brain"
     assert manifest["name"] == "Hearth Brain"
-    assert manifest["version"] == "0.3.0"
+    assert manifest["version"] == "0.3.1"
     assert manifest["config_flow"] is True
     assert manifest["iot_class"] == "local_polling"
     assert manifest["integration_type"] == "service"

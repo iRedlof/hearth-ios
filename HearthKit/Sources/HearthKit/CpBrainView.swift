@@ -14,11 +14,15 @@ public struct CpBrainPhoneView: Codable, Sendable, Equatable {
     /// The brain's time for the state the Live Activity shows (brain 0.3.2): the time its pushes of
     /// this state carry, so the phone's own update of it is ordered with them. nil from an older brain.
     public let updatedAt: Date?
+    /// The offer is at an excluded charger and Auto lets it lapse (brain 0.3.7: `phone.offerExcluded`,
+    /// left out for an ordinary offer). The brain's card already has no Accept; the phone's own Live
+    /// Activity update must be built with it too. nil from an older brain.
+    public let offerExcluded: Bool?
 
     public init(state: CpState, display: CpSnapshot, observedAt: Date?, updatedAt: Date? = nil,
-                version: Int = Self.supportedVersion) {
+                version: Int = Self.supportedVersion, offerExcluded: Bool? = nil) {
         self.version = version; self.state = state; self.display = display; self.observedAt = observedAt
-        self.updatedAt = updatedAt
+        self.updatedAt = updatedAt; self.offerExcluded = offerExcluded
     }
 }
 
@@ -204,6 +208,13 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
     /// Live Activity's order and ActivityKit timestamp. nil from a brain before 0.3.2, and in a
     /// record written before it was read.
     public let liveUpdatedAt: Date?
+    /// The saved site's chargers a join leaves out (the snapshot's `settings.excludedChargers`,
+    /// brain 0.3.6), for the Join step's count; nil from an older brain or record (none excluded).
+    public let excludedChargers: [Int64]?
+    /// The offer shown is at an excluded charger and Auto lets it lapse (`CpBrainPhoneView
+    /// .offerExcluded`, brain 0.3.7): the Live Activity draws no Accept. nil: an ordinary offer, or
+    /// an older brain or record.
+    public let offerExcluded: Bool?
 
     /// The brain time the phone's own Live Activity update of this answer carries (its order, and
     /// ActivityKit's `timestamp`): the brain's time for the state (0.3.2), else, from an older
@@ -215,20 +226,23 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
     public init(scope: String, brainNow: Date, state: CpState?, display: CpSnapshot, observedAt: Date? = nil,
                 requestedAt: Date, receivedAt: Date, failedAt: Date? = nil, target: HaBrainTarget? = nil,
                 plugsCheckedAt: Date? = nil, canStop: Bool? = nil, stopTarget: HaBrainStopTarget? = nil,
-                acceptMode: CpAcceptMode? = nil, liveUpdatedAt: Date? = nil) {
+                acceptMode: CpAcceptMode? = nil, liveUpdatedAt: Date? = nil, excludedChargers: [Int64]? = nil,
+                offerExcluded: Bool? = nil) {
         version = Self.currentVersion
         self.scope = scope; self.brainNow = brainNow; self.state = state; self.display = display
         self.observedAt = observedAt; self.requestedAt = requestedAt; self.receivedAt = receivedAt
         self.failedAt = failedAt; self.target = target; self.plugsCheckedAt = plugsCheckedAt; self.canStop = canStop
         self.stopTarget = stopTarget; self.acceptMode = acceptMode
-        self.liveUpdatedAt = liveUpdatedAt
+        self.liveUpdatedAt = liveUpdatedAt; self.excludedChargers = excludedChargers
+        self.offerExcluded = offerExcluded
     }
 
     func failed(at date: Date) -> CpBrainViewRecord {
         CpBrainViewRecord(scope: scope, brainNow: brainNow, state: state, display: display, observedAt: observedAt,
                           requestedAt: requestedAt, receivedAt: receivedAt, failedAt: date, target: target,
                           plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
-                          acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt)
+                          acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt, excludedChargers: excludedChargers,
+                          offerExcluded: offerExcluded)
     }
 
     /// When the widget should next ask: just past the view's deadline when one is coming, the
