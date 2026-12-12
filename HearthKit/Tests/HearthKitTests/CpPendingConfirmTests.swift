@@ -63,7 +63,7 @@ struct CpPendingConfirmTests {
         func titles(_ kind: CpConfirmKind, _ mode: CpDesiredAutoAction? = nil) throws -> [String] {
             cpPendingConfirmButtons(try Self.open(kind, mode: mode).content).map(\.title)
         }
-        #expect(try titles(.join) == ["Join & auto-run", "Just join", "Cancel"])
+        #expect(try titles(.join) == ["Auto-run", "Join", "Cancel"])
         #expect(try titles(.snooze) == ["10 min", "30 min", "60 min", "Cancel"])
         #expect(try titles(.accept) == ["Not yet", "Accept"])
         #expect(try titles(.leave) == ["Cancel", "Leave"])
@@ -85,6 +85,34 @@ struct CpPendingConfirmTests {
         #expect(snooze.map(\.answer) == [.choose(.perform("snooze", snoozeMinutes: 10)),
                                          .choose(.perform("snooze", snoozeMinutes: 30)),
                                          .choose(.perform("snooze", snoozeMinutes: 60)), .cancel])
+        #expect(snooze.map(\.isPrimary) == [true, true, true, false])
+        #expect(accept.map(\.isPrimary) == [false, true])
+        #expect(leave.map(\.isPrimary) == [false, false], "Leave is the alert key, never orange")
+    }
+
+    /// Join (owner, 2026-12-12): [Auto-run] orange, [Join] the quiet grey key, [Cancel]; each sends
+    /// what "Join & auto-run" and "Just join" sent.
+    @Test func joinsAutoRunIsThePrimaryAndJoinTheQuietKey() throws {
+        let join = cpPendingConfirmButtons(try Self.open(.join).content)
+        #expect(join.map(\.title) == ["Auto-run", "Join", "Cancel"])
+        #expect(join.map(\.answer) == [.choose(.setAuto(.join)), .choose(.perform("join")), .cancel])
+        #expect(join.map(\.isPrimary) == [true, false, false])
+        #expect(join.map(\.quiet) == [false, true, false])
+        #expect(join.map(\.isChoice) == [true, true, false])
+        #expect(join.map(\.destructive) == [false, false, false])
+    }
+
+    @Test func aStepSavedWithoutTheQuietFlagStillReads() throws {
+        // A record an older build wrote (no "quiet" on its choices) reads with every choice primary.
+        let data = try JSONEncoder().encode(try Self.open(.join))
+        var root = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var content = try #require(root["content"] as? [String: Any])
+        let choices = try #require(content["choices"] as? [[String: Any]])
+        content["choices"] = choices.map { $0.filter { $0.key != "quiet" } }
+        root["content"] = content
+        let read = try JSONDecoder().decode(CpPendingConfirm.self, from: JSONSerialization.data(withJSONObject: root))
+        #expect(read.content.choices.map(\.quiet) == [false, false])
+        #expect(read.content.choices.map(\.step) == [.setAuto(.join), .perform("join")])
     }
 
     // MARK: The second tap

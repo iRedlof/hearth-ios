@@ -5,7 +5,8 @@ import HearthKit
 /// The ChargePoint widget while a key's confirm or choice step is open (`CpPendingConfirm`): the
 /// sheet's words and buttons, in place of the card, for `CP_PENDING_CONFIRM_SECONDS`. Cancel /
 /// Not yet closes it; a choice sends the command to the target the key was drawn with. Nothing here
-/// opens the app.
+/// opens the app. ChargePoint's orange runs as a bar along the top edge, clipped by the widget's
+/// own rounded corners (owner, 2026-12-12, option A); the regular card keeps its rail.
 struct CpConfirmStepView: View {
     let step: CpPendingConfirm
     @Environment(\.cardStyle) private var cardStyle
@@ -34,8 +35,15 @@ struct CpConfirmStepView: View {
         .padding(.horizontal, Self.sidePadding)
         .padding(.top, Self.topPadding).padding(.bottom, PanelMetrics.bodyBottomPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(alignment: .leading) { orange.frame(width: Self.accentWidth) }
+        .background { topBar }
         .background(CardSurfaceView(look.body))
+    }
+
+    /// The full-width bar, clipped by the container's own rounded corners so it follows them.
+    private var topBar: some View {
+        orange.frame(height: Self.accentHeight)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .clipShape(ContainerRelativeShape())
     }
 
     /// ChargePoint's mark and the sheet's small line ("ChargePoint · Amazon Day 1", "1 snooze left").
@@ -63,7 +71,8 @@ struct CpConfirmStepView: View {
         }
     }
 
-    /// Cancel / Not yet plain, a choice in ChargePoint's orange, Leave and Stop in the alert colour.
+    /// Cancel / Not yet and a quiet choice plain, a choice in ChargePoint's orange, Leave and Stop in
+    /// the alert colour (`CpConfirmStepKey`).
     @ViewBuilder private func key(_ button: CpPendingConfirmButton) -> some View {
         let label = CpConfirmStepKey(button: button)
         if button.isChoice {
@@ -76,7 +85,7 @@ struct CpConfirmStepView: View {
 
     private static let sidePadding: CGFloat = 16
     private static let topPadding: CGFloat = 12
-    private static let accentWidth: CGFloat = 5
+    private static let accentHeight: CGFloat = 4
     private static let logoSize: CGFloat = 14
     private static let eyebrowGap: CGFloat = 6
     private static let messageGap: CGFloat = 3
@@ -92,10 +101,10 @@ struct CpConfirmStepKey: View {
         if button.destructive {
             BeaconPanelKey(title: button.title, style: .plain, wraps: wraps, tint: Color(argb: beaconLook(cardStyle).alert))
         } else {
-            BeaconPanelKey(title: button.title, style: button.isChoice ? .tone(.orange) : .plain, wraps: wraps)
+            BeaconPanelKey(title: button.title, style: button.isPrimary ? .tone(.orange) : .plain, wraps: wraps)
         }
     }
 
-    /// "Join & auto-run" beside two other keys may take two lines rather than shrink.
+    /// A long label beside two other keys may take two lines rather than shrink.
     private var wraps: Bool { button.title.count > cpSharedRowKeyLabelLimit }
 }

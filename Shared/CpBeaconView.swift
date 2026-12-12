@@ -424,7 +424,7 @@ public struct CpBeaconView: View {
     /// as Android's key does.
     private static let actionTitles = ["Open": cpOpenAppKeyLabel, "Sign in": "Sign in to ChargePoint"]
 
-    /// The primary key (`cpPrimaryKeyRoute`): Join opens Android's "Join & auto-run / Just join"
+    /// The primary key (`cpPrimaryKeyRoute`): Join opens the "Auto-run / Join"
     /// step; Sign in and Choose location open ChargePoint's setup, or in brain mode the Hearth
     /// Brain page; Open goes to ChargePoint's app.
     private var actionButton: some View {

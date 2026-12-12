@@ -132,7 +132,7 @@ struct ChargePointAlertsPage: View {
             }
 
             HearthFootnote(whileAutoRunsEnabled(autoOn: cp.auto)
-                           ? "Only when you picked Join & auto-run."
+                           ? CpSettingsAutoText.alertsWhileAutoRuns
                            : "Turn on Auto-waitlist to get these.")
         }
     }

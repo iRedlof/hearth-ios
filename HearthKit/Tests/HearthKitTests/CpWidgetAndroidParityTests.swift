@@ -196,17 +196,60 @@ struct CpConfirmContentTests {
         return cpConfirmContent(request, context: context, now: now)
     }
 
-    @Test func joinOffersAutoRunOrJustJoin() throws {
+    /// The approved Join step (owner, 2026-12-12, B2): Auto-run first and orange, Join quiet, then
+    /// Cancel; the sends are the old "Join & auto-run" and "Just join".
+    static let joinChoices = [
+        CpConfirmChoice(title: "Auto-run", step: .setAuto(.join)),
+        CpConfirmChoice(title: "Join", step: .perform("join"), quiet: true),
+    ]
+
+    @Test func joinOffersAutoRunOrJoinForEveryCharger() throws {
         let sheet = try Self.content(.join)
         #expect(sheet.eyebrow == "ChargePoint · Main garage")
         #expect(sheet.title == "Join the waitlist?")
-        #expect(sheet.message == "One waitlist for all 4 chargers at 1 Main St: the first one to free up is held for you, and ChargePoint tells you when it's yours.")
+        #expect(sheet.message == "Join the line for all 4 chargers. Auto-run lets Hearth accept and snooze for you.")
+        #expect(sheet.cancelTitle == "Cancel")
         #expect(sheet.listsChoices)
-        #expect(sheet.choices == [
-            CpConfirmChoice(title: "Join & auto-run", detail: "Hearth accepts, snoozes once, then alerts you to drive — hands-off",
-                            step: .setAuto(.join)),
-            CpConfirmChoice(title: "Just join", detail: "You handle the offer and snooze yourself", step: .perform("join")),
-        ])
+        #expect(sheet.choices == Self.joinChoices)
+        #expect(sheet.choices.allSatisfy { $0.detail == nil }, "The widget's words are the sheet's: no extra lines")
+    }
+
+    @Test func joinWithoutAChargerCountJustJoinsTheLine() throws {
+        for chargers in [0, -1] {
+            var context = Self.context
+            context.chargers = chargers
+            let sheet = try Self.content(.join, context: context)
+            #expect(sheet.title == "Join the waitlist?")
+            #expect(sheet.message == "Join the line. Auto-run lets Hearth accept and snooze for you.", "\(chargers) chargers")
+            #expect(sheet.choices == Self.joinChoices)
+        }
+    }
+
+    @Test func joinAtASingleChargerSaysItInTheSingular() throws {
+        var context = Self.context
+        context.chargers = 1
+        let sheet = try Self.content(.join, context: context)
+        #expect(sheet.message == "Join the line for the 1 charger. Auto-run lets Hearth accept and snooze for you.")
+        #expect(sheet.choices == Self.joinChoices)
+    }
+
+    /// Settings' captions name the Join step's orange key by its new title, never the old one.
+    @Test func settingsCaptionsNameTheAutoRunKey() throws {
+        let autoRun = try #require(try Self.content(.join).choices.first?.title)
+        #expect(autoRun == "Auto-run")
+        #expect(CpSettingsAutoText.joinFirst == "Off · Turns on when you join: choose “Auto-run” on the ChargePoint card")
+        #expect(CpSettingsAutoText.toggleSubtitle == "When you choose “Auto-run” on the ChargePoint card, Hearth takes the plug, snoozes once, then tells you to drive")
+        #expect(CpSettingsAutoText.alertsWhileAutoRuns == "Only when you chose “Auto-run” on the ChargePoint card.")
+        for caption in [CpSettingsAutoText.joinFirst, CpSettingsAutoText.toggleSubtitle, CpSettingsAutoText.alertsWhileAutoRuns] {
+            #expect(caption.contains(autoRun))
+            #expect(!caption.contains("Join & auto-run"))
+        }
+    }
+
+    /// The Join step's rename leaves the Auto pill's "Start auto-run?" body (#136) as it was.
+    @Test func startAutoRunKeepsItsAcceptModeBody() throws {
+        let sheet = try Self.content(.auto, mode: .join)
+        #expect(sheet.message == "You are not in the waitlist. Join, accept offers near their deadline, snooze once when allowed, then get an alert to plug in.")
     }
 
     @Test func theAutoPillsThreeSheets() throws {

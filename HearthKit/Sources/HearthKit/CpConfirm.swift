@@ -105,9 +105,23 @@ public struct CpConfirmChoice: Codable, Equatable, Sendable {
     public let step: CpConfirmStep
     /// Android's dangerous button (Leave, Stop).
     public let destructive: Bool
+    /// A second option drawn as the plain grey key beside the orange one (Join's "Join").
+    public let quiet: Bool
 
-    public init(title: String, detail: String? = nil, step: CpConfirmStep, destructive: Bool = false) {
-        self.title = title; self.detail = detail; self.step = step; self.destructive = destructive
+    public init(title: String, detail: String? = nil, step: CpConfirmStep, destructive: Bool = false, quiet: Bool = false) {
+        self.title = title; self.detail = detail; self.step = step; self.destructive = destructive; self.quiet = quiet
+    }
+
+    private enum CodingKeys: String, CodingKey { case title, detail, step, destructive, quiet }
+
+    /// A step an older build saved has no `quiet`: every choice reads as it was drawn then.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(title: try values.decode(String.self, forKey: .title),
+                  detail: try values.decodeIfPresent(String.self, forKey: .detail),
+                  step: try values.decode(CpConfirmStep.self, forKey: .step),
+                  destructive: try values.decode(Bool.self, forKey: .destructive),
+                  quiet: try values.decodeIfPresent(Bool.self, forKey: .quiet) ?? false)
     }
 }
 
@@ -132,13 +146,17 @@ public func cpConfirmContent(_ request: CpConfirmRequest, context: CpConfirmCont
     }
     switch request.kind {
     case .join:
-        let place = context.address.isEmpty ? context.site : context.address
+        // The owner's words (2026-12-12, B2), as Android's: the count when ChargePoint gave one.
+        let line = switch context.chargers {
+        case ...0: "Join the line."
+        case 1: "Join the line for the 1 charger."
+        default: "Join the line for all \(context.chargers) chargers."
+        }
         return CpConfirmContent(eyebrow: site, title: "Join the waitlist?",
-            message: "One waitlist for all \(context.chargers) chargers at \(place): the first one to free up is held for you, and ChargePoint tells you when it's yours.",
+            message: line + " Auto-run lets Hearth accept and snooze for you.",
             cancelTitle: "Cancel", choices: [
-                CpConfirmChoice(title: "Join & auto-run", detail: "Hearth accepts, snoozes once, then alerts you to drive — hands-off",
-                                step: .setAuto(.join)),
-                CpConfirmChoice(title: "Just join", detail: "You handle the offer and snooze yourself", step: .perform("join")),
+                CpConfirmChoice(title: "Auto-run", step: .setAuto(.join)),
+                CpConfirmChoice(title: "Join", step: .perform("join"), quiet: true),
             ], listsChoices: true)
     case .auto:
         switch request.autoMode ?? .join {

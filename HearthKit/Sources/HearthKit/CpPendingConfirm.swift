@@ -158,16 +158,21 @@ public struct CpPendingConfirmButton: Equatable, Sendable {
     public let answer: CpConfirmAnswer
     /// Android's dangerous button (Leave, Stop).
     public let destructive: Bool
-    /// The confirming button, drawn in ChargePoint's orange (Cancel / Not yet are plain).
+    /// A choice drawn as the plain grey key (Join's "Join" beside "Auto-run").
+    public let quiet: Bool
+    /// An answer that sends something (Cancel / Not yet only close the step).
     public var isChoice: Bool { answer != .cancel }
+    /// The key drawn in ChargePoint's orange: a choice that is neither quiet nor destructive (Leave
+    /// and Stop are plain in the alert colour; Cancel / Not yet and a quiet choice are plain).
+    public var isPrimary: Bool { isChoice && !quiet && !destructive }
 }
 
 /// The sheet's buttons in the sheet's order: Join's and Snooze's options then Cancel, else Cancel
 /// (Not yet) beside the confirming button.
 public func cpPendingConfirmButtons(_ content: CpConfirmContent) -> [CpPendingConfirmButton] {
-    let cancel = CpPendingConfirmButton(title: content.cancelTitle, answer: .cancel, destructive: false)
+    let cancel = CpPendingConfirmButton(title: content.cancelTitle, answer: .cancel, destructive: false, quiet: false)
     let choices = content.choices.map {
-        CpPendingConfirmButton(title: $0.title, answer: .choose($0.step), destructive: $0.destructive)
+        CpPendingConfirmButton(title: $0.title, answer: .choose($0.step), destructive: $0.destructive, quiet: $0.quiet)
     }
     return content.listsChoices ? choices + [cancel] : [cancel] + choices
 }

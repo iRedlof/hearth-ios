@@ -548,7 +548,7 @@ final class CpBrainAccountControlTests: XCTestCase {
         XCTAssertEqual(inLine.autoSteps(on: true).map(\.word), ["autoOn"])
         XCTAssertEqual(inLine.autoSteps(on: false).map(\.word), ["autoOff"])
         let idle = try XCTUnwrap(CpBrainSnapshotRead(json: Data(#"{"settings":{"watchOnly":false,"acceptMode":"rightAway"}}"#.utf8)).account)
-        XCTAssertEqual(idle.autoSteps(on: true), [], "Settings never joins: Join & auto-run is the card's, behind its confirm")
+        XCTAssertEqual(idle.autoSteps(on: true), [], "Settings never joins: Auto-run is the card's, behind its confirm")
         XCTAssertEqual(idle.autoSteps(on: false).map(\.word), ["autoOff"])
     }
 
