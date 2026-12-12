@@ -117,10 +117,13 @@ public struct CpExcludedChargersDraft: Sendable, Equatable {
 
     /// The draft with one charger switched. With Avoid shared on, a shared charger's switch is its
     /// override: on adds it to `include` (and takes it out of the manual list), off takes it out of
-    /// `include` (auto-excluded again, never into the manual list).
+    /// `include` (auto-excluded again, never newly into the manual list; one the brain had there by
+    /// hand goes back, so on then off again changes nothing).
     public func setting(_ deviceId: Int64, included: Bool) -> CpExcludedChargersDraft {
         let overrides = avoidShared && shared.contains(deviceId)
-        let nextExcluded = included || overrides ? excluded.subtracting([deviceId]) : excluded.union([deviceId])
+        let restoresManual = overrides && !included && saved.contains(deviceId)
+        let nextExcluded = restoresManual || (!included && !overrides) ? excluded.union([deviceId])
+            : excluded.subtracting([deviceId])
         let nextInclude = !overrides ? include : included ? include.union([deviceId]) : include.subtracting([deviceId])
         return CpExcludedChargersDraft(stations: stations, saved: saved, excluded: nextExcluded, avoidShared: avoidShared,
                                        savedInclude: savedInclude, include: nextInclude)

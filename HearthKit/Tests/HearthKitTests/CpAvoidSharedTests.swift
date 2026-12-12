@@ -76,15 +76,19 @@ struct CpAvoidSharedTests {
 
     // MARK: - Accept offers: Full speed only
 
-    @Test func acceptOffersSendsFullSpeedOnlyOnlyWhenItChanged() throws {
+    /// Against the value the sheet opened with, not a read that landed while it was open.
+    @Test func acceptOffersSendsFullSpeedOnlyOnlyWhenItChangedSinceTheSheetOpened() throws {
+        #expect(cpAcceptOffersPatch(mode: .rightAway, fullSpeedOnly: false, opened: false)
+                == CpBrainSettingsPatch(acceptMode: .rightAway))
+        #expect(cpAcceptOffersPatch(mode: .lastTwoMinutes, fullSpeedOnly: true, opened: false)
+                == CpBrainSettingsPatch(acceptMode: .lastTwoMinutes, fullSpeedOnly: true))
+        // A read saying true landed while the sheet (opened at false) was open: the owner's true still goes.
+        #expect(cpAcceptOffersPatch(mode: .rightAway, fullSpeedOnly: true, opened: false).fullSpeedOnly == true)
+        #expect(cpAcceptOffersPatch(mode: .rightAway, fullSpeedOnly: false, opened: true).fullSpeedOnly == false)
+        #expect(cpAcceptOffersPatch(mode: .rightAway, fullSpeedOnly: nil, opened: nil)
+                == CpBrainSettingsPatch(acceptMode: .rightAway), "an older brain is never sent the key")
         let account = try #require(S.snapshot(settings: Self.sharedSettings).account)
-        let same = account.acceptOffersPatch(mode: .rightAway, fullSpeedOnly: false)
-        #expect(same == CpBrainSettingsPatch(acceptMode: .rightAway))
-        let changed = account.acceptOffersPatch(mode: .lastTwoMinutes, fullSpeedOnly: true)
-        #expect(changed == CpBrainSettingsPatch(acceptMode: .lastTwoMinutes, fullSpeedOnly: true))
-        let old = try #require(S.snapshot().account)
-        #expect(old.acceptOffersPatch(mode: .rightAway, fullSpeedOnly: true) == CpBrainSettingsPatch(acceptMode: .rightAway),
-                "an older brain is never sent the key")
+        #expect(account.fullSpeedOnly == false)
         #expect(CpAvoidSharedText.fullSpeedTitle == "Full speed only")
         #expect(CpAvoidSharedText.fullSpeedSubtitle == "Auto snoozes an offer when the other port is in use")
     }
@@ -179,6 +183,16 @@ struct CpAvoidSharedTests {
         let on = Self.draft().setting(19, included: true)
         #expect(on.isIncluded(19))
         #expect(on.patch == CpBrainSettingsPatch(excludedChargers: [12], includeShared: [16, 19]))
+    }
+
+    /// Review of #173: on then off again on a shared charger the owner had excluded by hand puts
+    /// it back in the manual list, so nothing changed.
+    @Test func onThenOffAgainKeepsAManualExclusion() {
+        let back = Self.draft().setting(19, included: true).setting(19, included: false)
+        #expect(back.patch == nil)
+        #expect(!back.isDirty)
+        #expect(back.excluded == [12, 19])
+        #expect(back.caption(Self.sharedSite[6]) == nil, "off by the owner's own list again")
     }
 
     @Test func autoExcludedChargersNeverCountTowardTheTwenty() {
@@ -286,6 +300,30 @@ struct CpAvoidSharedTests {
         #expect(saved.draft?.caption(Self.sharedSite[2]) == "Included by you")
     }
 
+    @Test func onThenOffAgainThroughThePageSendsNothing() async throws {
+        let brain = Brain()
+        let opened = await CpExcludedChargersPageModel.initial.reloaded(brain.calls)
+        let back = opened.editing(19, included: true).editing(19, included: false)
+        #expect(back.draft?.patch == nil)
+        let saved = await back.saving(brain.calls)
+        #expect(brain.sent.isEmpty)
+        #expect(saved.draft?.excluded == [12, 19])
+    }
+
+    /// A 409 `unknown-charger` caused by an `includeShared` id recovers as the manual list's does.
+    @Test func anUnknownIncludedSharedChargerRecoversLikeAManualOne() async throws {
+        let brain = Brain()
+        let edited = await CpExcludedChargersPageModel.initial.reloaded(brain.calls).editing(13, included: true)
+        #expect(edited.draft?.patch == CpBrainSettingsPatch(includeShared: [13, 16]), "only includeShared is sent")
+        brain.saveFail = HaError(HaBrainText.unknownCharger, code: 409)
+        brain.include = []   // the brain's list moved on meanwhile
+        let recovered = await edited.saving(brain.calls)
+        #expect(recovered.alert == CpExcludedChargersText.listChanged)
+        #expect(recovered.draft?.isDirty == false)
+        #expect(recovered.draft?.isIncluded(13) == false)
+        #expect(recovered.draft?.isIncluded(16) == false, "rebuilt from the brain's new answer")
+    }
+
     @Test func anOutOfDateOverrideReloadsWithoutTheChanges() async throws {
         let brain = Brain()
         let edited = await CpExcludedChargersPageModel.initial.reloaded(brain.calls).editing(14, included: true)
@@ -354,6 +392,55 @@ struct CpAvoidSharedTests {
         #expect(content.portNote == note)
     }
 
+    /// The phone's own update at the same brain time as the brain's push keeps the push's line.
+    @Test func aPhoneUpdateAtTheBrainPushsTimeKeepsItsSpeedLine() async throws {
+        let note = try #require(cpOfferPortNote(shared: true, otherPort: .available, portKw: 6.6))
+        let pushedAt = CpBrainFixture.t0
+        let pushed = try #require(cpLiveContent(CpBrainFixture.offered, checkedAt: pushedAt, updatedAt: pushedAt,
+                                                portNote: note))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("cp-note-same-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = CpBrainFixture.viewStore(url)
+        var display = CpBrainFixture.iPhoneDisplay(CpBrainFixture.offered, now: pushedAt)
+        display.portNote = note
+        let view = CpBrainPhoneView(state: CpBrainFixture.offered, display: display, observedAt: pushedAt, updatedAt: pushedAt)
+        _ = await CpBrainFixture.read(try CpBrainFixture.brainBody(now: pushedAt, phone: CpBrainFixture.phoneJson(view)),
+                                      store: store)
+        let record = try #require(store.current(scope: CpBrainFixture.scope, since: nil))
+        let state = try #require(record.state)
+        let action = cpLiveDecide(state, origin: "", current: pushed, canStart: false, offerAlert: false,
+                                  checkedAt: record.observedAt, updatedAt: record.liveStateTime,
+                                  portNote: record.display.portNote)
+        switch action {
+        case .none: break
+        case .update(let next, _): #expect(next.portNote == note)
+        default: Issue.record("expected no change or an update, got \(action)")
+        }
+        let followUp = cpLiveFollowUp(written: pushed, fresh: state, origin: "", freshCheckedAt: record.observedAt,
+                                      freshUpdatedAt: record.liveStateTime, freshPortNote: record.display.portNote)
+        if case .update(let next, _) = followUp { #expect(next.portNote == note) }
+    }
+
+    /// Review of #173 (render 08): ActivityKit's 160 pt expanded island clips the keys under a time
+    /// bar, a lead line and the speed line, so the island leaves the line out then; the Lock Screen keeps it.
+    @Test func theIslandDropsTheSpeedLineUnderATimeBarAndKeys() throws {
+        let note = try #require(cpOfferPortNote(shared: true, otherPort: .inUse, portKw: 6.6))
+        let offer = try #require(cpLiveContent(CpBrainFixture.offered, portNote: note))
+        #expect(offer.isTimed && offer.deadline != nil && !offer.keys.isEmpty)
+        #expect(!cpLiveIslandShowsPortNote(offer))
+        let charging = CpBrainFixture.state(.inLine(place: nil, state: "CHARGING", stations: 4, offer: nil, auto: false),
+                                            charging: CpCharging(sessionId: 9, powerKw: 6.6, energyKwh: 7.4, minutes: 65,
+                                                                 canStop: true, miles: 24, vehicle: "Model Y",
+                                                                 charger: "MG-29 P3"))
+        let session = try #require(cpLiveContent(charging, portNote: CpPortNote("Charging · 6.6 kW", slowed: false)))
+        #expect(!session.isTimed, "no time bar while charging")
+        #expect(cpLiveIslandShowsPortNote(session), "with room, the line shows")
+        var plain = offer
+        plain.portNote = nil
+        #expect(!cpLiveIslandShowsPortNote(plain))
+    }
+
     @Test func aBrainBeforeTheSpeedLineDrawsNone() async throws {
         let data = try CpBrainFixture.body(CpBrainFixture.offered)
         guard case .view(_, let view) = CpBrainViewDecoder.decode(data) else {
@@ -379,12 +466,46 @@ struct CpAvoidSharedTests {
         #expect(cpAutoPillRoute(card, origin: "o", brainMode: true) == .off)
     }
 
+    /// Render 09: the idle rail's "Join" word over the plugs free would contradict the card, so the
+    /// phone drops it from a zero-included brain card.
+    @Test func aZeroIncludedCardSaysNoJoinOnTheRail() throws {
+        let data = try Self.body(CpBrainFixture.state(.notQueued), note: nil, zeroIncluded: true)
+        guard case .view(_, let view) = CpBrainViewDecoder.decode(data) else {
+            Issue.record("expected a view")
+            return
+        }
+        #expect(view.display.railHeadline == "Join", "the iPhone mapping's idle word, as the brain sends it")
+        let card = CpBrainNotice.card(for: view, checkedAt: CpBrainFixture.t0)
+        #expect(card.railHeadline == nil)
+        #expect(card.statusLine == cpZeroIncludedLine)
+        let ordinary = try CpBrainFixture.body(CpBrainFixture.state(.notQueued))
+        guard case .view(_, let plain) = CpBrainViewDecoder.decode(ordinary) else { return }
+        #expect(CpBrainNotice.card(for: plain, checkedAt: CpBrainFixture.t0).railHeadline == "Join")
+    }
+
     @Test func aJoinKeyOnAZeroIncludedCardStillOpensTheExcludedChargersPage() {
         var card = CpBrainFixture.iPhoneDisplay(CpBrainFixture.state(.notQueued))
         #expect(card.actionLabel == "Join")
         #expect(cpPrimaryKeyRoute(card, origin: "o", brainMode: true) != .excludedChargers)
         card.zeroIncluded = true
         #expect(cpPrimaryKeyRoute(card, origin: "o", brainMode: true) == .excludedChargers, "never a Join with none to join")
+    }
+
+    /// Review of #173: a Join or Auto-run step opened on a zero-included card offers the page, not a join.
+    @Test(arguments: [CpConfirmKind.join, .auto])
+    func aJoinStepWithEveryChargerExcludedOpensExcludedChargers(kind: CpConfirmKind) throws {
+        let request = try #require(CpConfirmRequest(kind: kind, origin: "o", autoMode: kind == .auto ? .join : nil))
+        var context = CpConfirmContext(site: "SEA41", address: "", chargers: 0, snoozesLeft: nil, autoArmed: false,
+                                       siteChargers: 43)
+        context.zeroIncluded = true
+        let content = cpConfirmContent(request, context: context, now: Date(timeIntervalSince1970: 0))
+        #expect(content.title == "Every charger is excluded")
+        #expect(content.choices.map(\.title) == ["Excluded chargers"])
+        #expect(content.choices.map(\.step) == [.openExcludedChargers])
+        #expect(!content.choices.contains { if case .perform("join", _) = $0.step { true } else { false } })
+        #expect(CpConfirmAnswer(wire: CpConfirmAnswer.choose(.openExcludedChargers).wire) == .choose(.openExcludedChargers))
+        context.zeroIncluded = false
+        #expect(cpConfirmContent(request, context: context, now: Date(timeIntervalSince1970: 0)).title != "Every charger is excluded")
     }
 
     @Test func theExcludedChargersLinkIsItsOwn() {

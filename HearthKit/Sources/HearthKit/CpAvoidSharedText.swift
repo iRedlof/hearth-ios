@@ -39,3 +39,12 @@ public enum CpAvoidSharedText {
         return "Measured · ran at \(cpKwText(kw)) kW on \(day)"
     }
 }
+
+/// Whether the Dynamic Island's expanded bottom draws the speed line (brain 0.3.9). ActivityKit
+/// caps the expanded island at 160 pt: under a time bar and the lead line, the line would push the
+/// keys out (render 08, review of #173), so it is left out when both are drawn. The Lock Screen
+/// always draws it.
+public func cpLiveIslandShowsPortNote(_ content: CpLiveContent) -> Bool {
+    guard content.portNote != nil else { return false }
+    return !(content.isTimed && !content.keys.isEmpty)
+}

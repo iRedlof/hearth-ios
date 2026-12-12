@@ -368,6 +368,8 @@ public struct CpBeaconView: View {
                             CpPortNoteLine(note: note, look: look, lines: 2).padding(.top, 2)
                         }
                     }
+                    // Last resort (the largest text, a short widget): the line alone, on one line.
+                    CpPortNoteLine(note: note, look: look, lines: 1)
                 }
             } else {
                 // Charging: the right panel carries Est. distance / Time elapsed / Charger rows (Android parity).

@@ -118,6 +118,8 @@ struct CpBrainAccountSection<Commute: View>: View {
     @State private var showExcluded = false
     /// Avoid shared chargers as just switched, until the brain's next read says (no flick back).
     @State private var pendingAvoidShared: Bool?
+    /// Counts the snapshot reads that landed, so a change's follow-up uses only a read made after it.
+    @State private var readGeneration = 0
 
     /// Open Excluded chargers once the rows show (the zero-included card's key, `cpExcludedChargersLink`).
     let opensExcluded: Bool
@@ -277,7 +279,10 @@ struct CpBrainAccountSection<Commute: View>: View {
                         get: { pendingAvoidShared ?? avoidShared },
                         set: { on in
                             pendingAvoidShared = on
-                            perform("avoidShared") { try await $0.change(CpBrainSettingsPatch(avoidShared: on)) }
+                            perform("avoidShared", then: { actions, fresh in
+                                // The Join step counts the new effective list at once, not at the next read.
+                                if let effective = fresh?.account?.effectiveExcluded { actions.excludedSaved(effective) }
+                            }) { try await $0.change(CpBrainSettingsPatch(avoidShared: on)) }
                         }
                     ))
                     .accessibilityLabel(CpAvoidSharedText.rowTitle)
@@ -455,10 +460,9 @@ struct CpBrainAccountSection<Commute: View>: View {
         return AcceptOffersSheet(mode: account?.acceptMode ?? .iosDefault,
                           footnote: CpBrainAccountSectionText.acceptFootnote,
                           fullSpeedOnly: account?.fullSpeedOnly,
-                          onSave: { mode, fullSpeedOnly in
+                          onSave: { mode, fullSpeedOnly, opened in
                               showAcceptMode = false
-                              let patch = account?.acceptOffersPatch(mode: mode, fullSpeedOnly: fullSpeedOnly)
-                                  ?? CpBrainSettingsPatch(acceptMode: mode)
+                              let patch = cpAcceptOffersPatch(mode: mode, fullSpeedOnly: fullSpeedOnly, opened: opened)
                               perform("acceptMode") { try await $0.change(patch) }
                           },
                           onCancel: { showAcceptMode = false })
@@ -489,6 +493,7 @@ struct CpBrainAccountSection<Commute: View>: View {
                     return
                 }
                 read = fresh
+                readGeneration += 1
                 readFailure = nil
                 // The snapshot's flag, when the brain sends one, decides the banner on open; a brain
                 // without it leaves the banner to the 423 of a refused change.
@@ -502,20 +507,28 @@ struct CpBrainAccountSection<Commute: View>: View {
     }
 
     /// One account call, then a fresh read. A pause shows as the banner, anything else in the alert.
-    private func perform(_ name: String, _ work: @escaping @Sendable (CpBrainAccountActions) async throws -> Void) {
+    /// `then`: after a change that went through, with the fresh read (nil when it failed).
+    private func perform(_ name: String,
+                         then: ((CpBrainAccountActions, CpBrainSnapshotRead?) -> Void)? = nil,
+                         _ work: @escaping @Sendable (CpBrainAccountActions) async throws -> Void) {
         guard let actions else { return }
         Task {
             busy = true
+            var done = false
             do {
                 try await work(actions)
                 paused = false
+                done = true
                 cpBrainAccountLogger.notice("brain \(name, privacy: .public): done")
             } catch {
                 cpBrainAccountLogger.notice("brain \(name, privacy: .public): refused")
                 show(friendlyError(error))
             }
             busy = false
+            let generation = readGeneration
             await load()
+            // Only a read made after the change speaks for it.
+            if done { then?(actions, readGeneration != generation ? read : nil) }
             // The read shows what the brain has now: a refused switch goes back.
             pendingAvoidShared = nil
         }

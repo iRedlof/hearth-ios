@@ -101,6 +101,20 @@ def compose(raw, out, appearance):
     results["06-accept-offers"] = load(raw, f"as-06-accept-offers-{a}")
     results["07-charging"] = load(raw, f"as-board-charging-{a}")
 
+    # Review of #173: the expanded island as ActivityKit draws it (its top), over the fixture's layout.
+    real = raw / f"as-08-island-real-{a}.png"
+    if real.exists():
+        island = load(raw, f"as-08-island-real-{a}").crop((0, 0, PHONE_W, 300 * SCALE))
+        fixture = load(raw, f"as-08-island-fixture-{a}")
+        fixture = fixture.crop((0, 0, min(fixture.width, PHONE_W), 190 * SCALE))
+        bg = (24, 24, 26)
+        extras = {"08-island-expanded": stack([band("ActivityKit, long-pressed open", bg), island,
+                                              band("Fixture layout (160 pt cap)", bg), fixture], bg)}
+        board = load(raw, f"as-09-zero-included-{a}")
+        extras["09-zero-included"] = board.crop((0, 0, PHONE_W, 330 * SCALE))
+        for name, im in extras.items():
+            im.save(out / f"{name}-{a}.png")
+
     for name, im in results.items():
         im.save(out / f"{name}-{a}.png")
     return results

@@ -200,7 +200,7 @@ struct ChargePointPage: View {
         .sheet(isPresented: $showAcceptOffers) {
             AcceptOffersSheet(
                 mode: cp.acceptMode,
-                onSave: { mode, _ in
+                onSave: { mode, _, _ in
                     showAcceptOffers = false
                     perform(.acceptMode(mode))
                 },
@@ -760,14 +760,18 @@ struct AcceptOffersSheet: View {
     @State private var mode: CpAcceptMode
     /// "Full speed only" (Hearth Brain 0.3.9); nil: no switch (the phone's own Auto, or an older brain).
     @State private var fullSpeedOnly: Bool?
+    /// "Full speed only" as the sheet opened with it: Save sends it only when the owner changed it.
+    @State private var openedFullSpeedOnly: Bool?
     let footnote: String
-    let onSave: (CpAcceptMode, _ fullSpeedOnly: Bool?) -> Void
+    let onSave: (CpAcceptMode, _ fullSpeedOnly: Bool?, _ opened: Bool?) -> Void
     let onCancel: () -> Void
 
     init(mode: CpAcceptMode, footnote: String = phoneFootnote, fullSpeedOnly: Bool? = nil,
-         onSave: @escaping (CpAcceptMode, _ fullSpeedOnly: Bool?) -> Void, onCancel: @escaping () -> Void) {
+         onSave: @escaping (CpAcceptMode, _ fullSpeedOnly: Bool?, _ opened: Bool?) -> Void,
+         onCancel: @escaping () -> Void) {
         _mode = State(initialValue: mode)
         _fullSpeedOnly = State(initialValue: fullSpeedOnly)
+        _openedFullSpeedOnly = State(initialValue: fullSpeedOnly)
         self.footnote = footnote
         self.onSave = onSave
         self.onCancel = onCancel
@@ -795,7 +799,7 @@ struct AcceptOffersSheet: View {
                 }
             }
             .hearthCloseButton("Cancel", action: onCancel)
-            .hearthSaveButton { onSave(mode, fullSpeedOnly) }
+            .hearthSaveButton { onSave(mode, fullSpeedOnly, openedFullSpeedOnly) }
         }
     }
 

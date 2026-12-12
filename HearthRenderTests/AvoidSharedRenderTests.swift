@@ -73,4 +73,40 @@ final class AvoidSharedRenderTests: XCTestCase {
             }
         }
     }
+    /// Review of #173: the expanded Dynamic Island offer with the speed line and its keys, as
+    /// ActivityKit draws it (real activity, long-pressed open) and as the fixture lays it out; and
+    /// the zero-included idle card. 6 launches.
+    func testIslandAndZeroIncluded() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for appearance in [Render.Appearance.light, .dark] {
+            let real = ["-cpLiveStart", "offer", "-cpLiveFixturePortNote", "offerBusy"]
+            Render.launch(real, appearance: appearance, demoHouse: false)
+            Render.settle(3)
+            XCUIDevice.shared.press(.home)
+            Render.settle(2.5)
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).press(forDuration: 1.2)
+            Render.settle(1.5)
+            Render.shot("as-08-island-real-\(appearance.rawValue)", group: group,
+                        reached: "launch " + real.joined(separator: " ") + ", Home, long press",
+                        shows: "Expanded island: offer, other port in use, keys", source: "ActivityKit")
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).tap()
+            XCUIApplication().terminate()
+
+            let fixture = ["-cpLiveFixture", "offer-island-expanded", "-cpLiveFixturePortNote", "offerBusy"]
+            Render.launch(fixture, appearance: appearance, demoHouse: false)
+            Render.settle(1.5)
+            Render.shot("as-08-island-fixture-\(appearance.rawValue)", group: group,
+                        reached: "launch " + fixture.joined(separator: " "),
+                        shows: "Expanded island fixture: offer, other port in use", source: "fixture")
+            XCUIApplication().terminate()
+
+            let board = ["-avoidSharedBoard", "zeroIncluded"]
+            Render.launch(board, appearance: appearance, demoHouse: false)
+            Render.settle(1.5)
+            Render.shot("as-09-zero-included-\(appearance.rawValue)", group: group,
+                        reached: "launch " + board.joined(separator: " "),
+                        shows: "Idle card, every charger excluded", source: "brain card JSON")
+            XCUIApplication().terminate()
+        }
+    }
 }

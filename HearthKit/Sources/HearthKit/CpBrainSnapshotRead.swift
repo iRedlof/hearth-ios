@@ -130,14 +130,6 @@ public struct CpBrainAccountSettings: Sendable, Equatable {
         excludedChargers.map { Set($0).union(sharedExcluded).sorted() }
     }
 
-    /// Accept offers' Save: the mode (as before), and "Full speed only" only when this brain has it
-    /// and it changed.
-    public func acceptOffersPatch(mode: CpAcceptMode, fullSpeedOnly: Bool?) -> CpBrainSettingsPatch {
-        guard let saved = self.fullSpeedOnly, let fullSpeedOnly, fullSpeedOnly != saved else {
-            return CpBrainSettingsPatch(acceptMode: mode)
-        }
-        return CpBrainSettingsPatch(acceptMode: mode, fullSpeedOnly: fullSpeedOnly)
-    }
 
     /// A list of positive whole device ids, else nil (a list read in part would mislead).
     private static func deviceIds(_ value: Any?) -> [Int64]? {
@@ -169,6 +161,14 @@ public struct CpBrainAccountSettings: Sendable, Equatable {
         guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
         return number.boolValue
     }
+}
+
+/// Accept offers' Save: the mode (as before), and "Full speed only" only when this brain has it
+/// (`opened` non-nil) and the owner changed it from what the sheet `opened` with. A read that lands
+/// while the sheet is open never decides it.
+public func cpAcceptOffersPatch(mode: CpAcceptMode, fullSpeedOnly: Bool?, opened: Bool?) -> CpBrainSettingsPatch {
+    guard opened != nil, let fullSpeedOnly, fullSpeedOnly != opened else { return CpBrainSettingsPatch(acceptMode: mode) }
+    return CpBrainSettingsPatch(acceptMode: mode, fullSpeedOnly: fullSpeedOnly)
 }
 
 /// What ChargePoint queued while in line (the snapshot's `stations`, brain 0.3.6): how many

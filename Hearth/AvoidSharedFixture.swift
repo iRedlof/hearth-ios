@@ -13,7 +13,7 @@ import HearthKit
 /// - `-avoidSharedBoard offerWidget|offerLive|charging`: the Home Screen widgets, the Lock Screen
 ///   Live Activity, or the charging card and activity, each variant on one screen.
 enum CpAvoidSharedFixture {
-    enum Variant: String { case offerFree, offerBusy, chargingFull, chargingSlowed }
+    enum Variant: String { case offerFree, offerBusy, chargingFull, chargingSlowed, zeroIncluded }
 
     static let site = "Main garage"
     static let charger = "SEA41 - 16 P1"
@@ -54,6 +54,7 @@ enum CpAvoidSharedFixture {
             return cpChargingPortNote(kw: portKw, moveBy: moveBy, slowed: false, otherPortInUse: false)
         case .chargingSlowed:
             return cpChargingPortNote(kw: cpSharedHalfKw(portKw), moveBy: nil, slowed: true, otherPortInUse: true)
+        case .zeroIncluded: return nil
         }
     }
 
@@ -72,6 +73,14 @@ enum CpAvoidSharedFixture {
         }
         let location = CpLocation(name: site, address: "", deviceIds: Array(1...43).map(Int64.init),
                                   bounds: cpBounds(lat: 0, lon: 0))
+        let floors = [CpFloor(level: "P1", free: 3, total: 9), CpFloor(level: "P2", free: 2, total: 9),
+                      CpFloor(level: "P3", free: 4, total: 9), CpFloor(level: "P4", free: 1, total: 8),
+                      CpFloor(level: "P5", free: 2, total: 8)]
+        if variant == .zeroIncluded {
+            return CpState(signedOut: false, account: cpAccount(hasSession: true, expired: false),
+                           location: location, now: CpNow(free: 12, inUse: 30, offline: 1, stations: 43),
+                           waitlist: .notQueued, charging: nil, autoOn: false, floors: floors, snoozesLeft: nil)
+        }
         return CpState(signedOut: false, account: cpAccount(hasSession: true, expired: false),
                        location: location, now: CpNow(free: 12, inUse: 30, offline: 1, stations: 43),
                        waitlist: .inLine(place: nil, state: isCharging(variant) ? "CHARGING" : "ACCEPT_PENDING",
@@ -86,13 +95,21 @@ enum CpAvoidSharedFixture {
         var display = cpSnapshot(state, email: "driver@example.com",
                                  checkedAt: HearthTimeFormatter.shortTime(observed), now: now)
         display.portNote = portNote(variant, now: now)
+        if variant == .zeroIncluded {
+            // As the brain sends it (contract §5): no Join, its key opens Excluded chargers.
+            display.zeroIncluded = true
+            display.actionLabel = cpExcludedChargersActionLabel
+            display.statusLine = cpZeroIncludedLine
+            display.autoControl = .disabled
+        }
         let written = CpBrainPhoneView(state: state, display: display, observedAt: observed)
         guard let body = try? brainBody(written, now: now),
               case .view(_, var view) = CpBrainViewDecoder.decode(body) else {
             preconditionFailure("the fixture's brain answer does not read back")
         }
         // Keys drawn live in the render, as the parity fixtures draw them.
-        var card = view.display
+        // What `CpBrainRead` keeps for the card.
+        var card = CpBrainNotice.card(for: view, checkedAt: now)
         card.origin = CpParityData.origin
         view = CpBrainPhoneView(state: view.state, display: card, observedAt: view.observedAt)
         return view
@@ -175,7 +192,7 @@ enum CpAvoidSharedFixture {
 
 /// `-avoidSharedBoard <board>`: one screen showing each variant, with a small caption over each.
 enum AvoidSharedBoard: String {
-    case offerWidget, offerLive, charging
+    case offerWidget, offerLive, charging, zeroIncluded
 
     static func launch() -> AvoidSharedBoard? {
         CpAvoidSharedFixture.value("-avoidSharedBoard").flatMap(AvoidSharedBoard.init(rawValue:))
@@ -204,6 +221,9 @@ struct AvoidSharedBoardScreen: View {
                     case .offerWidget: offerWidgets(width: width)
                     case .offerLive: offerLive(width: width)
                     case .charging: chargingBoard(width: width)
+                    case .zeroIncluded:
+                        homeScreenItem(caption: "Every charger excluded", variant: .zeroIncluded, width: width)
+                            .padding(.top, 40)
                     }
                     Spacer(minLength: 0)
                 }

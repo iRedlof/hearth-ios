@@ -288,7 +288,9 @@ struct CpLiveKeyRow: View {
     }
 
     @ViewBuilder private func stepButton(_ button: CpPendingConfirmButton, token: String) -> some View {
-        if button.isChoice {
+        if button.answer == .choose(.openExcludedChargers) {
+            Link(destination: cpExcludedChargersLink) { stepFace(button) }
+        } else if button.isChoice {
             Button(intent: CpConfirmAnswerIntent(.liveActivity, token: token, answer: button.answer)) {
                 stepFace(button)
             }

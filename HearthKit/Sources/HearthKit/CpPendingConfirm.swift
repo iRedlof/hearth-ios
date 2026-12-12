@@ -84,6 +84,7 @@ public enum CpConfirmAnswer: Equatable, Sendable {
         case .cancel: return "cancel"
         case .choose(.perform(let name, let minutes)): return (["perform", name] + (minutes.map { [String($0)] } ?? [])).joined(separator: ":")
         case .choose(.setAuto(let mode)): return "auto:" + mode.rawValue
+        case .choose(.openExcludedChargers): return "open:excludedChargers"
         }
     }
 
@@ -95,6 +96,7 @@ public enum CpConfirmAnswer: Equatable, Sendable {
         case ("perform", 3) where !parts[1].isEmpty:
             guard let minutes = Int(parts[2]) else { return nil }
             self = .choose(.perform(parts[1], snoozeMinutes: minutes))
+        case ("open", 2) where parts[1] == "excludedChargers": self = .choose(.openExcludedChargers)
         case ("auto", 2):
             guard let mode = CpDesiredAutoAction(rawValue: parts[1]) else { return nil }
             self = .choose(.setAuto(mode))

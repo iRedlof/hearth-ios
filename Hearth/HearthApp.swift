@@ -219,7 +219,7 @@ struct ContentView: View {
                 presentedSheet = .chargePointPage(.excludedChargers, UUID())
                 return
             }
-                        // "Open Hearth Brain" on a ChargePoint card: Home Assistant's Hearth Brain page.
+            // "Open Hearth Brain" on a ChargePoint card: Home Assistant's Hearth Brain page.
             if cpIsBrainPageLink(url) {
                 if let page = HaConfigStore.load().flatMap({ cpBrainPageURL(baseUrl: $0.baseUrl) }) { openFirst([page]) }
                 return
@@ -376,6 +376,11 @@ struct ContentView: View {
                     guard presentedSheet?.id == sheet.id else { return }
                     presentedSheet = nil
                     guard let step, !inertTabs else { return }
+                    // Every charger excluded: the step's one answer opens the page that fixes it.
+                    if step == .openExcludedChargers {
+                        presentedSheet = .chargePointPage(.excludedChargers, UUID())
+                        return
+                    }
                     Task { await CpCardSource.send(step, origin: request.origin, via: .widget) }
                 }
                 .id(sheet.id)

@@ -142,6 +142,15 @@ struct CpLiveFixture {
         return CpLiveFixture(phase: phase, surface: surface)
     }
 
+    /// `-cpLiveFixturePortNote offerFree|offerBusy|chargingFull|chargingSlowed`: the brain's speed
+    /// line (brain 0.3.9) on the content, as HearthCore builds it.
+    static func launchPortNote(now: Date) -> CpPortNote? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-cpLiveFixturePortNote"), i + 1 < args.count,
+              let variant = CpAvoidSharedFixture.Variant(rawValue: args[i + 1]) else { return nil }
+        return CpAvoidSharedFixture.portNote(variant, now: now)
+    }
+
     static func launchStartPhase() -> CpLivePhase? {
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: "-cpLiveStart"), i + 1 < args.count else { return nil }
@@ -171,7 +180,7 @@ struct CpLiveFixture {
             charging: charging, autoOn: autoOn, snoozesLeft: phase == .snoozed ? 0 : 1)
         // Read two minutes before the drawing, as a refresh would have.
         let checkedAt = now.addingTimeInterval(-120)
-        return cpLiveContent(state, checkedAt: checkedAt)
+        return cpLiveContent(state, checkedAt: checkedAt, portNote: launchPortNote(now: now))
             ?? CpLiveContent(phase: phase, word: "", site: CpParityData.site, autoOn: false, checkedAt: checkedAt)
     }
 }
