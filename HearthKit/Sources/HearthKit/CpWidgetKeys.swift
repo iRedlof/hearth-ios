@@ -21,6 +21,9 @@ public enum CpKeyRoute: Equatable, Sendable {
     case brainPage
     /// Hearth itself, where Home Assistant's sign-in lives (`hearth://home`).
     case openHearth
+    /// Every charger is excluded (brain 0.3.9): Settings › ChargePoint › Excluded chargers
+    /// (`cpExcludedChargersLink`).
+    case excludedChargers
     /// Drawn, but not a control (dimmed while a command runs, or with nothing to act on).
     case off
 }
@@ -35,6 +38,12 @@ let cpConfirmedCommands: [String: CpConfirmKind] = [
 
 /// Opens Hearth on Home (the link Hearth itself takes no further).
 public let cpHearthHomeLink = URL(string: "hearth://home")!
+
+/// Opens Settings › ChargePoint › Excluded chargers: the zero-included card's key (brain 0.3.9).
+public let cpExcludedChargersLink = URL(string: "hearth://chargepoint-excluded")!
+
+/// Whether `url` is exactly `cpExcludedChargersLink`.
+public func cpIsExcludedChargersLink(_ url: URL) -> Bool { url.absoluteString == cpExcludedChargersLink.absoluteString }
 
 /// A key in the card's key row. `origin` is the encoded origin the keys send (empty: none).
 /// While a command runs only Open app takes a tap (Android `cpKeyTappable`); a failed check never
@@ -54,7 +63,10 @@ public func cpKeyRoute(_ command: String, in snap: CpSnapshot, origin: String) -
 /// so sign-in and location are the Hearth Brain page's, never the phone's own.
 public func cpPrimaryKeyRoute(_ snap: CpSnapshot, origin: String, brainMode: Bool) -> CpKeyRoute {
     if snap.bigAnswer == "Set up" { return brainMode ? .brainPage : .location }
+    // Every charger excluded: never a Join that would send none, but the page that fixes it.
+    if snap.zeroIncluded == true { return .excludedChargers }
     switch snap.actionLabel {
+    case cpExcludedChargersActionLabel: return .excludedChargers
     case cpBrainPageActionLabel: return .brainPage
     case CpBrainNotice.openHearth: return .openHearth
     case "Open": return .openApp

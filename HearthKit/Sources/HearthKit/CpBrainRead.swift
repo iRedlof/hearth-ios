@@ -79,7 +79,8 @@ public enum CpBrainRead {
         let plugsCheckedAt = CpBrainViewDecoder.plugsCheckedAt(data)
         let account = CpBrainSnapshotRead(json: data).account
         let acceptMode = account?.acceptMode
-        let excludedChargers = account?.excludedChargers
+        // The Join step counts what a join sends: the manual list and Avoid shared's (0.3.9).
+        let excludedChargers = account?.effectiveExcluded
         func record(_ now: Date, _ state: CpState?, _ display: CpSnapshot, _ observedAt: Date? = nil,
                     target: HaBrainTarget? = nil, canStop: Bool? = nil,
                     stopTarget: HaBrainStopTarget? = nil, liveUpdatedAt: Date? = nil,

@@ -76,6 +76,20 @@ public struct CpBrainAccountSettings: Sendable, Equatable {
     public let excludedChargers: [Int64]?
     /// While in line: what ChargePoint's waitlist names (the snapshot's `stations`, 0.3.6).
     public let queuedStations: CpBrainQueuedStations?
+    /// "Avoid shared chargers" (`settings.avoidShared`, brain 0.3.9); nil from an older brain (no
+    /// switch row) or a value that is not a JSON bool.
+    public let avoidShared: Bool?
+    /// The shared chargers the owner switched back on (`settings.includeShared`); [] when not sent.
+    public let includeShared: [Int64]
+    /// "Full speed only" under Accept offers (`settings.fullSpeedOnly`, brain 0.3.9); nil from an
+    /// older brain (no switch).
+    public let fullSpeedOnly: Bool?
+    /// The shared chargers Avoid shared leaves out now (`settings.sharedExcluded`); [] when not sent.
+    public let sharedExcluded: [Int64]
+    /// The newest station-detail answer for the site's chargers (`settings.sharedCheckedAt`).
+    public let sharedCheckedAt: Date?
+    /// Every charger at the saved site is effectively excluded (`settings.zeroIncluded`).
+    public let zeroIncluded: Bool
 
     init?(snapshot object: [String: Any]) {
         guard let settings = object["settings"] as? [String: Any],
@@ -102,6 +116,27 @@ public struct CpBrainAccountSettings: Sendable, Equatable {
         signInHint = hint?.isEmpty == false ? hint : nil
         excludedChargers = Self.deviceIds(settings["excludedChargers"])
         queuedStations = (object["stations"] as? [String: Any]).flatMap(CpBrainQueuedStations.init)
+        avoidShared = Self.bool(settings["avoidShared"])
+        includeShared = Self.deviceIds(settings["includeShared"]) ?? []
+        fullSpeedOnly = Self.bool(settings["fullSpeedOnly"])
+        sharedExcluded = Self.deviceIds(settings["sharedExcluded"]) ?? []
+        sharedCheckedAt = (settings["sharedCheckedAt"] as? String).flatMap { try? Date.ISO8601FormatStyle().parse($0) }
+        zeroIncluded = Self.bool(settings["zeroIncluded"]) ?? false
+    }
+
+    /// What a join leaves out: the manual list and the shared chargers Avoid shared leaves out
+    /// (brain 0.3.9), sorted; nil with no manual list (a brain before excluded chargers).
+    public var effectiveExcluded: [Int64]? {
+        excludedChargers.map { Set($0).union(sharedExcluded).sorted() }
+    }
+
+    /// Accept offers' Save: the mode (as before), and "Full speed only" only when this brain has it
+    /// and it changed.
+    public func acceptOffersPatch(mode: CpAcceptMode, fullSpeedOnly: Bool?) -> CpBrainSettingsPatch {
+        guard let saved = self.fullSpeedOnly, let fullSpeedOnly, fullSpeedOnly != saved else {
+            return CpBrainSettingsPatch(acceptMode: mode)
+        }
+        return CpBrainSettingsPatch(acceptMode: mode, fullSpeedOnly: fullSpeedOnly)
     }
 
     /// A list of positive whole device ids, else nil (a list read in part would mislead).
