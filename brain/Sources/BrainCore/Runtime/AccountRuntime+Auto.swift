@@ -178,6 +178,9 @@ extension AccountRuntime {
 
     // MARK: - Full speed only
 
+    /// Test seam: turns "Full speed only" on or off for this runtime (`FullSpeedPolicy`).
+    func setFullSpeedEnabled(_ on: Bool) { fullSpeedEnabled = on }
+
     /// Full speed only (0.3.9, rule 6): an offer on a shared charger whose other port is in use is
     /// snoozed instead while snoozes are left (Auto's own snooze unspent and ChargePoint's count
     /// known above 0); with none left it is accepted as the engine decided, with the note. Ruling:
@@ -189,7 +192,8 @@ extension AccountRuntime {
     /// offer is accepted now. An offer with no deadline has no box: accepted now, "couldn't snooze".
     func fullSpeedStep(_ step: CpAutoStep, run: CpRun, _ identity: CpObservedIdentity, now: Date)
         -> (step: CpAutoStep, note: CpAlertContent?) {
-        guard settings.fullSpeedOnly, let about = slowOfferKw(identity) else { return (step, nil) }
+        // F-44: disabled, Auto follows the Accept offers mode exactly, whatever the setting says.
+        guard fullSpeedEnabled, settings.fullSpeedOnly, let about = slowOfferKw(identity) else { return (step, nil) }
         let key = identity.sameTargetKey
         let left = auto.snoozes.flatMap { $0.target == key ? $0.value : nil } ?? 0
         let gaveUp = auto.fullSpeedGaveUp == key

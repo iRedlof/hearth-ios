@@ -15,6 +15,12 @@ enum RunPolicy {
 /// whole snooze episode must end by `deadline − acceptWorst`, so the accept always fits after it,
 /// even when every request runs to its time-out.
 enum FullSpeedPolicy {
+    /// Ruling F-44: "Full speed only" ships disabled in 0.3.9 (it returns with one design shared
+    /// with Android). While false the snapshot has no `settings.fullSpeedOnly`, a settings change
+    /// naming it is a 400 `unsupported-setting`, and Auto never takes the Full-speed path. Tests
+    /// turn it on per runtime (`AccountRuntime.setFullSpeedEnabled`).
+    static let fullSpeedEnabled = false
+
     /// A snooze attempt: its preflight `user_status`, the notification detail re-read, the snooze.
     static let snoozeRequests = 3
     /// An accept: its preflight `user_status` and the accept.

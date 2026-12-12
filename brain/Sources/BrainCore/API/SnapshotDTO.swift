@@ -99,7 +99,8 @@ struct SnapshotJSON: Encodable {
         try c.encodeExplicitly(dto.target.map(TargetJSON.init), forKey: .target)
         try c.encodeExplicitly(dto.stopTarget.map { StopTargetJSON(sessionId: $0.sessionId) }, forKey: .stopTarget)
         try c.encode(CapabilitiesJSON.current, forKey: .capabilities)
-        try c.encode(SettingsSnapshotJSON(settings: dto.settings, historyDays: dto.historyDays, shared: dto.shared),
+        try c.encode(SettingsSnapshotJSON(settings: dto.settings, historyDays: dto.historyDays, shared: dto.shared,
+                                          fullSpeedEnabled: dto.fullSpeedEnabled),
                      forKey: .settings)
         try c.encodeExplicitly(dto.lastReadAt, forKey: .lastReadAt)
         try c.encode(AccountJSON(hint: dto.accountHint, paused: dto.accountPaused, idle: dto.accountIdle),
@@ -301,6 +302,8 @@ struct SettingsSnapshotJSON: Encodable {
     /// The add-on's `retention_days` (read-only: an add-on option, not a PUT setting).
     let historyDays: Int
     var shared = SharedSiteView.none
+    /// F-44: `fullSpeedOnly` is left out while the feature is disabled.
+    var fullSpeedEnabled = FullSpeedPolicy.fullSpeedEnabled
 
     private enum CodingKeys: String, CodingKey {
         case acceptMode, alerts, location, watchOnly, historyDays, excludedChargers
@@ -319,7 +322,7 @@ struct SettingsSnapshotJSON: Encodable {
         try c.encode(settings.excludedChargers, forKey: .excludedChargers)
         try c.encode(settings.avoidShared, forKey: .avoidShared)
         try c.encode(settings.includeShared, forKey: .includeShared)
-        try c.encode(settings.fullSpeedOnly, forKey: .fullSpeedOnly)
+        if fullSpeedEnabled { try c.encode(settings.fullSpeedOnly, forKey: .fullSpeedOnly) }
         try c.encode(shared.autoExcluded, forKey: .sharedExcluded)
         try c.encodeExplicitly(shared.checkedAt, forKey: .sharedCheckedAt)
         try c.encode(shared.zeroIncluded, forKey: .zeroIncluded)

@@ -30,6 +30,8 @@ struct LocationsJSON: Encodable {
 /// none is saved; `watchOnly` is shown, never changed by this route.
 struct SettingsJSON: Encodable {
     let settings: BrainSettings
+    /// F-44: `fullSpeedOnly` is left out while the feature is disabled.
+    var fullSpeedEnabled = FullSpeedPolicy.fullSpeedEnabled
 
     private enum CodingKeys: String, CodingKey {
         case watchOnly, location, acceptMode, alerts, excludedChargers, avoidShared, includeShared, fullSpeedOnly
@@ -45,7 +47,7 @@ struct SettingsJSON: Encodable {
         try c.encode(settings.excludedChargers, forKey: .excludedChargers)
         try c.encode(settings.avoidShared, forKey: .avoidShared)
         try c.encode(settings.includeShared, forKey: .includeShared)
-        try c.encode(settings.fullSpeedOnly, forKey: .fullSpeedOnly)
+        if fullSpeedEnabled { try c.encode(settings.fullSpeedOnly, forKey: .fullSpeedOnly) }
     }
 }
 

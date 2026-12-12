@@ -427,7 +427,8 @@ public struct BrainAPI: Sendable {
         }
         do {
             let settings = try await unit.runtime.changeSettings(change)
-            return await json(.ok, SettingsJSON(settings: settings))
+            return await json(.ok, SettingsJSON(settings: settings,
+                                                fullSpeedEnabled: await unit.runtime.fullSpeedEnabled))
         } catch is BrainStarting {
             return await refusal(.serviceUnavailable, BrainAPIPolicy.brainStarting)
         } catch SettingsChangeError.unknownLocation {

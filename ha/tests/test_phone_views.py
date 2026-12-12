@@ -549,3 +549,19 @@ async def test_the_stations_lists_shared_badges_pass_through(
 
     assert response.status == 200
     assert await response.json() == stations
+
+
+async def test_full_speed_unsupported_setting_passes_through(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    """Brain 0.3.9 ships "Full speed only" disabled: its 400 reaches the phone unchanged."""
+    refusal = {"error": "unsupported-setting"}
+    both.put(f"{SANDBOX_BASE}/v1/phone/settings", status=400, json=refusal)
+    client = await hass_client()
+
+    response = await call(
+        client, "put", "/api/hearth_brain/sandbox/phone/settings", {"fullSpeedOnly": True}
+    )
+
+    assert response.status == 400
+    assert await response.json() == refusal

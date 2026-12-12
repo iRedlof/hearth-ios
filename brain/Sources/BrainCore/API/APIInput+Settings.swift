@@ -10,7 +10,7 @@ extension APIInput {
     static let watchOnlyRefusal = "watchOnly is changed only by the watchOnlyOn and watchOnlyOff commands"
     static let watchOnlyNote = "Watch-only can't be changed here"
     static let nothingToChange = "Name a setting to change: location, acceptMode, alerts, excludedChargers, "
-        + "avoidShared, includeShared or fullSpeedOnly"
+        + "avoidShared or includeShared"
     static let locationRule = "location must be null or {\"id\": ...} from GET /v1/locations"
     static let acceptModeRule = "acceptMode must be rightAway or lastTwoMinutes"
     static let alertsRule = "alerts must name offer, accepted, snoozed, second or move, each true or false"
@@ -18,6 +18,9 @@ extension APIInput {
         + "\(ExcludedChargersPolicy.maxCount) different charger ids (positive whole numbers) from the location"
     static let avoidSharedRule = "avoidShared must be true or false"
     static let fullSpeedOnlyRule = "fullSpeedOnly must be true or false"
+    /// F-44: a setting this brain has but does not offer yet ("Full speed only").
+    static let unsupportedSetting = "unsupported-setting"
+    static let unsupportedSettingNote = "Full speed only is not available in this brain"
     static let includeSharedRule = "includeShared must be a list of at most "
         + "\(LocationPolicy.maxChargers) different charger ids (positive whole numbers) from the location"
     static let latRule = "lat must be a number from -90 to 90"
@@ -84,6 +87,9 @@ extension APIInput {
             change.avoidShared = on
         }
         if let raw = object["fullSpeedOnly"] {
+            guard FullSpeedPolicy.fullSpeedEnabled else {
+                return .failure(.bad(unsupportedSetting, note: unsupportedSettingNote))
+            }
             guard let on = jsonBoolean(raw) else { return .failure(.bad(fullSpeedOnlyRule)) }
             change.fullSpeedOnly = on
         }

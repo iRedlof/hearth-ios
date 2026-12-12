@@ -31,6 +31,13 @@ import Testing
         try await h.runtime.saveSettings(settings)
     }
 
+    /// "Full speed only" on for this runtime: the feature ships disabled (F-44), so the engine's
+    /// tests turn it on through the seam, then set the owner's switch.
+    static func fullSpeed(_ h: RuntimeHarness) async throws {
+        await h.runtime.setFullSpeedEnabled(true)
+        try await set(h) { $0.fullSpeedOnly = true }
+    }
+
     static func alerts(_ h: RuntimeHarness) -> [String] { h.logs.lines.filter { $0.contains("Auto alert:") } }
 
     static func snapshotJSON(_ h: RuntimeHarness) async throws -> [String: Any] {
@@ -182,7 +189,7 @@ import Testing
     @Test func fullSpeedOnlySnoozesWhileSnoozesAreLeft() async throws {
         let h = try await RuntimeHarness.auto()
         defer { h.cleanup() }
-        try await Self.set(h) { $0.fullSpeedOnly = true }
+        try await Self.fullSpeed(h)
         await Self.readShared(h)
         h.stub.setDefault(.snoozeDetail, .http(200, body: Self.detail(left: 1)))
         h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900,
@@ -196,7 +203,7 @@ import Testing
     @Test func fullSpeedOnlyAcceptsWithTheNoteWhenNoSnoozeIsLeft() async throws {
         let h = try await RuntimeHarness.auto()
         defer { h.cleanup() }
-        try await Self.set(h) { $0.fullSpeedOnly = true }
+        try await Self.fullSpeed(h)
         await Self.readShared(h)
         h.stub.setDefault(.snoozeDetail, .http(200, body: Self.detail(left: 0)))
         h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900,
@@ -258,7 +265,8 @@ import Testing
     static let badBodies: [(String, String)] = [
         (#"{"avoidShared":1}"#, APIInput.avoidSharedRule),
         (#"{"avoidShared":"true"}"#, APIInput.avoidSharedRule),
-        (#"{"fullSpeedOnly":null}"#, APIInput.fullSpeedOnlyRule),
+        (#"{"fullSpeedOnly":null}"#, APIInput.unsupportedSetting),
+        (#"{"fullSpeedOnly":true}"#, APIInput.unsupportedSetting),
         (#"{"includeShared":[0]}"#, APIInput.includeSharedRule),
         (#"{"includeShared":[101,101]}"#, APIInput.includeSharedRule),
         (#"{"includeShared":"101"}"#, APIInput.includeSharedRule),
@@ -287,17 +295,17 @@ import Testing
         try await h.test { client in
             let found = try await LocationTests.discover(client)
             try await LocationTests.put(client, ["location": ["id": found[0].id], "avoidShared": true,
-                                                 "includeShared": [102, 101], "fullSpeedOnly": true]) { response in
+                                                 "includeShared": [102, 101]]) { response in
                 #expect(response.status == .ok)
                 let reply = try response.jsonObject()
                 #expect(reply["avoidShared"] as? Bool == true)
                 #expect(reply["includeShared"] as? [Int] == [101, 102])
-                #expect(reply["fullSpeedOnly"] as? Bool == true)
+                #expect(reply["fullSpeedOnly"] == nil, "F-44: not offered while disabled")
             }
             try await LocationTests.put(client, ["includeShared": [999]]) { #expect($0.status == .conflict) }
         }
         let settings = await h.runtime.runtime.settings
-        #expect(settings.avoidShared && settings.fullSpeedOnly && settings.includeShared == [101, 102])
+        #expect(settings.avoidShared && !settings.fullSpeedOnly && settings.includeShared == [101, 102])
         let decoded = try JSONDecoder().decode(BrainSettings.self, from: try JSONEncoder().encode(settings))
         #expect(decoded == settings, "kept in settings.json")
     }
@@ -309,7 +317,73 @@ import Testing
     }
 
     @Test func thePhonesSettingsBodyCarriesTheNewKeys() throws {
-        let body = try SettingsRequest.decoded(from: Data(#"{"avoidShared":true,"includeShared":[5],"fullSpeedOnly":false}"#.utf8))
-        #expect(body.avoidShared == true && body.includeShared == [5] && body.fullSpeedOnly == false)
+        let body = try SettingsRequest.decoded(from: Data(#"{"avoidShared":true,"includeShared":[5]}"#.utf8))
+        #expect(body.avoidShared == true && body.includeShared == [5] && body.fullSpeedOnly == nil)
+    }
+
+    // MARK: - F-44: Full speed only ships disabled
+
+    @Test func fullSpeedIsDisabledInThisRelease() {
+        #expect(FullSpeedPolicy.fullSpeedEnabled == false)
+    }
+
+    /// Disabled, the snapshot never shows the setting, even when a settings file has it on.
+    @Test func theSnapshotHasNoFullSpeedSettingWhileDisabled() async throws {
+        let h = try await RuntimeHarness.auto(run: false, auto: false)
+        defer { h.cleanup() }
+        try await Self.set(h) { $0.fullSpeedOnly = true }
+        let settings = try #require(try await Self.snapshotJSON(h)["settings"] as? [String: Any])
+        #expect(settings["fullSpeedOnly"] == nil)
+        #expect(settings["avoidShared"] != nil, "the rest of Avoid shared ships")
+        await h.runtime.setFullSpeedEnabled(true)
+        let shown = try #require(try await Self.snapshotJSON(h)["settings"] as? [String: Any])
+        #expect(shown["fullSpeedOnly"] as? Bool == true, "the seam shows it")
+    }
+
+    /// Disabled, a settings change naming it is a 400 `unsupported-setting`, and nothing changes.
+    @Test func aSettingsChangeNamingFullSpeedIsRefusedWhileDisabled() async throws {
+        #expect(ExcludedChargersTests.refusal(#"{"fullSpeedOnly":true,"avoidShared":true}"#)
+            == APIInput.unsupportedSetting, "the phone's body")
+        let h = try await LocationTests.harness()
+        defer { h.cleanup() }
+        await h.runtime.runtime.tick()
+        try await h.test { client in
+            try await client.execute(uri: "/v1/settings", method: .put, headers: authorized(),
+                                     body: ByteBuffer(string: #"{"fullSpeedOnly":true,"avoidShared":true}"#)) { response in
+                #expect(response.status == .badRequest)
+                let reply = try response.jsonObject()
+                #expect(reply["error"] as? String == "unsupported-setting")
+            }
+        }
+        let settings = await h.runtime.runtime.settings
+        #expect(!settings.fullSpeedOnly && !settings.avoidShared, "the whole body is refused")
+    }
+
+    /// Disabled, Auto follows the Accept offers mode exactly on a shared charger whose other port
+    /// is in use, even with the owner's switch on in the file: Right away accepts on sight, with
+    /// no snooze and no Full-speed note.
+    @Test(arguments: [CpAcceptMode.rightAway, .lastTwoMinutes])
+    func autoNeverTakesTheFullSpeedPathWhileDisabled(_ mode: CpAcceptMode) async throws {
+        let h = try await RuntimeHarness.auto(acceptMode: mode)
+        defer { h.cleanup() }
+        try await Self.set(h) { $0.fullSpeedOnly = true }
+        await Self.readShared(h)
+        h.stub.setDefault(.snoozeDetail, .http(200, body: Self.detail(left: 1)))
+        let deadline = h.clock.now() + 600
+        let times = CallTimes(h)
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 600,
+                                                                             deviceId: Self.shared)))
+        await h.runFor(620)
+        #expect(h.stub.count(.snooze) == 0)
+        let accepts = times.times(.accept)
+        #expect(accepts.count == 1, "\(mode)")
+        if let at = accepts.first {
+            if mode == .rightAway {
+                #expect(deadline.timeIntervalSince(at) > 560, "Right away: on sight")
+            } else {
+                #expect(deadline.timeIntervalSince(at) <= 121 && at < deadline, "the last 2 minutes")
+            }
+        }
+        #expect(!Self.alerts(h).contains { $0.contains("Accepted at about") || $0.contains("Snoozed: other port") })
     }
 }

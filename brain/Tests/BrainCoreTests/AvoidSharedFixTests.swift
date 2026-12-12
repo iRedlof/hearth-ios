@@ -51,7 +51,7 @@ import Testing
     static func fullSpeedOffer(snooze: StubChargePoint.Reply? = nil, preflight: String? = nil) async throws
         -> RuntimeHarness {
         let h = try await RuntimeHarness.auto()
-        try await A.set(h) { $0.fullSpeedOnly = true }
+        try await A.fullSpeed(h)
         await A.readShared(h)
         h.stub.setDefault(.snoozeDetail, .http(200, body: A.detail(left: 1)))
         if let preflight {
@@ -91,7 +91,7 @@ import Testing
     @Test func anAcceptThatAlsoFailsNeverLoopsBackToSnooze() async throws {
         let h = try await RuntimeHarness.auto()
         defer { h.cleanup() }
-        try await A.set(h) { $0.fullSpeedOnly = true }
+        try await A.fullSpeed(h)
         await A.readShared(h)
         h.stub.setDefault(.snoozeDetail, .http(200, body: A.detail(left: 1)))
         h.stub.setDefault(.snooze, .http(200, body: StubActionBodies.declined))
@@ -247,7 +247,7 @@ import Testing
     @Test func aBlipOnTheReReadRetriesTheSnoozeQuietly() async throws {
         let h = try await RuntimeHarness.auto()
         defer { h.cleanup() }
-        try await A.set(h) { $0.fullSpeedOnly = true }
+        try await A.fullSpeed(h)
         await A.readShared(h)
         h.stub.script(.snoozeDetail, [.http(200, body: A.detail(left: 1)), .offline(.timedOut)])
         h.stub.setDefault(.snoozeDetail, .http(200, body: A.detail(left: 1)))
@@ -272,7 +272,7 @@ import Testing
             return try await stub.transport(request)
         })
         defer { h.cleanup() }
-        try await A.set(h) { $0.fullSpeedOnly = true }
+        try await A.fullSpeed(h)
         await A.readShared(h)
         stub.setDefault(.snoozeDetail, .http(200, body: A.detail(left: 1)))
         stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900,
@@ -294,7 +294,7 @@ import Testing
     @Test func afterThreeUnsentTriesTheOfferIsAcceptedInItsWindow() async throws {
         let h = try await RuntimeHarness.auto(acceptMode: .lastTwoMinutes)
         defer { h.cleanup() }
-        try await A.set(h) { $0.fullSpeedOnly = true }
+        try await A.fullSpeed(h)
         await A.readShared(h)
         // The phone view's read shows 1 left; every snooze re-read after it fails.
         h.stub.script(.snoozeDetail, [.http(200, body: A.detail(left: 1))])
@@ -346,7 +346,7 @@ import Testing
         async throws {
         let h = try await RuntimeHarness.auto(acceptMode: mode)
         defer { h.cleanup() }
-        try await A.set(h) { $0.fullSpeedOnly = true }
+        try await A.fullSpeed(h)
         await A.readShared(h)
         let deadline = h.clock.now() + 200
         h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 200,
@@ -370,7 +370,7 @@ import Testing
     func anOfferWithTooLittleTimeLeftIsAcceptedWithoutASnoozeTry(_ mode: CpAcceptMode) async throws {
         let h = try await RuntimeHarness.auto(acceptMode: mode)
         defer { h.cleanup() }
-        try await A.set(h) { $0.fullSpeedOnly = true }
+        try await A.fullSpeed(h)
         await A.readShared(h)
         h.stub.setDefault(.snoozeDetail, .http(200, body: A.detail(left: 1)))
         let tooShort = Int(FullSpeedPolicy.acceptWorst + FullSpeedPolicy.snoozeAttemptWorst) - 10
@@ -394,7 +394,7 @@ import Testing
     @Test func anOfferWithNoDeadlineIsAcceptedAtOnce() async throws {
         let h = try await RuntimeHarness.auto()
         defer { h.cleanup() }
-        try await A.set(h) { $0.fullSpeedOnly = true }
+        try await A.fullSpeed(h)
         await A.readShared(h)
         h.stub.setDefault(.snoozeDetail, .http(200, body: A.detail(left: 1)))
         h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offerWithoutWindow))
@@ -420,7 +420,7 @@ import Testing
             return try await stub.transport(request)
         })
         defer { h.cleanup() }
-        try await A.set(h) { $0.fullSpeedOnly = true }
+        try await A.fullSpeed(h)
         await A.readShared(h)
         stub.setDefault(.snoozeDetail, .http(200, body: A.detail(left: 1)))
         stub.onRequest { kind in if kind == .snoozeDetail { held.on = true } }
@@ -437,7 +437,7 @@ import Testing
     @Test func theAcceptsPreCheckBlocksWhenTheSnoozeLanded() async throws {
         let h = try await RuntimeHarness.auto()
         defer { h.cleanup() }
-        try await A.set(h) { $0.fullSpeedOnly = true }
+        try await A.fullSpeed(h)
         await A.readShared(h)
         let stub = h.stub
         let now = h.clock.now()

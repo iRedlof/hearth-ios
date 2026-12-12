@@ -72,6 +72,9 @@ public struct SettingsRequest: Codable, Sendable, Equatable, WireBody {
             excludedChargers = nil
         }
         avoidShared = try Self.flag(c, .avoidShared, rule: APIInput.avoidSharedRule)
+        if c.contains(.fullSpeedOnly), !FullSpeedPolicy.fullSpeedEnabled {
+            throw WireBodyRefusal(APIInput.unsupportedSetting, note: APIInput.unsupportedSettingNote)
+        }
         fullSpeedOnly = try Self.flag(c, .fullSpeedOnly, rule: APIInput.fullSpeedOnlyRule)
         if c.contains(.includeShared) {
             guard let ids = c.lenient([Int64].self, .includeShared), APIInput.validIncluded(ids) else {

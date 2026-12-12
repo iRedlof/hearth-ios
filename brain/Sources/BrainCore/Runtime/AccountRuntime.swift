@@ -206,6 +206,8 @@ public actor AccountRuntime {
     /// The site's longest charge (`PortQueueConfigMaxChargingTime`, seconds), as an offer's detail
     /// last named it; nil until one has.
     var siteMaxCharging: Int?
+    /// Whether "Full speed only" is available (`FullSpeedPolicy.fullSpeedEnabled`; a test seam).
+    var fullSpeedEnabled = FullSpeedPolicy.fullSpeedEnabled
     /// What power.json holds now (it is written only when this changes).
     var powerKeptOnDisk: PowerKept?
 
