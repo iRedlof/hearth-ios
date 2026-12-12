@@ -592,7 +592,7 @@ struct ChargePointWidget: Widget {
         .contentMarginsDisabled()
         // iOS 26: Hearth Brain pushes this widget on every change that matters (WidgetKit push
         // updates); its timeline then reads the brain at once instead of at the next scheduled
-        // reload. Earlier iOS keeps the timeline and the Notification Service Extension's reloads.
+        // reload. Earlier iOS keeps the timeline.
         if #available(iOSApplicationExtension 26.0, *) {
             return configuration.pushHandler(CpWidgetPushHandler.self)
         } else {

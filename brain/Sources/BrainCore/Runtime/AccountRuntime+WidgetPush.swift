@@ -11,9 +11,7 @@ import HearthCore
 //   reloads the widget, whose timeline reads the brain. The place in line alone and the session's
 //   numbers do not count: WidgetKit budgets these reloads (Apple: about 40 to 70 a day), so they
 //   are kept for what the owner acts on, and the widget's own timeline catches up the rest.
-// - Every alert push carries the phone view itself (`brainState`), so the phone's Notification
-//   Service Extension can write the widget's cache and reload it before the alert shows, also on
-//   an iOS before widget pushes.
+// - An alert carries only its own words (0.3.5): the widget push is how the widget learns.
 
 /// What a widget push is sent for: the phone view's state, without the place in line, the plug
 /// counts or the charging numbers.
@@ -66,106 +64,4 @@ extension AccountRuntime {
         let phones = await pushes.enqueueWidgets()
         if phones > 0 { await log.debug("Widget push queued for \(phones) phone(s): the ChargePoint view changed") }
     }
-
-    /// The phone view an alert carries for `scope` (the phone's), in the API's encoding and
-    /// redacted to what the widget draws (`PushBrainRedaction`); nil before a map read has been
-    /// mapped, or when it cannot be encoded.
-    func pushBrainState(scope: String) -> PushBrainState? {
-        let now = clock.now()
-        guard let view = phoneView(at: now) else { return nil }
-        let body = BrainStateJSON(now: now, scope: scope, accountId: id.rawValue, view: view,
-                                  acceptMode: settings.acceptMode.rawValue, watchOnly: settings.watchOnly,
-                                  plugsCheckedAt: plugCounts()?.checkedAt)
-        do {
-            let data = try BrainJSON.encoder(timeZone: config.timeZone).encode(body)
-            return PushBrainState(json: try PushBrainRedaction.redacted(data))
-        } catch {
-            // Not sent rather than sent unredacted: the alert goes without it.
-            return nil
-        }
-    }
-
-    /// `message` with the phone view for `deviceId`'s scope when it is an alert without one.
-    func withBrainState(_ message: PushMessage, for deviceId: String) async -> PushMessage {
-        guard case let .alert(content, timeSensitive, nil) = message,
-              let scope = await pushes.device(deviceId)?.scope else { return message }
-        return .alert(content, timeSensitive: timeSensitive, state: pushBrainState(scope: scope))
-    }
-}
-
-/// An alert's `brainState` before redaction: the keys of `GET /v1/phone/snapshot` the phone's
-/// brain read decodes (`now`, `phone`, `capabilities`, `location.plugs.checkedAt`, and
-/// `settings.acceptMode`/`watchOnly`, which the record keeps for the join sheet), each as the
-/// snapshot writes it, plus the phone's `scope` and the brain's `accountId`, so a phone signed in
-/// to another Home Assistant account, or linked to another brain account, writes nothing. No
-/// `target` or `stopTarget`: they name device and session ids, and the phone keeps its own until
-/// its next read.
-struct BrainStateJSON: Encodable {
-    let now: Date
-    let scope: String
-    let accountId: String
-    let view: BrainPhoneView
-    let acceptMode: String
-    let watchOnly: Bool
-    let plugsCheckedAt: Date?
-
-    private enum CodingKeys: String, CodingKey {
-        case now, scope, accountId, phone, capabilities, location, settings
-    }
-    private struct Location: Encodable { let plugs: Plugs? }
-    private struct Plugs: Encodable { let checkedAt: Date }
-    private struct Settings: Encodable { let acceptMode: String; let watchOnly: Bool }
-
-    func encode(to encoder: any Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(now, forKey: .now)
-        try c.encode(scope, forKey: .scope)
-        try c.encode(accountId, forKey: .accountId)
-        try c.encode(PhoneJSON(view: view), forKey: .phone)
-        try c.encode(CapabilitiesJSON.current, forKey: .capabilities)
-        try c.encode(Settings(acceptMode: acceptMode, watchOnly: watchOnly), forKey: .settings)
-        try c.encodeIfPresent(plugsCheckedAt.map { Location(plugs: Plugs(checkedAt: $0)) }, forKey: .location)
-    }
-}
-
-/// What an alert's phone view never carries (2026-12-11 privacy ruling): only what the widget
-/// draws goes on the wire, through Apple. Out: the email's local part (`display.account`,
-/// `display.accountName`), the street address and the bounds, every device id, and the status
-/// prose (`state.account.text`, `display.statusDescription`). The phone puts its own stored
-/// values back (`CpBrainPushedState`).
-enum PushBrainRedaction {
-    /// Key paths removed, from the `brainState` root.
-    static let removed: [[String]] = [
-        ["phone", "display", "account"], ["phone", "display", "accountName"],
-        ["phone", "display", "statusDescription"], ["phone", "display", "origin"],
-        ["phone", "display", "brainOrigin"],
-        ["phone", "state", "account", "text"],
-        ["phone", "state", "location", "address"], ["phone", "state", "location", "city"],
-        ["phone", "state", "location", "state"], ["phone", "state", "location", "bounds"],
-        ["phone", "state", "location", "deviceIds"],
-        ["phone", "state", "waitlist", "offer", "deviceId"],
-    ]
-
-    /// The JSON text of `data` without `removed`, keys sorted, slashes unescaped.
-    static func redacted(_ data: Data) throws -> String {
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw RedactionFailed()
-        }
-        let kept = removed.reduce(object) { without($1[...], in: $0) }
-        let text = try JSONSerialization.data(withJSONObject: kept, options: [.sortedKeys, .withoutEscapingSlashes])
-        return String(decoding: text, as: UTF8.self)
-    }
-
-    private static func without(_ path: ArraySlice<String>, in object: [String: Any]) -> [String: Any] {
-        guard let key = path.first else { return object }
-        var copy = object
-        if path.count == 1 {
-            copy[key] = nil
-        } else if let child = object[key] as? [String: Any] {
-            copy[key] = without(path.dropFirst(), in: child)
-        }
-        return copy
-    }
-
-    struct RedactionFailed: Error {}
 }

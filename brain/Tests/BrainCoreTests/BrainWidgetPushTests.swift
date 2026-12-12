@@ -4,10 +4,10 @@ import Hummingbird
 import Testing
 @testable import BrainCore
 
-/// The ChargePoint widget kept in line within seconds (0.3.2): the phone's WidgetKit push token,
-/// the `widgets` push on every change of the phone view that matters, and the phone view an alert
-/// carries for the phone's Notification Service Extension. Through the stub APNs; nothing reaches
-/// Apple, and nothing here calls ChargePoint beyond the runtime's own readings.
+/// The ChargePoint widget kept in line within seconds (0.3.2): the phone's WidgetKit push token and
+/// the `widgets` push on every change of the phone view that matters; an alert carries only its own
+/// words (0.3.5). Through the stub APNs; nothing reaches Apple, and nothing here calls ChargePoint
+/// beyond the runtime's own readings.
 @Suite struct BrainWidgetPushTests {
     static let yourTurn = BrainPushSendTests.yourTurn
     static let withWidget = PushFixtures.device(widget: PushFixtures.widget)
@@ -122,60 +122,29 @@ import Testing
         #expect(decoded.widgetToken == nil)
     }
 
-    // MARK: - The alert's phone view
+    // MARK: - The alert
 
-    @Test func anAlertCarriesThePhoneViewForTheExtension() async throws {
-        let h = try await BrainPushSendTests.ready(PushFixtures.device())
-        defer { h.cleanup() }
-        let state = PushBrainState(json: #"{"now":"2026-12-11T09:00:00-08:00","scope":"scope-home"}"#)
-        await h.center.enqueue(.alert(Self.yourTurn, timeSensitive: true, state: state), for: PushFixtures.deviceA)
-        await h.center.drain()
-
-        let push = try #require(h.apns.sent.first)
-        #expect(push.pushType == "alert")
-        #expect(push.aps["mutable-content"] as? Int == 1, "the Notification Service Extension runs on it")
-        #expect(push.json["brainState"] as? String == state.json)
-        #expect(push.headers["apns-collapse-id"] == "cp.offer")
-    }
-
-    /// The wire contract with the phone's extension (`Fixtures/push/alert-brain-state.json`, copied
-    /// to HearthKit's tests, which decode its `brainState` into the widget's cache record).
-    @Test func theAlertWithAPhoneViewIsTheFixture() throws {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/push/alert-brain-state.json")
-        let fixture = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        let state = PushBrainState(json: try #require(fixture["brainState"] as? String))
-        let notification = PushMessage.alertNotification(Self.yourTurn, timeSensitive: true, state: state, at: 0)
-        let encoded = try JSONSerialization.jsonObject(with: ApnsClients.encoder.encode(notification))
-        #expect(encoded as? NSDictionary == fixture as NSDictionary)
-        #expect(try ApnsClients.encoder.encode(notification).count <= PushPolicy.alertPayloadLimit)
-        let inside = try #require(try JSONSerialization.jsonObject(with: Data(state.json.utf8)))
-        #expect(Self.keys(inside).isDisjoint(with: ["address", "bounds", "deviceIds", "deviceId", "accountName",
-                                                    "statusDescription", "text", "target", "stopTarget"]))
-    }
-
-    @Test func anAlertWithoutAPhoneViewIsAsBefore() async throws {
+    @Test func anAlertCarriesOnlyItsOwnWords() async throws {
         let h = try await BrainPushSendTests.ready(PushFixtures.device())
         defer { h.cleanup() }
         await h.center.enqueue(.alert(Self.yourTurn, timeSensitive: true), for: PushFixtures.deviceA)
         await h.center.drain()
 
         let push = try #require(h.apns.sent.first)
+        #expect(push.pushType == "alert")
+        #expect(Set(push.json.keys) == ["aps"], "no custom keys")
         #expect(push.aps["mutable-content"] == nil)
-        #expect(Set(push.json.keys) == ["aps"])
+        #expect(push.headers["apns-collapse-id"] == "cp.offer")
     }
 
-    @Test func aPhoneViewOverAPNsLimitIsLeftOut() async throws {
-        let h = try await BrainPushSendTests.ready(PushFixtures.device())
-        defer { h.cleanup() }
-        let big = PushBrainState(json: String(repeating: "x", count: PushPolicy.alertPayloadLimit))
-        await h.center.enqueue(.alert(Self.yourTurn, timeSensitive: true, state: big), for: PushFixtures.deviceA)
-        await h.center.drain()
-
-        let push = try #require(h.apns.sent.first, "the alert still goes")
-        #expect(push.json["brainState"] == nil)
-        #expect(push.aps["mutable-content"] == nil)
-        #expect(push.body.count <= PushPolicy.alertPayloadLimit)
+    /// The wire contract for an alert (`Fixtures/push/alert.json`).
+    @Test func anAlertIsTheFixture() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/push/alert.json")
+        let fixture = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let notification = PushMessage.alertNotification(Self.yourTurn, timeSensitive: true, at: 0)
+        let encoded = try JSONSerialization.jsonObject(with: ApnsClients.encoder.encode(notification))
+        #expect(encoded as? NSDictionary == fixture as NSDictionary)
     }
 
     // MARK: - When the runtime pushes
@@ -214,7 +183,9 @@ import Testing
         #expect(await Self.widgetPushes(h) == before)
     }
 
-    @Test func aRunsAlertCarriesThePhoneViewThePhoneReads() async throws {
+    /// 0.3.5: a run's alert carries only its own words, never the phone view (no Notification
+    /// Service Extension reads it), so nothing more of the account passes through Apple.
+    @Test func aRunsAlertCarriesNoPhoneView() async throws {
         let h = try await BrainRunPushTests.phoneRun([PushFixtures.device()], auto: true)
         defer { h.cleanup() }
         await h.runFor(31)
@@ -222,77 +193,12 @@ import Testing
         await h.runFor(31)
 
         let alert = try #require(await h.pushesSent().first { $0.pushType == "alert" })
-        #expect(alert.aps["mutable-content"] as? Int == 1)
-        let state = try Self.brainState(alert)
-        #expect(state["scope"] as? String == PushFixtures.scope, "the phone's own scope")
-        #expect(state["accountId"] as? String == h.runtime.id.rawValue, "the brain account it is for")
-        #expect((state["now"] as? String)?.hasSuffix("-08:00") == true, "the snapshot's own dates")
-        let phone = try #require(state["phone"] as? [String: Any])
-        #expect(phone["version"] as? Int == BrainPhoneView.version)
-        // What the widget draws is the snapshot route's own, field for field.
-        let snapshot = try BrainJSON.encoder(timeZone: losAngeles).encode(SnapshotJSON(dto: await h.runtime.snapshot()))
-        let body = try #require(try JSONSerialization.jsonObject(with: snapshot) as? [String: Any])
-        let shown = try #require((body["phone"] as? [String: Any]))
-        let display = try #require(phone["display"] as? [String: Any])
-        let shownDisplay = try #require(shown["display"] as? [String: Any])
-        for key in ["bigAnswer", "unit", "sub", "deadline", "goTo", "site", "tone", "keys", "railNotes", "checkedAt"] {
-            #expect((display[key] as? NSObject) == (shownDisplay[key] as? NSObject), "display.\(key)")
-        }
-        let waitlist = try #require((phone["state"] as? [String: Any])?["waitlist"] as? [String: Any])
-        let shownWaitlist = try #require((shown["state"] as? [String: Any])?["waitlist"] as? [String: Any])
-        #expect(waitlist["state"] as? String == shownWaitlist["state"] as? String)
-        #expect(phone["observedAt"] as? String == shown["observedAt"] as? String)
-        // #146's state time rides along untouched: the phone orders the pushed answer by it.
-        #expect(phone["updatedAt"] != nil)
-        #expect(phone["updatedAt"] as? String == shown["updatedAt"] as? String)
-        #expect(state["capabilities"] as? NSDictionary == body["capabilities"] as? NSDictionary)
-        let settings = try #require(state["settings"] as? [String: Any])
-        #expect(settings["acceptMode"] as? String == (body["settings"] as? [String: Any])?["acceptMode"] as? String,
-                "the join sheet keeps the real accept mode")
-        #expect(settings["watchOnly"] as? Bool == false)
-        #expect(alert.body.count <= PushPolicy.alertPayloadLimit)
-    }
-
-    /// The 2026-12-11 privacy ruling: an alert's phone view carries only what the widget draws.
-    /// No email local part, street address, bounds, device or station id, target, or status prose.
-    @Test func anAlertsPhoneViewCarriesNothingTheWidgetDoesNotDraw() async throws {
-        let h = try await BrainRunPushTests.phoneRun([PushFixtures.device()], auto: true)
-        defer { h.cleanup() }
-        await h.runFor(31)
-        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)))
-        await h.runFor(31)
-        let alert = try #require(await h.pushesSent().first { $0.pushType == "alert" })
-        let text = try #require(alert.json["brainState"] as? String)
-        let state = try Self.brainState(alert)
-
-        let forbidden: Set = ["address", "city", "bounds", "deviceIds", "deviceId", "stationIds", "accountName",
-                              "statusDescription", "text", "target", "stopTarget", "origin", "brainOrigin",
-                              "swLat", "neLat", "email", "hint"]
-        let found = Self.keys(state).intersection(forbidden)
-        #expect(found.isEmpty, "brainState carries \(found.sorted())")
-        let display = try #require((state["phone"] as? [String: Any])?["display"] as? [String: Any])
-        #expect(display["account"] == nil, "the email's local part")
-        let local = String(StubAccount.email.prefix { $0 != "@" })
-        #expect(!text.contains(local), "no email local part anywhere")
-        #expect(!text.contains(BrainActionsTests.location.address), "no street address anywhere")
-        for id in BrainActionsTests.location.deviceIds { #expect(!text.contains(String(id)), "no device id") }
-        #expect(!text.contains("16235001"), "not the offered charger's device id either")
-        // The site's name and the charger the widget shows stay.
-        #expect(text.contains(BrainActionsTests.location.title))
-    }
-
-    static func brainState(_ alert: SentPush) throws -> [String: Any] {
-        let text = try #require(alert.json["brainState"] as? String)
-        return try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
-    }
-
-    /// Every key at any depth.
-    static func keys(_ value: Any) -> Set<String> {
-        if let object = value as? [String: Any] {
-            return object.reduce(into: Set(object.keys)) { $0.formUnion(keys($1.value)) }
-        }
-        if let list = value as? [Any] { return list.reduce(into: Set()) { $0.formUnion(keys($1)) } }
-        return []
+        #expect(Set(alert.json.keys) == ["aps"], "no brainState")
+        #expect(alert.aps["mutable-content"] == nil, "no extension to wake")
+        let text = String(decoding: alert.body, as: UTF8.self)
+        #expect(!text.contains(PushFixtures.scope), "not the phone's scope")
+        #expect(!text.contains(h.runtime.id.rawValue), "not the brain account")
+        #expect(!text.contains(BrainActionsTests.location.address), "no street address")
     }
 
     static func widgetPushes(_ h: RuntimeHarness) async -> Int {

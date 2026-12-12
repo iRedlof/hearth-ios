@@ -214,8 +214,8 @@ enum CpPushCenter {
     }
 
     private static func linkedAccount() -> String? {
-        CpBrainPushedState.linkedAccount(UserDefaults(suiteName: HaConfigStore.appGroup)?.string(forKey: linkKey),
-                                         instance: .bundled)
+        HearthAppGroup.linkedAccount(UserDefaults(suiteName: HaConfigStore.appGroup)?.string(forKey: linkKey),
+                                     instance: .bundled)
     }
 
     // MARK: - Settings
