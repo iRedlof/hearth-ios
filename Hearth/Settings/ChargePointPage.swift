@@ -544,7 +544,7 @@ struct ChargePointPage: View {
                 icon: "arrow.clockwise",
                 hue: .orange,
                 title: "Auto-waitlist",
-                subtitle: "When you tap Join & auto-run, Hearth takes the plug, snoozes once, then tells you to drive"
+                subtitle: CpSettingsAutoText.toggleSubtitle
             ) {
                 HearthSwitch(isOn: Binding(
                     get: { on },

@@ -274,11 +274,11 @@ struct CpLiveKeyRow: View {
     private static let asks: [String: CpConfirmKind] = ["accept": .accept, "snooze": .snooze, "leave": .leave]
 
     /// A step's button in the row's style: on the island the choice is the filled key and Cancel
-    /// (Not yet) the quiet one; on the card, the widget's step keys (`CpConfirmStepKey`).
+    /// (Not yet) or a quiet choice the quiet one; on the card, the widget's step keys (`CpConfirmStepKey`).
     @ViewBuilder private func stepFace(_ button: CpPendingConfirmButton) -> some View {
         switch style {
         case .card: CpConfirmStepKey(button: button)
-        case .island: CpLiveIslandKey(title: button.title, main: button.isChoice)
+        case .island: CpLiveIslandKey(title: button.title, main: button.isChoice && !button.quiet)
         }
     }
 
