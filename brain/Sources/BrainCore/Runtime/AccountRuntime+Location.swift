@@ -30,6 +30,8 @@ struct SettingsChange: Sendable, Equatable {
     let location: Location?
     let acceptMode: CpAcceptMode?
     let alerts: AlertsChange?
+    /// The whole list (an empty one clears it); nil leaves it as it is.
+    var excludedChargers: [Int64]? = nil
 }
 
 /// The alerts a change names, each on or off; the others are left as they are.
@@ -57,6 +59,8 @@ enum SettingsChangeError: Error, Equatable {
     case unknownLocation
     /// A run is active: its location may not change or go away (ruling R24).
     case runActive
+    /// An excluded charger is not one of the location's (or no location is saved).
+    case unknownCharger
 }
 
 // Location discovery (ruling P3: from ChargePoint's public station map, with no session) and the
@@ -174,6 +178,7 @@ extension AccountRuntime {
                 await log.warning("\(what): \(parsed.skipped) of \(parsed.total) stations in the reply were malformed "
                     + "or repeated; skipped")
             }
+            keepStationPorts(parsed.ports)
             return .stations(parsed.stations)
         case .failure(.notAList(let detail)):
             await log.warning("\(what): the reply is not a station list (\(detail))")
@@ -228,7 +233,7 @@ extension AccountRuntime {
                 if change.location != nil { next.location = location }
                 if let mode = change.acceptMode { next.acceptMode = mode }
                 if let alerts = change.alerts { next.alerts = alerts.applied(to: current.alerts) }
-                return next
+                return try Self.applyingExcluded(change.excludedChargers, to: next, from: current)
             }
         } catch {
             await finishEntry(requestId, ok: false, label: "Failed", note: Self.refusalNote(error))
@@ -238,6 +243,23 @@ extension AccountRuntime {
         await log.info("Settings from \(source.title): \(note)")
         await finishEntry(requestId, ok: true, label: "Saved", note: note)
         return saved.new
+    }
+
+    /// The excluded chargers after a change: the list given (each must be at the location now in
+    /// force, else `.unknownCharger`), or, with none given, the old list less any charger the
+    /// location in force no longer has.
+    static func applyingExcluded(_ excluded: [Int64]?, to next: BrainSettings, from current: BrainSettings) throws
+        -> BrainSettings {
+        var result = next
+        if let excluded {
+            guard ExcludedChargersPolicy.allAt(excluded, next.location) else {
+                throw SettingsChangeError.unknownCharger
+            }
+            result.excludedChargers = excluded.sorted()
+        } else if next.location != current.location {
+            result.excludedChargers = ExcludedChargersPolicy.kept(current.excludedChargers, at: next.location)
+        }
+        return result
     }
 
     /// A settings body the API refused (malformed, oversized, or naming watch-only), logged as a
@@ -253,6 +275,7 @@ extension AccountRuntime {
         case is BrainStarting: BrainStarting().description
         case SettingsChangeError.runActive: runActiveNote
         case SettingsChangeError.unknownLocation: unknownLocationNote
+        case SettingsChangeError.unknownCharger: unknownChargerNote
         default: settingsNotSavedNote
         }
     }
@@ -265,6 +288,10 @@ extension AccountRuntime {
         let alerts = AlertsChange.names.filter { old.alerts[keyPath: $0.path] != new.alerts[keyPath: $0.path] }
             .map { "\($0.name) \(new.alerts[keyPath: $0.path] ? "on" : "off")" }
         if !alerts.isEmpty { parts.append("alerts " + alerts.joined(separator: ", ")) }
+        if old.excludedChargers != new.excludedChargers {
+            parts.append(new.excludedChargers.isEmpty ? "no excluded chargers"
+                : "excluded chargers " + new.excludedChargers.map(String.init).joined(separator: ", "))
+        }
         return parts.isEmpty ? "Saved; nothing changed" : "Saved: " + parts.joined(separator: ", ")
     }
 }

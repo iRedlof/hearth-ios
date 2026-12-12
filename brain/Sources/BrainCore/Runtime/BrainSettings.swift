@@ -58,6 +58,9 @@ public struct BrainSettings: Codable, Sendable, Equatable {
     /// When Auto accepts an offer (ruling P1: the iOS default, Right away).
     public var acceptMode: CpAcceptMode
     public var alerts: BrainAlertPrefs
+    /// The saved location's chargers a join leaves out and Auto never accepts (0.3.6); a file
+    /// without the key excludes none.
+    public var excludedChargers: [Int64] = []
 
     public init(watchOnly: Bool = true, location: CpLocation? = nil,
                 acceptMode: CpAcceptMode = .iosDefault, alerts: BrainAlertPrefs = BrainAlertPrefs()) {
@@ -67,7 +70,7 @@ public struct BrainSettings: Codable, Sendable, Equatable {
         self.alerts = alerts
     }
 
-    private enum CodingKeys: String, CodingKey { case version, watchOnly, location, acceptMode, alerts }
+    private enum CodingKeys: String, CodingKey { case version, watchOnly, location, acceptMode, alerts, excludedChargers }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -77,6 +80,7 @@ public struct BrainSettings: Codable, Sendable, Equatable {
         location = try c.decodeIfPresent(CpLocation.self, forKey: .location)
         acceptMode = CpAcceptMode(stored: try c.decodeIfPresent(String.self, forKey: .acceptMode))
         alerts = try c.decodeIfPresent(BrainAlertPrefs.self, forKey: .alerts) ?? defaults.alerts
+        excludedChargers = try c.decodeIfPresent([Int64].self, forKey: .excludedChargers) ?? []
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -86,6 +90,7 @@ public struct BrainSettings: Codable, Sendable, Equatable {
         try c.encodeExplicitly(location, forKey: .location)
         try c.encode(acceptMode.rawValue, forKey: .acceptMode)
         try c.encode(alerts, forKey: .alerts)
+        try c.encode(excludedChargers, forKey: .excludedChargers)
     }
 }
 

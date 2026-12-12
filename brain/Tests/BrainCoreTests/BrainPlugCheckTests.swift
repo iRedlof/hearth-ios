@@ -318,7 +318,8 @@ import Testing
         defer { h.cleanup() }
         let saved = try #require(await h.runtime.settings.location)
         let settings = try #require(try await S.snapshotObject(h)["settings"] as? [String: Any])
-        #expect(Set(settings.keys) == ["acceptMode", "alerts", "location", "watchOnly", "historyDays"])
+        #expect(Set(settings.keys) == ["acceptMode", "alerts", "location", "watchOnly", "historyDays",
+                                         "excludedChargers"])
         #expect(settings["acceptMode"] as? String == CpAcceptMode.iosDefault.rawValue)
         #expect(settings["watchOnly"] as? Bool == true)
         let alerts = try #require(settings["alerts"] as? [String: Bool])

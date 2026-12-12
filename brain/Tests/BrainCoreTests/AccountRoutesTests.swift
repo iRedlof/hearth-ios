@@ -149,7 +149,7 @@ import Testing
         #expect(list.accounts.first?.status.watchOnly == true)
         #expect(list.accounts.first?.counts.today.signIns == 1)
         let info = try dashboardDecoder().decode(BrainInfo.self, from: Data(replies[0].utf8))
-        #expect(info.version == "0.3.5" && info.role == .production && info.accounts == 2 && info.maxAccounts == 5)
+        #expect(info.version == "0.3.6" && info.role == .production && info.accounts == 2 && info.maxAccounts == 5)
     }
 
     @Test func unknownAccountIs404() async throws {

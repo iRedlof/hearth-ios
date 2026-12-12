@@ -65,6 +65,12 @@ ADMIN_ROUTES: list[tuple[str, str, str, Any]] = [
     ("delete", f"accounts/{MAIN_ID}/credentials", f"/v1/accounts/{MAIN_ID}/credentials", None),
     ("get", f"accounts/{MAIN_ID}/locations", f"/v1/accounts/{MAIN_ID}/locations", None),
     (
+        "get",
+        f"accounts/{MAIN_ID}/location/stations",
+        f"/v1/accounts/{MAIN_ID}/location/stations",
+        None,
+    ),
+    (
         "put",
         f"accounts/{MAIN_ID}/settings",
         f"/v1/accounts/{MAIN_ID}/settings",

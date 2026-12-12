@@ -4,7 +4,8 @@ import HearthCore
 // The settings and watch-only bodies, validated as `APIInput.settingsChange` and
 // `APIInput.command` validate them today (see the header of AccountRequests.swift).
 
-/// `PUT …/settings` (per account and phone): any of today's `location`, `acceptMode` and `alerts`.
+/// `PUT …/settings` (per account and phone): any of today's `location`, `acceptMode`, `alerts` and
+/// `excludedChargers` (0.3.6: a list of the location's charger ids, `APIInput.validExcluded`).
 /// `location` is three-way: left out (unchanged), `null` (clear) or exactly `{"id"}` of an
 /// offered site (`LocationPolicy.isID`). `alerts` names at least one known alert, each a JSON
 /// boolean. A body naming `watchOnly` is refused first: watch-only changes only by its commands.
@@ -18,14 +19,18 @@ public struct SettingsRequest: Codable, Sendable, Equatable, WireBody {
     public let acceptMode: CpAcceptMode?
     /// Alert name (`AlertsChange.names`) → on.
     public let alerts: [String: Bool]?
+    /// The whole excluded list (empty clears it); nil leaves it as it is.
+    public let excludedChargers: [Int64]?
 
-    public init(location: Location?, acceptMode: CpAcceptMode?, alerts: [String: Bool]?) {
+    public init(location: Location?, acceptMode: CpAcceptMode?, alerts: [String: Bool]?,
+                excludedChargers: [Int64]? = nil) {
         self.location = location
         self.acceptMode = acceptMode
         self.alerts = alerts
+        self.excludedChargers = excludedChargers
     }
 
-    private enum CodingKeys: String, CodingKey { case location, acceptMode, alerts }
+    private enum CodingKeys: String, CodingKey { case location, acceptMode, alerts, excludedChargers }
     private enum LocationKeys: String, CodingKey { case id }
 
     public init(from decoder: any Decoder) throws {
@@ -46,6 +51,14 @@ public struct SettingsRequest: Codable, Sendable, Equatable, WireBody {
             acceptMode = nil
         }
         alerts = try c.contains(.alerts) ? Self.alerts(c) : nil
+        if c.contains(.excludedChargers) {
+            guard let ids = c.lenient([Int64].self, .excludedChargers), APIInput.validExcluded(ids) else {
+                throw WireBodyRefusal(APIInput.excludedChargersRule)
+            }
+            excludedChargers = ids
+        } else {
+            excludedChargers = nil
+        }
     }
 
     /// `null`, or exactly `{"id": "loc-…"}`.
@@ -86,6 +99,7 @@ public struct SettingsRequest: Codable, Sendable, Equatable, WireBody {
         }
         try c.encodeIfPresent(acceptMode?.rawValue, forKey: .acceptMode)
         try c.encodeIfPresent(alerts, forKey: .alerts)
+        try c.encodeIfPresent(excludedChargers, forKey: .excludedChargers)
     }
 }
 

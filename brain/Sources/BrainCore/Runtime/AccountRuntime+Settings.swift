@@ -154,20 +154,21 @@ extension AccountRuntime {
     /// written when nothing changes. While a run is active its location never changes or goes
     /// away (`SettingsChangeError.runActive`, ruling R24); re-saving the same one is allowed.
     /// Refused before boot (`BrainStarting`); a failed save is thrown and not adopted, as in
-    /// `saveSettings`. Returns the settings before and after.
-    func updateSettings(_ change: (BrainSettings) -> BrainSettings) async throws
+    /// `saveSettings`; an error `change` throws is thrown with nothing saved. Returns the settings
+    /// before and after.
+    func updateSettings(_ change: (BrainSettings) throws -> BrainSettings) async throws
         -> (old: BrainSettings, new: BrainSettings) {
         try await keptFilesExclusively { try await updateSettingsInOrder(change) }
     }
 
-    private func updateSettingsInOrder(_ change: (BrainSettings) -> BrainSettings) async throws
+    private func updateSettingsInOrder(_ change: (BrainSettings) throws -> BrainSettings) async throws
         -> (old: BrainSettings, new: BrainSettings) {
         guard keptFilesLoaded else { throw BrainStarting() }
         // A newer brain's file is set aside first (that may suspend; it logs its own failure),
         // so the run check and `persistSettings`' write below happen with no suspension between.
         try await keepNewerSettings()
         let old = settings
-        var new = change(old)
+        var new = try change(old)
         new.watchOnly = old.watchOnly
         guard new != old else { return (old, old) }
         if runRecord != nil, new.location != old.location { throw SettingsChangeError.runActive }

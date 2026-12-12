@@ -19,6 +19,8 @@ enum PublicStationList {
         /// Entries in the reply, and how many of them were skipped.
         let total: Int
         let skipped: Int
+        /// The kept stations' ports, by charger (`StationPorts`: not in HearthCore's `CpStation`).
+        var ports: [Int64: StationPorts] = [:]
     }
 
     enum Refusal: Error, Sendable, Equatable {
@@ -34,17 +36,20 @@ enum PublicStationList {
         }
         var seen = Set<Int64>()
         var kept: [[String: Any]] = []
+        var ports: [Int64: StationPorts] = [:]
         for entry in entries {
             guard let station = entry as? [String: Any], let id = validID(station), seen.insert(id).inserted else {
                 continue
             }
             kept.append(station)
+            ports[id] = StationPorts.from(station)
         }
         if !entries.isEmpty, kept.isEmpty { return .failure(.noUsableStation(total: entries.count)) }
         guard let stations = strictlyParsed(kept) else {
             return .failure(.notAList(detail: "station list: the kept stations did not re-parse"))
         }
-        return .success(Parsed(stations: stations, total: entries.count, skipped: entries.count - kept.count))
+        return .success(Parsed(stations: stations, total: entries.count, skipped: entries.count - kept.count,
+                               ports: ports))
     }
 
     /// `map_data.stations` when the reply is an object with no provider error; nil otherwise.

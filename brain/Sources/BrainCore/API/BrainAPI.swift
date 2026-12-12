@@ -66,8 +66,16 @@ public enum BrainAPIPolicy {
 ///   400; any ChargePoint failure is 502 `{"error":"chargepoint unavailable"}`; one search at a
 ///   time and at most `LocationPolicy.maxSearches` a minute, else 429. The call is a map-host
 ///   call event.
-/// - `PUT /v1/settings` with any of `{location, acceptMode, alerts}` answers 200 with the
-///   settings now in force. `location` is null (none) or `{"id"}` of a site offered by a search
+/// - `GET /v1/location/stations` (0.3.6): the saved site's chargers from the last map read
+///   (an owner's checkPlugs or a run's), `{location{id, name}, checkedAt, stations}`: each
+///   `{deviceId, name, level, ports, portPowerKw, maxPowerKw, twoPort, excluded}`, `stations` and
+///   `checkedAt` null before a read. It makes no ChargePoint call. No saved location is 409
+///   `{"error":"no-location"}`.
+/// - `PUT /v1/settings` with any of `{location, acceptMode, alerts, excludedChargers}` answers 200
+///   with the settings now in force. `excludedChargers` (0.3.6) is the whole list of the location's
+///   chargers a join leaves out and Auto never accepts (at most 20 ids; an id not at the location
+///   in force is 409 `{"error":"unknown-charger"}`); a location change keeps only the ones the new
+///   one has. `location` is null (none) or `{"id"}` of a site offered by a search
 ///   in the last hour (else 409 `{"error":"unknown-location"}`); during a run the location may
 ///   not change or be cleared (409 `{"error":"run-active"}`). A body naming `watchOnly` is 400:
 ///   that is changed only by its logged commands. Before boot, 503 `{"error":"brain starting"}`.
@@ -122,8 +130,8 @@ public struct BrainAPI: Sendable {
         return router
     }
 
-    /// `/snapshot`, `/requests`, `/command`, `/credentials`, `/locations`, `/settings` and
-    /// `/push/register` under `prefix`, each on the one account `scope` resolves (`onAccount`).
+    /// `/snapshot`, `/requests`, `/command`, `/credentials`, `/locations`, `/location/stations`,
+    /// `/settings` and `/push/register` under `prefix`, each on the one account `scope` resolves (`onAccount`).
     private func mountAccountRoutes(_ router: Router<BasicRequestContext>, prefix: String, scope: RouteScope) {
         router.get("\(prefix)/snapshot") { request, context in
             await self.onAccount(scope, request, context) { await self.snapshot(request, $0) }
@@ -142,6 +150,9 @@ public struct BrainAPI: Sendable {
         }
         router.get("\(prefix)/locations") { request, context in
             await self.onAccount(scope, request, context) { await self.locations(request, $0) }
+        }
+        router.get("\(prefix)/location/stations") { request, context in
+            await self.onAccount(scope, request, context) { await self.locationStations($0) }
         }
         router.put("\(prefix)/settings") { request, context in
             await self.onAccount(scope, request, context) { await self.changeSettings(request, $0) }
@@ -396,6 +407,14 @@ public struct BrainAPI: Sendable {
         }
     }
 
+    /// From the last map read only: this route never calls ChargePoint.
+    private func locationStations(_ unit: AccountUnit) async -> Response {
+        guard let view = await unit.runtime.locationStations() else {
+            return await refusal(.conflict, BrainAPIPolicy.noLocation)
+        }
+        return await json(.ok, LocationStationsJSON(view: view))
+    }
+
     private func changeSettings(_ request: Request, _ unit: AccountUnit) async -> Response {
         let change: SettingsChange
         switch await APIInput.settingsChange(from: request) {
@@ -414,6 +433,8 @@ public struct BrainAPI: Sendable {
             return await refusal(.conflict, "unknown-location")
         } catch SettingsChangeError.runActive {
             return await refusal(.conflict, "run-active")
+        } catch SettingsChangeError.unknownCharger {
+            return await refusal(.conflict, "unknown-charger")
         } catch {
             await log.error("The settings from the API could not be saved: \(error)")
             return await refusal(.internalServerError, AccountRuntime.settingsNotSavedNote)

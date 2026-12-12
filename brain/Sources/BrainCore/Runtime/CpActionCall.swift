@@ -17,7 +17,8 @@ struct CpActionCall: Sendable {
     /// apart, outside the gate). Built from the session token.
     var raw: (@Sendable (String) throws -> URLRequest)? = nil
 
-    /// Join at the saved location, with `cpJoinBody(location)` exactly as the iPhone sends it.
+    /// Join at the saved location, with `cpJoinBody(location)` exactly as the iPhone sends it
+    /// (`location` is the saved one less its excluded chargers, `BrainSettings.joinLocation`).
     static func join(_ location: CpLocation) -> CpActionCall {
         CpActionCall(action: .join, host: .account, name: "join") { try await $0.join(cpJoinBody(location)) }
     }
@@ -96,6 +97,7 @@ enum ActionNotes {
     static let watchOnly = "Watch-only is on; nothing was sent to ChargePoint"
     static let notSignedIn = "Not signed in to ChargePoint"
     static let noLocation = "No location is saved; pick one first"
+    static let allExcluded = "Every charger at the location is excluded; nothing was sent"
     static let badMinutes = "Snooze takes 10, 15, 30 or 60 minutes"
     static let notAction = "This command is not available yet"
     static let noLiveEntry = "No live waitlist entry"

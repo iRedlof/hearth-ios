@@ -57,6 +57,14 @@ struct SnapshotJSON: Encodable {
         case capabilities, settings
         case lastReadAt, account, clients, stopTarget
         case push
+        case excludedChargers, stations
+    }
+
+    /// `{queued, excludedQueued}`: how many chargers ChargePoint's waitlist names, and how many of
+    /// them are excluded (0.3.6).
+    private struct Stations: Encodable {
+        let queued: Int
+        let excludedQueued: Int
     }
 
     private struct Totals: Encodable {
@@ -97,6 +105,9 @@ struct SnapshotJSON: Encodable {
                      forKey: .account)
         try c.encode(ClientsJSON(reads: dto.clients), forKey: .clients)
         try c.encode(PushStatusJSON(dto.push), forKey: .push)
+        try c.encode(dto.settings.excludedChargers, forKey: .excludedChargers)
+        try c.encodeExplicitly(dto.stations.map { Stations(queued: $0.queued, excludedQueued: $0.excludedQueued) },
+                               forKey: .stations)
     }
 }
 
@@ -253,7 +264,7 @@ struct PlugsJSON: Encodable {
 }
 
 /// Every setting the phone can change, in one object: `{acceptMode, alerts{offer, accepted,
-/// snoozed, second, move}, location{id, name} | null, watchOnly}`. `location.id` is the saved
+/// snoozed, second, move}, location{id, name} | null, watchOnly, excludedChargers}`. `location.id` is the saved
 /// site's stable id (the one a search offers for it). `PUT /v1/settings` takes an id only while
 /// the search that offered it is recent (`LocationPolicy.offerLifetime`, 1 h, and not across a
 /// restart), so a client compares it with a fresh search's ids; it is not a lasting handle.
@@ -262,7 +273,9 @@ struct SettingsSnapshotJSON: Encodable {
     /// The add-on's `retention_days` (read-only: an add-on option, not a PUT setting).
     let historyDays: Int
 
-    private enum CodingKeys: String, CodingKey { case acceptMode, alerts, location, watchOnly, historyDays }
+    private enum CodingKeys: String, CodingKey {
+        case acceptMode, alerts, location, watchOnly, historyDays, excludedChargers
+    }
     private struct Site: Encodable { let id: String; let name: String }
 
     func encode(to encoder: any Encoder) throws {
@@ -273,6 +286,7 @@ struct SettingsSnapshotJSON: Encodable {
                                forKey: .location)
         try c.encode(settings.watchOnly, forKey: .watchOnly)
         try c.encode(historyDays, forKey: .historyDays)
+        try c.encode(settings.excludedChargers, forKey: .excludedChargers)
     }
 }
 
