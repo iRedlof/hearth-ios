@@ -66,7 +66,7 @@ extension AccountRuntime {
                                 charging: identity.sessionID != nil, now: epochMs(now),
                                 acceptMarginMs: settings.acceptMode.marginMs,
                                 chargerKnown: cpChargerKnown(deviceId: identity.deviceID, port: identity.port))
-        let speed = fullSpeedStep(step, run: run, identity)
+        let speed = fullSpeedStep(step, run: run, identity, now: now)
         step = speed.step
         switch step {
         case .accept, .snooze:
@@ -183,17 +183,31 @@ extension AccountRuntime {
     /// known above 0); with none left it is accepted as the engine decided, with the note. Ruling:
     /// a slow charge beats losing the place. An unknown count is no snooze left (the snooze's own
     /// admission would refuse it anyway). Any other step, or the setting off, is left as it is.
-    func fullSpeedStep(_ step: CpAutoStep, run: CpRun, _ identity: CpObservedIdentity)
+    ///
+    /// Ruling F-41: a snooze is tried only while another try and an accept still fit before the
+    /// deadline (`FullSpeedPolicy.snoozeBudget`); else the offer is accepted now. An offer with no
+    /// deadline is accepted now once Full speed has tried it for `FullSpeedPolicy.noDeadlineLimit`,
+    /// or after the unsent tries (ruling F-39), whichever comes first.
+    func fullSpeedStep(_ step: CpAutoStep, run: CpRun, _ identity: CpObservedIdentity, now: Date)
         -> (step: CpAutoStep, note: CpAlertContent?) {
         guard settings.fullSpeedOnly, let about = slowOfferKw(identity) else { return (step, nil) }
-        let left = auto.snoozes.flatMap { $0.target == identity.sameTargetKey ? $0.value : nil } ?? 0
-        let gaveUp = auto.fullSpeedGaveUp == identity.sameTargetKey
+        let key = identity.sameTargetKey
+        let left = auto.snoozes.flatMap { $0.target == key ? $0.value : nil } ?? 0
+        let gaveUp = auto.fullSpeedGaveUp == key
+        let note = Self.slowAccepted(about, noneLeft: left <= 0)
         switch step {
         case .accept, .wakeAt:
+            if !gaveUp, !run.snoozeUsed, left > 0, fullSpeedOutOfTime(identity, now: now) {
+                // F-41: no time for another snooze try and an accept: accept now.
+                auto.fullSpeedGaveUp = key
+                return (.accept(run), Self.slowAccepted(about, noneLeft: false))
+            }
             guard !run.snoozeUsed, left > 0, !gaveUp else {
+                // An offer with no deadline Full speed gave up on: accept now (F-41).
+                if gaveUp, identity.deadlineMs == nil { return (.accept(run), note) }
                 // Full speed no longer applies: the engine's own accept, at the accept mode's time.
                 guard case .accept = step else { return (step, nil) }
-                return (step, Self.slowAccepted(about, noneLeft: left <= 0))
+                return (step, note)
             }
             let kw = cpKwText(about)
             var spent = run
@@ -204,6 +218,18 @@ extension AccountRuntime {
         default:
             return (step, nil)
         }
+    }
+
+    /// Whether a Full-speed snooze try no longer fits (F-41): less than `snoozeBudget` before the
+    /// deadline, or, with no deadline, Full speed has been at this offer `noDeadlineLimit`.
+    private func fullSpeedOutOfTime(_ identity: CpObservedIdentity, now: Date) -> Bool {
+        if let ms = identity.deadlineMs {
+            return Self.date(ms: ms).timeIntervalSince(now) < FullSpeedPolicy.snoozeBudget
+        }
+        let key = identity.sameTargetKey
+        if auto.fullSpeedSeen?.target != key { auto.fullSpeedSeen = AutoState.ForTarget(target: key, value: now) }
+        let since = auto.fullSpeedSeen?.value ?? now
+        return now.timeIntervalSince(since) >= FullSpeedPolicy.noDeadlineLimit
     }
 
     /// "Accepted at about 3.3 kW: no snoozes left" when the count really is 0 or unknown, else

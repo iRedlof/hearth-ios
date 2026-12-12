@@ -317,6 +317,113 @@ import Testing
         #expect(!Self.driveNow(h))
     }
 
+    // MARK: - Ruling F-41: the time budget
+
+    /// Every snooze re-read after the phone view's takes 30 s on the fake clock and fails (a call
+    /// running to its time-out).
+    /// Returns when each accept reached ChargePoint, by the fake clock.
+    static func hangingReReads(_ h: RuntimeHarness) -> AcceptTimes {
+        let clock = h.clock, calls = CallCount(), accepts = AcceptTimes()
+        h.stub.script(.snoozeDetail, [.http(200, body: A.detail(left: 1))])
+        h.stub.setDefault(.snoozeDetail, .offline(.timedOut))
+        h.stub.onRequest { kind in
+            if kind == .snoozeDetail, calls.next() > 1 {
+                accepts.tryStarted(clock.now())
+                clock.advance(CpNoRedirect.resourceTimeout)
+            }
+            if kind == .accept { accepts.add(clock.now()) }
+        }
+        return accepts
+    }
+
+    @Test(arguments: [CpAcceptMode.rightAway, .lastTwoMinutes])
+    func hangingSnoozesNearTheDeadlineEndInAnAcceptBeforeIt(_ mode: CpAcceptMode) async throws {
+        let h = try await RuntimeHarness.auto(acceptMode: mode)
+        defer { h.cleanup() }
+        try await A.set(h) { $0.fullSpeedOnly = true }
+        await A.readShared(h)
+        let deadline = h.clock.now() + 230
+        let times = Self.hangingReReads(h)
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 230,
+                                                                             deviceId: A.shared)))
+        await h.runFor(260)
+        let accepts = times.all
+        #expect(accepts.count == 1, "\(mode)")
+        if let at = accepts.first { #expect(at < deadline, "\(mode): accepted \(deadline.timeIntervalSince(at)) s early") }
+        #expect(h.stub.count(.snooze) == 0)
+        // No snooze try was started with less than the budget left.
+        #expect(!times.tries.isEmpty)
+        for start in times.tries {
+            #expect(deadline.timeIntervalSince(start) >= FullSpeedPolicy.snoozeBudget, "\(mode): a try too late")
+        }
+        #expect(A.alerts(h).contains { $0.contains("Accepted at about 3.3 kW: couldn't snooze") }, "\(A.alerts(h))")
+        #expect(!Self.driveNow(h))
+    }
+
+    @Test(arguments: [CpAcceptMode.rightAway, .lastTwoMinutes])
+    func anOfferWithTooLittleTimeLeftIsAcceptedWithoutASnoozeTry(_ mode: CpAcceptMode) async throws {
+        let h = try await RuntimeHarness.auto(acceptMode: mode)
+        defer { h.cleanup() }
+        try await A.set(h) { $0.fullSpeedOnly = true }
+        await A.readShared(h)
+        h.stub.setDefault(.snoozeDetail, .http(200, body: A.detail(left: 1)))
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(
+            now: h.clock.now(), secondsLeft: Int(FullSpeedPolicy.snoozeBudget) - 10, deviceId: A.shared)))
+        await h.runFor(31)
+        #expect(h.stub.count(.accept) == 1, "\(mode)")
+        #expect(h.stub.count(.snooze) == 0)
+        #expect(h.stub.count(.snoozeDetail) == 1, "the phone view's read only: no snooze try")
+        #expect(A.alerts(h).contains { $0.contains("couldn't snooze") })
+    }
+
+    @Test func theBudgetIsSizedFromTheTimeOutsThePaceAndTheCadence() {
+        #expect(FullSpeedPolicy.snoozeBudget == 5 * (30 + 3) + 5)
+    }
+
+    /// An offer with no deadline: after 60 s of Full speed (or the unsent tries), accept now.
+    @Test func anOfferWithNoDeadlineIsAcceptedWithin60Seconds() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        try await A.set(h) { $0.fullSpeedOnly = true }
+        await A.readShared(h)
+        h.stub.script(.snoozeDetail, [.http(200, body: A.detail(left: 1))])
+        h.stub.setDefault(.snoozeDetail, .offline(.timedOut))
+        let start = h.clock.now()
+        let times = CallTimes(h)
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offerWithoutWindow))
+        await h.runFor(150)
+        let accepts = times.times(.accept)
+        #expect(accepts.count == 1)
+        if let at = accepts.first { #expect(at.timeIntervalSince(start) <= FullSpeedPolicy.noDeadlineLimit + 31) }
+        #expect(!Self.driveNow(h))
+    }
+
+    /// A DataDome or gate hold near the deadline: the snooze re-read and the accept are both
+    /// refused before they leave (one act per hold step, and a lane-3/4 read is refused), so
+    /// nothing reaches ChargePoint and the offer lapses as any offer does in a hold. No new
+    /// behaviour: no Drive now, no note that claims an accept, and no snooze or accept sent.
+    @Test func aHoldNearTheDeadlineSendsNothingAndTellsNoAccept() async throws {
+        let stub = StubChargePoint()
+        let held = HeldFlag()
+        held.on = false
+        let h = try await RuntimeHarness.auto(stub: stub, transport: { request in
+            let kind = StubChargePoint.kind(of: request)
+            if held.on, [.snoozeDetail, .accept, .snooze].contains(kind) { throw GateRefusal.held(until: t0 + 7200) }
+            return try await stub.transport(request)
+        })
+        defer { h.cleanup() }
+        try await A.set(h) { $0.fullSpeedOnly = true }
+        await A.readShared(h)
+        stub.setDefault(.snoozeDetail, .http(200, body: A.detail(left: 1)))
+        stub.onRequest { kind in if kind == .snoozeDetail { held.on = true } }
+        stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 200,
+                                                                           deviceId: A.shared)))
+        await h.runFor(240)
+        #expect(stub.count(.accept) == 0 && stub.count(.snooze) == 0, "nothing left the brain")
+        #expect(!A.alerts(h).contains { $0.contains("Accepted at about") })
+        #expect(!Self.driveNow(h))
+    }
+
     /// The fallback accept's own pre-check: a snooze that did land (ChargePoint's reply was lost)
     /// shows the snooze, so the accept is never sent.
     @Test func theAcceptsPreCheckBlocksWhenTheSnoozeLanded() async throws {
@@ -404,4 +511,20 @@ final class PathBox: @unchecked Sendable {
         get { lock.withLock { value } }
         set { lock.withLock { value = newValue } }
     }
+}
+
+final class CallCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func next() -> Int { lock.withLock { value += 1; return value } }
+}
+
+final class AcceptTimes: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: [Date] = []
+    private var started: [Date] = []
+    func add(_ date: Date) { lock.withLock { kept.append(date) } }
+    func tryStarted(_ date: Date) { lock.withLock { started.append(date) } }
+    var all: [Date] { lock.withLock { kept } }
+    var tries: [Date] { lock.withLock { started } }
 }
