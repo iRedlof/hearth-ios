@@ -68,6 +68,8 @@ struct AutoState: Sendable {
     var snoozes: ForTarget<Int?>?
     /// The offer's notification detail beyond its count (0.3.9: the other port, the site's limit).
     var offerDetail: ForTarget<OfferDetail>?
+    /// The offer whose Full-speed snooze did not land (0.3.9): it is accepted, never snoozed again.
+    var fullSpeedGaveUp: CpObservedIdentity?
     /// The owner's answer with no run, as last kept (owner-answer.json): this process's newest,
     /// used before the file. And whether its last write failed.
     var ownerAnswer: OwnerAnswer?
@@ -104,6 +106,8 @@ struct AutoState: Sendable {
         parkedTarget = nil
         unsent = nil
         snoozes = nil
+        offerDetail = nil
+        fullSpeedGaveUp = nil
         lastSkip = nil
         excludedLapsing = nil
     }

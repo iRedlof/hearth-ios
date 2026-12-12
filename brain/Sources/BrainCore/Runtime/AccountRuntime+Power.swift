@@ -24,9 +24,7 @@ extension AccountRuntime {
     /// The charger's own per-port power: the station detail's, else the map's for that port, else
     /// the map's best.
     func portKw(_ device: Int64, port: Int?) -> Double? {
-        if let known = sharedKnown, known.site == sharedSiteKey, let kw = known.data.entries[String(device)]?.portKw {
-            return kw
-        }
+        if let kw = sharedKnown[String(device)]?.portKw { return kw }
         let ports = stationPorts[device]
         if let port, let powers = ports?.powerKw, powers.indices.contains(port - 1), let kw = powers[port - 1] {
             return kw
@@ -52,8 +50,14 @@ extension AccountRuntime {
         if power.sessionId != sessionId {
             let device = identity.deviceID ?? auto.offerDetail?.target.deviceID
             let offered = auto.offerDetail.flatMap { $0.target.deviceID == device ? $0.value.otherPort : nil }
-            power = PowerTrack(sessionId: sessionId, deviceId: device, otherInUse: offered.map { $0 == .inUse })
+            power = PowerTrack(sessionId: sessionId, deviceId: device, otherInUse: offered.map { $0 == .inUse },
+                               siteMaxCharging: siteMaxCharging)
         }
+        await foldPower(body, readAt: readAt)
+        await keepPowerIfChanged()
+    }
+
+    private func foldPower(_ body: String, readAt: Date) async {
         guard power.lastBody != body else { return }
         power.lastBody = body
         let reading = SessionPower.from(body, readAt: readAt)
@@ -63,7 +67,7 @@ extension AccountRuntime {
             power.startedAt = reading.elapsed.map { readAt - $0 } ?? power.samples.first?.at ?? readAt
         }
         guard let start = power.startedAt else { return }
-        power.moveBy = siteMaxCharging.map { start + TimeInterval($0) }
+        power.moveBy = power.siteMaxCharging.map { start + TimeInterval($0) }
         if power.slowed == nil, let slowed = PowerRules.slowdown(power.samples, start: start) {
             power.slowed = slowed
             await tellSlowed(slowed)
@@ -88,10 +92,26 @@ extension AccountRuntime {
         let now = clock.now()
         guard now >= at, now < moveBy else { return }
         power.moveByTold = true
+        await keepPowerIfChanged()
         let content = cpMoveByAlert(by: ActionAlerts.clockTime(moveBy, in: config.timeZone), charger: sessionCharger)
         await log.info("Charging alert: \(content.title)")
         guard cpAlertAllowed(.doneCharging, prefs: settings.alerts.cpPrefs) else { return }
         await pushAlert(.doneCharging, content)
+    }
+
+    /// The session ended (a reading with no session): nothing of it is kept or woken for.
+    func endPowerIfNoSession(_ identity: CpObservedIdentity) async {
+        guard identity.sessionID == nil, power.sessionId != nil else { return }
+        power = PowerTrack()
+        await keepPowerIfChanged()
+    }
+
+    /// Saves what a restart must keep of the session (power.json) when it changed.
+    func keepPowerIfChanged() async {
+        let kept = power.kept
+        guard kept != powerKeptOnDisk else { return }
+        powerKeptOnDisk = kept
+        await savePower()
     }
 
     private var sessionCharger: String {
@@ -101,18 +121,19 @@ extension AccountRuntime {
 
     /// Rule 1's measurement, once per session: a 2-port charger at the saved site, not flagged by
     /// ChargePoint (its detail said false, or was not read), that ran at 2.5–4.0 kW for 10 minutes
-    /// within the session's first hour, while its other port was in use when that is known.
+    /// within the session's first hour, while its other port was KNOWN in use (ruling F-38: unknown
+    /// does not count). Kept as this account's own (`measuredChargers`), never shared.
     private func measureShared(start: Date, at now: Date) async {
-        guard !power.measuredDone, let device = power.deviceId, let site = sharedSiteKey,
+        guard !power.measuredDone, let device = power.deviceId,
               settings.location?.deviceIds.contains(device) == true else { return }
         if now > start + PowerRules.measuredWithin + PowerRules.measuredFor { power.measuredDone = true }
-        let entry = sharedKnown.flatMap { $0.site == site ? $0.data.entries[String(device)] : nil }
+        let entry = sharedKnown[String(device)]
         let ports = entry?.portCount ?? stationPorts[device]?.count
-        guard ports == 2, entry?.sharedPower != true, entry?.reducedPower != true, power.otherInUse != false,
+        guard ports == 2, entry?.sharedPower != true, entry?.reducedPower != true, power.otherInUse == true,
               let kw = PowerRules.measured(power.samples, start: start) else { return }
         power.measuredDone = true
-        await context.stationInfo.measured(site: site, id: device, kw: kw, at: now)
-        await refreshSharedKnown(site)
+        measuredChargers[String(device)] = MeasuredShared(at: now, kw: kw)
+        await saveMeasured(at: now)
         await log.info("Charger \(device) measured as shared: the session ran at \(cpKwText(kw)) kW")
     }
 

@@ -20,8 +20,15 @@ enum StationInfoPolicy {
     static func backoff(stops: Int) -> TimeInterval {
         [3600, 7200, 14400][min(max(stops, 1), 3) - 1]
     }
-    /// A charger whose read failed otherwise (5xx, timeout) is tried again after this.
-    static let failedRetry: TimeInterval = 3600
+    /// A charger whose read failed otherwise (404, 5xx, a bad reply) waits 1, 2, 4 h … and at
+    /// most a week before it is tried again: never at every restart.
+    static func failedRetry(failures: Int) -> TimeInterval {
+        min(3600 * pow(2, Double(max(failures, 1) - 1)), ttl)
+    }
+    /// A charger no account's place has named this long is dropped from the cache.
+    static let forgetAfter: TimeInterval = 30 * 24 * 3600
+    /// A session's measurement is kept this long.
+    static let measuredLifetime: TimeInterval = 90 * 24 * 3600
     /// Opening the Excluded chargers page wants the badges for this long (reads while it is open).
     static let pageWants: TimeInterval = 30 * 60
     static let callName = StoreVocabulary.stationInfo
@@ -89,24 +96,30 @@ struct StationInfoReply: Decodable, Equatable {
     }
 }
 
-/// The station details of every saved site, shared by every account of this brain (it is public
-/// data): one per charger, for `StationInfoPolicy.ttl`, plus the chargers a session measured as
-/// shared. Kept in `station-info.json` at the data root (0600), with the back-off, so a restart
-/// neither re-reads the site nor forgets a stop. A file that cannot be read starts empty: it is a
-/// cache, and the reads that refill it are paced.
+/// ChargePoint's station details, by charger, shared by every account of this brain (they are
+/// public configuration: only the `sharedPower` / `reducedPower` flags and the port power). A
+/// session's own measurement is never kept here: it is the account's (`MeasuredChargers`).
+///
+/// Kept in `station-info.json` at the data root (0600), with the back-offs, so a restart neither
+/// re-reads a charger nor forgets a stop or a failing charger. Keyed by charger, so another
+/// account's place, or a changed charger list, reads only the chargers missing or expired. A
+/// charger no account's place has named for `StationInfoPolicy.forgetAfter` is dropped. A file
+/// that cannot be read starts empty: it is a cache, and the reads that refill it are paced.
 public actor StationInfoBook {
-    struct Site: Codable, Sendable, Equatable {
-        var entries: [String: StationInfoEntry] = [:]
-        var measured: [String: MeasuredShared] = [:]
-        /// The place changed to this site then: entries read before are due again.
-        var staleBefore: Date?
+    struct Failure: Codable, Sendable, Equatable {
+        /// Failed reads in a row, and the last one's time.
+        let count: Int
+        let at: Date
     }
 
     struct Kept: Codable, Sendable, Equatable {
-        static let currentVersion = 1
+        static let currentVersion = 2
         var version = currentVersion
-        var sites: [String: Site] = [:]
-        /// 401/403/bot checks in a row, and the last one's time (the back-off).
+        var entries: [String: StationInfoEntry] = [:]
+        /// When an account's place last named the charger (for `forgetAfter`).
+        var seen: [String: Date] = [:]
+        var failures: [String: Failure] = [:]
+        /// 401/403/bot checks in a row, and the last one's time (the brain-wide back-off).
         var stops = 0
         var stoppedAt: Date?
     }
@@ -116,7 +129,8 @@ public actor StationInfoBook {
         case read(StationInfoEntry)
         /// 401, 403 or a bot check: every read stops for the back-off.
         case stopped
-        /// Any other failure: this charger waits `failedRetry`.
+        /// Any other failure (404, 5xx, a reply that is not a station detail): this charger
+        /// waits its own back-off (`StationInfoPolicy.failedRetry`).
         case failed
         /// It never left (the gate's hold, a pause, a shutdown): no back-off; only the pace is spent,
         /// so a long hold is tried again every 30 s at most, never in a tight loop.
@@ -128,12 +142,11 @@ public actor StationInfoBook {
     private var kept: Kept
     private var lastCallAt: Date?
     private var inFlight = false
-    private var failedAt: [String: Date] = [:]
-    /// Why the last write of station-info.json failed (its errno only), until one succeeds; the
+    /// Why the last write of station-info.json failed (its type only), until one succeeds; the
     /// cache keeps working from memory meanwhile, and the runtime logs it.
     private(set) var saveFailure: String?
 
-    /// `url` nil: memory only (tests).
+    /// `url` nil: memory only.
     public init(url: URL? = nil) {
         self.init(url: url, directorySync: OwnerOnlyFile.systemDirectorySync)
     }
@@ -141,7 +154,7 @@ public actor StationInfoBook {
     init(url: URL?, directorySync: @escaping OwnerOnlyFile.DirectorySync) {
         self.url = url
         self.directorySync = directorySync
-        // `try?`: a missing or unreadable cache starts empty (see the type's note).
+        // `try?`: a missing, unreadable or older cache starts empty (see the type's note).
         let data = url.flatMap { try? OwnerOnlyFile.read($0) }
         let decoded = data.flatMap { try? JSONDecoder().decode(Kept.self, from: $0) }
         kept = decoded?.version == Kept.currentVersion ? decoded ?? Kept() : Kept()
@@ -149,60 +162,58 @@ public actor StationInfoBook {
 
     // MARK: - Reads
 
-    /// The next charger of `site` to read at `now`, claimed (the caller must `finish` it), or nil
-    /// when none is due, the pace or the back-off holds, or another read is in flight.
-    func claim(site: String, ids: [Int64], at now: Date) -> Int64? {
-        guard !inFlight, mayCall(at: now), let id = due(site: site, ids: ids, at: now).first else { return nil }
+    /// The next of `ids` to read at `now`, claimed (the caller must `finish` it), or nil when none
+    /// is due, the pace or the back-off holds, or another read is in flight.
+    func claim(ids: [Int64], at now: Date) -> Int64? {
+        noteSeen(ids, at: now)
+        guard !inFlight, mayCall(at: now), let id = due(ids, at: now).first else { return nil }
         inFlight = true
         lastCallAt = now
         return id
     }
 
-    /// When a read of `site` may next be made; nil when none of its chargers is due.
-    func nextCallAt(site: String, ids: [Int64], at now: Date) -> Date? {
-        guard !due(site: site, ids: ids, at: now).isEmpty else { return nil }
-        var at = lastCallAt.map { $0 + StationInfoPolicy.spacing } ?? now
+    /// When a read of one of `ids` may next be made; nil when none is due before its own time.
+    func nextCallAt(ids: [Int64], at now: Date) -> Date? {
+        var earliest: Date?
+        for id in ids {
+            let at = dueAt(String(id), at: now)
+            earliest = min(earliest ?? at, at)
+        }
+        guard var at = earliest else { return nil }
+        if let last = lastCallAt { at = max(at, last + StationInfoPolicy.spacing) }
         if let until = backoffUntil { at = max(at, until) }
         return max(at, now)
     }
 
-    func finish(site: String, id: Int64, _ result: Result, at now: Date) {
+    func finish(id: Int64, _ result: Result, at now: Date) {
         inFlight = false
         let key = String(id)
         switch result {
         case .read(let entry):
-            failedAt[key] = nil
-            kept.sites[site, default: Site()].entries[key] = entry
+            kept.failures[key] = nil
+            kept.entries[key] = entry
             kept.stops = 0
             kept.stoppedAt = nil
         case .stopped:
             kept.stops += 1
             kept.stoppedAt = now
         case .failed:
-            failedAt[key] = now
-            return
+            kept.failures[key] = Failure(count: (kept.failures[key]?.count ?? 0) + 1, at: now)
         case .notSent:
             return
         }
-        save()
+        save(at: now)
     }
 
-    /// The owner saved `site` as the place: its chargers are read again.
-    func placeChanged(to site: String, at now: Date) {
-        kept.sites[site, default: Site()].staleBefore = now
-        save()
+    /// The details known of `ids` (by charger id as text), marking them seen.
+    func entries(_ ids: [Int64], at now: Date) -> [String: StationInfoEntry] {
+        noteSeen(ids, at: now)
+        var found: [String: StationInfoEntry] = [:]
+        for id in ids { found[String(id)] = kept.entries[String(id)] }
+        return found
     }
 
-    /// A session measured `id` at about half power (`SharedMeasure`).
-    func measured(site: String, id: Int64, kw: Double, at now: Date) {
-        kept.sites[site, default: Site()].measured[String(id)] = MeasuredShared(at: now, kw: kw)
-        save()
-    }
-
-    /// What is known of `site`'s chargers.
-    func site(_ site: String) -> Site { kept.sites[site] ?? Site() }
-
-    /// Whether the back-off holds at `now`.
+    /// Whether the brain-wide back-off holds at `now`.
     func stopped(at now: Date) -> Bool { backoffUntil.map { now < $0 } ?? false }
 
     // MARK: - Private
@@ -219,26 +230,51 @@ public actor StationInfoBook {
         return true
     }
 
-    private func due(site: String, ids: [Int64], at now: Date) -> [Int64] {
-        let known = kept.sites[site] ?? Site()
-        return ids.filter { id in
+    /// When `key` is next due: now when never read, else at its entry's expiry, or after its own
+    /// failure back-off, whichever is later.
+    private func dueAt(_ key: String, at now: Date) -> Date {
+        var at = kept.entries[key].map { $0.readAt > now ? now : $0.readAt + StationInfoPolicy.ttl } ?? now
+        if let failure = kept.failures[key] {
+            at = max(at, failure.at > now ? now : failure.at + StationInfoPolicy.failedRetry(failures: failure.count))
+        }
+        return at
+    }
+
+    private func due(_ ids: [Int64], at now: Date) -> [Int64] {
+        ids.filter { dueAt(String($0), at: now) <= now }
+    }
+
+    /// Marks `ids` as named by a place now (in memory; written with the next change, at most a
+    /// day late, which `forgetAfter` allows for).
+    private func noteSeen(_ ids: [Int64], at now: Date) {
+        for id in ids {
             let key = String(id)
-            if let failed = failedAt[key], now >= failed, now.timeIntervalSince(failed) < StationInfoPolicy.failedRetry {
-                return false
-            }
-            guard let entry = known.entries[key] else { return true }
-            if let stale = known.staleBefore, entry.readAt < stale { return true }
-            return now < entry.readAt || now.timeIntervalSince(entry.readAt) >= StationInfoPolicy.ttl
+            if let last = kept.seen[key], now >= last, now.timeIntervalSince(last) < 86400 { continue }
+            kept.seen[key] = now
         }
     }
 
-    private func save() {
+    private func save(at now: Date) {
+        prune(at: now)
         guard let url else { return }
         do {
             _ = try OwnerOnlyFile.write(try JSONEncoder().encode(kept), to: url, directorySync: directorySync)
             saveFailure = nil
         } catch {
             saveFailure = "\(type(of: error))"
+        }
+    }
+
+    /// Drops every charger no place has named for `forgetAfter`.
+    private func prune(at now: Date) {
+        let cutoff = now - StationInfoPolicy.forgetAfter
+        let stale = Set(kept.seen.filter { $0.value < cutoff }.map(\.key))
+        let known = Set(kept.entries.keys).union(kept.failures.keys)
+        let unseen = known.filter { kept.seen[$0] == nil }
+        for key in stale.union(unseen) {
+            kept.entries[key] = nil
+            kept.failures[key] = nil
+            kept.seen[key] = nil
         }
     }
 }

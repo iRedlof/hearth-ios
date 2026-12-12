@@ -18,8 +18,9 @@ struct APIHarness {
 
     static func make(saved: CpCredentials? = StubAccount.credentials, commandCapacity: Int = 8,
                      stub: StubChargePoint = StubChargePoint(),
-                     keptFiles: KeptFileOps? = nil) async throws -> APIHarness {
-        let runtime = try await RuntimeHarness.make(saved: saved, stub: stub, keptFiles: keptFiles)
+                     keptFiles: KeptFileOps? = nil, stationInfo: StationInfoBook? = nil) async throws -> APIHarness {
+        let runtime = try await RuntimeHarness.make(saved: saved, stub: stub, keptFiles: keptFiles,
+                                                    stationInfo: stationInfo)
         await runtime.secrets.add(credentials: [apiSecret])
         return try await over(runtime, commandCapacity: commandCapacity)
     }

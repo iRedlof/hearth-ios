@@ -140,7 +140,7 @@ extension AccountRuntime {
     /// With `wanting`, the page is open: station details are read for its badges (0.3.9).
     public func locationStations(wanting: Bool = false) async -> LocationStations? {
         guard let location = settings.location else { return nil }
-        if let site = sharedSiteKey { await refreshSharedKnown(site) }
+        await refreshSharedKnown()
         if wanting { wantStationInfo(at: clock.now()) }
         var view = LocationStations.build(location, read: phone.stations.lastGood(location), ports: stationPorts,
                                           excluded: settings.excludedChargers)

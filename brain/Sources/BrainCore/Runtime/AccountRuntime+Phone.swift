@@ -58,6 +58,7 @@ extension AccountRuntime {
         if !placeSkipped { phone.inline = inline }
         var replies = BrainPhone.Replies(inline: placeSkipped ? phone.inline : inline)
         replies.allowance = await allowanceReply(initial)
+        await endPowerIfNoSession(initial.identity)
         if let id = initial.identity.sessionID {
             replies.charging = await chargingReply(id, at: now)
             if let charging = replies.charging {

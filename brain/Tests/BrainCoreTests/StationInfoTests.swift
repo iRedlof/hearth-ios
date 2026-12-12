@@ -74,8 +74,8 @@ import Testing
         defer { h.cleanup() }
         await h.runFor(65)
         #expect(h.stub.count(.stationInfo) == 2)
-        let book = await h.runtime.context.stationInfo.site(OfferedLocation(location: BrainActionsTests.location).id)
-        let kept = String(decoding: try JSONEncoder().encode(book), as: UTF8.self)
+        let kept = (try? String(contentsOf: h.file("station-info.json"), encoding: .utf8)) ?? ""
+        #expect(kept.contains("sharedPower"), "the cache was written")
         let rows = try await h.store.requests(filter: "all", limit: 500)
         let everything = kept + h.logs.lines.joined() + rows.map { "\($0)" }.joined()
         for secret in ["SECRET-DRIVER", "Alice", "SECRET-HOST", "SECRET-STREET", "lastChargedVehicles"] {
@@ -87,54 +87,93 @@ import Testing
 
     @Test func readsArePacedThirtySecondsApartBrainWide() async {
         let book = StationInfoBook()
-        let first = await book.claim(site: Self.site, ids: [1, 2], at: t0)
+        let first = await book.claim(ids: [1, 2], at: t0)
         #expect(first == 1)
-        await book.finish(site: Self.site, id: 1, .read(Self.entry(at: t0)), at: t0)
-        #expect(await book.claim(site: Self.site, ids: [1, 2], at: t0 + 29) == nil, "the pace holds")
-        #expect(await book.claim(site: "loc-0000000000000002", ids: [3], at: t0 + 29) == nil, "for every site")
-        #expect(await book.claim(site: Self.site, ids: [1, 2], at: t0 + 30) == 2)
-        await book.finish(site: Self.site, id: 2, .read(Self.entry(at: t0 + 30)), at: t0 + 30)
-        #expect(await book.claim(site: Self.site, ids: [1, 2], at: t0 + 3600) == nil, "both cached")
-        #expect(await book.nextCallAt(site: Self.site, ids: [1, 2], at: t0 + 3600) == nil)
+        await book.finish(id: 1, .read(Self.entry(at: t0)), at: t0)
+        #expect(await book.claim(ids: [1, 2], at: t0 + 29) == nil, "the pace holds")
+        #expect(await book.claim(ids: [3], at: t0 + 29) == nil, "for every charger and account")
+        #expect(await book.claim(ids: [1, 2], at: t0 + 30) == 2)
+        await book.finish(id: 2, .read(Self.entry(at: t0 + 30)), at: t0 + 30)
+        #expect(await book.claim(ids: [1, 2], at: t0 + 3600) == nil, "both cached")
+        #expect(await book.nextCallAt(ids: [1, 2], at: t0 + 3600) == t0 + StationInfoPolicy.ttl, "a week after the first")
     }
 
     @Test func anEntryIsReadAgainAfterSevenDays() async {
         let book = StationInfoBook()
-        _ = await book.claim(site: Self.site, ids: [1], at: t0)
-        await book.finish(site: Self.site, id: 1, .read(Self.entry(at: t0)), at: t0)
-        #expect(await book.claim(site: Self.site, ids: [1], at: t0 + 7 * 86400 - 1) == nil)
-        #expect(await book.claim(site: Self.site, ids: [1], at: t0 + 7 * 86400) == 1)
+        _ = await book.claim(ids: [1], at: t0)
+        await book.finish(id: 1, .read(Self.entry(at: t0)), at: t0)
+        #expect(await book.claim(ids: [1], at: t0 + 7 * 86400 - 1) == nil)
+        #expect(await book.claim(ids: [1], at: t0 + 7 * 86400) == 1)
     }
 
-    @Test func aNewPlaceIsReadAgain() async {
+    /// Keyed by charger: another account's place, or a changed charger list, reads only the
+    /// chargers missing or expired.
+    @Test func anotherPlaceReadsOnlyTheChargersNotKnown() async {
         let book = StationInfoBook()
-        _ = await book.claim(site: Self.site, ids: [1], at: t0)
-        await book.finish(site: Self.site, id: 1, .read(Self.entry(at: t0)), at: t0)
-        await book.placeChanged(to: Self.site, at: t0 + 60)
-        #expect(await book.claim(site: Self.site, ids: [1], at: t0 + 60) == 1)
+        _ = await book.claim(ids: [1], at: t0)
+        await book.finish(id: 1, .read(Self.entry(at: t0)), at: t0)
+        #expect(await book.claim(ids: [1, 2], at: t0 + 60) == 2)
+        await book.finish(id: 2, .read(Self.entry(at: t0 + 60)), at: t0 + 60)
+        #expect(await book.claim(ids: [2, 1], at: t0 + 120) == nil)
+    }
+
+    /// A 404, a 5xx or a reply that is not a station detail: that charger waits 1, 2, 4 h … at most
+    /// a week, across a restart; the others go on.
+    @Test func aFailingChargerBacksOffOnItsOwnAcrossARestart() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("si-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("station-info.json")
+        var book = StationInfoBook(url: url)
+        var now = t0
+        for (round, hours) in [1.0, 2.0, 4.0, 8.0].enumerated() {
+            let other = Int64(100 + round)
+            #expect(await book.claim(ids: [1], at: now) == 1)
+            await book.finish(id: 1, .failed, at: now)
+            book = StationInfoBook(url: url) // a restart: no immediate call
+            #expect(await book.claim(ids: [1], at: now + hours * 3600 - 1) == nil, "\(hours) h")
+            #expect(await book.claim(ids: [other], at: now + 31) == other, "another charger is not held")
+            await book.finish(id: other, .read(Self.entry(at: now + 31)), at: now + 31)
+            now += hours * 3600
+        }
+        #expect(StationInfoPolicy.failedRetry(failures: 20) == StationInfoPolicy.ttl, "at most a week")
+        #expect(await book.claim(ids: [1], at: now) == 1)
+        await book.finish(id: 1, .read(Self.entry(at: now)), at: now)
+        #expect(await book.nextCallAt(ids: [1], at: now + 60) == now + StationInfoPolicy.ttl, "a good read resets it")
+    }
+
+    @Test func aChargerNoPlaceNamesFor30DaysIsDropped() async {
+        let book = StationInfoBook()
+        _ = await book.claim(ids: [1], at: t0)
+        await book.finish(id: 1, .read(Self.entry(at: t0)), at: t0)
+        // Only charger 2 is named from now on; a save 31 days later drops charger 1.
+        let later = t0 + 31 * 86400
+        _ = await book.claim(ids: [2], at: later)
+        await book.finish(id: 2, .read(Self.entry(at: later)), at: later)
+        #expect(await book.entries([1, 2], at: later + 1).keys.sorted() == ["2"])
     }
 
     @Test func aRefusalStopsEveryReadForOneTwoThenFourHours() async {
         let book = StationInfoBook()
         var now = t0
         for hours in [1.0, 2.0, 4.0, 4.0] {
-            let id = await book.claim(site: Self.site, ids: [1], at: now)
+            let id = await book.claim(ids: [1], at: now)
             #expect(id == 1)
-            await book.finish(site: Self.site, id: 1, .stopped, at: now)
-            #expect(await book.claim(site: Self.site, ids: [1], at: now + hours * 3600 - 1) == nil, "\(hours) h")
+            await book.finish(id: 1, .stopped, at: now)
+            #expect(await book.claim(ids: [1], at: now + hours * 3600 - 1) == nil, "\(hours) h")
             now += hours * 3600
         }
-        #expect(await book.claim(site: Self.site, ids: [1], at: now) == 1)
-        await book.finish(site: Self.site, id: 1, .read(Self.entry(at: now)), at: now)
+        #expect(await book.claim(ids: [1], at: now) == 1)
+        await book.finish(id: 1, .read(Self.entry(at: now)), at: now)
         #expect(await book.stopped(at: now) == false, "a good reply resets the back-off")
     }
 
     @Test func aCallThatNeverLeftChangesNothing() async {
         let book = StationInfoBook()
-        _ = await book.claim(site: Self.site, ids: [1], at: t0)
-        await book.finish(site: Self.site, id: 1, .notSent, at: t0)
-        #expect(await book.claim(site: Self.site, ids: [1], at: t0 + 1) == nil, "the pace is spent")
-        #expect(await book.claim(site: Self.site, ids: [1], at: t0 + 30) == 1, "but no back-off")
+        _ = await book.claim(ids: [1], at: t0)
+        await book.finish(id: 1, .notSent, at: t0)
+        #expect(await book.claim(ids: [1], at: t0 + 1) == nil, "the pace is spent")
+        #expect(await book.claim(ids: [1], at: t0 + 30) == 1, "but no back-off")
         #expect(await book.stopped(at: t0 + 1) == false)
     }
 
@@ -144,11 +183,11 @@ import Testing
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent("station-info.json")
         let book = StationInfoBook(url: url)
-        _ = await book.claim(site: Self.site, ids: [1], at: t0)
-        await book.finish(site: Self.site, id: 1, .read(Self.entry(at: t0)), at: t0)
+        _ = await book.claim(ids: [1], at: t0)
+        await book.finish(id: 1, .read(Self.entry(at: t0)), at: t0)
         let again = StationInfoBook(url: url)
-        #expect(await again.claim(site: Self.site, ids: [1], at: t0 + 60) == nil)
-        #expect(await again.site(Self.site).entries["1"]?.sharedPower == true)
+        #expect(await again.claim(ids: [1], at: t0 + 60) == nil)
+        #expect(await again.entries([1], at: t0 + 60)["1"]?.sharedPower == true)
     }
 
     static func entry(at date: Date, shared: Bool = true) -> StationInfoEntry {

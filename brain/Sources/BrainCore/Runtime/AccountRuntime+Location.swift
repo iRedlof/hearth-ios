@@ -248,11 +248,8 @@ extension AccountRuntime {
             await finishEntry(requestId, ok: false, label: "Failed", note: Self.refusalNote(error))
             throw error
         }
-        if saved.old.location != saved.new.location, let site = sharedSiteKey {
-            // A new place: its chargers' station details are read again (rule 2).
-            await context.stationInfo.placeChanged(to: site, at: clock.now())
-            await refreshSharedKnown(site)
-        }
+        // A new place: only its chargers missing from the cache, or expired, are read.
+        if saved.old.location != saved.new.location { await refreshSharedKnown() }
         if saved.new.avoidShared, !saved.old.avoidShared { wakeEarly() }
         let note = Self.settingsNote(old: saved.old, new: saved.new)
         await log.info("Settings from \(source.title): \(note)")

@@ -18,23 +18,24 @@ import HearthCore
 extension AccountRuntime {
     // MARK: - What is known
 
-    /// The saved site's id in the book (`OfferedLocation.id`); nil with no location.
-    var sharedSiteKey: String? { settings.location.map { OfferedLocation(location: $0).id } }
+    /// This account's own measurement of `id`, while it is younger than 90 days.
+    func measurement(_ id: Int64, at now: Date) -> MeasuredShared? {
+        guard let kept = measuredChargers[String(id)], now >= kept.at,
+              now.timeIntervalSince(kept.at) < StationInfoPolicy.measuredLifetime else { return nil }
+        return kept
+    }
 
-    /// The shared status of `id` at the saved site (rule 1), from this runtime's copy of the book.
+    /// The shared status of `id` (rule 1): ChargePoint's flags from the brain-wide book (this
+    /// runtime's copy, `sharedKnown`), and only this account's own measurement.
     func sharedPower(_ id: Int64) -> SharedPower? {
-        guard let known = sharedKnown, known.site == sharedSiteKey else { return nil }
-        let key = String(id)
-        return SharedStatus.of(info: known.data.entries[key], measured: known.data.measured[key],
-                               mapPortKw: stationPorts[id]?.maxPowerKw)
+        SharedStatus.of(info: sharedKnown[String(id)], measured: measurement(id, at: clock.now()),
+                        mapPortKw: stationPorts[id]?.maxPowerKw)
     }
 
     /// True: shared; false: known not shared; nil: not known.
     func sharedKnownState(_ id: Int64) -> Bool? {
         if sharedPower(id) != nil { return true }
-        guard let known = sharedKnown, known.site == sharedSiteKey else { return nil }
-        let key = String(id)
-        return SharedStatus.knownNotShared(info: known.data.entries[key], measured: known.data.measured[key])
+        return SharedStatus.knownNotShared(info: sharedKnown[String(id)], measured: measurement(id, at: clock.now()))
             ? false : nil
     }
 
@@ -50,17 +51,23 @@ extension AccountRuntime {
     }
 
     /// The location a join names: the saved one less the effective excluded; nil with none saved,
-    /// or with every charger excluded (the join is refused, `ActionNotes.allExcluded`).
-    func joinLocation() -> CpLocation? {
+    /// or with every charger excluded (the join is refused, `ActionNotes.allExcluded`). The copy of
+    /// the book is brought up to date first (a join right after a restart leaves them out too).
+    func joinLocation() async -> CpLocation? {
+        await refreshSharedKnown()
+        return joinLocationNow()
+    }
+
+    /// The same from this runtime's copy as it is (no suspension).
+    func joinLocationNow() -> CpLocation? {
         settings.location.flatMap { ExcludedChargersPolicy.joinLocation($0, excluding: effectiveExcluded()) }
     }
 
     /// The settings' view of the site's shared chargers (`SharedSiteView`).
     func sharedSiteView() -> SharedSiteView {
         let shared = sharedChargers()
-        let here = Set(settings.location?.deviceIds ?? [])
-        let entries = sharedKnown.flatMap { $0.site == sharedSiteKey ? $0.data.entries : nil } ?? [:]
-        let read = entries.filter { Int64($0.key).map(here.contains) ?? false }
+        let here = Set((settings.location?.deviceIds ?? []).map(String.init))
+        let read = sharedKnown.filter { here.contains($0.key) }
         return SharedSiteView(autoExcluded: SharedChargersPolicy.autoExcluded(settings, shared: shared),
                               read: read.count,
                               checkedAt: read.values.map(\.readAt).max(),
@@ -79,36 +86,106 @@ extension AccountRuntime {
         return settings.avoidShared || (stationInfoPageUntil.map { now < $0 } ?? false)
     }
 
+    /// This runtime's copy of the book for the saved site's chargers: from the saved cache at
+    /// boot, at the start of every step (before Auto decides), and before a join.
+    func refreshSharedKnown() async {
+        guard let ids = settings.location?.deviceIds else {
+            sharedKnown = [:]
+            return
+        }
+        sharedKnown = await context.stationInfo.entries(ids, at: clock.now())
+    }
+
     // MARK: - The read
 
-    /// Brings this runtime's copy of the book up to date, then reads one due charger when wanted
-    /// and allowed. Sets `stationInfoNextAt` for the loop's wake.
+    /// Reads one due charger of the saved site when wanted and allowed. Sets `stationInfoNextAt`
+    /// for the loop's wake.
     func readStationInfoIfDue() async {
-        guard let site = sharedSiteKey, let location = settings.location else {
+        guard let location = settings.location else {
             stationInfoNextAt = nil
             return
         }
         let book = context.stationInfo
         let now = clock.now()
-        await refreshSharedKnown(site)
         guard stationInfoWanted(at: now), !publicMap.backingOff(at: now) else {
             stationInfoNextAt = nil
             return
         }
-        if let id = await book.claim(site: site, ids: location.deviceIds, at: now) {
+        if let id = await book.claim(ids: location.deviceIds, at: now) {
             let result = await CpLane.working(.background) { await callStationInfo(id) }
-            await book.finish(site: site, id: id, result, at: clock.now())
-            await refreshSharedKnown(site)
+            await book.finish(id: id, result, at: clock.now())
+            await refreshSharedKnown()
             if let failure = await book.saveFailure, failure != stationInfoSaveLogged {
                 stationInfoSaveLogged = failure
                 await log.warning("station-info.json could not be saved (\(failure)); the cache is kept in memory")
             }
         }
-        stationInfoNextAt = await book.nextCallAt(site: site, ids: location.deviceIds, at: clock.now())
+        stationInfoNextAt = await book.nextCallAt(ids: location.deviceIds, at: clock.now())
     }
 
-    func refreshSharedKnown(_ site: String) async {
-        sharedKnown = (site, await context.stationInfo.site(site))
+    // MARK: - The account's own files
+
+    /// The account's measured chargers and its session's told alerts, at boot. A file that cannot
+    /// be read is logged and starts empty (a measurement is only a hint; an alert told twice is
+    /// the worst that follows, and the session's own state is read again).
+    func loadSharedFiles() async {
+        if let data = await readKept(paths.measuredChargers, "measured-chargers.json") {
+            do {
+                measuredChargers = try JSONDecoder().decode(MeasuredChargers.self, from: data).byCharger
+            } catch {
+                await log.warning("measured-chargers.json could not be read (\(type(of: error))); starting with none")
+            }
+        }
+        if let data = await readKept(paths.power, "power.json") {
+            do {
+                let kept = try JSONDecoder().decode(PowerKept.self, from: data)
+                power = PowerTrack(kept: kept)
+                powerKeptOnDisk = kept
+                siteMaxCharging = kept.siteMaxCharging
+            } catch {
+                await log.warning("power.json could not be read (\(type(of: error))); the session starts afresh")
+            }
+        }
+        await refreshSharedKnown()
+    }
+
+    private func readKept(_ url: URL, _ name: String) async -> Data? {
+        do {
+            return try OwnerOnlyFile.read(url)
+        } catch {
+            await log.warning("\(name) could not be read (\(type(of: error)))")
+            return nil
+        }
+    }
+
+    /// Saves this account's measurements (90 days at most).
+    func saveMeasured(at now: Date) async {
+        measuredChargers = measuredChargers.filter {
+            now >= $0.value.at && now.timeIntervalSince($0.value.at) < StationInfoPolicy.measuredLifetime
+        }
+        await writeKept(MeasuredChargers(byCharger: measuredChargers), to: paths.measuredChargers,
+                        "measured-chargers.json")
+    }
+
+    /// Saves the session's told alerts (`PowerKept`); none kept with no session.
+    func savePower() async {
+        guard let kept = power.kept else {
+            do {
+                _ = try OwnerOnlyFile.remove(paths.power, directorySync: config.directorySync)
+            } catch {
+                await log.warning("power.json could not be removed (\(type(of: error)))")
+            }
+            return
+        }
+        await writeKept(kept, to: paths.power, "power.json")
+    }
+
+    private func writeKept<Value: Encodable>(_ value: Value, to url: URL, _ name: String) async {
+        do {
+            _ = try OwnerOnlyFile.write(try JSONEncoder().encode(value), to: url, directorySync: config.directorySync)
+        } catch {
+            await log.warning("\(name) could not be saved (\(type(of: error))); kept in memory")
+        }
     }
 
     /// One station-detail call (anonymous: the request sets no cookie, and the reply's are not

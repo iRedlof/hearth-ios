@@ -191,7 +191,10 @@ public actor AccountRuntime {
     var widgetMoment: WidgetMoment?
     /// This runtime's copy of the station-detail book for the saved site (0.3.9), refreshed each
     /// step: the views read it without waiting on the shared book.
-    var sharedKnown: (site: String, data: StationInfoBook.Site)?
+    var sharedKnown: [String: StationInfoEntry] = [:]
+    /// The chargers this account's own sessions measured as shared (measured-chargers.json):
+    /// never another account's.
+    var measuredChargers: [String: MeasuredShared] = [:]
     /// The Excluded chargers page wants the badges until then (`wantStationInfo`).
     var stationInfoPageUntil: Date?
     /// When the next station-detail read may go, while one is due and wanted (the loop wakes then).
@@ -203,6 +206,8 @@ public actor AccountRuntime {
     /// The site's longest charge (`PortQueueConfigMaxChargingTime`, seconds), as an offer's detail
     /// last named it; nil until one has.
     var siteMaxCharging: Int?
+    /// What power.json holds now (it is written only when this changes).
+    var powerKeptOnDisk: PowerKept?
 
     private var gate = FIFOGate()
     /// Every settings.json / run.json change, one at a time in call order
@@ -293,6 +298,8 @@ public actor AccountRuntime {
             await pruneIfDue()
             return nextWake()
         }
+        // ChargePoint's shared flags from the saved cache, before anything decides (Auto, a join).
+        await refreshSharedKnown()
         if reconcileAfterPause {
             reconcileAfterPause = false
             await reconcile(at: now)
@@ -374,8 +381,12 @@ public actor AccountRuntime {
         }
         // A station-detail read that is due and wanted (paced, `StationInfoPolicy`).
         if calling, let next = stationInfoNextAt { due.append(next) }
-        // The move-by alert's time (15 min before the site's limit), while charging.
-        if calling, let alertAt = power.moveByAlertAt, !power.moveByTold { due.append(alertAt) }
+        // The move-by alert's time (15 min before the site's limit), while it is to come and the
+        // session is live: never a time already past (that would wake the loop every second).
+        if calling, let alertAt = power.moveByAlertAt, !power.moveByTold, alertAt > now,
+           phone.evidence?.reading.observation.provider.charging?.sessionId == power.sessionId {
+            due.append(alertAt)
+        }
         // A snooze's end: the widgets and the Live Activity are told the account is back in line.
         if let end = snoozeEnd() { due.append(end) }
         // A phone run still waiting for the phone's own Live Activity: woken at the grace's end,

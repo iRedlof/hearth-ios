@@ -1,0 +1,239 @@
+import Foundation
+import HearthCore
+import Hummingbird
+import HummingbirdTesting
+import Testing
+@testable import BrainCore
+
+/// PR #174's review round (0.3.9): a restart never forgets the shared chargers, a Full-speed snooze
+/// that did not land never costs the place, charging alerts are told once across a restart, no
+/// 1 Hz loop after a session, and a measurement stays with the account that made it.
+@Suite struct AvoidSharedFixTests {
+    typealias A = AvoidSharedTests
+    typealias P = PowerTrackTests
+
+    static func driveNow(_ h: RuntimeHarness) -> Bool { h.logs.lines.contains { $0.contains("Drive now") } }
+
+    // MARK: - 1. After a restart
+
+    @Test func aRestartMidOfferNeverAcceptsAnAutoExcludedOffer() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        try await A.set(h) { $0.avoidShared = true }
+        StationInfoTests.answer(h.stub, shared: [A.shared])
+        await h.runFor(65)
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 600,
+                                                                             deviceId: A.shared)))
+        let again = try await h.restarted()
+        await again.runFor(90)
+        #expect(h.stub.count(.accept) == 0)
+        #expect(A.alerts(again).contains { $0.contains("(excluded): not accepted") }, "\(A.alerts(again))")
+        #expect(h.stub.count(.stationInfo) == 2, "the saved cache, no new read")
+    }
+
+    @Test func aJoinRightAfterARestartSendsTheSubset() async throws {
+        let h = try await ExcludedChargersTests.acting(excluded: [])
+        defer { h.cleanup() }
+        try await A.set(h) { $0.avoidShared = true }
+        StationInfoTests.answer(h.stub, shared: [A.shared])
+        await h.runFor(65)
+        h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        let again = try await h.restarted()
+        await again.runtime.tick()
+        #expect(try await again.command(.join).outcome == "finished")
+        let sent = try #require(h.stub.requests(.join).last?.request.httpBody)
+        let body = try #require(try JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        #expect(body["deviceIds"] as? [Int] == [Int(A.plain)])
+    }
+
+    // MARK: - 2. A Full-speed snooze that did not land
+
+    static func fullSpeedOffer(snooze: StubChargePoint.Reply? = nil, preflight: String? = nil) async throws
+        -> RuntimeHarness {
+        let h = try await RuntimeHarness.auto()
+        try await A.set(h) { $0.fullSpeedOnly = true }
+        await A.readShared(h)
+        h.stub.setDefault(.snoozeDetail, .http(200, body: A.detail(left: 1)))
+        if let preflight {
+            // The phone view's read shows 1 left; the snooze's own re-read shows `preflight`.
+            h.stub.script(.snoozeDetail, [.http(200, body: A.detail(left: 1))])
+            h.stub.setDefault(.snoozeDetail, .http(200, body: preflight))
+        }
+        if let snooze { h.stub.setDefault(.snooze, snooze) }
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900,
+                                                                             deviceId: A.shared)))
+        await h.runFor(31)
+        return h
+    }
+
+    @Test(arguments: ["none left", "unknown", "declined"])
+    func aSnoozeThatDidNotLandIsAcceptedAtOnce(_ branch: String) async throws {
+        let h: RuntimeHarness = switch branch {
+        case "none left": try await Self.fullSpeedOffer(preflight: A.detail(left: 0))
+        case "unknown": try await Self.fullSpeedOffer(preflight: StubActionBodies.unknownOfferDetail)
+        default: try await Self.fullSpeedOffer(snooze: .http(200, body: StubActionBodies.declined))
+        }
+        defer { h.cleanup() }
+        #expect(h.stub.count(.accept) == 1, "\(branch): accepted at once")
+        #expect(h.stub.count(.snooze) == (branch == "declined" ? 1 : 0), "\(branch)")
+        #expect(A.alerts(h).contains { $0.contains("Accepted at about 3.3 kW: no snoozes left") }, "\(A.alerts(h))")
+        #expect(!Self.driveNow(h), "never Drive now for an offer not accepted")
+        // Never another snooze try for the offer, whatever follows.
+        h.stub.setDefault(.accept, .http(200, body: StubActionBodies.declined))
+        await h.runFor(120)
+        #expect(h.stub.count(.snooze) <= 1)
+        #expect(!Self.driveNow(h))
+    }
+
+    @Test func anAcceptThatAlsoFailsNeverLoopsBackToSnooze() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        try await A.set(h) { $0.fullSpeedOnly = true }
+        await A.readShared(h)
+        h.stub.setDefault(.snoozeDetail, .http(200, body: A.detail(left: 1)))
+        h.stub.setDefault(.snooze, .http(200, body: StubActionBodies.declined))
+        h.stub.setDefault(.accept, .http(200, body: StubActionBodies.declined))
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900,
+                                                                             deviceId: A.shared)))
+        await h.runFor(300)
+        #expect(h.stub.count(.snooze) == 1)
+        #expect(h.stub.count(.accept) == 1, "the one fallback, never retried after ChargePoint refused it")
+        #expect(!Self.driveNow(h))
+    }
+
+    // MARK: - 3. Charging alerts across a restart
+
+    @Test func aRestartDoesNotTellTheSlowdownAgain() async throws {
+        let h = try await P.charging(shared: [A.shared])
+        defer { h.cleanup() }
+        h.stub.setDefault(.chargingDetail, .http(200, body: P.chargingDetail(
+            now: h.clock.now(), elapsed: 1800, kw: 3.3, points: P.series(dropAt: 900, until: 1740))))
+        await h.runFor(31)
+        #expect(h.logs.lines.filter { $0.contains("Charging alert: Charging slowed") }.count == 1)
+        let again = try await h.restarted()
+        await again.runFor(400)
+        #expect(!again.logs.lines.contains { $0.contains("Charging alert") }, "\(again.logs.lines.suffix(5))")
+        let view = try #require(await again.runtime.phoneView(at: again.clock.now()))
+        #expect(view.chargingPower?.slowed == true, "still drawn slowed")
+    }
+
+    @Test func aRestartDoesNotTellTheMoveByAgain() async throws {
+        let h = try await P.charging(shared: [])
+        defer { h.cleanup() }
+        h.stub.setDefault(.chargingDetail, .http(200, body: P.chargingDetail(
+            now: h.clock.now(), elapsed: 600, kw: 6.6, points: P.series(dropAt: 4000, until: 540))))
+        await h.runFor(31)
+        let moveBy = try #require(await h.runtime.phoneView(at: h.clock.now())?.chargingPower?.moveBy)
+        h.clock.set(moveBy - 15 * 60 + 1)
+        await h.runFor(2)
+        #expect(h.logs.lines.filter { $0.contains("Charging alert: Move your car by") }.count == 1)
+        let again = try await h.restarted()
+        await again.runFor(120)
+        #expect(!again.logs.lines.contains { $0.contains("Move your car by") })
+        #expect(try #require(await again.runtime.phoneView(at: again.clock.now())?.chargingPower?.moveBy) == moveBy,
+                "the move-by survives the restart")
+    }
+
+    // MARK: - 4. After the session
+
+    @Test func anUnplugBeforeTheMoveByAlertLeavesNoPastWake() async throws {
+        let h = try await P.charging(shared: [])
+        defer { h.cleanup() }
+        h.stub.setDefault(.chargingDetail, .http(200, body: P.chargingDetail(
+            now: h.clock.now(), elapsed: 600, kw: 6.6, points: P.series(dropAt: 4000, until: 540))))
+        await h.runFor(31)
+        let moveBy = try #require(await h.runtime.phoneView(at: h.clock.now())?.chargingPower?.moveBy)
+        h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        await h.runFor(400)
+        #expect(await h.runtime.power.sessionId == nil, "the session's power is reset")
+        #expect(await h.runtime.auto.offerDetail == nil, "the old offer is forgotten with the run")
+        h.clock.set(moveBy - 10 * 60)
+        let wake = await h.runtime.tick()
+        #expect(wake.timeIntervalSince(h.clock.now()) > 1, "no 1 s stepping")
+        let next = await h.runtime.tick()
+        #expect(next > h.clock.now())
+        #expect(!h.logs.lines.contains { $0.contains("Move your car by") })
+    }
+
+    // MARK: - 5. A measurement stays with its account
+
+    static let sharedMap = ExcludedChargersTests.portsMap
+
+    @Test func anotherAccountNeverSeesThisAccountsMeasurement() async throws {
+        let book = StationInfoBook()
+        let mine = StubChargePoint()
+        mine.setDefault(.stations, .http(200, body: Self.sharedMap))
+        StationInfoTests.answer(mine, shared: [102])
+        let a = try await APIHarness.make(stub: mine, stationInfo: book)
+        defer { a.cleanup() }
+        // Account A's own session measured charger 101 (its file, read at boot).
+        let kept = MeasuredChargers(byCharger: ["101": MeasuredShared(at: t0 - 3600, kw: 3.3)])
+        _ = try OwnerOnlyFile.write(try JSONEncoder().encode(kept), to: a.runtime.file("measured-chargers.json"))
+        let theirs = StubChargePoint()
+        theirs.setDefault(.stations, .http(200, body: Self.sharedMap))
+        let b = try await APIHarness.make(stub: theirs, stationInfo: book)
+        defer { b.cleanup() }
+
+        let aView = try await Self.stations(a, read: true)
+        let bView = try await Self.stations(b, read: false)
+
+        #expect(Self.source(aView, 101) == "measured")
+        #expect(Self.source(bView, 101) == nil, "A's measurement is A's alone")
+        #expect(Self.source(aView, 102) == "flag")
+        #expect(Self.source(bView, 102) == "flag", "ChargePoint's flag is shared")
+        #expect(theirs.count(.stationInfo) == 0, "B read nothing itself")
+        #expect(await b.runtime.runtime.sharedPower(101) == nil)
+    }
+
+    /// Saves the location, checks the plugs (the map read), reads the stations list (with `read`,
+    /// running the loop so the station details are read), and returns it.
+    static func stations(_ h: APIHarness, read: Bool) async throws -> [[String: Any]] {
+        await h.runtime.runtime.tick()
+        let check = BrainCommand(requestId: UUID(), source: .dashboard, kind: .checkPlugs)
+        let text: String = try await h.test { client in
+            let id = try #require(try await LocationTests.discover(client).first).id
+            try await LocationTests.put(client, ["location": ["id": id]]) { #expect($0.status == .ok) }
+            #expect(try await h.runtime.runtime.acceptCommand(check))
+            await h.runtime.runtime.runPlugCheck(check)
+            if read {
+                _ = await h.runtime.runtime.locationStations(wanting: true)
+                await h.runtime.runFor(65)
+            }
+            return try await client.execute(uri: "/v1/location/stations", method: .get,
+                                            headers: authorized()) { response in response.text }
+        }
+        let object = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+        return try #require(object?["stations"] as? [[String: Any]])
+    }
+
+    static func source(_ stations: [[String: Any]], _ id: Int) -> String? {
+        (stations.first { $0["deviceId"] as? Int == id }?["shared"] as? [String: Any])?["source"] as? String
+    }
+
+    // MARK: - Measurement rules (ruling F-38, 90 days)
+
+    @Test func anUnknownOtherPortIsNotMeasured() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        await A.readShared(h, shared: [])
+        h.stub.setDefault(.snoozeDetail, .http(200, body: StubActionBodies.snoozeDetail(left: 1)))
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)))
+        await h.runFor(31)
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.charging))
+        h.stub.setDefault(.chargingDetail, .http(200, body: P.chargingDetail(
+            now: h.clock.now(), elapsed: 1500, kw: 3.3, points: P.series(high: 3.3, dropAt: 0, until: 1440))))
+        await h.runFor(31)
+        #expect(await h.runtime.sharedPower(A.shared) == nil, "the other port was not known in use")
+    }
+
+    @Test func aMeasurementLapsesAfter90Days() async throws {
+        let h = try await P.charging(shared: [])
+        defer { h.cleanup() }
+        h.stub.setDefault(.chargingDetail, .http(200, body: P.chargingDetail(
+            now: h.clock.now(), elapsed: 1500, kw: 3.3, points: P.series(high: 3.3, dropAt: 0, until: 1440))))
+        await h.runFor(31)
+        let at = try #require(await h.runtime.sharedPower(A.shared)?.measuredAt)
+        #expect(await h.runtime.measurement(A.shared, at: at + 89 * 86400) != nil)
+        #expect(await h.runtime.measurement(A.shared, at: at + 90 * 86400) == nil)
+    }
+}

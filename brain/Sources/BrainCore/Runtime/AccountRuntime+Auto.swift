@@ -186,15 +186,15 @@ extension AccountRuntime {
     func fullSpeedStep(_ step: CpAutoStep, run: CpRun, _ identity: CpObservedIdentity)
         -> (step: CpAutoStep, note: CpAlertContent?) {
         guard settings.fullSpeedOnly, let about = slowOfferKw(identity) else { return (step, nil) }
-        let kw = cpKwText(about)
         let left = auto.snoozes.flatMap { $0.target == identity.sameTargetKey ? $0.value : nil } ?? 0
+        let gaveUp = auto.fullSpeedGaveUp == identity.sameTargetKey
         switch step {
         case .accept, .wakeAt:
-            guard !run.snoozeUsed, left > 0 else {
+            guard !run.snoozeUsed, left > 0, !gaveUp else {
                 guard case .accept = step else { return (step, nil) }
-                return (step, CpAlertContent(title: "Accepted at about \(kw) kW: no snoozes left",
-                                             body: "The other port is in use.", id: "cp.accepted"))
+                return (step, Self.slowAccepted(about))
             }
+            let kw = cpKwText(about)
             var spent = run
             spent.snoozeUsed = true
             return (.snooze(spent), CpAlertContent(title: "Snoozed: other port in use (about \(kw) kW)",
@@ -203,6 +203,24 @@ extension AccountRuntime {
         default:
             return (step, nil)
         }
+    }
+
+    /// "Accepted at about 3.3 kW: no snoozes left".
+    static func slowAccepted(_ about: Double) -> CpAlertContent {
+        CpAlertContent(title: "Accepted at about \(cpKwText(about)) kW: no snoozes left",
+                       body: "The other port is in use.", id: "cp.accepted")
+    }
+
+    /// A Full-speed snooze did not land (its re-read showed no snooze left or none known, it was
+    /// refused, or it was not confirmed): the offer is accepted at once, with the note, and never
+    /// snoozed again (`fullSpeedGaveUp`). Never "Drive now": nothing holds a spot yet. The accept's
+    /// own preflight re-reads the offer, so a snooze that did land is never answered twice.
+    private func acceptAfterFullSpeedSnooze(started: Date, on identity: CpObservedIdentity) async {
+        auto.fullSpeedGaveUp = identity.sameTargetKey
+        guard identity.phase == "ACCEPT_PENDING", let run = runRecord?.run, run.armed,
+              runRecord?.startedAt == started, let about = slowOfferKw(identity) else { return }
+        await log.info("Auto: the Full-speed snooze did not land; accepting instead")
+        await act(.accept(run), run: run, started: started, on: identity, speedNote: Self.slowAccepted(about))
     }
 
     // MARK: - The step
@@ -244,6 +262,10 @@ extension AccountRuntime {
         let gaveUp = await settle(step, before: run, parked: parked, started: started, answered: answered,
                                   on: sent ? answeredOffer : identity, outcome: outcome, sent: sent)
         let told = sent ? answeredOffer : identity
+        if kind == .snooze, speedNote != nil, case .failed = outcome {
+            // Full speed only: a snooze that did not land never costs the place.
+            return await acceptAfterFullSpeedSnooze(started: started, on: identity)
+        }
         if kind == .snooze, case .failed(let note) = outcome,
            sent || gaveUp || (note == ActionNotes.notOpen(.snooze) && reread?.sameTargetKey == identity.sameTargetKey) {
             await driveNowAfterFailedSnooze(started: started, on: told)

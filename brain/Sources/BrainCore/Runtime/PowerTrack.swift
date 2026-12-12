@@ -29,7 +29,7 @@ struct OfferDetail: Sendable, Equatable {
 }
 
 /// One power reading of the session.
-struct PowerSample: Sendable, Equatable {
+struct PowerSample: Codable, Sendable, Equatable {
     let at: Date
     let kw: Double
 }
@@ -135,8 +135,29 @@ enum PowerRules {
     static func tenths(_ kw: Double) -> Double { (kw * 10).rounded() / 10 }
 }
 
-/// The live session's power as the brain follows it (memory only: a restart starts it again
-/// from the session detail's own series).
+/// A session's measurement of a charger, kept by the account that made it (measured-chargers.json).
+struct MeasuredChargers: Codable, Sendable, Equatable {
+    var version = 1
+    var byCharger: [String: MeasuredShared] = [:]
+}
+
+/// What a restart must not lose of the live session (power.json, in the account's folder): what
+/// was told, so no alert is told twice, and what the told lines were drawn from.
+struct PowerKept: Codable, Sendable, Equatable {
+    var version = 1
+    let sessionId: Int64
+    let deviceId: Int64?
+    let startedAt: Date?
+    let otherInUse: Bool?
+    let siteMaxCharging: Int?
+    let slowed: PowerSample?
+    let slowTold: Bool
+    let moveByTold: Bool
+    let measuredDone: Bool
+}
+
+/// The live session's power as the brain follows it. Its series is memory only (a restart reads
+/// it again from the session detail's own `update_data`); what was told is kept (`PowerKept`).
 struct PowerTrack: Sendable, Equatable {
     var sessionId: Int64?
     /// The charger, from the reading's identity.
@@ -156,6 +177,35 @@ struct PowerTrack: Sendable, Equatable {
     var otherInUse: Bool?
     /// The session detail last folded in (the same one is not folded twice).
     var lastBody: String?
+    /// The site's longest charge when this session began (kept with it).
+    var siteMaxCharging: Int?
+
+    init(sessionId: Int64? = nil, deviceId: Int64? = nil, otherInUse: Bool? = nil, siteMaxCharging: Int? = nil) {
+        self.sessionId = sessionId
+        self.deviceId = deviceId
+        self.otherInUse = otherInUse
+        self.siteMaxCharging = siteMaxCharging
+    }
+
+    init(kept: PowerKept) {
+        self.init(sessionId: kept.sessionId, deviceId: kept.deviceId, otherInUse: kept.otherInUse,
+                  siteMaxCharging: kept.siteMaxCharging)
+        startedAt = kept.startedAt
+        slowed = kept.slowed
+        slowTold = kept.slowTold
+        moveByTold = kept.moveByTold
+        measuredDone = kept.measuredDone
+        if let start = kept.startedAt, let limit = kept.siteMaxCharging { moveBy = start + TimeInterval(limit) }
+    }
+
+    /// What is kept of it; nil with no session.
+    var kept: PowerKept? {
+        sessionId.map {
+            PowerKept(sessionId: $0, deviceId: deviceId, startedAt: startedAt, otherInUse: otherInUse,
+                      siteMaxCharging: siteMaxCharging, slowed: slowed, slowTold: slowTold, moveByTold: moveByTold,
+                      measuredDone: measuredDone)
+        }
+    }
 
     var moveByAlertAt: Date? { moveBy.map { $0 - PowerRules.moveByLead } }
 
