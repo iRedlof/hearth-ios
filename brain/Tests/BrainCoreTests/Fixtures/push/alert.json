@@ -1,0 +1,11 @@
+{
+  "aps": {
+    "alert": {
+      "body": "I'll accept MG-29 at the deadline.",
+      "title": "Your turn"
+    },
+    "interruption-level": "time-sensitive",
+    "sound": "default",
+    "thread-id": "cp"
+  }
+}

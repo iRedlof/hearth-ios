@@ -29,9 +29,6 @@ public enum PushPolicy {
     /// When a push is no use any more: a Live Activity update is soon stale, an alert lasts longer.
     static let liveExpiry: TimeInterval = 5 * 60
     static let alertExpiry: TimeInterval = 60 * 60
-    /// APNs' largest alert payload (4 KB): an alert whose `brainState` would take it over goes
-    /// without the state.
-    static let alertPayloadLimit = 4096
     /// A pushed state with no deadline of its own goes stale this long after the push, so the Lock
     /// Screen shows it as old if the brain stops; `refreshAfter` keeps a live run fresh.
     static let staleAfter: TimeInterval = CP_LIVE_BRAIN_STALE_SECONDS

@@ -133,11 +133,6 @@ targets:
         Release:
           HEARTH_BRAIN_INSTANCE: production
 
-  # HearthNotifications (the Notification Service Extension that writes an alert's `brainState` to
-  # the widget's cache) is out of the build until group.com.rohit.hearth is associated to the App
-  # ID com.rohit.hearth.notifications in the developer portal: see HearthNotifications/README.md.
-  # iOS 26+ gets the same immediacy from the widget's WidgetKit push handler (HearthWidgets).
-
   # DEBUG-only render harness (docs/RENDER-HARNESS.md): the UI walker that launches the app with
   # -demoHouse, drives the real UI and writes PNGs. Not a dependency of the app and not in the
   # Hearth scheme, so it is never built by an archive and never shipped.

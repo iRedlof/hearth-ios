@@ -154,9 +154,9 @@ def test_deploy_runs_the_gate_and_reads_the_sandbox_tag(
     assert result.returncode == 0, result.stderr
     assert "promotion gate" in result.stdout.lower()
     sandbox_version = (repo / "ha/hearth_brain_sandbox/config.yaml").read_text()
-    assert 'version: "0.3.4"' in sandbox_version
+    assert 'version: "0.3.5"' in sandbox_version
     log = (fake_bin / "curl.log").read_text()
-    assert "ghcr.io/v2/iredlof/hearth-brain-amd64/manifests/0.3.4" in log
+    assert "ghcr.io/v2/iredlof/hearth-brain-amd64/manifests/0.3.5" in log
 
 
 @pytest.mark.parametrize("change", ["modified", "untracked", "staged"])
