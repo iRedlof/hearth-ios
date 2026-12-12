@@ -1,7 +1,9 @@
 import AppIntents
 import SwiftUI
 
-enum CpSetupRoute: String, Identifiable { case signin, location; var id: String { rawValue } }
+/// Where the ChargePoint page opens: the phone's sign-in or place, or (brain 0.3.9, the
+/// zero-included card's key) Hearth Brain's Excluded chargers.
+enum CpSetupRoute: String, Identifiable { case signin, location, excludedChargers; var id: String { rawValue } }
 
 @MainActor final class CpSetupGate: ObservableObject {
     static let shared = CpSetupGate()

@@ -50,7 +50,12 @@ final class CardStylePreviewModel: ObservableObject {
             guard config?.isComplete == true else { return nil }
             return .alarm(AlarmLiveSnapshot.currentFeedback(await AlarmLiveSnapshot.fetch(now: now)))
         case .thermostat: return nil
-        case .chargePoint: return .chargePoint(await CpLiveSnapshot.fetch(now: now))
+        case .chargePoint:
+            #if DEBUG
+            // Render harness: `-cpBrainFixtureCard` draws a brain card read back from its JSON.
+            if let card = CpAvoidSharedFixture.previewCard { return .chargePoint(card) }
+            #endif
+            return .chargePoint(await CpLiveSnapshot.fetch(now: now))
         case .battery: return .battery(await CollectionLiveSnapshots.batteries(now: now))
         case .activity: return .activity(await CollectionLiveSnapshots.activity(now: now))
         case .lights: return .lights(await CollectionLiveSnapshots.lights(now: now))
