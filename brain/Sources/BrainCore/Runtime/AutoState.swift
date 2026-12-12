@@ -76,8 +76,12 @@ struct AutoState: Sendable {
     var lastSkip: String?
     /// The hold the readings show, watched until it ends (`HoldWatch`).
     var watchedHold: WatchedHold?
-    /// The excluded offer (its `sameTargetKey`) the owner was last told about, so once per offer.
-    var excludedTold: CpObservedIdentity?
+    /// The excluded offer the owner was last told about (`ExcludedOfferKey`: the offer and its
+    /// charger, never its deadline), so once per offer.
+    var excludedTold: ExcludedOfferKey?
+    /// The excluded offer Auto is letting lapse, until the next offer: its lapse into a pass is
+    /// not also "Offer missed" (0.3.7, `trackLine`).
+    var excludedLapsing: ExcludedOfferKey?
 
     /// The account changed (new credentials applied, or Forget): nothing read for the old one is
     /// kept, so Auto, autoOn and the cadence wait for the new account's first reading.
@@ -99,5 +103,6 @@ struct AutoState: Sendable {
         unsent = nil
         snoozes = nil
         lastSkip = nil
+        excludedLapsing = nil
     }
 }

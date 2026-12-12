@@ -164,19 +164,36 @@ public struct BrainPhoneView: Sendable, Equatable {
     public static let version = 1
 
     public let state: CpState
-    public let display: CpSnapshot
+    public private(set) var display: CpSnapshot
     /// When the reading the view is drawn from was made.
     public let observedAt: Date
     /// The brain's time for the state the Live Activity content shows (`LiveRevision`); nil only in
     /// a view not yet stamped (`BrainPhone.view`).
     public var updatedAt: Date?
+    /// The offer is for an excluded charger and Auto lets it lapse (0.3.7, `excludingOffer`).
+    public private(set) var offerExcluded = false
 
     init(state: CpState, display: CpSnapshot, observedAt: Date, updatedAt: Date? = nil) {
         self.state = state; self.display = display; self.observedAt = observedAt; self.updatedAt = updatedAt
     }
 
     /// The Live Activity content of this view, without the keys' origin or a time (what `LiveRevision` orders).
-    var liveContent: CpLiveContent? { cpLiveContent(state, checkedAt: observedAt) }
+    var liveContent: CpLiveContent? { cpLiveContent(state, checkedAt: observedAt, offerExcluded: offerExcluded) }
+
+    /// This view when its offer is at one of `excluded` and Auto is on (`autoOn`): Auto lets it
+    /// lapse, so the card invites no Accept and says "Excluded charger · letting it lapse"; the
+    /// Live Activity's content carries the same (`CpLiveContent.offerExcluded`). With Auto off the
+    /// owner may still take it: drawn as any offer.
+    func excludingOffer(_ excluded: [Int64], autoOn: Bool) -> BrainPhoneView {
+        guard autoOn, case let .inLine(_, "ACCEPT_PENDING", _, offer?, _) = state.waitlist,
+              Set(excluded).contains(offer.deviceId) else { return self }
+        var copy = self
+        copy.offerExcluded = true
+        copy.display.keys.removeAll { $0.command == "accept" }
+        copy.display.statusLine = cpExcludedOfferLine
+        copy.display.offerExcluded = true
+        return copy
+    }
 
     func stamped(_ time: Date) -> BrainPhoneView {
         var copy = self

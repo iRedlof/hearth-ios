@@ -61,7 +61,18 @@ import Testing
             try await LocationTests.put(client, ["excludedChargers": [Int]()]) { #expect($0.status == .ok) }
         }
         #expect(await h.runtime.runtime.settings.excludedChargers.isEmpty)
-        #expect(try await LocationTests.rows(h).first?.note == "Saved: no excluded chargers")
+        // Both saves are rows; on a slow runner they can share a second, so `.first` (newest by
+        // time) was either one. The clearing save's own row is looked for, and waited on.
+        #expect(try await Self.row(h, note: "Saved: no excluded chargers") != nil)
+    }
+
+    /// The settings row with `note`, once it is written (at most 5 s, polled).
+    static func row(_ h: APIHarness, note: String) async throws -> RequestRow? {
+        for _ in 0..<200 {
+            if let row = try await LocationTests.rows(h).first(where: { $0.note == note }) { return row }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        return nil
     }
 
     @Test func idsMustBeAtTheLocation() async throws {

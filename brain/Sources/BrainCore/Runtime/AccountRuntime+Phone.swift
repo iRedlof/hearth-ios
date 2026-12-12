@@ -24,7 +24,8 @@ extension AccountRuntime {
                             autoOn: runRecord?.run.armed ?? false, passSpent: runRecord?.run.snoozeUsed ?? false,
                             now: now, plugs: plugs)
         }) else { return nil }
-        return view.stamped(liveRevision.stamp(view.liveContent, at: now))
+        let drawn = view.excludingOffer(settings.excludedChargers, autoOn: runRecord?.run.armed ?? false)
+        return drawn.stamped(liveRevision.stamp(drawn.liveContent, at: now))
     }
 
     /// A new brain time for "nothing shown" (the run's end, a phone that left): an `end` pushed

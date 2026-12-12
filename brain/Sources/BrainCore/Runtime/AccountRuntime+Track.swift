@@ -10,6 +10,8 @@ extension AccountRuntime {
     /// may not after a first reading out of line, nor once the run has ended).
     func trackLine(_ observation: CpObservation, started: Date, at now: Date) async -> Bool {
         let identity = observation.identity
+        // An offer Auto may take: the excluded one before it is no longer the one lapsing.
+        if identity.phase == "ACCEPT_PENDING", excludedOffer(identity) == nil { auto.excludedLapsing = nil }
         // Android's `line?.state` and `cpShowsOutOfQueue`: the waitlist the reply parsed to. A
         // live session is in line, as `hasWaitlist` has it: with no waitlist section, or one that
         // says NOT_QUEUED, it reads as CHARGING, and it is never a miss.
@@ -59,6 +61,12 @@ extension AccountRuntime {
             return false
         case .missed(let kind, let untilMs):
             await log.warning("Auto: \(Self.missedName(kind)): deadline passed unanswered, now \(live ?? "-")")
+            // An excluded offer Auto let lapse has had its one note ("… (excluded): not accepted").
+            if kind == .missedOffer, auto.excludedLapsing != nil {
+                auto.excludedLapsing = nil
+                await log.info("Auto: the excluded offer lapsed as meant; no missed-offer note")
+                return true
+            }
             await lineAlert(kind, untilMs: untilMs)
             return true
         }
