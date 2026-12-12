@@ -66,6 +66,8 @@ struct AutoState: Sendable {
     /// The snoozes left for one held offer, read once per offer (nil: the read failed; it is not
     /// repeated for that offer).
     var snoozes: ForTarget<Int?>?
+    /// The offer's notification detail beyond its count (0.3.9: the other port, the site's limit).
+    var offerDetail: ForTarget<OfferDetail>?
     /// The owner's answer with no run, as last kept (owner-answer.json): this process's newest,
     /// used before the file. And whether its last write failed.
     var ownerAnswer: OwnerAnswer?

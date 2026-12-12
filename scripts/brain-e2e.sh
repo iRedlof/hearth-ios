@@ -16,11 +16,12 @@
 #   1 health-version         2 account-is-test       3 isolation-not-bound   4 sign-in-state
 #   5 check-plugs            6 location-search       7 settings-round-trip
 #   8 join-and-auto-on-off   9 leave-and-clean      10 no-secrets-in-log    11 production-untouched
+#  12 shared-read (0.3.9, run right after 5: the site's station details are read)
 # 8: watch-only off (confirmed), join, watch-only on, Auto on, Auto off. 9: watch-only off, leave,
 # watch-only on, the run ends. Auto is only ever on while watch-only is on.
 # On any exit the test account is put back: Auto off first, then out of line, then watch-only on.
 #
-# --write-record writes ha/releases/<version>.json (Task 5's pass record) only when all 11 passed.
+# --write-record writes ha/releases/<version>.json (Task 5's pass record) only when all 12 passed.
 #
 # Settings (environment):
 #   HEARTH_HA_URL            Home Assistant base URL, https://host[:port] (required)
@@ -61,16 +62,17 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$E2E_DIR/checks/09-leave-and-clean.sh"
 . "$E2E_DIR/checks/10-no-secrets-in-log.sh"
 . "$E2E_DIR/checks/11-production-untouched.sh"
+. "$E2E_DIR/checks/12-shared-read.sh"
 
 # name:function, in run order. 10 and 11 run even after a failure.
 readonly CHECKS="health-version:check_health_version account-is-test:check_account_is_test
 isolation-not-bound:check_isolation_not_bound sign-in-state:check_sign_in_state
-check-plugs:check_check_plugs location-search:check_location_search
+check-plugs:check_check_plugs shared-read:check_shared_read location-search:check_location_search
 settings-round-trip:check_settings_round_trip join-and-auto-on-off:check_join_and_auto_on_off
 leave-and-clean:check_leave_and_clean no-secrets-in-log:check_no_secrets_in_log
 production-untouched:check_production_untouched"
 readonly ALWAYS_RUN=" no-secrets-in-log production-untouched "
-readonly CHECK_COUNT=11
+readonly CHECK_COUNT=12
 
 on_exit() {
     local rc=$?

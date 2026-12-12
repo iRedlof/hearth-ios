@@ -255,7 +255,7 @@ import Testing
         + #""ports":[{"status_v2":"available"}]}]}}"#
 
     static let stationKeys: Set<String> = ["deviceId", "name", "level", "ports", "portPowerKw", "maxPowerKw",
-                                           "twoPort", "excluded"]
+                                           "twoPort", "excluded", "shared", "autoExcluded", "includedShared"]
 
     @Test func theStationsComeFromTheLastMapReadWithNoCallOfTheirOwn() async throws {
         let h = try await LocationTests.harness(stations: Self.portsMap)
@@ -280,7 +280,7 @@ import Testing
             try await client.execute(uri: "/v1/location/stations", method: .get, headers: authorized()) { response in
                 #expect(response.status == .ok)
                 let json = try response.jsonObject()
-                #expect(Set(json.keys) == ["location", "checkedAt", "stations"])
+                #expect(Set(json.keys) == ["location", "checkedAt", "stations", "sharedCheckedAt", "sharedRead"])
                 #expect((json["location"] as? [String: Any])?["name"] as? String == "MG1")
                 #expect((json["checkedAt"] as? String)?.wholeMatch(of: isoWithOffset) != nil)
                 let stations = try #require(json["stations"] as? [[String: Any]])

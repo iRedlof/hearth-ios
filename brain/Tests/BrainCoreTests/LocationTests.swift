@@ -465,7 +465,8 @@ import Testing
 
     static let invalidBodies: [(body: String, error: String)] = [
         ("[]", "The body must be a JSON object"),
-        ("{}", "Name a setting to change: location, acceptMode, alerts or excludedChargers"),
+        ("{}", "Name a setting to change: location, acceptMode, alerts, excludedChargers, avoidShared, "
+            + "includeShared or fullSpeedOnly"),
         (#"{"retention":5}"#, "Unknown setting"),
         (#"{"acceptMode":"later"}"#, "acceptMode must be rightAway or lastTwoMinutes"),
         (#"{"acceptMode":1}"#, "acceptMode must be rightAway or lastTwoMinutes"),

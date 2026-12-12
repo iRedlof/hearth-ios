@@ -319,7 +319,11 @@ import Testing
         let saved = try #require(await h.runtime.settings.location)
         let settings = try #require(try await S.snapshotObject(h)["settings"] as? [String: Any])
         #expect(Set(settings.keys) == ["acceptMode", "alerts", "location", "watchOnly", "historyDays",
-                                         "excludedChargers"])
+                                         "excludedChargers", "avoidShared", "includeShared", "fullSpeedOnly",
+                                         "sharedExcluded", "sharedCheckedAt", "zeroIncluded"])
+        #expect(settings["avoidShared"] as? Bool == false && settings["fullSpeedOnly"] as? Bool == false)
+        #expect(settings["includeShared"] as? [Int] == [] && settings["sharedExcluded"] as? [Int] == [])
+        #expect(settings["sharedCheckedAt"] is NSNull && settings["zeroIncluded"] as? Bool == false)
         #expect(settings["acceptMode"] as? String == CpAcceptMode.iosDefault.rawValue)
         #expect(settings["watchOnly"] as? Bool == true)
         let alerts = try #require(settings["alerts"] as? [String: Bool])

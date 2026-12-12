@@ -62,10 +62,12 @@ extension AccountRuntime {
             // The detail read suspended: the gates are checked again before deciding.
             guard await autoMayStep(observation) else { return }
         }
-        let step = cpAutoDecide(run, state: identity.phase, untilMs: identity.deadlineMs, snoozesLeft: snoozesLeft,
+        var step = cpAutoDecide(run, state: identity.phase, untilMs: identity.deadlineMs, snoozesLeft: snoozesLeft,
                                 charging: identity.sessionID != nil, now: epochMs(now),
                                 acceptMarginMs: settings.acceptMode.marginMs,
                                 chargerKnown: cpChargerKnown(deviceId: identity.deviceID, port: identity.port))
+        let speed = fullSpeedStep(step, run: run, identity)
+        step = speed.step
         switch step {
         case .accept, .snooze:
             if changed, !(await keepRun(started: started, { [run] _ in run })) { return }
@@ -83,7 +85,7 @@ extension AccountRuntime {
                 }
                 return
             }
-            await act(step, run: run, started: started, on: identity)
+            await act(step, run: run, started: started, on: identity, speedNote: speed.note)
         case .alert(let alert, let updated):
             if await keepRun(started: started, { _ in updated }) { await autoAlert(alert, identity) }
         case .done:
@@ -157,6 +159,7 @@ extension AccountRuntime {
             // One retry only: a second 401 is not signed in for again (the next map read decides).
             if detail == .unauthorized, await lapse(.portal) { detail = await read(.snoozeDetail(encodedToken: segment)) }
             if case .ok(_, let body) = detail {
+                noteOfferDetail(body, for: identity)
                 left = cpSnoozesFrom(body)
                 if left == nil { await logUncountedDetail(body, by: "Auto") }
             }
@@ -173,11 +176,41 @@ extension AccountRuntime {
         await log.warning("snooze detail has no count (\(reader)): \(cpSnoozeDetailShape(body))")
     }
 
+    // MARK: - Full speed only
+
+    /// Full speed only (0.3.9, rule 6): an offer on a shared charger whose other port is in use is
+    /// snoozed instead while snoozes are left (Auto's own snooze unspent and ChargePoint's count
+    /// known above 0); with none left it is accepted as the engine decided, with the note. Ruling:
+    /// a slow charge beats losing the place. An unknown count is no snooze left (the snooze's own
+    /// admission would refuse it anyway). Any other step, or the setting off, is left as it is.
+    func fullSpeedStep(_ step: CpAutoStep, run: CpRun, _ identity: CpObservedIdentity)
+        -> (step: CpAutoStep, note: CpAlertContent?) {
+        guard settings.fullSpeedOnly, let about = slowOfferKw(identity) else { return (step, nil) }
+        let kw = cpKwText(about)
+        let left = auto.snoozes.flatMap { $0.target == identity.sameTargetKey ? $0.value : nil } ?? 0
+        switch step {
+        case .accept, .wakeAt:
+            guard !run.snoozeUsed, left > 0 else {
+                guard case .accept = step else { return (step, nil) }
+                return (step, CpAlertContent(title: "Accepted at about \(kw) kW: no snoozes left",
+                                             body: "The other port is in use.", id: "cp.accepted"))
+            }
+            var spent = run
+            spent.snoozeUsed = true
+            return (.snooze(spent), CpAlertContent(title: "Snoozed: other port in use (about \(kw) kW)",
+                                                   body: "Back in line about an hour. Still automating.",
+                                                   id: "cp.snoozed"))
+        default:
+            return (step, nil)
+        }
+    }
+
     // MARK: - The step
 
     /// Runs an accept or snooze step as a request of source `auto`, through `perform` (its
     /// preflight re-read checks the offer is still the one decided on).
-    private func act(_ step: CpAutoStep, run: CpRun, started: Date, on identity: CpObservedIdentity) async {
+    private func act(_ step: CpAutoStep, run: CpRun, started: Date, on identity: CpObservedIdentity,
+                     speedNote: CpAlertContent? = nil) async {
         let kind: BrainCommandKind = if case .accept = step { .accept } else { .snooze }
         let target = CommandTarget(phase: identity.phase,
                                    stationIds: identity.stationIDs.isEmpty ? nil : identity.stationIDs,
@@ -215,7 +248,7 @@ extension AccountRuntime {
            sent || gaveUp || (note == ActionNotes.notOpen(.snooze) && reread?.sameTargetKey == identity.sameTargetKey) {
             await driveNowAfterFailedSnooze(started: started, on: told)
         } else {
-            await pushStepOutcome(kind, outcome, sent: sent, gaveUp: gaveUp, on: told)
+            await pushStepOutcome(kind, outcome, sent: sent, gaveUp: gaveUp, on: told, speedNote: speedNote)
         }
     }
 
@@ -330,12 +363,19 @@ extension AccountRuntime {
     /// could not send to (`gaveUp`). A step that sent nothing is tried again first, in silence. A
     /// snooze that failed is told as Drive now instead (`driveNowAfterFailedSnooze`).
     private func pushStepOutcome(_ kind: BrainCommandKind, _ outcome: RequestOutcome, sent: Bool, gaveUp: Bool,
-                                 on identity: CpObservedIdentity) async {
+                                 on identity: CpObservedIdentity, speedNote: CpAlertContent? = nil) async {
         let alert: CpAlert
         switch outcome {
         case .finished: alert = kind == .accept ? .accepted : .snoozed
         case .failed where sent || gaveUp: alert = .failed
         case .failed: return
+        }
+        if case .finished = outcome, let speedNote {
+            // Full speed only (0.3.9): the owner is told why, in the plan's words.
+            actionAlert = speedNote.title
+            await log.info("Auto alert: \(speedNote.title)")
+            guard cpAlertAllowed(alert, prefs: settings.alerts.cpPrefs) else { return }
+            return await pushAlert(alert, speedNote)
         }
         guard cpAlertAllowed(alert, prefs: settings.alerts.cpPrefs) else { return }
         let subjects = alertSubjects(auto.lastIdentity ?? identity)

@@ -407,9 +407,10 @@ public struct BrainAPI: Sendable {
         }
     }
 
-    /// From the last map read only: this route never calls ChargePoint.
+    /// From the last map read only: this route never calls ChargePoint itself. It asks for the
+    /// badges, so the loop reads station details for the site at its own pace (0.3.9).
     private func locationStations(_ unit: AccountUnit) async -> Response {
-        guard let view = await unit.runtime.locationStations() else {
+        guard let view = await unit.runtime.locationStations(wanting: true) else {
             return await refusal(.conflict, BrainAPIPolicy.noLocation)
         }
         return await json(.ok, LocationStationsJSON(view: view))

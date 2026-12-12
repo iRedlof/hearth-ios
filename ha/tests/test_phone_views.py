@@ -474,3 +474,78 @@ async def test_the_stations_list_is_read_only(
         )
         assert response.status == 405, method
     assert both.mock_calls == []
+
+
+async def test_avoid_shared_settings_reach_the_brain_byte_for_byte(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    """Brain 0.3.9's settings keys pass through unchanged: the brain validates them."""
+    body = b'{"avoidShared":true,"fullSpeedOnly":false,"includeShared":[101,102]}'
+    reply = {"avoidShared": True, "fullSpeedOnly": False, "includeShared": [101, 102]}
+    both.put(f"{SANDBOX_BASE}/v1/phone/settings", json=reply)
+    client = await hass_client()
+
+    response = await client.put(
+        "/api/hearth_brain/sandbox/phone/settings",
+        data=body,
+        headers={**PHONE, "Content-Type": "application/json"},
+    )
+
+    assert response.status == 200
+    assert await response.json() == reply
+    forwarded = [c for c in calls_to(both, SANDBOX_HOST) if c[1].path == "/v1/phone/settings"]
+    assert len(forwarded) == 1
+    assert forwarded[0][2] == body
+
+
+async def test_avoid_shared_refusals_pass_through(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    refusal = {"error": "avoidShared must be true or false"}
+    both.put(f"{BASE}/v1/phone/settings", status=400, json=refusal)
+    client = await hass_client()
+
+    response = await call(
+        client, "put", "/api/hearth_brain/production/phone/settings", {"avoidShared": 1}
+    )
+
+    assert response.status == 400
+    assert await response.json() == refusal
+
+
+async def test_the_stations_lists_shared_badges_pass_through(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    """Brain 0.3.9's `shared`, `autoExcluded`, `includedShared`, `sharedCheckedAt`, `sharedRead`."""
+    stations = {
+        "location": {"id": "loc-00000000fa4e0001", "name": "Main garage"},
+        "checkedAt": "2026-12-12T09:00:00-08:00",
+        "sharedCheckedAt": "2026-12-12T09:00:30-08:00",
+        "sharedRead": 1,
+        "stations": [
+            {
+                "deviceId": 101,
+                "name": "SEA41 - 16 P1",
+                "level": "P1",
+                "ports": 2,
+                "portPowerKw": [6.6, 6.6],
+                "maxPowerKw": 6.6,
+                "twoPort": True,
+                "excluded": False,
+                "shared": {
+                    "source": "measured",
+                    "measuredAt": "2026-12-03T10:00:00-08:00",
+                    "kw": 3.3,
+                },
+                "autoExcluded": True,
+                "includedShared": False,
+            }
+        ],
+    }
+    both.get(f"{SANDBOX_BASE}/v1/phone/location/stations", json=stations)
+    client = await hass_client()
+
+    response = await client.get("/api/hearth_brain/sandbox/phone/location/stations", headers=PHONE)
+
+    assert response.status == 200
+    assert await response.json() == stations

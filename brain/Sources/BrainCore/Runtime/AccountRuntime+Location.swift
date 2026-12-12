@@ -239,12 +239,21 @@ extension AccountRuntime {
                 if change.location != nil { next.location = location }
                 if let mode = change.acceptMode { next.acceptMode = mode }
                 if let alerts = change.alerts { next.alerts = alerts.applied(to: current.alerts) }
-                return try Self.applyingExcluded(change.excludedChargers, to: next, from: current)
+                if let on = change.avoidShared { next.avoidShared = on }
+                if let on = change.fullSpeedOnly { next.fullSpeedOnly = on }
+                let excluded = try Self.applyingExcluded(change.excludedChargers, to: next, from: current)
+                return try Self.applyingIncluded(change.includeShared, to: excluded, from: current)
             }
         } catch {
             await finishEntry(requestId, ok: false, label: "Failed", note: Self.refusalNote(error))
             throw error
         }
+        if saved.old.location != saved.new.location, let site = sharedSiteKey {
+            // A new place: its chargers' station details are read again (rule 2).
+            await context.stationInfo.placeChanged(to: site, at: clock.now())
+            await refreshSharedKnown(site)
+        }
+        if saved.new.avoidShared, !saved.old.avoidShared { wakeEarly() }
         let note = Self.settingsNote(old: saved.old, new: saved.new)
         await log.info("Settings from \(source.title): \(note)")
         await finishEntry(requestId, ok: true, label: "Saved", note: note)
@@ -264,6 +273,21 @@ extension AccountRuntime {
             result.excludedChargers = excluded.sorted()
         } else if next.location != current.location {
             result.excludedChargers = ExcludedChargersPolicy.kept(current.excludedChargers, at: next.location)
+        }
+        return result
+    }
+
+    /// The shared chargers switched back on after a change (0.3.9), as `applyingExcluded` treats the
+    /// excluded list: the list given (each at the location in force, else `.unknownCharger`), or,
+    /// with none given, the old list less any charger the location in force no longer has.
+    static func applyingIncluded(_ included: [Int64]?, to next: BrainSettings, from current: BrainSettings) throws
+        -> BrainSettings {
+        var result = next
+        if let included {
+            guard ExcludedChargersPolicy.allAt(included, next.location) else { throw SettingsChangeError.unknownCharger }
+            result.includeShared = included.sorted()
+        } else if next.location != current.location {
+            result.includeShared = ExcludedChargersPolicy.kept(current.includeShared, at: next.location)
         }
         return result
     }
@@ -298,6 +322,12 @@ extension AccountRuntime {
             parts.append(new.excludedChargers.isEmpty ? "no excluded chargers"
                 : "excluded chargers " + new.excludedChargers.map(String.init).joined(separator: ", "))
         }
+        if old.avoidShared != new.avoidShared { parts.append("avoid shared chargers \(new.avoidShared ? "on" : "off")") }
+        if old.includeShared != new.includeShared {
+            parts.append(new.includeShared.isEmpty ? "no shared chargers included"
+                : "shared chargers included " + new.includeShared.map(String.init).joined(separator: ", "))
+        }
+        if old.fullSpeedOnly != new.fullSpeedOnly { parts.append("full speed only \(new.fullSpeedOnly ? "on" : "off")") }
         return parts.isEmpty ? "Saved; nothing changed" : "Saved: " + parts.joined(separator: ", ")
     }
 }

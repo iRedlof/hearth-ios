@@ -132,8 +132,6 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
 public struct SharedSiteView: Sendable, Equatable {
     /// Shared, not switched back on, not in the manual list; empty with the setting off.
     public let autoExcluded: [Int64]
-    /// Every charger known shared at the site (any source), sorted.
-    public let shared: [Int64]
     /// How many of the site's chargers the station detail has answered for.
     public let read: Int
     /// The newest such answer; nil before any.
@@ -141,7 +139,7 @@ public struct SharedSiteView: Sendable, Equatable {
     /// Every charger at the site is excluded (manual and auto): a join is refused.
     public let zeroIncluded: Bool
 
-    public static let none = SharedSiteView(autoExcluded: [], shared: [], read: 0, checkedAt: nil, zeroIncluded: false)
+    public static let none = SharedSiteView(autoExcluded: [], read: 0, checkedAt: nil, zeroIncluded: false)
 }
 
 /// A client that names itself when it reads the snapshot (`GET /v1/snapshot?client=`).
@@ -201,7 +199,8 @@ extension AccountRuntime {
             accountHint: saved.map { AccountHint.mask($0.email) }, historyDays: config.retentionDays,
             clients: clientReads, push: await pushStatus(), accountPaused: context.pause.isOn,
             accountIdle: isDormant(at: now),
-            stations: QueuedStations.from(auto.lastIdentity, excluded: settings.excludedChargers))
+            stations: QueuedStations.from(auto.lastIdentity, excluded: effectiveExcluded()),
+            shared: sharedSiteView())
     }
 }
 

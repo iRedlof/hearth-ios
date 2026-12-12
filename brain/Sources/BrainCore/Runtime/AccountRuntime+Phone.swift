@@ -24,7 +24,8 @@ extension AccountRuntime {
                             autoOn: runRecord?.run.armed ?? false, passSpent: runRecord?.run.snoozeUsed ?? false,
                             now: now, plugs: plugs)
         }) else { return nil }
-        let drawn = view.excludingOffer(settings.excludedChargers, autoOn: runRecord?.run.armed ?? false)
+        let drawn = withPortSpeed(view.excludingOffer(effectiveExcluded(), autoOn: runRecord?.run.armed ?? false), at: now)
+            .withZeroIncluded(sharedSiteView().zeroIncluded)
         return drawn.stamped(liveRevision.stamp(drawn.liveContent, at: now))
     }
 
@@ -57,7 +58,13 @@ extension AccountRuntime {
         if !placeSkipped { phone.inline = inline }
         var replies = BrainPhone.Replies(inline: placeSkipped ? phone.inline : inline)
         replies.allowance = await allowanceReply(initial)
-        if let id = initial.identity.sessionID { replies.charging = await chargingReply(id, at: now) }
+        if let id = initial.identity.sessionID {
+            replies.charging = await chargingReply(id, at: now)
+            if let charging = replies.charging {
+                await trackPower(id, body: charging.json, identity: initial.identity,
+                                 readAt: phone.charging.attemptedAt ?? now)
+            }
+        }
         let location = settings.location
         if runRecord != nil, let location, BrainPhone.runReadsPlugs(initial) {
             replies.stations = await plugCounts(at: location, now: now)
@@ -88,6 +95,7 @@ extension AccountRuntime {
         }
         let reply = await sideRead(.snoozeDetail(encodedToken: segment))
         if case .ok(let body) = reply {
+            noteOfferDetail(body, for: initial.identity)
             let left = cpSnoozesFrom(body)
             if left == nil { await logUncountedDetail(body, by: "phone view") }
             auto.snoozes = AutoState.ForTarget(target: offer, value: left)

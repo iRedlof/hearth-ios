@@ -1,0 +1,142 @@
+import Foundation
+import HearthCore
+
+// The offer's other port and the live session's power (0.3.9, plan rules 1, 5, 6 and 7). Nothing
+// here calls ChargePoint: it reads the notification detail and the session detail the phone view
+// already reads, at their own pace.
+extension AccountRuntime {
+    // MARK: - The offer
+
+    /// Keeps what an offer's notification detail says beyond its snoozes left (once per offer, as
+    /// the count is read).
+    func noteOfferDetail(_ body: String, for identity: CpObservedIdentity) {
+        let detail = OfferDetail.from(body)
+        auto.offerDetail = AutoState.ForTarget(target: identity.sameTargetKey, value: detail)
+        if let limit = detail.maxChargingSeconds { siteMaxCharging = limit }
+    }
+
+    /// The detail kept for this offer, if read.
+    func offerDetail(for identity: CpObservedIdentity) -> OfferDetail? {
+        guard let kept = auto.offerDetail, kept.target == identity.sameTargetKey else { return nil }
+        return kept.value
+    }
+
+    /// The charger's own per-port power: the station detail's, else the map's for that port, else
+    /// the map's best.
+    func portKw(_ device: Int64, port: Int?) -> Double? {
+        if let known = sharedKnown, known.site == sharedSiteKey, let kw = known.data.entries[String(device)]?.portKw {
+            return kw
+        }
+        let ports = stationPorts[device]
+        if let port, let powers = ports?.powerKw, powers.indices.contains(port - 1), let kw = powers[port - 1] {
+            return kw
+        }
+        return ports?.maxPowerKw
+    }
+
+    /// The offer is on a shared charger whose other port is in use: about half its power (the
+    /// "about" kW). Nil otherwise, or when either is not known.
+    func slowOfferKw(_ identity: CpObservedIdentity) -> Double? {
+        guard identity.phase == "ACCEPT_PENDING", let device = identity.deviceID, sharedPower(device) != nil,
+              offerDetail(for: identity)?.otherPort == .inUse, let kw = portKw(device, port: identity.port) else {
+            return nil
+        }
+        return cpSharedHalfKw(kw)
+    }
+
+    // MARK: - The session
+
+    /// Folds a session detail into the power track: the series, the slowdown (one alert per
+    /// session), the move-by time, and the measurement of a shared charger (rule 1).
+    func trackPower(_ sessionId: Int64, body: String, identity: CpObservedIdentity, readAt: Date) async {
+        if power.sessionId != sessionId {
+            let device = identity.deviceID ?? auto.offerDetail?.target.deviceID
+            let offered = auto.offerDetail.flatMap { $0.target.deviceID == device ? $0.value.otherPort : nil }
+            power = PowerTrack(sessionId: sessionId, deviceId: device, otherInUse: offered.map { $0 == .inUse })
+        }
+        guard power.lastBody != body else { return }
+        power.lastBody = body
+        let reading = SessionPower.from(body, readAt: readAt)
+        power.kw = reading.kw
+        power.samples = PowerRules.merged(power.samples, reading.samples)
+        if power.startedAt == nil {
+            power.startedAt = reading.elapsed.map { readAt - $0 } ?? power.samples.first?.at ?? readAt
+        }
+        guard let start = power.startedAt else { return }
+        power.moveBy = siteMaxCharging.map { start + TimeInterval($0) }
+        if power.slowed == nil, let slowed = PowerRules.slowdown(power.samples, start: start) {
+            power.slowed = slowed
+            await tellSlowed(slowed)
+        }
+        await measureShared(start: start, at: readAt)
+    }
+
+    /// Once per session: "Charging slowed to 3.3 kW · other port in use".
+    private func tellSlowed(_ slowed: PowerSample) async {
+        guard !power.slowTold else { return }
+        power.slowTold = true
+        let content = cpSlowedAlert(kw: slowed.kw, otherPortInUse: power.otherInUse == true, charger: sessionCharger)
+        await log.info("Charging alert: \(content.title)")
+        guard cpAlertAllowed(.doneCharging, prefs: settings.alerts.cpPrefs) else { return }
+        await pushAlert(.doneCharging, content)
+    }
+
+    /// "Move your car by 2:15 PM", once, from 15 minutes before the site's limit until it.
+    func alertMoveByIfDue() async {
+        guard let moveBy = power.moveBy, let at = power.moveByAlertAt, !power.moveByTold,
+              phone.evidence?.reading.observation.provider.charging?.sessionId == power.sessionId else { return }
+        let now = clock.now()
+        guard now >= at, now < moveBy else { return }
+        power.moveByTold = true
+        let content = cpMoveByAlert(by: ActionAlerts.clockTime(moveBy, in: config.timeZone), charger: sessionCharger)
+        await log.info("Charging alert: \(content.title)")
+        guard cpAlertAllowed(.doneCharging, prefs: settings.alerts.cpPrefs) else { return }
+        await pushAlert(.doneCharging, content)
+    }
+
+    private var sessionCharger: String {
+        let name = phone.evidence?.reading.observation.provider.charging?.charger.map(cpChargerShort) ?? ""
+        return name.isEmpty ? "Your charger" : name
+    }
+
+    /// Rule 1's measurement, once per session: a 2-port charger at the saved site, not flagged by
+    /// ChargePoint (its detail said false, or was not read), that ran at 2.5–4.0 kW for 10 minutes
+    /// within the session's first hour, while its other port was in use when that is known.
+    private func measureShared(start: Date, at now: Date) async {
+        guard !power.measuredDone, let device = power.deviceId, let site = sharedSiteKey,
+              settings.location?.deviceIds.contains(device) == true else { return }
+        if now > start + PowerRules.measuredWithin + PowerRules.measuredFor { power.measuredDone = true }
+        let entry = sharedKnown.flatMap { $0.site == site ? $0.data.entries[String(device)] : nil }
+        let ports = entry?.portCount ?? stationPorts[device]?.count
+        guard ports == 2, entry?.sharedPower != true, entry?.reducedPower != true, power.otherInUse != false,
+              let kw = PowerRules.measured(power.samples, start: start) else { return }
+        power.measuredDone = true
+        await context.stationInfo.measured(site: site, id: device, kw: kw, at: now)
+        await refreshSharedKnown(site)
+        await log.info("Charger \(device) measured as shared: the session ran at \(cpKwText(kw)) kW")
+    }
+
+    // MARK: - The view
+
+    /// The view with the other port's line (rule 5) or the session's (rule 7), and its numbers.
+    func withPortSpeed(_ view: BrainPhoneView, at now: Date) -> BrainPhoneView {
+        if let charging = view.state.charging {
+            let same = power.sessionId == charging.sessionId
+            let kw = charging.powerKw ?? (same ? power.kw : nil)
+            let slowed = same && power.showsSlowed
+            let moveBy = same ? power.moveBy.flatMap { $0 > now ? $0 : nil } : nil
+            let line = cpChargingPortNote(kw: kw, moveBy: moveBy.map { ActionAlerts.clockTime($0, in: config.timeZone) },
+                                          slowed: slowed, otherPortInUse: same && power.otherInUse == true)
+            return view.withPower(ChargingPower(kw: kw, moveBy: moveBy, slowed: slowed,
+                                                slowedKw: slowed ? power.slowed?.kw : nil), note: line)
+        }
+        guard case let .inLine(_, "ACCEPT_PENDING", _, offer?, _) = view.state.waitlist, !view.offerExcluded,
+              let identity = phone.evidence?.reading.observation.identity, identity.deviceID == offer.deviceId else {
+            return view
+        }
+        let port = OfferPort(otherPort: offerDetail(for: identity)?.otherPort, shared: sharedKnownState(offer.deviceId),
+                             portKw: portKw(offer.deviceId, port: offer.port))
+        return view.withOffer(port, note: cpOfferPortNote(shared: port.shared, otherPort: port.otherPort,
+                                                          portKw: port.portKw))
+    }
+}

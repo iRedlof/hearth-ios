@@ -189,6 +189,20 @@ public actor AccountRuntime {
     var runStartVia: (run: Date, via: BrainCommandVia?)?
     /// What the phones' widgets were last pushed for (`AccountRuntime+WidgetPush.swift`).
     var widgetMoment: WidgetMoment?
+    /// This runtime's copy of the station-detail book for the saved site (0.3.9), refreshed each
+    /// step: the views read it without waiting on the shared book.
+    var sharedKnown: (site: String, data: StationInfoBook.Site)?
+    /// The Excluded chargers page wants the badges until then (`wantStationInfo`).
+    var stationInfoPageUntil: Date?
+    /// When the next station-detail read may go, while one is due and wanted (the loop wakes then).
+    var stationInfoNextAt: Date?
+    /// The station-info.json save failure last logged (logged once per failure).
+    var stationInfoSaveLogged: String?
+    /// The live session's power track: move-by, the slowdown and the measurement (0.3.9).
+    var power = PowerTrack()
+    /// The site's longest charge (`PortQueueConfigMaxChargingTime`, seconds), as an offer's detail
+    /// last named it; nil until one has.
+    var siteMaxCharging: Int?
 
     private var gate = FIFOGate()
     /// Every settings.json / run.json change, one at a time in call order
@@ -302,12 +316,14 @@ public actor AccountRuntime {
             await CpLane.working(runRecord == nil ? lane : .offerWindow) { await advanceRun() }
         }
         if !Task.isCancelled { await enforceSandboxLimits() }
+        if !Task.isCancelled { await alertMoveByIfDue() }
         if !Task.isCancelled { await pushRunState() }
         if !Task.isCancelled { await pushWidgetsIfChanged() }
         await CpLane.working(loopLane(at: clock.now())) {
             if !Task.isCancelled { await readAccountIfDue() }
             if !Task.isCancelled { await reviveLostSession() }
         }
+        if !Task.isCancelled { await readStationInfoIfDue() }
         if !Task.isCancelled { await pruneIfDue() }
         return nextWake()
     }
@@ -356,6 +372,10 @@ public actor AccountRuntime {
                 due.append(timer)
             }
         }
+        // A station-detail read that is due and wanted (paced, `StationInfoPolicy`).
+        if calling, let next = stationInfoNextAt { due.append(next) }
+        // The move-by alert's time (15 min before the site's limit), while charging.
+        if calling, let alertAt = power.moveByAlertAt, !power.moveByTold { due.append(alertAt) }
         // A snooze's end: the widgets and the Live Activity are told the account is back in line.
         if let end = snoozeEnd() { due.append(end) }
         // A phone run still waiting for the phone's own Live Activity: woken at the grace's end,

@@ -40,6 +40,7 @@ final class StubChargePoint: @unchecked Sendable {
     enum Kind: String, CaseIterable, Sendable {
         case login, userStatus, stations, profile, inlineStatus
         case join, leave, accept, snooze, unsnooze, still, done, snoozeDetail, chargingDetail, startStop, ack, other
+        case stationInfo
     }
 
     enum Reply: Sendable {
@@ -176,6 +177,7 @@ final class StubChargePoint: @unchecked Sendable {
         let body = request.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? ""
         if path.hasSuffix("/account/login") { return .login }
         if path.hasSuffix("/map-prod/v2") { return body.contains("user_status") ? .userStatus : .stations }
+        if path.hasSuffix("/map-prod/v3/station/info") { return .stationInfo }
         if path.hasSuffix("/profile/user") { return .profile }
         if path.hasSuffix("/inlinestatus") { return .inlineStatus }
         if path.hasSuffix("/waitlist/join") { return .join }

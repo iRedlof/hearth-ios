@@ -203,6 +203,37 @@ public struct BrainPhoneView: Sendable, Equatable {
         return copy
     }
 
+    /// This view with the offer's port and its speed line (0.3.9, `withPortSpeed`).
+    func withOffer(_ port: OfferPort, note: CpPortNote?) -> BrainPhoneView {
+        var copy = self
+        copy.offerPort = port
+        copy.display.portNote = note
+        return copy
+    }
+
+    /// This view with the session's power and its line (0.3.9, `withPortSpeed`).
+    func withPower(_ power: ChargingPower, note: CpPortNote?) -> BrainPhoneView {
+        var copy = self
+        copy.chargingPower = power
+        copy.display.portNote = note
+        return copy
+    }
+
+    /// Every charger at the saved site is excluded (0.3.9): where the card would offer Join, it
+    /// says "Every charger is excluded" and its one key opens the Excluded chargers page instead.
+    /// No Join, and no Join + Auto.
+    func withZeroIncluded(_ zero: Bool) -> BrainPhoneView {
+        guard zero, display.actionLabel == "Join" else { return self }
+        var copy = self
+        copy.zeroIncluded = true
+        copy.display.zeroIncluded = true
+        copy.display.actionLabel = cpExcludedChargersActionLabel
+        copy.display.statusLine = cpZeroIncludedLine
+        copy.display.keys.removeAll { $0.command == "join" }
+        if copy.display.autoControl == .join { copy.display.autoControl = .disabled }
+        return copy
+    }
+
     func stamped(_ time: Date) -> BrainPhoneView {
         var copy = self
         copy.updatedAt = time

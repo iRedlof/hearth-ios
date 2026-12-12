@@ -370,6 +370,27 @@ def build_app(scenario: str, request_log: Path, nonce: str | None) -> web.Applic
         return web.json_response({"watchOnly": brain.watch_only, "acceptMode": brain.accept_mode,
                                   "location": brain.location, "alerts": {}})
 
+    async def location_stations(_: web.Request) -> web.Response:
+        # Brain 0.3.9: one charger read, one not yet (scenario "no-shared": an older brain).
+        stations = [
+            {"deviceId": 1, "name": "SEA41 - 11 P1", "level": "P1", "ports": 2, "portPowerKw": [6.6, 6.6],
+             "maxPowerKw": 6.6, "twoPort": True, "excluded": False,
+             "shared": {"source": "flag", "measuredAt": None, "kw": 3.3}, "autoExcluded": False,
+             "includedShared": False},
+            {"deviceId": 2, "name": "SEA41 - 12 P1", "level": "P1", "ports": 2, "portPowerKw": [6.6, 6.6],
+             "maxPowerKw": 6.6, "twoPort": True, "excluded": False, "shared": None, "autoExcluded": False,
+             "includedShared": False},
+        ]
+        reply: dict[str, Any] = {"location": {"id": LOCATION_ID, "name": "SEA41"},
+                                 "checkedAt": "2026-12-12T09:00:00-08:00", "stations": stations,
+                                 "sharedCheckedAt": "2026-12-12T09:00:30-08:00", "sharedRead": 1}
+        if scenario == "no-shared":
+            reply = {"location": reply["location"], "checkedAt": reply["checkedAt"],
+                     "stations": [{k: v for k, v in s.items() if k not in ("shared", "autoExcluded",
+                                                                           "includedShared")}
+                                  for s in stations]}
+        return web.json_response(reply)
+
     async def phone_snapshot(_: web.Request) -> web.Response:
         if scenario == "bound":
             return web.json_response(brain.snapshot())
@@ -438,6 +459,7 @@ def build_app(scenario: str, request_log: Path, nonce: str | None) -> web.Applic
     app.router.add_post(prefix + "/command", command)
     app.router.add_get(prefix + "/locations", locations)
     app.router.add_put(prefix + "/settings", settings)
+    app.router.add_get(prefix + "/location/stations", location_stations)
     app.router.add_get("/api/hearth_brain/sandbox/phone/snapshot", phone_snapshot)
     app.router.add_get("/api/hassio/addons/local_hearth_brain_sandbox/logs", logs)
     app.router.add_get("/api/websocket", websocket)

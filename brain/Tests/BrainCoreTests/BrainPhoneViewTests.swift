@@ -18,12 +18,19 @@ import Testing
         let served = try await S.serve(phase)
         let phone = try S.decode(JSONSerialization.data(withJSONObject: served.phone))
         #expect(phone.version == BrainPhoneView.version)
-        #expect(Set(served.phone.keys) == ["version", "state", "display", "observedAt", "updatedAt"])
+        // 0.3.9: a live session also carries its power (`charging`), and its card the session's line.
+        let charging = phase.charging != nil
+        let keys: Set<String> = ["version", "state", "display", "observedAt", "updatedAt"]
+        #expect(Set(served.phone.keys) == keys.union(charging ? ["charging"] : []))
         #expect(phone.observedAt == served.observedAt)
         let stationsRead = try S.stationsRead(phase)
         let app = try S.iPhonePath(phase, location: served.location, stationsRead: stationsRead, at: served.observedAt)
         #expect(phone.state == app.state)
-        #expect(phone.display == app.display)
+        // The brain's own line (0.3.9) is the one addition to what the app draws.
+        var drawn = phone.display
+        #expect(drawn.portNote == (charging ? CpPortNote("Charging · 6.6 kW", slowed: false) : nil))
+        drawn.portNote = nil
+        #expect(drawn == app.display)
         // The brain made the iPhone's reads: the snoozes left only while offered or held, the
         // session's numbers while charging, the plug counts only where the card shows them.
         #expect(served.stub.count(.snoozeDetail) == (phase.allowance == nil ? 0 : 1), "once per offer")

@@ -34,14 +34,6 @@ enum ExcludedChargersPolicy {
     }
 }
 
-extension BrainSettings {
-    /// The location a join names (`ExcludedChargersPolicy.joinLocation`); nil with no location or
-    /// with every charger excluded.
-    var joinLocation: CpLocation? {
-        location.flatMap { ExcludedChargersPolicy.joinLocation($0, excluding: excludedChargers) }
-    }
-}
-
 /// One excluded offer, as its note is told once (0.3.7): the offer (its start) and its charger
 /// (device and port). Not the deadline, which ChargePoint may move for the same offer.
 struct ExcludedOfferKey: Sendable, Equatable {
@@ -120,7 +112,7 @@ public struct LocationStations: Sendable, Equatable {
 
     public let location: CpLocation
     public let checkedAt: Date?
-    public let stations: [Station]?
+    public var stations: [Station]?
     /// The newest station-detail answer for the site's chargers (0.3.9); nil before any.
     public var sharedCheckedAt: Date? = nil
     /// How many of the site's chargers the station detail has answered for.
@@ -145,10 +137,26 @@ extension AccountRuntime {
     static let unknownChargerNote = "Those chargers aren't at the saved location"
 
     /// The saved site's stations from the last map read (`LocationStations`); nil with no location.
-    public func locationStations() -> LocationStations? {
+    /// With `wanting`, the page is open: station details are read for its badges (0.3.9).
+    public func locationStations(wanting: Bool = false) async -> LocationStations? {
         guard let location = settings.location else { return nil }
-        return LocationStations.build(location, read: phone.stations.lastGood(location), ports: stationPorts,
-                                      excluded: settings.excludedChargers)
+        if let site = sharedSiteKey { await refreshSharedKnown(site) }
+        if wanting { wantStationInfo(at: clock.now()) }
+        var view = LocationStations.build(location, read: phone.stations.lastGood(location), ports: stationPorts,
+                                          excluded: settings.excludedChargers)
+        let auto = Set(SharedChargersPolicy.autoExcluded(settings, shared: sharedChargers()))
+        let included = Set(settings.includeShared)
+        view.stations = view.stations?.map { station in
+            var next = station
+            next.shared = sharedPower(station.deviceId)
+            next.autoExcluded = auto.contains(station.deviceId)
+            next.includedShared = next.shared != nil && included.contains(station.deviceId)
+            return next
+        }
+        let site = sharedSiteView()
+        view.sharedCheckedAt = site.checkedAt
+        view.sharedRead = site.read
+        return view
     }
 
     /// Keeps the ports of a good map read: this reply's, plus the saved site's from earlier ones
@@ -177,7 +185,7 @@ extension AccountRuntime {
     /// The excluded charger an offer names, while one is offered: Auto never accepts it.
     func excludedOffer(_ identity: CpObservedIdentity) -> Int64? {
         guard identity.phase == "ACCEPT_PENDING", let device = identity.deviceID,
-              settings.excludedChargers.contains(device) else { return nil }
+              effectiveExcluded().contains(device) else { return nil }
         return device
     }
 }
