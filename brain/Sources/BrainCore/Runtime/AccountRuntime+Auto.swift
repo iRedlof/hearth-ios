@@ -211,9 +211,9 @@ extension AccountRuntime {
                        body: "The other port is in use.", id: "cp.accepted")
     }
 
-    /// A Full-speed snooze did not land (its re-read showed no snooze left or none known, it was
-    /// refused, or it was not confirmed): the offer is accepted at once, with the note, and never
-    /// snoozed again (`fullSpeedGaveUp`). Never "Drive now": nothing holds a spot yet. The accept's
+    /// A Full-speed snooze did not land: ChargePoint refused it or did not confirm it, or its
+    /// re-read showed no snooze left (0, or no count). The offer is accepted at once, with the
+    /// note, and never snoozed again (`fullSpeedGaveUp`). Never "Drive now": nothing holds a spot yet. The accept's
     /// own preflight re-reads the offer, so a snooze that did land is never answered twice.
     private func acceptAfterFullSpeedSnooze(started: Date, on identity: CpObservedIdentity) async {
         auto.fullSpeedGaveUp = identity.sameTargetKey
@@ -262,8 +262,13 @@ extension AccountRuntime {
         let gaveUp = await settle(step, before: run, parked: parked, started: started, answered: answered,
                                   on: sent ? answeredOffer : identity, outcome: outcome, sent: sent)
         let told = sent ? answeredOffer : identity
-        if kind == .snooze, speedNote != nil, case .failed = outcome {
-            // Full speed only: a snooze that did not land never costs the place.
+        if kind == .snooze, speedNote != nil, case .failed(let note) = outcome {
+            // Full speed only: a snooze ChargePoint refused, or one its re-read showed no snooze
+            // left for (0, or no count), never costs the place: accept at once. Anything else that
+            // never left (a failed re-read, the gate's hold, an owner command first, signed out)
+            // is retried quietly at the next reading, Full speed still in force.
+            let noneLeft = note == ActionNotes.notOpen(.snooze) && reread?.sameTargetKey == identity.sameTargetKey
+            guard sent || noneLeft else { return }
             return await acceptAfterFullSpeedSnooze(started: started, on: identity)
         }
         if kind == .snooze, case .failed(let note) = outcome,

@@ -79,6 +79,8 @@ extension AccountRuntime {
     private func tellSlowed(_ slowed: PowerSample) async {
         guard !power.slowTold else { return }
         power.slowTold = true
+        // Kept before it is told, so a restart right after can never tell it again.
+        await keepPowerIfChanged()
         let content = cpSlowedAlert(kw: slowed.kw, otherPortInUse: power.otherInUse == true, charger: sessionCharger)
         await log.info("Charging alert: \(content.title)")
         guard cpAlertAllowed(.doneCharging, prefs: settings.alerts.cpPrefs) else { return }
@@ -110,8 +112,8 @@ extension AccountRuntime {
     func keepPowerIfChanged() async {
         let kept = power.kept
         guard kept != powerKeptOnDisk else { return }
-        powerKeptOnDisk = kept
-        await savePower()
+        // Marked saved only once it is: a failed write is tried again at the next change.
+        if await savePower() { powerKeptOnDisk = kept }
     }
 
     private var sessionCharger: String {

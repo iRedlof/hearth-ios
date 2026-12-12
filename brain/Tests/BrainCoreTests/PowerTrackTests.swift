@@ -80,8 +80,9 @@ import Testing
 
     /// A run on Auto that accepted an offer on `device` (its detail naming the site's 4 h limit and
     /// the other port in use), now charging.
-    static func charging(shared: Set<Int64>, device: Int64 = AvoidSharedTests.shared) async throws -> RuntimeHarness {
-        let h = try await RuntimeHarness.auto()
+    static func charging(shared: Set<Int64>, device: Int64 = AvoidSharedTests.shared,
+                         directorySync: OwnerOnlyFile.DirectorySync? = nil) async throws -> RuntimeHarness {
+        let h = try await RuntimeHarness.auto(directorySync: directorySync)
         await AvoidSharedTests.readShared(h, shared: shared)
         h.stub.setDefault(.snoozeDetail, .http(200, body: AvoidSharedTests.detail(left: 1)))
         h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900,

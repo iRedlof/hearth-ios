@@ -68,9 +68,11 @@ extension RuntimeHarness {
     /// Booted and signed in, watch-only off, a location saved, every action confirming; with
     /// `run`, joined (a run) and, with `auto`, Auto on, waiting in line.
     static func auto(acceptMode: CpAcceptMode = .rightAway, run: Bool = true, auto: Bool = true,
-                     keptFiles: KeptFileOps? = nil,
+                     keptFiles: KeptFileOps? = nil, stub: StubChargePoint = StubChargePoint(),
+                     transport: CpClient.Transport? = nil, directorySync: OwnerOnlyFile.DirectorySync? = nil,
                      sourceLocation: SourceLocation = #_sourceLocation) async throws -> RuntimeHarness {
-        let h = try await RuntimeHarness.make(keptFiles: keptFiles)
+        let h = try await RuntimeHarness.make(stub: stub, directorySync: directorySync, keptFiles: keptFiles,
+                                              transport: transport)
         h.stub.confirmActions()
         await h.runtime.tick()
         try await h.runtime.setWatchOnly(false)

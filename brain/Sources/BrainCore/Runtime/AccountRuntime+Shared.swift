@@ -167,24 +167,29 @@ extension AccountRuntime {
                         "measured-chargers.json")
     }
 
-    /// Saves the session's told alerts (`PowerKept`); none kept with no session.
-    func savePower() async {
+    /// Saves the session's told alerts (`PowerKept`); none kept with no session. Returns whether
+    /// the file now says so.
+    func savePower() async -> Bool {
         guard let kept = power.kept else {
             do {
                 _ = try OwnerOnlyFile.remove(paths.power, directorySync: config.directorySync)
+                return true
             } catch {
                 await log.warning("power.json could not be removed (\(type(of: error)))")
+                return false
             }
-            return
         }
-        await writeKept(kept, to: paths.power, "power.json")
+        return await writeKept(kept, to: paths.power, "power.json")
     }
 
-    private func writeKept<Value: Encodable>(_ value: Value, to url: URL, _ name: String) async {
+    @discardableResult
+    private func writeKept<Value: Encodable>(_ value: Value, to url: URL, _ name: String) async -> Bool {
         do {
             _ = try OwnerOnlyFile.write(try JSONEncoder().encode(value), to: url, directorySync: config.directorySync)
+            return true
         } catch {
             await log.warning("\(name) could not be saved (\(type(of: error))); kept in memory")
+            return false
         }
     }
 

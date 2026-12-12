@@ -236,4 +236,115 @@ import Testing
         #expect(await h.runtime.measurement(A.shared, at: at + 89 * 86400) != nil)
         #expect(await h.runtime.measurement(A.shared, at: at + 90 * 86400) == nil)
     }
+
+    // MARK: - Last round: M1, L1, L2
+
+    /// M1: the snooze's re-read failed (a network blip): nothing is accepted; the snooze is tried
+    /// again at the next reading, Full speed still in force.
+    @Test func aBlipOnTheReReadRetriesTheSnoozeQuietly() async throws {
+        let h = try await RuntimeHarness.auto()
+        defer { h.cleanup() }
+        try await A.set(h) { $0.fullSpeedOnly = true }
+        await A.readShared(h)
+        h.stub.script(.snoozeDetail, [.http(200, body: A.detail(left: 1)), .offline(.timedOut)])
+        h.stub.setDefault(.snoozeDetail, .http(200, body: A.detail(left: 1)))
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900,
+                                                                             deviceId: A.shared)))
+        await h.runFor(90)
+        #expect(h.stub.count(.accept) == 0, "a blip is no reason to accept at half speed")
+        #expect(h.stub.count(.snooze) == 1, "the snooze, tried again at the next reading")
+        #expect(A.alerts(h).contains { $0.contains("Snoozed: other port in use (about 3.3 kW)") }, "\(A.alerts(h))")
+        #expect(!A.alerts(h).contains { $0.contains("Accepted at about") })
+        #expect(!Self.driveNow(h))
+    }
+
+    /// M1: the gate refused the re-read (a DataDome hold): nothing is accepted, nothing told.
+    @Test func aGateHoldAcceptsNothing() async throws {
+        let stub = StubChargePoint()
+        let held = HeldFlag()
+        held.on = false
+        let h = try await RuntimeHarness.auto(stub: stub, transport: { request in
+            if StubChargePoint.kind(of: request) == .snoozeDetail, held.on { throw GateRefusal.held(until: t0 + 7200) }
+            return try await stub.transport(request)
+        })
+        defer { h.cleanup() }
+        try await A.set(h) { $0.fullSpeedOnly = true }
+        await A.readShared(h)
+        stub.setDefault(.snoozeDetail, .http(200, body: A.detail(left: 1)))
+        stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900,
+                                                                           deviceId: A.shared)))
+        // The phone view reads the count; then the hold begins, before the snooze's own re-read.
+        stub.onRequest { kind in if kind == .snoozeDetail { held.on = true } }
+        await h.runFor(150)
+        #expect(stub.count(.accept) == 0)
+        #expect(stub.count(.snooze) == 0)
+        #expect(!A.alerts(h).contains { $0.contains("Accepted at about") })
+        #expect(!Self.driveNow(h))
+    }
+
+    /// L1: the slowdown's told state is on disk before the alert goes out.
+    @Test func theSlowdownIsSavedBeforeItIsTold() async throws {
+        let marks = OrderLog()
+        let place = PathBox()
+        let h = try await P.charging(shared: [A.shared], directorySync: { _ in
+            if let url = place.url, let data = try? Data(contentsOf: url),
+               String(decoding: data, as: UTF8.self).contains(#""slowTold":true"#) {
+                marks.saved()
+            }
+            return 0
+        })
+        defer { h.cleanup() }
+        place.url = h.file("power.json")
+        marks.watch(h.logs)
+        h.stub.setDefault(.chargingDetail, .http(200, body: P.chargingDetail(
+            now: h.clock.now(), elapsed: 1800, kw: 3.3, points: P.series(dropAt: 900, until: 1740))))
+        await h.runFor(31)
+        #expect(h.logs.lines.contains { $0.contains("Charging alert: Charging slowed") })
+        #expect(marks.savedBefore("Charging alert: Charging slowed"), "power.json said slowTold before it was told")
+    }
+
+    /// L2: a failed write of power.json is tried again; it is not marked saved.
+    @Test func aFailedPowerWriteIsTriedAgain() async throws {
+        let failing = HeldFlag()
+        failing.on = false
+        let h = try await P.charging(shared: [A.shared], directorySync: { _ in failing.on ? EIO : 0 })
+        defer { h.cleanup() }
+        failing.on = true
+        h.stub.setDefault(.chargingDetail, .http(200, body: P.chargingDetail(
+            now: h.clock.now(), elapsed: 1800, kw: 3.3, points: P.series(dropAt: 900, until: 1740))))
+        await h.runFor(31)
+        #expect(await h.runtime.powerKeptOnDisk?.slowTold != true, "not marked saved")
+        failing.on = false
+        h.stub.setDefault(.chargingDetail, .http(200, body: P.chargingDetail(
+            now: h.clock.now(), elapsed: 2400, kw: 3.3, points: P.series(dropAt: 900, until: 2340))))
+        await h.runFor(400)
+        #expect(await h.runtime.powerKeptOnDisk?.slowTold == true)
+        let data = try Data(contentsOf: h.file("power.json"))
+        #expect(try JSONDecoder().decode(PowerKept.self, from: data).slowTold)
+    }
+}
+
+/// When power.json first said slowTold, as a count of the log lines said by then.
+final class OrderLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var capture: LogCapture?
+    private var savedAt: Int?
+    func watch(_ logs: LogCapture) { lock.withLock { capture = logs } }
+    func saved() { lock.withLock { if savedAt == nil, let capture { savedAt = capture.lines.count } } }
+    /// Whether it was saved before the log said `line`.
+    func savedBefore(_ line: String) -> Bool {
+        lock.withLock {
+            guard let savedAt, let capture else { return false }
+            return !capture.lines.prefix(savedAt).contains { $0.contains(line) }
+        }
+    }
+}
+
+final class PathBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: URL?
+    var url: URL? {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
+    }
 }
