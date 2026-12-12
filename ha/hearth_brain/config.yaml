@@ -9,7 +9,7 @@
 name: "Hearth Brain"
 # Moves only in a promote commit (scripts/brain-promote.sh): CI refuses a version without a
 # sandbox pass record (ha/releases/README.md). New versions go to ha/hearth_brain_sandbox first.
-version: "0.3.1"
+version: "0.3.4"
 slug: hearth_brain
 description: "Watches your ChargePoint waitlist for the Hearth app (watch-only)."
 url: "https://github.com/iRedlof/hearth-ios"
