@@ -16,7 +16,7 @@ final class AvoidSharedRenderTests: XCTestCase {
     }
 
     /// Settings → ChargePoint with the switch on and off, Excluded chargers with it on, and Accept
-    /// offers with Full speed only. 8 launches.
+    /// offers, whose Full speed only row is hidden (ruling F-44). 8 launches.
     func testSettings() {
         for appearance in [Render.Appearance.light, .dark] {
             for state in ["on", "off"] {
@@ -40,10 +40,18 @@ final class AvoidSharedRenderTests: XCTestCase {
 
             let acceptArgs = brain + ["-cpBrainAccount", "avoidShared", "-cpBrainShowAcceptMode"]
             let accept = Render.launch(acceptArgs, appearance: appearance, demoHouse: false)
-            XCTAssertTrue(accept.staticTexts["Full speed only"].waitForExistence(timeout: 10), "the sheet shows the switch")
+            // Ruling F-44: brain 0.3.9 sends no `fullSpeedOnly`, so the sheet has no Full speed only row.
+            let rightAway = accept.descendants(matching: .any)
+                .matching(NSPredicate(format: "label BEGINSWITH 'Right away'")).firstMatch
+            XCTAssertTrue(rightAway.waitForExistence(timeout: 10), "the sheet shows")
+            Render.settle(1)
+            XCTAssertFalse(accept.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS 'Full speed only'")).firstMatch.exists,
+                "Full speed only is hidden")
+            XCTAssertFalse(accept.descendants(matching: .any)["cp.accept.fullSpeedOnly"].exists)
             Render.settle(1.5)
             Render.shot("as-06-accept-offers-\(appearance.rawValue)", group: group,
-                        reached: "launch " + acceptArgs.joined(separator: " "), shows: "Accept offers, Full speed only",
+                        reached: "launch " + acceptArgs.joined(separator: " "), shows: "Accept offers, Full speed only hidden (F-44)",
                         source: "brain 0.3.9 JSON fixture")
             accept.terminate()
         }

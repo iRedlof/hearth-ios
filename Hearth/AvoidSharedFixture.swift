@@ -155,12 +155,13 @@ enum CpAvoidSharedFixture {
 
     private static func id(_ number: Int) -> Int64 { idBase + Int64(number) }
 
-    /// The snapshot's settings keys past the place, as brain 0.3.9 writes them.
+    /// The snapshot's settings keys past the place, as brain 0.3.9 writes them. Ruling F-44: Full
+    /// speed only ships disabled, so `fullSpeedOnly` is left out (and the row is hidden).
     static func settingsJson(on: Bool) -> String {
         let left = on ? shared.subtracting(includedByYou).sorted().map(id) : []
         let include = includedByYou.sorted().map(id)
         func list(_ ids: [Int64]) -> String { "[" + ids.map(String.init).joined(separator: ",") + "]" }
-        return #","excludedChargers":[],"avoidShared":\#(on),"includeShared":\#(list(include)),"fullSpeedOnly":true,"#
+        return #","excludedChargers":[],"avoidShared":\#(on),"includeShared":\#(list(include)),"#
             + #""sharedExcluded":\#(list(left)),"sharedCheckedAt":"\#(checkedAt)","zeroIncluded":false"#
     }
 

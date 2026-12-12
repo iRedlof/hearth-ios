@@ -39,6 +39,21 @@ struct CpAvoidSharedTests {
         #expect(account.effectiveExcluded == [12, 29], "the manual list alone")
     }
 
+    /// Ruling F-44: brain 0.3.9 ships Full speed only disabled. Its snapshot has Avoid shared but no
+    /// `fullSpeedOnly`, so the row is hidden and Accept offers' Save never names the key (the brain
+    /// refuses it with 400 `unsupported-setting`).
+    @Test func fullSpeedOnlyIsHiddenAndNeverSentWhenTheSnapshotLacksIt() throws {
+        let shipping = Self.sharedSettings.replacingOccurrences(of: #","fullSpeedOnly":false"#, with: "")
+        let account = try #require(S.snapshot(settings: shipping).account)
+        #expect(account.avoidShared == true, "Avoid shared itself still shows")
+        #expect(account.fullSpeedOnly == nil, "no Full speed only row")
+        for owner in [true, false] {
+            let patch = cpAcceptOffersPatch(mode: .rightAway, fullSpeedOnly: owner, opened: account.fullSpeedOnly)
+            #expect(patch.fullSpeedOnly == nil)
+            #expect(!String(decoding: try patch.body(), as: UTF8.self).contains("fullSpeedOnly"))
+        }
+    }
+
     @Test func aSwitchItCannotReadIsNoSwitch() throws {
         let account = try #require(S.snapshot(settings: #","avoidShared":1,"fullSpeedOnly":"yes","includeShared":[0]"#).account)
         #expect(account.avoidShared == nil)
