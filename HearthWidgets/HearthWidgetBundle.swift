@@ -66,7 +66,7 @@ struct BatteryWidget: Widget {
         }
         .configurationDisplayName("Batteries")
         .description("Every battery you replace, lowest first.")
-        .supportedFamilies([WidgetPreviewKind.battery.widgetKitFamily])
+        .supportedFamilies(WidgetPreviewKind.battery.widgetKitFamilies)
         .contentMarginsDisabled()
     }
 }
@@ -107,7 +107,7 @@ struct ActivityWidget: Widget {
         }
         .configurationDisplayName("Activity")
         .description("Recent home events — doors, locks, alarm.")
-        .supportedFamilies([WidgetPreviewKind.activity.widgetKitFamily])
+        .supportedFamilies(WidgetPreviewKind.activity.widgetKitFamilies)
         .contentMarginsDisabled()
     }
 }
@@ -148,7 +148,7 @@ struct LightsWidget: Widget {
         }
         .configurationDisplayName("Lights")
         .description("How many lights are on, and four to switch.")
-        .supportedFamilies([WidgetPreviewKind.lights.widgetKitFamily])
+        .supportedFamilies(WidgetPreviewKind.lights.widgetKitFamilies)
         .contentMarginsDisabled()
     }
 }
@@ -189,7 +189,7 @@ struct QuickWidget: Widget {
         }
         .configurationDisplayName("Quick")
         .description("Run your scripts and scenes.")
-        .supportedFamilies([WidgetPreviewKind.quick.widgetKitFamily])
+        .supportedFamilies(WidgetPreviewKind.quick.widgetKitFamilies)
         .contentMarginsDisabled()
     }
 }
@@ -230,7 +230,7 @@ struct FavouritesWidget: Widget {
         }
         .configurationDisplayName("Favourites")
         .description("Your pinned switches, lights, fans and scripts.")
-        .supportedFamilies([WidgetPreviewKind.favourites.widgetKitFamily])
+        .supportedFamilies(WidgetPreviewKind.favourites.widgetKitFamilies)
         .contentMarginsDisabled()
     }
 }
@@ -355,7 +355,7 @@ struct CarWidget: Widget {
         }
         .configurationDisplayName("Car")
         .description("Your car's battery, doors, and charge at a glance.")
-        .supportedFamilies([WidgetPreviewKind.car.widgetKitFamily])
+        .supportedFamilies(WidgetPreviewKind.car.widgetKitFamilies)
         .contentMarginsDisabled()
     }
 }
@@ -400,7 +400,7 @@ struct AlarmWidget: Widget {
         }
         .configurationDisplayName("Home Alarm")
         .description("Your alarm state, front door and garage at a glance.")
-        .supportedFamilies([WidgetPreviewKind.alarm.widgetKitFamily])
+        .supportedFamilies(WidgetPreviewKind.alarm.widgetKitFamilies)
         .contentMarginsDisabled()
     }
 }
@@ -461,7 +461,7 @@ struct ThermostatWidget: Widget {
         }
         .configurationDisplayName("Thermostat")
         .description("Your thermostat's temperature and setpoints at a glance.")
-        .supportedFamilies([WidgetPreviewKind.thermostat.widgetKitFamily])
+        .supportedFamilies(WidgetPreviewKind.thermostat.widgetKitFamilies)
         .contentMarginsDisabled()
     }
 }
@@ -588,7 +588,7 @@ struct ChargePointWidget: Widget {
         }
         .configurationDisplayName("ChargePoint")
         .description("Your ChargePoint site, waitlist, and charging at a glance.")
-        .supportedFamilies([WidgetPreviewKind.chargepoint.widgetKitFamily])
+        .supportedFamilies(WidgetPreviewKind.chargepoint.widgetKitFamilies)
         .contentMarginsDisabled()
         // iOS 26: Hearth Brain pushes this widget on every change that matters (WidgetKit push
         // updates); its timeline then reads the brain at once instead of at the next scheduled

@@ -1,11 +1,14 @@
-/// The designed widget families, shared by the extension and the in-app gallery. Every widget is
-/// medium and nothing else. Add a family only after designing useful content for that size.
+/// The widget families, shared by the extension and the in-app gallery. Every widget is designed
+/// medium (`WidgetPreviewKind.family`). Large is kept only for widgets that once shipped large, so
+/// the ones already on a Home Screen keep drawing (`WidgetPreviewKind.supportedFamilies`).
 public enum WidgetPreviewFamily: String, CaseIterable, Sendable {
     case medium
+    case large
 
     public var title: String {
         switch self {
         case .medium: "Medium"
+        case .large: "Large"
         }
     }
 }
@@ -54,4 +57,16 @@ public enum WidgetPreviewKind: String, CaseIterable, Identifiable, Sendable {
 
     /// The one size this widget is designed for.
     public var family: WidgetPreviewFamily { .medium }
+
+    /// Every size the extension accepts, the designed one first. A size is never dropped once it
+    /// has shipped: a widget on the Home Screen keeps the size it was placed in, and iOS draws
+    /// nothing in it when the extension no longer lists that size. Activity, Lights and
+    /// Favourites were large-only until 2026-11-28, so they keep large (drawn by the same
+    /// two-panel card, which fits whatever box it is given).
+    public var supportedFamilies: [WidgetPreviewFamily] {
+        switch self {
+        case .activity, .lights, .favourites: [.medium, .large]
+        case .car, .alarm, .thermostat, .chargepoint, .battery, .quick: [.medium]
+        }
+    }
 }

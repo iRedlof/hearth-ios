@@ -216,17 +216,20 @@ private final class InertWidgetPreviewController: UIHostingController<AnyView> {
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool { false }
 }
 
-/// UI adapter only; each widget's one family lives in the platform-independent catalog.
+/// UI adapter only; each widget's families live in the platform-independent catalog.
 extension WidgetPreviewFamily {
     var widgetKitFamily: WidgetFamily {
         switch self {
         case .medium: .systemMedium
+        case .large: .systemLarge
         }
     }
 }
 
 extension WidgetPreviewKind {
     var widgetKitFamily: WidgetFamily { family.widgetKitFamily }
+    /// For `.supportedFamilies(_:)`: the designed size and any size the widget once shipped in.
+    var widgetKitFamilies: [WidgetFamily] { supportedFamilies.map(\.widgetKitFamily) }
 }
 
 #Preview { WidgetGalleryView() }

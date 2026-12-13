@@ -2,17 +2,17 @@ import XCTest
 @testable import HearthKit
 
 final class WidgetPreviewCatalogTests: XCTestCase {
-    func testEveryWidgetIsMediumOnly() {
+    func testEveryWidgetIsDesignedMedium() {
         for kind in WidgetPreviewKind.allCases {
-            XCTAssertEqual(kind.family, .medium, "\(kind) must remain medium only")
+            XCTAssertEqual(kind.family, .medium, "\(kind) must remain designed medium")
         }
     }
 
-    func testMediumIsTheOnlyFamily() {
-        XCTAssertEqual(WidgetPreviewFamily.allCases, [.medium])
-        XCTAssertEqual(WidgetPreviewFamily.allCases.map(\.title), ["Medium"])
+    /// Medium is the design; large is kept only so widgets placed large before 2026-11-28 draw.
+    func testFamiliesAreMediumAndLargeOnly() {
+        XCTAssertEqual(WidgetPreviewFamily.allCases, [.medium, .large])
+        XCTAssertEqual(WidgetPreviewFamily.allCases.map(\.title), ["Medium", "Large"])
         XCTAssertNil(WidgetPreviewFamily(rawValue: "small"))
-        XCTAssertNil(WidgetPreviewFamily(rawValue: "large"))
     }
 
     func testCatalogCoversEveryShippedWidget() {
