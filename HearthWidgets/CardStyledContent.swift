@@ -23,6 +23,8 @@ struct CardStyledContent<Content: View>: View {
     var body: some View {
         content
             .cardStyle(style)
+            // Large is a real size (offered in the gallery too) for Activity, Lights and
+            // Favourites, drawn with their large layout; every other widget is medium only.
             .environment(\.panelSize, family == .systemLarge ? .large : .medium)
             .containerBackground(for: .widget) { Color(argb: BeaconSurfaceColors.graphiteARGB) }
     }
