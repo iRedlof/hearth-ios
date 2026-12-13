@@ -35,7 +35,9 @@ struct PanelTextPlanTests {
     @Test("Wrapping keeps whole words and refuses a word wider than the line")
     func wrapping() {
         #expect(panelWrappedLines("Front Porch Lights", width: 66, lines: 2, measure: width) == ["Front Porch", "Lights"])
-        #expect(panelWrappedLines("Supercalifragilistic", width: 60, lines: 2, measure: width) == nil)
+        // A word longer than a line breaks mid-word into the lines left free (as text wraps).
+        #expect(panelWrappedLines("Supercalifragilistic", width: 60, lines: 2, measure: width) == ["Supercalif", "ragilistic"])
+        #expect(panelWrappedLines("Supercalifragilisticexpialidocious", width: 60, lines: 2, measure: width) == nil)
         #expect(panelWrappedLines("One two three four", width: 30, lines: 2, measure: width) == nil)
     }
 
@@ -61,5 +63,13 @@ struct PanelTextPlanTests {
     func noLines() {
         let plan = panelReadingPlan([[], ["On"]], slotWidth: 60, scales: [1], measure: width)
         #expect(plan.lines == ["", "On"])
+    }
+
+    @Test("A long single-word name uses both lines before it is cut")
+    func longWord() {
+        #expect(panelFittedText("Supercalifragilistic", width: 60, lines: 2, measure: width) == "Supercalif\nragilistic")
+        let cut = panelFittedText("Supercalifragilisticexpialidocious", width: 60, lines: 2, measure: width)
+        #expect(cut.split(separator: "\n").count == 2)
+        #expect(cut.hasSuffix("…"))
     }
 }

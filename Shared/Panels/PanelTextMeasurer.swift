@@ -25,11 +25,36 @@ struct PanelTextMeasurer {
     }
 
     private func uiFont(_ token: HearthFont, weight: Font.Weight, scale: CGFloat) -> UIFont {
-        let descriptor = UIFontDescriptor(fontAttributes: [.family: "Roboto Flex"])
-            .addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: UIFont.Weight(weight)]])
-        let base = UIFont(descriptor: descriptor, size: token.pointSize(scale: textScale * scale))
-        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicType))
-        return UIFontMetrics(forTextStyle: UIFont.TextStyle(token.textStyle)).scaledFont(for: base, compatibleWith: traits)
+        let size = token.pointSize(scale: textScale * scale)
+        return PanelFontCache.shared.font(PanelFontKey(token: token, weight: weight, size: size, dynamicType: dynamicType)) {
+            let descriptor = UIFontDescriptor(fontAttributes: [.family: "Roboto Flex"])
+                .addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: UIFont.Weight(weight)]])
+            let base = UIFont(descriptor: descriptor, size: size)
+            let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicType))
+            return UIFontMetrics(forTextStyle: UIFont.TextStyle(token.textStyle)).scaledFont(for: base, compatibleWith: traits)
+        }
+    }
+}
+
+private struct PanelFontKey: Hashable {
+    let token: HearthFont
+    let weight: Font.Weight
+    let size: CGFloat
+    let dynamicType: DynamicTypeSize
+}
+
+/// One font per style, size and Dynamic Type size: a page measures many lines in the same few.
+private final class PanelFontCache: @unchecked Sendable {
+    static let shared = PanelFontCache()
+    private let lock = NSLock()
+    private var fonts: [PanelFontKey: UIFont] = [:]
+
+    func font(_ key: PanelFontKey, make: () -> UIFont) -> UIFont {
+        lock.lock(); defer { lock.unlock() }
+        if let font = fonts[key] { return font }
+        let font = make()
+        fonts[key] = font
+        return font
     }
 }
 

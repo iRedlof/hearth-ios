@@ -48,6 +48,7 @@ struct HearthApp: App {
                 else if let page = Self.phase3Page() { Phase3PageFixture(pageCase: page) }
                 else if ParityCatalog.launchListsRenderIDs() { ParityRenderIndexScreen() }
                 else if let board = AvoidSharedBoard.launch() { AvoidSharedBoardScreen(board: board) }
+                else if let budget = ParityBudgetScreen.launch() { ParityBudgetScreen(id: budget.id, large: budget.large) }
                 else if let id = Self.parityState() { ParityStateScreen(id: id) }
                 else { ContentView() }
             }
@@ -350,6 +351,7 @@ struct ContentView: View {
                         recordCarTransition("settingsStarted", original: request, transitionID: sheet.id)
                         #endif
                         // "Widget settings": the Car widget's own page.
+                        widgetPageFocusesUses = false
                         presentedSheet = inertTabs ? nil : .widgetPage(.car, UUID())
                     },
                     onReconnect: {
@@ -428,6 +430,7 @@ struct ContentView: View {
                         config: config,
                         cpSignedIn: (try? CpSessionStore.context().session.isSignedIn) == true,
                         onPick: { kind in
+                            widgetPageFocusesUses = false
                             presentedSheet = .widgetPage(kind, UUID())
                         },
                         onConnectHA: {
@@ -699,6 +702,7 @@ struct ContentView: View {
             presentedSheet = .addWidgetGallery(UUID())
         } else if let index = args.firstIndex(of: "-widgetPage"), index + 1 < args.count,
                   let kind = HomeWidgetKind(rawValue: args[index + 1]) {
+            widgetPageFocusesUses = false
             presentedSheet = .widgetPage(kind, UUID())
         } else if let index = args.firstIndex(of: "-cardStyle") {
             // `-cardStyle` is All cards; `-cardStyle <kind>` is that widget's own page.

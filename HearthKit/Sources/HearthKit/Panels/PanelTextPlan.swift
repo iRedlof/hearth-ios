@@ -6,7 +6,8 @@ import CoreGraphics
 /// past 100 MB and iOS ended it, so the widget drew nothing (TestFlight 80).
 
 /// `text` broken between words into at most `lines` lines of `width` (greedy, as text wraps), or
-/// nil when it needs more lines or a single word is wider than a line.
+/// nil when it needs more lines. A word wider than a line breaks mid-word into the lines left
+/// (as SwiftUI wraps it), so a long one-word name uses both lines before it is cut.
 public func panelWrappedLines(_ text: String, width: CGFloat, lines: Int,
                               measure: (String) -> CGFloat) -> [String]? {
     let words = text.split(separator: " ").map(String.init)
@@ -19,12 +20,25 @@ public func panelWrappedLines(_ text: String, width: CGFloat, lines: Int,
             current = candidate
             continue
         }
-        guard !current.isEmpty, measure(word) <= width else { return nil }
-        result.append(current)
+        if !current.isEmpty { result.append(current) }
         current = word
+        // Too wide for any line: as many characters as fit, line by line.
+        while measure(current) > width {
+            guard let fit = panelLongestPrefix(current, width: width, measure: measure) else { return nil }
+            result.append(String(current.prefix(fit)))
+            current = String(current.dropFirst(fit))
+        }
+        if result.count >= lines { return nil }
     }
     result.append(current)
     return result.count <= lines ? result : nil
+}
+
+/// The most characters of `word` that fit `width`, or nil when not even one does.
+private func panelLongestPrefix(_ word: String, width: CGFloat, measure: (String) -> CGFloat) -> Int? {
+    var count = 0
+    for length in 1...word.count where measure(String(word.prefix(length))) <= width { count = length }
+    return count > 0 ? count : nil
 }
 
 /// `text` as drawn in `lines` lines of `width`, the lines joined by "\n": whole when it fits,

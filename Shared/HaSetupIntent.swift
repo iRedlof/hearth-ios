@@ -17,7 +17,8 @@ struct HaSetupIntent: AppIntent {
     static var openAppWhenRun: Bool { true }
     @Parameter(title: "Reconnect") var reconnect: Bool
     /// The asking widget's WidgetKit kind; empty for none.
-    @Parameter(title: "Widget") var kind: String
+    /// Defaults to empty, so a key a widget drew before this parameter existed still runs.
+    @Parameter(title: "Widget", default: "") var kind: String
     init() { reconnect = false; kind = "" }
     init(reconnect: Bool, kind: String = "") { self.reconnect = reconnect; self.kind = kind }
     @MainActor func perform() async throws -> some IntentResult {
