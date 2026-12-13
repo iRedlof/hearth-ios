@@ -15,6 +15,9 @@ struct BeaconPanelTile: View {
     let roomy: Bool
     let shape: BeaconTileShape
     let look: BeaconLook
+    @Environment(\.cardTextScale) private var textScale
+    @Environment(\.panelSize) private var panelSize
+    private var growth: CGFloat { panelSize.growth }
 
     private var switchOn: Bool { shape == .tile && tile.lit }
     private var ink: Color { Color(argb: switchOn ? look.chipPrimaryInk : look.ink) }
@@ -27,24 +30,24 @@ struct BeaconPanelTile: View {
 
     var body: some View {
         content
-            .padding(.horizontal, PanelMetrics.tileHorizontalPadding)
-            .padding(.vertical, PanelMetrics.tileVerticalPadding)
+            .padding(.horizontal, PanelMetrics.tileHorizontalPadding * growth)
+            .padding(.vertical, PanelMetrics.tileVerticalPadding * growth)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
+            .background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius * growth))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel([tile.name, tile.reading, tile.tieBreaker ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 
     @ViewBuilder private var content: some View {
         if roomy {
-            VStack(alignment: .leading, spacing: PanelMetrics.tileLineGap) {
-                glyph.padding(.bottom, PanelMetrics.tileGlyphBottomGap)
+            VStack(alignment: .leading, spacing: PanelMetrics.tileLineGap * growth) {
+                glyph.padding(.bottom, PanelMetrics.tileGlyphBottomGap * growth)
                 name
                 reading
             }
         } else {
-            VStack(alignment: .leading, spacing: PanelMetrics.tileLineGap) {
-                HStack(spacing: PanelMetrics.tileGlyphGap) { glyph; reading }
+            VStack(alignment: .leading, spacing: PanelMetrics.tileLineGap * growth) {
+                HStack(spacing: PanelMetrics.tileGlyphGap * growth) { glyph; reading }
                 name
             }
         }
@@ -52,14 +55,14 @@ struct BeaconPanelTile: View {
 
     @ViewBuilder private var glyph: some View {
         if shape == .tile {
-            Image(systemName: tile.icon).font(.system(size: PanelMetrics.tileGlyphSize, weight: .semibold))
+            Image(systemName: tile.icon).font(.system(size: PanelMetrics.tileGlyphSize * growth, weight: .semibold))
                 .foregroundStyle(switchOn ? Color(argb: look.chipPrimaryInk) : ink.opacity(PanelMetrics.dimGlyphOpacity))
-                .frame(width: PanelMetrics.tileDiskSize, height: PanelMetrics.tileDiskSize)
+                .frame(width: PanelMetrics.tileDiskSize * growth, height: PanelMetrics.tileDiskSize * growth)
                 .background(switchOn ? accent : ink.opacity(PanelMetrics.tileDiskOpacity), in: Circle())
         } else {
-            Image(systemName: tile.icon).font(.system(size: PanelMetrics.tileActionGlyphSize, weight: .semibold))
+            Image(systemName: tile.icon).font(.system(size: PanelMetrics.tileActionGlyphSize * growth, weight: .semibold))
                 .foregroundStyle(ink.opacity(tile.live ? 1 : PanelMetrics.dimGlyphOpacity))
-                .frame(height: PanelMetrics.tileDiskSize, alignment: .leading)
+                .frame(height: PanelMetrics.tileDiskSize * growth, alignment: .leading)
         }
     }
 
@@ -101,7 +104,7 @@ struct BeaconPanelTile: View {
     }
 
     private func readingText(_ string: String, scale: CGFloat = 1) -> some View {
-        Text(string).font(HearthFont.caption.font(scale: look.textScale * scale))
+        Text(string).font(HearthFont.caption.font(scale: textScale * scale))
             .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
     }
 }

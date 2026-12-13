@@ -33,8 +33,8 @@ struct BeaconFreshness: View {
     /// A command is running: "Checking" over the time, and the reload ring dimmed.
     var inFlight: Bool = false
     @Environment(\.cardStyle) private var cardStyle
-
-    private var textScale: CGFloat { cardStyle.textSize.scale }
+    @Environment(\.cardTextScale) private var textScale
+    @Environment(\.panelSize) private var panelSize
     /// Nil when there is no check time to print (not set up, never read): never "Checked —".
     private var checkedTime: String? { showsStamp ? panelCheckedTime(checkedAt) : nil }
 
@@ -76,20 +76,20 @@ struct BeaconFreshness: View {
         return ZStack {
             Circle()
                 .stroke(glyph, lineWidth: PanelMetrics.reloadRingLine)
-                .frame(width: PanelMetrics.reloadRingSize, height: PanelMetrics.reloadRingSize)
+                .frame(width: PanelMetrics.reloadRingSize * panelSize.growth, height: PanelMetrics.reloadRingSize * panelSize.growth)
                 .id(taps)
                 .transition(.asymmetric(insertion: .opacity,
                                         removal: .scale(scale: PanelMetrics.reloadRippleScale).combined(with: .opacity)))
             Circle()
                 .fill(glyph)
-                .frame(width: PanelMetrics.reloadDotSize, height: PanelMetrics.reloadDotSize)
+                .frame(width: PanelMetrics.reloadDotSize * panelSize.growth, height: PanelMetrics.reloadDotSize * panelSize.growth)
                 .id(taps)
                 .transition(.asymmetric(insertion: .scale(scale: PanelMetrics.reloadDotGrowFrom).combined(with: .opacity),
                                         removal: .opacity))
         }
         .animation(.easeOut(duration: PanelMetrics.reloadRippleSeconds), value: taps)
         .invalidatableContent()
-        .frame(width: PanelMetrics.reloadButtonSize, height: PanelMetrics.reloadButtonSize)
+        .frame(width: PanelMetrics.reloadButtonSize * panelSize.growth, height: PanelMetrics.reloadButtonSize * panelSize.growth)
         .background(ink.opacity(PanelMetrics.reloadFillOpacity), in: Circle())
         .accessibilityLabel("Check again")
     }
