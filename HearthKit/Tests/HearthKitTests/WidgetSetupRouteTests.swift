@@ -54,3 +54,34 @@ struct ChoosePromptTests {
         #expect(panel.prompt?.action == .choose("Choose scripts"))
     }
 }
+
+/// Alarm and Thermostat set up: "Connect" only while Home Assistant is not connected; once it
+/// is, the key says what to choose (Android has no separate copy for this case).
+@Suite("Alarm and Thermostat setup keys")
+struct SetupKeyLabelTests {
+    private let connected = HaConfig(baseUrl: "https://ha.example.com", token: "t", entityId: "")
+
+    @Test("Connected but nothing chosen: Choose …; not connected: Connect; signed out: Sign in")
+    func labels() {
+        #expect(widgetSetupAction(needsSignIn: false, haConnected: true, choose: "Choose alarm") == .choose("Choose alarm"))
+        #expect(widgetSetupAction(needsSignIn: false, haConnected: false, choose: "Choose alarm") == .connect)
+        #expect(widgetSetupAction(needsSignIn: true, haConnected: true, choose: "Choose alarm") == .signIn)
+    }
+
+    @Test("The Alarm snapshot knows Home Assistant is connected while the alarm is not chosen")
+    func alarmSnapshot() {
+        let chosenless = alarmStoredSnapshot(HaStoreSnapshot(config: connected, scope: "s"))
+        #expect(chosenless.setup)
+        #expect(chosenless.haConnected == true)
+        let none = alarmStoredSnapshot(HaStoreSnapshot(config: nil, scope: "s"))
+        #expect(none.haConnected != true)
+    }
+
+    @Test("The Thermostat snapshot knows Home Assistant is connected while no thermostat is chosen")
+    func thermostatSnapshot() {
+        let chosenless = thermostatEnvelope(HaStoreSnapshot(config: connected, scope: "s")).snapshot
+        #expect(chosenless.setup)
+        #expect(chosenless.haConnected)
+        #expect(!thermostatEnvelope(HaStoreSnapshot(config: nil, scope: "s")).snapshot.haConnected)
+    }
+}

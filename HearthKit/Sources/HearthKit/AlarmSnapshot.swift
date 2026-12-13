@@ -19,6 +19,9 @@ public struct AlarmSnapshot: Codable, Sendable, Equatable {
     public var requestScope = ""
     public var alarmRevision = ""
     public var setup = false
+    /// Home Assistant is connected (so a setup card asks to choose the alarm, not to connect).
+    /// Optional: older stored snapshots have none.
+    public var haConnected: Bool?
     public var error: String?
     public var stale = false
     public var doorSelected = true

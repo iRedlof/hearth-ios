@@ -53,3 +53,35 @@ public func panelReadingPlan(_ readingLines: [[String]], slotWidth: CGFloat, sca
     }
     return (scale, lines)
 }
+
+/// How many text views a two-panel body builds across the layouts it offers `ViewThatFits`
+/// (`PanelSize.tileChoices`, `PanelSize.rowChoices`), now that each item draws a fixed handful
+/// of texts. `WidgetTextBudgetTests` keeps these under budget, so the TestFlight 80 fan-out
+/// (thousands of candidate texts, the extension past its memory limit) cannot come back quietly.
+public enum PanelTextBudget {
+    /// A tile: its fitted name and its state line.
+    public static let textsPerTile = 2
+    /// An Activity row: time, name (fitted line + its height), who did it (the same), the verb.
+    public static let textsPerRow = 6
+    /// "+N more".
+    public static let moreLine = 1
+    /// Activity offers each row count with and without who did it.
+    public static let rowVariants = 2
+}
+
+/// Text views a tile grid of `items` builds at `size`.
+public func panelTileTextCount(items: Int, size: PanelSize) -> Int {
+    size.tileChoices.reduce(0) { total, fit in
+        let shown = min(items, fit.tileLimit)
+        return total + shown * PanelTextBudget.textsPerTile + (items > shown ? PanelTextBudget.moreLine : 0)
+    }
+}
+
+/// Text views a row list of `items` builds at `size`.
+public func panelRowTextCount(items: Int, size: PanelSize) -> Int {
+    size.rowChoices.reduce(0) { total, limit in
+        let shown = min(items, limit)
+        return total + PanelTextBudget.rowVariants
+            * (shown * PanelTextBudget.textsPerRow + (items > shown ? PanelTextBudget.moreLine : 0))
+    }
+}

@@ -83,7 +83,8 @@ public struct AlarmBeaconView: View {
     private var setupPrompt: PanelPrompt? {
         guard snap.setup else { return nil }
         return PanelPrompt(message: Self.setupMessage,
-                           action: panelRecoveryAction(setup: true, needsSignIn: snap.needsSignIn))
+                           action: widgetSetupAction(needsSignIn: snap.needsSignIn, haConnected: snap.haConnected == true,
+                                                     choose: "Choose alarm"))
     }
 
     /// Only the person can put it right: the key opens Hearth instead of arming.

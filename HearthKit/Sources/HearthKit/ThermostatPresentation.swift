@@ -54,6 +54,8 @@ public struct ThermostatRawEvidence: Codable, Equatable, Sendable {
     public var entityID: String = ""
     public var resumeID: String = ""
     public var selectedSensorIDs: [String] = []
+    /// Home Assistant is connected. Optional: older stored evidence has none.
+    public var haConnected: Bool?
     public var fetchedSensorIDs: [String] {
         var seen = Set<String>()
         return Array(selectedSensorIDs.filter { !$0.isEmpty && seen.insert($0).inserted }.prefix(3))
@@ -198,6 +200,7 @@ public struct ThermostatLiveEnvelope: Equatable, Sendable {
             setup: evidence.configuration == .unconfigured,
             resumeID: evidence.resumeID).snapshot(now: now, zone: zone, locale: locale)
         value.requestScope = evidence.origin?.scope ?? ""
+        value.haConnected = evidence.haConnected == true
         value.climateRevision = evidence.commandRevision
         value = climateApplyingOperation(value, evidence.operation)
         value.needsSignIn = presentation.recovery == .authentication
@@ -271,6 +274,7 @@ public func thermostatEnvelope(_ context: HaStoreSnapshot, now: Date = .now,
         operation: context.climateOperation, recovery: recovery)
     evidence.entityID = config?.climateId ?? ""; evidence.resumeID = config?.resumeId ?? ""
     evidence.selectedSensorIDs = config?.sensorIds ?? []
+    evidence.haConnected = config?.carReady == true
     let ids = Set(([evidence.entityID] + evidence.fetchedSensorIDs).filter { !$0.isEmpty })
     evidence.readings = context.readings.filter { ids.contains($0.key) && $0.key == $0.value.entityID }
     evidence.failures = context.failures.filter { ids.contains($0.key) }

@@ -20,6 +20,13 @@ public enum PanelLayout {
 
 /// The one key a card offers when only the person can put it right: sign in again when the
 /// session ended, connect when nothing is set up, otherwise Settings (a missing entity).
+/// A setup card's key: sign in again when signed out; once Home Assistant is connected, what to
+/// choose ("Choose alarm"; Android has no copy of its own for this case); else Connect.
+public func widgetSetupAction(needsSignIn: Bool, haConnected: Bool, choose: String) -> PanelAction {
+    if needsSignIn { return .signIn }
+    return haConnected ? .choose(choose) : .connect
+}
+
 public func panelRecoveryAction(setup: Bool, needsSignIn: Bool) -> PanelAction {
     if needsSignIn { return .signIn }
     return setup ? .connect : .openSettings

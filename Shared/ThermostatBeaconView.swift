@@ -109,7 +109,8 @@ public struct ThermostatBeaconView: View {
     private var setupPrompt: PanelPrompt? {
         guard isSetup else { return nil }
         return PanelPrompt(message: Self.setupMessage,
-                           action: panelRecoveryAction(setup: true, needsSignIn: snap.needsSignIn))
+                           action: widgetSetupAction(needsSignIn: snap.needsSignIn, haConnected: snap.haConnected,
+                                                     choose: "Choose thermostat"))
     }
 
     @ViewBuilder private var middleContent: some View {

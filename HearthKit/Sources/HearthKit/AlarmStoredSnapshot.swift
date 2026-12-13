@@ -23,6 +23,7 @@ public func alarmStoredSnapshot(_ context: HaStoreSnapshot, now: Date = .now,
             garageCommandFailure: commandFailure, houseIDs: houseIDs)
     } else { result = AlarmFetchResult(setup: true) }
     var snapshot = result.snapshot(now: now, zone: zone, locale: locale)
+    snapshot.haConnected = context.config?.carReady == true
     snapshot.requestScope = context.scope
     snapshot.alarmRevision = context.alarmRevision
     return alarmApplyingDoorOperation(alarmApplyingOperation(snapshot, context.alarmOperation),
