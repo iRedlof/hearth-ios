@@ -22,7 +22,9 @@ enum TileParityInputs {
     }
 
     /// Favourites fixtures: two of four on (warm), all off (calm), twelve ("+8 more"), long names,
-    /// not set up, and unreachable with every favourite kept as Unavailable.
+    /// not set up, and unreachable with every favourite kept as Unavailable. As Android's
+    /// `TileFixtures`: every other favourite is on, and the twelve are `switch.fixture_1…12`
+    /// (their names repeat, so the ids are what tells them apart), so both read "6 on of 12".
     static let favouriteStates = ["ready", "off", "overflow", "long_names", "setup", "failed"]
     private static let favouriteNames = ["Coffee maker", "Bedroom fan", "Corner lamp", "Guest mode"]
     private static let longFavouriteName = "Upstairs primary bedroom reading lamp"
@@ -31,13 +33,14 @@ enum TileParityInputs {
     static func favourites(_ state: String) -> FavSnapshot {
         precondition(favouriteStates.contains(state))
         var config = base
-        let ids = fixtureIDs(domain: "switch", names: favouriteNames,
-                             count: state == "overflow" ? overflowFavouriteCount : favouriteNames.count)
+        let ids = state == "overflow"
+            ? (1...overflowFavouriteCount).map { "switch.fixture_\($0)" }
+            : fixtureIDs(domain: "switch", names: favouriteNames, count: favouriteNames.count)
         config.favouriteIdsJson = String(data: try! JSONEncoder().encode(ids), encoding: .utf8)!
         let replies = Dictionary(uniqueKeysWithValues: ids.enumerated().map { index, id in
             (id, state == "failed" ? Result<String, HaError>.failure(HaError(unreachable)) :
                 .success(raw(id, name: state == "long_names" ? longFavouriteName : favouriteNames[index % favouriteNames.count],
-                             state: state != "off" && [0, 2].contains(index) ? "on" : "off")))
+                             state: state != "off" && index.isMultiple(of: 2) ? "on" : "off")))
         })
         return mapFavouritesSnapshot(state == "setup" ? nil : config, replies: replies, now: now)
     }
