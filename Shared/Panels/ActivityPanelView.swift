@@ -8,6 +8,8 @@ public struct ActivityPanelView: View {
     public let snap: ActivitySnapshot
     private let referenceNow: Date?
     @Environment(\.cardStyle) private var cardStyle
+    @Environment(\.cardTextScale) private var textScale
+    @Environment(\.panelSize) private var panelSize
     /// Fixtures pass `now`; the Home Screen widget uses the time it is drawn.
     public init(_ snap: ActivitySnapshot, now: Date? = nil) { self.snap = snap; self.referenceNow = now }
 
@@ -22,12 +24,12 @@ public struct ActivityPanelView: View {
             BeaconPanelBody(title: "Activity", kind: "com.rohit.hearth.activity", checked: panel.checked,
                             notice: panel.notice, prompt: panel.prompt) {
                 if let note = panel.note {
-                    Text(note).font(HearthFont.footnote.font(scale: look.textScale))
+                    Text(note).font(HearthFont.footnote.font(scale: textScale))
                         .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity))
                 } else {
                     // The most rows that fit, with who did it while there is room for that too.
                     ViewThatFits(in: .vertical) {
-                        ForEach(PanelRowFit.choices, id: \.self) { limit in
+                        ForEach(panelSize.rowChoices, id: \.self) { limit in
                             rows(panel.rows, limit: limit, attribution: true)
                             rows(panel.rows, limit: limit, attribution: false)
                         }

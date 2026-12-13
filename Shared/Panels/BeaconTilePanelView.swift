@@ -22,6 +22,7 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
     let shape: BeaconTileShape
     let intent: (PanelTile) -> Intent
     @Environment(\.cardStyle) private var cardStyle
+    @Environment(\.panelSize) private var panelSize
 
     private var look: BeaconLook { beaconLook(cardStyle) }
 
@@ -32,7 +33,7 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
             BeaconPanelBody(title: title, kind: kind, checked: panel.checked, notice: panel.notice,
                             prompt: panel.prompt) {
                 ViewThatFits(in: .vertical) {
-                    ForEach(PanelTileFit.choices, id: \.self) { grid($0) }
+                    ForEach(panelSize.tileChoices, id: \.self) { grid($0) }
                 }
             }
         }
@@ -43,7 +44,10 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
         let shown = panelShownTiles(page.shown)
         let lines = panelShortestLines(shown)
         return VStack(alignment: .leading, spacing: PanelMetrics.moreGap) {
-            BeaconTileGrid(tiles: shown) { cell($0, roomy: fit.roomy, pageLines: lines) }
+            // Large: the grid keeps all its rows, so a few tiles stay tile-sized, never stretched.
+            BeaconTileGrid(tiles: shown, rows: panelSize == .large ? fit.rows : 0) {
+                cell($0, roomy: fit.roomy, pageLines: lines)
+            }
             if let more = page.moreLabel {
                 BeaconPanelMore(label: more, opensSettings: true, ink: Color(argb: look.ink))
             }

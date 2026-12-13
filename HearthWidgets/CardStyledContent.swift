@@ -13,6 +13,7 @@ import HearthKit
 struct CardStyledContent<Content: View>: View {
     private let style: CardStyle
     private let content: Content
+    @Environment(\.widgetFamily) private var family
 
     init(beacon kind: HomeWidgetKind, @ViewBuilder content: () -> Content) {
         self.style = CardStyleStore.effectiveStyle(for: kind)
@@ -22,6 +23,7 @@ struct CardStyledContent<Content: View>: View {
     var body: some View {
         content
             .cardStyle(style)
+            .environment(\.panelSize, family == .systemLarge ? .large : .medium)
             .containerBackground(for: .widget) { Color(argb: BeaconSurfaceColors.graphiteARGB) }
     }
 }

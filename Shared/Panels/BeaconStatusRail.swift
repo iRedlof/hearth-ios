@@ -28,6 +28,7 @@ struct BeaconStatusRail: View {
     /// The two-panel widgets' glyph: small, as the approved rail glyph is beside a list.
     var compactGlyph = false
     @Environment(\.cardTextScale) private var textScale
+    @Environment(\.panelSize) private var panelSize
 
     private var ink: Color { Color(argb: inkARGB) }
     private var detailLines: [String] {
@@ -45,15 +46,15 @@ struct BeaconStatusRail: View {
     private func column(_ fit: PanelRailFit) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Image(systemName: icon)
-                .font(.system(size: compactGlyph ? min(fit.iconSize, PanelMetrics.railCompactGlyphSize) : fit.iconSize,
-                              weight: .semibold))
+                .font(.system(size: (compactGlyph ? min(fit.iconSize, PanelMetrics.railCompactGlyphSize) : fit.iconSize)
+                              * panelSize.growth, weight: .semibold))
                 .foregroundStyle(ink)
             Spacer(minLength: PanelMetrics.railGlyphGap)
             answer(fit)
             details(lines: fit.detailLines)
         }
-        .padding(.horizontal, PanelMetrics.railHorizontalPadding)
-        .padding(.vertical, PanelMetrics.railVerticalPadding)
+        .padding(.horizontal, PanelMetrics.railHorizontalPadding * panelSize.growth)
+        .padding(.vertical, PanelMetrics.railVerticalPadding * panelSize.growth)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

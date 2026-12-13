@@ -28,6 +28,7 @@ struct BeaconPanelKey: View {
     /// whose action failed ("Try again").
     var tint: Color? = nil
     @Environment(\.cardStyle) private var cardStyle
+    @Environment(\.cardTextScale) private var textScale
 
     private var look: BeaconLook { beaconLook(cardStyle) }
 
@@ -49,9 +50,9 @@ struct BeaconPanelKey: View {
     }
 
     private var label: Text {
-        TightEllipsis.text(title, pointSize: HearthFont.groupLabel.pointSize(scale: look.textScale))
+        TightEllipsis.text(title, pointSize: HearthFont.groupLabel.pointSize(scale: textScale))
             // Medium: the weight Android's widgets can draw too (they have no semibold).
-            .font(HearthFont.groupLabel.font(scale: look.textScale).weight(PanelMetrics.keyLabelWeight))
+            .font(HearthFont.groupLabel.font(scale: textScale).weight(PanelMetrics.keyLabelWeight))
     }
 
     var body: some View {
