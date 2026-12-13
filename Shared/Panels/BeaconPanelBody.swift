@@ -33,7 +33,7 @@ struct BeaconPanelBody<Items: View>: View {
                               interactionsEnabled: interactionsEnabled, thermostatSelection: thermostatSelection)
                 .freshness(inFlight: false, shown: prompt?.keyOnly != true)
             if let prompt {
-                BeaconPanelPrompt(prompt: prompt, look: look, interactionsEnabled: interactionsEnabled,
+                BeaconPanelPrompt(prompt: prompt, look: look, kind: kind, interactionsEnabled: interactionsEnabled,
                                   helper: helperPrompt)
             } else {
                 if let notice {

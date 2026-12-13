@@ -7,6 +7,10 @@ import HearthKit
 @MainActor
 struct WidgetPage: View {
     let kind: HomeWidgetKind
+    /// Opened from a widget's Choose key: scroll to the Uses group, where its devices are chosen.
+    let focusesUses: Bool
+    /// The page has already been scrolled to its Uses once.
+    @State private var focusedUses = false
     let config: HaConfig?
     let runtime: any SettingsRuntime
     let onChange: (HaConfig?) -> Void
@@ -34,9 +38,11 @@ struct WidgetPage: View {
     @Environment(\.openURL) private var openURL
 
     init(kind: HomeWidgetKind, config: HaConfig?, runtime: any SettingsRuntime = LiveSettingsRuntime.shared,
+         focusesUses: Bool = false,
          onRoute: @escaping (HomeRoute) -> Void = { _ in },
          onChange: @escaping (HaConfig?) -> Void) {
         self.kind = kind
+        self.focusesUses = focusesUses
         self.config = config
         self.runtime = runtime
         self.onRoute = onRoute
@@ -47,8 +53,12 @@ struct WidgetPage: View {
         _confirmWithBiometric = State(initialValue: config?.confirmWithBiometric ?? true)
     }
 
+    /// The Uses group's scroll anchor: a widget's Choose key opens the page there.
+    private static let usesAnchor = "widget-page-uses"
+
     var body: some View {
         HearthPage(displayName, titleAccessory: { renameButton }) {
+            ScrollViewReader { proxy in
             Group {
                 // Preview mat
                 previewMat
@@ -64,7 +74,15 @@ struct WidgetPage: View {
 
                 // Uses group
                 if showsUses {
-                    usesGroup
+                    usesGroup.id(Self.usesAnchor)
+                        .onAppear {
+                            // On the anchor itself, never on the Group (a Group's modifier lands on
+                            // every child and re-fires as rows change), and only once per page:
+                            // after the first layout, so the anchor exists.
+                            guard focusesUses, !focusedUses else { return }
+                            focusedUses = true
+                            DispatchQueue.main.async { withAnimation { proxy.scrollTo(Self.usesAnchor, anchor: .top) } }
+                        }
                 }
 
                 // Safety group (Alarm only)
@@ -91,6 +109,7 @@ struct WidgetPage: View {
                 if isSetUp {
                     if placed == false { addSection } else { removeSection }
                 }
+            }
             }
         }
         .task { await loadNames() }

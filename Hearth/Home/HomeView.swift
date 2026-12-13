@@ -1,5 +1,6 @@
 import SwiftUI
 import WidgetKit
+import os
 import UserNotifications
 import HearthKit
 
@@ -35,6 +36,11 @@ struct HomeView: View {
     @State private var haOffline = false
     /// Whether a Hearth widget is on the Home Screen; nil until iOS says (or when it can't).
     @State private var widgetPlaced: Bool?
+    /// The dashboard kinds iOS says are on the Home Screen (`WidgetCenter`); "Your widgets" lists
+    /// them first, configured or not.
+    /// Starts from the last answer (`PlacedWidgetKindsCache`), so the strip does not reorder
+    /// while iOS is asked again on launch.
+    @State private var placedKinds: [HomeWidgetKind] = PlacedWidgetKindsCache.load()
     /// Non-nil while Hearth Brain runs ChargePoint (the cached verdict); the Connections row says so.
     @State private var cpBrain = CpBrainModeCache.status()
     /// Home Assistant set up and no brain-mode verdict yet (first launch): the ChargePoint card says
@@ -54,7 +60,7 @@ struct HomeView: View {
 
                 // First-run Get-started OR Sign-in banner
                 let ha = haConnectionStatus(config)
-                let kinds = configuredWidgets(config: config, chargePointSignedIn: chargePointSignedIn)
+                let kinds = stripKinds
                 // Single source of truth: the stored session drives the Connections row and the tile.
                 let cpStatus = currentCpStatus()
 
@@ -137,12 +143,29 @@ struct HomeView: View {
     }
 
     private func loadPlacement() async {
-        widgetPlaced = await withCheckedContinuation { continuation in
+        let placed: [WidgetInfo]? = await withCheckedContinuation { continuation in
             WidgetCenter.shared.getCurrentConfigurations { result in
-                // If iOS cannot say, make no claim either way.
-                continuation.resume(returning: (try? result.get()).map { !$0.isEmpty })
+                switch result {
+                case .success(let widgets): continuation.resume(returning: widgets)
+                case .failure(let error):
+                    // If iOS cannot say, make no claim either way, and keep the last answer.
+                    Self.logger.error("Placed widgets unavailable: \(error.localizedDescription, privacy: .public)")
+                    continuation.resume(returning: nil)
+                }
             }
         }
+        widgetPlaced = placed.map { !$0.isEmpty }
+        guard let placed else { return }
+        placedKinds = placedWidgetKinds(placed.map(\.kind))
+        PlacedWidgetKindsCache.save(placedKinds)
+    }
+
+    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "Home")
+
+    /// "Your widgets": the widgets on the Home Screen, then the configured ones not placed.
+    private var stripKinds: [HomeWidgetKind] {
+        yourWidgetKinds(placed: placedKinds,
+                        configured: configuredWidgets(config: config, chargePointSignedIn: chargePointSignedIn))
     }
 
     /// The ChargePoint widget counts as set up: the phone's sign-in, or Hearth Brain running it.
@@ -155,7 +178,7 @@ struct HomeView: View {
     }
 
     private func builtItems() -> [HomeWidgetItem] {
-        let kinds = configuredWidgets(config: config, chargePointSignedIn: chargePointSignedIn)
+        let kinds = stripKinds
         var readings: [HomeWidgetKind: WidgetReading] = [:]
 
         if let car {
@@ -205,7 +228,13 @@ struct HomeView: View {
             }
         }
 
-        return homeWidgetItems(kinds: kinds, readings: readings)
+        // A widget waiting for setup says so in its own word ("Connect", "Sign in", "Choose
+        // favourites") and opens the page that sets it up.
+        let ha = haConnectionStatus(config)
+        let setups = Dictionary(uniqueKeysWithValues: kinds.compactMap { kind in
+            homeWidgetSetup(kind, config: config, ha: ha, chargePointSignedIn: chargePointSignedIn).map { (kind, $0) }
+        })
+        return yourWidgetItems(kinds: kinds, placed: placedKinds, readings: readings, setups: setups)
     }
 
     /// The data each mini card's picture draws: Home's own reads for the car, alarm and
@@ -452,4 +481,18 @@ private extension HaConfig {
     )
     .environment(\.sizeCategory, .accessibilityExtraLarge)
     .preferredColorScheme(.light)
+}
+
+/// The last kinds iOS said were on the Home Screen, so "Your widgets" opens in the same order it
+/// last had instead of reshuffling while iOS is asked again.
+enum PlacedWidgetKindsCache {
+    private static let key = "home.placedWidgetKinds"
+
+    static func load(_ defaults: UserDefaults = .standard) -> [HomeWidgetKind] {
+        (defaults.stringArray(forKey: key) ?? []).compactMap(HomeWidgetKind.init(rawValue:))
+    }
+
+    static func save(_ kinds: [HomeWidgetKind], _ defaults: UserDefaults = .standard) {
+        defaults.set(kinds.map(\.rawValue), forKey: key)
+    }
 }

@@ -1,0 +1,55 @@
+import XCTest
+
+/// The widget memory guard (TestFlight 80), on the real widget views. Each case launches the app
+/// with `-parityBudget <fixture> medium|large` (`ParityBudgetScreen`), which draws Lights,
+/// Favourites or Activity with a real home's worth of items and reports how far the app's peak
+/// memory rose while it laid out. Offering SwiftUI every text candidate (`ViewThatFits`) is what
+/// blanked the Lights widget: it costs tens of megabytes here, so this fails when it comes back.
+@MainActor
+final class WidgetBudgetRenderTests: XCTestCase {
+    /// The most a single widget's layout may add to the peak, in MB (Simulator, Debug). Fitted in
+    /// code (2026-12-13): tiles 4.3–4.9, Activity 4.8–5.4. With the old candidate fan-out back:
+    /// tiles 21–36, Activity 5.7–8.8 (large 8.6–8.8, which this limit catches).
+    private static func peakDeltaLimitMB(_ id: String) -> Double { id.hasPrefix("activity") ? 7 : 10 }
+
+    private static let cases: [(String, String)] = [
+        ("lights-many41", "medium"), ("lights-many41", "large"),
+        ("lights-many112", "medium"), ("lights-many112", "large"),
+        ("favourites-many12", "medium"), ("favourites-many12", "large"),
+        ("activity-many41", "medium"), ("activity-many41", "large"),
+        ("activity-many112", "medium"), ("activity-many112", "large"),
+    ]
+
+    override func setUp() {
+        continueAfterFailure = true
+    }
+
+    func testWidgetLayoutsStayUnderTheirMemoryBudget() throws {
+        var report: [String] = []
+        for (id, size) in Self.cases {
+            let app = XCUIApplication()
+            app.launchArguments = ["-parityBudget", id, size]
+            app.launch()
+            let label = app.staticTexts["parity-budget"]
+            XCTAssertTrue(label.waitForExistence(timeout: 20), "\(id) \(size): no budget report")
+            let done = NSPredicate(format: "label BEGINSWITH 'id='")
+            let reported = expectation(for: done, evaluatedWith: label)
+            wait(for: [reported], timeout: 20)
+            let text = label.label
+            report.append("\(size) \(text)")
+            let delta = Self.value(text, key: "peakDeltaMB") ?? .infinity
+            XCTAssertLessThan(delta, Self.peakDeltaLimitMB(id), "\(id) \(size): \(text)")
+            app.terminate()
+        }
+        let attachment = XCTAttachment(string: report.joined(separator: "\n"))
+        attachment.name = "widget-budget"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        NSLog("[WidgetBudget]\n%@", report.joined(separator: "\n"))
+    }
+
+    private static func value(_ text: String, key: String) -> Double? {
+        text.split(separator: " ").first { $0.hasPrefix(key + "=") }
+            .flatMap { Double($0.dropFirst(key.count + 1)) }
+    }
+}

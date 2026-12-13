@@ -164,7 +164,7 @@ public struct CarBeaconView: View {
         if interactionMode == .inert {
             actionLabel(snap.needsSettings ? recovery : Self.openTeslaTitle)
         } else if snap.needsSettings {
-            Button(intent: HaSetupIntent(reconnect: snap.needsSignIn)) { actionLabel(recovery) }.buttonStyle(.plain)
+            Button(intent: HaSetupIntent(reconnect: snap.needsSignIn, kind: Self.kind)) { actionLabel(recovery) }.buttonStyle(.plain)
         } else {
             // Deep-links to the Tesla app. The whole card otherwise opens Hearth.
             Link(destination: URL(string: "tesla://")!) { actionLabel(Self.openTeslaTitle) }

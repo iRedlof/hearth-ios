@@ -5,6 +5,7 @@ private enum FavouritesPanelCopy {
     static let noun = "favourite"
     static let none = "None yet"
     static let chooseDetail = "Choose favourites"
+    static let chooseKey = "Choose favourites"
     static let choose = "Choose your favourites"
     static let empty = "No favourites found"
     static let run = "Run"
@@ -16,7 +17,8 @@ public func favouritesPanel(_ snap: FavSnapshot) -> TilePanel {
     let unreachable = snap.state == .failed
     let tiles = panelNamedTiles(snap.items.map { favouriteTile($0, unreachable: unreachable) })
     let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !tiles.isEmpty,
-                             choice: FavouritesPanelCopy.choose, empty: FavouritesPanelCopy.empty)
+                             choice: FavouritesPanelCopy.choose, empty: FavouritesPanelCopy.empty,
+                             chooseKey: FavouritesPanelCopy.chooseKey)
     let failed = snap.state == .failed
     return TilePanel(rail: favouritesRail(snap.state, tiles: tiles), prompt: prompt,
                      notice: panelFailureNotice(error: snap.error, prompt: prompt, checkedAt: snap.checkedAt, failed: failed),

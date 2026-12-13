@@ -118,5 +118,7 @@ private func validateAlarmReply(_ json: String, id: String, garageID: String, ho
 let alarmHouseUnreadableMessage = "Couldn't read door data"
 
 public func fetchAlarmSnapshot(_ config: HaConfig, now: Date = .now) async -> AlarmSnapshot {
-    await fetchAlarmReadings(config, now: now).snapshot(now: now)
+    var snapshot = await fetchAlarmReadings(config, now: now).snapshot(now: now)
+    snapshot.haConnected = config.carReady
+    return snapshot
 }

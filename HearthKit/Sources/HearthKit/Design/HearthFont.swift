@@ -117,7 +117,7 @@ public enum HearthFont {
     }
 
     /// Maps each token to the nearest Dynamic Type text style for scaling.
-    private var textStyle: Font.TextStyle {
+    public var textStyle: Font.TextStyle {
         switch self {
         case .largeTitle:
             return .largeTitle

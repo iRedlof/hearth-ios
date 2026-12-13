@@ -5,7 +5,7 @@ import HearthKit
 enum CollectionParityInputs {
     /// Activity fixtures: five events (the latest on the rail), a quiet day, eighteen events
     /// ("+N more"), long names, not set up, and unreachable with the earlier events kept.
-    static let activityStates = ["ready", "empty", "overflow", "long_names", "setup", "failed"]
+    static let activityStates = ["ready", "empty", "overflow", "long_names", "setup", "failed", "many41", "many112"]
     /// Batteries fixtures: all good (green), one low with one unavailable (amber), sixteen
     /// ("+13 more"), long names, not set up, and unreachable with the last levels kept (two low).
     static let batteryStates = ["good", "low", "overflow", "long_names", "setup", "failed"]
@@ -35,6 +35,16 @@ enum CollectionParityInputs {
     private static func activityRaw(_ state: String, observed: Date) -> [[String: Any]] {
         switch state {
         case "empty": return []
+        case let many where many.hasPrefix("many"):
+            // The memory guard's house: a busy day, every few minutes, within the last 24 hours.
+            let ids = Array(activityNames.keys).sorted()
+            return (0..<(Int(many.dropFirst(4)) ?? 0)).map { (index: Int) -> [String: Any] in
+                let id = ids[index % ids.count]
+                let states = id.hasPrefix("cover.") ? ["closed", "open"] : id.hasPrefix("lock.") ? ["locked", "unlocked"]
+                    : id.hasPrefix("alarm_control_panel.") ? ["disarmed", "armed_home"] : ["on", "off"]
+                return event(id, state: states[(index / ids.count) % 2],
+                      at: observed.addingTimeInterval(-120 - Double(index) * 600), routine: index % 4 == 0)
+            }
         case "overflow": return (0..<overflowActivityCount).map { (index: Int) -> [String: Any] in
             let eventState: String = index % 2 == 0 ? "closed" : "open"
             let offset: TimeInterval = -300 - Double(index) * 420

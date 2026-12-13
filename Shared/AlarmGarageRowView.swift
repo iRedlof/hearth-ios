@@ -66,7 +66,7 @@ struct AlarmGarageRowView: View {
                 label(action.label)
             }
         } else if needsSignIn || needsSettings {
-            Button(intent: HaSetupIntent(reconnect: needsSignIn)) {
+            Button(intent: HaSetupIntent(reconnect: needsSignIn, kind: "com.rohit.hearth.alarm")) {
                 label(needsSignIn ? "Sign in" : "Settings")
             }.buttonStyle(.plain)
         }

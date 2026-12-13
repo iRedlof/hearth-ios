@@ -26,6 +26,8 @@ public struct ThermostatSnapshot: Sendable, Equatable {
     public var canResume: Bool
     public var sensors: [ThermostatSensor]
     public var setup: Bool = false
+    /// Home Assistant is connected (so a setup card asks to choose the thermostat, not to connect).
+    public var haConnected = false
     public var stale: Bool = false
     public var error: String?
     public var needsSettings: Bool = false

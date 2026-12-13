@@ -67,7 +67,7 @@ public struct ThermostatBeaconView: View {
     /// Not set up reads the same on every card; otherwise the shared readings rail.
     @ViewBuilder private func rail(compact: Bool) -> some View {
         if isSetup {
-            BeaconStatusRail(panelSetupRail(icon: Self.glyph))
+            BeaconStatusRail(panelSetupRail(icon: Self.glyph, haConnected: snap.haConnected))
         } else {
             readings(compact: compact)
         }
@@ -109,7 +109,8 @@ public struct ThermostatBeaconView: View {
     private var setupPrompt: PanelPrompt? {
         guard isSetup else { return nil }
         return PanelPrompt(message: Self.setupMessage,
-                           action: panelRecoveryAction(setup: true, needsSignIn: snap.needsSignIn))
+                           action: widgetSetupAction(needsSignIn: snap.needsSignIn, haConnected: snap.haConnected,
+                                                     choose: "Choose thermostat"))
     }
 
     @ViewBuilder private var middleContent: some View {
@@ -214,7 +215,7 @@ public struct ThermostatBeaconView: View {
     /// Only the person can put it right (sign in again, a missing entity): the one key opens
     /// Hearth in place of the Mode / Fan / Resume row.
     private var recoveryKey: some View {
-        Button(intent: HaSetupIntent(reconnect: snap.needsSignIn)) {
+        Button(intent: HaSetupIntent(reconnect: snap.needsSignIn, kind: Self.kind)) {
             BeaconPanelKey(title: panelRecoveryAction(setup: false, needsSignIn: snap.needsSignIn).label)
         }.buttonStyle(.plain)
     }

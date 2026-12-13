@@ -48,6 +48,7 @@ struct HearthApp: App {
                 else if let page = Self.phase3Page() { Phase3PageFixture(pageCase: page) }
                 else if ParityCatalog.launchListsRenderIDs() { ParityRenderIndexScreen() }
                 else if let board = AvoidSharedBoard.launch() { AvoidSharedBoardScreen(board: board) }
+                else if let budget = ParityBudgetScreen.launch() { ParityBudgetScreen(id: budget.id, large: budget.large) }
                 else if let id = Self.parityState() { ParityStateScreen(id: id) }
                 else { ContentView() }
             }
@@ -134,6 +135,8 @@ struct ContentView: View {
     @ObservedObject private var haSetup = HaSetupGate.shared
     @ObservedObject private var carReadings = CarReadingsGate.shared
     @State private var presentedSheet: HearthSheet?
+    /// The widget page opens scrolled to its Uses (opened from a widget's Choose key).
+    @State private var widgetPageFocusesUses = false
     @State private var thermostatAdmission = ThermostatRouteAdmission()
     @State private var thermostatModel: ThermostatControlsModel?
     #if DEBUG
@@ -245,7 +248,18 @@ struct ContentView: View {
             haSetup.request = nil
             retireThermostat()
             if !inertTabs { config = HaConfigStore.load() }
-            presentedSheet = .homeAssistantPage(UUID())
+            // A widget's key: that widget's page, at its Uses, once Home Assistant is connected
+            // (Android opens the widget's own Settings scope); otherwise connection settings.
+            let destination = widgetSetupDestination(kindID: haSetup.kind, haConnected: config?.carReady == true,
+                                                     reconnect: haSetup.reconnect)
+            haSetup.kind = nil
+            switch destination {
+            case .widgetPage(let kind):
+                widgetPageFocusesUses = true
+                presentedSheet = .widgetPage(kind, UUID())
+            case .homeAssistant, .signIn:
+                presentedSheet = .homeAssistantPage(UUID())
+            }
         }
         .onChange(of: presentedSheet?.id) {
             if let sheet = presentedSheet, case .thermostat = sheet { return }
@@ -337,6 +351,7 @@ struct ContentView: View {
                         recordCarTransition("settingsStarted", original: request, transitionID: sheet.id)
                         #endif
                         // "Widget settings": the Car widget's own page.
+                        widgetPageFocusesUses = false
                         presentedSheet = inertTabs ? nil : .widgetPage(.car, UUID())
                     },
                     onReconnect: {
@@ -398,7 +413,8 @@ struct ContentView: View {
                 .id(sheet.id)
             case .widgetPage(let kind, _):
                 NavigationStack {
-                    WidgetPage(kind: kind, config: config, onRoute: handleHomeRoute) { next in
+                    WidgetPage(kind: kind, config: config, focusesUses: widgetPageFocusesUses,
+                               onRoute: handleHomeRoute) { next in
                         config = next
                     }
                     .hearthCloseButton {
@@ -414,6 +430,7 @@ struct ContentView: View {
                         config: config,
                         cpSignedIn: (try? CpSessionStore.context().session.isSignedIn) == true,
                         onPick: { kind in
+                            widgetPageFocusesUses = false
                             presentedSheet = .widgetPage(kind, UUID())
                         },
                         onConnectHA: {
@@ -618,6 +635,7 @@ struct ContentView: View {
             presentedSheet = .chargePointPage(nil, UUID())
         case .widget(let kind):
             retireThermostat()
+            widgetPageFocusesUses = false
             presentedSheet = .widgetPage(kind, UUID())
         case .addWidget:
             retireThermostat()
@@ -684,6 +702,7 @@ struct ContentView: View {
             presentedSheet = .addWidgetGallery(UUID())
         } else if let index = args.firstIndex(of: "-widgetPage"), index + 1 < args.count,
                   let kind = HomeWidgetKind(rawValue: args[index + 1]) {
+            widgetPageFocusesUses = false
             presentedSheet = .widgetPage(kind, UUID())
         } else if let index = args.firstIndex(of: "-cardStyle") {
             // `-cardStyle` is All cards; `-cardStyle <kind>` is that widget's own page.

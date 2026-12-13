@@ -54,6 +54,6 @@ struct FavouritesPanelTests {
         #expect(setup.rail == panelConnectRail(icon: "star.fill"))
         let choose = favouritesPanel(FavSnapshot(items: [], checkedAt: "", state: .choose))
         #expect(choose.rail == PanelRail(icon: "star.fill", word: "None yet", detail: "Choose favourites", tone: .unknown))
-        #expect(choose.prompt == PanelPrompt(message: "Choose your favourites", action: .openSettings))
+        #expect(choose.prompt == PanelPrompt(message: "Choose your favourites", action: .choose("Choose favourites")))
     }
 }

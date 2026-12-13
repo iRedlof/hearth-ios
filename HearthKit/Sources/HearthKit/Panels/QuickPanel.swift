@@ -8,6 +8,7 @@ private enum QuickPanelCopy {
     static let tapToRun = "Tap to run"
     static let none = "No actions"
     static let chooseDetail = "Choose scripts"
+    static let chooseKey = "Choose scripts"
     static let choose = "Choose your scripts"
     static let empty = "No scripts found"
 }
@@ -17,7 +18,8 @@ public func quickPanel(_ snap: QuickSnapshot) -> TilePanel {
     let unreachable = snap.state == .failed
     let tiles = panelNamedTiles(snap.keys.map { quickTile($0, unreachable: unreachable) })
     let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !tiles.isEmpty,
-                             choice: QuickPanelCopy.choose, empty: QuickPanelCopy.empty)
+                             choice: QuickPanelCopy.choose, empty: QuickPanelCopy.empty,
+                             chooseKey: QuickPanelCopy.chooseKey)
     let failed = snap.state == .failed
     return TilePanel(rail: quickRail(snap.state, tiles: tiles), prompt: prompt,
                      notice: panelFailureNotice(error: snap.error, prompt: prompt, checkedAt: snap.checkedAt, failed: failed),

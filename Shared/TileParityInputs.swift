@@ -25,7 +25,7 @@ enum TileParityInputs {
     /// not set up, and unreachable with every favourite kept as Unavailable. As Android's
     /// `TileFixtures`: every other favourite is on, and the twelve are `switch.fixture_1…12`
     /// (their names repeat, so the ids are what tells them apart), so both read "6 on of 12".
-    static let favouriteStates = ["ready", "off", "overflow", "long_names", "setup", "failed"]
+    static let favouriteStates = ["ready", "off", "overflow", "long_names", "setup", "failed", "many12"]
     private static let favouriteNames = ["Coffee maker", "Bedroom fan", "Corner lamp", "Guest mode"]
     private static let longFavouriteName = "Upstairs primary bedroom reading lamp"
     private static let overflowFavouriteCount = 12
@@ -33,13 +33,15 @@ enum TileParityInputs {
     static func favourites(_ state: String) -> FavSnapshot {
         precondition(favouriteStates.contains(state))
         var config = base
-        let ids = state == "overflow"
+        let ids = state == "overflow" || state == "many12"
             ? (1...overflowFavouriteCount).map { "switch.fixture_\($0)" }
             : fixtureIDs(domain: "switch", names: favouriteNames, count: favouriteNames.count)
         config.favouriteIdsJson = String(data: try! JSONEncoder().encode(ids), encoding: .utf8)!
         let replies = Dictionary(uniqueKeysWithValues: ids.enumerated().map { index, id in
             (id, state == "failed" ? Result<String, HaError>.failure(HaError(unreachable)) :
-                .success(raw(id, name: state == "long_names" ? longFavouriteName : favouriteNames[index % favouriteNames.count],
+                .success(raw(id, name: state == "long_names" ? longFavouriteName
+                    : state == "many12" ? manyLightNames(overflowFavouriteCount)[index]
+                    : favouriteNames[index % favouriteNames.count],
                              state: state != "off" && index.isMultiple(of: 2) ? "on" : "off")))
         })
         return mapFavouritesSnapshot(state == "setup" ? nil : config, replies: replies, now: now)
@@ -47,7 +49,14 @@ enum TileParityInputs {
 
     /// Lights fixtures: three on (warm), all off (calm), ten on ("+6 more"), long names, not set
     /// up, and unreachable with the ready lights kept as last known.
-    static let lightStates = ["ready", "off", "overflow", "long_names", "setup", "failed"]
+    static let lightStates = ["ready", "off", "overflow", "long_names", "setup", "failed", "many41", "many112"]
+    /// The memory guard's houses (`ParityBudgetScreen`): as many lights as a real home, with
+    /// names of real lengths, half of them on.
+    private static func manyLightNames(_ count: Int) -> [String] {
+        let rooms = ["Guest Bathroom", "Hallway", "Kitchen", "Living Area", "Nursery", "Upstair", "Decoration",
+                     "Desk", "Garage Hub LittleCe", "Pantry", "Closet", "Dining Table", "Front Porch", "Primary Bedroom"]
+        return (0..<count).map { "\(rooms[$0 % rooms.count]) Lights \($0 / rooms.count + 1)" }
+    }
     private static let unreachable = "Can't reach Home Assistant"
     private static let lightNames = ["Kitchen", "Living room", "Desk lamp"]
     private static let longLightName = "Upstairs primary bedroom reading lamp"
@@ -55,11 +64,13 @@ enum TileParityInputs {
 
     static func lights(_ state: String) -> LightsSnapshot {
         precondition(lightStates.contains(state))
-        let count = state == "overflow" ? overflowLightCount : lightNames.count
+        let many = state.hasPrefix("many") ? Int(state.dropFirst(4)) : nil
+        let count = many ?? (state == "overflow" ? overflowLightCount : lightNames.count)
+        let names = many.map(manyLightNames)
         let rows: [[String: Any]] = (0..<count).map { index in
             ["entity_id": "light.fixture_\(index + 1)",
-             "name": state == "long_names" ? longLightName : lightNames[index % lightNames.count],
-             "state": state == "off" ? "off" : "on", "brightness": 204, "group": false]
+             "name": names?[index] ?? (state == "long_names" ? longLightName : lightNames[index % lightNames.count]),
+             "state": state == "off" || (many != nil && index % 2 == 1) ? "off" : "on", "brightness": 204, "group": false]
         }
         let json = String(data: try! JSONSerialization.data(withJSONObject: rows), encoding: .utf8)!
         let ready = mapLightsSnapshot(base, reply: .success(json), now: now)
