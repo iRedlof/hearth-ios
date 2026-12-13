@@ -85,3 +85,12 @@ struct SetupKeyLabelTests {
         #expect(!thermostatEnvelope(HaStoreSnapshot(config: nil, scope: "s")).snapshot.haConnected)
     }
 }
+
+@Suite("Setup rail copy")
+struct SetupRailTests {
+    @Test("The setup rail asks to connect, or to choose once Home Assistant is connected")
+    func detail() {
+        #expect(panelSetupRail(icon: "shield.fill").detail == "Tap to connect")
+        #expect(panelSetupRail(icon: "shield.fill", haConnected: true).detail == "Tap to choose")
+    }
+}

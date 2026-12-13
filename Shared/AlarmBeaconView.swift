@@ -45,7 +45,7 @@ public struct AlarmBeaconView: View {
     @ViewBuilder private var rail: some View {
         if snap.setup {
             // Not set up reads the same on every card.
-            BeaconStatusRail(panelSetupRail(icon: glyphSymbol))
+            BeaconStatusRail(panelSetupRail(icon: glyphSymbol, haConnected: snap.haConnected == true))
         } else {
             AlarmHouseRail(icon: glyphSymbol, word: snap.stateWord,
                            longWord: snap.stateWord.count > Self.longStateWord, detail: snap.railDetail,

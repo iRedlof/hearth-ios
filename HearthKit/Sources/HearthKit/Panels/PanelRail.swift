@@ -20,6 +20,8 @@ public enum PanelCopy {
     public static let setupWord = "Set up"
     /// The cards' setup rail (Alarm, Thermostat, Car), as the owner approved it.
     public static let setupDetail = "Tap to connect"
+    /// Home Assistant is connected; only the device is still to choose (Alarm, Thermostat).
+    public static let setupChooseDetail = "Tap to choose"
     /// The two-panel widgets' setup rail: what is missing, said once; the body shows only the key.
     public static let setupConnectDetail = "Connect Home Assistant"
     public static let connectHome = "Connect Home Assistant"
@@ -57,8 +59,9 @@ public struct PanelRail: Sendable, Equatable {
 }
 
 /// Not set up: the same words on every card's rail, apart from its glyph.
-public func panelSetupRail(icon: String) -> PanelRail {
-    PanelRail(icon: icon, word: PanelCopy.setupWord, detail: PanelCopy.setupDetail, tone: PanelTone.neutral)
+public func panelSetupRail(icon: String, haConnected: Bool = false) -> PanelRail {
+    PanelRail(icon: icon, word: PanelCopy.setupWord,
+              detail: haConnected ? PanelCopy.setupChooseDetail : PanelCopy.setupDetail, tone: PanelTone.neutral)
 }
 
 /// Not set up, on a two-panel widget (Lights, Quick actions, Favourites, Activity, Batteries): the

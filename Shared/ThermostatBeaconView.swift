@@ -67,7 +67,7 @@ public struct ThermostatBeaconView: View {
     /// Not set up reads the same on every card; otherwise the shared readings rail.
     @ViewBuilder private func rail(compact: Bool) -> some View {
         if isSetup {
-            BeaconStatusRail(panelSetupRail(icon: Self.glyph))
+            BeaconStatusRail(panelSetupRail(icon: Self.glyph, haConnected: snap.haConnected))
         } else {
             readings(compact: compact)
         }
