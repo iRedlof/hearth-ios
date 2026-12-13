@@ -10,8 +10,12 @@ import HearthKit
 /// action (Quick actions) has its own bare glyph on the body's chip.
 struct BeaconPanelTile: View {
     let tile: PanelTile
-    /// Every shown tile's shortest state line (`panelShortestLines`): the page shares one scale.
-    let pageLines: [String]
+    /// The name as drawn, fitted to the tile's width in two lines (`panelFittedText`).
+    let name: String
+    /// The state line as drawn, and the size the whole page draws its state lines at
+    /// (`panelReadingPlan`).
+    let reading: String
+    let readingScale: CGFloat
     let roomy: Bool
     let shape: BeaconTileShape
     let look: BeaconLook
@@ -42,13 +46,13 @@ struct BeaconPanelTile: View {
         if roomy {
             VStack(alignment: .leading, spacing: PanelMetrics.tileLineGap * growth) {
                 glyph.padding(.bottom, PanelMetrics.tileGlyphBottomGap * growth)
-                name
-                reading
+                nameText
+                readingText
             }
         } else {
             VStack(alignment: .leading, spacing: PanelMetrics.tileLineGap * growth) {
-                HStack(spacing: PanelMetrics.tileGlyphGap * growth) { glyph; reading }
-                name
+                HStack(spacing: PanelMetrics.tileGlyphGap * growth) { glyph; readingText }
+                nameText
             }
         }
     }
@@ -66,45 +70,20 @@ struct BeaconPanelTile: View {
         }
     }
 
-    private var name: some View {
-        TightTruncatedText(text: tile.name, token: .footnote, weight: .bold, lines: PanelMetrics.tileNameLines)
+    /// Two lines at most, already broken and cut ("…") to fit: one text, never a set of
+    /// candidates for SwiftUI to try.
+    private var nameText: some View {
+        TightEllipsis.text(name, pointSize: HearthFont.footnote.pointSize(scale: textScale))
+            .font(HearthFont.footnote.font(scale: textScale).weight(.bold))
             .foregroundStyle(ink)
+            .lineLimit(PanelMetrics.tileNameLines)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// The state line, at one scale for the whole page: the largest of `PanelMetrics.readingScales`
-    /// at which every tile's shortest line (`pageLines`) fits, so the tiles read as one set. At that
-    /// scale identity beats detail: the most complete of `readingLines` that fits ("On · 80% ·
-    /// Fixture 3", "On · Fixture 3", "Fixture 3"); the tie-breaker is never dropped.
-    @ViewBuilder private var reading: some View {
-        if tile.readingLines.contains(where: { !$0.isEmpty }) {
-            ViewThatFits(in: .horizontal) {
-                ForEach(PanelMetrics.readingScales.indices, id: \.self) { readingSet(scale: PanelMetrics.readingScales[$0]) }
-                ownLines(scale: PanelMetrics.readingShrink)
-            }
+    @ViewBuilder private var readingText: some View {
+        if !reading.isEmpty {
+            Text(reading).font(HearthFont.caption.font(scale: textScale * readingScale))
+                .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
         }
-    }
-
-    /// As wide as the page's widest shortest line at `scale` (so every tile settles on the same
-    /// scale), filling the slot with this tile's own line.
-    private func readingSet(scale: CGFloat) -> some View {
-        ZStack(alignment: .leading) {
-            ForEach(pageLines.indices, id: \.self) { readingText(pageLines[$0], scale: scale).fixedSize().hidden() }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .leading) { ownLines(scale: scale) }
-    }
-
-    /// This tile's most complete line that fits at `scale`; the last is cut only past the allowed shrink.
-    private func ownLines(scale: CGFloat) -> some View {
-        let lines = tile.readingLines
-        return ViewThatFits(in: .horizontal) {
-            ForEach(lines.indices, id: \.self) { readingText(lines[$0], scale: scale).fixedSize() }
-            readingText(lines.last ?? tile.reading, scale: scale)
-        }
-    }
-
-    private func readingText(_ string: String, scale: CGFloat = 1) -> some View {
-        Text(string).font(HearthFont.caption.font(scale: textScale * scale))
-            .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
     }
 }

@@ -16,7 +16,8 @@ struct YourWidgetsStrip: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 12) {
-                ForEach(sortedProblemsFirst(items)) { item in
+                // Already ordered: the placed widgets first (`yourWidgetItems`).
+                ForEach(items) { item in
                     widgetCard(item)
                 }
 

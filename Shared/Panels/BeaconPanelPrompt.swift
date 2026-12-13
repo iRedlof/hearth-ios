@@ -8,6 +8,8 @@ import HearthKit
 struct BeaconPanelPrompt: View {
     let prompt: PanelPrompt
     let look: BeaconLook
+    /// The widget's WidgetKit kind: its key opens that widget's page in Hearth.
+    var kind = ""
     /// False in an inert sample: the key is drawn but is not a control.
     var interactionsEnabled = true
     /// The message is a helper line, not a row: plain secondary text at the title's left edge,
@@ -33,7 +35,7 @@ struct BeaconPanelPrompt: View {
             }
             if let action = prompt.action {
                 if interactionsEnabled {
-                    Button(intent: HaSetupIntent(reconnect: action.reconnect)) { key(action) }
+                    Button(intent: HaSetupIntent(reconnect: action.reconnect, kind: kind)) { key(action) }
                         .buttonStyle(.plain)
                 } else {
                     key(action)

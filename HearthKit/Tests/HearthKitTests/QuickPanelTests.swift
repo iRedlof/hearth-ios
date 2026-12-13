@@ -51,7 +51,7 @@ struct QuickPanelTests {
         #expect(setup.prompt == PanelPrompt(message: "Connect Home Assistant", action: .connect, keyOnly: true))
         let choose = quickPanel(QuickSnapshot(keys: [], checkedAt: "", state: .choose))
         #expect(choose.rail == PanelRail(icon: "bolt.fill", word: "No actions", detail: "Choose scripts", tone: .unknown))
-        #expect(choose.prompt == PanelPrompt(message: "Choose your scripts", action: .openSettings))
+        #expect(choose.prompt == PanelPrompt(message: "Choose your scripts", action: .choose("Choose scripts")))
         #expect(quickPanel(.loading).rail == panelCheckingRail(icon: "bolt.fill"))
     }
 

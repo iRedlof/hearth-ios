@@ -134,6 +134,8 @@ struct ContentView: View {
     @ObservedObject private var haSetup = HaSetupGate.shared
     @ObservedObject private var carReadings = CarReadingsGate.shared
     @State private var presentedSheet: HearthSheet?
+    /// The widget page opens scrolled to its Uses (opened from a widget's Choose key).
+    @State private var widgetPageFocusesUses = false
     @State private var thermostatAdmission = ThermostatRouteAdmission()
     @State private var thermostatModel: ThermostatControlsModel?
     #if DEBUG
@@ -245,7 +247,18 @@ struct ContentView: View {
             haSetup.request = nil
             retireThermostat()
             if !inertTabs { config = HaConfigStore.load() }
-            presentedSheet = .homeAssistantPage(UUID())
+            // A widget's key: that widget's page, at its Uses, once Home Assistant is connected
+            // (Android opens the widget's own Settings scope); otherwise connection settings.
+            let destination = widgetSetupDestination(kindID: haSetup.kind, haConnected: config?.carReady == true,
+                                                     reconnect: haSetup.reconnect)
+            haSetup.kind = nil
+            switch destination {
+            case .widgetPage(let kind):
+                widgetPageFocusesUses = true
+                presentedSheet = .widgetPage(kind, UUID())
+            case .homeAssistant, .signIn:
+                presentedSheet = .homeAssistantPage(UUID())
+            }
         }
         .onChange(of: presentedSheet?.id) {
             if let sheet = presentedSheet, case .thermostat = sheet { return }
@@ -398,7 +411,8 @@ struct ContentView: View {
                 .id(sheet.id)
             case .widgetPage(let kind, _):
                 NavigationStack {
-                    WidgetPage(kind: kind, config: config, onRoute: handleHomeRoute) { next in
+                    WidgetPage(kind: kind, config: config, focusesUses: widgetPageFocusesUses,
+                               onRoute: handleHomeRoute) { next in
                         config = next
                     }
                     .hearthCloseButton {
@@ -618,6 +632,7 @@ struct ContentView: View {
             presentedSheet = .chargePointPage(nil, UUID())
         case .widget(let kind):
             retireThermostat()
+            widgetPageFocusesUses = false
             presentedSheet = .widgetPage(kind, UUID())
         case .addWidget:
             retireThermostat()

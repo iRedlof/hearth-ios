@@ -23,8 +23,11 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
     let intent: (PanelTile) -> Intent
     @Environment(\.cardStyle) private var cardStyle
     @Environment(\.panelSize) private var panelSize
+    @Environment(\.cardTextScale) private var textScale
+    @Environment(\.dynamicTypeSize) private var dynamicType
 
     private var look: BeaconLook { beaconLook(cardStyle) }
+    private var growth: CGFloat { panelSize.growth }
 
     var body: some View {
         BeaconTwoPanel {
@@ -32,37 +35,52 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
         } surface: {
             BeaconPanelBody(title: title, kind: kind, checked: panel.checked, notice: panel.notice,
                             prompt: panel.prompt) {
-                ViewThatFits(in: .vertical) {
-                    ForEach(panelSize.tileChoices, id: \.self) { grid($0) }
+                // The body's width fits each layout's text in code; `ViewThatFits` then only
+                // weighs a handful of plain grids (TestFlight 80: a fan-out of text candidates took
+                // the extension past its memory limit).
+                GeometryReader { geometry in
+                    let measure = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
+                    ViewThatFits(in: .vertical) {
+                        ForEach(panelSize.tileChoices, id: \.self) { grid($0, width: geometry.size.width, measure: measure) }
+                    }
                 }
             }
         }
     }
 
-    private func grid(_ fit: PanelTileFit) -> some View {
+    private func grid(_ fit: PanelTileFit, width: CGFloat, measure: PanelTextMeasurer) -> some View {
         let page = panelPage(panel.tiles, limit: fit.tileLimit)
         let shown = panelShownTiles(page.shown)
-        let lines = panelShortestLines(shown)
+        let gap = PanelMetrics.gridSpacing * growth
+        let inner = (width - gap) / CGFloat(PanelLimits.tileColumns) - 2 * PanelMetrics.tileHorizontalPadding * growth
+        // Compact tiles set the state line beside the glyph.
+        let slot = fit.roomy ? inner : inner - (PanelMetrics.tileDiskSize + PanelMetrics.tileGlyphGap) * growth
+        let names = shown.map { panelFittedText($0.name, width: inner, lines: PanelMetrics.tileNameLines, measure: measure.name) }
+        let readings = panelReadingPlan(shown.map(\.readingLines), slotWidth: slot,
+                                        scales: PanelMetrics.readingScales, measure: measure.reading)
+        let drawn = Dictionary(shown.indices.map { (shown[$0].id, ($0, names[$0], readings.lines[$0])) },
+                               uniquingKeysWith: { first, _ in first })
         return VStack(alignment: .leading, spacing: PanelMetrics.moreGap) {
             // Large: the grid keeps all its rows, so a few tiles stay tile-sized, never stretched.
-            BeaconTileGrid(tiles: shown, rows: panelSize == .large ? fit.rows : 0) {
-                cell($0, roomy: fit.roomy, pageLines: lines)
+            BeaconTileGrid(tiles: shown, rows: panelSize == .large ? fit.rows : 0) { tile in
+                let text = drawn[tile.id]
+                cell(tile, name: text?.1 ?? tile.name, reading: text?.2 ?? tile.reading,
+                     readingScale: readings.scale, roomy: fit.roomy)
             }
             if let more = page.moreLabel {
-                BeaconPanelMore(label: more, opensSettings: true, ink: Color(argb: look.ink))
+                BeaconPanelMore(label: more, opensSettings: true, ink: Color(argb: look.ink), kind: kind)
             }
         }
     }
 
-    @ViewBuilder private func cell(_ tile: PanelTile, roomy: Bool, pageLines: [String]) -> some View {
+    @ViewBuilder private func cell(_ tile: PanelTile, name: String, reading: String, readingScale: CGFloat,
+                                   roomy: Bool) -> some View {
+        let label = BeaconPanelTile(tile: tile, name: name, reading: reading, readingScale: readingScale,
+                                    roomy: roomy, shape: shape, look: look)
         if tile.live {
-            Button(intent: intent(tile)) { label(tile, roomy: roomy, pageLines: pageLines) }.buttonStyle(.plain)
+            Button(intent: intent(tile)) { label }.buttonStyle(.plain)
         } else {
-            label(tile, roomy: roomy, pageLines: pageLines)
+            label
         }
-    }
-
-    @ViewBuilder private func label(_ tile: PanelTile, roomy: Bool, pageLines: [String]) -> some View {
-        BeaconPanelTile(tile: tile, pageLines: pageLines, roomy: roomy, shape: shape, look: look)
     }
 }

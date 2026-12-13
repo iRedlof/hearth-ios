@@ -35,6 +35,9 @@ struct HomeView: View {
     @State private var haOffline = false
     /// Whether a Hearth widget is on the Home Screen; nil until iOS says (or when it can't).
     @State private var widgetPlaced: Bool?
+    /// The dashboard kinds iOS says are on the Home Screen (`WidgetCenter`); "Your widgets" lists
+    /// them first, configured or not.
+    @State private var placedKinds: [HomeWidgetKind] = []
     /// Non-nil while Hearth Brain runs ChargePoint (the cached verdict); the Connections row says so.
     @State private var cpBrain = CpBrainModeCache.status()
     /// Home Assistant set up and no brain-mode verdict yet (first launch): the ChargePoint card says
@@ -54,7 +57,7 @@ struct HomeView: View {
 
                 // First-run Get-started OR Sign-in banner
                 let ha = haConnectionStatus(config)
-                let kinds = configuredWidgets(config: config, chargePointSignedIn: chargePointSignedIn)
+                let kinds = stripKinds
                 // Single source of truth: the stored session drives the Connections row and the tile.
                 let cpStatus = currentCpStatus()
 
@@ -137,12 +140,20 @@ struct HomeView: View {
     }
 
     private func loadPlacement() async {
-        widgetPlaced = await withCheckedContinuation { continuation in
+        let placed: [WidgetInfo]? = await withCheckedContinuation { continuation in
             WidgetCenter.shared.getCurrentConfigurations { result in
                 // If iOS cannot say, make no claim either way.
-                continuation.resume(returning: (try? result.get()).map { !$0.isEmpty })
+                continuation.resume(returning: try? result.get())
             }
         }
+        widgetPlaced = placed.map { !$0.isEmpty }
+        placedKinds = placedWidgetKinds(placed?.map(\.kind) ?? [])
+    }
+
+    /// "Your widgets": the widgets on the Home Screen, then the configured ones not placed.
+    private var stripKinds: [HomeWidgetKind] {
+        yourWidgetKinds(placed: placedKinds,
+                        configured: configuredWidgets(config: config, chargePointSignedIn: chargePointSignedIn))
     }
 
     /// The ChargePoint widget counts as set up: the phone's sign-in, or Hearth Brain running it.
@@ -155,7 +166,7 @@ struct HomeView: View {
     }
 
     private func builtItems() -> [HomeWidgetItem] {
-        let kinds = configuredWidgets(config: config, chargePointSignedIn: chargePointSignedIn)
+        let kinds = stripKinds
         var readings: [HomeWidgetKind: WidgetReading] = [:]
 
         if let car {
@@ -205,7 +216,11 @@ struct HomeView: View {
             }
         }
 
-        return homeWidgetItems(kinds: kinds, readings: readings)
+        // A placed widget with nothing chosen says so ("Choose favourites") and opens its page.
+        let chooseLines = Dictionary(uniqueKeysWithValues: kinds.compactMap { kind in
+            homeWidgetChooseLine(kind, config: config).map { (kind, $0) }
+        })
+        return yourWidgetItems(kinds: kinds, placed: placedKinds, readings: readings, chooseLines: chooseLines)
     }
 
     /// The data each mini card's picture draws: Home's own reads for the car, alarm and

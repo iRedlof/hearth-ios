@@ -93,7 +93,7 @@ public struct AlarmBeaconView: View {
 
     /// The one action that fixes the card, so the bright primary key.
     private var recoveryKey: some View {
-        Button(intent: HaSetupIntent(reconnect: snap.needsSignIn)) {
+        Button(intent: HaSetupIntent(reconnect: snap.needsSignIn, kind: Self.kind)) {
             BeaconPanelKey(title: panelRecoveryAction(setup: false, needsSignIn: snap.needsSignIn).label, style: .primary)
         }.buttonStyle(.plain)
     }
@@ -130,7 +130,7 @@ public struct AlarmBeaconView: View {
         if snap.doorSelected {
             selectedDoorRow
         } else {
-            Button(intent: HaSetupIntent(reconnect: false)) {
+            Button(intent: HaSetupIntent(reconnect: false, kind: Self.kind)) {
                 VStack(spacing: 4) {
                     Label("No door selected", systemImage: "questionmark.circle")
                         .font(HearthFont.groupLabel.font(scale: textScale).weight(.semibold)).foregroundStyle(surfaceInk)
@@ -175,7 +175,7 @@ public struct AlarmBeaconView: View {
             EmptyView()                                  // one "Sign in" is enough: the full-width key
         } else if !snap.doorSelected || snap.doorError.map(beaconNeedsSettings) == true
                     || snap.doorError.map(beaconNeedsSignIn) == true {
-            Button(intent: HaSetupIntent(reconnect: snap.doorError.map(beaconNeedsSignIn) == true)) {
+            Button(intent: HaSetupIntent(reconnect: snap.doorError.map(beaconNeedsSignIn) == true, kind: Self.kind)) {
                 doorLabel(snap.doorError.map(beaconNeedsSignIn) == true ? "Sign in" : "Settings", size: size)
             }.buttonStyle(.plain)
         } else if snap.commandPending && snap.doorLocked != nil {

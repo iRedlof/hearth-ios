@@ -10,11 +10,13 @@ struct BeaconPanelMore: View {
     let label: String
     let opensSettings: Bool
     let ink: Color
+    /// The widget's WidgetKit kind: "+N more" opens that widget's page, where its devices are.
+    var kind = ""
     @Environment(\.cardTextScale) private var textScale
 
     var body: some View {
         if opensSettings {
-            Button(intent: HaSetupIntent(reconnect: false)) { text }.buttonStyle(.plain)
+            Button(intent: HaSetupIntent(reconnect: false, kind: kind)) { text }.buttonStyle(.plain)
         } else {
             text
         }

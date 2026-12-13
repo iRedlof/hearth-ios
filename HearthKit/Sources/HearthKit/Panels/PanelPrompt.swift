@@ -4,12 +4,16 @@ import Foundation
 /// `HaSetupIntent`, exactly as the flat cards' Connect / Open Settings buttons did.
 public enum PanelAction: Sendable, Equatable {
     case connect, signIn, openSettings
+    /// Nothing chosen yet: the key says what to choose ("Choose favourites") and opens the
+    /// widget's own page (`widgetSetupDestination`).
+    case choose(String)
 
     public var label: String {
         switch self {
         case .connect: "Connect"
         case .signIn: "Sign in"
         case .openSettings: "Open Settings"
+        case .choose(let label): label
         }
     }
 
@@ -34,12 +38,12 @@ public struct PanelPrompt: Sendable, Equatable {
 /// A failed read keeps its last-known items on screen, unless the failure is one only the person
 /// can fix (sign in again, a missing entity): then the way back into the app comes first.
 public func panelPrompt(state: TileSnapshotState, error: String?, hasItems: Bool,
-                        choice: String, empty: String) -> PanelPrompt? {
+                        choice: String, empty: String, chooseKey: String? = nil) -> PanelPrompt? {
     switch state {
     case .setup:
         return PanelPrompt(message: PanelCopy.connectHome, action: .connect, keyOnly: true)
     case .choose:
-        return PanelPrompt(message: choice, action: .openSettings)
+        return PanelPrompt(message: choice, action: chooseKey.map(PanelAction.choose) ?? .openSettings)
     case .loading:
         return PanelPrompt(message: PanelCopy.checking, action: nil)
     case .failed:
