@@ -25,15 +25,10 @@ public func lightsPanel(_ snap: LightsSnapshot) -> TilePanel {
 }
 
 /// A light is live only when it reported and Home Assistant answered; otherwise it is last known:
-/// dimmed, "Unavailable", and not tappable.
+/// dimmed, "Unavailable", and not tappable (`lightsTile`).
 private func lightTile(_ light: LightView, unreachable: Bool) -> PanelTile {
-    let live = light.available && !unreachable
-    let lit = live && light.on
-    // One state line: "On · 80%", "On", "Off".
-    let reading = light.on ? (light.percent.map { "On · \($0)%" } ?? "On") : "Off"
-    return PanelTile(id: light.id, name: light.name, reading: live ? reading : PanelCopy.unavailable,
-                     icon: lit ? LightsPanelCopy.onIcon : LightsPanelCopy.offIcon, lit: lit, live: live,
-                     turnOn: !light.on, accentARGB: lit ? light.rgb : nil)
+    lightsTile(Light(id: light.id, name: light.name, on: light.on, percent: light.percent, since: nil,
+                     rgb: light.rgb, available: light.available), unreachable: unreachable, pending: nil)
 }
 
 private func lightsRail(_ state: TileSnapshotState, tiles: [PanelTile], lastOn: Int) -> PanelRail {

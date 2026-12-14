@@ -116,8 +116,9 @@ public func lightsPageCount(items: Int, pageSize: Int) -> Int {
     return (items + pageSize - 1) / pageSize
 }
 
-/// One page of `ordered`; [] when `page` is out of range (callers resolve the page first).
-public func lightsPage(_ ordered: [Light], page: Int, pageSize: Int) -> [Light] {
+/// One page of `ordered` (the lights, or the tiles drawn for them); [] when `page` is out of range
+/// (callers resolve the page first).
+public func lightsPage<Item>(_ ordered: [Item], page: Int, pageSize: Int) -> [Item] {
     guard pageSize > 0, page >= 0 else { return [] }
     let (start, overflow) = page.multipliedReportingOverflow(by: pageSize)
     guard !overflow, start < ordered.count else { return [] }

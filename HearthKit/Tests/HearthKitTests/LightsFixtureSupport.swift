@@ -45,3 +45,13 @@ let fixtureOnSignature = "light.desk_lamp,light.floor_lamp,light.kitchen_island"
 
 func lightIds(_ objectIds: [String]) -> [String] { objectIds.map { "light.\($0)" } }
 func lightIdSet(_ objectIds: [String]) -> Set<String> { Set(objectIds.map { "light.\($0)" }) }
+
+/// The moment the fixture was read (Dec 13 2026, 10:00 PST), a little after every light's `since`.
+let fixtureNow = Date(timeIntervalSince1970: 1_797_184_800)
+
+/// The fixture as the widget's payload after a good read (Hearth's own snapshot, no pins).
+let fixtureSnap = LightsSnapshot(summary: lightsSummary(fixtureLights, now: fixtureNow), checkedAt: "10:00 AM",
+                                 state: .ready, lights: fixtureLights)
+/// The payload the scenarios read; they differ only in their hidden sets (`autoHiddenA`, `hiddenB`).
+let snapA = fixtureSnap
+let snapB = fixtureSnap
