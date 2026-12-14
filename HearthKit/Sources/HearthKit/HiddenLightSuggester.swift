@@ -7,7 +7,8 @@ import Foundation
 //   1. The registry's entity category: "Config entity" / "Diagnostic entity".
 //   2. Hidden or disabled in Home Assistant.
 //   3. Words in the light's name or object id (`HiddenLightWords.swift`, ruling P2).
-//   4. A secondary light on a non-lamp device: "Part of <device>".
+//   4. A secondary light on a non-lamp device: "Part of <device>". Not on a device whose primary
+//      entity is a fan (ruling P25): a ceiling fan's or range hood's light is a room light.
 // A light with no registry entry gets rule 3 only.
 
 public enum HiddenLightReason: String, Sendable {
@@ -28,28 +29,50 @@ let hiddenLightUnnamedDevice = "a device"
 
 /// One light's suggestion, or nil to leave it shown.
 public func suggestHiddenLight(_ light: Light, registry: HaLightRegistry) -> HiddenLightSuggestion? {
-    let deviceId = registry.entities[light.id]?.deviceId
-    let nonLamp = deviceId.flatMap { id in isNonLampDevice(registry.entitiesByDevice[id] ?? []) ? Set([id]) : nil } ?? []
-    return suggestion(for: light, registry: registry, nonLampDevices: nonLamp)
+    let devices = DeviceFacts(registry, deviceId: registry.entities[light.id]?.deviceId)
+    return suggestion(for: light, registry: registry, devices: devices)
 }
 
 /// Every suggested light by id; lights left shown are absent. The per-device facts are worked out once,
-/// so this stays linear in lights + registry rows. For a repeated light id the first light wins.
+/// so this stays linear in lights + registry rows. A repeated light id is decided by its first light,
+/// even when that one is left shown.
 public func suggestHiddenLights(_ lights: [Light], registry: HaLightRegistry) -> [String: HiddenLightSuggestion] {
-    let nonLamp = nonLampDeviceIds(registry)
+    let devices = DeviceFacts(registry)
+    var seen = Set<String>()
     return lights.reduce(into: [String: HiddenLightSuggestion]()) { out, light in
-        guard out[light.id] == nil, let found = suggestion(for: light, registry: registry, nonLampDevices: nonLamp) else { return }
+        guard seen.insert(light.id).inserted,
+              let found = suggestion(for: light, registry: registry, devices: devices) else { return }
         out[light.id] = found
     }
 }
 
-private func suggestion(for light: Light, registry: HaLightRegistry, nonLampDevices: Set<String>) -> HiddenLightSuggestion? {
+/// The per-device facts the rules need: which devices are non-lamp devices, and which have a fan
+/// as their primary entity (ruling P25: their lights are never "Part of" the device).
+private struct DeviceFacts {
+    let nonLamp: Set<String>
+    let fan: Set<String>
+
+    init(_ registry: HaLightRegistry) {
+        nonLamp = Set(registry.entitiesByDevice.compactMap { id, rows in isNonLampDevice(rows) ? id : nil })
+        fan = Set(registry.entitiesByDevice.compactMap { id, rows in hasFanPrimary(rows) ? id : nil })
+    }
+
+    /// Only `deviceId`'s facts: the single-light path.
+    init(_ registry: HaLightRegistry, deviceId: String?) {
+        let rows = deviceId.flatMap { registry.entitiesByDevice[$0] } ?? []
+        nonLamp = deviceId.flatMap { isNonLampDevice(rows) ? [$0] : nil } ?? []
+        fan = deviceId.flatMap { hasFanPrimary(rows) ? [$0] : nil } ?? []
+    }
+}
+
+private func suggestion(for light: Light, registry: HaLightRegistry, devices: DeviceFacts) -> HiddenLightSuggestion? {
     guard let entry = registry.entities[light.id] else {
         return hiddenLightWordSuggestion(light, deviceIsNonLamp: false, partOfDevice: false)
     }
     if let byRegistry = categorySuggestion(entry) ?? visibilitySuggestion(entry) { return byRegistry }
-    let deviceIsNonLamp = entry.deviceId.map(nonLampDevices.contains) ?? false
-    let partOfDevice = entry.deviceId != nil && deviceIsNonLamp && !isPrimaryEntity(entry)
+    let deviceIsNonLamp = entry.deviceId.map(devices.nonLamp.contains) ?? false
+    let onFanDevice = entry.deviceId.map(devices.fan.contains) ?? false
+    let partOfDevice = entry.deviceId != nil && deviceIsNonLamp && !onFanDevice && !isPrimaryEntity(entry)
     if let byWords = hiddenLightWordSuggestion(light, deviceIsNonLamp: deviceIsNonLamp, partOfDevice: partOfDevice) {
         return byWords
     }
@@ -91,6 +114,7 @@ private func isNonLampDevice(_ rows: [HaRegistryEntity]) -> Bool {
     rows.contains { $0.domain != "light" && $0.entityCategory == nil && isPrimaryEntity($0) }
 }
 
-private func nonLampDeviceIds(_ registry: HaLightRegistry) -> Set<String> {
-    Set(registry.entitiesByDevice.compactMap { id, rows in isNonLampDevice(rows) ? id : nil })
+/// A device whose main entity is a fan (a ceiling fan, a range hood): its lights are room lights.
+private func hasFanPrimary(_ rows: [HaRegistryEntity]) -> Bool {
+    rows.contains { $0.domain == "fan" && $0.entityCategory == nil && isPrimaryEntity($0) }
 }

@@ -43,7 +43,7 @@ private let hiddenLightWordGroups: [HiddenLightWordGroup] = [
 ]
 
 /// Rule 3 for one light. `partOfDevice` is rule 4's condition (`deviceId != nil && deviceIsNonLamp &&
-/// !lightIsPrimary`); a light with no registry entry passes false for both.
+/// !onFanDevice && !lightIsPrimary`); a light with no registry entry passes false for both.
 func hiddenLightWordSuggestion(_ light: Light, deviceIsNonLamp: Bool, partOfDevice: Bool) -> HiddenLightSuggestion? {
     let name = light.name.lowercased()
     let objectId = lightObjectId(light.id).lowercased()

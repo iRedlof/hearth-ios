@@ -242,4 +242,31 @@ struct HiddenLightSuggesterTests {
         let noDeviceRow = HaLightRegistry(entities: hubRegistry(row).entities.values.map { $0 }, devices: [])
         #expect(suggestHiddenLight(glow, registry: noDeviceRow)?.text == "Part of a device")
     }
+
+    /// Ruling P25: a ceiling fan's or range hood's light is a real room light, so rule 4 skips a
+    /// device whose primary entity is a fan.
+    @Test func fanDeviceLightIsNotPartOfDevice() {
+        let registry = HaLightRegistry(
+            entities: [entity("fan.den", device: "dev_fan", primary: true),
+                       entity("light.den_fan_light", device: "dev_fan")],
+            devices: [HaRegistryDevice(id: "dev_fan", name: "Den Fan", nameByUser: nil)])
+        #expect(suggestHiddenLight(light("light.den_fan_light", "Den Fan Light"), registry: registry) == nil)
+        #expect(suggestHiddenLights([light("light.den_fan_light", "Den Fan Light")], registry: registry).isEmpty)
+        // Rules 1-3 still apply to a fan device's lights.
+        let led = HaLightRegistry(
+            entities: [entity("fan.den", device: "dev_fan", primary: true),
+                       entity("light.den_fan_status", device: "dev_fan", category: "config")],
+            devices: [HaRegistryDevice(id: "dev_fan", name: "Den Fan", nameByUser: nil)])
+        #expect(suggestHiddenLight(light("light.den_fan_status", "Den Fan Status"), registry: led)?.text
+            == "Config entity")
+    }
+
+    /// A light id listed twice is decided by its first light, even when that one is left shown.
+    @Test func repeatedLightIdFirstLightWins() {
+        let shownFirst = [light("light.dup", "Desk"), light("light.dup", "Status LED")]
+        #expect(suggestHiddenLights(shownFirst, registry: HaLightRegistry(entities: [], devices: [])).isEmpty)
+        let suggestedFirst = [light("light.dup", "Status LED"), light("light.dup", "Desk")]
+        #expect(suggestHiddenLights(suggestedFirst, registry: HaLightRegistry(entities: [], devices: []))
+            .mapValues(\.text) == ["light.dup": "Status LED"])
+    }
 }
