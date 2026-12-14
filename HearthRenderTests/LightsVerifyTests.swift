@@ -150,6 +150,7 @@ final class LightsVerifyTests: XCTestCase {
         try requireMode("demo")
         goHome(page: 0)
         Render.settle(5)
+        try requireDemoWidget()
         let tile = springboard.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", Self.demoTapLight + ",")).firstMatch
         // The light may sit on a later page: turn pages (page index only) until its tile shows.
         for _ in 0..<4 where !tile.waitForExistence(timeout: 3) {
@@ -179,6 +180,7 @@ final class LightsVerifyTests: XCTestCase {
         try requireMode("demo")
         let app = openAllLights()
         Render.settle(4)
+        try requireDemoApp(app)
         let bar = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Brightness'")).firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 10), "a brightness bar shows")
         NSLog("[LightsVerify] brightness before: %@", String(describing: bar.value))
@@ -195,6 +197,7 @@ final class LightsVerifyTests: XCTestCase {
         try requireMode("demo")
         var app = openHiddenLights()
         XCTAssertTrue(waitForLoaded(app, timeout: 30), "Hidden lights loaded")
+        try requireDemoApp(app)
         let toggle = app.switches[Self.demoHiddenLight]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5), "\(Self.demoHiddenLight) has a switch")
         NSLog("[LightsVerify] hidden switch before: %@", String(describing: toggle.value))
@@ -218,6 +221,7 @@ final class LightsVerifyTests: XCTestCase {
         try requireMode("demo")
         let app = openAllLights()
         Render.settle(4)
+        try requireDemoApp(app)
         let allOff = app.buttons["All off"]
         XCTAssertTrue(allOff.waitForExistence(timeout: 10), "All off shows")
         Render.shot("demo-alloff-before", group: group, reached: "All lights", shows: "before All off", source: "demo HA")
@@ -232,6 +236,7 @@ final class LightsVerifyTests: XCTestCase {
         try requireMode("demo")
         goHome(page: 0)
         Render.settle(5)
+        try requireDemoWidget()
         logPagers("before")
         let next = springboard.buttons.matching(NSPredicate(format: "label == 'Next page'")).firstMatch
         XCTAssertTrue(next.waitForExistence(timeout: 10), "a Next page button shows")
@@ -251,6 +256,50 @@ final class LightsVerifyTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// The throwaway HA `demo` instance's lights: its own six plus the "Demo …" template lights.
+    private static let demoLightNames: Set<String> = [
+        "Bed Light", "Ceiling Lights", "Kitchen Lights", "Office RGBW Lights", "Living Room RGBWW Lights",
+        "Entrance Color + White Lights",
+    ]
+    private static func isDemoLight(_ name: String) -> Bool {
+        demoLightNames.contains(name) || name.hasPrefix("Demo ")
+    }
+    private struct NotTheDemo: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    /// Before any write from the Home Screen: every Lights tile must be a demo light. Fails (never
+    /// skips), so a stray mode setting can't tap anyone's real lights.
+    private func requireDemoWidget() throws {
+        let tiles = springboard.buttons.matching(NSPredicate(
+            format: "label MATCHES %@", ".+, (On|Off|Unavailable|Turning on…|Turning off…).*"))
+            .allElementsBoundByIndex.map(\.label)
+        let names = tiles.map { String($0.split(separator: ",", maxSplits: 1).first ?? "") }
+        try requireDemo(names, where: "the Lights widget")
+    }
+
+    /// Before any write in the app: All lights reads "N lights in M rooms" and every row (switch)
+    /// is a demo light; on Hidden lights every row is.
+    private func requireDemoApp(_ app: XCUIApplication) throws {
+        if app.staticTexts["All lights"].exists {
+            let subtitle = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "\\d+ lights? in \\d+ rooms?"))
+            guard subtitle.firstMatch.exists else {
+                XCTFail("All lights shows no \"N lights in M rooms\" subtitle: not the demo")
+                throw NotTheDemo(description: "no All lights subtitle")
+            }
+        }
+        try requireDemo(app.switches.allElementsBoundByIndex.map(\.label), where: "the app")
+    }
+
+    private func requireDemo(_ names: [String], where place: String) throws {
+        let foreign = names.filter { !Self.isDemoLight($0) }.count
+        guard !names.isEmpty, foreign == 0 else {
+            // Counts only: a real home's names never reach the log.
+            XCTFail("\(place) is not the demo Home Assistant (\(names.count) lights, \(foreign) not demo); nothing sent")
+            throw NotTheDemo(description: "not the demo")
+        }
+    }
 
     /// A switch reads "On"/"Off" (HearthSwitch) or "1"/"0" (a system Toggle).
     private static func isOn(_ element: XCUIElement) -> Bool {
@@ -322,10 +371,11 @@ final class LightsVerifyTests: XCTestCase {
         }
     }
 
-    /// A horizontal drag low on the screen, above the dock: a drag never fires a widget button.
+    /// A horizontal drag that starts in the screen-edge gutter, outside every widget (widgets stop
+    /// about 4% from each edge), so it can't begin on a tile or the pager's ▲ / ▼ keys.
     private func swipePage(left: Bool) {
-        let from = springboard.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.85 : 0.15, dy: 0.5))
-        let to = springboard.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.15 : 0.85, dy: 0.5))
+        let from = springboard.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.99 : 0.01, dy: 0.5))
+        let to = springboard.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.2 : 0.8, dy: 0.5))
         from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .fast, thenHoldForDuration: 0)
     }
 
