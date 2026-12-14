@@ -105,14 +105,61 @@ import FoundationNetworking
     }
 
     @Test func rowsWithoutAnIdAreSkipped() throws {
-        let full = #"[{"entity_id":"light.a","extra":{"x":1}},{"device_id":"d"},5,{"entity_id":null}]"#
+        let full = #"[{"entity_id":"light.a","extra":{"x":1}},{"device_id":"d"},5,{"entity_id":null},{"entity_id":""},{"entity_id":7}]"#
         #expect(try parseEntityRegistry(Data(full.utf8)).map(\.entityId) == ["light.a"])
         let display = #"{"entity_categories":{"0":"config"},"entities":[{"ei":"light.a","ec":7,"zz":[1]},{"di":"d"},"x"]}"#
         #expect(try parseEntityRegistry(Data(display.utf8)) == [HaRegistryEntity(
             entityId: "light.a", deviceId: nil, entityCategory: nil, hiddenBy: nil, disabledBy: nil,
             hasEntityName: false, name: nil, originalName: nil)])
-        let devices = #"[{"id":"dev_1","model":"m"},{"name":"No id"},null]"#
+        let devices = #"[{"id":"dev_1","model":"m"},{"name":"No id"},null,{"id":""}]"#
         #expect(try parseDeviceRegistry(Data(devices.utf8)) == [HaRegistryDevice(id: "dev_1", name: nil, nameByUser: nil)])
+    }
+
+    @Test func fullRowWithOddOptionalFieldsKeepsItsId() throws {
+        let full = #"[{"entity_id":"light.a","device_id":5,"entity_category":0,"hidden_by":true,"disabled_by":[],"has_entity_name":"true","name":"Desk","original_name":{"x":1}}]"#
+        #expect(try parseEntityRegistry(Data(full.utf8)) == [HaRegistryEntity(
+            entityId: "light.a", deviceId: nil, entityCategory: nil, hiddenBy: nil, disabledBy: nil,
+            hasEntityName: false, name: "Desk", originalName: nil)])
+    }
+
+    @Test func displayRowWithOddOptionalFieldsKeepsItsId() throws {
+        let display = #"{"entity_categories":{"0":"config"},"entities":[{"ei":"light.a","di":5,"ec":"0","hb":"yes","hn":1,"en":"LED"},{"ei":"light.b","di":"d","ec":0,"hb":true}]}"#
+        #expect(try parseEntityRegistry(Data(display.utf8)) == [
+            HaRegistryEntity(entityId: "light.a", deviceId: nil, entityCategory: nil, hiddenBy: nil, disabledBy: nil,
+                             hasEntityName: false, name: nil, originalName: "LED"),
+            HaRegistryEntity(entityId: "light.b", deviceId: "d", entityCategory: "config", hiddenBy: "hidden",
+                             disabledBy: nil, hasEntityName: false, name: nil, originalName: nil),
+        ])
+        let oddCategories = #"{"entity_categories":["config"],"entities":[{"ei":"light.a","ec":0}]}"#
+        #expect(try parseEntityRegistry(Data(oddCategories.utf8)).map(\.entityCategory) == [nil])
+    }
+
+    @Test func deviceRowWithOddOptionalFieldsKeepsItsId() throws {
+        let devices = #"[{"id":"dev_1","name":5,"name_by_user":"Lamp"},{"id":"dev_2","name":"Plug","name_by_user":false}]"#
+        #expect(try parseDeviceRegistry(Data(devices.utf8)) == [
+            HaRegistryDevice(id: "dev_1", name: nil, nameByUser: "Lamp"),
+            HaRegistryDevice(id: "dev_2", name: "Plug", nameByUser: nil),
+        ])
+    }
+
+    @Test(arguments: [#"[{"device_id":"d"},5,null]"#, #"[{"entity_id":7}]"#,
+                      #"{"entity_categories":{},"entities":[{"di":"d"},{"ei":""}]}"#])
+    func entityListWithNoReadableRowThrows(_ text: String) {
+        #expect(throws: HaError("Home Assistant's entity list had no readable rows")) {
+            try parseEntityRegistry(Data(text.utf8))
+        }
+    }
+
+    @Test func deviceListWithNoReadableRowThrows() {
+        #expect(throws: HaError("Home Assistant's device list had no readable rows")) {
+            try parseDeviceRegistry(Data(#"[{"name":"No id"},{"id":3},null]"#.utf8))
+        }
+    }
+
+    @Test func emptyListsReadAsEmpty() throws {
+        #expect(try parseEntityRegistry(Data("[]".utf8)).isEmpty)
+        #expect(try parseEntityRegistry(Data(#"{"entity_categories":{},"entities":[]}"#.utf8)).isEmpty)
+        #expect(try parseDeviceRegistry(Data("[]".utf8)).isEmpty)
     }
 
     @Test func domainIsTheEntityIdPrefix() {
@@ -152,7 +199,33 @@ import FoundationNetworking
         #expect(registry.entities["light.a"]?.originalName == "LED")
         #expect(registry.entitiesByDevice["d1"]?.map(\.entityId) == ["light.a", "switch.b"])
         #expect(registry.devices["d1"]?.displayName == "Coffee")
+        #expect(registry.skippedRows == 0)
         #expect(socket.isClosed)
+    }
+
+    @Test func readCountsSkippedRows() async throws {
+        let entities = #"{"entity_categories":{},"entities":[{"ei":"light.a"},{"di":"d1"},null]}"#
+        let devices = #"[{"id":"d1"},{"name":"No id"}]"#
+        let socket = ScriptedSocket([
+            #"{"type":"auth_required"}"#, #"{"type":"auth_ok"}"#,
+            #"{"id":1,"type":"result","success":true,"result":\#(entities)}"#,
+            #"{"id":2,"type":"result","success":true,"result":\#(devices)}"#,
+        ])
+        let registry = try await readLightRegistry(client(socket))
+        #expect(registry.skippedRows == 3)
+        #expect(Array(registry.entities.keys) == ["light.a"])
+        #expect(Array(registry.devices.keys) == ["d1"])
+    }
+
+    @Test func readWithNoReadableEntityRowThrows() async {
+        let socket = ScriptedSocket([
+            #"{"type":"auth_required"}"#, #"{"type":"auth_ok"}"#,
+            #"{"id":1,"type":"result","success":true,"result":{"entities":[{"ei":1},{"ei":2}]}}"#,
+            #"{"id":2,"type":"result","success":true,"result":[{"id":"d1"}]}"#,
+        ])
+        await #expect(throws: HaError("Home Assistant's entity list had no readable rows")) {
+            _ = try await readLightRegistry(client(socket))
+        }
     }
 
     @Test func refusedRegistryReadThrows() async {
