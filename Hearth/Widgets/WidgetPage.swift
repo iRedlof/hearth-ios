@@ -248,13 +248,20 @@ struct WidgetPage: View {
             }
 
         case .lights:
-            VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
-                HearthGroup("Uses") {
-                    multiEntityRow("Always show", domains: ["light"], selected: Array(config?.lightPins ?? [])) { ids in
-                        try apply { $0.lightPinsJson = encodeIds(ids) }
+            // Every light Home Assistant has is drawn; "Always show" pins are retired (ruling R1).
+            HearthGroup("Uses") {
+                NavigationLink {
+                    HiddenLightsPage(visibility: config?.lightVisibility ?? [:],
+                                     load: { await runtime.loadHiddenLights() },
+                                     setShown: { id, shown in try setLightShown(id, shown: shown) },
+                                     onChange: onChange)
+                } label: {
+                    HearthRow(icon: "eye.slash", hue: .neutral, title: HiddenLightsCopy.title,
+                              subtitle: hiddenLightsSubtitle) {
+                        HearthChevron()
                     }
                 }
-                HearthFootnote("Lights that are on appear by themselves. These show even when off.")
+                .buttonStyle(.plain)
             }
 
         case .quick:
@@ -754,7 +761,7 @@ struct WidgetPage: View {
         case .alarm: 2  // Alarm panel + Front door (the garage is optional)
         case .thermostat: 1  // Thermostat
         case .car: 0  // Auto-discovered from Home Assistant — no manual step
-        case .lights: 1  // Always show
+        case .lights: 1  // Home Assistant
         case .quick: 1  // Scripts
         case .favourites: 1  // Tiles
         case .activity, .battery: 1  // Home Assistant
@@ -777,7 +784,7 @@ struct WidgetPage: View {
         case .alarm: "Choose your alarm panel and front door to get started."
         case .thermostat: "Choose your thermostat to get started."
         case .car: "Your Tesla is auto-discovered. Add it to your home screen."
-        case .lights: "Choose which lights to always show."
+        case .lights: "Connect Home Assistant to get started."
         case .quick: "Choose up to 6 scripts for quick actions."
         case .favourites: "Choose up to 12 tiles for favourites."
         case .activity, .battery: "Connect Home Assistant to get started."
@@ -808,15 +815,35 @@ struct WidgetPage: View {
         onChange(next)
     }
 
-    private func apply(_ mutate: @escaping (inout HaConfig) -> Void) throws {
+    /// Saves an edit and redraws `kinds` (every widget when empty).
+    @discardableResult
+    private func apply(reloading kinds: Set<String> = [], _ mutate: @escaping (inout HaConfig) -> Void) throws -> HaConfig {
         guard let editScope,
               let next = try runtime.saveHaEdit(expectedScope: editScope, edit: .fields(mutate)) else {
             throw HaError("Your account changed. Reopen Settings to continue.")
         }
         // Sync confirmWithBiometric state
         confirmWithBiometric = next.confirmWithBiometric
-        runtime.refreshWidgets(kinds: [])
+        runtime.refreshWidgets(kinds: kinds)
         onChange(next)
+        return next
+    }
+
+    /// The Hidden lights page's switch: the user's choice for one light, merged into the decisions
+    /// as stored now (a suggestion pass may have saved since the page opened).
+    private func setLightShown(_ id: String, shown: Bool) throws -> HaConfig {
+        try apply(reloading: [LightsPageStore.widgetKind]) {
+            $0.hiddenLightsJson = encodeLightVisibility(settingLight($0.lightVisibility, id: id, shown: shown))
+        }
+    }
+
+    /// "None", "5 hidden" or "5 hidden · 4 suggested", over the lights this page last read (before
+    /// that, every light with a decision).
+    private var hiddenLightsSubtitle: String {
+        let visibility = config?.lightVisibility ?? [:]
+        let ids = loaded?.lights?.lights.map(\.id) ?? Array(visibility.keys)
+        let counts = hiddenLightsCounts(visibility, lightIds: ids)
+        return hiddenLightsRowText(hidden: counts.hidden, suggested: counts.suggested)
     }
 
     /// Reads the widget's own current data, again whenever its settings change.

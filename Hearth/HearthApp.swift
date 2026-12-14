@@ -43,6 +43,7 @@ struct HearthApp: App {
                 else if let state = Self.carReadingsFixture() { CarReadingsFixtureHost(state: state) }
                 else if let concept = Self.accessibleFixture() { AccessibleBeaconFixtureScreen(concept: concept) }
                 else if let fixture = Self.settingsFixture() { SettingsFixtureScreen(fixture: fixture) }
+                else if let lights = HiddenLightsFixture.launch() { HiddenLightsFixtureScreen(fixture: lights) }
                 else if Self.designGallery() { DesignSystemGallery() }
                 else if let preview = Self.homePreview() { HomePreviewFixture(previewCase: preview) }
                 else if let page = Self.phase3Page() { Phase3PageFixture(pageCase: page) }
@@ -291,6 +292,8 @@ struct ContentView: View {
                 await CpBrainPlugRefresh.foreground()
             }
             HouseScheduler.refreshScheduleIfNeeded()
+            // Hidden lights: suggestions for lights not yet decided, at most every 6 hours.
+            Task { await HiddenLightsRefresher.refreshIfDue() }
         }
         #if DEBUG
         .onAppear { handleDebugLaunchArgs() }

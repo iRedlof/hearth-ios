@@ -30,6 +30,9 @@ public func encodeLightVisibility(_ v: [String: LightVisibility]) -> String {
 
 /// Adds a decision for each light that has none: `autoHidden` when suggested, else `autoShown`.
 /// Existing decisions, manual or auto, are kept as they are (auto decisions are frozen).
+/// Call only after a successful suggestion pass (HearthKit's `syncedLightVisibility` guards this):
+/// merged after a failed registry read, every light would be frozen as `autoShown` and never
+/// suggested again.
 public func mergingLightVisibility(_ existing: [String: LightVisibility], lightIds: [String],
                                    suggested: Set<String>) -> [String: LightVisibility] {
     lightIds.reduce(into: existing) { merged, id in

@@ -66,13 +66,13 @@ private func lightPrecedes(_ a: Light, _ b: Light) -> Bool {
 func lightIsLit(_ light: Light) -> Bool { light.available && light.on }
 
 /// The light's area, or nil when it has none (missing, empty or blank).
-private func roomName(_ light: Light) -> String? {
+func roomName(_ light: Light) -> String? {
     guard let area = light.area, !area.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
     return area
 }
 
 /// Named rooms by `lightsNameCompare`; no room after every named one.
-private func roomCompare(_ a: String?, _ b: String?) -> Int {
+func roomCompare(_ a: String?, _ b: String?) -> Int {
     switch (a, b) {
     case let (a?, b?): lightsNameCompare(a, b)
     case (nil, nil): 0
@@ -101,7 +101,7 @@ private func scalarCompare(_ a: some Collection<Unicode.Scalar>, _ b: some Colle
     return (a.count - b.count).signum()
 }
 
-private func scalarOrder(_ a: String, _ b: String) -> Bool { scalarCompare(a.unicodeScalars, b.unicodeScalars) < 0 }
+func scalarOrder(_ a: String, _ b: String) -> Bool { scalarCompare(a.unicodeScalars, b.unicodeScalars) < 0 }
 
 // MARK: - Pages
 
