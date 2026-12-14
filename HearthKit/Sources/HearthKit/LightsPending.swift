@@ -72,3 +72,27 @@ public func lightTogglePollStep(on: Bool?, available: Bool, turnOn: Bool, elapse
     guard elapsed >= 0, elapsed < lightTogglePollLimit else { return .giveUp }
     return .wait
 }
+
+/// What is left of the widget tap's wait `elapsed` seconds in, for one re-read (none once the
+/// limit passed or the clock moved back).
+public func lightTogglePollTimeLeft(elapsed: TimeInterval) -> TimeInterval {
+    guard elapsed >= 0 else { return 0 }
+    return max(0, lightTogglePollLimit - elapsed)
+}
+
+/// `work`'s answer if it comes within `seconds`, else nil (the work is cancelled). With no time
+/// left the work never starts.
+public func withinTimeLimit<T: Sendable>(_ seconds: TimeInterval,
+                                         _ work: @escaping @Sendable () async -> T?) async -> T? {
+    guard seconds > 0 else { return nil }
+    return await withTaskGroup(of: T?.self) { group in
+        group.addTask { await work() }
+        group.addTask {
+            try? await Task.sleep(for: .seconds(seconds))
+            return nil
+        }
+        let first = await group.next() ?? nil
+        group.cancelAll()
+        return first
+    }
+}

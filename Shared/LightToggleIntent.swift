@@ -24,6 +24,8 @@ struct LightToggleIntent: AppIntent {
         // Pending (never flipped) until a reload shows HA agreeing or the entry expires.
         let pending = LightPending(turnOn: turnOn, at: .now)
         LightsPendingStore.set(id, pending)
+        // Redraw now, so the tile reads "Turning on…" while the call runs (ruling P28).
+        WidgetCenter.shared.reloadTimelines(ofKind: LightsPageStore.widgetKind)
         do {
             try await client.callService(domain: "light", service: turnOn ? "turn_on" : "turn_off", entityId: id)
         } catch {
@@ -38,12 +40,15 @@ struct LightToggleIntent: AppIntent {
 
     /// Re-reads the light every `lightTogglePollInterval` until it shows the requested state (the
     /// pending tap is then cleared) or `lightTogglePollLimit` passes (the tile's pending rules and
-    /// TTL take over). A failed re-read is no answer yet; the wait goes on.
+    /// TTL take over). A failed re-read is no answer yet; the wait goes on. Each re-read gets only
+    /// the time left, so a slow Home Assistant can't stretch the wait.
     private func waitForHomeAssistant(_ client: HaClient, pending: LightPending) async {
         let started = Date.now
         while !Task.isCancelled {
             do { try await Task.sleep(for: .seconds(lightTogglePollInterval)) } catch { return }
-            let reading = try? favouriteFromState(await client.stateJson(id), id: id)
+            let id = id
+            let left = lightTogglePollTimeLeft(elapsed: Date.now.timeIntervalSince(started))
+            let reading = await withinTimeLimit(left) { try? favouriteFromState(await client.stateJson(id), id: id) }
             switch lightTogglePollStep(on: reading?.on, available: reading?.available ?? false, turnOn: turnOn,
                                        elapsed: Date.now.timeIntervalSince(started)) {
             case .reached:

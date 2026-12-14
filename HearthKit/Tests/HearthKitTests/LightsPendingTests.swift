@@ -148,4 +148,38 @@ struct LightsPendingTests {
         #expect(lightTogglePollLimit == 3)
         #expect(lightTogglePollInterval == 0.5)
     }
+
+    @Test func togglePollReadGetsOnlyTheTimeLeft() {
+        #expect(lightTogglePollTimeLeft(elapsed: 0) == lightTogglePollLimit)
+        #expect(lightTogglePollTimeLeft(elapsed: 2.5) == 0.5)
+        #expect(lightTogglePollTimeLeft(elapsed: 4) == 0)
+        #expect(lightTogglePollTimeLeft(elapsed: -1) == 0)   // clock moved back: no time
+    }
+
+    @Test func timeLimitedReadAnswersInTime() async {
+        let value = await withinTimeLimit(1) { "read" }
+        #expect(value == "read")
+    }
+
+    @Test func timeLimitedReadGivesUpWhenSlow() async {
+        let started = Date.now
+        let value: String? = await withinTimeLimit(0.05) {
+            try? await Task.sleep(for: .seconds(5))
+            return "late"
+        }
+        #expect(value == nil)
+        #expect(Date.now.timeIntervalSince(started) < 2)
+    }
+
+    @Test func timeLimitedReadWithNoTimeDoesNotRun() async {
+        let ran = Ran()
+        let value: String? = await withinTimeLimit(0) { await ran.mark(); return "read" }
+        #expect(value == nil)
+        #expect(await ran.count == 0)
+    }
+
+    private actor Ran {
+        var count = 0
+        func mark() { count += 1 }
+    }
 }
