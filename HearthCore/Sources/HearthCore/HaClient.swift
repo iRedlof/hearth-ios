@@ -152,6 +152,15 @@ public struct HaClient: Sendable {
             isAuthorized: isAuthorized, serviceGate: serviceGate)
     }
 
+    /// One service call on several entities: `POST /api/services/{domain}/{service}` with
+    /// `{"entity_id": [...], ...data}` (All lights' All off and brightness).
+    public func callService(domain: String, service: String, entityIds: [String], data: [String: Any] = [:]) async throws {
+        var payload = data
+        payload["entity_id"] = entityIds
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        _ = try await request("POST", "/api/services/\(domain)/\(service)", body)
+    }
+
     public func allStatesJson() async throws -> String { try await request("GET", "/api/states", nil) }
     /// `GET /api/config`: the home's own settings, `location_name` among them.
     public func configJson() async throws -> String { try await request("GET", "/api/config", nil) }

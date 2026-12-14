@@ -44,6 +44,7 @@ struct HearthApp: App {
                 else if let concept = Self.accessibleFixture() { AccessibleBeaconFixtureScreen(concept: concept) }
                 else if let fixture = Self.settingsFixture() { SettingsFixtureScreen(fixture: fixture) }
                 else if let lights = HiddenLightsFixture.launch() { HiddenLightsFixtureScreen(fixture: lights) }
+                else if let allLights = AllLightsFixture.launch() { AllLightsFixtureScreen(fixture: allLights) }
                 else if Self.designGallery() { DesignSystemGallery() }
                 else if let preview = Self.homePreview() { HomePreviewFixture(previewCase: preview) }
                 else if let page = Self.phase3Page() { Phase3PageFixture(pageCase: page) }
@@ -525,7 +526,7 @@ struct ContentView: View {
                 .id(sheet.id)
             case .allLights(_):
                 NavigationStack {
-                    AllLightsPlaceholder()
+                    AllLightsScreen(service: AllLightsLive.service)
                         .hearthCloseButton {
                             guard presentedSheet?.id == sheet.id else { return }
                             presentedSheet = nil

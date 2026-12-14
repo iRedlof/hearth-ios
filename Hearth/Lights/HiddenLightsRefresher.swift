@@ -13,6 +13,8 @@ struct HiddenLightsLoad: Sendable {
     let suggestions: [String: HiddenLightSuggestion]
     /// A read (lights or registry) failed: nothing new was recorded, and the pass runs again next time.
     let readFailed: Bool
+    /// Why the lights read failed (`lights` are then last known); nil when it worked or never ran.
+    var lightsError: String? = nil
 
     static let empty = HiddenLightsLoad(lights: [], config: nil, suggestions: [:], readFailed: false)
 }
@@ -47,7 +49,8 @@ enum HiddenLightsRefresher {
         guard snap.state == .ready, !snap.lights.isEmpty else {
             if snap.state == .failed { logger.notice("Hidden lights: the lights read failed; nothing recorded") }
             return HiddenLightsLoad(lights: snap.lights, config: stored(config), suggestions: [:],
-                                    readFailed: snap.state == .failed)
+                                    readFailed: snap.state == .failed,
+                                    lightsError: snap.state == .failed ? snap.error : nil)
         }
         let visibility = config.lightVisibility
         guard needsReasons || snap.lights.contains(where: { visibility[$0.id] == nil }) else {
