@@ -2,18 +2,23 @@ import Foundation
 import WidgetKit
 import HearthKit
 
-/// All lights against the real Home Assistant: the load runs the hidden-lights pass (Task 11) and
-/// takes its lights and hidden ids; a re-read is the widget's template path (which also stores the
-/// widget's reading); actions are one `light.*` call each.
+/// All lights against the real Home Assistant: the load is the widget's template read (which also
+/// stores the widget's reading) beside the stored hidden ids, so the lights show at once; the
+/// hidden-lights pass (Task 11) then runs over those lights and its hidden ids replace the stored
+/// ones. A re-read is the template path again; actions are one `light.*` call each.
 enum AllLightsLive {
     /// The settings could not be read when an action was sent.
     private static let noSettings = "Can't read settings · Reopen Hearth"
 
     static let service = AllLightsService(
         load: {
-            let pass = await HiddenLightsRefresher.refresh(needsReasons: false)
-            return (AllLightsRead(lights: pass.lights, error: pass.lightsError),
-                    pass.config?.hiddenLightIds ?? [])
+            let snap = await CollectionLiveSnapshots.lights()
+            return (AllLightsRead(lights: snap.lights, error: snap.state == .failed ? snap.error : nil),
+                    HaConfigStore.load()?.hiddenLightIds ?? [])
+        },
+        hiddenPass: { read in
+            let pass = await HiddenLightsRefresher.refresh(needsReasons: false, shown: read.lights)
+            return pass.failure == nil ? pass.config?.hiddenLightIds : nil
         },
         reread: {
             let snap = await CollectionLiveSnapshots.lights()

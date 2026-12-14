@@ -11,12 +11,13 @@ struct HiddenLightsLoad: Sendable {
     /// The stored config after the pass; nil when Home Assistant is not set up.
     let config: HaConfig?
     let suggestions: [String: HiddenLightSuggestion]
-    /// A read (lights or registry) failed: nothing new was recorded, and the pass runs again next time.
-    let readFailed: Bool
+    /// What failed (the lights read, the registry read or the save): nothing new was recorded, and
+    /// the pass runs again next time. nil: it worked.
+    let failure: HiddenLightsFailure?
     /// Why the lights read failed (`lights` are then last known); nil when it worked or never ran.
     var lightsError: String? = nil
 
-    static let empty = HiddenLightsLoad(lights: [], config: nil, suggestions: [:], readFailed: false)
+    static let empty = HiddenLightsLoad(lights: [], config: nil, suggestions: [:], failure: nil)
 }
 
 /// The hidden-light suggester's app side: reads the lights (the widget's template read path) and
@@ -39,39 +40,49 @@ enum HiddenLightsRefresher {
 
     /// A pass now, whatever the throttle says (the Hidden lights page and All lights). The page
     /// needs the suggestions' reasons (`needsReasons`); otherwise the registry is read only when
-    /// some light has no decision yet.
-    static func refresh(now: Date = .now, needsReasons: Bool) async -> HiddenLightsLoad {
+    /// some light has no decision yet. `shown`: lights just read by the caller (All lights), so the
+    /// pass doesn't read them again.
+    static func refresh(now: Date = .now, needsReasons: Bool, shown: [Light]? = nil) async -> HiddenLightsLoad {
         guard let context = HaConfigStore.context(), let config = context.config, config.carReady else {
-            return HiddenLightsLoad(lights: [], config: HaConfigStore.load(), suggestions: [:], readFailed: false)
+            return HiddenLightsLoad(lights: [], config: HaConfigStore.load(), suggestions: [:], failure: nil)
         }
         reportDroppedDecisions(config.hiddenLightsJson)
-        let snap = await CollectionLiveSnapshots.lights(now: now)
-        guard snap.state == .ready, !snap.lights.isEmpty else {
-            if snap.state == .failed { logger.notice("Hidden lights: the lights read failed; nothing recorded") }
-            return HiddenLightsLoad(lights: snap.lights, config: stored(config), suggestions: [:],
-                                    readFailed: snap.state == .failed,
-                                    lightsError: snap.state == .failed ? snap.error : nil)
+        let read = await readLights(now: now, shown: shown)
+        guard read.ready, !read.lights.isEmpty else {
+            if read.failed { logger.notice("Hidden lights: the lights read failed; nothing recorded") }
+            return HiddenLightsLoad(lights: read.lights, config: stored(config), suggestions: [:],
+                                    failure: read.failed ? .lightsRead : nil, lightsError: read.error)
         }
+        let lights = read.lights
         let visibility = config.lightVisibility
-        guard needsReasons || snap.lights.contains(where: { visibility[$0.id] == nil }) else {
+        guard needsReasons || lights.contains(where: { visibility[$0.id] == nil }) else {
             stamp(now)
-            return HiddenLightsLoad(lights: snap.lights, config: stored(config), suggestions: [:], readFailed: false)
+            return HiddenLightsLoad(lights: lights, config: stored(config), suggestions: [:], failure: nil)
         }
         let registry = await readRegistry(config)
         guard case .success(let found) = registry,
-              let synced = syncedLightVisibility(existing: visibility, lights: snap.lights, registry: registry,
+              let synced = syncedLightVisibility(existing: visibility, lights: lights, registry: registry,
                                                  pinned: config.lightPins) else {
             logger.notice("Hidden lights: the registry read failed; nothing recorded")
-            return HiddenLightsLoad(lights: snap.lights, config: stored(config), suggestions: [:], readFailed: true)
+            return HiddenLightsLoad(lights: lights, config: stored(config), suggestions: [:], failure: .registryRead)
         }
-        let suggestions = suggestHiddenLights(snap.lights, registry: found)
+        let suggestions = suggestHiddenLights(lights, registry: found)
         guard synced != visibility else {
             stamp(now)
-            return HiddenLightsLoad(lights: snap.lights, config: stored(config), suggestions: suggestions,
-                                    readFailed: false)
+            return HiddenLightsLoad(lights: lights, config: stored(config), suggestions: suggestions, failure: nil)
         }
-        return save(lights: snap.lights, registry: registry, scope: context.scope, fallback: config,
+        return save(lights: lights, registry: registry, scope: context.scope, fallback: config,
                     suggestions: suggestions, now: now)
+    }
+
+    /// The caller's lights as a good read, else the widget's template read: `ready` when it read
+    /// Home Assistant's lights, `failed` (with why) when it failed (its lights are then last known).
+    private static func readLights(now: Date, shown: [Light]?) async
+        -> (lights: [Light], ready: Bool, failed: Bool, error: String?) {
+        if let shown { return (shown, true, false, nil) }
+        let snap = await CollectionLiveSnapshots.lights(now: now)
+        let failed = snap.state == .failed
+        return (snap.lights, snap.state == .ready, failed, failed ? snap.error : nil)
     }
 
     /// Merges against the config as stored at save time, so a switch flipped during the reads is kept.
@@ -88,10 +99,10 @@ enum HiddenLightsRefresher {
             WidgetCenter.shared.reloadTimelines(ofKind: LightsPageStore.widgetKind)
             let counts = hiddenLightsCounts(saved.lightVisibility, lightIds: lights.map(\.id))
             logger.info("Hidden lights: recorded a pass, hidden=\(counts.hidden, privacy: .public) suggested=\(counts.suggested, privacy: .public)")
-            return HiddenLightsLoad(lights: lights, config: saved, suggestions: suggestions, readFailed: false)
+            return HiddenLightsLoad(lights: lights, config: saved, suggestions: suggestions, failure: nil)
         } catch {
             logger.error("Hidden lights: saving the pass failed; it runs again next time")
-            return HiddenLightsLoad(lights: lights, config: stored(fallback), suggestions: suggestions, readFailed: true)
+            return HiddenLightsLoad(lights: lights, config: stored(fallback), suggestions: suggestions, failure: .save)
         }
     }
 

@@ -37,8 +37,10 @@ public struct HiddenLightsRow: Equatable, Sendable {
     }
 }
 
-/// Every light as a row: suggested rows first, then room A–Z (no area last, as "Other"), then
-/// name, then `entity_id`. A light with no decision yet reads as shown.
+/// Every light as a row: hidden rows first (those with the "Suggested" tag leading them), then the
+/// shown rows; inside each band room A–Z (no area last, as "Other"), then name, then `entity_id`.
+/// Hidden rows lead even without this visit's reasons (a failed registry read), so they never
+/// scatter. A light with no decision yet reads as shown.
 public func hiddenLightsRows(_ lights: [Light], visibility: [String: LightVisibility],
                              suggestions: [String: HiddenLightSuggestion]) -> [HiddenLightsRow] {
     lights.map { light in
@@ -53,6 +55,7 @@ public func hiddenLightsRows(_ lights: [Light], visibility: [String: LightVisibi
 }
 
 private func hiddenLightsRowPrecedes(_ a: Light, _ rowA: HiddenLightsRow, _ b: Light, _ rowB: HiddenLightsRow) -> Bool {
+    if rowA.shown != rowB.shown { return !rowA.shown }
     let suggestedA = rowA.suggestion != nil, suggestedB = rowB.suggestion != nil
     if suggestedA != suggestedB { return suggestedA }
     let room = roomCompare(roomName(a), roomName(b))
@@ -86,4 +89,23 @@ public func lightVisibilityDroppedEntries(_ json: String) -> Int? {
           let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
     let kept = object.values.filter { ($0 as? String).flatMap(LightVisibility.init(rawValue:)) != nil }.count
     return object.count - kept
+}
+
+/// What stopped a suggestion pass, and the Hidden lights page's line for it. Nothing was recorded;
+/// the pass runs again next time.
+public enum HiddenLightsFailure: Equatable, Sendable {
+    /// The entity or device registry could not be read.
+    case registryRead
+    /// The lights could not be read (the page then lists the last-known lights).
+    case lightsRead
+    /// The pass's decisions could not be saved.
+    case save
+
+    public var message: String {
+        switch self {
+        case .registryRead: "Couldn't read Home Assistant's entity list. Suggestions will run next time."
+        case .lightsRead: "Couldn't read your lights from Home Assistant."
+        case .save: "Couldn't save. Try again."
+        }
+    }
 }

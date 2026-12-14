@@ -14,8 +14,12 @@ public struct AllLightsRead: Sendable {
 /// The All lights screen's Home Assistant side. The app's live one reads the widget's template path
 /// and posts `light.*` services; its DEBUG fixture never builds a client.
 public struct AllLightsService: Sendable {
-    /// The screen's load: the lights and the hidden ids, read once per load.
+    /// The screen's first load: the lights and the stored hidden ids, without waiting on the
+    /// registry.
     public let load: @MainActor @Sendable () async -> (read: AllLightsRead, hidden: Set<String>)
+    /// The hidden-lights pass over the lights just shown: the hidden ids after it, or nil when
+    /// it recorded nothing (the stored ids stand).
+    public let hiddenPass: @MainActor @Sendable (_ read: AllLightsRead) async -> Set<String>?
     /// The lights again after an action.
     public let reread: @MainActor @Sendable () async -> AllLightsRead
     /// One `light.<service>` call on `ids`, `data` merged into the body.
@@ -28,12 +32,13 @@ public struct AllLightsService: Sendable {
     public let wait: @MainActor @Sendable (_ seconds: TimeInterval) async -> Void
 
     public init(load: @escaping @MainActor @Sendable () async -> (read: AllLightsRead, hidden: Set<String>),
+                hiddenPass: @escaping @MainActor @Sendable (_ read: AllLightsRead) async -> Set<String>? = { _ in nil },
                 reread: @escaping @MainActor @Sendable () async -> AllLightsRead,
                 call: @escaping @Sendable (_ service: String, _ ids: [String], _ data: [String: Int]) async throws -> Void,
                 reloadWidget: @escaping @MainActor @Sendable () -> Void,
                 now: @escaping @Sendable () -> Date = { .now },
                 wait: @escaping @MainActor @Sendable (_ seconds: TimeInterval) async -> Void = AllLightsService.sleep) {
-        self.load = load; self.reread = reread; self.call = call
+        self.load = load; self.hiddenPass = hiddenPass; self.reread = reread; self.call = call
         self.reloadWidget = reloadWidget; self.now = now; self.wait = wait
     }
 
@@ -80,11 +85,16 @@ public final class AllLightsModel {
     /// What All off would turn off now; empty: nothing to turn off.
     public var allOffIds: [String] { allOffTargets(lights, hidden: hidden) }
 
+    /// The lights and the stored hidden ids at once, then the hidden-lights pass over those lights
+    /// (it may read the registry, up to its timeout); its ids replace the stored ones when it
+    /// records. A failed read skips the pass.
     public func load() async {
         let result = await service.load()
         apply(result.read)
         hidden = result.hidden
         loaded = true
+        guard result.read.error == nil, let passed = await service.hiddenPass(result.read) else { return }
+        hidden = passed
     }
 
     /// The switch: `turn_on` for a light that is off, `turn_off` for one that is on.

@@ -6,7 +6,6 @@ enum HiddenLightsCopy {
     static let title = "Hidden lights"
     static let tag = "Suggested"
     static let footer = "Hidden lights stay off the Lights widget. All lights still lists them, under Hidden."
-    static let readFailed = "Couldn't read Home Assistant's entity list. Suggestions will run next time."
     static let reading = "Reading your lights…"
     static let noLights = "Home Assistant has no lights to list."
 }
@@ -40,11 +39,11 @@ struct HiddenLightsPage: View {
         let rows = shownRows
         HearthPage(HiddenLightsCopy.title, subtitle: subtitle) {
             if let loaded {
-                if loaded.readFailed {
-                    HearthFootnote(HiddenLightsCopy.readFailed, icon: "exclamationmark.triangle")
+                if let failure = loaded.failure {
+                    HearthFootnote(failure.message, icon: "exclamationmark.triangle")
                 }
                 if rows.isEmpty {
-                    if !loaded.readFailed { HearthFootnote(HiddenLightsCopy.noLights) }
+                    if loaded.failure == nil { HearthFootnote(HiddenLightsCopy.noLights) }
                 } else {
                     HearthGroup {
                         ForEach(rows, id: \.id) { row in

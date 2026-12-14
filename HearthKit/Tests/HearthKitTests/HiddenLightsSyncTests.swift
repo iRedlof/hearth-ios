@@ -133,6 +133,33 @@ struct HiddenLightsSyncTests {
         #expect(rows.filter { !$0.shown }.count == 6)
     }
 
+    @Test func hiddenRowsLeadWithoutTheirTags() {
+        // Without this visit's reasons the hidden rows still lead (room, then name), not scattered.
+        let rows = hiddenLightsRows(fixtureLights, visibility: firstPassA, suggestions: [:])
+        #expect(rows.prefix(6).allSatisfy { !$0.shown })
+        #expect(rows.prefix(6).map(\.id) == lightIds([
+            "bedroom_speaker_ring", "garage_router_status_led", "hall_thermostat_screen",
+            "coffee_plug_led", "living_tv_backlight", "office_printer_status",
+        ]))
+    }
+
+    @Test func taggedRowsLeadTheHiddenRows() throws {
+        // Scenario B: the 4 suggested rows, then the manually hidden window_candles, then the shown.
+        let suggestions = suggestHiddenLights(fixtureLights, registry: fixtureRegistry)
+        let rows = hiddenLightsRows(fixtureLights, visibility: try visibilityB(), suggestions: suggestions)
+        #expect(rows.prefix(4).allSatisfy { $0.suggestion != nil && !$0.shown })
+        #expect(rows[4].id == "light.window_candles")
+        #expect(!rows[4].shown)
+        #expect(rows.dropFirst(5).allSatisfy { $0.shown })
+    }
+
+    @Test func failureCopyNamesWhatFailed() {
+        #expect(HiddenLightsFailure.registryRead.message
+            == "Couldn't read Home Assistant's entity list. Suggestions will run next time.")
+        #expect(HiddenLightsFailure.lightsRead.message == "Couldn't read your lights from Home Assistant.")
+        #expect(HiddenLightsFailure.save.message == "Couldn't save. Try again.")
+    }
+
     @Test func lightWithoutDecisionIsShown() {
         let rows = hiddenLightsRows(fixtureLights, visibility: [:], suggestions: [:])
         #expect(rows.allSatisfy { $0.shown })

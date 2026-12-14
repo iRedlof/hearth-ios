@@ -110,4 +110,21 @@ struct AllLightsTests {
         #expect(allLightsReading(try #require(fixture("kitchen_ceiling"))) == "Off")
         #expect(allLightsReading(try #require(fixture("closet_light"))) == "Unavailable")
     }
+
+    // MARK: - The brightness bar's drag
+
+    @Test func sidewaysDragAdjustsAndVerticalScrolls() {
+        #expect(brightnessDragIntent(dx: 12, dy: 3) == .adjust)
+        #expect(brightnessDragIntent(dx: -12, dy: 3) == .adjust)
+        #expect(brightnessDragIntent(dx: 3, dy: 12) == .scroll)
+        #expect(brightnessDragIntent(dx: 3, dy: -12) == .scroll)
+        // A 45° drag is a scroll: the page wins ties.
+        #expect(brightnessDragIntent(dx: 10, dy: 10) == .scroll)
+    }
+
+    @Test func shortMoveIsUndecided() {
+        #expect(brightnessDragIntent(dx: 0, dy: 0) == .undecided)
+        #expect(brightnessDragIntent(dx: brightnessDragSlop - 1, dy: 0) == .undecided)
+        #expect(brightnessDragIntent(dx: brightnessDragSlop, dy: 0) == .adjust)
+    }
 }

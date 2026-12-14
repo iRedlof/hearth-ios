@@ -55,19 +55,21 @@ struct AllLightsRow: View {
 }
 
 /// Brightness: a warm capsule filled to the level, a sun glyph at its start, the level beside it.
-/// It follows the finger while dragged (input feedback only) and sends the level on release.
+/// It follows a sideways drag (input feedback only) and sends the level on release; a vertical
+/// swipe scrolls the page and a tap does nothing.
 struct AllLightsBrightnessBar: View {
     let percent: Int
     let pending: Bool
     let onRelease: (Double) -> Void
 
-    /// The finger's level during a drag; nil: the light's real level.
-    @State private var dragging: Double?
-    /// The current drag turned vertical: it ends without sending.
-    @State private var cancelled = false
+    /// The finger's level during a sideways drag (nil: the light's real level). Gesture state, so a
+    /// drag the ScrollView takes over (cancelled, no `onEnded`) can't leave the bar stuck.
+    @GestureState private var live = BrightnessDragLive()
+    /// The current drag's intent, keyed by where it started, decided on its first move.
+    @State private var decided: BrightnessDragDecision?
     @Environment(\.colorScheme) private var scheme
 
-    private var shown: Int { dragging.map(brightnessPercent) ?? percent }
+    private var shown: Int { live.level.map(brightnessPercent) ?? percent }
 
     var body: some View {
         HStack(spacing: HearthMetrics.smallPadding) {
@@ -114,30 +116,48 @@ struct AllLightsBrightnessBar: View {
         }
     }
 
-    /// A tap or a sideways drag sets the level; a drag that turns vertical (a scroll begun on the
-    /// bar) is dropped and sends nothing.
+    /// A sideways drag sets the level and sends it on release; a drag that starts up or down is
+    /// the page's scroll and sends nothing. A tap does nothing (the mock gives the bar no tap). The
+    /// gesture starts only after `brightnessDragSlop`, so the ScrollView keeps its vertical pan.
     private func drag(width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 0)
+        DragGesture(minimumDistance: AllLightsRowMetrics.dragSlop)
+            .updating($live) { value, live, _ in
+                if live.intent == .undecided { live.intent = dragIntent(value) }
+                live.level = live.intent == .adjust ? level(at: value.location.x, width: width) : nil
+            }
             .onChanged { value in
-                if isVertical(value.translation) { cancelled = true }
-                dragging = cancelled ? nil : level(at: value.location.x, width: width)
+                guard decided?.start != value.startLocation else { return }
+                let intent = dragIntent(value)
+                if intent != .undecided { decided = BrightnessDragDecision(start: value.startLocation, intent: intent) }
             }
             .onEnded { value in
-                let send = !cancelled && !isVertical(value.translation)
-                dragging = nil
-                cancelled = false
+                let send = decided == BrightnessDragDecision(start: value.startLocation, intent: .adjust)
+                decided = nil
                 if send { onRelease(level(at: value.location.x, width: width)) }
             }
     }
 
-    private func isVertical(_ translation: CGSize) -> Bool {
-        abs(translation.height) > AllLightsRowMetrics.verticalSlop && abs(translation.height) > abs(translation.width)
+    private func dragIntent(_ value: DragGesture.Value) -> BrightnessDragIntent {
+        brightnessDragIntent(dx: Double(value.translation.width), dy: Double(value.translation.height))
     }
 
     private func level(at x: CGFloat, width: CGFloat) -> Double {
         guard width > 0 else { return Double(percent) }
         return Double(min(max(x / width, 0), 1) * 100)
     }
+}
+
+/// A drag on the bar while it lasts: its intent (decided on the first move past the slop) and,
+/// while sideways, the finger's level.
+private struct BrightnessDragLive {
+    var intent: BrightnessDragIntent = .undecided
+    var level: Double?
+}
+
+/// Which drag was decided, by its start point, and how.
+private struct BrightnessDragDecision: Equatable {
+    let start: CGPoint
+    let intent: BrightnessDragIntent
 }
 
 /// The mock's row and bar measures (`7d9c10e`).
@@ -152,8 +172,8 @@ private enum AllLightsRowMetrics {
     static let sunSize: CGFloat = 12
     static let sunInset: CGFloat = 10
     static let pendingOpacity: Double = 0.5
-    /// How far a drag may move up or down before it reads as a scroll, not a level.
-    static let verticalSlop: CGFloat = 10
+    /// How far a finger moves before the bar's drag starts (HearthKit's rule, in points).
+    static let dragSlop = CGFloat(brightnessDragSlop)
     /// VoiceOver's swipe up/down step.
     static let step = 10
     /// A dimmable light that is on but reports no level reads as full.

@@ -38,7 +38,7 @@ enum HiddenLightsFixture: String {
         let reasons = self == .failed ? nil : try? registry.get()
         let suggestions = reasons.map { suggestHiddenLights(lights, registry: $0) } ?? [:]
         return HiddenLightsLoad(lights: lights, config: Self.config(visibility), suggestions: suggestions,
-                                readFailed: reasons == nil)
+                                failure: reasons == nil ? .registryRead : nil)
     }
 
     static func config(_ visibility: [String: LightVisibility]) -> HaConfig {

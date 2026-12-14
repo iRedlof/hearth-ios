@@ -58,11 +58,13 @@ struct AllLightsModelTests {
 
     private func model(_ fake: Fake, first: [Light], after: [Light], hidden: Set<String> = [],
                        rereadError: String? = nil, reloads: Reloads = Reloads(), clock: Clock = Clock(),
-                       rereads: [[Light]]? = nil, onWait: @escaping @MainActor @Sendable () -> Void = {})
+                       rereads: [[Light]]? = nil, onWait: @escaping @MainActor @Sendable () -> Void = {},
+                       hiddenPass: @escaping @MainActor @Sendable (AllLightsRead) async -> Set<String>? = { _ in nil })
         -> AllLightsModel {
         let queue = Rereads(rereads ?? [after])
         return AllLightsModel(service: AllLightsService(
             load: { (AllLightsRead(lights: first, error: nil), hidden) },
+            hiddenPass: hiddenPass,
             reread: { await fake.countReread(); return AllLightsRead(lights: queue.next(), error: rereadError) },
             call: { service, ids, data in try await fake.record(Call(service: service, ids: ids, data: data)) },
             reloadWidget: { reloads.count += 1 },
@@ -329,5 +331,48 @@ struct AllLightsModelTests {
                                        target: AllLightsTarget(on: true, percent: 40)))
         #expect(allLightsTargetReached(nil, target: AllLightsTarget(on: true, percent: nil)))
         #expect(allLightsTargetReached(light("light.a", available: false), target: AllLightsTarget(on: true, percent: nil)))
+    }
+
+    // MARK: - The hidden-lights pass runs after the lights show
+
+    @Test func loadShowsTheLightsBeforeThePassThenTakesItsHiddenIds() async {
+        let fake = Fake()
+        let gate = Gate()
+        let m = model(fake, first: [light("light.a"), light("light.b")], after: [], hidden: ["light.a"],
+                      hiddenPass: { _ in await gate.wait(); return ["light.b"] })
+        let task = Task { await m.load() }
+        for _ in 0..<1_000 where !m.loaded { await Task.yield() }
+        #expect(m.loaded)
+        #expect(m.lights.count == 2)
+        #expect(m.hidden == ["light.a"])
+        await gate.open(); await task.value
+        #expect(m.hidden == ["light.b"])
+    }
+
+    @Test func passThatRecordsNothingKeepsTheStoredHiddenIds() async {
+        let fake = Fake()
+        let m = model(fake, first: [light("light.a")], after: [], hidden: ["light.a"], hiddenPass: { _ in nil })
+        await m.load()
+        #expect(m.hidden == ["light.a"])
+    }
+
+    @Test func failedReadSkipsThePass() async {
+        let ran = Reloads()
+        let m = AllLightsModel(service: AllLightsService(
+            load: { (AllLightsRead(lights: [], error: "Can't reach Home Assistant"), []) },
+            hiddenPass: { _ in ran.count += 1; return ["light.a"] },
+            reread: { AllLightsRead(lights: [], error: nil) },
+            call: { _, _, _ in }, reloadWidget: {}))
+        await m.load()
+        #expect(ran.count == 0)
+        #expect(m.hidden.isEmpty)
+    }
+
+    /// Holds the hidden-lights pass until opened.
+    private actor Gate {
+        private var opened = false
+        private var waiter: CheckedContinuation<Void, Never>?
+        func wait() async { if !opened { await withCheckedContinuation { waiter = $0 } } }
+        func open() { opened = true; waiter?.resume(); waiter = nil }
     }
 }
