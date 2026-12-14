@@ -8,6 +8,7 @@ private enum LightsPagedCopy {
     /// Every light is hidden: the body's line in place of the tiles.
     static let noneVisible = "No lights to show"
     static let allOff = "All off"
+    static let noun = "light"
     static let turningOn = "Turning on…"
     static let turningOff = "Turning off…"
 }
@@ -38,18 +39,29 @@ public struct LightsPagedPanel: Equatable, Sendable {
     public let prompt: PanelPrompt?
     /// The line under the header beside the tiles ("Can't reach Home Assistant · last checked 8:00 AM").
     public let notice: String?
+    /// Home Assistant's read failed: every light is last known (Unavailable).
+    public let lastKnown: Bool
+
+    /// The header beside "Lights" (`lightsHeaderCounts`).
+    public var header: (pill: String?, detail: String) {
+        lightsHeaderCounts(onCount: onCount, total: total, lastKnown: lastKnown)
+    }
 }
 
 /// The header beside "Lights": the pill and its detail ("3 on", "of 35"), or no pill and
-/// "All off · 35" while nothing is on.
-public func lightsHeaderCounts(onCount: Int, total: Int) -> (pill: String?, detail: String) {
-    onCount > 0 ? ("\(onCount) on", "of \(total)") : (nil, "\(LightsPagedCopy.allOff) · \(total)")
+/// "All off · 35" while nothing is on. While the lights are last known nothing is known to be on or
+/// off, so there is no pill and only the count ("35 lights").
+public func lightsHeaderCounts(onCount: Int, total: Int, lastKnown: Bool = false) -> (pill: String?, detail: String) {
+    if lastKnown { return (nil, PanelCopy.counted(total, LightsPagedCopy.noun)) }
+    return onCount > 0 ? ("\(onCount) on", "of \(total)") : (nil, "\(LightsPagedCopy.allOff) · \(total)")
 }
 
 /// The page the widget draws now, the page state to store, and the pending taps still live. The
 /// lights are `snap.lights` exactly as Home Assistant reported them (never flipped by a tap), less
 /// `hidden`, in widget order; the page is `stored` unless the lit set changed, clamped to the pages
-/// there are. The prompt, notice and stamp are today's Lights widget's (`lightsPanel`).
+/// there are. A failed read keeps the stored page and its lit set (clamped): its last-known lights all
+/// read off, which is not a change of what is lit. The prompt, notice and stamp are the other tile
+/// widgets' (`panelPrompt`, `panelFailureNotice`, `panelHeaderChecked`).
 public func lightsPagedPanel(_ snap: LightsSnapshot, hidden: Set<String>, pending: [String: LightPending],
                              stored: LightsPageState?, size: PanelSize, now: Date)
     -> (panel: LightsPagedPanel, page: LightsPageState, remaining: [String: LightPending]) {
@@ -58,19 +70,21 @@ public func lightsPagedPanel(_ snap: LightsSnapshot, hidden: Set<String>, pendin
     let pageSize = lightsPageSize(size)
     let pageCount = lightsPageCount(items: ordered.count, pageSize: pageSize)
     let signature = lightsOnSignature(ordered)
-    let state = resolveLightsPage(stored, onSignature: signature, pageCount: pageCount)
     let failed = snap.state == .failed
+    let state = resolveLightsPage(stored, onSignature: failed ? stored?.onSignature ?? signature : signature,
+                                  pageCount: pageCount)
     let tiles = lightsPageTiles(ordered, page: state.page, pageSize: pageSize, unreachable: failed,
                                 pending: applied.remaining)
     let prompt = panelPrompt(state: snap.state, error: snap.error, hasItems: !snap.lights.isEmpty,
                              choice: LightsPagedCopy.noneFound, empty: LightsPagedCopy.noneFound)
     let panel = LightsPagedPanel(
-        onCount: ordered.filter { $0.available && $0.on }.count, total: ordered.count, tiles: tiles,
+        onCount: ordered.filter(lightIsLit).count, total: ordered.count, tiles: tiles,
         pending: Set(tiles.filter { $0.live && applied.pendingIds.contains($0.id) }.map(\.id)),
-        page: state.page, pageCount: pageCount, onSignature: signature,
+        page: state.page, pageCount: pageCount, onSignature: state.onSignature,
         empty: prompt == nil && ordered.isEmpty ? LightsPagedCopy.noneVisible : nil,
         checked: panelHeaderChecked(snap.checkedAt, failed: failed), prompt: prompt,
-        notice: panelFailureNotice(error: snap.error, prompt: prompt, checkedAt: snap.checkedAt, failed: failed))
+        notice: panelFailureNotice(error: snap.error, prompt: prompt, checkedAt: snap.checkedAt, failed: failed),
+        lastKnown: failed)
     return (panel, state, applied.remaining)
 }
 

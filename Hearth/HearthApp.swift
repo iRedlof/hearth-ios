@@ -209,6 +209,12 @@ struct ContentView: View {
                 presentChargePointConfirm(request)
                 return
             }
+            // "Lights ›" on the Lights widget: All lights.
+            if LightsLink.matches(url) {
+                retireThermostat()
+                presentedSheet = .allLights(UUID())
+                return
+            }
             // The ChargePoint card's own tap: its details sheet.
             if cpIsDetailsLink(url) {
                 retireThermostat()
@@ -514,6 +520,15 @@ struct ContentView: View {
                         }
                 }
                 .id(sheet.id)
+            case .allLights(_):
+                NavigationStack {
+                    AllLightsPlaceholder()
+                        .hearthCloseButton {
+                            guard presentedSheet?.id == sheet.id else { return }
+                            presentedSheet = nil
+                        }
+                }
+                .id(sheet.id)
             case .houseConfirm(_):
                 houseConfirmSheetView(for: sheet)
             case .devicePicks(_):
@@ -790,6 +805,7 @@ private enum HearthSheet: Identifiable {
     case goodnight(UUID)
     case houseConfirm(UUID)
     case devicePicks(UUID)
+    case allLights(UUID)
     var id: String {
         switch self {
         case .reconnect(let id, _): "reconnect:\(id)"
@@ -811,6 +827,7 @@ private enum HearthSheet: Identifiable {
         case .goodnight(let id): "goodnight:\(id)"
         case .houseConfirm(let id): "houseConfirm:\(id)"
         case .devicePicks(let id): "devicePicks:\(id)"
+        case .allLights(let id): "allLights:\(id)"
         }
     }
 }

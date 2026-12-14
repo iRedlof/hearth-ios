@@ -130,6 +130,10 @@ struct ParityWidgetSelection: Sendable {
     // MARK: Lights
     private static func lights() -> [(String, AnyView)] {
         TileParityInputs.lightStates.map { ("lights-" + $0, AnyView(LightsPanelView(TileParityInputs.lights($0)))) }
+            + TileParityInputs.pagedLightStates.map { state in
+                let input = TileParityInputs.pagedLights(state)
+                return ("lights-" + state, AnyView(LightsPanelView(input.snap, hidden: input.hidden, page: input.page)))
+            }
     }
 
     // MARK: Quick actions
@@ -307,6 +311,13 @@ struct ParityStateScreen: View {
         default: return nil
         }
     }
+    /// Render harness: `-parityPanelSize large` draws the fixture in its large layout (Lights,
+    /// Favourites, Activity); medium without it.
+    static func renderPanelSize() -> PanelSize {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-parityPanelSize"), index + 1 < args.count else { return .medium }
+        return args[index + 1] == "large" ? .large : .medium
+    }
     #endif
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -317,6 +328,7 @@ struct ParityStateScreen: View {
                 .allowsHitTesting(false)
                 #if DEBUG
                 .cardStyle(ParityCatalog.launchCardStyle() ?? .default)
+                .environment(\.panelSize, Self.renderPanelSize())
                 #endif
                 #if DEBUG
                 .padding(.leading, flush ? 0 : 16).padding(.top, flush ? 0 : 70)

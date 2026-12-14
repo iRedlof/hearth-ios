@@ -22,9 +22,11 @@ struct AddWidgetChipTests {
     @Test("Home Assistant connected but the widget not set up yet is ready, not 'Needs Home Assistant'")
     func readyWhenConnectedButNotSetUp() {
         let config = HaConfig(baseUrl: "https://ha.example.com", token: "token", entityId: "", refreshToken: "refresh")
-        for kind in [HomeWidgetKind.alarm, .thermostat, .quick, .lights, .favourites] {
+        for kind in [HomeWidgetKind.alarm, .thermostat, .quick, .favourites] {
             #expect(addWidgetChip(kind: kind, config: config, cpSignedIn: false) == .ready, "\(kind)")
         }
+        // Lights has nothing to pick (pins are retired): connected is set up.
+        #expect(addWidgetChip(kind: .lights, config: config, cpSignedIn: false) == .added)
         // ChargePoint depends on its own sign-in, not on Home Assistant.
         #expect(addWidgetChip(kind: .chargePoint, config: config, cpSignedIn: false) == .needsCP)
     }
@@ -160,8 +162,8 @@ struct AddWidgetChipTests {
         #expect(chip == .added)
     }
 
-    @Test("Connected Home Assistant: lights without pins is ready to set up")
-    func needsHaForLightsWithoutPins() {
+    @Test("Connected Home Assistant: lights without pins is already added (pins are retired)")
+    func addedForLightsWithoutPins() {
         let config = HaConfig(
             baseUrl: "https://ha.example.com",
             token: "token",
@@ -170,7 +172,7 @@ struct AddWidgetChipTests {
             lightPinsJson: "[]"
         )
         let chip = addWidgetChip(kind: .lights, config: config, cpSignedIn: false)
-        #expect(chip == .ready)
+        #expect(chip == .added)
     }
 
     // MARK: - Category Tests

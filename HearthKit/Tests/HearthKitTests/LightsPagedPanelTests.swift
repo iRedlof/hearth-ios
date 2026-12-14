@@ -161,6 +161,64 @@ struct LightsPagedPanelTests {
         #expect(p.tiles.allSatisfy { !$0.live && !$0.lit && $0.reading == "Unavailable" })
     }
 
+    @Test("A home with no lights says none were found, in place of the tiles")
+    func emptyHome() {
+        let empty = LightsSnapshot(summary: lightsSummary([], now: fixtureNow), checkedAt: "10:00 AM", state: .empty)
+        let (p, _, _) = panel(empty)
+        #expect(p.prompt?.message == "No lights found")
+        #expect(p.tiles.isEmpty)
+        #expect(p.empty == nil)
+    }
+
+    /// A failed read as the widget gets it: `mapLightsSnapshot` keeps the last good reading's lights
+    /// (`lightsLastKnown`), every one unavailable and off, with no check time.
+    private var failedA: LightsSnapshot {
+        mapLightsSnapshot(HaConfig(baseUrl: "https://example.com", token: "inert", entityId: ""),
+                          reply: .failure(HaError(unreachable)), previous: snapA, now: fixtureNow)
+    }
+
+    @Test("A failed read says how many lights there are, never a false All off")
+    func failedHeaderCountsLights() {
+        let snap = failedA
+        #expect(snap.state == .failed)
+        #expect(snap.checkedAt == "")
+        #expect(snap.lights.count == fixtureLights.count)
+        #expect(snap.lights.allSatisfy { !$0.available })
+        let (p, _, _) = panel(snap)
+        #expect(p.lastKnown)
+        #expect(p.onCount == 0)
+        #expect(p.total == 35)
+        #expect(p.header == (nil, "35 lights"))
+        #expect(lightsHeaderCounts(onCount: 0, total: 1, lastKnown: true) == (nil, "1 light"))
+        #expect(lightsHeaderCounts(onCount: 0, total: 35, lastKnown: false) == (nil, "All off · 35"))
+    }
+
+    @Test("A good read is not last known, and its header is the counts")
+    func readyHeaderIsCounts() {
+        let (p, _, _) = panel()
+        #expect(!p.lastKnown)
+        #expect(p.header == ("3 on", "of 35"))
+    }
+
+    @Test("A failed read keeps the stored page (clamped) instead of resetting to the first")
+    func failedKeepsStoredPage() {
+        let stored = LightsPageState(page: 2, onSignature: fixtureOnSignature)
+        let (p, page, _) = panel(failedA, stored: stored)
+        #expect(p.page == 2)
+        #expect(page == stored)
+        #expect(p.onSignature == fixtureOnSignature)
+        let clamped = panel(failedA, stored: LightsPageState(page: 9, onSignature: fixtureOnSignature))
+        #expect(clamped.panel.page == 3)
+        #expect(clamped.page == LightsPageState(page: 3, onSignature: fixtureOnSignature))
+    }
+
+    @Test("A failed read with no stored page draws the first")
+    func failedWithoutStoredPage() {
+        let (p, page, _) = panel(failedA)
+        #expect(p.page == 0)
+        #expect(page.page == 0)
+    }
+
     @Test("A failed read with nothing last known shows the reason in place of the tiles")
     func failedEmpty() {
         let failed = LightsSnapshot(summary: lightsSummary([], now: fixtureNow), checkedAt: "", state: .failed,

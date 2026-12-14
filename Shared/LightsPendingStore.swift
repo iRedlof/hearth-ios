@@ -3,8 +3,8 @@ import os.log
 import HearthKit
 
 /// Light toggles tapped on the widget and not yet confirmed by Home Assistant, one App Group record
-/// keyed by light id. `LightToggleIntent` sets and clears entries; the timeline provider replaces the
-/// record with what `applyLightPending` keeps live. The pending rules live in HearthKit.
+/// keyed by light id. `LightToggleIntent` sets and clears entries; the timeline provider drops the
+/// ones `applyLightPending` no longer keeps live (`drop`). The pending rules live in HearthKit.
 enum LightsPendingStore {
     static let key = "lightsPending"
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "LightsPending")
@@ -26,6 +26,17 @@ enum LightsPendingStore {
         var all = load()
         all[id] = p
         replace(all)
+    }
+
+    /// Drops `ids`, the entries a render found confirmed or expired. The record is read again first,
+    /// and an entry that is no longer the one the render saw in `evaluated` stays: a tap recorded
+    /// while the widget was drawing is never lost.
+    static func drop(_ ids: Set<String>, evaluated: [String: LightPending]) {
+        guard !ids.isEmpty else { return }
+        let current = load()
+        let kept = current.filter { id, entry in !(ids.contains(id) && evaluated[id] == entry) }
+        guard kept != current else { return }
+        replace(kept)
     }
 
     static func replace(_ all: [String: LightPending]) {

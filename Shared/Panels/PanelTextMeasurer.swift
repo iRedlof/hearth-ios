@@ -18,6 +18,9 @@ struct PanelTextMeasurer {
     /// A tile's state line (caption) at `scale` of the card's text size.
     func reading(_ text: String, scale: CGFloat) -> CGFloat { width(text, token: .caption, weight: .regular, scale: scale) }
 
+    /// One line of a tile's name as drawn (Roboto Flex's ascender + descender + leading).
+    var nameLineHeight: CGFloat { uiFont(.footnote, weight: .bold, scale: 1).lineHeight.rounded(.up) }
+
     func width(_ text: String, token: HearthFont, weight: Font.Weight, scale: CGFloat = 1) -> CGFloat {
         guard !text.isEmpty else { return 0 }
         let font = uiFont(token, weight: weight, scale: scale)

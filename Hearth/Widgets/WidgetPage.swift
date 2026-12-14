@@ -682,7 +682,8 @@ struct WidgetPage: View {
         case .alarm: return config.isComplete
         case .thermostat: return config.hasClimate
         case .car: return config.carReady
-        case .lights: return !config.lightPins.isEmpty
+        // Every light Home Assistant has is drawn; "Always show" pins are retired (ruling R1).
+        case .lights: return config.carReady
         case .quick: return !config.scriptIds.isEmpty
         case .favourites: return !config.favouriteIds.isEmpty
         // Nothing to pick: they read what Home Assistant already has.

@@ -49,11 +49,11 @@ public func orderedLights(_ lights: [Light], hidden: Set<String>) -> [Light] {
 
 /// The lit lights' ids, sorted and joined by ",": the page resets when this changes.
 public func lightsOnSignature(_ ordered: [Light]) -> String {
-    ordered.filter(isLit).map(\.id).sorted(by: scalarOrder).joined(separator: ",")
+    ordered.filter(lightIsLit).map(\.id).sorted(by: scalarOrder).joined(separator: ",")
 }
 
 private func lightPrecedes(_ a: Light, _ b: Light) -> Bool {
-    if isLit(a) != isLit(b) { return isLit(a) }
+    if lightIsLit(a) != lightIsLit(b) { return lightIsLit(a) }
     let room = roomCompare(roomName(a), roomName(b))
     if room != 0 { return room < 0 }
     let name = lightsNameCompare(a.name, b.name)
@@ -61,7 +61,9 @@ private func lightPrecedes(_ a: Light, _ b: Light) -> Bool {
     return scalarOrder(a.id, b.id)
 }
 
-private func isLit(_ light: Light) -> Bool { light.available && light.on }
+/// A light that counts as on everywhere the widget counts: on and reporting (the lit group, the
+/// "3 on" pill and the page-reset signature).
+func lightIsLit(_ light: Light) -> Bool { light.available && light.on }
 
 /// The light's area, or nil when it has none (missing, empty or blank).
 private func roomName(_ light: Light) -> String? {
