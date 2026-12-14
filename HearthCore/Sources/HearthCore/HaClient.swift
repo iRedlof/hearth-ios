@@ -212,11 +212,15 @@ public struct HaClient: Sendable {
         }
         let (data, resp) = result
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        if code == 401 {
-            await auth.forget()
-            throw HaError(config.isSignedIn ? "Signed out: sign in again" : "Sign-in rejected: check the token", code: code)
-        }
+        if code == 401 { throw await rejectedSignIn() }
         return (data, code)
+    }
+
+    /// Home Assistant rejected the bearer (REST 401, websocket `auth_invalid`): forget the cached
+    /// access token, then the sign-in copy for this config (signed in, or a long-lived token).
+    public func rejectedSignIn() async -> HaError {
+        await auth.forget()
+        return HaError(config.isSignedIn ? "Signed out: sign in again" : "Sign-in rejected: check the token", code: 401)
     }
 }
 

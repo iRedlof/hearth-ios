@@ -15,6 +15,9 @@ public final class HaURLSessionSocket: HaWebSocketTransport {
         task.resume()
     }
 
+    /// The live task's limit, so a test pins what the socket really accepts.
+    var taskMaximumMessageSize: Int { task.maximumMessageSize }
+
     public func send(_ text: String) async throws { try await task.send(.string(text)) }
 
     public func receive() async throws -> String {
@@ -30,12 +33,11 @@ public final class HaURLSessionSocket: HaWebSocketTransport {
 }
 
 extension HaWebSocketClient {
-    /// The app's client: `HaClient`'s bearer (provider, long-lived token or `HaAuth` access token)
-    /// over `HaURLSessionSocket`, 10 s for the whole exchange.
+    /// The app's client: `HaClient`'s bearer and rejected sign-in handling over
+    /// `HaURLSessionSocket`, 10 s for the whole read.
     public init(_ config: HaConfig) {
-        let rest = HaClient(config)
-        self.init(optionalURL: haWebSocketURL(config.baseUrl), token: { try await rest.bearerToken() },
-                  connect: { HaURLSessionSocket(url: $0) }, timeout: haWebSocketTimeout)
+        self.init(config, rest: HaClient(config), connect: { HaURLSessionSocket(url: $0) },
+                  timeout: haWebSocketTimeout)
     }
 }
 
