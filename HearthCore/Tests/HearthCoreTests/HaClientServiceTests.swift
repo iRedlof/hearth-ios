@@ -1,0 +1,59 @@
+import Foundation
+import Testing
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+@testable import HearthCore
+
+/// A service call on several entities at once (All lights' All off and brightness), through a fake
+/// transport: never a real Home Assistant.
+@Suite("HaClient calls one service on several entities in one request")
+struct HaClientServiceTests {
+    private let config = HaConfig(baseUrl: "https://example.invalid", token: "", entityId: "", refreshToken: "inert")
+
+    private func client(_ sent: ServiceRequests, status: Int = 200) -> HaClient {
+        HaClient(config, tokenProvider: { "inert-access-token" }, transport: { request in
+            await sent.add(request)
+            return (Data("[]".utf8), HTTPURLResponse(url: request.url!, statusCode: status,
+                                                     httpVersion: nil, headerFields: nil)!)
+        })
+    }
+
+    private func body(_ request: URLRequest?) throws -> [String: Any] {
+        let data = try #require(request?.httpBody)
+        return try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    @Test func batchServiceBody() async throws {
+        let sent = ServiceRequests()
+        try await client(sent).callService(domain: "light", service: "turn_off", entityIds: ["light.a", "light.b"])
+        let requests = await sent.values
+        #expect(requests.count == 1)
+        #expect(requests.first?.httpMethod == "POST")
+        #expect(requests.first?.url?.path == "/api/services/light/turn_off")
+        let json = try body(requests.first)
+        #expect(json.count == 1)
+        #expect(json["entity_id"] as? [String] == ["light.a", "light.b"])
+    }
+
+    @Test func batchServiceCarriesData() async throws {
+        let sent = ServiceRequests()
+        try await client(sent).callService(domain: "light", service: "turn_on", entityIds: ["light.a"],
+                                           data: ["brightness_pct": 42])
+        let json = try body(await sent.values.first)
+        #expect(json["entity_id"] as? [String] == ["light.a"])
+        #expect(json["brightness_pct"] as? Int == 42)
+    }
+
+    @Test func batchServiceRefusalThrows() async throws {
+        let sent = ServiceRequests()
+        await #expect(throws: HaError.self) {
+            try await client(sent, status: 500).callService(domain: "light", service: "turn_off", entityIds: ["light.a"])
+        }
+    }
+}
+
+private actor ServiceRequests {
+    var values: [URLRequest] = []
+    func add(_ request: URLRequest) { values.append(request) }
+}

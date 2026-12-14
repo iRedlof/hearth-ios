@@ -1,0 +1,185 @@
+import Foundation
+import Testing
+@testable import HearthKit
+
+/// A tapped light tile stays pending (never flipped, ruling R5) until Home Assistant shows the
+/// requested state, the entry outlives `lightPendingTTL`, or the light is gone or unavailable.
+@Suite("A tapped light stays pending until Home Assistant confirms it")
+struct LightsPendingTests {
+    private let t = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func light(_ id: String, on: Bool, percent: Int? = nil, available: Bool = true) -> Light {
+        Light(id: id, name: id, on: on, percent: percent, since: nil, available: available)
+    }
+
+    @Test func pendingHoldsUntilHAAgrees() {
+        let lights = [light("light.desk", on: false)]
+        let pending = ["light.desk": LightPending(turnOn: true, at: t.addingTimeInterval(-3))]
+        let result = applyLightPending(lights, pending: pending, now: t)
+        #expect(result.lights == lights)
+        #expect(result.lights[0].on == false)
+        #expect(result.pendingIds == ["light.desk"])
+        #expect(result.remaining == pending)
+    }
+
+    @Test func pendingClearsWhenHAAgrees() {
+        let lights = [light("light.desk", on: true, percent: 80)]
+        let pending = ["light.desk": LightPending(turnOn: true, at: t.addingTimeInterval(-3))]
+        let result = applyLightPending(lights, pending: pending, now: t)
+        #expect(result.lights == lights)
+        #expect(result.pendingIds.isEmpty)
+        #expect(result.remaining.isEmpty)
+    }
+
+    @Test func pendingExpiresAfterTTL() {
+        let lights = [light("light.desk", on: false)]
+        let pending = ["light.desk": LightPending(turnOn: true, at: t.addingTimeInterval(-11))]
+        let result = applyLightPending(lights, pending: pending, now: t)
+        #expect(result.lights == lights)
+        #expect(result.lights[0].on == false)
+        #expect(result.pendingIds.isEmpty)
+        #expect(result.remaining.isEmpty)
+    }
+
+    @Test func pendingNeverChangesOnOrBrightness() {
+        let lights = [light("light.desk", on: true, percent: 40), light("light.porch", on: false)]
+        let pending = [
+            "light.desk": LightPending(turnOn: false, at: t.addingTimeInterval(-1)),
+            "light.porch": LightPending(turnOn: true, at: t.addingTimeInterval(-1)),
+        ]
+        let result = applyLightPending(lights, pending: pending, now: t)
+        #expect(result.lights == lights)
+        #expect(result.lights.map(\.on) == [true, false])
+        #expect(result.lights.map(\.percent) == [40, nil])
+        #expect(result.pendingIds == ["light.desk", "light.porch"])
+    }
+
+    @Test func pendingDropsForAGoneOrUnavailableLight() {
+        let lights = [light("light.desk", on: false, available: false)]
+        let pending = [
+            "light.desk": LightPending(turnOn: true, at: t.addingTimeInterval(-1)),
+            "light.removed": LightPending(turnOn: true, at: t.addingTimeInterval(-1)),
+        ]
+        let result = applyLightPending(lights, pending: pending, now: t)
+        #expect(result.lights == lights)
+        #expect(result.pendingIds.isEmpty)
+        #expect(result.remaining.isEmpty)
+    }
+
+    @Test func pendingJustUnderTTLIsStillLive() {
+        let lights = [light("light.desk", on: false)]
+        let live = LightPending(turnOn: true, at: t.addingTimeInterval(-(lightPendingTTL - 0.5)))
+        #expect(applyLightPending(lights, pending: ["light.desk": live], now: t).pendingIds == ["light.desk"])
+        let expired = LightPending(turnOn: true, at: t.addingTimeInterval(-lightPendingTTL))
+        #expect(applyLightPending(lights, pending: ["light.desk": expired], now: t).pendingIds.isEmpty)
+    }
+
+    @Test func pendingFromAClockThatMovedBackExpiresAtOnce() {
+        let lights = [light("light.desk", on: false)]
+        let pending = ["light.desk": LightPending(turnOn: true, at: t.addingTimeInterval(60))]
+        let result = applyLightPending(lights, pending: pending, now: t)
+        #expect(result.lights == lights)
+        #expect(result.pendingIds.isEmpty)
+        #expect(result.remaining.isEmpty)
+        #expect(lightsNextReload(remaining: result.remaining, now: t) == nil)
+    }
+
+    @Test func nextReloadOnlyWhilePending() {
+        #expect(lightsNextReload(remaining: [:], now: t) == nil)
+        let remaining = ["light.desk": LightPending(turnOn: true, at: t)]
+        #expect(lightsNextReload(remaining: remaining, now: t) == t.addingTimeInterval(2))
+    }
+
+    @Test func pendingRecordRoundTripsThroughJSON() throws {
+        let all = ["light.desk": LightPending(turnOn: true, at: t)]
+        let data = try JSONEncoder().encode(all)
+        #expect(try JSONDecoder().decode([String: LightPending].self, from: data) == all)
+    }
+
+    // MARK: The widget's cleanup (LightsPendingStore.drop)
+
+    private let renderRead = Date(timeIntervalSince1970: 1_000)
+
+    @Test("A light tapped again while the widget drew keeps its new tap")
+    func reSetMidRenderSurvives() {
+        let evaluated = ["light.a": LightPending(turnOn: true, at: renderRead.addingTimeInterval(-30))]
+        let retapped = LightPending(turnOn: false, at: renderRead.addingTimeInterval(1))
+        let kept = lightsPendingAfterDrop(current: ["light.a": retapped], ids: ["light.a"], evaluated: evaluated)
+        #expect(kept == ["light.a": retapped])
+    }
+
+    @Test("An expired tap nobody touched since the render read it is dropped")
+    func untouchedExpiredIsDropped() {
+        let stale = LightPending(turnOn: true, at: renderRead.addingTimeInterval(-30))
+        let live = LightPending(turnOn: false, at: renderRead.addingTimeInterval(-1))
+        let current = ["light.a": stale, "light.b": live]
+        let kept = lightsPendingAfterDrop(current: current, ids: ["light.a"], evaluated: current)
+        #expect(kept == ["light.b": live])
+    }
+
+    @Test("A light first tapped while the widget drew keeps its tap")
+    func addedMidRenderSurvives() {
+        let stale = LightPending(turnOn: true, at: renderRead.addingTimeInterval(-30))
+        let added = LightPending(turnOn: true, at: renderRead.addingTimeInterval(1))
+        let kept = lightsPendingAfterDrop(current: ["light.a": stale, "light.new": added], ids: ["light.a"],
+                                          evaluated: ["light.a": stale])
+        #expect(kept == ["light.new": added])
+    }
+
+    // MARK: - The widget tap's short wait for Home Assistant (ruling P22)
+
+    @Test func togglePollStopsWhenHomeAssistantShowsTheTarget() {
+        #expect(lightTogglePollStep(on: true, available: true, turnOn: true, elapsed: 0.5) == .reached)
+        #expect(lightTogglePollStep(on: false, available: true, turnOn: false, elapsed: 0.5) == .reached)
+    }
+
+    @Test func togglePollWaitsWhileHomeAssistantIsStale() {
+        #expect(lightTogglePollStep(on: false, available: true, turnOn: true, elapsed: 0.5) == .wait)
+        #expect(lightTogglePollStep(on: false, available: true, turnOn: true, elapsed: lightTogglePollLimit - 0.1) == .wait)
+        // An unreadable or unavailable reading is no answer yet.
+        #expect(lightTogglePollStep(on: nil, available: false, turnOn: true, elapsed: 1) == .wait)
+        #expect(lightTogglePollStep(on: true, available: false, turnOn: true, elapsed: 1) == .wait)
+    }
+
+    @Test func togglePollGivesUpAfterItsLimit() {
+        #expect(lightTogglePollStep(on: false, available: true, turnOn: true, elapsed: lightTogglePollLimit) == .giveUp)
+        // A clock that moved back ends the wait rather than stretching it.
+        #expect(lightTogglePollStep(on: false, available: true, turnOn: true, elapsed: -1) == .giveUp)
+        #expect(lightTogglePollLimit == 3)
+        #expect(lightTogglePollInterval == 0.5)
+    }
+
+    @Test func togglePollReadGetsOnlyTheTimeLeft() {
+        #expect(lightTogglePollTimeLeft(elapsed: 0) == lightTogglePollLimit)
+        #expect(lightTogglePollTimeLeft(elapsed: 2.5) == 0.5)
+        #expect(lightTogglePollTimeLeft(elapsed: 4) == 0)
+        #expect(lightTogglePollTimeLeft(elapsed: -1) == 0)   // clock moved back: no time
+    }
+
+    @Test func timeLimitedReadAnswersInTime() async {
+        let value = await withinTimeLimit(1) { "read" }
+        #expect(value == "read")
+    }
+
+    @Test func timeLimitedReadGivesUpWhenSlow() async {
+        let started = Date.now
+        let value: String? = await withinTimeLimit(0.05) {
+            try? await Task.sleep(for: .seconds(5))
+            return "late"
+        }
+        #expect(value == nil)
+        #expect(Date.now.timeIntervalSince(started) < 2)
+    }
+
+    @Test func timeLimitedReadWithNoTimeDoesNotRun() async {
+        let ran = Ran()
+        let value: String? = await withinTimeLimit(0) { await ran.mark(); return "read" }
+        #expect(value == nil)
+        #expect(await ran.count == 0)
+    }
+
+    private actor Ran {
+        var count = 0
+        func mark() { count += 1 }
+    }
+}

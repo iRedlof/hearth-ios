@@ -54,6 +54,20 @@ struct HomeWidgetInventoryTests {
         #expect(!widgets.contains(.alarm))
     }
 
+    @Test("Lights is set up once Home Assistant is connected, with no Always show pins")
+    func lightsNeedsNoPins() {
+        let config = HaConfig(baseUrl: "https://example.com", token: "token", entityId: "", lightPinsJson: "[]")
+        #expect(config.carReady)
+        #expect(config.lightPins.isEmpty)
+        #expect(configuredWidgets(config: config, chargePointSignedIn: false).contains(.lights))
+    }
+
+    @Test("Lights is not set up before Home Assistant is connected, even with pins")
+    func lightsNeedsHomeAssistant() {
+        let config = HaConfig(baseUrl: "", token: "", entityId: "", lightPinsJson: "[\"light.one\"]")
+        #expect(!configuredWidgets(config: config, chargePointSignedIn: false).contains(.lights))
+    }
+
     @Test("ChargePoint requires sign-in flag")
     func chargePointRequiresSignIn() {
         let config = HaConfig(baseUrl: "https://example.com", token: "token", entityId: "")

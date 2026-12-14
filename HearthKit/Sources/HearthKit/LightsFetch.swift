@@ -1,21 +1,27 @@
 import Foundation
 
-/// The Lights widget's payload.
+/// The Lights widget's payload. `lights` is the list `summary` was built from (last known after a
+/// failed read).
 public struct LightsSnapshot: Sendable, Equatable {
     public let summary: LightsSummary; public let checkedAt: String
     public let state: TileSnapshotState; public let error: String?
-    public init(summary: LightsSummary, checkedAt: String, state: TileSnapshotState = .ready, error: String? = nil) {
+    public let lights: [Light]
+    public init(summary: LightsSummary, checkedAt: String, state: TileSnapshotState = .ready, error: String? = nil,
+                lights: [Light] = []) {
         self.summary = summary; self.checkedAt = checkedAt; self.state = state; self.error = error
+        self.lights = lights
     }
     public static let loading = LightsSnapshot(summary: lightsSummary([], now: .now), checkedAt: "", state: .loading)
 
-    public static let sample = LightsSnapshot(summary: lightsSummary([
+    private static let sampleLights = [
         Light(id: "light.kitchen", name: "Kitchen", on: true, percent: 80, since: nil, rgb: 0xFFFF_D27F),
         Light(id: "light.living", name: "Living Room", on: true, percent: 45, since: nil, rgb: 0xFF7F_B0FF),
         Light(id: "light.desk", name: "Desk Lamp", on: true, percent: 100, since: nil, rgb: nil),
         Light(id: "light.porch", name: "Porch", on: false, percent: nil, since: nil, rgb: nil),
         Light(id: "light.hall", name: "Hallway", on: false, percent: nil, since: nil, rgb: nil),
-    ], now: Date(), pinned: ["light.porch"]), checkedAt: "9:41 AM")
+    ]
+    public static let sample = LightsSnapshot(summary: lightsSummary(sampleLights, now: Date(), pinned: ["light.porch"]),
+                                              checkedAt: "9:41 AM", lights: sampleLights)
 }
 
 /// Live lights via `LIGHTS_TEMPLATE`, with the "always show" pinned set from config. A failed read
@@ -60,18 +66,27 @@ public func mapLightsSnapshot(_ config: HaConfig?, reply: Result<String, HaError
     do {
         let json = try reply.get()
         let rows = try lightsReadingRows(json)
-        return LightsSnapshot(summary: lightsSummary(lightsFromTemplate(json), now: now, pinned: config.lightPins),
-                              checkedAt: widgetClock(now), state: rows.isEmpty ? .empty : .ready)
+        let lights = lightsFromTemplate(json)
+        return LightsSnapshot(summary: lightsSummary(lights, now: now, pinned: config.lightPins),
+                              checkedAt: widgetClock(now), state: rows.isEmpty ? .empty : .ready, lights: lights)
     } catch {
-        return LightsSnapshot(summary: lightsSummary(lightsLastKnown(previous), now: now, pinned: config.lightPins),
-                              checkedAt: "", state: .failed, error: tileReadError(error))
+        let lights = lightsLastKnown(previous)
+        return LightsSnapshot(summary: lightsSummary(lights, now: now, pinned: config.lightPins),
+                              checkedAt: "", state: .failed, error: tileReadError(error), lights: lights)
     }
 }
 
 /// Every light a snapshot that was read (or was itself last known) names, none of them reporting.
-/// A snapshot that never held a reading (not set up, still loading) knows no lights.
+/// Each keeps its area and dimmability. A snapshot that never held a reading (not set up, still
+/// loading) knows no lights; one built without `lights` falls back to its summary's names.
 func lightsLastKnown(_ previous: LightsSnapshot?) -> [Light] {
     guard let previous, [.ready, .empty, .failed].contains(previous.state) else { return [] }
+    guard previous.lights.isEmpty else {
+        return previous.lights.map {
+            Light(id: $0.id, name: $0.name, on: false, percent: nil, since: nil, available: false,
+                  area: $0.area, dimmable: $0.dimmable)
+        }
+    }
     let summary = previous.summary
     return (summary.on + summary.pinned + summary.off).map {
         Light(id: $0.id, name: $0.name, on: false, percent: nil, since: nil, available: false)

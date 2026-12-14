@@ -9,7 +9,8 @@ enum CardStylePreviewData {
     case chargePoint(CpSnapshot)
     case battery(BatterySnapshot)
     case activity(ActivitySnapshot)
-    case lights(LightsSnapshot)
+    /// The lights and the ones left off the widget (`HaConfig.hiddenLightIds`), as the widget draws them.
+    case lights(LightsSnapshot, hidden: Set<String>)
     case quick(QuickSnapshot)
     case favourites(FavSnapshot)
 
@@ -18,7 +19,8 @@ enum CardStylePreviewData {
     var chargePoint: CpSnapshot? { if case .chargePoint(let value) = self { value } else { nil } }
     var battery: BatterySnapshot? { if case .battery(let value) = self { value } else { nil } }
     var activity: ActivitySnapshot? { if case .activity(let value) = self { value } else { nil } }
-    var lights: LightsSnapshot? { if case .lights(let value) = self { value } else { nil } }
+    var lights: LightsSnapshot? { if case .lights(let value, _) = self { value } else { nil } }
+    var hiddenLights: Set<String> { if case .lights(_, let hidden) = self { hidden } else { [] } }
     var quick: QuickSnapshot? { if case .quick(let value) = self { value } else { nil } }
     var favourites: FavSnapshot? { if case .favourites(let value) = self { value } else { nil } }
 }
@@ -58,7 +60,8 @@ final class CardStylePreviewModel: ObservableObject {
             return .chargePoint(await CpLiveSnapshot.fetch(now: now))
         case .battery: return .battery(await CollectionLiveSnapshots.batteries(now: now))
         case .activity: return .activity(await CollectionLiveSnapshots.activity(now: now))
-        case .lights: return .lights(await CollectionLiveSnapshots.lights(now: now))
+        case .lights:
+            return .lights(await CollectionLiveSnapshots.lights(now: now), hidden: HaConfigStore.load()?.hiddenLightIds ?? [])
         case .quick: return .quick(await fetchQuickSnapshot(config, now: now))
         case .favourites: return .favourites(await fetchFavouritesSnapshot(config, now: now))
         }
@@ -106,7 +109,7 @@ struct CardStylePreviewCard: View {
         case .chargePoint: CpBeaconView(data?.chargePoint ?? .sample)
         case .battery: BatteriesPanelView(data?.battery ?? .sample)
         case .activity: ActivityPanelView(data?.activity ?? .sample)
-        case .lights: LightsPanelView(data?.lights ?? .sample)
+        case .lights: LightsPanelView(data?.lights ?? .sample, hidden: data?.hiddenLights ?? [])
         case .quick: QuickPanelView(data?.quick ?? .sample)
         case .favourites: FavouritesPanelView(data?.favourites ?? .sample)
         }

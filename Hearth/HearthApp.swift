@@ -43,6 +43,8 @@ struct HearthApp: App {
                 else if let state = Self.carReadingsFixture() { CarReadingsFixtureHost(state: state) }
                 else if let concept = Self.accessibleFixture() { AccessibleBeaconFixtureScreen(concept: concept) }
                 else if let fixture = Self.settingsFixture() { SettingsFixtureScreen(fixture: fixture) }
+                else if let lights = HiddenLightsFixture.launch() { HiddenLightsFixtureScreen(fixture: lights) }
+                else if let allLights = AllLightsFixture.launch() { AllLightsFixtureScreen(fixture: allLights) }
                 else if Self.designGallery() { DesignSystemGallery() }
                 else if let preview = Self.homePreview() { HomePreviewFixture(previewCase: preview) }
                 else if let page = Self.phase3Page() { Phase3PageFixture(pageCase: page) }
@@ -209,6 +211,12 @@ struct ContentView: View {
                 presentChargePointConfirm(request)
                 return
             }
+            // "Lights ›" on the Lights widget: All lights.
+            if LightsLink.matches(url) {
+                retireThermostat()
+                presentedSheet = .allLights(UUID())
+                return
+            }
             // The ChargePoint card's own tap: its details sheet.
             if cpIsDetailsLink(url) {
                 retireThermostat()
@@ -285,6 +293,8 @@ struct ContentView: View {
                 await CpBrainPlugRefresh.foreground()
             }
             HouseScheduler.refreshScheduleIfNeeded()
+            // Hidden lights: suggestions for lights not yet decided, at most every 6 hours.
+            Task { await HiddenLightsRefresher.refreshIfDue() }
         }
         #if DEBUG
         .onAppear { handleDebugLaunchArgs() }
@@ -508,6 +518,15 @@ struct ContentView: View {
             case .routines(_):
                 NavigationStack {
                     RoutinesPage()
+                        .hearthCloseButton {
+                            guard presentedSheet?.id == sheet.id else { return }
+                            presentedSheet = nil
+                        }
+                }
+                .id(sheet.id)
+            case .allLights(_):
+                NavigationStack {
+                    AllLightsScreen(service: AllLightsLive.service)
                         .hearthCloseButton {
                             guard presentedSheet?.id == sheet.id else { return }
                             presentedSheet = nil
@@ -790,6 +809,7 @@ private enum HearthSheet: Identifiable {
     case goodnight(UUID)
     case houseConfirm(UUID)
     case devicePicks(UUID)
+    case allLights(UUID)
     var id: String {
         switch self {
         case .reconnect(let id, _): "reconnect:\(id)"
@@ -811,6 +831,7 @@ private enum HearthSheet: Identifiable {
         case .goodnight(let id): "goodnight:\(id)"
         case .houseConfirm(let id): "houseConfirm:\(id)"
         case .devicePicks(let id): "devicePicks:\(id)"
+        case .allLights(let id): "allLights:\(id)"
         }
     }
 }

@@ -1,0 +1,388 @@
+[
+  {
+    "area_id": "area_sample",
+    "config_entries": [
+      "redacted"
+    ],
+    "config_entries_subentries": {
+      "redacted_key_1": [
+        null
+      ]
+    },
+    "config_entry_id": "redacted",
+    "config_subentry_id": null,
+    "configuration_url": null,
+    "connections": [],
+    "created_at": 1700000000,
+    "disabled_by": null,
+    "entry_type": null,
+    "hw_version": "redacted",
+    "id": "dev_sample_1",
+    "identifiers": [
+      [
+        "redacted",
+        "redacted"
+      ]
+    ],
+    "labels": [],
+    "manufacturer": "redacted",
+    "model": "redacted",
+    "model_id": null,
+    "modified_at": 1700000000,
+    "name": "Sample Device 1",
+    "name_by_user": null,
+    "next_name_part": "redacted",
+    "parent_device_id": null,
+    "primary_config_entry": "redacted",
+    "serial_number": null,
+    "sw_version": "redacted",
+    "via_device_id": null
+  },
+  {
+    "area_id": null,
+    "config_entries": [
+      "redacted"
+    ],
+    "config_entries_subentries": {
+      "redacted_key_1": [
+        null
+      ]
+    },
+    "config_entry_id": "redacted",
+    "config_subentry_id": null,
+    "configuration_url": null,
+    "connections": [],
+    "created_at": 1700000000,
+    "disabled_by": null,
+    "entry_type": "redacted",
+    "hw_version": null,
+    "id": "dev_sample_2",
+    "identifiers": [
+      [
+        "redacted",
+        "redacted"
+      ]
+    ],
+    "labels": [],
+    "manufacturer": "redacted",
+    "model": null,
+    "model_id": null,
+    "modified_at": 1700000000,
+    "name": "Sample Device 2",
+    "name_by_user": null,
+    "next_name_part": null,
+    "parent_device_id": null,
+    "primary_config_entry": "redacted",
+    "serial_number": null,
+    "sw_version": null,
+    "via_device_id": null
+  },
+  {
+    "area_id": "area_sample",
+    "config_entries": [
+      "redacted"
+    ],
+    "config_entries_subentries": {
+      "redacted_key_1": [
+        null
+      ]
+    },
+    "config_entry_id": "redacted",
+    "config_subentry_id": null,
+    "configuration_url": null,
+    "connections": [
+      [
+        "redacted",
+        "redacted"
+      ]
+    ],
+    "created_at": 1700000000,
+    "disabled_by": null,
+    "entry_type": null,
+    "hw_version": "redacted",
+    "id": "dev_sample_3",
+    "identifiers": [
+      [
+        "redacted",
+        "redacted"
+      ]
+    ],
+    "labels": [],
+    "manufacturer": "redacted",
+    "model": "redacted",
+    "model_id": null,
+    "modified_at": 1700000000,
+    "name": "Sample Device 3",
+    "name_by_user": null,
+    "next_name_part": "redacted",
+    "parent_device_id": null,
+    "primary_config_entry": "redacted",
+    "serial_number": null,
+    "sw_version": "redacted",
+    "via_device_id": null
+  },
+  {
+    "area_id": "area_sample",
+    "config_entries": [
+      "redacted"
+    ],
+    "config_entries_subentries": {
+      "redacted_key_1": [
+        null
+      ]
+    },
+    "config_entry_id": "redacted",
+    "config_subentry_id": null,
+    "configuration_url": null,
+    "connections": [
+      [
+        "redacted",
+        "redacted"
+      ]
+    ],
+    "created_at": 1700000000,
+    "disabled_by": null,
+    "entry_type": null,
+    "hw_version": "redacted",
+    "id": "dev_sample_4",
+    "identifiers": [
+      [
+        "redacted",
+        "redacted"
+      ]
+    ],
+    "labels": [],
+    "manufacturer": "redacted",
+    "model": "redacted",
+    "model_id": null,
+    "modified_at": 1700000000,
+    "name": "Sample Device 4",
+    "name_by_user": null,
+    "next_name_part": "redacted",
+    "parent_device_id": null,
+    "primary_config_entry": "redacted",
+    "serial_number": null,
+    "sw_version": "redacted",
+    "via_device_id": null
+  },
+  {
+    "area_id": "area_sample",
+    "config_entries": [
+      "redacted"
+    ],
+    "config_entries_subentries": {
+      "redacted_key_1": [
+        null
+      ]
+    },
+    "config_entry_id": "redacted",
+    "config_subentry_id": null,
+    "configuration_url": null,
+    "connections": [
+      [
+        "redacted",
+        "redacted"
+      ]
+    ],
+    "created_at": 1700000000,
+    "disabled_by": null,
+    "entry_type": null,
+    "hw_version": "redacted",
+    "id": "dev_sample_5",
+    "identifiers": [
+      [
+        "redacted",
+        "redacted"
+      ]
+    ],
+    "labels": [],
+    "manufacturer": "redacted",
+    "model": "redacted",
+    "model_id": null,
+    "modified_at": 1700000000,
+    "name": "Sample Device 5",
+    "name_by_user": null,
+    "next_name_part": "redacted",
+    "parent_device_id": null,
+    "primary_config_entry": "redacted",
+    "serial_number": null,
+    "sw_version": "redacted",
+    "via_device_id": null
+  },
+  {
+    "area_id": "area_sample",
+    "config_entries": [
+      "redacted"
+    ],
+    "config_entries_subentries": {
+      "redacted_key_1": [
+        null
+      ]
+    },
+    "config_entry_id": "redacted",
+    "config_subentry_id": null,
+    "configuration_url": null,
+    "connections": [
+      [
+        "redacted",
+        "redacted"
+      ]
+    ],
+    "created_at": 1700000000,
+    "disabled_by": null,
+    "entry_type": null,
+    "hw_version": "redacted",
+    "id": "dev_sample_6",
+    "identifiers": [
+      [
+        "redacted",
+        "redacted"
+      ]
+    ],
+    "labels": [],
+    "manufacturer": "redacted",
+    "model": "redacted",
+    "model_id": null,
+    "modified_at": 1700000000,
+    "name": "Sample Device 6",
+    "name_by_user": null,
+    "next_name_part": "redacted",
+    "parent_device_id": null,
+    "primary_config_entry": "redacted",
+    "serial_number": null,
+    "sw_version": "redacted",
+    "via_device_id": null
+  },
+  {
+    "area_id": "area_sample",
+    "config_entries": [
+      "redacted"
+    ],
+    "config_entries_subentries": {
+      "redacted_key_1": [
+        null
+      ]
+    },
+    "config_entry_id": "redacted",
+    "config_subentry_id": null,
+    "configuration_url": null,
+    "connections": [
+      [
+        "redacted",
+        "redacted"
+      ]
+    ],
+    "created_at": 1700000000,
+    "disabled_by": null,
+    "entry_type": null,
+    "hw_version": "redacted",
+    "id": "dev_sample_7",
+    "identifiers": [
+      [
+        "redacted",
+        "redacted"
+      ]
+    ],
+    "labels": [],
+    "manufacturer": "redacted",
+    "model": "redacted",
+    "model_id": null,
+    "modified_at": 1700000000,
+    "name": "Sample Device 7",
+    "name_by_user": null,
+    "next_name_part": "redacted",
+    "parent_device_id": null,
+    "primary_config_entry": "redacted",
+    "serial_number": null,
+    "sw_version": "redacted",
+    "via_device_id": null
+  },
+  {
+    "area_id": "area_sample",
+    "config_entries": [
+      "redacted"
+    ],
+    "config_entries_subentries": {
+      "redacted_key_1": [
+        null
+      ]
+    },
+    "config_entry_id": "redacted",
+    "config_subentry_id": null,
+    "configuration_url": null,
+    "connections": [
+      [
+        "redacted",
+        "redacted"
+      ]
+    ],
+    "created_at": 1700000000,
+    "disabled_by": null,
+    "entry_type": null,
+    "hw_version": "redacted",
+    "id": "dev_sample_8",
+    "identifiers": [
+      [
+        "redacted",
+        "redacted"
+      ]
+    ],
+    "labels": [],
+    "manufacturer": "redacted",
+    "model": "redacted",
+    "model_id": null,
+    "modified_at": 1700000000,
+    "name": "Sample Device 8",
+    "name_by_user": null,
+    "next_name_part": "redacted",
+    "parent_device_id": null,
+    "primary_config_entry": "redacted",
+    "serial_number": null,
+    "sw_version": "redacted",
+    "via_device_id": null
+  },
+  {
+    "area_id": "area_sample",
+    "config_entries": [
+      "redacted"
+    ],
+    "config_entries_subentries": {
+      "redacted_key_1": [
+        null
+      ]
+    },
+    "config_entry_id": "redacted",
+    "config_subentry_id": null,
+    "configuration_url": null,
+    "connections": [
+      [
+        "redacted",
+        "redacted"
+      ]
+    ],
+    "created_at": 1700000000,
+    "disabled_by": null,
+    "entry_type": null,
+    "hw_version": "redacted",
+    "id": "dev_sample_9",
+    "identifiers": [
+      [
+        "redacted",
+        "redacted"
+      ]
+    ],
+    "labels": [],
+    "manufacturer": "redacted",
+    "model": "redacted",
+    "model_id": null,
+    "modified_at": 1700000000,
+    "name": "Sample Device 9",
+    "name_by_user": "Sample Desk Lamp",
+    "next_name_part": "redacted",
+    "parent_device_id": null,
+    "primary_config_entry": "redacted",
+    "serial_number": null,
+    "sw_version": "redacted",
+    "via_device_id": null
+  }
+]

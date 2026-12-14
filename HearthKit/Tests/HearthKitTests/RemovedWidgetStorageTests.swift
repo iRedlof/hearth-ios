@@ -37,7 +37,8 @@ struct RemovedWidgetStorageTests {
         let doorsOnly = HaConfig(baseUrl: "https://example.com", token: "token", entityId: "",
                                  doorIdsJson: "[\"cover.garage\",\"lock.front\"]", doorsChosen: true,
                                  garageId: "cover.garage")
-        #expect(configuredWidgets(config: doorsOnly, chargePointSignedIn: false) == [.car])
+        // Connected Home Assistant sets up Car and Lights (nothing to pick); doors add nothing.
+        #expect(configuredWidgets(config: doorsOnly, chargePointSignedIn: false) == [.car, .lights])
     }
 
     @Test("A stored small size is not a widget size any more")

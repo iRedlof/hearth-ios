@@ -152,6 +152,15 @@ public struct HaClient: Sendable {
             isAuthorized: isAuthorized, serviceGate: serviceGate)
     }
 
+    /// One service call on several entities: `POST /api/services/{domain}/{service}` with
+    /// `{"entity_id": [...], ...data}` (All lights' All off and brightness).
+    public func callService(domain: String, service: String, entityIds: [String], data: [String: Any] = [:]) async throws {
+        var payload = data
+        payload["entity_id"] = entityIds
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        _ = try await request("POST", "/api/services/\(domain)/\(service)", body)
+    }
+
     public func allStatesJson() async throws -> String { try await request("GET", "/api/states", nil) }
     /// `GET /api/config`: the home's own settings, `location_name` among them.
     public func configJson() async throws -> String { try await request("GET", "/api/config", nil) }
@@ -166,7 +175,9 @@ public struct HaClient: Sendable {
         return try await request("GET", "/api/logbook/\(iso)?entity=\(csv)", nil)
     }
 
-    private func bearer() async throws -> String {
+    /// The bearer for this config: the injected provider, else the long-lived token, else a
+    /// `HaAuth` access token (renewed when near expiry). The REST calls and the websocket share it.
+    public func bearerToken() async throws -> String {
         if let tokenProvider { return try await tokenProvider() }
         return config.token.isEmpty ? try await auth.accessToken(config) : config.token
     }
@@ -187,7 +198,7 @@ public struct HaClient: Sendable {
     func send(_ method: String, _ path: String, _ body: Data?, headers: [String: String] = [:],
               isAuthorized: (@Sendable () -> Bool)? = nil,
               serviceGate: (any HaServiceGate)? = nil) async throws -> (Data, Int) {
-        let token = try await bearer()
+        let token = try await bearerToken()
         guard let url = URL(string: config.baseUrl.trimmedTrailingSlash + path) else { throw HaError("Bad URL") }
         var req = URLRequest(url: url)
         req.httpMethod = method
@@ -210,11 +221,15 @@ public struct HaClient: Sendable {
         }
         let (data, resp) = result
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        if code == 401 {
-            await auth.forget()
-            throw HaError(config.isSignedIn ? "Signed out: sign in again" : "Sign-in rejected: check the token", code: code)
-        }
+        if code == 401 { throw await rejectedSignIn() }
         return (data, code)
+    }
+
+    /// Home Assistant rejected the bearer (REST 401, websocket `auth_invalid`): forget the cached
+    /// access token, then the sign-in copy for this config (signed in, or a long-lived token).
+    public func rejectedSignIn() async -> HaError {
+        await auth.forget()
+        return HaError(config.isSignedIn ? "Signed out: sign in again" : "Sign-in rejected: check the token", code: 401)
     }
 }
 

@@ -95,7 +95,8 @@ public func configuredWidgets(config: HaConfig, chargePointSignedIn: Bool) -> [H
         case .quick:
             return !config.scriptIds.isEmpty
         case .lights:
-            return !config.lightPins.isEmpty
+            // Every light Home Assistant has is drawn; "Always show" pins are retired (ruling R1).
+            return config.carReady
         case .favourites:
             return !config.favouriteIds.isEmpty
         case .activity, .battery:

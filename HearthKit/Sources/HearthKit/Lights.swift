@@ -1,13 +1,16 @@
 import Foundation
 
-/// The lights (a `light.*` entity): on/off, brightness %, since when, and colour. Ported from Android
+/// The lights (a `light.*` entity): on/off, brightness %, since when, colour, its Home Assistant area and
+/// whether it dims (any colour mode besides `onoff`). Ported from Android
 /// `LightsState.kt` (the Android grid-math is replaced by SwiftUI `LazyVGrid`).
 public let LIGHTS_TEMPLATE = """
 {%- set ns = namespace(out=[]) -%}
 {%- for l in states.light -%}
   {%- set ns.out = ns.out + [{'entity_id': l.entity_id, 'state': l.state, 'name': l.name,
       'brightness': l.attributes.brightness | default(none), 'since': l.last_changed.isoformat(),
-      'group': l.attributes.entity_id is defined, 'rgb': l.attributes.rgb_color | default(none)}] -%}
+      'group': l.attributes.entity_id is defined, 'rgb': l.attributes.rgb_color | default(none),
+      'area': area_name(l.entity_id),
+      'dimmable': (l.attributes.supported_color_modes | default([], true) | reject('eq', 'onoff') | list | count) > 0}] -%}
 {%- endfor -%}
 {{ ns.out | tojson }}
 """
@@ -15,9 +18,13 @@ public let LIGHTS_TEMPLATE = """
 public struct Light: Sendable, Equatable {
     public let id: String; public let name: String; public let on: Bool
     public let percent: Int?; public let since: Date?; public let rgb: UInt32?; public let available: Bool
-    public init(id: String, name: String, on: Bool, percent: Int?, since: Date?, rgb: UInt32? = nil, available: Bool = true) {
+    /// The light's Home Assistant area name; nil when it has none (shown under "Other").
+    public let area: String?
+    public let dimmable: Bool
+    public init(id: String, name: String, on: Bool, percent: Int?, since: Date?, rgb: UInt32? = nil, available: Bool = true,
+                area: String? = nil, dimmable: Bool = false) {
         self.id = id; self.name = name; self.on = on; self.percent = percent; self.since = since; self.rgb = rgb
-        self.available = available
+        self.available = available; self.area = area; self.dimmable = dimmable
     }
 }
 
@@ -77,7 +84,8 @@ private func hasSegment(_ s: String) -> Bool {
     lightSegment.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
 }
 
-/// Parse `LIGHTS_TEMPLATE`'s reply: omit groups/LED segments, retain unavailable lights.
+/// Parse `LIGHTS_TEMPLATE`'s reply: omit groups/LED segments, retain unavailable lights. A reply from the
+/// older template (no `area`/`dimmable`) still parses: no area, not dimmable.
 public func lightsFromTemplate(_ json: String) -> [Light] {
     guard let data = json.data(using: .utf8),
           let arr = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return [] }
@@ -98,6 +106,8 @@ public func lightsFromTemplate(_ json: String) -> [Light] {
                          $0.isFinite && (0...255).contains($0) ? Int(($0 / 255.0 * 100).rounded()) : nil
                      } : nil,
                      since: parseOffsetDateTime(o["since"] as? String), rgb: rgb,
-                     available: ["on", "off"].contains(state))
+                     available: ["on", "off"].contains(state),
+                     area: (o["area"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                     dimmable: o["dimmable"] as? Bool ?? false)
     }
 }

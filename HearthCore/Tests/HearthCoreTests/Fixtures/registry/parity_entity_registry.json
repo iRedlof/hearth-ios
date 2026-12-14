@@ -1,0 +1,512 @@
+[
+    {
+      "entity_id": "light.kitchen_island",
+      "device_id": "dev_kitchen_island",
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": true,
+      "name": null,
+      "original_name": null
+    },
+    {
+      "entity_id": "light.kitchen_ceiling",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Kitchen Ceiling"
+    },
+    {
+      "entity_id": "light.pendant_lights",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Pendant Lights"
+    },
+    {
+      "entity_id": "light.under_cabinet_strip_left",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Under-Cabinet Strip Left"
+    },
+    {
+      "entity_id": "light.under_cabinet_strip_right",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Under-Cabinet Strip Right"
+    },
+    {
+      "entity_id": "light.pantry_light",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Pantry Light"
+    },
+    {
+      "entity_id": "light.coffee_plug_led",
+      "device_id": "dev_coffee_plug",
+      "entity_category": "config",
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": true,
+      "name": null,
+      "original_name": "LED"
+    },
+    {
+      "entity_id": "light.floor_lamp",
+      "device_id": "dev_floor_lamp",
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": true,
+      "name": null,
+      "original_name": null
+    },
+    {
+      "entity_id": "light.living_ceiling",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Living Ceiling"
+    },
+    {
+      "entity_id": "light.bookshelf_accent_lights",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Bookshelf Accent Lights"
+    },
+    {
+      "entity_id": "light.sofa_lamp",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Sofa Lamp"
+    },
+    {
+      "entity_id": "light.living_tv_backlight",
+      "device_id": "dev_living_tv",
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": true,
+      "name": null,
+      "original_name": "Backlight"
+    },
+    {
+      "entity_id": "light.corner_uplight",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Corner Uplight"
+    },
+    {
+      "entity_id": "light.fireplace_sconces",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Fireplace Sconces"
+    },
+    {
+      "entity_id": "light.dining_chandelier",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Dining Chandelier"
+    },
+    {
+      "entity_id": "light.buffet_lamps",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Buffet Lamps"
+    },
+    {
+      "entity_id": "light.dining_wall_sconces",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Dining Wall Sconces"
+    },
+    {
+      "entity_id": "light.window_candles",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Window Candles"
+    },
+    {
+      "entity_id": "light.desk_lamp",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Desk Lamp"
+    },
+    {
+      "entity_id": "light.office_ceiling",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Office Ceiling"
+    },
+    {
+      "entity_id": "light.monitor_light_bar",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Monitor Light Bar"
+    },
+    {
+      "entity_id": "light.reading_lamp",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Reading Lamp"
+    },
+    {
+      "entity_id": "light.office_printer_status",
+      "device_id": "dev_office_printer",
+      "entity_category": "diagnostic",
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": true,
+      "name": null,
+      "original_name": "Status"
+    },
+    {
+      "entity_id": "light.bedroom_ceiling",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Bedroom Ceiling"
+    },
+    {
+      "entity_id": "light.left_bedside_lamp",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Left Bedside Lamp"
+    },
+    {
+      "entity_id": "light.right_bedside_lamp",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Right Bedside Lamp"
+    },
+    {
+      "entity_id": "light.primary_bedroom_reading_nook_lamp",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Primary Bedroom Reading Nook Lamp"
+    },
+    {
+      "entity_id": "light.closet_light",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Closet Light"
+    },
+    {
+      "entity_id": "light.bedroom_speaker_ring",
+      "device_id": "dev_bedroom_speaker",
+      "entity_category": null,
+      "hidden_by": "user",
+      "disabled_by": null,
+      "has_entity_name": true,
+      "name": null,
+      "original_name": "Ring"
+    },
+    {
+      "entity_id": "light.hall_ceiling",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Hall Ceiling"
+    },
+    {
+      "entity_id": "light.stair_lights",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Stair Lights"
+    },
+    {
+      "entity_id": "light.night_light",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Night Light"
+    },
+    {
+      "entity_id": "light.hall_thermostat_screen",
+      "device_id": "dev_hall_thermostat",
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": true,
+      "name": null,
+      "original_name": "Screen"
+    },
+    {
+      "entity_id": "light.porch_light",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Porch Light"
+    },
+    {
+      "entity_id": "light.front_door_sconces",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Front Door Sconces"
+    },
+    {
+      "entity_id": "light.string_lights",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "String Lights"
+    },
+    {
+      "entity_id": "light.path_lights",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Path Lights"
+    },
+    {
+      "entity_id": "light.garage_ceiling",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Garage Ceiling"
+    },
+    {
+      "entity_id": "light.workbench_strip",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Workbench Strip"
+    },
+    {
+      "entity_id": "light.driveway_floodlight",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Driveway Floodlight"
+    },
+    {
+      "entity_id": "light.garage_router_status_led",
+      "device_id": "dev_garage_router",
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": true,
+      "name": null,
+      "original_name": "Status LED"
+    },
+    {
+      "entity_id": "switch.coffee_plug",
+      "device_id": "dev_coffee_plug",
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": true,
+      "name": null,
+      "original_name": null
+    },
+    {
+      "entity_id": "sensor.coffee_plug_power",
+      "device_id": "dev_coffee_plug",
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": true,
+      "name": null,
+      "original_name": "Power"
+    },
+    {
+      "entity_id": "media_player.living_tv",
+      "device_id": "dev_living_tv",
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": true,
+      "name": null,
+      "original_name": null
+    },
+    {
+      "entity_id": "sensor.office_printer",
+      "device_id": "dev_office_printer",
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": true,
+      "name": null,
+      "original_name": null
+    },
+    {
+      "entity_id": "media_player.bedroom_speaker",
+      "device_id": "dev_bedroom_speaker",
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": true,
+      "name": null,
+      "original_name": null
+    },
+    {
+      "entity_id": "climate.hall_thermostat",
+      "device_id": "dev_hall_thermostat",
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": true,
+      "name": null,
+      "original_name": null
+    },
+    {
+      "entity_id": "sensor.garage_router_uptime",
+      "device_id": "dev_garage_router",
+      "entity_category": "diagnostic",
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": true,
+      "name": null,
+      "original_name": "Uptime"
+    },
+    {
+      "entity_id": "switch.garage_router_guest_wifi",
+      "device_id": "dev_garage_router",
+      "entity_category": "config",
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": true,
+      "name": null,
+      "original_name": "Guest Wi-Fi"
+    },
+    {
+      "entity_id": "sensor.kitchen_island_signal",
+      "device_id": "dev_kitchen_island",
+      "entity_category": "diagnostic",
+      "hidden_by": null,
+      "disabled_by": null,
+      "has_entity_name": true,
+      "name": null,
+      "original_name": "Signal"
+    },
+    {
+      "entity_id": "light.porch_motion_led",
+      "device_id": null,
+      "entity_category": null,
+      "hidden_by": null,
+      "disabled_by": "integration",
+      "has_entity_name": false,
+      "name": null,
+      "original_name": "Porch Motion LED"
+    }
+  ]

@@ -81,6 +81,44 @@ enum TileParityInputs {
         }
     }
 
+    /// The paged Lights widget on the 41-light parity fixture (`LightsParityFixture`, Appendix A) with
+    /// scenario A's six suggested lights hidden: page 1, page 2, and every light off (the three that
+    /// stopped reporting stay unavailable). Android draws the same three states. `parity41-pending`
+    /// is page 1 with two taps waiting on Home Assistant ("Turning on…", "Turning off…"; iOS only).
+    static let pagedLightStates = ["parity41", "parity41-p2", "parity41-alloff", "parity41-pending"]
+    /// `parity41-pending`'s taps: Bedroom Ceiling (off) being turned on, Desk Lamp (on) being turned off.
+    static let parityPendingTaps: [String: LightPending] = [
+        "light.bedroom_ceiling": LightPending(turnOn: true, at: parityNow),
+        "light.desk_lamp": LightPending(turnOn: false, at: parityNow),
+    ]
+    /// Scenario A's first suggester pass (Appendix B.3).
+    static let parityHiddenLights: Set<String> = Set([
+        "coffee_plug_led", "living_tv_backlight", "office_printer_status",
+        "bedroom_speaker_ring", "hall_thermostat_screen", "garage_router_status_led",
+    ].map { "light.\($0)" })
+    /// The fixture's `now` (2026-12-13T10:00:00-08:00).
+    private static let parityNow = Date(timeIntervalSince1970: 1_797_184_800)
+
+    static func pagedLights(_ state: String)
+        -> (snap: LightsSnapshot, hidden: Set<String>, page: Int, pending: [String: LightPending], now: Date) {
+        precondition(pagedLightStates.contains(state))
+        let template = try! LightsParityFixture.templateJSON()
+        let json = state == "parity41-alloff" ? allOff(template) : template
+        let snap = mapLightsSnapshot(base, reply: .success(json), now: parityNow)
+        let pending = state == "parity41-pending" ? parityPendingTaps : [:]
+        return (snap, parityHiddenLights, state == "parity41-p2" ? 1 : 0, pending, parityNow)
+    }
+
+    /// The template rows with every light that is on turned off.
+    private static func allOff(_ template: String) -> String {
+        let rows = try! JSONSerialization.jsonObject(with: Data(template.utf8)) as! [[String: Any]]
+        let off = rows.map { row -> [String: Any] in
+            guard row["state"] as? String == "on" else { return row }
+            return row.merging(["state": "off", "brightness": NSNull()]) { _, new in new }
+        }
+        return String(data: try! JSONSerialization.data(withJSONObject: off), encoding: .utf8)!
+    }
+
     /// Quick actions fixtures: four actions (calm), every other one unavailable, six ("+2 more"),
     /// long names, not set up, and unreachable with every action kept as Unavailable.
     static let quickStates = ["ready", "unavailable", "overflow", "long_names", "setup", "failed"]

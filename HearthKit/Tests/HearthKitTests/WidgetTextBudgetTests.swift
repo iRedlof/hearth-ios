@@ -21,6 +21,12 @@ struct WidgetTextBudgetTests {
         #expect(panelRowTextCount(items: items, size: size) <= Self.budget)
     }
 
+    @Test("Paged Lights draws one fixed layout", arguments: [PanelSize.medium, .large])
+    func pagedTiles(size: PanelSize) {
+        #expect(panelPagedTileTextCount(size: size) == (size == .large ? 24 : 16))
+        #expect(panelPagedTileTextCount(size: size) <= Self.budget)
+    }
+
     @Test("The count follows the layouts offered: more choices, more texts")
     func countFollowsChoices() {
         #expect(panelTileTextCount(items: 41, size: .large) > panelTileTextCount(items: 41, size: .medium))

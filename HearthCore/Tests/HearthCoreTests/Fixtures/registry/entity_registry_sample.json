@@ -1,0 +1,197 @@
+{
+  "entities": [
+    {
+      "di": "dev_sample_1",
+      "ec": 0,
+      "ei": "light.sample_1",
+      "en": "Sample Lamp 1",
+      "lb": [],
+      "np": "Sample Part 1",
+      "pl": "sample_platform",
+      "tk": "sample_key"
+    },
+    {
+      "di": "dev_sample_2",
+      "ec": 1,
+      "ei": "sensor.sample_2",
+      "en": "Sample Entity 2",
+      "hn": true,
+      "lb": [],
+      "np": "Sample Part 2",
+      "pl": "sample_platform",
+      "tk": "sample_key"
+    },
+    {
+      "di": "dev_sample_3",
+      "ei": "switch.sample_3",
+      "hb": true,
+      "hn": true,
+      "ic": "mdi:lightbulb",
+      "lb": [],
+      "np": "Sample Part 3",
+      "pl": "sample_platform"
+    },
+    {
+      "di": "dev_sample_4",
+      "ei": "light.sample_4",
+      "hn": true,
+      "ic": "mdi:lightbulb",
+      "lb": [],
+      "np": "Sample Part 4",
+      "pl": "sample_platform"
+    },
+    {
+      "di": "dev_sample_5",
+      "ei": "light.sample_5",
+      "hn": true,
+      "ic": "mdi:lightbulb",
+      "lb": [],
+      "np": "Sample Part 5",
+      "pl": "sample_platform"
+    },
+    {
+      "di": "dev_sample_6",
+      "ei": "light.sample_6",
+      "hn": true,
+      "ic": "mdi:lightbulb",
+      "lb": [],
+      "np": "Sample Part 6",
+      "pl": "sample_platform"
+    },
+    {
+      "di": "dev_sample_7",
+      "ei": "light.sample_7",
+      "hn": true,
+      "ic": "mdi:lightbulb",
+      "lb": [],
+      "np": "Sample Part 7",
+      "pl": "sample_platform"
+    },
+    {
+      "di": "dev_sample_8",
+      "ei": "light.sample_8",
+      "hn": true,
+      "ic": "mdi:lightbulb",
+      "lb": [],
+      "np": "Sample Part 8",
+      "pl": "sample_platform"
+    },
+    {
+      "ei": "light.sample_9",
+      "en": "Sample Lamp 9",
+      "lb": [],
+      "pl": "sample_platform",
+      "tk": "sample_key"
+    },
+    {
+      "ei": "light.sample_10",
+      "en": "Sample Lamp 10",
+      "lb": [],
+      "pl": "sample_platform",
+      "tk": "sample_key"
+    },
+    {
+      "di": "dev_sample_2",
+      "ec": 1,
+      "ei": "sensor.sample_11",
+      "en": "Sample Entity 11",
+      "hn": true,
+      "lb": [],
+      "np": "Sample Part 11",
+      "pl": "sample_platform",
+      "tk": "sample_key"
+    },
+    {
+      "di": "dev_sample_2",
+      "dp": 2,
+      "ec": 1,
+      "ei": "sensor.sample_12",
+      "en": "Sample Entity 12",
+      "hn": true,
+      "lb": [],
+      "np": "Sample Part 12",
+      "pl": "sample_platform",
+      "tk": "sample_key"
+    },
+    {
+      "di": "dev_sample_3",
+      "ec": 0,
+      "ei": "switch.sample_13",
+      "en": "Sample Entity 13",
+      "hn": true,
+      "lb": [],
+      "np": "Sample Part 13",
+      "pl": "sample_platform",
+      "tk": "sample_key"
+    },
+    {
+      "di": "dev_sample_7",
+      "ei": "switch.sample_14",
+      "hb": true,
+      "hn": true,
+      "ic": "mdi:lightbulb",
+      "lb": [],
+      "np": "Sample Part 14",
+      "pl": "sample_platform"
+    },
+    {
+      "di": "dev_sample_7",
+      "ec": 0,
+      "ei": "switch.sample_15",
+      "en": "Sample Entity 15",
+      "hn": true,
+      "lb": [],
+      "np": "Sample Part 15",
+      "pl": "sample_platform",
+      "tk": "sample_key"
+    },
+    {
+      "di": "dev_sample_4",
+      "ec": 0,
+      "ei": "switch.sample_16",
+      "en": "Sample Entity 16",
+      "hn": true,
+      "lb": [],
+      "np": "Sample Part 16",
+      "pl": "sample_platform",
+      "tk": "sample_key"
+    },
+    {
+      "di": "dev_sample_5",
+      "ec": 0,
+      "ei": "switch.sample_17",
+      "en": "Sample Entity 17",
+      "hn": true,
+      "lb": [],
+      "np": "Sample Part 17",
+      "pl": "sample_platform",
+      "tk": "sample_key"
+    },
+    {
+      "di": "dev_sample_9",
+      "ei": "light.sample_18",
+      "en": "Sample Lamp 18",
+      "hn": true,
+      "ic": "mdi:lightbulb",
+      "lb": [],
+      "np": "Sample Part 18",
+      "pl": "sample_platform"
+    },
+    {
+      "ei": "person.sample_19",
+      "en": "Sample Entity 19",
+      "lb": [],
+      "pl": "sample_platform"
+    },
+    {
+      "ei": "sensor.sample_20",
+      "en": "Sample Entity 20",
+      "lb": [],
+      "pl": "sample_platform"
+    }
+  ],
+  "entity_categories": {
+    "0": "config",
+    "1": "diagnostic"
+  }
+}

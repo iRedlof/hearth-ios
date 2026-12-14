@@ -103,6 +103,9 @@ protocol SettingsRuntime: AnyObject {
     var brainProbeNeeded: Bool { get }
     /// How long the ChargePoint page waits for that probe.
     var brainProbeLimit: Duration { get }
+    /// The Hidden lights page's read: the lights and a suggestion pass (`HiddenLightsRefresher`).
+    /// Fixtures keep the default, which reads and records nothing.
+    func loadHiddenLights() async -> HiddenLightsLoad
 }
 
 extension SettingsRuntime {
@@ -112,6 +115,7 @@ extension SettingsRuntime {
     func loadLiveCp() async -> CpSnapshot { await CpLiveSnapshot.fetch() }
     var brainProbeNeeded: Bool { false }
     var brainProbeLimit: Duration { CpSettingsLoad.probeLimit }
+    func loadHiddenLights() async -> HiddenLightsLoad { .empty }
 }
 
 /// A fixture installs a recorder here before its Settings tree exists. Live adapter entry points
@@ -268,6 +272,11 @@ final class LiveSettingsRuntime: SettingsRuntime {
     func readBrainStatus() async -> CpBrainStatus? {
         SettingsEffectAudit.reached("transport")
         return await CpBrainModeCache.readStatus()
+    }
+
+    func loadHiddenLights() async -> HiddenLightsLoad {
+        SettingsEffectAudit.reached("transport")
+        return await HiddenLightsRefresher.refresh(needsReasons: true)
     }
 
     func refreshWidgets(kinds: Set<String>) {

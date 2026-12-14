@@ -81,6 +81,15 @@ public enum PanelTextBudget {
     public static let moreLine = 1
     /// Activity offers each row count with and without who did it.
     public static let rowVariants = 2
+    /// The paged Lights header: its title, the "3 on" pill, "of 35" (or "All off · 35"), and the
+    /// "No lights to show" line.
+    public static let pagedHeader = 4
+}
+
+/// Text views the paged Lights widget builds at `size`: one fixed page of tiles under its header,
+/// with no layouts offered to `ViewThatFits`.
+public func panelPagedTileTextCount(size: PanelSize) -> Int {
+    lightsPageSize(size) * PanelTextBudget.textsPerTile + PanelTextBudget.pagedHeader
 }
 
 /// Text views a tile grid of `items` builds at `size`.

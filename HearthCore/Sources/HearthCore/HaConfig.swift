@@ -26,13 +26,15 @@ public struct HaConfig: Sendable, Equatable, Codable {
     /// supply it (`garageSelectedID`), else the only garage Home Assistant offers is saved
     /// (`garageAutoSelection`); empty: None was chosen, and stays None.
     public var garageId: String?
+    /// Per-light hidden decisions, id → `LightVisibility` raw value (see `lightVisibility`).
+    public var hiddenLightsJson: String
 
     public init(baseUrl: String, token: String, entityId: String, refreshToken: String = "",
                 lockId: String = "", lockName: String = "", confirmWith: String = CONFIRM_BIOMETRIC,
                 climateId: String = "", comfortId: String = "", resumeId: String = "",
                 sensorsJson: String = "[]", doorIdsJson: String = "[]", scriptIdsJson: String = "[]",
                 lightPinsJson: String = "[]", favouriteIdsJson: String = "[]", doorsChosen: Bool = false,
-                garageId: String? = nil) {
+                garageId: String? = nil, hiddenLightsJson: String = "{}") {
         self.baseUrl = baseUrl; self.token = token; self.entityId = entityId; self.refreshToken = refreshToken
         self.lockId = lockId; self.lockName = lockName; self.confirmWith = confirmWith
         self.climateId = climateId; self.comfortId = comfortId; self.resumeId = resumeId
@@ -40,11 +42,13 @@ public struct HaConfig: Sendable, Equatable, Codable {
         self.lightPinsJson = lightPinsJson; self.favouriteIdsJson = favouriteIdsJson
         self.doorsChosen = doorsChosen
         self.garageId = garageId
+        self.hiddenLightsJson = hiddenLightsJson
     }
 
     private enum CodingKeys: String, CodingKey {
         case baseUrl, token, entityId, refreshToken, lockId, lockName, confirmWith, climateId, comfortId, resumeId
         case sensorsJson, doorIdsJson, scriptIdsJson, lightPinsJson, favouriteIdsJson, doorsChosen, garageId
+        case hiddenLightsJson
     }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -64,7 +68,8 @@ public struct HaConfig: Sendable, Equatable, Codable {
             lightPinsJson: try values.decodeIfPresent(String.self, forKey: .lightPinsJson) ?? "[]",
             favouriteIdsJson: try values.decodeIfPresent(String.self, forKey: .favouriteIdsJson) ?? "[]",
             doorsChosen: try values.decodeIfPresent(Bool.self, forKey: .doorsChosen) ?? false,
-            garageId: try values.decodeIfPresent(String.self, forKey: .garageId))
+            garageId: try values.decodeIfPresent(String.self, forKey: .garageId),
+            hiddenLightsJson: try values.decodeIfPresent(String.self, forKey: .hiddenLightsJson) ?? "{}")
     }
 
     public var isSignedIn: Bool { !refreshToken.isEmpty }

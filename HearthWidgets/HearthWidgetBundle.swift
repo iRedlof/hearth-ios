@@ -114,23 +114,57 @@ struct ActivityWidget: Widget {
 
 // MARK: - Lights
 
-struct LightsEntry: TimelineEntry { let date: Date; let snap: LightsSnapshot }
+struct LightsEntry: TimelineEntry { let date: Date; let panel: LightsPagedPanel }
 
+/// One page of lights for the widget's family: the lights Home Assistant reported, less the hidden
+/// ones, with the taps still pending and the page stored for this family (`LightsPageStore`). A
+/// timeline stores the page it resolved and drops the pending taps it found confirmed or expired.
 struct LightsProvider: TimelineProvider {
-    func placeholder(in context: Context) -> LightsEntry { LightsEntry(date: .now, snap: .sample) }
+    /// How often the widget re-reads Home Assistant when no tap is pending.
+    private static let reloadInterval: TimeInterval = 15 * 60
+
+    func placeholder(in context: Context) -> LightsEntry { Self.sample(Self.size(context.family)) }
     func getSnapshot(in context: Context, completion: @escaping (LightsEntry) -> Void) {
-        if context.isPreview { completion(LightsEntry(date: .now, snap: .sample)); return }
+        let size = Self.size(context.family)
+        if context.isPreview { completion(Self.sample(size)); return }
         nonisolated(unsafe) let completion = completion
-        Task { completion(LightsEntry(date: .now, snap: await Self.fetch())) }
+        Task { completion(await Self.render(size: size, now: .now, persists: false).entry) }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<LightsEntry>) -> Void) {
+        let size = Self.size(context.family)
         nonisolated(unsafe) let completion = completion
         Task {
-            let snap = await LightsProvider.fetch()
-            completion(Timeline(entries: [LightsEntry(date: .now, snap: snap)],
-                                policy: .after(Date().addingTimeInterval(15 * 60))))
+            let now = Date.now
+            let (entry, remaining) = await Self.render(size: size, now: now, persists: true)
+            let next = lightsNextReload(remaining: remaining, now: now) ?? now.addingTimeInterval(Self.reloadInterval)
+            completion(Timeline(entries: [entry], policy: .after(next)))
         }
     }
+
+    private static func size(_ family: WidgetFamily) -> PanelSize { family == .systemLarge ? .large : .medium }
+
+    private static func sample(_ size: PanelSize) -> LightsEntry {
+        let panel = lightsPagedPanel(.sample, hidden: [], pending: [:], stored: nil, size: size, now: .now).panel
+        return LightsEntry(date: .now, panel: panel)
+    }
+
+    private static func render(size: PanelSize, now: Date, persists: Bool)
+        async -> (entry: LightsEntry, remaining: [String: LightPending]) {
+        let snap = await fetch()
+        let pending = LightsPendingStore.load()
+        let stored = LightsPageStore.load(kind: LightsPageStore.widgetKind, size: size)
+        let result = lightsPagedPanel(snap, hidden: HaConfigStore.load()?.hiddenLightIds ?? [], pending: pending,
+                                      stored: stored, size: size, now: now)
+        // Nothing read yet (a fixture capture's stand-in): the stored page and taps stay as they are.
+        if persists && snap.state != .loading {
+            if result.page != stored {
+                LightsPageStore.save(result.page, kind: LightsPageStore.widgetKind, size: size)
+            }
+            LightsPendingStore.drop(Set(pending.keys).subtracting(result.remaining.keys), evaluated: pending)
+        }
+        return (LightsEntry(date: now, panel: result.panel), result.remaining)
+    }
+
     private static func fetch() async -> LightsSnapshot {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "lights") != nil { return .loading }
@@ -141,13 +175,13 @@ struct LightsProvider: TimelineProvider {
 
 struct LightsWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "com.rohit.hearth.lights", provider: LightsProvider()) { entry in
+        StaticConfiguration(kind: LightsPageStore.widgetKind, provider: LightsProvider()) { entry in
             CardStyledContent(beacon: .lights) {
-                ParityWidgetContent(prefix: "lights") { LightsPanelView(entry.snap) }
+                ParityWidgetContent(prefix: "lights") { LightsPanelView(entry.panel) }
             }
         }
         .configurationDisplayName("Lights")
-        .description("How many lights are on, and four to switch.")
+        .description("Your lights, on first. Tap to switch, page with the arrows.")
         .supportedFamilies(WidgetPreviewKind.lights.widgetKitFamilies)
         .contentMarginsDisabled()
     }

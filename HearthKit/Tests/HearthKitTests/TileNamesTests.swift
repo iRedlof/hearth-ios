@@ -133,8 +133,10 @@ struct TileNamesTests {
         let list = [Light(id: "light.fixture_1", name: "Lamp", on: true, percent: 80, since: nil),
                     Light(id: "light.fixture_2", name: "lamp", on: false, percent: nil, since: nil),
                     Light(id: "light.kitchen", name: "light.kitchen", on: false, percent: nil, since: nil)]
-        let snap = LightsSnapshot(summary: lightsSummary(list, now: now, pinned: []), checkedAt: "10:00 AM", state: .ready)
-        let tiles = Dictionary(uniqueKeysWithValues: lightsPanel(snap).tiles.map { ($0.id, $0) })
+        let snap = LightsSnapshot(summary: lightsSummary(list, now: now, pinned: []), checkedAt: "10:00 AM", state: .ready,
+                                  lights: list)
+        let panel = lightsPagedPanel(snap, hidden: [], pending: [:], stored: nil, size: .large, now: now).panel
+        let tiles = Dictionary(uniqueKeysWithValues: panel.tiles.map { ($0.id, $0) })
         #expect(tiles["light.kitchen"]?.name == "Kitchen")
         #expect(tiles["light.kitchen"]?.tieBreaker == nil)
         #expect(tiles["light.fixture_1"]?.tieBreaker == "Fixture 1")
