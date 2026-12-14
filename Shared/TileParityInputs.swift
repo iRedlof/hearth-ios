@@ -83,8 +83,14 @@ enum TileParityInputs {
 
     /// The paged Lights widget on the 41-light parity fixture (`LightsParityFixture`, Appendix A) with
     /// scenario A's six suggested lights hidden: page 1, page 2, and every light off (the three that
-    /// stopped reporting stay unavailable). Android draws the same three states.
-    static let pagedLightStates = ["parity41", "parity41-p2", "parity41-alloff"]
+    /// stopped reporting stay unavailable). Android draws the same three states. `parity41-pending`
+    /// is page 1 with two taps waiting on Home Assistant ("Turning on…", "Turning off…"; iOS only).
+    static let pagedLightStates = ["parity41", "parity41-p2", "parity41-alloff", "parity41-pending"]
+    /// `parity41-pending`'s taps: Bedroom Ceiling (off) being turned on, Desk Lamp (on) being turned off.
+    static let parityPendingTaps: [String: LightPending] = [
+        "light.bedroom_ceiling": LightPending(turnOn: true, at: parityNow),
+        "light.desk_lamp": LightPending(turnOn: false, at: parityNow),
+    ]
     /// Scenario A's first suggester pass (Appendix B.3).
     static let parityHiddenLights: Set<String> = Set([
         "coffee_plug_led", "living_tv_backlight", "office_printer_status",
@@ -93,12 +99,14 @@ enum TileParityInputs {
     /// The fixture's `now` (2026-12-13T10:00:00-08:00).
     private static let parityNow = Date(timeIntervalSince1970: 1_797_184_800)
 
-    static func pagedLights(_ state: String) -> (snap: LightsSnapshot, hidden: Set<String>, page: Int) {
+    static func pagedLights(_ state: String)
+        -> (snap: LightsSnapshot, hidden: Set<String>, page: Int, pending: [String: LightPending], now: Date) {
         precondition(pagedLightStates.contains(state))
         let template = try! LightsParityFixture.templateJSON()
         let json = state == "parity41-alloff" ? allOff(template) : template
         let snap = mapLightsSnapshot(base, reply: .success(json), now: parityNow)
-        return (snap, parityHiddenLights, state == "parity41-p2" ? 1 : 0)
+        let pending = state == "parity41-pending" ? parityPendingTaps : [:]
+        return (snap, parityHiddenLights, state == "parity41-p2" ? 1 : 0, pending, parityNow)
     }
 
     /// The template rows with every light that is on turned off.
