@@ -116,6 +116,20 @@ final class LightsVerifyTests: XCTestCase {
         let bar = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Brightness'")).firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 10), "a brightness bar shows")
         Render.settle(1.5)
+        // Control: the same swipe from a row's name, off the bar, must scroll; then back down.
+        let controlStart = bar.frame.minY
+        let name = app.staticTexts["Pantry Light"]
+        if name.exists {
+            let from = name.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -260)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+            Render.settle(1.5)
+            NSLog("[LightsVerify] control swipe off the bar: bar y %.0f -> %.0f", controlStart, bar.frame.minY)
+            let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3))
+            edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: 0, dy: 260)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+            Render.settle(1.5)
+        }
         let before = (y: bar.frame.minY, value: bar.value as? String ?? "")
         let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -260)),
