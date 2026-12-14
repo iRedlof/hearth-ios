@@ -37,3 +37,12 @@ public func applyLightPending(_ lights: [Light], pending: [String: LightPending]
 public func lightsNextReload(remaining: [String: LightPending], now: Date) -> Date? {
     remaining.isEmpty ? nil : now.addingTimeInterval(lightsPendingReloadDelay)
 }
+
+/// The pending record after a render drops `ids`, the taps it found confirmed or expired. `current`
+/// is the record read again just before writing; an entry is dropped only while it is still the one
+/// the render evaluated (`evaluated`), so a tap recorded while the widget was drawing (a light tapped
+/// again, or tapped for the first time) is never lost.
+public func lightsPendingAfterDrop(current: [String: LightPending], ids: Set<String>,
+                                   evaluated: [String: LightPending]) -> [String: LightPending] {
+    current.filter { id, entry in !(ids.contains(id) && evaluated[id] == entry) }
+}

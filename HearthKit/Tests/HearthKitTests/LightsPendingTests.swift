@@ -95,4 +95,34 @@ struct LightsPendingTests {
         let data = try JSONEncoder().encode(all)
         #expect(try JSONDecoder().decode([String: LightPending].self, from: data) == all)
     }
+
+    // MARK: The widget's cleanup (LightsPendingStore.drop)
+
+    private let renderRead = Date(timeIntervalSince1970: 1_000)
+
+    @Test("A light tapped again while the widget drew keeps its new tap")
+    func reSetMidRenderSurvives() {
+        let evaluated = ["light.a": LightPending(turnOn: true, at: renderRead.addingTimeInterval(-30))]
+        let retapped = LightPending(turnOn: false, at: renderRead.addingTimeInterval(1))
+        let kept = lightsPendingAfterDrop(current: ["light.a": retapped], ids: ["light.a"], evaluated: evaluated)
+        #expect(kept == ["light.a": retapped])
+    }
+
+    @Test("An expired tap nobody touched since the render read it is dropped")
+    func untouchedExpiredIsDropped() {
+        let stale = LightPending(turnOn: true, at: renderRead.addingTimeInterval(-30))
+        let live = LightPending(turnOn: false, at: renderRead.addingTimeInterval(-1))
+        let current = ["light.a": stale, "light.b": live]
+        let kept = lightsPendingAfterDrop(current: current, ids: ["light.a"], evaluated: current)
+        #expect(kept == ["light.b": live])
+    }
+
+    @Test("A light first tapped while the widget drew keeps its tap")
+    func addedMidRenderSurvives() {
+        let stale = LightPending(turnOn: true, at: renderRead.addingTimeInterval(-30))
+        let added = LightPending(turnOn: true, at: renderRead.addingTimeInterval(1))
+        let kept = lightsPendingAfterDrop(current: ["light.a": stale, "light.new": added], ids: ["light.a"],
+                                          evaluated: ["light.a": stale])
+        #expect(kept == ["light.new": added])
+    }
 }

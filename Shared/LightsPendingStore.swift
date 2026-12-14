@@ -28,13 +28,12 @@ enum LightsPendingStore {
         replace(all)
     }
 
-    /// Drops `ids`, the entries a render found confirmed or expired. The record is read again first,
-    /// and an entry that is no longer the one the render saw in `evaluated` stays: a tap recorded
-    /// while the widget was drawing is never lost.
+    /// Drops `ids`, the entries a render found confirmed or expired: the record is read again first
+    /// and the rule is `lightsPendingAfterDrop` (a tap recorded mid-render stays).
     static func drop(_ ids: Set<String>, evaluated: [String: LightPending]) {
         guard !ids.isEmpty else { return }
         let current = load()
-        let kept = current.filter { id, entry in !(ids.contains(id) && evaluated[id] == entry) }
+        let kept = lightsPendingAfterDrop(current: current, ids: ids, evaluated: evaluated)
         guard kept != current else { return }
         replace(kept)
     }
