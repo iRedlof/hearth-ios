@@ -166,7 +166,9 @@ public struct HaClient: Sendable {
         return try await request("GET", "/api/logbook/\(iso)?entity=\(csv)", nil)
     }
 
-    private func bearer() async throws -> String {
+    /// The bearer for this config: the injected provider, else the long-lived token, else a
+    /// `HaAuth` access token (renewed when near expiry). The REST calls and the websocket share it.
+    public func bearerToken() async throws -> String {
         if let tokenProvider { return try await tokenProvider() }
         return config.token.isEmpty ? try await auth.accessToken(config) : config.token
     }
@@ -187,7 +189,7 @@ public struct HaClient: Sendable {
     func send(_ method: String, _ path: String, _ body: Data?, headers: [String: String] = [:],
               isAuthorized: (@Sendable () -> Bool)? = nil,
               serviceGate: (any HaServiceGate)? = nil) async throws -> (Data, Int) {
-        let token = try await bearer()
+        let token = try await bearerToken()
         guard let url = URL(string: config.baseUrl.trimmedTrailingSlash + path) else { throw HaError("Bad URL") }
         var req = URLRequest(url: url)
         req.httpMethod = method
