@@ -105,6 +105,44 @@ final class LightsVerifyTests: XCTestCase {
         logPagers("after previous")
     }
 
+    // MARK: - Fixture: the brightness bar and the page's scroll (ruling P26)
+
+    /// On the All lights fixture (no Home Assistant): a vertical swipe that starts on a brightness
+    /// bar scrolls the page and sends no level; a sideways drag on the bar moves it.
+    func testFixtureBarScrollsVerticallyAndAdjustsSideways() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-allLightsFixture", "scrolled", "-renderColorScheme", "light"]
+        app.launch()
+        let bar = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Brightness'")).firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), "a brightness bar shows")
+        Render.settle(1.5)
+        let before = (y: bar.frame.minY, value: bar.value as? String ?? "")
+        let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -260)),
+                    withVelocity: .slow, thenHoldForDuration: 0.2)
+        Render.settle(1.5)
+        let moved = bar.exists ? bar.frame.minY : -.infinity
+        NSLog("[LightsVerify] vertical swipe on bar: y %.0f -> %.0f, value %@ -> %@", before.y, moved, before.value,
+              bar.value as? String ?? "gone")
+        XCTAssertLessThan(moved, before.y - 100, "the page scrolled")
+        XCTAssertEqual(bar.value as? String, before.value, "the vertical swipe sent no level")
+        Render.shot("fixture-bar-after-vertical", group: group, reached: "vertical swipe on bar", shows: "page scrolled",
+                    source: "fixture")
+        let target = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Brightness'")).firstMatch
+        XCTAssertTrue(target.isHittable, "a bar is on screen to drag")
+        let from = target.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        let to = target.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        let valueBefore = target.value as? String ?? ""
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.2)
+        Render.settle(2.5)
+        let valueAfter = target.value as? String ?? ""
+        NSLog("[LightsVerify] sideways drag on bar: value %@ -> %@", valueBefore, valueAfter)
+        XCTAssertNotEqual(valueAfter, valueBefore, "the sideways drag moved the bar")
+        Render.shot("fixture-bar-after-sideways", group: group, reached: "sideways drag on bar", shows: "level moved",
+                    source: "fixture")
+        app.terminate()
+    }
+
     // MARK: - Demo Home Assistant only
 
     /// A tile tap: "Turning on…" while Home Assistant confirms, then "On".

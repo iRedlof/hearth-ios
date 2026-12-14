@@ -76,7 +76,9 @@ struct AllLightsBrightnessBar: View {
             GeometryReader { geometry in
                 bar(width: geometry.size.width)
                     .contentShape(Rectangle())
-                    .gesture(drag(width: geometry.size.width), including: pending ? .none : .all)
+                    // Simultaneous (ruling P26), so a vertical swipe that starts on the bar still
+                    // scrolls the page; `dragIntent` keeps that swipe from sending a level.
+                    .simultaneousGesture(drag(width: geometry.size.width), including: pending ? .none : .all)
             }
             .frame(height: AllLightsRowMetrics.barHeight)
             Text("\(shown)%")
@@ -118,7 +120,7 @@ struct AllLightsBrightnessBar: View {
 
     /// A sideways drag sets the level and sends it on release; a drag that starts up or down is
     /// the page's scroll and sends nothing. A tap does nothing (the mock gives the bar no tap). The
-    /// gesture starts only after `brightnessDragSlop`, so the ScrollView keeps its vertical pan.
+    /// gesture starts only after `brightnessDragSlop` and runs beside the ScrollView's pan.
     private func drag(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: AllLightsRowMetrics.dragSlop)
             .updating($live) { value, live, _ in
