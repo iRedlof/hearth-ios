@@ -202,7 +202,8 @@ private func canonical(_ data: Data?) throws -> String {
 private func canonical(_ text: String) throws -> String { try canonical(Data(text.utf8)) }
 
 /// Replays `incoming` in order; once empty, `receive` waits until `close()`, as a real socket does.
-private final class ScriptedSocket: HaWebSocketTransport, @unchecked Sendable {
+/// Shared with `HaRegistryTests`.
+final class ScriptedSocket: HaWebSocketTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var incoming: [String]
     private var sent: [String] = []
