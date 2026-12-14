@@ -1,0 +1,37 @@
+import Foundation
+
+/// A light toggle tapped on the widget and not yet confirmed by Home Assistant: the requested state and
+/// when it was tapped. Written by `LightToggleIntent`, stored in the App Group by `LightsPendingStore`.
+public struct LightPending: Codable, Equatable, Sendable {
+    public let turnOn: Bool
+    public let at: Date
+    public init(turnOn: Bool, at: Date) {
+        self.turnOn = turnOn; self.at = at
+    }
+}
+
+/// How long a tap stays pending without Home Assistant confirming it, in seconds.
+public let lightPendingTTL: TimeInterval = 10
+
+/// How soon the widget re-reads Home Assistant while a tap is pending, in seconds.
+let lightsPendingReloadDelay: TimeInterval = 2
+
+/// The pending taps that are still live, beside the lights exactly as Home Assistant reports them.
+/// A pending light is never flipped (ruling R5): `lights` is returned unchanged and the tile draws
+/// its real state with a pending look. An entry stays live while its light is present and available,
+/// Home Assistant still differs from `turnOn`, and it is younger than `lightPendingTTL`; every other
+/// entry drops out of both `pendingIds` and `remaining`.
+public func applyLightPending(_ lights: [Light], pending: [String: LightPending], now: Date)
+    -> (lights: [Light], pendingIds: Set<String>, remaining: [String: LightPending]) {
+    let byId = Dictionary(lights.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    let remaining = pending.filter { id, entry in
+        guard let light = byId[id], light.available else { return false }
+        return light.on != entry.turnOn && now.timeIntervalSince(entry.at) < lightPendingTTL
+    }
+    return (lights, Set(remaining.keys), remaining)
+}
+
+/// When the widget should next reload: soon while any tap is pending, otherwise nil (the normal policy).
+public func lightsNextReload(remaining: [String: LightPending], now: Date) -> Date? {
+    remaining.isEmpty ? nil : now.addingTimeInterval(lightsPendingReloadDelay)
+}

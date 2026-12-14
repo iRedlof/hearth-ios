@@ -20,7 +20,14 @@ struct LightToggleIntent: AppIntent {
         let client = HaClient(config)
         let current = try favouriteFromState(await client.stateJson(id), id: id)
         guard current.available else { return .result() }
-        try await client.callService(domain: "light", service: turnOn ? "turn_on" : "turn_off", entityId: id)
+        // Pending (never flipped) until a reload shows HA agreeing or the entry expires.
+        LightsPendingStore.set(id, LightPending(turnOn: turnOn, at: .now))
+        do {
+            try await client.callService(domain: "light", service: turnOn ? "turn_on" : "turn_off", entityId: id)
+        } catch {
+            LightsPendingStore.set(id, nil)
+            throw error
+        }
         WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.lights")
         return .result()
     }

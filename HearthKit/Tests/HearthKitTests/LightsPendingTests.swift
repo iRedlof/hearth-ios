@@ -1,0 +1,88 @@
+import Foundation
+import Testing
+@testable import HearthKit
+
+/// A tapped light tile stays pending (never flipped, ruling R5) until Home Assistant shows the
+/// requested state, the entry outlives `lightPendingTTL`, or the light is gone or unavailable.
+@Suite("A tapped light stays pending until Home Assistant confirms it")
+struct LightsPendingTests {
+    private let t = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func light(_ id: String, on: Bool, percent: Int? = nil, available: Bool = true) -> Light {
+        Light(id: id, name: id, on: on, percent: percent, since: nil, available: available)
+    }
+
+    @Test func pendingHoldsUntilHAAgrees() {
+        let lights = [light("light.desk", on: false)]
+        let pending = ["light.desk": LightPending(turnOn: true, at: t.addingTimeInterval(-3))]
+        let result = applyLightPending(lights, pending: pending, now: t)
+        #expect(result.lights == lights)
+        #expect(result.lights[0].on == false)
+        #expect(result.pendingIds == ["light.desk"])
+        #expect(result.remaining == pending)
+    }
+
+    @Test func pendingClearsWhenHAAgrees() {
+        let lights = [light("light.desk", on: true, percent: 80)]
+        let pending = ["light.desk": LightPending(turnOn: true, at: t.addingTimeInterval(-3))]
+        let result = applyLightPending(lights, pending: pending, now: t)
+        #expect(result.lights == lights)
+        #expect(result.pendingIds.isEmpty)
+        #expect(result.remaining.isEmpty)
+    }
+
+    @Test func pendingExpiresAfterTTL() {
+        let lights = [light("light.desk", on: false)]
+        let pending = ["light.desk": LightPending(turnOn: true, at: t.addingTimeInterval(-11))]
+        let result = applyLightPending(lights, pending: pending, now: t)
+        #expect(result.lights == lights)
+        #expect(result.lights[0].on == false)
+        #expect(result.pendingIds.isEmpty)
+        #expect(result.remaining.isEmpty)
+    }
+
+    @Test func pendingNeverChangesOnOrBrightness() {
+        let lights = [light("light.desk", on: true, percent: 40), light("light.porch", on: false)]
+        let pending = [
+            "light.desk": LightPending(turnOn: false, at: t.addingTimeInterval(-1)),
+            "light.porch": LightPending(turnOn: true, at: t.addingTimeInterval(-1)),
+        ]
+        let result = applyLightPending(lights, pending: pending, now: t)
+        #expect(result.lights == lights)
+        #expect(result.lights.map(\.on) == [true, false])
+        #expect(result.lights.map(\.percent) == [40, nil])
+        #expect(result.pendingIds == ["light.desk", "light.porch"])
+    }
+
+    @Test func pendingDropsForAGoneOrUnavailableLight() {
+        let lights = [light("light.desk", on: false, available: false)]
+        let pending = [
+            "light.desk": LightPending(turnOn: true, at: t.addingTimeInterval(-1)),
+            "light.removed": LightPending(turnOn: true, at: t.addingTimeInterval(-1)),
+        ]
+        let result = applyLightPending(lights, pending: pending, now: t)
+        #expect(result.lights == lights)
+        #expect(result.pendingIds.isEmpty)
+        #expect(result.remaining.isEmpty)
+    }
+
+    @Test func pendingJustUnderTTLIsStillLive() {
+        let lights = [light("light.desk", on: false)]
+        let live = LightPending(turnOn: true, at: t.addingTimeInterval(-(lightPendingTTL - 0.5)))
+        #expect(applyLightPending(lights, pending: ["light.desk": live], now: t).pendingIds == ["light.desk"])
+        let expired = LightPending(turnOn: true, at: t.addingTimeInterval(-lightPendingTTL))
+        #expect(applyLightPending(lights, pending: ["light.desk": expired], now: t).pendingIds.isEmpty)
+    }
+
+    @Test func nextReloadOnlyWhilePending() {
+        #expect(lightsNextReload(remaining: [:], now: t) == nil)
+        let remaining = ["light.desk": LightPending(turnOn: true, at: t)]
+        #expect(lightsNextReload(remaining: remaining, now: t) == t.addingTimeInterval(2))
+    }
+
+    @Test func pendingRecordRoundTripsThroughJSON() throws {
+        let all = ["light.desk": LightPending(turnOn: true, at: t)]
+        let data = try JSONEncoder().encode(all)
+        #expect(try JSONDecoder().decode([String: LightPending].self, from: data) == all)
+    }
+}
