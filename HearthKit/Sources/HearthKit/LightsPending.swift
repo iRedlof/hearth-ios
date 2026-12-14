@@ -19,14 +19,16 @@ let lightsPendingReloadDelay: TimeInterval = 2
 /// The pending taps that are still live, beside the lights exactly as Home Assistant reports them.
 /// A pending light is never flipped (ruling R5): `lights` is returned unchanged and the tile draws
 /// its real state with a pending look. An entry stays live while its light is present and available,
-/// Home Assistant still differs from `turnOn`, and it is younger than `lightPendingTTL`; every other
+/// Home Assistant still differs from `turnOn`, and its age is in `0..<lightPendingTTL`; every other
 /// entry drops out of both `pendingIds` and `remaining`.
 public func applyLightPending(_ lights: [Light], pending: [String: LightPending], now: Date)
     -> (lights: [Light], pendingIds: Set<String>, remaining: [String: LightPending]) {
     let byId = Dictionary(lights.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let remaining = pending.filter { id, entry in
         guard let light = byId[id], light.available else { return false }
-        return light.on != entry.turnOn && now.timeIntervalSince(entry.at) < lightPendingTTL
+        // A tap dated after `now` (the clock moved back) expires at once rather than lingering.
+        let age = now.timeIntervalSince(entry.at)
+        return light.on != entry.turnOn && age >= 0 && age < lightPendingTTL
     }
     return (lights, Set(remaining.keys), remaining)
 }

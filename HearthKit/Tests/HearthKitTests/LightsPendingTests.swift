@@ -74,6 +74,16 @@ struct LightsPendingTests {
         #expect(applyLightPending(lights, pending: ["light.desk": expired], now: t).pendingIds.isEmpty)
     }
 
+    @Test func pendingFromAClockThatMovedBackExpiresAtOnce() {
+        let lights = [light("light.desk", on: false)]
+        let pending = ["light.desk": LightPending(turnOn: true, at: t.addingTimeInterval(60))]
+        let result = applyLightPending(lights, pending: pending, now: t)
+        #expect(result.lights == lights)
+        #expect(result.pendingIds.isEmpty)
+        #expect(result.remaining.isEmpty)
+        #expect(lightsNextReload(remaining: result.remaining, now: t) == nil)
+    }
+
     @Test func nextReloadOnlyWhilePending() {
         #expect(lightsNextReload(remaining: [:], now: t) == nil)
         let remaining = ["light.desk": LightPending(turnOn: true, at: t)]
