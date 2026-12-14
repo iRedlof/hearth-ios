@@ -46,3 +46,29 @@ public func lightsPendingAfterDrop(current: [String: LightPending], ids: Set<Str
                                    evaluated: [String: LightPending]) -> [String: LightPending] {
     current.filter { id, entry in !(ids.contains(id) && evaluated[id] == entry) }
 }
+
+/// How long a widget tap waits after its call for Home Assistant to show the change, in seconds.
+public let lightTogglePollLimit: TimeInterval = 3
+
+/// How often a widget tap re-reads its light while it waits, in seconds.
+public let lightTogglePollInterval: TimeInterval = 0.5
+
+/// The widget tap's next step after one re-read of its light.
+public enum LightTogglePollStep: Equatable, Sendable {
+    /// Home Assistant shows the requested state: clear the pending tap and redraw.
+    case reached
+    /// Not yet: read again after `lightTogglePollInterval`.
+    case wait
+    /// Out of time: redraw anyway; the tile's pending rules take it from there.
+    case giveUp
+}
+
+/// One re-read's verdict (ruling P22). `on` is nil when the re-read failed. Reached when the light
+/// is available and shows `turnOn`; out of time at `lightTogglePollLimit`, or at once when the
+/// clock moved back (`elapsed` < 0); otherwise wait (a stale, unavailable or failed read is no
+/// answer yet).
+public func lightTogglePollStep(on: Bool?, available: Bool, turnOn: Bool, elapsed: TimeInterval) -> LightTogglePollStep {
+    if available, on == turnOn { return .reached }
+    guard elapsed >= 0, elapsed < lightTogglePollLimit else { return .giveUp }
+    return .wait
+}

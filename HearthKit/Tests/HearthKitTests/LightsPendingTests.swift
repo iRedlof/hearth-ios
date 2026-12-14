@@ -125,4 +125,27 @@ struct LightsPendingTests {
                                           evaluated: ["light.a": stale])
         #expect(kept == ["light.new": added])
     }
+
+    // MARK: - The widget tap's short wait for Home Assistant (ruling P22)
+
+    @Test func togglePollStopsWhenHomeAssistantShowsTheTarget() {
+        #expect(lightTogglePollStep(on: true, available: true, turnOn: true, elapsed: 0.5) == .reached)
+        #expect(lightTogglePollStep(on: false, available: true, turnOn: false, elapsed: 0.5) == .reached)
+    }
+
+    @Test func togglePollWaitsWhileHomeAssistantIsStale() {
+        #expect(lightTogglePollStep(on: false, available: true, turnOn: true, elapsed: 0.5) == .wait)
+        #expect(lightTogglePollStep(on: false, available: true, turnOn: true, elapsed: lightTogglePollLimit - 0.1) == .wait)
+        // An unreadable or unavailable reading is no answer yet.
+        #expect(lightTogglePollStep(on: nil, available: false, turnOn: true, elapsed: 1) == .wait)
+        #expect(lightTogglePollStep(on: true, available: false, turnOn: true, elapsed: 1) == .wait)
+    }
+
+    @Test func togglePollGivesUpAfterItsLimit() {
+        #expect(lightTogglePollStep(on: false, available: true, turnOn: true, elapsed: lightTogglePollLimit) == .giveUp)
+        // A clock that moved back ends the wait rather than stretching it.
+        #expect(lightTogglePollStep(on: false, available: true, turnOn: true, elapsed: -1) == .giveUp)
+        #expect(lightTogglePollLimit == 3)
+        #expect(lightTogglePollInterval == 0.5)
+    }
 }
