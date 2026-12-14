@@ -24,8 +24,6 @@ struct LightToggleIntent: AppIntent {
         // Pending (never flipped) until a reload shows HA agreeing or the entry expires.
         let pending = LightPending(turnOn: turnOn, at: .now)
         LightsPendingStore.set(id, pending)
-        // Redraw now, so the tile reads "Turning on…" while the call runs (ruling P28).
-        WidgetCenter.shared.reloadTimelines(ofKind: LightsPageStore.widgetKind)
         do {
             try await client.callService(domain: "light", service: turnOn ? "turn_on" : "turn_off", entityId: id)
         } catch {
