@@ -64,6 +64,32 @@ struct HiddenLightsSyncTests {
         #expect(synced.filter { $0.key != newLed.id } == known)
     }
 
+    /// Ruling P23: an "Always show" pin was an explicit choice, so the first pass records it as one.
+    @Test func pinsSeedManualShownBeforeTheMerge() throws {
+        let pinned: Set<String> = ["light.coffee_plug_led", "light.floor_lamp", "light.gone"]
+        let synced = try #require(syncedLightVisibility(existing: [:], lights: fixtureLights,
+                                                        registry: .success(fixtureRegistry), pinned: pinned))
+        #expect(synced["light.coffee_plug_led"] == .manualShown)
+        #expect(synced["light.floor_lamp"] == .manualShown)
+        #expect(synced["light.gone"] == .manualShown)
+        #expect(synced["light.garage_router_status_led"] == .autoHidden)
+        #expect(synced.filter { $0.value == .autoHidden }.count == 5)
+    }
+
+    @Test func pinsNeverOverrideARecordedDecision() throws {
+        let existing: [String: LightVisibility] = ["light.coffee_plug_led": .autoHidden, "light.floor_lamp": .manualHidden]
+        let synced = try #require(syncedLightVisibility(existing: existing, lights: fixtureLights,
+                                                        registry: .success(fixtureRegistry),
+                                                        pinned: ["light.coffee_plug_led", "light.floor_lamp"]))
+        #expect(synced["light.coffee_plug_led"] == .autoHidden)
+        #expect(synced["light.floor_lamp"] == .manualHidden)
+    }
+
+    @Test func pinsAloneRecordNothingWhenTheRegistryFails() {
+        #expect(syncedLightVisibility(existing: [:], lights: fixtureLights, registry: .failure(HaError("x")),
+                                      pinned: ["light.floor_lamp"]) == nil)
+    }
+
     // MARK: - Rows
 
     @Test func rowsPutSuggestedFirst() {

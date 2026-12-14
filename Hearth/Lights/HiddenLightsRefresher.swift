@@ -59,7 +59,8 @@ enum HiddenLightsRefresher {
         }
         let registry = await readRegistry(config)
         guard case .success(let found) = registry,
-              let synced = syncedLightVisibility(existing: visibility, lights: snap.lights, registry: registry) else {
+              let synced = syncedLightVisibility(existing: visibility, lights: snap.lights, registry: registry,
+                                                 pinned: config.lightPins) else {
             logger.notice("Hidden lights: the registry read failed; nothing recorded")
             return HiddenLightsLoad(lights: snap.lights, config: stored(config), suggestions: [:], readFailed: true)
         }
@@ -80,7 +81,7 @@ enum HiddenLightsRefresher {
         do {
             let saved = try HaConfigStore.editConfig(expectedScope: scope) { stored in
                 guard let next = syncedLightVisibility(existing: stored.lightVisibility, lights: lights,
-                                                       registry: registry) else { return }
+                                                       registry: registry, pinned: stored.lightPins) else { return }
                 stored.hiddenLightsJson = encodeLightVisibility(next)
             }
             stamp(now)

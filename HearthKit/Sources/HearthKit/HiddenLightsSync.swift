@@ -7,12 +7,18 @@ import Foundation
 /// The decisions to save after one suggestion pass, or nil to save nothing. Nothing is recorded
 /// when the registry read failed or no lights were read: recording `autoShown` for every light
 /// then would freeze "no suggestions" forever, so the next pass must retry instead. Otherwise every
-/// light without a decision gets one (`mergingLightVisibility`); existing ones are kept.
+/// old "Always show" pin (`pinned`) without a decision is first recorded as `manualShown` (it was
+/// the user's explicit choice; ruling P23), then every light without a decision gets one
+/// (`mergingLightVisibility`); existing ones are kept.
 public func syncedLightVisibility(existing: [String: LightVisibility], lights: [Light],
-                                  registry: Result<HaLightRegistry, HaError>) -> [String: LightVisibility]? {
+                                  registry: Result<HaLightRegistry, HaError>,
+                                  pinned: Set<String> = []) -> [String: LightVisibility]? {
     guard !lights.isEmpty, case .success(let registry) = registry else { return nil }
+    let seeded = pinned.reduce(into: existing) { merged, id in
+        if merged[id] == nil { merged[id] = .manualShown }
+    }
     let suggested = Set(suggestHiddenLights(lights, registry: registry).keys)
-    return mergingLightVisibility(existing, lightIds: lights.map(\.id), suggested: suggested)
+    return mergingLightVisibility(seeded, lightIds: lights.map(\.id), suggested: suggested)
 }
 
 /// One row of the Hidden lights page: a light, its switch (on = shown) and, for a light the
