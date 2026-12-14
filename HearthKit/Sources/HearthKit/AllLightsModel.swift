@@ -52,6 +52,10 @@ public final class AllLightsModel {
     public private(set) var readError: String?
     /// Rows waiting on a call: switch and bar disabled, progress shown.
     public private(set) var pending: Set<String> = []
+    /// The level just released on a light's bar while its call is in flight (ruling P20): the bar
+    /// echoes it, dimmed, instead of jumping back. The light's own `percent` stays HA's; a failed
+    /// call drops the echo and the bar shows the re-read's real level.
+    public private(set) var pendingBrightness: [String: Int] = [:]
     /// A call that failed, shown once in an alert; the alert clears it.
     public var actionError: String?
 
@@ -79,9 +83,12 @@ public final class AllLightsModel {
 
     /// The bar on release: `turn_on` with `brightness_pct` (1…100).
     public func setBrightness(_ id: String, value: Double) async {
-        guard let light = lights.first(where: { $0.id == id }), showsBrightness(light) else { return }
-        await run(AllLightsServiceName.turnOn, ids: [id],
-                  data: [AllLightsServiceName.brightnessKey: brightnessPercent(value)])
+        guard let light = lights.first(where: { $0.id == id }), showsBrightness(light),
+              !pending.contains(id) else { return }
+        let percent = brightnessPercent(value)
+        pendingBrightness[id] = percent
+        defer { pendingBrightness[id] = nil }
+        await run(AllLightsServiceName.turnOn, ids: [id], data: [AllLightsServiceName.brightnessKey: percent])
     }
 
     /// One `turn_off` on every visible light that is on; hidden lights are never touched.

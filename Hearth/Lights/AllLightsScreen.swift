@@ -96,6 +96,7 @@ struct AllLightsScreen: View {
 
     private func row(_ light: Light, showsRoom: Bool = false) -> some View {
         AllLightsRow(light: light, showsRoom: showsRoom, pending: model.pending.contains(light.id),
+                     pendingPercent: model.pendingBrightness[light.id],
                      onToggle: { Task { await model.toggle(light.id) } },
                      onBrightness: { value in Task { await model.setBrightness(light.id, value: value) } })
     }

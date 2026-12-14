@@ -9,6 +9,8 @@ struct AllLightsRow: View {
     /// Under Hidden there is no room header, so the state line leads with the room.
     var showsRoom = false
     let pending: Bool
+    /// The level released on the bar while its call is in flight; nil: HA's level.
+    var pendingPercent: Int? = nil
     let onToggle: () -> Void
     let onBrightness: (Double) -> Void
 
@@ -20,7 +22,7 @@ struct AllLightsRow: View {
                 if light.available { trailing }
             }
             if showsBrightness(light) {
-                AllLightsBrightnessBar(percent: light.percent ?? AllLightsRowMetrics.fullPercent,
+                AllLightsBrightnessBar(percent: pendingPercent ?? light.percent ?? AllLightsRowMetrics.fullPercent,
                                        pending: pending, onRelease: onBrightness)
                     .padding(.leading, HearthMetrics.dividerInset)
                     .padding(.trailing, HearthMetrics.rowSidePadding)

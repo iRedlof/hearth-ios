@@ -104,6 +104,34 @@ struct AllLightsModelTests {
                                      Call(service: "turn_on", ids: ["light.a"], data: ["brightness_pct": 43])])
     }
 
+    @Test func pendingBrightnessHoldsTheReleasedLevel() async {
+        let fake = Fake(); await fake.hold()
+        let lit = light("light.a", on: true, dimmable: true, percent: 80)
+        let m = model(fake, first: [lit], after: [light("light.a", on: true, dimmable: true, percent: 43)])
+        await m.load()
+        let task = Task { await m.setBrightness("light.a", value: 42.6) }
+        await waitForCall(fake)
+        #expect(m.pendingBrightness == ["light.a": 43])
+        #expect(m.lights.first?.percent == 80)   // HA's value is untouched while waiting
+        await fake.release(); await task.value
+        #expect(m.pendingBrightness.isEmpty)
+        #expect(m.lights.first?.percent == 43)
+    }
+
+    @Test func failedBrightnessRestoresTheRealLevel() async {
+        let fake = Fake(); await fake.hold(); await fake.fail(HaError("Home Assistant replied 500", code: 500))
+        let lit = light("light.a", on: true, dimmable: true, percent: 80)
+        let m = model(fake, first: [lit], after: [lit])
+        await m.load()
+        let task = Task { await m.setBrightness("light.a", value: 20) }
+        await waitForCall(fake)
+        #expect(m.pendingBrightness == ["light.a": 20])
+        await fake.release(); await task.value
+        #expect(m.pendingBrightness.isEmpty)
+        #expect(m.lights.first?.percent == 80)
+        #expect(m.actionError == "Home Assistant replied 500")
+    }
+
     @Test func brightnessIgnoredForALightWithoutTheBar() async {
         let fake = Fake()
         let m = model(fake, first: [light("light.a", on: true)], after: [])
