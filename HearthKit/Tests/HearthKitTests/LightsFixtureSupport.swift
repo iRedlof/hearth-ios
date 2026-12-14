@@ -55,3 +55,9 @@ let fixtureSnap = LightsSnapshot(summary: lightsSummary(fixtureLights, now: fixt
 /// The payload the scenarios read; they differ only in their hidden sets (`autoHiddenA`, `hiddenB`).
 let snapA = fixtureSnap
 let snapB = fixtureSnap
+
+/// The fixture's entity and device registries (51 entity rows, 8 devices). An unreadable fixture gives
+/// an empty registry, which the suggester's expectations then fail on.
+let fixtureRegistry = HaLightRegistry(
+    entities: (try? parseEntityRegistry(LightsParityFixture.entityRegistryJSON())) ?? [],
+    devices: (try? parseDeviceRegistry(LightsParityFixture.deviceRegistryJSON())) ?? [])
