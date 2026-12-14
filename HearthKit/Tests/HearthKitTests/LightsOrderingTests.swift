@@ -123,6 +123,21 @@ struct LightsOrderingTests {
         #expect(try JSONDecoder().decode(LightsPageState.self, from: data) == state)
     }
 
+    @Test func pageKeyIsPerKindAndFamily() {
+        #expect(lightsPageKey(kind: "com.rohit.hearth.lights", size: .large) == "lightsPage.com.rohit.hearth.lights.large")
+        #expect(lightsPageKey(kind: "com.rohit.hearth.lights", size: .medium) == "lightsPage.com.rohit.hearth.lights.medium")
+    }
+
+    @Test func pageFamilyNamesRoundTrip() {
+        #expect(lightsPageFamily(.medium) == "medium")
+        #expect(lightsPageFamily(.large) == "large")
+        #expect(lightsPageFamilySize("medium") == .medium)
+        #expect(lightsPageFamilySize("large") == .large)
+        #expect(lightsPageFamilySize("small") == nil)
+        #expect(lightsPageFamilySize("Large") == nil)
+        #expect(lightsPageFamilySize("") == nil)
+    }
+
     @Test func pagerDotsWindow() {
         #expect(pagerDots(page: 2, pages: 7, maxDots: 7) == [false, false, true, false, false, false, false])
         #expect(pagerDots(page: 0, pages: 19, maxDots: 7).count == 7)

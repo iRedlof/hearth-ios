@@ -141,6 +141,31 @@ public func resolveLightsPage(_ stored: LightsPageState?, onSignature: String, p
     return LightsPageState(page: min(max(stored.page, 0), last), onSignature: onSignature)
 }
 
+// MARK: - Stored page
+
+/// The family name a page record and `LightsPageIntent` carry: "medium" or "large".
+public func lightsPageFamily(_ size: PanelSize) -> String {
+    switch size {
+    case .medium: "medium"
+    case .large: "large"
+    }
+}
+
+/// The size `lightsPageFamily` named, or nil for any other text (an intent from an unknown family).
+public func lightsPageFamilySize(_ family: String) -> PanelSize? {
+    switch family {
+    case "medium": .medium
+    case "large": .large
+    default: nil
+    }
+}
+
+/// The App Group key of a widget kind's stored page, one per family. A `StaticConfiguration` has no
+/// instance id, so two Lights widgets of the same family share one page (ruling R6).
+public func lightsPageKey(kind: String, size: PanelSize) -> String {
+    "lightsPage.\(kind).\(lightsPageFamily(size))"
+}
+
 // MARK: - Pager dots
 
 /// One dot per page in a window of at most `maxDots`, centred on `page` and shifted to stay inside
