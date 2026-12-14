@@ -20,6 +20,10 @@ enum AllLightsLive {
             let pass = await HiddenLightsRefresher.refresh(needsReasons: false, shown: read.lights)
             return pass.failure == nil ? pass.config?.hiddenLightIds : nil
         },
+        undecided: { lights in
+            let decisions = HaConfigStore.load()?.lightVisibility ?? [:]
+            return lights.contains { decisions[$0.id] == nil }
+        },
         reread: {
             let snap = await CollectionLiveSnapshots.lights()
             return AllLightsRead(lights: snap.lights, error: snap.state == .failed ? snap.error : nil)

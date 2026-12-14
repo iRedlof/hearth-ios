@@ -368,6 +368,58 @@ struct AllLightsModelTests {
         #expect(m.hidden.isEmpty)
     }
 
+    // MARK: - All off waits for the pass when a light has no decision (ruling P27)
+
+    @Test func allOffWaitsForThePassWhileALightIsUndecided() async {
+        let fake = Fake()
+        let gate = Gate()
+        let lit = [light("light.led", on: true), light("light.lamp", on: true)]
+        let m = AllLightsModel(service: AllLightsService(
+            load: { (AllLightsRead(lights: lit, error: nil), []) },
+            hiddenPass: { _ in await gate.wait(); return ["light.led"] },
+            undecided: { lights in lights.contains { $0.id == "light.led" } },
+            reread: { AllLightsRead(lights: [], error: nil) },
+            call: { service, ids, data in try await fake.record(Call(service: service, ids: ids, data: data)) },
+            reloadWidget: {}, now: { Date(timeIntervalSince1970: 1_800_000_000) }, wait: { _ in }))
+        let task = Task { await m.load() }
+        for _ in 0..<1_000 where !m.loaded { await Task.yield() }
+        #expect(m.loaded)
+        #expect(m.awaitingHiddenPass)
+        #expect(!m.allOffAvailable)
+        await m.allOff()
+        #expect(await fake.calls.isEmpty)   // the LED the pass is about to hide is never turned off
+        await gate.open(); await task.value
+        #expect(!m.awaitingHiddenPass)
+        #expect(m.allOffAvailable)
+        await m.allOff()
+        #expect(await fake.calls == [Call(service: "turn_off", ids: ["light.lamp"], data: [:])])
+    }
+
+    @Test func allOffIsReadyAtOnceWhenEveryLightIsDecided() async {
+        let fake = Fake()
+        let gate = Gate()
+        let m = AllLightsModel(service: AllLightsService(
+            load: { (AllLightsRead(lights: [light("light.lamp", on: true)], error: nil), []) },
+            hiddenPass: { _ in await gate.wait(); return nil },
+            undecided: { _ in false },
+            reread: { AllLightsRead(lights: [], error: nil) },
+            call: { _, _, _ in }, reloadWidget: {}))
+        let task = Task { await m.load() }
+        for _ in 0..<1_000 where !m.loaded { await Task.yield() }
+        #expect(!m.awaitingHiddenPass)
+        #expect(m.allOffAvailable)
+        await gate.open(); await task.value
+        _ = fake
+    }
+
+    @Test func allOffIsUnavailableBeforeTheLoadAndWithNothingOn() async {
+        let fake = Fake()
+        let m = model(fake, first: [light("light.a")], after: [])
+        #expect(!m.allOffAvailable)
+        await m.load()
+        #expect(!m.allOffAvailable)
+    }
+
     /// Holds the hidden-lights pass until opened.
     private actor Gate {
         private var opened = false

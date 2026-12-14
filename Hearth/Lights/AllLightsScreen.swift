@@ -50,8 +50,7 @@ struct AllLightsScreen: View {
                 Button(AllLightsCopy.allOff) { Task { await model.allOff() } }
                     .font(HearthFont.button.font)
                     .tint(HearthColor.ink(scheme))
-                    .disabled(!model.loaded || model.allOffIds.isEmpty
-                              || !model.pending.isDisjoint(with: model.allOffIds))
+                    .disabled(!model.allOffAvailable)
                     .accessibilityLabel(AllLightsCopy.allOff)
             }
         }
