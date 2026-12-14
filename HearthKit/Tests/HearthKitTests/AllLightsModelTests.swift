@@ -32,6 +32,24 @@ struct AllLightsModelTests {
 
     @MainActor private final class Reloads { var count = 0 }
 
+    /// The model's clock: a wait moves it on by the time asked, with no real sleep.
+    private final class Clock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var time = Date(timeIntervalSince1970: 1_800_000_000)
+        private(set) var waits: [TimeInterval] = []
+        var now: Date { lock.withLock { time } }
+        func wait(_ seconds: TimeInterval) { lock.withLock { waits.append(seconds); time += seconds } }
+        func set(_ date: Date) { lock.withLock { time = date } }
+    }
+
+    /// The re-reads in turn; the last repeats.
+    private final class Rereads: @unchecked Sendable {
+        private let lock = NSLock()
+        private var queue: [[Light]]
+        init(_ queue: [[Light]]) { self.queue = queue }
+        func next() -> [Light] { lock.withLock { queue.count > 1 ? queue.removeFirst() : queue.first ?? [] } }
+    }
+
     private func light(_ id: String, on: Bool = false, available: Bool = true, dimmable: Bool = false,
                        percent: Int? = nil) -> Light {
         Light(id: id, name: id, on: on, percent: percent, since: nil, available: available, area: "Den",
@@ -39,12 +57,17 @@ struct AllLightsModelTests {
     }
 
     private func model(_ fake: Fake, first: [Light], after: [Light], hidden: Set<String> = [],
-                       rereadError: String? = nil, reloads: Reloads = Reloads()) -> AllLightsModel {
-        AllLightsModel(service: AllLightsService(
+                       rereadError: String? = nil, reloads: Reloads = Reloads(), clock: Clock = Clock(),
+                       rereads: [[Light]]? = nil, onWait: @escaping @MainActor @Sendable () -> Void = {})
+        -> AllLightsModel {
+        let queue = Rereads(rereads ?? [after])
+        return AllLightsModel(service: AllLightsService(
             load: { (AllLightsRead(lights: first, error: nil), hidden) },
-            reread: { await fake.countReread(); return AllLightsRead(lights: after, error: rereadError) },
+            reread: { await fake.countReread(); return AllLightsRead(lights: queue.next(), error: rereadError) },
             call: { service, ids, data in try await fake.record(Call(service: service, ids: ids, data: data)) },
-            reloadWidget: { reloads.count += 1 }))
+            reloadWidget: { reloads.count += 1 },
+            now: { clock.now },
+            wait: { onWait(); clock.wait($0) }))
     }
 
     /// Lets the action's task reach its held call.
@@ -173,5 +196,138 @@ struct AllLightsModelTests {
         #expect(m.loaded); #expect(m.readError == nil)
         await m.toggle("light.a")
         #expect(m.readError == "Can't reach Home Assistant")
+    }
+
+    // MARK: - Waiting for Home Assistant to show the change (ruling P21)
+
+    @Test func staleRereadKeepsThePendingUntilHomeAssistantShowsTheChange() async {
+        let fake = Fake()
+        let clock = Clock(), reloads = Reloads()
+        let off = light("light.a"), on = light("light.a", on: true)
+        let m = model(fake, first: [off], after: [], reloads: reloads, clock: clock, rereads: [[off], [off], [on]])
+        await m.load()
+        await m.toggle("light.a")
+        #expect(await fake.rereads == 3)
+        #expect(clock.waits == [lightsPendingReloadDelay, lightsPendingReloadDelay])
+        #expect(m.pending.isEmpty)
+        #expect(m.lights.first?.on == true)
+        #expect(reloads.count == 1)
+    }
+
+    @Test func rowStaysPendingWhileTheRereadIsStale() async {
+        let fake = Fake()
+        let off = light("light.a"), on = light("light.a", on: true)
+        let spy = Spy()
+        let m = model(fake, first: [off], after: [], rereads: [[off], [on]], onWait: { spy.look() })
+        spy.model = m
+        await m.load(); await m.toggle("light.a")
+        // While waiting between re-reads: still pending, still the real (stale) state, no reload yet.
+        #expect(spy.pending == [["light.a"]])
+        #expect(spy.on == [false])
+        #expect(m.pending.isEmpty)
+        #expect(m.lights.first?.on == true)
+    }
+
+    /// What the model showed each time it waited between re-reads.
+    @MainActor private final class Spy {
+        var model: AllLightsModel?
+        var pending: [Set<String>] = []
+        var on: [Bool?] = []
+        func look() {
+            pending.append(model?.pending ?? [])
+            on.append(model?.lights.first?.on)
+        }
+    }
+
+    @Test func pendingGivesUpAfterTheTTLAndShowsTheRealState() async {
+        let fake = Fake()
+        let clock = Clock(), reloads = Reloads()
+        let m = model(fake, first: [light("light.a")], after: [light("light.a")], reloads: reloads, clock: clock)
+        await m.load()
+        await m.toggle("light.a")
+        // One re-read at once, then one every delay until lightPendingTTL has passed.
+        let expectedWaits = Int((lightPendingTTL / lightsPendingReloadDelay).rounded(.up))
+        #expect(clock.waits.count == expectedWaits)
+        #expect(await fake.rereads == expectedWaits + 1)
+        #expect(m.pending.isEmpty)
+        #expect(m.lights.first?.on == false)
+        #expect(m.actionError == nil)
+        #expect(reloads.count == 1)
+    }
+
+    @Test func clockMovedBackEndsTheWait() async {
+        let fake = Fake(); await fake.hold()
+        let clock = Clock()
+        let m = model(fake, first: [light("light.a")], after: [light("light.a")], clock: clock)
+        await m.load()
+        let task = Task { await m.toggle("light.a") }
+        await waitForCall(fake)
+        clock.set(Date(timeIntervalSince1970: 1_000))
+        await fake.release(); await task.value
+        #expect(m.pending.isEmpty)
+        #expect(clock.waits.isEmpty)
+        #expect(await fake.rereads == 1)
+    }
+
+    @Test func failedCallRereadsOnceWithoutWaiting() async {
+        let fake = Fake(); await fake.fail(HaError("Home Assistant replied 500", code: 500))
+        let clock = Clock()
+        let m = model(fake, first: [light("light.a")], after: [light("light.a")], clock: clock)
+        await m.load(); await m.toggle("light.a")
+        #expect(clock.waits.isEmpty)
+        #expect(await fake.rereads == 1)
+        #expect(m.actionError == "Home Assistant replied 500")
+    }
+
+    @Test func brightnessWithinOnePercentConfirms() async {
+        let fake = Fake()
+        let clock = Clock()
+        let lit = light("light.a", on: true, dimmable: true, percent: 80)
+        let m = model(fake, first: [lit], after: [light("light.a", on: true, dimmable: true, percent: 44)],
+                      clock: clock)
+        await m.load()
+        await m.setBrightness("light.a", value: 43)
+        #expect(clock.waits.isEmpty)
+        #expect(await fake.rereads == 1)
+        #expect(m.lights.first?.percent == 44)
+    }
+
+    @Test func staleBrightnessKeepsTheReleasedLevelUntilConfirmed() async {
+        let fake = Fake()
+        let clock = Clock()
+        let lit = light("light.a", on: true, dimmable: true, percent: 80)
+        let m = model(fake, first: [lit], after: [], clock: clock,
+                      rereads: [[lit], [light("light.a", on: true, dimmable: true, percent: 43)]])
+        await m.load()
+        await m.setBrightness("light.a", value: 43)
+        #expect(clock.waits == [lightsPendingReloadDelay])
+        #expect(m.pendingBrightness.isEmpty)
+        #expect(m.lights.first?.percent == 43)
+    }
+
+    @Test func allOffReleasesEachLightAsHomeAssistantShowsIt() async {
+        let fake = Fake()
+        let a = light("light.a", on: true), b = light("light.b", on: true)
+        let m = model(fake, first: [a, b], after: [],
+                      rereads: [[light("light.a"), b], [light("light.a"), light("light.b")]])
+        await m.load()
+        await m.allOff()
+        #expect(await fake.rereads == 2)
+        #expect(m.pending.isEmpty)
+        #expect(m.lights.allSatisfy { !$0.on })
+    }
+
+    @Test func targetReachedRules() {
+        let on80 = light("light.a", on: true, dimmable: true, percent: 80)
+        #expect(allLightsTargetReached(on80, target: AllLightsTarget(on: true, percent: nil)))
+        #expect(!allLightsTargetReached(on80, target: AllLightsTarget(on: false, percent: nil)))
+        #expect(allLightsTargetReached(on80, target: AllLightsTarget(on: true, percent: 79)))
+        #expect(allLightsTargetReached(on80, target: AllLightsTarget(on: true, percent: 81)))
+        #expect(!allLightsTargetReached(on80, target: AllLightsTarget(on: true, percent: 78)))
+        // A light that reports no level, is gone or is unavailable has nothing more to wait for.
+        #expect(allLightsTargetReached(light("light.a", on: true, dimmable: true),
+                                       target: AllLightsTarget(on: true, percent: 40)))
+        #expect(allLightsTargetReached(nil, target: AllLightsTarget(on: true, percent: nil)))
+        #expect(allLightsTargetReached(light("light.a", available: false), target: AllLightsTarget(on: true, percent: nil)))
     }
 }
