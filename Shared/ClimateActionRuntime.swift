@@ -98,7 +98,7 @@ enum ClimateActionRuntime {
         let dependencies = dependencies ?? .live
         guard !revision.isEmpty, isAuthorized(), !Task.isCancelled, let store = dependencies.store,
               selectionRevision.isEmpty || UUID(uuidString: selectionRevision) != nil else { return }
-        let directional = ["heatUp", "heatDown", "coolUp", "coolDown"].contains(action)
+        let directional = CLIMATE_DIRECTIONAL_ACTIONS.contains(action)
         guard selectionRevision.isEmpty || !directional || expectedMode?.isEmpty == false else { return }
         let before = try store.expireClimateOperation(now: dependencies.clock())
         guard before.scope == scope, before.config?.climateId == entityID,

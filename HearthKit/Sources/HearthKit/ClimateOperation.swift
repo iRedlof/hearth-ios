@@ -50,6 +50,7 @@ public func climateApplyingOperation(_ snapshot: ThermostatSnapshot, _ operation
         switch operation.action {
         case "heatUp", "heatDown": result.commandFeedback = "Updating heat…"
         case "coolUp", "coolDown": result.commandFeedback = "Updating cool…"
+        case "rangeUp", "rangeDown": result.commandFeedback = "Updating Auto…"
         case "mode": result.commandFeedback = "Updating mode…"
         case "fan": result.commandFeedback = "Updating fan…"
         case "resume": result.commandFeedback = "Resuming schedule…"

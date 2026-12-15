@@ -9,6 +9,12 @@ public struct ClimateCommand: Sendable, Equatable {
     public let option: String?
 }
 
+/// Setpoint actions whose meaning depends on the mode the tap was drawn for (single vs range).
+public let CLIMATE_DIRECTIONAL_ACTIONS: Set<String> =
+    ["heatUp", "heatDown", "coolUp", "coolDown", "rangeUp", "rangeDown"]
+/// Every action a climate intent may run; anything else is refused before reading.
+let CLIMATE_ACTIONS: Set<String> = CLIMATE_DIRECTIONAL_ACTIONS.union(["resume", "mode", "fan"])
+
 /// Validates both the displayed action and the latest device capabilities.
 public func climateCommand(_ state: ClimateState, entityID: String, action: String,
                            resumeID: String = "", option: String? = nil) -> ClimateCommand? {
@@ -19,6 +25,11 @@ public func climateCommand(_ state: ClimateState, entityID: String, action: Stri
         guard let values = setpointNudge(state, side: side, by: action.hasSuffix("Up") ? 1 : -1) else { return nil }
         return ClimateCommand(domain: "climate", service: "set_temperature", entityID: entityID,
             temperatures: values, optionKey: nil, option: nil)
+    case "rangeUp", "rangeDown":
+        // Both ends move together, so the Auto gap is kept; refused when either end would leave the limits.
+        guard let next = rangeShift(state, by: action == "rangeUp" ? 1 : -1) else { return nil }
+        return ClimateCommand(domain: "climate", service: "set_temperature", entityID: entityID,
+            temperatures: ["target_temp_low": next.low, "target_temp_high": next.high], optionKey: nil, option: nil)
     case "resume":
         guard resumeID.hasPrefix("button.") else { return nil }
         return ClimateCommand(domain: "button", service: "press", entityID: resumeID,
@@ -39,11 +50,10 @@ public func executeClimateAction(entityID: String, action: String, resumeID: Str
                                  isCurrent: @Sendable () -> Bool,
                                  read: @Sendable () async throws -> ClimateState?,
                                  send: @Sendable (ClimateCommand) async throws -> Void) async throws -> Bool {
-    guard ["heatUp", "heatDown", "coolUp", "coolDown", "resume", "mode", "fan"].contains(action),
-          isCurrent() else { return false }
+    guard CLIMATE_ACTIONS.contains(action), isCurrent() else { return false }
     try Task.checkCancellation()
     guard let state = try await read(), isCurrent() else { return false }
-    if ["heatUp", "heatDown", "coolUp", "coolDown"].contains(action),
+    if CLIMATE_DIRECTIONAL_ACTIONS.contains(action),
        let expectedMode, state.mode != expectedMode { return false }
     guard
           let command = climateCommand(state, entityID: entityID, action: action, resumeID: resumeID, option: option) else {

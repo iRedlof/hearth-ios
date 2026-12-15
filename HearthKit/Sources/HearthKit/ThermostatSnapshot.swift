@@ -93,3 +93,14 @@ public struct ThermostatSnapshot: Sendable, Equatable {
         return snapshot
     }()
 }
+
+/// What a widget tap is bound to: the selection and raw HA mode the drawn snapshot came from.
+/// The runtime refuses the tap when the live selection or mode no longer matches.
+public extension ThermostatSnapshot {
+    /// "" when the snapshot carries no opening evidence (placeholder, setup).
+    var intentSelectionRevision: String { evidence?.origin?.selectionRevision ?? "" }
+    /// The thermostat's raw `state` in the drawn evidence; "" when it wasn't read.
+    var intentObservedMode: String {
+        evidence.flatMap { $0.readings[$0.entityID] }.flatMap { ClimateState.fromJson($0.json)?.mode } ?? ""
+    }
+}

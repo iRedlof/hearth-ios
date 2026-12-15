@@ -19,9 +19,42 @@ struct ClimateSetpointIntent: AppIntent {
         self.revision = revision
         self.selectionRevision = selectionRevision; self.expectedMode = expectedMode
     }
+    /// A − / + key bound to the drawn snapshot ("heatUp", "rangeDown", … from `CompactThermostatModel`).
+    init(action: String, snapshot: ThermostatSnapshot) {
+        self.init(action, entityID: snapshot.entityID, scope: snapshot.requestScope, revision: snapshot.climateRevision,
+            selectionRevision: snapshot.intentSelectionRevision, expectedMode: snapshot.intentObservedMode)
+    }
     func perform() async throws -> some IntentResult {
         try await ClimateActionRuntime.perform(scope: scope, entityID: entityID, revision: revision,
             resumeID: resumeID, action: action, selectionRevision: selectionRevision,
+            expectedMode: expectedMode.isEmpty ? nil : expectedMode)
+        return .result()
+    }
+}
+
+/// A compact widget mode key: one tap sets that `hvac_mode` directly, through the same journal,
+/// live read and capability check as the picker. No optimistic flip; the widget redraws from HA.
+struct ClimateModeIntent: AppIntent {
+    static var title: LocalizedStringResource { "Set thermostat mode" }
+    static var isDiscoverable: Bool { false }
+    static var openAppWhenRun: Bool { false }
+    @Parameter(title: "Thermostat") var entityID: String
+    @Parameter(title: "Account scope") var scope: String
+    @Parameter(title: "Control revision") var revision: String
+    @Parameter(title: "Selection revision") var selectionRevision: String
+    @Parameter(title: "Observed mode") var expectedMode: String
+    @Parameter(title: "Mode") var hvacMode: String
+    init() { entityID = ""; scope = ""; revision = ""; selectionRevision = ""; expectedMode = ""; hvacMode = "" }
+    init(snapshot: ThermostatSnapshot, hvacMode: String) {
+        entityID = snapshot.entityID; scope = snapshot.requestScope; revision = snapshot.climateRevision
+        selectionRevision = snapshot.intentSelectionRevision; expectedMode = snapshot.intentObservedMode
+        self.hvacMode = hvacMode
+    }
+    func perform() async throws -> some IntentResult {
+        // Only the widget's keys (Heat · Cool · Auto · Off); HA's schedule `auto` never gets one.
+        guard CLIMATE_MODES.contains(where: { $0.mode == hvacMode }) else { return .result() }
+        try await ClimateActionRuntime.perform(scope: scope, entityID: entityID, revision: revision,
+            resumeID: "", action: "mode", option: hvacMode, selectionRevision: selectionRevision,
             expectedMode: expectedMode.isEmpty ? nil : expectedMode)
         return .result()
     }
