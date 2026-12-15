@@ -1,6 +1,7 @@
 import Foundation
 import WidgetKit
 import HearthKit
+import os.log
 
 struct ClimateActionFailure: LocalizedError, Sendable {
     let operationID: String
@@ -54,6 +55,7 @@ struct ClimateActionDependencies: Sendable {
 }
 
 enum ClimateActionRuntime {
+    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "ClimateAction")
     static func current(scope: String, entityID: String, revision: String? = nil,
                         operationID: String? = nil, resumeID: String? = nil, config: HaConfig?,
                         selectionRevision: String? = nil) -> Bool {
@@ -114,7 +116,12 @@ enum ClimateActionRuntime {
             if isAuthorized(), (try? store.snapshot()).map(selection.matches) == true { onLocalIssue(failure) }
             throw failure.underlying
         }
-        guard let started, let config = started.config, let operation = started.climateOperation else { return }
+        guard let started, let config = started.config, let operation = started.climateOperation else {
+            // Nothing is sent: the store refused to start the operation (another one pending, the
+            // drawn revision or selection gone, or an action it does not run).
+            logger.error("Climate \(action, privacy: .public) not started: the store refused the operation")
+            return
+        }
         let pendingAuthorized: @Sendable () -> Bool = {
             guard !Task.isCancelled, isAuthorized(), let current = try? store.snapshot(), selection.matches(current),
                   let pending = current.climateOperation, pending.id == operation.id,

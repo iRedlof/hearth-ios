@@ -636,7 +636,8 @@ public struct HaStateStore: Sendable {
                     stored.thermostatSelectionRevision == expectedThermostatSelectionRevision,
                   let config = stored.config, config.hasClimate, config.climateId == entityID,
                   stored.climateOperation?.pending != true,
-                  ["heatUp", "heatDown", "coolUp", "coolDown", "resume", "mode", "fan"].contains(action),
+                  // The intents' own list, so a new action (Auto's rangeUp / rangeDown) cannot be left out.
+                  CLIMATE_ACTIONS.contains(action),
                   action != "resume" || (resumeID?.hasPrefix("button.") == true && config.resumeId == resumeID) else { return nil }
             stored.climateOperation = ClimateOperation(entityID: entityID, action: action, startedAt: now)
             stored.climateRevision = UUID().uuidString
