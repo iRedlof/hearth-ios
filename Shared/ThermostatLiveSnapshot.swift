@@ -33,6 +33,15 @@ enum ThermostatLiveSnapshot {
                               request: (@Sendable (String) async throws -> String)? = nil) async -> ThermostatLiveEnvelope {
         await loader(request: request).fetch(now: now)
     }
+    /// The widget's read: the Thermostat bound to its readings ticket, with the outside weather read
+    /// alongside it. The weather never fails or holds back the Thermostat (nil on any failure, logged),
+    /// and it rides on the payload only, outside the ticket's evidence.
+    static func fetchWidgetPayload(now: Date = .now) async -> ThermostatEntryPayload {
+        async let outside = ThermostatCompactSettingsStore.fetchOutside()
+        var payload = ThermostatReadingsStore.bind(await fetchEnvelope(now: now))
+        payload.outside = await outside
+        return payload
+    }
     static func currentEnvelope(_ envelope: ThermostatLiveEnvelope, now: Date = .now) -> ThermostatLiveEnvelope {
         loader().currentEnvelope(envelope, now: now)
     }

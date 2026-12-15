@@ -483,8 +483,7 @@ struct ThermostatProvider: TimelineProvider {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "thermostat") != nil { return ThermostatEntry(date: .now, snap: .sample) }
         #endif
-        let envelope = await ThermostatLiveSnapshot.fetchEnvelope()
-        return ThermostatEntry(payload: ThermostatReadingsStore.bind(envelope))
+        return ThermostatEntry(payload: await ThermostatLiveSnapshot.fetchWidgetPayload())
     }
 }
 
