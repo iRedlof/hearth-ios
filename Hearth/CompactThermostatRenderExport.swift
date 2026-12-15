@@ -78,7 +78,7 @@ enum CompactThermostatRenderer {
         }
         for (name, family) in [("lock-rect", WidgetFamily.accessoryRectangular), ("lock-circ", .accessoryCircular)] {
             all += [true, false].map { Picture(name: name, state: "heat", content: .widget(family), light: $0) }
-            all.append(Picture(name: name + "-auto", state: "auto", content: .widget(family), light: false))
+            all += [false, true].map { Picture(name: name + "-auto", state: "auto", content: .widget(family), light: $0) }
         }
         for state in ["heat-only", "off", "pending", "setup", "long-names", "failed-off", "auto-metric"] {
             all.append(Picture(name: "extra-\(state)-small", state: state, content: .widget(.systemSmall), light: false))
