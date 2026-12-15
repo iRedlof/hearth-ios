@@ -41,9 +41,10 @@ struct RemovedWidgetStorageTests {
         #expect(configuredWidgets(config: doorsOnly, chargePointSignedIn: false) == [.car, .lights])
     }
 
-    @Test("A stored small size is not a widget size any more")
-    func smallFamilyIsUnknown() {
-        #expect(WidgetPreviewFamily(rawValue: "small") == nil)
+    /// Small came back for Thermostat's compact square (owner pick 2026-12-14).
+    @Test("A stored small size is a widget size again")
+    func smallFamilyIsKnownAgain() {
+        #expect(WidgetPreviewFamily(rawValue: "small") == .small)
         #expect(WidgetPreviewFamily(rawValue: "medium") == .medium)
     }
 

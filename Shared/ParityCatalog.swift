@@ -176,7 +176,7 @@ struct ParityWidgetSelection: Sendable {
             ("thermostat-" + $0, AnyView(ThermostatBeaconView(
                 ThermostatParityInputs.snapshot(ThermostatParityInputs.pickerBaseState),
                 inlineChoices: ThermostatParityInputs.inlineChoices($0))))
-        }
+        } + CompactThermostatFixtures.catalog()
     }
 
     // MARK: Car

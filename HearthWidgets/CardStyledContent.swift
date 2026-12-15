@@ -24,7 +24,8 @@ struct CardStyledContent<Content: View>: View {
         content
             .cardStyle(style)
             // Large is a real size (offered in the gallery too) for Activity, Lights and
-            // Favourites, drawn with their large layout; every other widget is medium only.
+            // Favourites, drawn with their large layout. Small is not medium: only Thermostat
+            // offers it, and its compact square lays itself out from the slot, ignoring panelSize.
             .environment(\.panelSize, family == .systemLarge ? .large : .medium)
             .containerBackground(for: .widget) { Color(argb: BeaconSurfaceColors.graphiteARGB) }
     }

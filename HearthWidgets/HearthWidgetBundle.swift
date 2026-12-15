@@ -499,17 +499,30 @@ struct ThermostatWidget: Widget {
     }
 }
 
+/// Every slot draws the compact Thermostat (owner pick 2026-12-14): small "D on the square",
+/// medium "D wide", and the Lock Screen pair, which skip the Card style and draw on the system's
+/// own background. The whole widget opens the thermostat's readings.
 private struct ThermostatWidgetEntryView: View {
     let entry: ThermostatEntry
+    @Environment(\.widgetFamily) private var family
+
     var body: some View {
-        CardStyledContent(beacon: .thermostat) { ParityWidgetContent(prefix: "thermostat") { beacon } }
-            .widgetURL(thermostatReadingsURL(for: entry.payload?.destination ?? .inert))
+        content.widgetURL(thermostatReadingsURL(for: entry.payload?.destination ?? .inert))
     }
+
+    @ViewBuilder private var content: some View {
+        switch family {
+        case .accessoryRectangular, .accessoryCircular:
+            ParityWidgetContent(prefix: "thermostat") { compact }
+                .containerBackground(for: .widget) { Color.clear }
+        default:
+            CardStyledContent(beacon: .thermostat) { ParityWidgetContent(prefix: "thermostat") { compact } }
+        }
+    }
+
     // Kept out of `body` so neither expression exceeds the type-checker's complexity budget.
-    @ViewBuilder private var beacon: some View {
-        if let payload = entry.payload {
-            ThermostatBeaconView(payload, inlineChoices: entry.inlineChoices, inlinePicker: true)
-        } else { ThermostatBeaconView(entry.snap, inlinePicker: true) }
+    private var compact: CompactThermostatWidgetView {
+        CompactThermostatWidgetView(entry.snap, outside: entry.payload?.outside, family: family)
     }
 }
 

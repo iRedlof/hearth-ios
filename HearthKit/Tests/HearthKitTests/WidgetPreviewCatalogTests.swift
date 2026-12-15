@@ -9,12 +9,18 @@ struct WidgetPreviewCatalogTests {
     }
 
     /// Medium is the design. Large is a real size for Activity, Lights and Favourites (offered in
-    /// the gallery and kept for the ones placed large before 2026-11-28); there is no small.
-    @Test("The families are medium and large only")
-    func familiesAreMediumAndLargeOnly() {
-        #expect(WidgetPreviewFamily.allCases == [.medium, .large])
-        #expect(WidgetPreviewFamily.allCases.map(\.title) == ["Medium", "Large"])
-        #expect(WidgetPreviewFamily(rawValue: "small") == nil)
+    /// the gallery and kept for the ones placed large before 2026-11-28); small is Thermostat's
+    /// compact square (owner pick 2026-12-14).
+    @Test("The families are small, medium and large")
+    func familiesAreSmallMediumAndLarge() {
+        #expect(WidgetPreviewFamily.allCases == [.small, .medium, .large])
+        #expect(WidgetPreviewFamily.allCases.map(\.title) == ["Small", "Medium", "Large"])
+        #expect(WidgetPreviewFamily(rawValue: "small") == .small)
+    }
+
+    @Test("Only Thermostat offers small", arguments: WidgetPreviewKind.allCases)
+    func onlyThermostatOffersSmall(kind: WidgetPreviewKind) {
+        #expect(kind.supportedFamilies.contains(.small) == (kind == .thermostat))
     }
 
     @Test("The catalog covers every shipped widget")

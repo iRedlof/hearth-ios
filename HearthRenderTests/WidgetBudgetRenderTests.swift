@@ -1,9 +1,9 @@
 import XCTest
 
 /// The widget memory guard (TestFlight 80), on the real widget views. Each case launches the app
-/// with `-parityBudget <fixture> medium|large` (`ParityBudgetScreen`), which draws Lights,
-/// Favourites or Activity with a real home's worth of items and reports how far the app's peak
-/// memory rose while it laid out. Offering SwiftUI every text candidate (`ViewThatFits`) is what
+/// with `-parityBudget <fixture> small|medium|large|rect|circ` (`ParityBudgetScreen`), which
+/// draws Lights, Favourites or Activity with a real home's worth of items, or the compact
+/// Thermostat, and reports how far the app's peak memory rose while it laid out. Offering SwiftUI every text candidate (`ViewThatFits`) is what
 /// blanked the Lights widget: it costs tens of megabytes here, so this fails when it comes back.
 @MainActor
 final class WidgetBudgetRenderTests: XCTestCase {
@@ -18,6 +18,8 @@ final class WidgetBudgetRenderTests: XCTestCase {
         ("favourites-many12", "medium"), ("favourites-many12", "large"),
         ("activity-many41", "medium"), ("activity-many41", "large"),
         ("activity-many112", "medium"), ("activity-many112", "large"),
+        ("thermostat-compact-heat", "small"), ("thermostat-compact-heat", "medium"),
+        ("thermostat-compact-auto", "medium"), ("thermostat-compact-long-names", "small"),
     ]
 
     override func setUp() {

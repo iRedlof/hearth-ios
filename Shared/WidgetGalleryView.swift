@@ -152,7 +152,9 @@ struct WidgetGalleryView: View {
             CarWidgetPresentation(payload: CarReadingsEntryPayload(entryID: UUID(), date: .now,
                 snapshot: .sample, destination: .inert, primary: .battery(72)))
         case .alarm: AlarmBeaconView(AlarmParityInputs.snapshot("disarmed"))
-        case .thermostat: ThermostatBeaconView(.sample)
+        // The medium Thermostat draws the compact "D wide" (owner pick 2026-12-14).
+        case .thermostat: CompactThermostatWidgetView(.sample, outside: CompactThermostatFixtures.outside,
+                                                      family: .systemMedium)
         case .chargepoint: CpBeaconView(.sample)
         case .battery: BatteriesPanelView(.sample)
         case .activity: ActivityPanelView(.sample)
@@ -220,6 +222,7 @@ private final class InertWidgetPreviewController: UIHostingController<AnyView> {
 extension WidgetPreviewFamily {
     var widgetKitFamily: WidgetFamily {
         switch self {
+        case .small: .systemSmall
         case .medium: .systemMedium
         case .large: .systemLarge
         }
@@ -228,8 +231,14 @@ extension WidgetPreviewFamily {
 
 extension WidgetPreviewKind {
     var widgetKitFamily: WidgetFamily { family.widgetKitFamily }
-    /// For `.supportedFamilies(_:)`: the designed size and any size the widget once shipped in.
-    var widgetKitFamilies: [WidgetFamily] { supportedFamilies.map(\.widgetKitFamily) }
+    /// For `.supportedFamilies(_:)`: the designed size, any size the widget once shipped in, and
+    /// Thermostat's Lock Screen pair (iOS only, so not in the shared catalog).
+    var widgetKitFamilies: [WidgetFamily] {
+        supportedFamilies.map(\.widgetKitFamily) + (self == .thermostat ? Self.lockScreenFamilies : [])
+    }
+
+    /// The Lock Screen slots the compact Thermostat draws in (owner pick 2026-12-14).
+    static let lockScreenFamilies: [WidgetFamily] = [.accessoryRectangular, .accessoryCircular]
 }
 
 #Preview { WidgetGalleryView() }
