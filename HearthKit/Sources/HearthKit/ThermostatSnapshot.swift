@@ -77,9 +77,19 @@ public struct ThermostatSnapshot: Sendable, Equatable {
         self.sensors = sensors
     }
 
-    /// The gallery / placeholder thermostat: the approved compact mock's fixture (Heat, heating to 70,
-    /// reading 69.5°, Upstairs 71° / Downstairs 68°), mapped like a real reading so every field agrees.
-    public static let sample: ThermostatSnapshot = {
+    /// The medium Beacon's gallery / placeholder thermostat.
+    public static let sample = ThermostatSnapshot(
+        name: "Thermostat", checkedAt: "9:41 AM", roomTemp: "71°", roomSub: "In the room",
+        humidity: "52% humidity", status: "Holding 64–70°", tone: .violet,
+        heatSetpoint: "64°", coolSetpoint: "70°", mode: "Auto", fan: "Auto", canResume: true,
+        sensors: [ThermostatSensor(name: "Outside", value: "44°"),
+                  ThermostatSensor(name: "Bedroom", value: "72°"),
+                  ThermostatSensor(name: "Thermo", value: "72°")])
+
+    /// The compact small and Lock Screen gallery / placeholder thermostat: the approved compact mock's
+    /// fixture (Heat, heating to 70, reading 69.5°, Upstairs 71° / Downstairs 68°), mapped like a real
+    /// reading so every field agrees, raw fields included.
+    public static let compactSample: ThermostatSnapshot = {
         let state = ClimateState(mode: "heat", action: "heating", current: 69.5, humidity: 52, target: 70,
                                  low: nil, high: nil, fanMode: "auto", fanModes: ["auto", "on"],
                                  modes: ["heat", "cool", "heat_cool", "off"], min: 45, max: 95, step: 1,

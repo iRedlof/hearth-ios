@@ -62,7 +62,9 @@ enum CompactThermostatFixtures {
 }
 
 /// A fixture in whatever slot it is drawn in: the slot's size picks the family, as WidgetKit's
-/// would (Home Screen small or medium, Lock Screen rectangular or circular).
+/// would (Home Screen small or medium, Lock Screen rectangular or circular). The medium slot draws
+/// what the medium widget draws, the Beacon Thermostat, for the same reading: the compact design is
+/// the small square's and the Lock Screen's only.
 struct CompactThermostatFixtureView: View {
     let snap: ThermostatSnapshot
     let outside: CompactOutside?
@@ -75,7 +77,12 @@ struct CompactThermostatFixtureView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            CompactThermostatWidgetView(snap, outside: outside, family: Self.family(for: geometry.size))
+            let family = Self.family(for: geometry.size)
+            if family == .systemMedium {
+                ThermostatBeaconView(snap, inlinePicker: true)
+            } else {
+                CompactThermostatWidgetView(snap, outside: outside, family: family)
+            }
         }
     }
 }

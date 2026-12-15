@@ -72,8 +72,8 @@ enum CompactThermostatRenderer {
     static var pictures: [Picture] {
         let looks = [(false, false), (true, false), (false, true), (true, true)]
         var all: [Picture] = []
-        for (name, state, family) in [("D-small", "heat", WidgetFamily.systemSmall), ("D-small-auto", "auto", .systemSmall),
-                                      ("D-medium", "heat", .systemMedium), ("D-medium-auto", "auto", .systemMedium)] {
+        // The compact design is the small's only: the medium widget is the Beacon (owner, 2026-12-15).
+        for (name, state, family) in [("D-small", "heat", WidgetFamily.systemSmall), ("D-small-auto", "auto", .systemSmall)] {
             all += looks.map { Picture(name: name, state: state, content: .widget(family), light: $0.0, snow: $0.1) }
         }
         for (name, family) in [("lock-rect", WidgetFamily.accessoryRectangular), ("lock-circ", .accessoryCircular)] {
@@ -82,7 +82,6 @@ enum CompactThermostatRenderer {
         }
         for state in ["heat-only", "off", "pending", "setup", "long-names", "failed-off", "auto-metric"] {
             all.append(Picture(name: "extra-\(state)-small", state: state, content: .widget(.systemSmall), light: false))
-            all.append(Picture(name: "extra-\(state)-medium", state: state, content: .widget(.systemMedium), light: false))
         }
         for side: CGFloat in [148, 158] {
             for state in ["heat", "auto-metric", "pending"] {
@@ -96,7 +95,7 @@ enum CompactThermostatRenderer {
         }
         // A real home's offline snapshot, when one was copied in (names boxed out).
         if CompactThermostatSnapshotFixture.load() != nil {
-            for (name, family) in [("small", WidgetFamily.systemSmall), ("medium", .systemMedium),
+            for (name, family) in [("small", WidgetFamily.systemSmall),
                                    ("lock-rect", .accessoryRectangular), ("lock-circ", .accessoryCircular)] {
                 all += [false, true].map { Picture(name: "real-" + name, state: snapshotState, content: .widget(family),
                                                    light: $0) }
@@ -168,13 +167,13 @@ enum CompactThermostatRenderer {
         let (snapshot, outside) = fixture(picture.state)
         switch picture.content {
         case .settingsPreview:
-            // The Card style page and Widget page preview, drawing a live (inert) Thermostat entry.
-            CardStylePreviewCard(kind: .thermostat, data: .thermostat(outside: outside),
+            // The Card style page and Widget page preview (the medium Beacon), drawing a live (inert) entry.
+            CardStylePreviewCard(kind: .thermostat, data: nil,
                                  thermostat: ThermostatParityInputs.payload("heating"), style: picture.style)
                 .frame(width: size.width, height: size.height)
         case .galleryThumbnail:
-            // Add a widget's thumbnail: the medium compact card, drawn at full size then shrunk.
-            CompactThermostatWidgetView(.sample, outside: CompactThermostatFixtures.outside, family: .systemMedium)
+            // Add a widget's thumbnail: the medium Beacon, drawn at full size then shrunk.
+            ThermostatBeaconView(ThermostatParityInputs.payload("auto"))
                 .cardStyle(picture.style)
                 .widgetContainer(size: WidgetThumbnail.natural)
                 .scaleEffect(WidgetThumbnail.scale)

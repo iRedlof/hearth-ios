@@ -156,7 +156,7 @@ final class HearthRenderTests: XCTestCase {
     func test04Pickers() {
         let group = "04 Pickers"
         let pickers = [("alarm", "Alarm panel picker"), ("lock", "Front door picker (None offered)"),
-                       ("thermostat", "Thermostat picker"), ("sensors", "Rooms shown picker (up to 2)"),
+                       ("thermostat", "Thermostat picker"), ("sensors", "Room sensors picker (multiple)"),
                        ("lights", "Always show picker (lights, multiple)"),
                        ("scripts", "Scripts picker (up to 6)"), ("favourites", "Tiles picker (up to 12)")]
         for (name, shows) in pickers {

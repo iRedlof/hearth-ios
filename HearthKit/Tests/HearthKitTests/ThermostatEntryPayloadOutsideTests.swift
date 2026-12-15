@@ -22,7 +22,7 @@ struct ThermostatEntryPayloadOutsideTests {
     func outsideReachesTheModel() throws {
         var payload = ThermostatEntryPayload(date: .now, envelope: try Self.envelope(), destination: .inert)
         payload.outside = CompactOutside(temperature: 47, condition: "cloudy")
-        let model = compactThermostatModel(.sample, outside: payload.outside, family: .small)
+        let model = compactThermostatModel(.compactSample, outside: payload.outside, family: .small)
         #expect(model.outside == CompactOutsideText(glyph: "cloud.fill", value: "47°", word: "Cloudy"))
     }
 }

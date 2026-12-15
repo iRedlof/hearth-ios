@@ -164,10 +164,10 @@ final class ThermostatVerifyTests: XCTestCase {
             Render.settle(2)
         }
         if let rooms = Self.env("HEARTH_THERMO_ROOMS")?.split(separator: ",").map(String.init) {
-            try openRow(app, "Rooms shown")
+            try openRow(app, "Room sensors")
             Render.settle(3)
             for room in rooms { tapRow(app, room); Render.settle(1) }
-            Render.shot("demo-settings-rooms-\(appearance.rawValue)", group: group, reached: "Rooms shown",
+            Render.shot("demo-settings-rooms-\(appearance.rawValue)", group: group, reached: "Room sensors",
                         shows: "two rooms picked", source: "demo HA")
             goBack(app)
         }
@@ -256,6 +256,38 @@ final class ThermostatVerifyTests: XCTestCase {
         Render.shot("lock-editor-\(appearance.rawValue)", group: group, reached: "Lock Screen long press", shows: "editor",
                     source: "demo HA")
         NSLog("[ThermoVerify] editor tree: %@", springboard.debugDescription)
+    }
+
+    // MARK: - Fixtures only
+
+    /// The Home Screen's first page in the chosen appearance: Home goes back to page 0. No tap on a
+    /// widget, no Home Assistant: run it with the app in `-parityWidgetKit` fixture mode.
+    func testFixture0HomeScreen() throws {
+        try requireMode("fixture")
+        XCUIDevice.shared.appearance = appearance == .dark ? .dark : .light
+        goHome()
+        // Past page 0 to the Today view, whatever page was shown, then one page back to page 0.
+        for _ in 0..<12 { springboard.swipeRight(); Render.settle(0.4) }
+        springboard.swipeLeft()
+        Render.settle(8)
+        Render.shot("\(shotName)-home-\(appearance.rawValue)", group: group, reached: "Home Screen page 0",
+                    shows: "Thermostat medium and small", source: "fixture")
+        NSLog("[ThermoVerify] home labels: %@", thermostatLabels().joined(separator: " | "))
+    }
+
+    /// The Lock Screen as it is, in the chosen appearance, with whatever widgets are placed on it.
+    /// No editor, no tap, no Home Assistant: run it with the app in `-parityWidgetKit` fixture mode.
+    func testFixture1LockScreen() throws {
+        try requireMode("fixture")
+        XCUIDevice.shared.appearance = appearance == .dark ? .dark : .light
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+        Render.settle(2)
+        XCUIDevice.shared.press(.home)
+        Render.settle(6)
+        Render.shot("\(shotName)-lock-\(appearance.rawValue)", group: group, reached: "Lock Screen",
+                    shows: "Thermostat Lock Screen widgets", source: "fixture")
+        NSLog("[ThermoVerify] lock labels: %@", thermostatLabels().joined(separator: " | "))
+        XCUIDevice.shared.press(.home)
     }
 
     // MARK: - Helpers

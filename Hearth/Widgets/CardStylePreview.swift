@@ -13,9 +13,6 @@ enum CardStylePreviewData {
     case lights(LightsSnapshot, hidden: Set<String>)
     case quick(QuickSnapshot)
     case favourites(FavSnapshot)
-    /// The Thermostat's own reading comes from `ThermostatLiveModel`; this is the outside weather
-    /// its compact card shows, read as the widget reads it (`ThermostatCompactSettingsStore`).
-    case thermostat(outside: CompactOutside?)
 
     var car: CarSnapshot? { if case .car(let value) = self { value } else { nil } }
     var alarm: AlarmSnapshot? { if case .alarm(let value) = self { value } else { nil } }
@@ -26,7 +23,6 @@ enum CardStylePreviewData {
     var hiddenLights: Set<String> { if case .lights(_, let hidden) = self { hidden } else { [] } }
     var quick: QuickSnapshot? { if case .quick(let value) = self { value } else { nil } }
     var favourites: FavSnapshot? { if case .favourites(let value) = self { value } else { nil } }
-    var outside: CompactOutside? { if case .thermostat(let value) = self { value } else { nil } }
 }
 
 /// Reads a widget's current data with the same live helpers the widgets use, for the previews on
@@ -55,7 +51,7 @@ final class CardStylePreviewModel: ObservableObject {
         case .alarm:
             guard config?.isComplete == true else { return nil }
             return .alarm(AlarmLiveSnapshot.currentFeedback(await AlarmLiveSnapshot.fetch(now: now)))
-        case .thermostat: return .thermostat(outside: await ThermostatCompactSettingsStore.fetchOutside(config: config))
+        case .thermostat: return nil
         case .chargePoint:
             #if DEBUG
             // Render harness: `-cpBrainFixtureCard` draws a brain card read back from its JSON.
@@ -119,13 +115,9 @@ struct CardStylePreviewCard: View {
         }
     }
 
-    /// The compact "D wide" the medium Thermostat widget draws: the person's own reading and
-    /// outside weather, else the labelled sample with the example weather.
-    private var thermostatWidget: CompactThermostatWidgetView {
-        if let thermostat {
-            return CompactThermostatWidgetView(thermostat.snapshot, outside: data?.outside, family: .systemMedium)
-        }
-        return CompactThermostatWidgetView(.sample, outside: CompactThermostatFixtures.outside, family: .systemMedium)
+    @ViewBuilder private var thermostatWidget: some View {
+        if let thermostat { ThermostatBeaconView(thermostat) }
+        else { ThermostatBeaconView(.sample) }
     }
 }
 

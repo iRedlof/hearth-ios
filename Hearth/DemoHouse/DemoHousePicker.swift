@@ -22,7 +22,6 @@ struct DemoHousePickerHost: View {
     let config: HaConfig
 
     private enum Limit {
-        static let rooms = 2
         static let scripts = 6
         static let favourites = 12
     }
@@ -43,8 +42,7 @@ struct DemoHousePickerHost: View {
         case .thermostat:
             single("Thermostat", domain: "climate", selected: config.climateId)
         case .sensors:
-            multiple("Rooms shown", domains: ["sensor", "binary_sensor"], selected: config.sensorIds,
-                     limit: Limit.rooms)
+            multiple("Room sensors", domains: ["sensor", "binary_sensor"], selected: config.sensorIds)
         case .lights:
             multiple("Always show", domains: ["light"], selected: Array(config.lightPins))
         case .scripts:
