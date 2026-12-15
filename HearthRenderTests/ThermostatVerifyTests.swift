@@ -16,8 +16,13 @@ final class ThermostatVerifyTests: XCTestCase {
     private let group = "34 Thermostat verification"
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     private static let modeKey = "HEARTH_THERMO_VERIFY"
-    /// The demo's climate entities, by friendly name (`climate.ecobee`, `.heatpump`, `.hvac`).
-    private static let demoThermostats: Set<String> = ["Ecobee", "HeatPump", "Hvac"]
+    /// The demo's climate entities: friendly name → entity id.
+    private static let demoThermostats: [String: String] =
+        ["Ecobee": "climate.ecobee", "HeatPump": "climate.heatpump", "Hvac": "climate.hvac"]
+    /// A compact card's reading label (`ctHeroAccessibility`) for a demo thermostat, matched whole:
+    /// "Ecobee 69.5°, the rooms' average" or "Ecobee, no reading". A real "Ecobee Thermostat …" fails.
+    private static let demoHeroPattern =
+        "^(Ecobee|HeatPump|Hvac)( -?[0-9]+(\\.[0-9])?°, the rooms' average|, no reading)$"
 
     private static func env(_ key: String) -> String? {
         let value = ProcessInfo.processInfo.environment[key]
@@ -142,10 +147,20 @@ final class ThermostatVerifyTests: XCTestCase {
         app.launch()
         Render.settle(4)
         if let pick = Self.env("HEARTH_THERMO_PICK") {
-            XCTAssertTrue(Self.demoThermostats.contains(pick), "a demo thermostat is picked")
+            // Before any tap: a pick that is not one of the demo's three stops the run here.
+            guard let pickID = Self.demoThermostats[pick] else {
+                XCTFail("HEARTH_THERMO_PICK is not a demo thermostat; nothing tapped")
+                throw NotTheDemo(description: "non-demo pick")
+            }
+            try requireDemoAddress()
             try openRow(app, "Thermostat")
             try requireDemoPicker(app)
-            tapRow(app, pick)
+            let row = app.descendants(matching: .any)["settings.picker.\(pickID)"].firstMatch
+            guard row.waitForExistence(timeout: 6) else {
+                XCTFail("the demo's \(pickID) row shows")
+                throw NotTheDemo(description: "no demo row")
+            }
+            row.tap()
             Render.settle(2)
         }
         if let rooms = Self.env("HEARTH_THERMO_ROOMS")?.split(separator: ",").map(String.init) {
@@ -249,30 +264,47 @@ final class ThermostatVerifyTests: XCTestCase {
         let description: String
     }
 
-    /// Before a widget tap: every Thermostat card on screen names a demo thermostat. Fails (never
-    /// skips), so a stray mode setting can't press anyone's real thermostat.
+    /// Every write in demo mode needs the demo address configured for this run. The driver cannot
+    /// read which address the app is signed in to (no screen shows it), so the drawn names below are
+    /// the proof; a run without the demo address configured stops before any tap.
+    private func requireDemoAddress() throws {
+        guard Self.env("HEARTH_DEMO_ADDRESS") != nil else {
+            XCTFail("HEARTH_DEMO_ADDRESS is not set; nothing tapped")
+            throw NotTheDemo(description: "no demo address")
+        }
+    }
+
+    /// Before a widget tap: every Thermostat card on screen reads exactly as a demo thermostat's
+    /// (the whole label, `demoHeroPattern`). Fails and throws (never skips), so a stray mode setting
+    /// can't press anyone's real thermostat, even one whose name starts like a demo's.
     private func requireDemoWidget() throws {
+        try requireDemoAddress()
         let heroes = springboard.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@ OR label ENDSWITH %@", "the rooms' average", "no reading"))
             .allElementsBoundByIndex.map(\.label)
-        let foreign = heroes.filter { label in !Self.demoThermostats.contains { label.hasPrefix($0 + " ") || label.hasPrefix($0 + ",") } }
+        let demo = NSPredicate(format: "SELF MATCHES %@", Self.demoHeroPattern)
+        let foreign = heroes.filter { !demo.evaluate(with: $0) }
         guard !heroes.isEmpty, foreign.isEmpty else {
             XCTFail("the Thermostat widget is not the demo (\(heroes.count) cards, \(foreign.count) not demo); nothing sent")
             throw NotTheDemo(description: "not the demo")
         }
     }
 
-    /// Before a pick: the thermostat list offers only the demo's three (and None).
+    /// Before a pick: the thermostat list offers exactly the demo's three entities (and None), by
+    /// the rows' entity ids. Any other thermostat offered stops the run.
     private func requireDemoPicker(_ app: XCUIApplication) throws {
         Render.settle(4)
-        let names = rowLabels(app).filter { !$0.isEmpty && $0 != "None" && $0 != "Thermostat" && $0 != "Back" }
-        let demo = names.filter { name in Self.demoThermostats.contains { name.hasPrefix($0) } }
-        guard demo.count >= 3 else {
+        let rows = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "settings.picker."))
+            .allElementsBoundByIndex.map(\.identifier)
+        let offered = Set(rows).subtracting(["settings.picker.none"])
+        let expected = Set(Self.demoThermostats.values.map { "settings.picker.\($0)" })
+        guard offered == expected else {
             Render.shot("demo-picker-unexpected", group: group, reached: "Thermostat picker", shows: "picker",
                         source: "demo HA")
-            NSLog("[ThermoVerify] picker static texts: %d, cells: %d", app.staticTexts.count, app.cells.count)
-            NSLog("[ThermoVerify] picker buttons: %@", names.prefix(40).joined(separator: " | "))
-            XCTFail("the thermostat list is not the demo (\(names.count) rows, \(demo.count) demo); nothing picked")
+            NSLog("[ThermoVerify] picker rows: %d offered, %d demo, %d other", offered.count,
+                  offered.intersection(expected).count, offered.subtracting(expected).count)
+            XCTFail("the thermostat list is not exactly the demo's (\(offered.count) rows); nothing picked")
             throw NotTheDemo(description: "not the demo picker")
         }
     }
