@@ -90,7 +90,7 @@ enum CpLane {
         case .snooze: .snooze
         case .rejoin: .unsnooze
         case .still, .done: .answer
-        case .join: .join
+        case .join, .joinAuto: .join
         case .leave: .leave
         case .stop: .stop
         case .signIn, .autoOn, .autoOff, .watchOnlyOn, .watchOnlyOff, .checkPlugs: nil
@@ -113,7 +113,7 @@ enum CpLane {
     static func of(_ kind: BrainCommandKind) -> GateLane {
         switch kind {
         case .accept, .snooze, .rejoin, .still, .done: .offerWindow
-        case .join, .leave, .stop, .signIn, .autoOn, .autoOff, .watchOnlyOn, .watchOnlyOff: .joinLeave
+        case .join, .joinAuto, .leave, .stop, .signIn, .autoOn, .autoOff, .watchOnlyOn, .watchOnlyOff: .joinLeave
         case .checkPlugs: .background
         }
     }

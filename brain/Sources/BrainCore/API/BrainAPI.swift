@@ -246,7 +246,7 @@ public struct BrainAPI: Sendable {
             return await refusal(.badRequest, parsed.problem ?? "Invalid command")
         }
         if BrainCommandKind.watchOnly.contains(kind) { return await watchOnly(command, unit) }
-        if BrainCommandKind.auto.contains(kind), await !unit.runtime.keptFilesLoaded {
+        if BrainCommandKind.auto.contains(kind) || kind == .joinAuto, await !unit.runtime.keptFilesLoaded {
             await log.info("Refused \(kind.rawValue) \(wire(command.requestId)): the brain is starting")
             return await refusal(.serviceUnavailable, BrainAPIPolicy.brainStarting)
         }
@@ -254,7 +254,7 @@ public struct BrainAPI: Sendable {
             await log.info("Refused autoOn \(wire(command.requestId)): no location is saved")
             return await refusal(.conflict, BrainAPIPolicy.noLocation)
         }
-        if kind == .join, await unit.runtime.settings.location == nil {
+        if kind == .join || kind == .joinAuto, await unit.runtime.settings.location == nil {
             await log.info("Refused join \(wire(command.requestId)): no location is saved")
             return await refusal(.conflict, BrainAPIPolicy.noLocation)
         }

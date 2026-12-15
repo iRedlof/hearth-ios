@@ -9,11 +9,15 @@ public enum BrainCommandKind: String, Sendable, CaseIterable {
     case checkPlugs
     /// Stops the charging session (the iPhone's and Android's widget Stop).
     case stop
+    /// Join + Auto as one command (0.3.11): the join, then, only once it finished, Auto on for the
+    /// run it started, under one request row (`AccountRuntime.joinThenAuto`). A phone's
+    /// Join + Auto can so never end joined without Auto because its own second send never came.
+    case joinAuto
 
     /// The ChargePoint action this command makes; nil for commands that act on the brain only.
     public var action: CpOwnedAction? {
         switch self {
-        case .join: .join
+        case .join, .joinAuto: .join
         case .leave: .leave
         case .accept: .accept
         case .snooze: .snooze

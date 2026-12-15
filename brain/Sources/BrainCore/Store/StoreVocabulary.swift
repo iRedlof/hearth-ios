@@ -72,6 +72,7 @@ enum StoreVocabulary {
     /// Plain-words titles per `CommandKind`, matching ha-dashboard's `COMMAND_COPY`.
     static let titles: [String: String] = [
         "join": "Join",
+        "joinAuto": "Join + Auto",
         "leave": "Leave",
         "accept": "Accept",
         "snooze": "Snooze 60 min",

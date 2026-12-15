@@ -525,7 +525,7 @@ import Testing
             let h = try await actingHarness()
             defer { h.cleanup() }
             let status = switch kind {
-            case .join: StubBodies.idle
+            case .join, .joinAuto: StubBodies.idle
             case .leave: StubActionBodies.waiting
             case .rejoin: StubActionBodies.snoozed
             case .still, .done: StubActionBodies.prompt(fault: false)

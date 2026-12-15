@@ -33,7 +33,8 @@ extension AccountRuntime {
             await recordManualAnswer(command, outcome)
         }
         // A Join from another phone takes the run over, whatever ChargePoint answered (spec §5.3).
-        if command.kind == .join, let phone = Self.phoneId(command), let record = runRecord, record.deviceId != phone {
+        if [.join, .joinAuto].contains(command.kind), let phone = Self.phoneId(command), let record = runRecord,
+           record.deviceId != phone {
             await takeOver(record, by: phone)
         }
         // A Leave that may have reached ChargePoint with an unclear reply leaves the run open: the
@@ -44,8 +45,8 @@ extension AccountRuntime {
         }
         guard case .finished = outcome else { return }
         switch command.kind {
-        case .join: await startRun(source: command.source, deviceId: Self.phoneId(command), via: command.via,
-                                   location: location)
+        case .join, .joinAuto: await startRun(source: command.source, deviceId: Self.phoneId(command), via: command.via,
+                                              location: location)
         case .leave: await finishRun("left the waitlist")
         case .done: await finishRun("told ChargePoint you're done")
         case .rejoin: await foldManual(.unsnooze)
@@ -101,6 +102,22 @@ extension AccountRuntime {
     /// line at the saved location; `autoOff` disarms it (`cpPauseRun`) and ends it when there is
     /// no place in line. Neither calls ChargePoint. Watch-only does not stop either: while it is
     /// on, Auto takes no step.
+    /// `joinAuto`'s second half, under the same act: a join that finished starts its run
+    /// (`followCommand`), then Auto goes on for it. A join that did not finish arms nothing. Auto
+    /// refused after a finished join fails the row with both facts ("Joined, but Auto didn't
+    /// start: …"), so the phone shows it, never a silent join without Auto.
+    func joinThenAuto(_ command: BrainCommand, _ joined: RequestOutcome, location: CpLocation?) async -> RequestOutcome {
+        guard case .finished = joined else { return joined }
+        await followCommand(command, joined, location: location)
+        let armed = await autoOn(source: command.source, deviceId: Self.phoneId(command), via: command.via)
+        await log.info("joinAuto \(command.requestId.uuidString.lowercased()) from \(command.source.rawValue): "
+            + "joined, Auto \(armed.note)")
+        switch armed {
+        case .finished: return .finished(JoinAutoNotes.joinedAutoOn)
+        case .failed(let note): return .failed(JoinAutoNotes.autoNotStarted(note))
+        }
+    }
+
     func setAuto(_ command: BrainCommand) async -> RequestOutcome {
         guard keptFilesLoaded else { return .failed(WatchOnlyNotes.starting) }
         let outcome = command.kind == .autoOn
