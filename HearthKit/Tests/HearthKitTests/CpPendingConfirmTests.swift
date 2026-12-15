@@ -275,16 +275,18 @@ struct CpPendingConfirmTests {
                              clear: { box.records[$0] = nil; box.clears += 1 })
     }
 
-    @Test func theStoreSpendsASentAnswerBeforeReturningIt() throws {
+    /// Owner, 2026-12-15: the step stays, loading, until the brain answers (`CpConfirmSendingTests`).
+    @Test func theStoreTurnsASentAnswerIntoItsLoadingStepBeforeReturningIt() throws {
         let box = Box()
         let book = Self.book(box)
         try book.save(try Self.open(.accept))
         let now = Self.opened.addingTimeInterval(2)
         #expect(book.answer(.widget, token: Self.token, answer: .choose(.perform("accept")), now: now)
                 == .send(.perform("accept"), origin: Self.origin))
-        #expect(box.records[.widget] == nil, "cleared before the send")
-        #expect(book.answer(.widget, token: Self.token, answer: .choose(.perform("accept")), now: now) == .notCurrent,
-                "a repeated tap finds nothing")
+        #expect(box.records[.widget]?.sending?.answer == "perform:accept", "loading before the send")
+        #expect(box.clears == 0)
+        #expect(book.answer(.widget, token: Self.token, answer: .choose(.perform("accept")), now: now) == .busy,
+                "a repeated tap sends nothing")
     }
 
     @Test func theStoreKeepsTheStepOnADoubleTapAndOnAReplacedStepsButton() throws {

@@ -26,7 +26,7 @@ readonly RUNNER_BUNDLE="com.rohit.hearth.rendertests.xctrunner"
 readonly WIDGET_CLASS="WidgetRenderTests"
 readonly WIDGET_INDEX="test00Index"
 # Home Screen automation and the Lights verification drivers, not renders: run them by hand.
-readonly SKIPPED_CLASSES="WidgetPlacementTests LightsVerifyTests"
+readonly SKIPPED_CLASSES="WidgetPlacementTests LightsVerifyTests CpConfirmVerifyTests"
 readonly BOOT_TIMEOUT_SECONDS=180
 readonly BOOT_SETTLE_SECONDS=5
 readonly POLL_SECONDS=2

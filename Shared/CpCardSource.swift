@@ -53,12 +53,14 @@ import HearthKit
     /// Sends the answer with the origin the key was drawn with (captured at the first tap); the
     /// runtime (or the brain) refuses it when the card has changed since. `via`: where the key was
     /// (the widget's step, the Live Activity's, or the app's sheet a widget link opened: `widget`).
-    static func send(_ step: CpConfirmStep, origin: String, via: HaBrainCommandVia) async {
+    /// `onSent`: once Hearth Brain has the command (`CpCommandHandoff`).
+    static func send(_ step: CpConfirmStep, origin: String, via: HaBrainCommandVia,
+                     onSent: @escaping @Sendable () async -> Void = {}) async {
         switch step {
         case .perform(let name, let minutes):
-            await CpWidgetOperation.perform(name, origin: origin, snoozeMinutes: minutes, via: via)
+            await CpWidgetOperation.perform(name, origin: origin, snoozeMinutes: minutes, via: via, onSent: onSent)
         case .setAuto(let mode):
-            await CpWidgetOperation.setAuto(mode.rawValue, origin: origin, via: via)
+            await CpWidgetOperation.setAuto(mode.rawValue, origin: origin, via: via, onSent: onSent)
         // Nothing to send: the step's key links to Excluded chargers (`cpExcludedChargersLink`).
         case .openExcludedChargers: break
         }

@@ -248,13 +248,28 @@ struct CpLiveKeyRow: View {
 
     var body: some View {
         HStack(spacing: PanelMetrics.keySpacing) {
-            if let step {
+            if let working = cpLiveWorkingLabel(content) {
+                // A confirmed command running (`cpLiveWorkingContent`): its word, nothing to tap.
+                workingFace(working)
+            } else if let failed = cpLiveFailedButtons(content) {
+                // Its run failed (`cpLiveFailedContent`): what didn't work, Try again and Cancel.
+                workingFace(failed.title, wraps: true)
+                ForEach(failed.buttons, id: \.title) { stepButton($0, token: failed.token) }
+            } else if let step {
                 ForEach(step.buttons, id: \.title) { stepButton($0, token: step.token) }
             } else {
                 ForEach(Array(content.keys.enumerated()), id: \.element.command) { index, key in
                     button(key, main: index == 0)
                 }
             }
+        }
+    }
+
+    /// `wraps`: a failure's words ("Couldn't accept") beside two keys may take two lines.
+    @ViewBuilder private func workingFace(_ word: String, wraps: Bool = false) -> some View {
+        switch style {
+        case .card: BeaconPanelKey(title: word, style: .plain, wraps: wraps, spinner: cpLiveWorkingLabel(content) != nil)
+        case .island: CpLiveIslandKey(title: word, main: false)
         }
     }
 

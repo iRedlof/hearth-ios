@@ -223,11 +223,14 @@ public enum CpBrainCommandRun {
 
     /// `window` (the result bound) and `timer` are the deadline (tests shorten it); a request not
     /// seen yet is looked for until `ackWindow` or `window`, whichever is sooner. `clock` and
-    /// `sleep` pace the reads.
+    /// `sleep` pace the reads. `onSent` runs once the brain has answered the POST (accepted,
+    /// refused, or no answer), before any wait on the request's row: a confirm step's intent
+    /// returns there (`CpCommandHandoff`), so the widget can draw the command running.
     public static func run(_ request: CpBrainCommandRequest, target: HaBrainTarget?,
                            requestId: String = CpBrainCommandRequest.newRequestId(), calls: CpBrainCommandCalls,
                            window: TimeInterval = resultWindow, clock: @escaping Clock = Date.init,
-                           sleep: @escaping Sleep = realSleep, timer: @escaping Sleep = realSleep)
+                           sleep: @escaping Sleep = realSleep, timer: @escaping Sleep = realSleep,
+                           onSent: @escaping @Sendable () async -> Void = {})
         async -> CpBrainCommandResult {
         // Fail closed: without the offer the owner saw, an offer command is never sent; nor Stop
         // without the session it stops.
@@ -244,7 +247,7 @@ public enum CpBrainCommandRun {
         let first = await withTaskGroup(of: CpBrainCommandResult?.self) { group in
             group.addTask {
                 await send(request, target: target, requestId: requestId, calls: calls, window: window,
-                           clock: clock, sleep: sleep, seen: seen)
+                           clock: clock, sleep: sleep, seen: seen, onSent: onSent)
             }
             group.addTask {
                 await timer(window)
@@ -261,15 +264,17 @@ public enum CpBrainCommandRun {
 
     /// Steps in order (Join + Auto), each waiting for its outcome before the next is sent. The
     /// next step goes only after one `finished`: the first that failed, or is still running at
-    /// the bound, ends the run with its result.
+    /// the bound, ends the run with its result. `onSent`: after each step's POST is answered (the
+    /// first one is the hand-off; later ones change nothing there).
     public static func runSteps(_ steps: [CpBrainCommandRequest], calls: CpBrainCommandCalls,
                                 requestId: @Sendable () -> String = CpBrainCommandRequest.newRequestId,
                                 clock: @escaping Clock = Date.init, sleep: @escaping Sleep = realSleep,
-                                timer: @escaping Sleep = realSleep) async -> CpBrainCommandResult {
+                                timer: @escaping Sleep = realSleep,
+                                onSent: @escaping @Sendable () async -> Void = {}) async -> CpBrainCommandResult {
         var result = CpBrainCommandResult.failed(CpBrainCommandText.cardChanged)
         for step in steps {
             result = await run(step, target: nil, requestId: requestId(), calls: calls, clock: clock,
-                               sleep: sleep, timer: timer)
+                               sleep: sleep, timer: timer, onSent: onSent)
             if result != .done { return result }
         }
         return result
@@ -283,8 +288,22 @@ public enum CpBrainCommandRun {
 
     private static func send(_ request: CpBrainCommandRequest, target: HaBrainTarget?, requestId: String,
                              calls: CpBrainCommandCalls, window: TimeInterval, clock: Clock, sleep: Sleep,
-                             seen: SeenRunning) async -> CpBrainCommandResult {
+                             seen: SeenRunning, onSent: @Sendable () async -> Void) async -> CpBrainCommandResult {
         let start = clock()
+        // However the POST ended, the brain has had its chance at the request: the hand-off.
+        let answered = await post(request, target: target, requestId: requestId, calls: calls)
+        await onSent()
+        if let final = answered { return final }
+        let bounds = Bounds(unseen: start.addingTimeInterval(min(ackWindow, window)),
+                            running: start.addingTimeInterval(window))
+        return await outcome(of: requestId, calls: calls, bounds: bounds, clock: clock, sleep: sleep, seen: seen)
+    }
+
+    /// The command's POST: nil when the brain took it, or gave no answer at all (a lost 202 may
+    /// still have reached it, so its row is looked for); else the final result. An answer that says
+    /// there is no brain to ask is final.
+    private static func post(_ request: CpBrainCommandRequest, target: HaBrainTarget?, requestId: String,
+                             calls: CpBrainCommandCalls) async -> CpBrainCommandResult? {
         do {
             let reply: HaBrainCommandReply
             if request.word == "stop", let stopTarget = request.stopTarget, let sendStop = calls.sendStop {
@@ -294,16 +313,12 @@ public enum CpBrainCommandRun {
             } else {
                 reply = try await calls.send(request.word, requestId, request.minutes, request.takesTarget ? target : nil)
             }
-            if let line = CpBrainCommandText.line(for: reply) { return .failed(line) }
+            return CpBrainCommandText.line(for: reply).map { .failed($0) }
         } catch {
-            // No answer at all: the brain may still have taken it (a lost 202), so its row is
-            // looked for. An answer that says there is no brain to ask is final.
             if let line = CpBrainCommandText.finalLine(error) { return .failed(line) }
             guard HaClient.brainProbe(for: error) == .noAnswer else { return .failed(CpBrainCommandText.line(for: error)) }
+            return nil
         }
-        let bounds = Bounds(unseen: start.addingTimeInterval(min(ackWindow, window)),
-                            running: start.addingTimeInterval(window))
-        return await outcome(of: requestId, calls: calls, bounds: bounds, clock: clock, sleep: sleep, seen: seen)
     }
 
     /// When to stop looking: `unseen` for a request the brain has not shown, `running` for one it has.

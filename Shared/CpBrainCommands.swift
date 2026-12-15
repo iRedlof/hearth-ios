@@ -34,21 +34,26 @@ enum CpBrainCommands {
     /// The command's feedback for this account's card; nil when none is showing.
     static func feedback() -> CpBrainCommandFeedback? { scope.flatMap { feedbackStore?.current(scope: $0) } }
 
+    /// This account's last command, done or not: what a confirm step's acknowledgement is read from.
+    static func latestFeedback() -> CpBrainCommandFeedback? { scope.flatMap { feedbackStore?.latest(scope: $0) } }
+
     /// Sends `request` to Hearth Brain and waits for its outcome. The card shows it running, then
     /// its failure; afterwards the brain's card is read again and every surface reloads. `via`:
-    /// the surface the owner used (Settings, the widget, the Live Activity, …).
+    /// the surface the owner used (Settings, the widget, the Live Activity, …). `onSent`: once the
+    /// brain answered the POST (`CpBrainCommandRun.run`), after the card's "running" is recorded.
     @discardableResult
     static func send(_ request: CpBrainCommandRequest, target: HaBrainTarget?,
-                     via: HaBrainCommandVia) async -> CpBrainCommandResult {
+                     via: HaBrainCommandVia, onSent: @escaping @Sendable () async -> Void = {}) async -> CpBrainCommandResult {
         guard let context = HaConfigStore.context(), let config = context.config else {
             logger.error("brain command \(request.word, privacy: .public) not sent: no Home Assistant")
+            await onSent()
             return .failed(CpBrainText.unreachable)
         }
         let requestId = CpBrainCommandRequest.newRequestId()
         record("begin") { try $0.begin(scope: context.scope, command: request.feedbackName, requestId: requestId, at: Date()) }
         await CpWidgetOperation.reload()
         let result = await CpBrainCommandRun.run(request, target: target, requestId: requestId,
-                                                 calls: calls(config, via: via))
+                                                 calls: calls(config, via: via), onSent: onSent)
         record("finish") { try $0.finish(requestId: requestId, result: result, at: Date()) }
         logger.notice("brain command \(request.word, privacy: .public): \(result.logWord, privacy: .public)")
         await refreshAfterCommand()
@@ -57,10 +62,11 @@ enum CpBrainCommands {
 
     /// Steps in order (Join + Auto), each with the card's feedback; the first that fails ends it.
     @discardableResult
-    static func send(steps: [CpBrainCommandRequest], via: HaBrainCommandVia) async -> CpBrainCommandResult {
+    static func send(steps: [CpBrainCommandRequest], via: HaBrainCommandVia,
+                     onSent: @escaping @Sendable () async -> Void = {}) async -> CpBrainCommandResult {
         var result = CpBrainCommandResult.failed(CpBrainCommandText.cardChanged)
         for step in steps {
-            result = await send(step, target: nil, via: via)
+            result = await send(step, target: nil, via: via, onSent: onSent)
             if result != .done { return result }
         }
         return result

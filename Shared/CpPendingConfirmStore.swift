@@ -35,11 +35,35 @@ enum CpPendingConfirmStore {
 
     static func clear(_ surface: CpConfirmSurface) { defaults.removeObject(forKey: key(surface)) }
 
-    /// The step to draw on `surface` now; nil when none is open, it has run out, or the card's keys
-    /// now carry another target (`shownOrigin`), which closes it.
+    /// The step to draw on `surface` now; nil when none is open, it has run out, the card's keys
+    /// now carry another target (`shownOrigin`), or Hearth Brain confirmed its choice, which close it.
     static func shown(_ surface: CpConfirmSurface, now: Date = .now, offered: Set<String>? = nil,
                       shownOrigin: String? = nil) -> CpPendingConfirm? {
-        book.shown(surface, now: now, offered: offered, shownOrigin: shownOrigin)
+        book.shown(surface, now: now, offered: offered, shownOrigin: shownOrigin, feedback: CpBrainCommands.latestFeedback())
+    }
+
+    /// What a sending step draws now (`cpConfirmSendPhase`); nil while it asks.
+    static func phase(_ record: CpPendingConfirm, now: Date = .now) -> CpConfirmSendPhase? {
+        cpPendingConfirmPhase(record, feedback: CpBrainCommands.latestFeedback(), now: now)
+    }
+
+    /// Run `runId`'s own end, read from the brain's feedback once the command path returned:
+    /// done closes the step, a failure stays on it (`CpPendingConfirmBook.finish`).
+    @discardableResult
+    static func finish(_ surface: CpConfirmSurface, token: String, runId: String, now: Date = .now) -> CpConfirmSendEnd? {
+        guard let sending = load(surface)?.sending, sending.runId == runId else { return nil }
+        let end = cpConfirmSendEnd(sending, feedback: CpBrainCommands.latestFeedback(), now: now)
+        book.finish(surface, token: token, runId: runId, end: end, now: now)
+        logger.notice("\(surface.rawValue, privacy: .public) confirm run ended: \(logWord(end), privacy: .public)")
+        return end
+    }
+
+    private static func logWord(_ end: CpConfirmSendEnd) -> String {
+        switch end {
+        case .done: "done"
+        case .failed: "failed"
+        case .unsettled: "unsettled (still running at the brain)"
+        }
     }
 
     /// The target `surface`'s keys carry now: the widget's kept card, or the activity's content.
@@ -67,11 +91,14 @@ enum CpPendingConfirmStore {
         }
     }
 
-    /// A tap on `surface`'s step. The record is spent before anything is sent, so a repeated tap
-    /// cannot repeat the command; a tap on a replaced step leaves the newer one open.
+    /// A tap on `surface`'s step. A send turns the step into its loading look (run `runId`) before
+    /// anything is sent, so a repeated tap finds it busy; a tap on a replaced step leaves the newer
+    /// one open.
     static func answer(_ surface: CpConfirmSurface, token: String, answer: CpConfirmAnswer,
-                       now: Date = .now, shownOrigin: String? = nil) -> CpPendingConfirmOutcome {
-        let outcome = book.answer(surface, token: token, answer: answer, now: now, shownOrigin: shownOrigin)
+                       now: Date = .now, shownOrigin: String? = nil,
+                       runId: String = UUID().uuidString) -> CpPendingConfirmOutcome {
+        let outcome = book.answer(surface, token: token, answer: answer, now: now, shownOrigin: shownOrigin,
+                                  feedback: CpBrainCommands.latestFeedback(), runId: runId)
         logger.notice("\(surface.rawValue, privacy: .public) confirm answer \(answer.wire, privacy: .public): \(logWord(outcome), privacy: .public)")
         return outcome
     }
@@ -85,6 +112,7 @@ enum CpPendingConfirmStore {
         case .notCurrent: "not current"
         case .tooSoon: "too soon (double tap)"
         case .cardChanged: "card changed"
+        case .busy: "busy (its choice is running)"
         }
     }
 

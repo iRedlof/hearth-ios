@@ -8,21 +8,24 @@ import HearthKit
 @MainActor enum CpWidgetOperation {
     /// `snoozeMinutes`: Snooze's picked length (`CP_SNOOZE_CHOICE_MINUTES`); nil is Auto's hour.
     /// `via`: the surface the key was on, for the brain's request row ("Received from iPhone (Widget)").
+    /// `onSent`: once Hearth Brain has the command (`CpCommandHandoff`); the phone's own path
+    /// never calls it, so a hand-off there waits for the end or its bound.
     static func perform(_ name: String, origin encoded: String, snoozeMinutes: Int? = nil,
-                        via: HaBrainCommandVia) async {
+                        via: HaBrainCommandVia, onSent: @escaping @Sendable () async -> Void = {}) async {
         await CpCommandRoute.perform(name, origin: encoded, scope: CpBrainCommands.scope,
                                      brainMode: CpBrainModeCache.runsChargePoint, snoozeMinutes: snoozeMinutes,
                                      brain: { request, target in
-                                         await CpBrainCommands.send(request, target: target, via: via)
+                                         await CpBrainCommands.send(request, target: target, via: via, onSent: onSent)
                                      },
                                      refuse: { name, line in await CpBrainCommands.refuse(name, line: line) },
                                      phone: { await performOnPhone(name, origin: encoded, snoozeMinutes: snoozeMinutes) })
     }
 
-    static func setAuto(_ desired: String, origin encoded: String, via: HaBrainCommandVia) async {
+    static func setAuto(_ desired: String, origin encoded: String, via: HaBrainCommandVia,
+                        onSent: @escaping @Sendable () async -> Void = {}) async {
         await CpCommandRoute.setAuto(desired, origin: encoded, scope: CpBrainCommands.scope,
                                      brainMode: CpBrainModeCache.runsChargePoint,
-                                     brain: { steps in await CpBrainCommands.send(steps: steps, via: via) },
+                                     brain: { steps in await CpBrainCommands.send(steps: steps, via: via, onSent: onSent) },
                                      refuse: { name, line in await CpBrainCommands.refuse(name, line: line) },
                                      phone: { await setAutoOnPhone(desired, origin: encoded) })
     }

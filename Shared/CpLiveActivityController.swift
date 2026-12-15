@@ -194,6 +194,60 @@ enum CpLiveActivityController {
         await write(live, next, staleDate: next.activityStaleDate)
     }
 
+    /// The answer's tap on the activity's step: the step gives way to the command's running word
+    /// ("Accepting…", `cpLiveWorkingContent`) until the feedback's wait runs out, so the row shows the
+    /// command working rather than the keys it was tapped from. The brain's next push (a new state)
+    /// replaces it; the refresh after a failed command takes it back to the keys. Where it can't be
+    /// drawn (the key changed, or this state's step writes are used up) the step just closes.
+    static func drawWorking(_ command: String, origin: String, token: String) async {
+        guard enabledHere, !inExtension else { return }
+        await CpLiveSyncGate.shared.run { await drawWorkingNow(command, origin: origin, token: token) }
+    }
+
+    private static func drawWorkingNow(_ command: String, origin: String, token: String) async {
+        guard let live = showing else { return }
+        let shown = live.content.state
+        // Only over its own step: one a push already closed is left as the brain drew it.
+        guard shown.pendingStep?.token == token else { return }
+        let until = Date().addingTimeInterval(CpBrainCommandFeedback.pendingFor)
+        guard let next = cpLiveWorkingContent(shown: shown, stored: storedContent(accountName: live.attributes.accountName),
+                                              command: command, origin: origin, token: token, until: until),
+              cpLiveLocalWrite(next, over: shown, localStart: CpLiveStartTimes.time(live.id)) != .refused else {
+            log.notice("Live Activity working step not drawn; the step closes")
+            return await drawStepNow(nil, closing: token)
+        }
+        await write(live, next, staleDate: next.activityStaleDate)
+    }
+
+    /// The run under the activity's working step failed: the row says so ("Couldn't accept") with
+    /// Try again and Cancel, for the card's failure time (`cpLiveFailedContent`); never a silent
+    /// return to the keys. Where it can't be drawn (the step is gone, or this state's step writes
+    /// are used up) the step closes and the widget's card shows the failure.
+    static func drawFailed(answer: String, token: String) async {
+        guard enabledHere, !inExtension else { return }
+        await CpLiveSyncGate.shared.run {
+            guard let live = showing else { return }
+            let shown = live.content.state
+            let until = Date().addingTimeInterval(CpBrainCommandFeedback.failureShownFor)
+            guard let next = cpLiveFailedContent(shown: shown, answer: answer, token: token, until: until),
+                  cpLiveLocalWrite(next, over: shown, localStart: CpLiveStartTimes.time(live.id)) != .refused else {
+                log.notice("Live Activity failed step not drawn; the step closes")
+                return await drawStepNow(nil, closing: token)
+            }
+            await write(live, next, staleDate: next.activityStaleDate)
+        }
+    }
+
+    /// A refresh's content over a shown working or failed step: the step kept while it stands
+    /// (`cpLiveKeepingWorking`). A working step stands until its run's own end settles the step's
+    /// record (`CpPendingConfirmStore.finish`): the command path's refresh, just before that end,
+    /// must not take it back to the keys, or a failure would have no step left to be shown on.
+    private static func keepingWorking(_ content: CpLiveContent, over shown: CpLiveContent) -> CpLiveContent {
+        let record = CpPendingConfirmStore.load(.liveActivity)
+        let running = record?.token == shown.pendingStep?.token && record?.sending.map { $0.failure == nil } == true
+        return cpLiveKeepingWorking(content, over: shown, running: running, now: Date())
+    }
+
     /// The content the store holds now for this activity's account; nil when it holds none to draw.
     private static func storedContent(accountName: String?) -> CpLiveContent? {
         guard case .read(let read)? = try? source(now: Date()),   // no state: the shown content is the newest
@@ -209,6 +263,8 @@ enum CpLiveActivityController {
     /// meanwhile (its update may have landed first and this one over it), sends that once. No loop.
     private static func update(_ live: Activity<CpLiveActivityAttributes>, with content: CpLiveContent,
                                alert: AlertConfiguration? = nil) async {
+        let content = keepingWorking(content, over: live.content.state)
+        if content == live.content.state, alert == nil { return }
         await write(live, content, staleDate: content.activityStaleDate, alert: alert)
         let fresh: CpLiveRead
         do {
@@ -227,7 +283,9 @@ enum CpLiveActivityController {
                                                          freshPortNote: fresh.portNote)
         else { return }
         log.notice("Live Activity follow-up: a newer read landed during the update")
-        await write(live, next, staleDate: next.activityStaleDate)
+        let kept = keepingWorking(next, over: live.content.state)
+        guard kept != live.content.state else { return }
+        await write(live, kept, staleDate: kept.activityStaleDate)
     }
 
     /// Every content the app or the extension sends goes out with Hearth Brain's time for its state
