@@ -14,20 +14,25 @@ struct CompactThermostatLockRectangular: View {
     let model: CompactThermostatModel
     let size: CGSize
 
+    /// "Home" of "Home · Heating": the thermostat's name, which snapshot renders box out.
+    static func namePart(_ status: String) -> String {
+        status.components(separatedBy: " · ").first ?? status
+    }
+
     var body: some View {
         let k = CtScale.lock(size)
         let lock = model.lockRect
         let glyph = model.status.glyph == nil ? 0 : k.pt(11) * 1.2 + k.pt(3)
         let hero = CtHero.fitting(model, maximum: k.pt(27), width: size.width * 0.6)
         let heroW = CtHero.width(model, size: hero)
-        let roomsLine = lock.rooms.joined(separator: "  ")
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: k.pt(3)) {
                 if let symbol = model.status.glyph {
                     Image(systemName: symbol).font(.system(size: k.pt(11), weight: .semibold))
                 }
-                CtText(lock.status, CtType.fit(lock.status, maximum: k.type(13), width: size.width - glyph, .semibold),
-                       .semibold, .primary)
+                let statusFit = CtType.fit(lock.status, maximum: k.type(13), width: size.width - glyph, .semibold)
+                CtText(lock.status, statusFit, .semibold, .primary)
+                    .ctName(width: CtType.width(Self.namePart(lock.status), statusFit.size, .semibold))
             }
             .foregroundStyle(.primary)
             HStack(alignment: .firstTextBaseline, spacing: k.pt(7)) {
@@ -38,10 +43,13 @@ struct CompactThermostatLockRectangular: View {
                 }
             }
             if !lock.rooms.isEmpty {
-                let fit = CtType.fit(roomsLine, maximum: k.type(13.5),
+                let fit = CtType.fit(lock.rooms.joined(separator: "  "), maximum: k.type(13.5),
                                      width: size.width - k.pt(10) * CGFloat(lock.rooms.count - 1), .medium)
                 HStack(spacing: k.pt(10)) {
-                    ForEach(lock.rooms, id: \.self) { room in CtText(room, fit, .medium, Self.secondary) }
+                    ForEach(Array(zip(lock.rooms, model.rooms).enumerated()), id: \.offset) { _, pair in
+                        CtText(pair.0, fit, .medium, Self.secondary)
+                            .ctName(width: CtType.width(pair.1.short, fit.size, .medium))
+                    }
                 }
             }
         }

@@ -94,15 +94,32 @@ enum CompactThermostatRenderer {
             all.append(Picture(name: "settings-preview", state: "heat", content: .settingsPreview, light: light))
             all.append(Picture(name: "gallery-thumbnail", state: "heat", content: .galleryThumbnail, light: light))
         }
+        // A real home's offline snapshot, when one was copied in (names boxed out).
+        if CompactThermostatSnapshotFixture.load() != nil {
+            for (name, family) in [("small", WidgetFamily.systemSmall), ("medium", .systemMedium),
+                                   ("lock-rect", .accessoryRectangular), ("lock-circ", .accessoryCircular)] {
+                all += [false, true].map { Picture(name: "real-" + name, state: snapshotState, content: .widget(family),
+                                                   light: $0) }
+            }
+        }
         return all
     }
 
     /// Every Home Screen picture's narrowest mode key, from the same geometry the views lay out with.
+    /// The state name of the real-home snapshot pictures.
+    static let snapshotState = "snapshot"
+
+    /// A picture's thermostat and outside weather: a render fixture, or the real-home snapshot.
+    static func fixture(_ state: String) -> (snapshot: ThermostatSnapshot, outside: CompactOutside?) {
+        if state == snapshotState, let loaded = CompactThermostatSnapshotFixture.load() { return loaded }
+        return (CompactThermostatFixtures.snapshot(state), CompactThermostatFixtures.outside(state))
+    }
+
     static func keyAudit() -> String {
         pictures.compactMap { picture -> String? in
             guard case .widget(let family) = picture.content, family == .systemSmall || family == .systemMedium
             else { return nil }
-            let keys = compactThermostatModel(CompactThermostatFixtures.snapshot(picture.state), outside: nil,
+            let keys = compactThermostatModel(fixture(picture.state).snapshot, outside: nil,
                                               family: CompactFamily(family)).modes.count
             guard keys > 0 else { return "\(picture.file) keys=0" }
             let slot = picture.size
@@ -143,12 +160,12 @@ enum CompactThermostatRenderer {
         }
         .frame(width: size.width + 2 * margin, height: size.height + 2 * margin)
         .environment(\.colorScheme, picture.light ? .light : .dark)
+        .environment(\.ctNameMask, picture.state == snapshotState)
     }
 
     @ViewBuilder private static func content(_ picture: Picture) -> some View {
         let size = picture.size
-        let snapshot = CompactThermostatFixtures.snapshot(picture.state)
-        let outside = CompactThermostatFixtures.outside(picture.state)
+        let (snapshot, outside) = fixture(picture.state)
         switch picture.content {
         case .settingsPreview:
             // The Card style page and Widget page preview, drawing a live (inert) Thermostat entry.

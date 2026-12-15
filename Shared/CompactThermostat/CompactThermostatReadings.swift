@@ -115,7 +115,7 @@ struct CtRoomLines: View {
             ForEach(Array(zip(rooms, layout.names).enumerated()), id: \.offset) { _, pair in
                 HStack(spacing: 4) {
                     if !trailing { Spacer(minLength: 0) }
-                    CtText(pair.1, layout.nameFit, .medium, look.soft)
+                    CtText(pair.1, layout.nameFit, .medium, look.soft).ctName()
                     if trailing { Spacer(minLength: 4) }
                     CtText(pair.0.value, layout.valueSize, .bold, look.ink)
                 }
