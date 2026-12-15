@@ -258,6 +258,38 @@ final class ThermostatVerifyTests: XCTestCase {
         NSLog("[ThermoVerify] editor tree: %@", springboard.debugDescription)
     }
 
+    // MARK: - Fixtures only
+
+    /// The Home Screen's first page in the chosen appearance: Home goes back to page 0. No tap on a
+    /// widget, no Home Assistant: run it with the app in `-parityWidgetKit` fixture mode.
+    func testFixture0HomeScreen() throws {
+        try requireMode("fixture")
+        XCUIDevice.shared.appearance = appearance == .dark ? .dark : .light
+        goHome()
+        // Past page 0 to the Today view, whatever page was shown, then one page back to page 0.
+        for _ in 0..<12 { springboard.swipeRight(); Render.settle(0.4) }
+        springboard.swipeLeft()
+        Render.settle(8)
+        Render.shot("\(shotName)-home-\(appearance.rawValue)", group: group, reached: "Home Screen page 0",
+                    shows: "Thermostat medium and small", source: "fixture")
+        NSLog("[ThermoVerify] home labels: %@", thermostatLabels().joined(separator: " | "))
+    }
+
+    /// The Lock Screen as it is, in the chosen appearance, with whatever widgets are placed on it.
+    /// No editor, no tap, no Home Assistant: run it with the app in `-parityWidgetKit` fixture mode.
+    func testFixture1LockScreen() throws {
+        try requireMode("fixture")
+        XCUIDevice.shared.appearance = appearance == .dark ? .dark : .light
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+        Render.settle(2)
+        XCUIDevice.shared.press(.home)
+        Render.settle(6)
+        Render.shot("\(shotName)-lock-\(appearance.rawValue)", group: group, reached: "Lock Screen",
+                    shows: "Thermostat Lock Screen widgets", source: "fixture")
+        NSLog("[ThermoVerify] lock labels: %@", thermostatLabels().joined(separator: " | "))
+        XCUIDevice.shared.press(.home)
+    }
+
     // MARK: - Helpers
 
     private struct NotTheDemo: Error, CustomStringConvertible {
