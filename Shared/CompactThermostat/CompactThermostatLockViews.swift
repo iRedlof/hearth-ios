@@ -43,12 +43,11 @@ struct CompactThermostatLockRectangular: View {
                 }
             }
             if !lock.rooms.isEmpty {
-                let fit = CtType.fit(lock.rooms.joined(separator: "  "), maximum: k.type(13.5),
-                                     width: size.width - k.pt(10) * CGFloat(lock.rooms.count - 1), .medium)
+                let shown = roomsShown(k)
                 HStack(spacing: k.pt(10)) {
-                    ForEach(Array(zip(lock.rooms, model.rooms).enumerated()), id: \.offset) { _, pair in
-                        CtText(pair.0, fit, .medium, Self.secondary)
-                            .ctName(width: CtType.width(pair.1.short, fit.size, .medium))
+                    ForEach(Array(shown.rooms.enumerated()), id: \.offset) { _, pair in
+                        CtText(pair.text, shown.fit, .medium, Self.secondary)
+                            .ctName(width: CtType.width(pair.room.short, shown.fit.size, .medium))
                     }
                 }
             }
@@ -57,6 +56,22 @@ struct CompactThermostatLockRectangular: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(([lock.status, model.heroDegrees, lock.target].compactMap { $0 } + lock.rooms)
             .filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+}
+
+extension CompactThermostatLockRectangular {
+    /// The rooms line: both rooms when they fit at or over the type floor, else the first alone,
+    /// so a long real room name never cuts the second reading to "7…".
+    func roomsShown(_ k: CtScale) -> (rooms: [(text: String, room: CompactRoom)], fit: CtFit) {
+        let all = Array(zip(model.lockRect.rooms, model.rooms)).map { (text: $0.0, room: $0.1) }
+        for count in stride(from: all.count, to: 1, by: -1) {
+            let shown = Array(all.prefix(count))
+            let fit = CtType.fit(shown.map(\.text).joined(separator: "  "), maximum: k.type(13.5),
+                                 width: size.width - k.pt(10) * CGFloat(count - 1), .medium)
+            if !fit.truncates { return (shown, fit) }
+        }
+        let first = Array(all.prefix(1))
+        return (first, CtType.fit(first.first?.text ?? "", maximum: k.type(13.5), width: size.width, .medium))
     }
 }
 
