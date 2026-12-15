@@ -49,6 +49,19 @@ public struct ThermostatSnapshot: Sendable, Equatable {
     public var commandError: String?
     /// Raw opening evidence survives snapshot-only publication without reconstructing its origin.
     public var evidence: ThermostatRawEvidence?
+    // Raw climate fields for the compact widget (`compactThermostatModel`), as Home Assistant reported them.
+    /// HA `state`: "heat" / "heat_cool" / …; "" when nothing was read.
+    public var hvacMode: String = ""
+    /// The advertised `hvac_modes`, cleaned (see `climateAdvertisedOptions`).
+    public var hvacModes: [String] = []
+    public var hvacAction: String?
+    public var current: Double?
+    public var target: Double?
+    public var rangeLow: Double?
+    public var rangeHigh: Double?
+    /// The Auto range can move one step at both ends (see `rangeShift`); false when historical.
+    public var canShiftRangeUp: Bool = false
+    public var canShiftRangeDown: Bool = false
 
     public init(name: String, checkedAt: String, roomTemp: String, roomSub: String, humidity: String?,
                 status: String, tone: BeaconTone, heatSetpoint: String?, coolSetpoint: String?,

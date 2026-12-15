@@ -32,6 +32,18 @@ public func setpointNudge(_ s: ClimateState, side: ClimateSide, by step: Int) ->
     return ["temperature": next]
 }
 
+/// The Auto range moved one step at both ends together (`target_temp_low` and `target_temp_high`),
+/// keeping its gap. Nil unless the state is a range with both ends, and when either shifted end would
+/// leave `min_temp...max_temp` — the range never moves one end alone.
+public func rangeShift(_ s: ClimateState, by direction: Int) -> (low: Double, high: Double)? {
+    guard s.isRange, s.canSetTemperature, direction == -1 || direction == 1,
+          let low = s.low, let high = s.high else { return nil }
+    let delta = Double(direction) * s.step
+    let next = (low: low + delta, high: high + delta)
+    guard next.low.isFinite, next.high.isFinite, next.low >= s.min, next.high <= s.max else { return nil }
+    return next
+}
+
 public func climateOptions(_ s: ClimateState, kind: String) -> [String] {
     guard s.isAvailable else { return [] }
     return climateAdvertisedOptions(s, kind: kind)

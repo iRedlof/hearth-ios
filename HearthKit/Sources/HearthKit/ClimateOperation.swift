@@ -57,6 +57,7 @@ public func climateApplyingOperation(_ snapshot: ThermostatSnapshot, _ operation
         }
         result.canAdjustHeatUp = false; result.canAdjustHeatDown = false
         result.canAdjustCoolUp = false; result.canAdjustCoolDown = false
+        result.canShiftRangeUp = false; result.canShiftRangeDown = false
         result.canPickMode = false; result.canPickFan = false; result.canResume = false
     } else {
         result.commandFeedback = "Update failed · Try again"

@@ -27,7 +27,10 @@ public func thermostatSnapshot(_ s: ClimateState?, name: String, now: Date, stal
     snapshot.stale = historical
     snapshot.hasResumeControl = canResume
     snapshot.hasFanControl = s.map { $0.fanMode != nil || !climateAdvertisedOptions($0, kind: "fan").isEmpty } ?? false
+    if let s { snapshot = withRawClimate(snapshot, s) }
     if let s, !historical {
+        snapshot.canShiftRangeUp = rangeShift(s, by: 1) != nil
+        snapshot.canShiftRangeDown = rangeShift(s, by: -1) != nil
         snapshot.canAdjustHeatUp = setpointNudge(s, side: .heat, by: 1) != nil
         snapshot.canAdjustHeatDown = setpointNudge(s, side: .heat, by: -1) != nil
         snapshot.canAdjustCoolUp = setpointNudge(s, side: .cool, by: 1) != nil
@@ -36,6 +39,19 @@ public func thermostatSnapshot(_ s: ClimateState?, name: String, now: Date, stal
         snapshot.canPickFan = climateNextOption(s, kind: "fan") != nil
     }
     return snapshot
+}
+
+/// The raw HA climate fields the compact widget reads, copied onto the snapshot.
+private func withRawClimate(_ snapshot: ThermostatSnapshot, _ s: ClimateState) -> ThermostatSnapshot {
+    var result = snapshot
+    result.hvacMode = s.mode
+    result.hvacModes = climateAdvertisedOptions(s, kind: "mode")
+    result.hvacAction = s.action
+    result.current = climateNumber(s.current)
+    result.target = climateNumber(s.target)
+    result.rangeLow = climateNumber(s.low)
+    result.rangeHigh = climateNumber(s.high)
+    return result
 }
 
 private func setpoints(_ s: ClimateState?) -> (heat: String?, cool: String?) {
