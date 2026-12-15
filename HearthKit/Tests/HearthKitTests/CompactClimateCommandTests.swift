@@ -91,7 +91,7 @@ struct CompactClimateCommandTests {
     @Test(arguments: ["rangeUp", "rangeDown"])
     func rangeShiftPendingReadsUpdatingAuto(action: String) {
         let pending = ClimateOperation(entityID: "climate.x", action: action, startedAt: Date(timeIntervalSince1970: 0))
-        var snapshot = ThermostatSnapshot.sample
+        var snapshot = ThermostatSnapshot.compactSample
         snapshot.canShiftRangeUp = true; snapshot.canShiftRangeDown = true
         let shown = climateApplyingOperation(snapshot, pending)
         #expect(shown.commandFeedback == "Updating Auto…")
@@ -112,8 +112,8 @@ struct CompactClimateCommandTests {
         let snapshot = thermostatEnvelope(context).snapshot
         #expect(snapshot.intentSelectionRevision == generation)
         #expect(snapshot.intentObservedMode == "heat_cool")
-        #expect(ThermostatSnapshot.sample.intentSelectionRevision.isEmpty)
-        #expect(ThermostatSnapshot.sample.intentObservedMode.isEmpty)
+        #expect(ThermostatSnapshot.compactSample.intentSelectionRevision.isEmpty)
+        #expect(ThermostatSnapshot.compactSample.intentObservedMode.isEmpty)
     }
 }
 

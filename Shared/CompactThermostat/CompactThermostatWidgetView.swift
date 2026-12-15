@@ -8,8 +8,9 @@ extension CompactFamily {
     init(_ family: WidgetFamily) { self = family == .systemMedium ? .medium : .small }
 }
 
-/// The Thermostat widget in every slot it is offered in: "D on the square" (small), "D wide"
-/// (medium), and the Lock Screen's rectangular and circular. Draws only what
+/// The compact Thermostat: "D on the square" (the small widget) and the Lock Screen's rectangular
+/// and circular. The medium widget is the Beacon Thermostat (`ThermostatBeaconView`); the "D wide"
+/// medium layout is not offered (owner, 2026-12-15) and nothing shipped draws it. Draws only what
 /// `compactThermostatModel` decided; the keys run against `snap`, the snapshot it came from.
 struct CompactThermostatWidgetView: View {
     let model: CompactThermostatModel

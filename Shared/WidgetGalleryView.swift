@@ -160,7 +160,7 @@ struct WidgetGalleryView: View {
     /// The small size, for the widgets that offer it (Thermostat's "D on the square").
     @ViewBuilder private func smallWidget(for kind: WidgetPreviewKind) -> some View {
         if kind == .thermostat {
-            CompactThermostatWidgetView(.sample, outside: CompactThermostatFixtures.outside, family: .systemSmall)
+            CompactThermostatWidgetView(.compactSample, outside: CompactThermostatFixtures.outside, family: .systemSmall)
         }
     }
 
@@ -170,9 +170,7 @@ struct WidgetGalleryView: View {
             CarWidgetPresentation(payload: CarReadingsEntryPayload(entryID: UUID(), date: .now,
                 snapshot: .sample, destination: .inert, primary: .battery(72)))
         case .alarm: AlarmBeaconView(AlarmParityInputs.snapshot("disarmed"))
-        // The medium Thermostat draws the compact "D wide" (owner pick 2026-12-14).
-        case .thermostat: CompactThermostatWidgetView(.sample, outside: CompactThermostatFixtures.outside,
-                                                      family: .systemMedium)
+        case .thermostat: ThermostatBeaconView(.sample)
         case .chargepoint: CpBeaconView(.sample)
         case .battery: BatteriesPanelView(.sample)
         case .activity: ActivityPanelView(.sample)

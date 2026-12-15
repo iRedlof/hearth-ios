@@ -193,8 +193,7 @@ struct CardStylePage: View {
 
     private func loadPreview() async {
         guard let shown else { return }
-        if shown == .thermostat { thermostat.loadCache() }
-        await preview.load(shown, config: config)
+        if shown == .thermostat { thermostat.loadCache() } else { await preview.load(shown, config: config) }
     }
 
     private func displayName(_ kind: HomeWidgetKind) -> String {

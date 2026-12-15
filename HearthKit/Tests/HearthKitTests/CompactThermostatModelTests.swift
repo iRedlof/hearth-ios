@@ -248,17 +248,17 @@ struct CompactThermostatModelTests {
         #expect(Self.model(Self.snapshot(Self.state("dry", action: "idle"))).status.word == "Dry · Idle")
     }
 
-    @Test("The gallery sample draws the thermostat, not a setup card")
+    @Test("The compact gallery sample draws the thermostat, not a setup card")
     func sampleDrawsTheThermostat() {
-        let m = compactThermostatModel(.sample, outside: nil, family: .small)
+        let m = compactThermostatModel(.compactSample, outside: nil, family: .small)
         #expect(m.bar != nil)
         #expect(m.bar?.value == "70°")
         #expect(m.hero == "69.5")
         #expect(m.status.word == "Heating")
         #expect(m.rooms.map(\.short) == ["Up", "Down"])
-        #expect(ThermostatSnapshot.sample.status == "Heating to 70°")
-        #expect(ThermostatSnapshot.sample.tone == .yellow)
-        #expect(ThermostatSnapshot.sample.checkedAt == "9:41 AM")
+        #expect(ThermostatSnapshot.compactSample.status == "Heating to 70°")
+        #expect(ThermostatSnapshot.compactSample.tone == .yellow)
+        #expect(ThermostatSnapshot.compactSample.checkedAt == "9:41 AM")
     }
 
     @Test("Lock Screen rectangular texts")

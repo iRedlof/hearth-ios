@@ -139,7 +139,7 @@ struct AddWidgetGallery: View {
             AlarmBeaconView(AlarmParityInputs.snapshot("garage_closed"))
                 .widgetThumbnail()
         case .thermostat:
-            CompactThermostatWidgetView(.sample, outside: CompactThermostatFixtures.outside, family: .systemMedium)
+            ThermostatBeaconView(ThermostatParityInputs.payload("auto"))
                 .widgetThumbnail()
         case .chargepoint:
             CpBeaconView(.sample)

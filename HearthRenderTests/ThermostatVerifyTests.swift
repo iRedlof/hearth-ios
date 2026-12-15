@@ -164,10 +164,10 @@ final class ThermostatVerifyTests: XCTestCase {
             Render.settle(2)
         }
         if let rooms = Self.env("HEARTH_THERMO_ROOMS")?.split(separator: ",").map(String.init) {
-            try openRow(app, "Rooms shown")
+            try openRow(app, "Room sensors")
             Render.settle(3)
             for room in rooms { tapRow(app, room); Render.settle(1) }
-            Render.shot("demo-settings-rooms-\(appearance.rawValue)", group: group, reached: "Rooms shown",
+            Render.shot("demo-settings-rooms-\(appearance.rawValue)", group: group, reached: "Room sensors",
                         shows: "two rooms picked", source: "demo HA")
             goBack(app)
         }

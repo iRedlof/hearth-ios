@@ -445,44 +445,69 @@ struct ThermostatEntry: TimelineEntry {
     let date: Date
     let snap: ThermostatSnapshot
     let payload: ThermostatEntryPayload?
+    /// The opened Mode/Fan choices, only while their record belongs to this entry and has not expired.
+    let inlineChoices: ThermostatInlineChoices?
     init(date: Date, snap: ThermostatSnapshot) {
-        self.date = date; self.snap = snap; payload = nil
+        self.date = date; self.snap = snap; payload = nil; inlineChoices = nil
     }
-    init(payload: ThermostatEntryPayload) {
-        date = payload.date; snap = payload.snapshot; self.payload = payload
+    init(payload: ThermostatEntryPayload, date: Date? = nil, inlineChoices: ThermostatInlineChoices? = nil) {
+        self.date = date ?? payload.date; snap = payload.snapshot; self.payload = payload
+        self.inlineChoices = inlineChoices
     }
 }
 
+/// The medium is the Beacon Thermostat (with its Mode/Fan inline picker), read and refreshed as it
+/// always was. Only the small square and the Lock Screen pair draw the compact Thermostat (owner pick
+/// 2026-12-14, small only; the medium was restored 2026-12-15), with the outside weather (small) and
+/// the reload after a pending command.
 struct ThermostatProvider: TimelineProvider {
     private static let refreshInterval: TimeInterval = 15 * 60
     /// A thermostat command is expired 90 s after it began. Reload just after that, so a command
-    /// whose intent died cannot leave every key inert until the next ordinary refresh.
+    /// whose intent died cannot leave every compact key inert until the next ordinary refresh.
     private static let pendingRefreshInterval: TimeInterval = 100
-    func placeholder(in context: Context) -> ThermostatEntry { ThermostatEntry(date: .now, snap: .sample) }
+    func placeholder(in context: Context) -> ThermostatEntry {
+        ThermostatEntry(date: .now, snap: Self.sample(ThermostatWidgetSlot(context.family)))
+    }
     func getSnapshot(in context: Context, completion: @escaping (ThermostatEntry) -> Void) {
-        if context.isPreview { completion(ThermostatEntry(date: .now, snap: .sample)); return }
+        let slot = ThermostatWidgetSlot(context.family)
+        if context.isPreview { completion(ThermostatEntry(date: .now, snap: Self.sample(slot))); return }
         nonisolated(unsafe) let completion = completion
-        let outside = Self.drawsOutside(context.family)
-        Task { completion(await Self.fetch(includeOutside: outside)) }
+        Task { completion(await Self.fetch(slot)) }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<ThermostatEntry>) -> Void) {
         nonisolated(unsafe) let completion = completion
-        let outside = Self.drawsOutside(context.family)
+        let slot = ThermostatWidgetSlot(context.family)
         Task {
-            let entry = await Self.fetch(includeOutside: outside)
-            let interval = entry.snap.commandPending ? Self.pendingRefreshInterval : Self.refreshInterval
-            completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(interval))))
+            let entry = await Self.fetch(slot)
+            let entries = slot.timelinesInlinePicker ? Self.entries(from: entry) : [entry]
+            let pending = slot.reloadsAfterPendingCommand && entry.snap.commandPending
+            let interval = pending ? Self.pendingRefreshInterval : Self.refreshInterval
+            completion(Timeline(entries: entries, policy: .after(Date().addingTimeInterval(interval))))
         }
     }
-    /// The Lock Screen never draws the outside weather, so it is not read for it.
-    private static func drawsOutside(_ family: WidgetFamily) -> Bool {
-        family != .accessoryRectangular && family != .accessoryCircular
+    /// An opened Mode/Fan row is followed by the same reading with the row closed at the record's expiry,
+    /// so the widget collapses by itself without another reload.
+    private static func entries(from entry: ThermostatEntry, now: Date = .now) -> [ThermostatEntry] {
+        guard let payload = entry.payload,
+              let choices = ThermostatInlinePickerStore.choices(for: payload.snapshot, now: now) else { return [entry] }
+        return [ThermostatEntry(payload: payload, inlineChoices: choices),
+                ThermostatEntry(payload: payload, date: choices.expiresAt)]
     }
-    private static func fetch(includeOutside: Bool) async -> ThermostatEntry {
+    /// The gallery / placeholder thermostat: the Beacon's sample on medium, the compact mock's elsewhere.
+    private static func sample(_ slot: ThermostatWidgetSlot) -> ThermostatSnapshot {
+        slot.drawsCompact ? .compactSample : .sample
+    }
+    private static func fetch(_ slot: ThermostatWidgetSlot) async -> ThermostatEntry {
         #if DEBUG
-        if ParityCatalog.activeWidgetID(prefix: "thermostat") != nil { return ThermostatEntry(date: .now, snap: .sample) }
+        if ParityCatalog.activeWidgetID(prefix: "thermostat") != nil { return ThermostatEntry(date: .now, snap: sample(slot)) }
         #endif
-        return ThermostatEntry(payload: await ThermostatLiveSnapshot.fetchWidgetPayload(includeOutside: includeOutside))
+        guard slot.drawsCompact else {
+            // The medium Beacon's read, as before the compact Thermostat: no outside weather.
+            let envelope = await ThermostatLiveSnapshot.fetchEnvelope()
+            return ThermostatEntry(payload: ThermostatReadingsStore.bind(envelope))
+        }
+        return ThermostatEntry(payload: await ThermostatLiveSnapshot.fetchWidgetPayload(
+            includeOutside: slot.readsOutsideWeather))
     }
 }
 
@@ -498,10 +523,47 @@ struct ThermostatWidget: Widget {
     }
 }
 
-/// Every slot draws the compact Thermostat (owner pick 2026-12-14): small "D on the square",
-/// medium "D wide", and the Lock Screen pair, which skip the Card style and draw on the system's
-/// own background. The whole widget opens the thermostat's readings.
+/// The medium draws the Beacon Thermostat, unchanged. The small draws the compact "D on the square"
+/// (owner pick 2026-12-14), and the Lock Screen pair the compact views on the system's own background.
 private struct ThermostatWidgetEntryView: View {
+    let entry: ThermostatEntry
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        if ThermostatWidgetSlot(family).drawsCompact { CompactThermostatEntryView(entry: entry) }
+        else { ThermostatBeaconEntryView(entry: entry) }
+    }
+}
+
+extension ThermostatWidgetSlot {
+    /// The slot for a WidgetKit family; the medium (and any family not offered) is the Beacon's.
+    init(_ family: WidgetFamily) {
+        switch family {
+        case .systemSmall: self = .small
+        case .accessoryRectangular: self = .lockRectangular
+        case .accessoryCircular: self = .lockCircular
+        default: self = .medium
+        }
+    }
+}
+
+/// The medium Thermostat widget, as it was before the compact design (6da7d7e).
+private struct ThermostatBeaconEntryView: View {
+    let entry: ThermostatEntry
+    var body: some View {
+        CardStyledContent(beacon: .thermostat) { ParityWidgetContent(prefix: "thermostat") { beacon } }
+            .widgetURL(thermostatReadingsURL(for: entry.payload?.destination ?? .inert))
+    }
+    // Kept out of `body` so neither expression exceeds the type-checker's complexity budget.
+    @ViewBuilder private var beacon: some View {
+        if let payload = entry.payload {
+            ThermostatBeaconView(payload, inlineChoices: entry.inlineChoices, inlinePicker: true)
+        } else { ThermostatBeaconView(entry.snap, inlinePicker: true) }
+    }
+}
+
+/// The compact small square and Lock Screen pair. The whole widget opens the thermostat's readings.
+private struct CompactThermostatEntryView: View {
     let entry: ThermostatEntry
     @Environment(\.widgetFamily) private var family
 

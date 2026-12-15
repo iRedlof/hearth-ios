@@ -117,8 +117,6 @@ struct WidgetPage: View {
         .task { await loadNames() }
         .task { await loadPlacement() }
         .task(id: config) { await loadSnapshot() }
-        // A new outside-weather choice redraws the preview with it, as the widget redraws.
-        .onChange(of: weatherChoice) { _, _ in Task { await preview.reload(.thermostat, config: config) } }
         .onDisappear { thermostat.close() }
         #if DEBUG
         // Render harness: open a sub-sheet at launch so the walker can capture it. Inert without
@@ -234,9 +232,9 @@ struct WidgetPage: View {
                 entityRow("Thermostat", domain: "climate", selection: config?.climateId ?? "") { e in
                     try apply { $0.climateId = e.id }
                 }
-                // The compact card shows the first two readable rooms; older 3-sensor picks still draw two.
-                multiEntityRow("Rooms shown", domains: ["sensor", "binary_sensor"], selected: config?.sensorIds ?? [],
-                               limit: 2) { ids in
+                // One selection serves both sizes: the medium shows up to 3, the compact small the
+                // first two readable ones.
+                multiEntityRow("Room sensors", domains: ["sensor", "binary_sensor"], selected: config?.sensorIds ?? []) { ids in
                     try apply { $0.sensorsJson = encodeIds(ids) }
                 }
                 entityRow("Outside weather", domain: "weather", allowNone: true,
@@ -879,7 +877,6 @@ struct WidgetPage: View {
         guard isSetUp else { return }
         if kind == .thermostat {
             thermostat.loadCache()
-            await preview.reload(kind, config: config)
         } else {
             await preview.reload(kind, config: config)
         }
