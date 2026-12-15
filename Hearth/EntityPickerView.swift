@@ -16,6 +16,8 @@ struct EntityPickerView: View {
     let selected: String
     /// Offer only covers that can be the garage (garage / gate), not every blind and shade.
     let garagesOnly: Bool
+    /// Choices offered above None and the entities (the Outside weather's "Automatic").
+    let leadingChoices: [HaEntity]
     let runtime: any SettingsRuntime
     let onPick: (HaEntity) throws -> Void
     private let requestScope: String?
@@ -34,12 +36,13 @@ struct EntityPickerView: View {
     private enum Phase: Equatable { case loading, loaded, failed(String) }
 
     init(config: HaConfig, domain: String, title: String, allowNone: Bool,
-         selected: String, garagesOnly: Bool = false,
+         selected: String, garagesOnly: Bool = false, leadingChoices: [HaEntity] = [],
          runtime: any SettingsRuntime = LiveSettingsRuntime.shared,
          onPick: @escaping (HaEntity) throws -> Void) {
         self.config = config; self.domain = domain; self.title = title
         self.allowNone = allowNone; self.selected = selected; self.onPick = onPick
         self.garagesOnly = garagesOnly
+        self.leadingChoices = leadingChoices
         self.runtime = runtime
         let current = runtime.loadHa()
         requestScope = haSameConnection(current?.config, config) ? current?.scope : nil
@@ -56,7 +59,7 @@ struct EntityPickerView: View {
             case .loaded:
                 let shown = entitiesMatching(entities, query: search)
                 let offersNone = allowNone && search.trimmingCharacters(in: .whitespaces).isEmpty
-                let choices = (offersNone ? [HaEntity(id: "", name: "None")] : []) + shown
+                let choices = (offersNone ? leadingChoices + [HaEntity(id: "", name: "None")] : []) + shown
                 // Names two offered entities share: those rows show the entity id to tell them apart.
                 let ambiguous = ambiguousEntityNames(entities)
                 if !choices.isEmpty {

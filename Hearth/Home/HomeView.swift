@@ -238,7 +238,8 @@ struct HomeView: View {
     }
 
     /// The data each mini card's picture draws: Home's own reads for the car, alarm and
-    /// ChargePoint, the preview model's for the rest (the thermostat draws its live entry).
+    /// ChargePoint, the preview model's for the rest (the thermostat draws its live entry, with the
+    /// preview model's outside weather).
     private func previewData(_ kinds: [HomeWidgetKind]) -> [HomeWidgetKind: CardStylePreviewData] {
         var data = preview.data
         if let car { data[.car] = .car(car) }
@@ -337,7 +338,8 @@ struct HomeView: View {
         lastContact = HaContactStore.lastContact()
         notificationsAllowed = Self.allowsNotifications(await HouseNotify.authorizationStatus())
         let kinds = configuredWidgets(config: config, chargePointSignedIn: chargePointSignedIn)
-        for kind in kinds where ![.car, .alarm, .chargePoint, .thermostat].contains(kind) {
+        // The thermostat's reading is its live entry; this reads its compact card's outside weather.
+        for kind in kinds where ![.car, .alarm, .chargePoint].contains(kind) {
             await preview.load(kind, config: config)
         }
     }

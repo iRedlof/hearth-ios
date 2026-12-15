@@ -120,15 +120,14 @@ struct WidgetGalleryView: View {
                 .font(.body).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            // The container is set inside the hosted view: it does not cross into a hosting controller.
-            InertWidgetPreview(content: widget(for: kind).widgetContainer(size: size))
-                .frame(width: size.width, height: size.height)
-                .scaleEffect(scale)
-                .frame(width: size.width * scale, height: size.height * scale)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-                .focusable(false)
-                .frame(maxWidth: .infinity, alignment: .center)
+            inertPreview(widget(for: kind), size: size, scale: scale)
+            if kind.supportedFamilies.contains(.small) {
+                let small = reference.smallSize
+                Text("Small widget · approximately \(Int(small.width)) × \(Int(small.height)) pt")
+                    .font(.body).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                inertPreview(smallWidget(for: kind), size: small, scale: scale)
+            }
 
             Text("Shown at \(percentage)% to fit this screen, with the full layout in proportion. Preview controls are inactive.")
                 .font(.body).foregroundStyle(.secondary)
@@ -146,13 +145,34 @@ struct WidgetGalleryView: View {
         .accessibilityIdentifier("widget.preview.example")
     }
 
+    // The container is set inside the hosted view: it does not cross into a hosting controller.
+    private func inertPreview<Content: View>(_ content: Content, size: CGSize, scale: CGFloat) -> some View {
+        InertWidgetPreview(content: content.widgetContainer(size: size))
+            .frame(width: size.width, height: size.height)
+            .scaleEffect(scale)
+            .frame(width: size.width * scale, height: size.height * scale)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .focusable(false)
+            .frame(maxWidth: .infinity, alignment: .center)
+    }
+
+    /// The small size, for the widgets that offer it (Thermostat's "D on the square").
+    @ViewBuilder private func smallWidget(for kind: WidgetPreviewKind) -> some View {
+        if kind == .thermostat {
+            CompactThermostatWidgetView(.sample, outside: CompactThermostatFixtures.outside, family: .systemSmall)
+        }
+    }
+
     @ViewBuilder private func widget(for kind: WidgetPreviewKind) -> some View {
         switch kind {
         case .car:
             CarWidgetPresentation(payload: CarReadingsEntryPayload(entryID: UUID(), date: .now,
                 snapshot: .sample, destination: .inert, primary: .battery(72)))
         case .alarm: AlarmBeaconView(AlarmParityInputs.snapshot("disarmed"))
-        case .thermostat: ThermostatBeaconView(.sample)
+        // The medium Thermostat draws the compact "D wide" (owner pick 2026-12-14).
+        case .thermostat: CompactThermostatWidgetView(.sample, outside: CompactThermostatFixtures.outside,
+                                                      family: .systemMedium)
         case .chargepoint: CpBeaconView(.sample)
         case .battery: BatteriesPanelView(.sample)
         case .activity: ActivityPanelView(.sample)
@@ -180,6 +200,8 @@ struct WidgetGalleryView: View {
             case .large: CGSize(width: 364, height: 170)
             }
         }
+        /// The small widget's size on this phone (Thermostat only): as tall as the medium.
+        var smallSize: CGSize { CGSize(width: size.height, height: size.height) }
     }
 }
 
@@ -220,6 +242,7 @@ private final class InertWidgetPreviewController: UIHostingController<AnyView> {
 extension WidgetPreviewFamily {
     var widgetKitFamily: WidgetFamily {
         switch self {
+        case .small: .systemSmall
         case .medium: .systemMedium
         case .large: .systemLarge
         }
@@ -228,8 +251,14 @@ extension WidgetPreviewFamily {
 
 extension WidgetPreviewKind {
     var widgetKitFamily: WidgetFamily { family.widgetKitFamily }
-    /// For `.supportedFamilies(_:)`: the designed size and any size the widget once shipped in.
-    var widgetKitFamilies: [WidgetFamily] { supportedFamilies.map(\.widgetKitFamily) }
+    /// For `.supportedFamilies(_:)`: the designed size, any size the widget once shipped in, and
+    /// Thermostat's Lock Screen pair (iOS only, so not in the shared catalog).
+    var widgetKitFamilies: [WidgetFamily] {
+        supportedFamilies.map(\.widgetKitFamily) + (self == .thermostat ? Self.lockScreenFamilies : [])
+    }
+
+    /// The Lock Screen slots the compact Thermostat draws in (owner pick 2026-12-14).
+    static let lockScreenFamilies: [WidgetFamily] = [.accessoryRectangular, .accessoryCircular]
 }
 
 #Preview { WidgetGalleryView() }

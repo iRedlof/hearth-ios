@@ -28,6 +28,8 @@ struct WidgetPage: View {
     @State private var confirmWithBiometric: Bool
     /// When this page last read the widget's data: the status line's "updated 1 min ago".
     @State private var loadedAt: Date?
+    /// The Thermostat's outside weather: Automatic, None or an entity (App Group, not `HaConfig`).
+    @State private var weatherChoice = ThermostatCompactSettingsStore.load()
     @FocusState private var renameFocused: Bool
 
     // The widget's own current data: drawn in the preview, and read for health/freshness
@@ -115,6 +117,8 @@ struct WidgetPage: View {
         .task { await loadNames() }
         .task { await loadPlacement() }
         .task(id: config) { await loadSnapshot() }
+        // A new outside-weather choice redraws the preview with it, as the widget redraws.
+        .onChange(of: weatherChoice) { _, _ in Task { await preview.reload(.thermostat, config: config) } }
         .onDisappear { thermostat.close() }
         #if DEBUG
         // Render harness: open a sub-sheet at launch so the walker can capture it. Inert without
@@ -230,8 +234,18 @@ struct WidgetPage: View {
                 entityRow("Thermostat", domain: "climate", selection: config?.climateId ?? "") { e in
                     try apply { $0.climateId = e.id }
                 }
-                multiEntityRow("Room sensors", domains: ["sensor", "binary_sensor"], selected: config?.sensorIds ?? []) { ids in
+                // The compact card shows the first two readable rooms; older 3-sensor picks still draw two.
+                multiEntityRow("Rooms shown", domains: ["sensor", "binary_sensor"], selected: config?.sensorIds ?? [],
+                               limit: 2) { ids in
                     try apply { $0.sensorsJson = encodeIds(ids) }
+                }
+                entityRow("Outside weather", domain: "weather", allowNone: true,
+                          selection: compactWeatherSelectionID(weatherChoice),
+                          leadingChoices: [HaEntity(id: compactWeatherAutomaticID, name: "Automatic")],
+                          subtitle: weatherSubtitle) { e in
+                    let choice = compactWeatherChoice(selectionID: e.id)
+                    try ThermostatCompactSettingsStore.save(choice)
+                    weatherChoice = choice
                 }
                 // The thermostat's "resume schedule" button (was in the Home Assistant page's Devices).
                 entityRow("Resume button", domain: "button", allowNone: true, selection: config?.resumeId ?? "") { e in
@@ -557,6 +571,8 @@ struct WidgetPage: View {
         garagesOnly: Bool = false,
         hue hueOverride: TileHue? = nil,
         icon iconOverride: String? = nil,
+        leadingChoices: [HaEntity] = [],
+        subtitle subtitleOverride: String? = nil,
         onPick: @escaping (HaEntity) throws -> Void
     ) -> some View {
         let (defaultIcon, defaultHue) = iconAndHue(for: domain)
@@ -564,7 +580,8 @@ struct WidgetPage: View {
         let hue = hueOverride ?? defaultHue
         // "Not found" only once Home Assistant's list has been read; before that (or offline) the
         // last-known name, never the raw id.
-        let notFound = !selection.isEmpty && !entityNames.isEmpty && entityNames[selection] == nil
+        let notFound = subtitleOverride == nil && !selection.isEmpty && !entityNames.isEmpty
+            && entityNames[selection] == nil
         NavigationLink {
             EntityPickerView(
                 config: config!,
@@ -573,6 +590,7 @@ struct WidgetPage: View {
                 allowNone: allowNone,
                 selected: selection,
                 garagesOnly: garagesOnly,
+                leadingChoices: leadingChoices,
                 runtime: runtime,
                 onPick: onPick
             )
@@ -581,8 +599,8 @@ struct WidgetPage: View {
                 icon: icon,
                 hue: hue,
                 title: title,
-                subtitle: selection.isEmpty ? "Not set" : notFound ? "Not found · Pick another"
-                    : (entityNames[selection] ?? PickerNameCache.displayName(selection)),
+                subtitle: subtitleOverride ?? (selection.isEmpty ? "Not set" : notFound ? "Not found · Pick another"
+                    : (entityNames[selection] ?? PickerNameCache.displayName(selection))),
                 subtitleWarn: notFound
             ) {
                 HearthChevron()
@@ -626,6 +644,15 @@ struct WidgetPage: View {
         .buttonStyle(.plain)
     }
 
+    /// "Automatic" / "None" for those choices; nil lets a chosen entity show its name as usual.
+    private var weatherSubtitle: String? {
+        switch weatherChoice {
+        case .auto: "Automatic"
+        case .none: "None"
+        case .entity: nil
+        }
+    }
+
     private func iconAndHue(for domain: String) -> (String, TileHue) {
         switch domain {
         case "alarm_control_panel": return ("shield.fill", .blue)
@@ -637,6 +664,7 @@ struct WidgetPage: View {
         case "switch", "fan", "input_boolean": return ("star.fill", .orange)
         case "cover": return ("door.garage.closed", .blue)
         case "button": return ("button.programmable", .purple)
+        case "weather": return ("cloud.sun.fill", .blue)
         default: return ("circle", .neutral)
         }
     }
@@ -851,6 +879,7 @@ struct WidgetPage: View {
         guard isSetUp else { return }
         if kind == .thermostat {
             thermostat.loadCache()
+            await preview.reload(kind, config: config)
         } else {
             await preview.reload(kind, config: config)
         }

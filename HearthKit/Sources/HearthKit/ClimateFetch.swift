@@ -70,7 +70,7 @@ private func thermostatSensor(id: String, reading: HaStateReading?, stale: Bool)
     let fallback = id.split(separator: ".").last.map(String.init)?.replacingOccurrences(of: "_", with: " ").capitalizedFirst ?? "Sensor"
     guard let reading, let data = reading.json.data(using: .utf8),
           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-        return ThermostatSensor(name: fallback, value: "—", id: id, stale: stale)
+        return ThermostatSensor(name: fallback, value: ThermostatSensor.noReading, id: id, stale: stale)
     }
     let attrs = obj["attributes"] as? [String: Any]
     let name = attrs?["friendly_name"] as? String ?? fallback
@@ -83,9 +83,9 @@ private func thermostatSensor(id: String, reading: HaStateReading?, stale: Bool)
                 ? String(Int(d)) : String(format: "%.1f", d)
             value = unit.contains("°") || unit == "F" || unit == "C" ? degrees(d)
                 : unit.isEmpty ? number : "\(number) \(unit)"
-        } else { value = "—" }
+        } else { value = ThermostatSensor.noReading }
     } else {
-        value = ["", "unknown", "unavailable", "null"].contains(state.lowercased()) ? "—" : state.capitalizedFirst
+        value = ["", "unknown", "unavailable", "null"].contains(state.lowercased()) ? ThermostatSensor.noReading : state.capitalizedFirst
     }
     return ThermostatSensor(name: name, value: value, id: id, stale: stale)
 }

@@ -8,6 +8,10 @@ public struct ThermostatSensor: Sendable, Equatable {
     public init(name: String, value: String, id: String? = nil, stale: Bool = false) {
         self.name = name; self.value = value; self.id = id ?? name; self.stale = stale
     }
+    /// The value a sensor shows when it has no usable reading.
+    public static let noReading = "—"
+    /// The sensor has a reading to show (it may still be last-known).
+    public var isReadable: Bool { value != Self.noReading }
 }
 
 /// Everything the Thermostat Beacon view renders, already formatted (mirrors CarSnapshot/AlarmSnapshot).
@@ -49,6 +53,19 @@ public struct ThermostatSnapshot: Sendable, Equatable {
     public var commandError: String?
     /// Raw opening evidence survives snapshot-only publication without reconstructing its origin.
     public var evidence: ThermostatRawEvidence?
+    // Raw climate fields for the compact widget (`compactThermostatModel`), as Home Assistant reported them.
+    /// HA `state`: "heat" / "heat_cool" / …; "" when nothing was read.
+    public var hvacMode: String = ""
+    /// The advertised `hvac_modes`, cleaned (see `climateAdvertisedOptions`).
+    public var hvacModes: [String] = []
+    public var hvacAction: String?
+    public var current: Double?
+    public var target: Double?
+    public var rangeLow: Double?
+    public var rangeHigh: Double?
+    /// The Auto range can move one step at both ends (see `rangeShift`); false when historical.
+    public var canShiftRangeUp: Bool = false
+    public var canShiftRangeDown: Bool = false
 
     public init(name: String, checkedAt: String, roomTemp: String, roomSub: String, humidity: String?,
                 status: String, tone: BeaconTone, heatSetpoint: String?, coolSetpoint: String?,
@@ -60,11 +77,30 @@ public struct ThermostatSnapshot: Sendable, Equatable {
         self.sensors = sensors
     }
 
-    public static let sample = ThermostatSnapshot(
-        name: "Thermostat", checkedAt: "9:41 AM", roomTemp: "71°", roomSub: "In the room",
-        humidity: "52% humidity", status: "Holding 64–70°", tone: .violet,
-        heatSetpoint: "64°", coolSetpoint: "70°", mode: "Auto", fan: "Auto", canResume: true,
-        sensors: [ThermostatSensor(name: "Outside", value: "44°"),
-                  ThermostatSensor(name: "Bedroom", value: "72°"),
-                  ThermostatSensor(name: "Thermo", value: "72°")])
+    /// The gallery / placeholder thermostat: the approved compact mock's fixture (Heat, heating to 70,
+    /// reading 69.5°, Upstairs 71° / Downstairs 68°), mapped like a real reading so every field agrees.
+    public static let sample: ThermostatSnapshot = {
+        let state = ClimateState(mode: "heat", action: "heating", current: 69.5, humidity: 52, target: 70,
+                                 low: nil, high: nil, fanMode: "auto", fanModes: ["auto", "on"],
+                                 modes: ["heat", "cool", "heat_cool", "off"], min: 45, max: 95, step: 1,
+                                 lastChanged: nil)
+        var snapshot = thermostatSnapshot(state, name: "Thermostat", now: Date(timeIntervalSince1970: 0),
+            stale: false, checkedAt: nil,
+            sensors: [ThermostatSensor(name: "Upstairs", value: "71°"),
+                      ThermostatSensor(name: "Downstairs", value: "68°")],
+            canResume: true)
+        snapshot.checkedAt = "9:41 AM"
+        return snapshot
+    }()
+}
+
+/// What a widget tap is bound to: the selection and raw HA mode the drawn snapshot came from.
+/// The runtime refuses the tap when the live selection or mode no longer matches.
+public extension ThermostatSnapshot {
+    /// "" when the snapshot carries no opening evidence (placeholder, setup).
+    var intentSelectionRevision: String { evidence?.origin?.selectionRevision ?? "" }
+    /// The thermostat's raw `state` in the drawn evidence; "" when it wasn't read.
+    var intentObservedMode: String {
+        evidence.flatMap { $0.readings[$0.entityID] }.flatMap { ClimateState.fromJson($0.json)?.mode } ?? ""
+    }
 }

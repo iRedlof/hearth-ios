@@ -50,7 +50,8 @@ struct HearthApp: App {
                 else if let page = Self.phase3Page() { Phase3PageFixture(pageCase: page) }
                 else if ParityCatalog.launchListsRenderIDs() { ParityRenderIndexScreen() }
                 else if let board = AvoidSharedBoard.launch() { AvoidSharedBoardScreen(board: board) }
-                else if let budget = ParityBudgetScreen.launch() { ParityBudgetScreen(id: budget.id, large: budget.large) }
+                else if CompactThermostatRenderLaunch.requested() { CompactThermostatRenderScreen() }
+                else if let budget = ParityBudgetScreen.launch() { ParityBudgetScreen(id: budget.id, slot: budget.slot) }
                 else if let id = Self.parityState() { ParityStateScreen(id: id) }
                 else { ContentView() }
             }

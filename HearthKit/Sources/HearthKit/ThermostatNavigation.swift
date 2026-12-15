@@ -141,6 +141,7 @@ public struct ThermostatEntryPayload: Sendable {
     public let destination: ThermostatDestination
     public var snapshot: ThermostatSnapshot { envelope.snapshot }
     public var presentation: ThermostatPresentation { envelope.presentation }
+    public var outside: CompactOutside? = nil
     public init(date: Date, envelope: ThermostatLiveEnvelope, destination: ThermostatDestination) {
         self.date = date; self.envelope = envelope; self.destination = destination
     }

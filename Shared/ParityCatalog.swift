@@ -121,7 +121,7 @@ struct ParityWidgetSelection: Sendable {
                 payload: CarParityInputs.productionPayload("mixed_open",
                     destination: .ticket(UUID(uuidString: "11111111-1111-1111-1111-111111111111")!)))))
         ]
-        return alarm() + thermostat() + car() + chargePoint() + lights() + quick() + favourites() + activity() + batteries() + readable + nativeReadable + productionCar + disclosureCar
+        return alarm() + thermostat() + CompactThermostatSnapshotFixture.catalog() + car() + chargePoint() + lights() + quick() + favourites() + activity() + batteries() + readable + nativeReadable + productionCar + disclosureCar
         #else
         alarm() + thermostat() + car() + chargePoint() + lights() + quick() + favourites() + activity() + batteries()
         #endif
@@ -176,7 +176,7 @@ struct ParityWidgetSelection: Sendable {
             ("thermostat-" + $0, AnyView(ThermostatBeaconView(
                 ThermostatParityInputs.snapshot(ThermostatParityInputs.pickerBaseState),
                 inlineChoices: ThermostatParityInputs.inlineChoices($0))))
-        }
+        } + CompactThermostatFixtures.catalog()
     }
 
     // MARK: Car

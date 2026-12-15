@@ -4,28 +4,39 @@ import HearthKit
 import Darwin
 
 /// The widget memory guard (TestFlight 80), rendering the real widget views: `-parityBudget <id>
-/// medium|large` draws one parity fixture (`lights-many112`, `activity-many112`, …) at the widget's
-/// size and reports how far the app's peak memory rose while it laid out, in the
+/// small|medium|large|rect|circ` draws one parity fixture (`lights-many112`, `activity-many112`,
+/// `thermostat-compact-heat`, …) at the widget's size and reports how far the app's peak memory rose while it laid out, in the
 /// `parity-budget` element (`peakDeltaMB=… layoutMs=…`). `WidgetBudgetRenderTests` fails when
 /// it rises past its limit. The fan-out that blanked the Lights widget (every text candidate
 /// offered to `ViewThatFits`) cost the extension ~100 MB; fitted in code it costs a few.
 struct ParityBudgetScreen: View {
+    /// The slot a fixture is drawn in (the 6.7–6.9" iPhone's, as the mocks are).
+    enum Slot: String {
+        case small, medium, large, rect, circ
+
+        var size: CGSize {
+            switch self {
+            case .small: CGSize(width: 170, height: 170)
+            case .medium: CGSize(width: 364, height: 170)
+            case .large: CGSize(width: 364, height: 382)
+            case .rect: CGSize(width: 172, height: 76)
+            case .circ: CGSize(width: 76, height: 76)
+            }
+        }
+    }
+
     let id: String
-    let large: Bool
+    let slot: Slot
     @State private var shown = false
     @State private var result = "pending"
-
-    private static let mediumSize = CGSize(width: 364, height: 170)
-    private static let largeSize = CGSize(width: 364, height: 382)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if shown, let fixture = ParityCatalog.view(id) {
-                let size = large ? Self.largeSize : Self.mediumSize
                 fixture
                     .cardStyle(.default)
-                    .environment(\.panelSize, large ? .large : .medium)
-                    .frame(width: size.width, height: size.height)
+                    .environment(\.panelSize, slot == .large ? .large : .medium)
+                    .frame(width: slot.size.width, height: slot.size.height)
                     .clipped()
             }
             Text(result).font(.caption.monospaced()).accessibilityIdentifier("parity-budget")
@@ -33,8 +44,9 @@ struct ParityBudgetScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding()
         .task {
-            // Every fixture is built before the baseline, so only the drawing is counted.
-            _ = ParityCatalog.view(id)
+            // Every fixture is built before the baseline, so only the drawing is counted. An unknown
+            // one reports no measurement, so the guard fails instead of passing on an empty screen.
+            guard ParityCatalog.view(id) != nil else { result = "id=\(id) unknown-fixture"; return }
             try? await Task.sleep(for: .milliseconds(500))
             let baseline = Self.peakFootprint()
             let start = Date()
@@ -59,12 +71,12 @@ struct ParityBudgetScreen: View {
         return status == KERN_SUCCESS ? UInt64(max(0, info.ledger_phys_footprint_peak)) : 0
     }
 
-    /// `-parityBudget <id> [large]`.
-    static func launch() -> (id: String, large: Bool)? {
+    /// `-parityBudget <id> [small|medium|large|rect|circ]`; medium without a size.
+    static func launch() -> (id: String, slot: Slot)? {
         let arguments = ProcessInfo.processInfo.arguments
         guard let index = arguments.firstIndex(of: "-parityBudget"), index + 1 < arguments.count else { return nil }
-        let large = index + 2 < arguments.count && arguments[index + 2] == "large"
-        return (arguments[index + 1], large)
+        let slot = index + 2 < arguments.count ? Slot(rawValue: arguments[index + 2]) : nil
+        return (arguments[index + 1], slot ?? .medium)
     }
 }
 #endif

@@ -32,6 +32,18 @@ public func setpointNudge(_ s: ClimateState, side: ClimateSide, by step: Int) ->
     return ["temperature": next]
 }
 
+/// The Auto range moved one step at both ends together (`target_temp_low` and `target_temp_high`),
+/// keeping its gap. Nil unless the state is a range with both ends, and when either shifted end would
+/// leave `min_temp...max_temp` — the range never moves one end alone.
+public func rangeShift(_ s: ClimateState, by direction: Int) -> (low: Double, high: Double)? {
+    guard s.isRange, s.canSetTemperature, s.step.isFinite, s.step > 0, direction == -1 || direction == 1,
+          let low = s.low, let high = s.high else { return nil }
+    let delta = Double(direction) * s.step
+    let next = (low: low + delta, high: high + delta)
+    guard next.low.isFinite, next.high.isFinite, next.low >= s.min, next.high <= s.max else { return nil }
+    return next
+}
+
 public func climateOptions(_ s: ClimateState, kind: String) -> [String] {
     guard s.isAvailable else { return [] }
     return climateAdvertisedOptions(s, kind: kind)
@@ -41,11 +53,10 @@ public func climateOptions(_ s: ClimateState, kind: String) -> [String] {
 public func climateAdvertisedOptions(_ s: ClimateState, kind: String) -> [String] {
     guard ["mode", "fan"].contains(kind) else { return [] }
     var seen = Set<String>()
-    let hvacModes = ["off", "heat", "cool", "auto", "heat_cool", "fan_only", "dry"]
     return (kind == "fan" ? s.fanModes : s.modes).compactMap {
         let value = $0.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, !["null", "unknown", "unavailable"].contains(value.lowercased()),
-              kind == "fan" || hvacModes.contains(value), seen.insert(value).inserted else { return nil }
+              kind == "fan" || CLIMATE_KNOWN_MODES.contains(value), seen.insert(value).inserted else { return nil }
         return value
     }
 }
