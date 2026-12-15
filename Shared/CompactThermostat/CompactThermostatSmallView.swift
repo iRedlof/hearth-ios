@@ -25,7 +25,8 @@ struct CompactThermostatSmallView: View {
     private func metrics() -> Metrics {
         let k = CtScale.home(size, textScale: look.textScale)
         let touch = CtScale.touch
-        let pad = k.pt(8)
+        // The mock's 8 pt, giving way on a narrow slot so every mode key stays 44 pt wide.
+        let pad = CompactLayout.smallPad(size, keys: model.modes.count)
         let header = k.pt(16)
         let minGap = k.pt(2)
         let rows: CGFloat = model.modes.isEmpty ? 1 : 2

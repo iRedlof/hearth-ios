@@ -57,7 +57,8 @@ enum ThermostatCompactSettingsStore {
             let first = await group.next() ?? nil
             group.cancelAll()
             guard let reading = first else {
-                logger.error("Outside weather read passed its deadline; drawing without it")
+                // A cancelled widget read is not a slow weather entity: nothing to report.
+                if !Task.isCancelled { logger.error("Outside weather read passed its deadline; drawing without it") }
                 return nil
             }
             return reading

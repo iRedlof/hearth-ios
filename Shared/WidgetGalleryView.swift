@@ -120,15 +120,14 @@ struct WidgetGalleryView: View {
                 .font(.body).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            // The container is set inside the hosted view: it does not cross into a hosting controller.
-            InertWidgetPreview(content: widget(for: kind).widgetContainer(size: size))
-                .frame(width: size.width, height: size.height)
-                .scaleEffect(scale)
-                .frame(width: size.width * scale, height: size.height * scale)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-                .focusable(false)
-                .frame(maxWidth: .infinity, alignment: .center)
+            inertPreview(widget(for: kind), size: size, scale: scale)
+            if kind.supportedFamilies.contains(.small) {
+                let small = reference.smallSize
+                Text("Small widget · approximately \(Int(small.width)) × \(Int(small.height)) pt")
+                    .font(.body).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                inertPreview(smallWidget(for: kind), size: small, scale: scale)
+            }
 
             Text("Shown at \(percentage)% to fit this screen, with the full layout in proportion. Preview controls are inactive.")
                 .font(.body).foregroundStyle(.secondary)
@@ -144,6 +143,25 @@ struct WidgetGalleryView: View {
             }
         }
         .accessibilityIdentifier("widget.preview.example")
+    }
+
+    // The container is set inside the hosted view: it does not cross into a hosting controller.
+    private func inertPreview<Content: View>(_ content: Content, size: CGSize, scale: CGFloat) -> some View {
+        InertWidgetPreview(content: content.widgetContainer(size: size))
+            .frame(width: size.width, height: size.height)
+            .scaleEffect(scale)
+            .frame(width: size.width * scale, height: size.height * scale)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .focusable(false)
+            .frame(maxWidth: .infinity, alignment: .center)
+    }
+
+    /// The small size, for the widgets that offer it (Thermostat's "D on the square").
+    @ViewBuilder private func smallWidget(for kind: WidgetPreviewKind) -> some View {
+        if kind == .thermostat {
+            CompactThermostatWidgetView(.sample, outside: CompactThermostatFixtures.outside, family: .systemSmall)
+        }
     }
 
     @ViewBuilder private func widget(for kind: WidgetPreviewKind) -> some View {
@@ -182,6 +200,8 @@ struct WidgetGalleryView: View {
             case .large: CGSize(width: 364, height: 170)
             }
         }
+        /// The small widget's size on this phone (Thermostat only): as tall as the medium.
+        var smallSize: CGSize { CGSize(width: size.height, height: size.height) }
     }
 }
 

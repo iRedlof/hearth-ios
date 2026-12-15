@@ -26,7 +26,7 @@ struct CompactThermostatMediumView: View {
         let innerW = size.width - 2 * pad
         let columnGap = k.pt(12)
         // Four modes need four keys of at least 44 pt with room for their labels.
-        let rightW = (innerW * (model.modes.count >= 4 ? 0.62 : 0.53)).rounded()
+        let rightW = CompactLayout.mediumControlsWidth(size, keys: model.modes.count)
         return Metrics(k: k, pad: pad, innerH: size.height - 2 * pad, leftW: innerW - rightW - columnGap,
                        rightW: rightW, columnGap: columnGap, header: k.pt(20))
     }

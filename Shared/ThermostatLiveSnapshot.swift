@@ -36,8 +36,9 @@ enum ThermostatLiveSnapshot {
     /// The widget's read: the Thermostat bound to its readings ticket, with the outside weather read
     /// alongside it. The weather never fails or holds back the Thermostat (nil on any failure, logged),
     /// and it rides on the payload only, outside the ticket's evidence.
-    static func fetchWidgetPayload(now: Date = .now) async -> ThermostatEntryPayload {
-        async let outside = ThermostatCompactSettingsStore.fetchOutside()
+    /// `includeOutside` false (the Lock Screen, which never draws it) skips the weather read.
+    static func fetchWidgetPayload(now: Date = .now, includeOutside: Bool = true) async -> ThermostatEntryPayload {
+        async let outside = includeOutside ? ThermostatCompactSettingsStore.fetchOutside() : nil
         var payload = ThermostatReadingsStore.bind(await fetchEnvelope(now: now))
         payload.outside = await outside
         return payload

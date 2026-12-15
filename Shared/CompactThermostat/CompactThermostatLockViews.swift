@@ -53,7 +53,7 @@ struct CompactThermostatLockRectangular: View {
 }
 
 /// accessoryCircular: the reading as a gauge toward the setpoint (R9), on the system's disc.
-/// Without a setpoint to measure against: the reading and the power glyph.
+/// Without a setpoint to measure against: the reading alone, under the power glyph when it is off.
 struct CompactThermostatLockCircular: View {
     let model: CompactThermostatModel
     let size: CGSize
@@ -67,7 +67,9 @@ struct CompactThermostatLockCircular: View {
                 gaugeView(gauge, reading: reading, k: k)
             } else {
                 VStack(spacing: k.pt(1)) {
-                    Image(systemName: "power").font(.system(size: k.pt(12), weight: .semibold))
+                    if model.bar?.kind == .off {
+                        Image(systemName: "power").font(.system(size: k.pt(12), weight: .semibold))
+                    }
                     CtText(reading, CtType.fit(reading, maximum: k.pt(19), width: size.width * 0.7, .bold), .bold, .primary)
                 }
             }

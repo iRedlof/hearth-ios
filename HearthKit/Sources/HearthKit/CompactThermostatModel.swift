@@ -69,7 +69,7 @@ private func compactBar(_ snap: ThermostatSnapshot) -> CompactBar {
     func bar(_ kind: CompactBarKind, _ label: String, _ value: String? = nil,
              lower: String? = nil, raise: String? = nil) -> CompactBar {
         CompactBar(kind: kind, label: label, value: value, lowerAction: lower, raiseAction: raise,
-                   feedback: snap.commandFeedback)
+                   pending: snap.commandPending)
     }
     switch snap.hvacMode {
     case "heat":

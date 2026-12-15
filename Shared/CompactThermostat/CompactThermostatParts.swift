@@ -60,12 +60,16 @@ struct CtHero: View {
     }
 }
 
-/// A key: an App Intent button whose whole box is the tap target. Without an intent (pending,
-/// stale, or nothing to change) it is the same label at 0.4 opacity, and no button.
+/// What an inert key, and a pending bar's setpoint, is drawn at.
+let ctDimmedOpacity = 0.4
+
+/// A key: an App Intent button whose whole box is the tap target. Without an intent it is no
+/// button: the same label, at 0.4 opacity when `dimmed` (pending, stale, nothing to change, read
+/// as "unavailable") or at full strength (the lit mode key, already what it would set).
 struct CtKey<Intent: AppIntent, Label: View>: View {
-    static var dimmed: Double { 0.4 }
 
     let intent: Intent?
+    var dimmed: Bool
     let width: CGFloat
     let height: CGFloat
     let accessibility: String
@@ -79,9 +83,9 @@ struct CtKey<Intent: AppIntent, Label: View>: View {
             .buttonStyle(.plain)
             .accessibilityLabel(accessibility)
         } else {
-            label().frame(width: width, height: height).opacity(Self.dimmed)
+            label().frame(width: width, height: height).opacity(dimmed ? ctDimmedOpacity : 1)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(accessibility)
+                .accessibilityLabel(dimmed ? accessibility + ", unavailable" : accessibility)
         }
     }
 }
@@ -101,8 +105,8 @@ struct CtStep: View {
 
     var body: some View {
         let action = up ? bar.raiseAction : bar.lowerAction
-        CtKey(intent: action.map { ctSetpointIntent(snap, $0) }, width: CtScale.touch, height: CtScale.touch,
-              accessibility: accessibility) {
+        CtKey(intent: action.map { ctSetpointIntent(snap, $0) }, dimmed: action == nil,
+              width: CtScale.touch, height: CtScale.touch, accessibility: accessibility) {
             ZStack {
                 Circle().fill(look.stepFill).frame(width: disk, height: disk)
                 Image(systemName: up ? "plus" : "minus")
@@ -113,7 +117,8 @@ struct CtStep: View {
 }
 
 /// [−]  "Heat to 70°" (one line when it fits, else "Heat to" over "70°")  [+], on a flat bar.
-/// While a command is pending the centre reads its progress, in soft ink.
+/// While a command is pending it keeps HA's confirmed setpoint, dimmed; the status line alone says
+/// what is happening (P16).
 struct CtSetpointBar: View {
     let bar: CompactBar
     let snap: ThermostatSnapshot
@@ -132,37 +137,38 @@ struct CtSetpointBar: View {
         }
     }
 
-    /// Pending: both keys inert and HA's progress copy to show.
-    private var progress: String? {
-        bar.lowerAction == nil && bar.raiseAction == nil ? bar.feedback : nil
-    }
-
     var body: some View {
         let touch = CtScale.touch
         let centre = width - 2 * touch
         HStack(spacing: 0) {
             CtStep(up: false, bar: bar, snap: snap, disk: min(k.pt(36), touch - 8), look: look)
-            centreText(width: centre - k.pt(4)).frame(width: centre, height: touch)
+            centreText(width: centre - k.pt(4))
+                .opacity(bar.pending ? ctDimmedOpacity : 1)
+                .frame(width: centre, height: touch)
             CtStep(up: true, bar: bar, snap: snap, disk: min(k.pt(36), touch - 8), look: look)
         }
         .frame(width: width, height: touch)
         .background(look.chip, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
+    /// One line; else the label over the value; else the value without its degree sign; else a
+    /// range's two ends stacked (`compactBarCentre`), never under the type floor.
     @ViewBuilder private func centreText(width: CGFloat) -> some View {
-        if let progress {
-            CtWrapped(text: progress, maximum: k.type(12), width: width, weight: .medium, color: look.soft)
-        } else {
-            let line = bar.value.map { "\(bar.label) \($0)" } ?? bar.label
-            let lineSize = k.type(oneLineSize)
-            if CtType.width(line, lineSize, .bold) <= width || bar.value == nil {
-                CtText(line, CtType.fit(line, maximum: lineSize, width: width, .bold), .bold, ink)
-            } else if let value = bar.value {
-                // The value takes the largest size up to 19 that fits the centre.
-                VStack(spacing: 0) {
-                    CtText(bar.label, CtType.fit(bar.label, maximum: k.type(11), width: width, .medium), .medium, look.soft)
-                    CtText(value, CtType.fit(value, maximum: k.type(19), width: width, .bold), .bold, ink)
-                }
+        let layout = compactBarCentre(label: bar.label, value: bar.value, width: width, lineSize: k.type(oneLineSize),
+                                      labelSize: k.type(11), valueSize: k.type(19), floor: CtScale.typeFloor,
+                                      measure: { CtType.width($0, $1, $2 == .bold ? .bold : .medium) })
+        switch layout {
+        case .line(let text, let size):
+            CtText(text, size, .bold, ink, truncates: CtType.width(text, size, .bold) > width)
+        case .twoLines(let label, let labelSize, let value, let valueSize):
+            VStack(spacing: 0) {
+                CtText(label, labelSize, .medium, look.soft, truncates: CtType.width(label, labelSize, .medium) > width)
+                CtText(value, valueSize, .bold, ink, truncates: CtType.width(value, valueSize, .bold) > width)
+            }
+        case .ends(let top, let bottom, let size):
+            VStack(spacing: 0) {
+                CtText(top, size, .bold, ink, truncates: CtType.width(top, size, .bold) > width)
+                CtText(bottom, size, .bold, ink, truncates: CtType.width(bottom, size, .bold) > width)
             }
         }
     }
@@ -195,12 +201,14 @@ struct CtModes: View {
     let look: CtLook
 
     var body: some View {
-        let inset = k.pt(3)
-        let segment = (width - 2 * inset) / CGFloat(max(1, modes.count))
+        // Every key at least 44 pt wide: the row's inset gives way first on a narrow slot.
+        let inset = CompactLayout.modeInset(rowWidth: width, keys: modes.count, scale: k.s)
+        let segment = CompactLayout.modeSegment(rowWidth: width, keys: modes.count, scale: k.s)
         HStack(spacing: 0) {
             ForEach(modes, id: \.hvacMode) { key in
-                CtKey(intent: key.enabled ? ctModeIntent(snap, key.hvacMode) : nil, width: segment,
-                      height: CtScale.touch, accessibility: key.lit ? "\(key.label), on" : "Set \(key.label)") {
+                CtKey(intent: key.actionable ? ctModeIntent(snap, key.hvacMode) : nil, dimmed: !key.enabled,
+                      width: segment, height: CtScale.touch,
+                      accessibility: key.lit ? "\(key.label), on" : "Set \(key.label)") {
                     label(key, segment: segment, inset: inset)
                 }
             }

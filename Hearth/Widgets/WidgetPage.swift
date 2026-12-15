@@ -117,6 +117,8 @@ struct WidgetPage: View {
         .task { await loadNames() }
         .task { await loadPlacement() }
         .task(id: config) { await loadSnapshot() }
+        // A new outside-weather choice redraws the preview with it, as the widget redraws.
+        .onChange(of: weatherChoice) { _, _ in Task { await preview.reload(.thermostat, config: config) } }
         .onDisappear { thermostat.close() }
         #if DEBUG
         // Render harness: open a sub-sheet at launch so the walker can capture it. Inert without
@@ -877,6 +879,7 @@ struct WidgetPage: View {
         guard isSetUp else { return }
         if kind == .thermostat {
             thermostat.loadCache()
+            await preview.reload(kind, config: config)
         } else {
             await preview.reload(kind, config: config)
         }

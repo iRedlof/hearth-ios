@@ -35,18 +35,33 @@ enum CompactThermostatRenderer {
     static let margin: CGFloat = 14
 
     struct Picture {
+        enum Content { case widget(WidgetFamily), settingsPreview, galleryThumbnail }
         let name: String
         let state: String
-        let family: WidgetFamily
+        let content: Content
         let light: Bool
         var snow = false
+        /// A Home Screen slot other than the Pro Max's (the 148 pt and 158 pt squares).
+        var side: CGFloat?
+
+        var family: WidgetFamily {
+            if case .widget(let family) = content { return family }
+            return .systemMedium
+        }
 
         var size: CGSize {
-            switch family {
-            case .systemMedium: CGSize(width: 364, height: 170)
-            case .accessoryRectangular: CGSize(width: 172, height: 76)
-            case .accessoryCircular: CGSize(width: 76, height: 76)
-            default: CGSize(width: 170, height: 170)
+            switch content {
+            case .settingsPreview: return CGSize(width: 362, height: 169)
+            case .galleryThumbnail:
+                return CGSize(width: WidgetThumbnail.natural.width * WidgetThumbnail.scale,
+                              height: WidgetThumbnail.natural.height * WidgetThumbnail.scale)
+            case .widget(let family):
+                switch family {
+                case .systemMedium: return CGSize(width: 364, height: 170)
+                case .accessoryRectangular: return CGSize(width: 172, height: 76)
+                case .accessoryCircular: return CGSize(width: 76, height: 76)
+                default: return CGSize(width: side ?? 170, height: side ?? 170)
+                }
             }
         }
 
@@ -59,17 +74,44 @@ enum CompactThermostatRenderer {
         var all: [Picture] = []
         for (name, state, family) in [("D-small", "heat", WidgetFamily.systemSmall), ("D-small-auto", "auto", .systemSmall),
                                       ("D-medium", "heat", .systemMedium), ("D-medium-auto", "auto", .systemMedium)] {
-            all += looks.map { Picture(name: name, state: state, family: family, light: $0.0, snow: $0.1) }
+            all += looks.map { Picture(name: name, state: state, content: .widget(family), light: $0.0, snow: $0.1) }
         }
         for (name, family) in [("lock-rect", WidgetFamily.accessoryRectangular), ("lock-circ", .accessoryCircular)] {
-            all += [true, false].map { Picture(name: name, state: "heat", family: family, light: $0) }
-            all.append(Picture(name: name + "-auto", state: "auto", family: family, light: false))
+            all += [true, false].map { Picture(name: name, state: "heat", content: .widget(family), light: $0) }
+            all.append(Picture(name: name + "-auto", state: "auto", content: .widget(family), light: false))
         }
-        for state in ["heat-only", "off", "pending", "setup", "long-names"] {
-            all.append(Picture(name: "extra-\(state)-small", state: state, family: .systemSmall, light: false))
-            all.append(Picture(name: "extra-\(state)-medium", state: state, family: .systemMedium, light: false))
+        for state in ["heat-only", "off", "pending", "setup", "long-names", "failed-off", "auto-metric"] {
+            all.append(Picture(name: "extra-\(state)-small", state: state, content: .widget(.systemSmall), light: false))
+            all.append(Picture(name: "extra-\(state)-medium", state: state, content: .widget(.systemMedium), light: false))
+        }
+        for side: CGFloat in [148, 158] {
+            for state in ["heat", "auto-metric", "pending"] {
+                all.append(Picture(name: "small\(Int(side))-\(state)", state: state, content: .widget(.systemSmall),
+                                   light: false, side: side))
+            }
+        }
+        for light in [false, true] {
+            all.append(Picture(name: "settings-preview", state: "heat", content: .settingsPreview, light: light))
+            all.append(Picture(name: "gallery-thumbnail", state: "heat", content: .galleryThumbnail, light: light))
         }
         return all
+    }
+
+    /// Every Home Screen picture's narrowest mode key, from the same geometry the views lay out with.
+    static func keyAudit() -> String {
+        pictures.compactMap { picture -> String? in
+            guard case .widget(let family) = picture.content, family == .systemSmall || family == .systemMedium
+            else { return nil }
+            let keys = compactThermostatModel(CompactThermostatFixtures.snapshot(picture.state), outside: nil,
+                                              family: CompactFamily(family)).modes.count
+            guard keys > 0 else { return "\(picture.file) keys=0" }
+            let slot = picture.size
+            let row = family == .systemMedium ? CompactLayout.mediumControlsWidth(slot, keys: keys)
+                : slot.width - 2 * CompactLayout.smallPad(slot, keys: keys)
+            let key = CompactLayout.modeSegment(rowWidth: row, keys: keys, scale: slot.height / 170)
+            return String(format: "%@ keys=%d narrowest=%.2f %@", picture.file, keys, key,
+                          key >= CompactLayout.touch ? "ok" : "UNDER-44")
+        }.joined(separator: "\n")
     }
 
     static func run() -> String {
@@ -82,6 +124,9 @@ enum CompactThermostatRenderer {
             return "compact-thermostat-render-failed cannot create \(dir.path): \(error)"
         }
         let failures = pictures.filter { !write(view($0), to: dir.appendingPathComponent($0.file + ".png")) }.map(\.file)
+        do { try keyAudit().write(to: dir.appendingPathComponent("key-audit.txt"), atomically: true, encoding: .utf8) } catch {
+            NSLog("[CompactThermostatRender] cannot write the key audit: \(error)")
+        }
         let status = failures.isEmpty ? "compact-thermostat-render-done count=\(pictures.count)"
                                       : "compact-thermostat-render-failed \(failures.joined(separator: ","))"
         do { try status.write(to: dir.appendingPathComponent("status.txt"), atomically: true, encoding: .utf8) } catch {
@@ -92,19 +137,38 @@ enum CompactThermostatRenderer {
 
     @ViewBuilder private static func view(_ picture: Picture) -> some View {
         let size = picture.size
-        let widget = CompactThermostatWidgetView(CompactThermostatFixtures.snapshot(picture.state),
-                                                 outside: CompactThermostatFixtures.outside, family: picture.family)
         ZStack {
             CompactRenderWallpaper(light: picture.light)
-            switch picture.family {
-            case .systemSmall, .systemMedium:
-                widget.cardStyle(picture.style).widgetContainer(size: size)
-            default:
-                widget.frame(width: size.width, height: size.height)
-            }
+            content(picture)
         }
         .frame(width: size.width + 2 * margin, height: size.height + 2 * margin)
         .environment(\.colorScheme, picture.light ? .light : .dark)
+    }
+
+    @ViewBuilder private static func content(_ picture: Picture) -> some View {
+        let size = picture.size
+        let snapshot = CompactThermostatFixtures.snapshot(picture.state)
+        let outside = CompactThermostatFixtures.outside(picture.state)
+        switch picture.content {
+        case .settingsPreview:
+            // The Card style page and Widget page preview, drawing a live (inert) Thermostat entry.
+            CardStylePreviewCard(kind: .thermostat, data: .thermostat(outside: outside),
+                                 thermostat: ThermostatParityInputs.payload("heating"), style: picture.style)
+                .frame(width: size.width, height: size.height)
+        case .galleryThumbnail:
+            // Add a widget's thumbnail: the medium compact card, drawn at full size then shrunk.
+            CompactThermostatWidgetView(.sample, outside: CompactThermostatFixtures.outside, family: .systemMedium)
+                .cardStyle(picture.style)
+                .widgetContainer(size: WidgetThumbnail.natural)
+                .scaleEffect(WidgetThumbnail.scale)
+                .frame(width: size.width, height: size.height)
+        case .widget(let family) where family == .systemSmall || family == .systemMedium:
+            CompactThermostatWidgetView(snapshot, outside: outside, family: family)
+                .cardStyle(picture.style).widgetContainer(size: size)
+        case .widget(let family):
+            CompactThermostatWidgetView(snapshot, outside: outside, family: family)
+                .frame(width: size.width, height: size.height)
+        }
     }
 
     private static func write<V: View>(_ view: V, to url: URL) -> Bool {

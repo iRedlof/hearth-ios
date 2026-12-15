@@ -17,10 +17,6 @@ struct CompactThermostatWidgetView: View {
     let family: WidgetFamily
     @Environment(\.cardStyle) private var cardStyle
 
-    init(model: CompactThermostatModel, payload: ThermostatEntryPayload, family: WidgetFamily) {
-        self.init(model: model, snapshot: payload.snapshot, family: family)
-    }
-
     init(model: CompactThermostatModel, snapshot: ThermostatSnapshot, family: WidgetFamily) {
         self.model = model; self.snap = snapshot; self.family = family
     }

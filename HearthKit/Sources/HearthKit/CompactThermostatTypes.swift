@@ -29,7 +29,10 @@ public struct CompactModeKey: Sendable, Equatable {
     public var label: String
     public var glyph: String
     public var lit: Bool
+    /// The keys are live (no command pending, the reading not stale); a disabled key is dimmed.
     public var enabled: Bool
+    /// A tap sends `climate.set_hvac_mode`: a live key that is not already the mode (I2).
+    public var actionable: Bool { enabled && !lit }
     public init(hvacMode: String, label: String, glyph: String, lit: Bool, enabled: Bool) {
         self.hvacMode = hvacMode; self.label = label; self.glyph = glyph; self.lit = lit; self.enabled = enabled
     }
@@ -48,12 +51,13 @@ public struct CompactBar: Sendable, Equatable {
     public var lowerAction: String?
     /// "heatUp" / "coolUp" / "rangeUp"; nil = the + key is inert.
     public var raiseAction: String?
-    /// The command's progress or failure copy ("Updating heat…").
-    public var feedback: String?
+    /// A command is on its way: the bar keeps HA's confirmed label and value, dimmed, with both
+    /// keys inert. Its progress and any failure are the status line's alone (P16).
+    public var pending: Bool
     public init(kind: CompactBarKind, label: String, value: String?, lowerAction: String?,
-                raiseAction: String?, feedback: String?) {
+                raiseAction: String?, pending: Bool) {
         self.kind = kind; self.label = label; self.value = value
-        self.lowerAction = lowerAction; self.raiseAction = raiseAction; self.feedback = feedback
+        self.lowerAction = lowerAction; self.raiseAction = raiseAction; self.pending = pending
     }
 }
 

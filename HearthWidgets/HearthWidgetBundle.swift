@@ -445,45 +445,44 @@ struct ThermostatEntry: TimelineEntry {
     let date: Date
     let snap: ThermostatSnapshot
     let payload: ThermostatEntryPayload?
-    /// The opened Mode/Fan choices, only while their record belongs to this entry and has not expired.
-    let inlineChoices: ThermostatInlineChoices?
     init(date: Date, snap: ThermostatSnapshot) {
-        self.date = date; self.snap = snap; payload = nil; inlineChoices = nil
+        self.date = date; self.snap = snap; payload = nil
     }
-    init(payload: ThermostatEntryPayload, date: Date? = nil, inlineChoices: ThermostatInlineChoices? = nil) {
-        self.date = date ?? payload.date; snap = payload.snapshot; self.payload = payload
-        self.inlineChoices = inlineChoices
+    init(payload: ThermostatEntryPayload) {
+        date = payload.date; snap = payload.snapshot; self.payload = payload
     }
 }
 
 struct ThermostatProvider: TimelineProvider {
+    private static let refreshInterval: TimeInterval = 15 * 60
+    /// A thermostat command is expired 90 s after it began. Reload just after that, so a command
+    /// whose intent died cannot leave every key inert until the next ordinary refresh.
+    private static let pendingRefreshInterval: TimeInterval = 100
     func placeholder(in context: Context) -> ThermostatEntry { ThermostatEntry(date: .now, snap: .sample) }
     func getSnapshot(in context: Context, completion: @escaping (ThermostatEntry) -> Void) {
         if context.isPreview { completion(ThermostatEntry(date: .now, snap: .sample)); return }
         nonisolated(unsafe) let completion = completion
-        Task { completion(await Self.fetch()) }
+        let outside = Self.drawsOutside(context.family)
+        Task { completion(await Self.fetch(includeOutside: outside)) }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<ThermostatEntry>) -> Void) {
         nonisolated(unsafe) let completion = completion
+        let outside = Self.drawsOutside(context.family)
         Task {
-            let entry = await Self.fetch()
-            completion(Timeline(entries: Self.entries(from: entry),
-                                policy: .after(Date().addingTimeInterval(15 * 60))))
+            let entry = await Self.fetch(includeOutside: outside)
+            let interval = entry.snap.commandPending ? Self.pendingRefreshInterval : Self.refreshInterval
+            completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(interval))))
         }
     }
-    /// An opened Mode/Fan row is followed by the same reading with the row closed at the record's expiry,
-    /// so the widget collapses by itself without another reload.
-    private static func entries(from entry: ThermostatEntry, now: Date = .now) -> [ThermostatEntry] {
-        guard let payload = entry.payload,
-              let choices = ThermostatInlinePickerStore.choices(for: payload.snapshot, now: now) else { return [entry] }
-        return [ThermostatEntry(payload: payload, inlineChoices: choices),
-                ThermostatEntry(payload: payload, date: choices.expiresAt)]
+    /// The Lock Screen never draws the outside weather, so it is not read for it.
+    private static func drawsOutside(_ family: WidgetFamily) -> Bool {
+        family != .accessoryRectangular && family != .accessoryCircular
     }
-    private static func fetch() async -> ThermostatEntry {
+    private static func fetch(includeOutside: Bool) async -> ThermostatEntry {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "thermostat") != nil { return ThermostatEntry(date: .now, snap: .sample) }
         #endif
-        return ThermostatEntry(payload: await ThermostatLiveSnapshot.fetchWidgetPayload())
+        return ThermostatEntry(payload: await ThermostatLiveSnapshot.fetchWidgetPayload(includeOutside: includeOutside))
     }
 }
 

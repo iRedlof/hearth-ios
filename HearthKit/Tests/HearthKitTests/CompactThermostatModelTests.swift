@@ -42,7 +42,7 @@ struct CompactThermostatModelTests {
         #expect(bar.value == "70°")
         #expect(bar.lowerAction == "heatDown")
         #expect(bar.raiseAction == "heatUp")
-        #expect(bar.feedback == nil)
+        #expect(!bar.pending)
         #expect(m.modes.map(\.hvacMode) == ["heat", "cool", "off"])
         #expect(m.modes.map(\.lit) == [true, false, false])
         #expect(m.modes.allSatisfy { $0.enabled })
@@ -127,7 +127,9 @@ struct CompactThermostatModelTests {
         #expect(m.modes.allSatisfy { !$0.enabled })
         let bar = try #require(m.bar)
         #expect(bar.lowerAction == nil && bar.raiseAction == nil)
-        #expect(bar.feedback == "Updating heat…")
+        // The bar keeps HA's confirmed setpoint; only the status line says what is happening (P16).
+        #expect(bar.pending)
+        #expect(bar.label == "Heat to")
         #expect(bar.value == "70°")
         #expect(m.status.word == "Updating heat…")
         #expect(m.modes.first?.lit == true)
@@ -147,7 +149,28 @@ struct CompactThermostatModelTests {
         snap.commandFeedback = "Update failed · Try again"
         let m = Self.model(snap)
         #expect(m.status.word == "Couldn't update thermostat")
-        #expect(m.bar?.feedback == "Update failed · Try again")
+        #expect(m.bar?.pending == false)
+        #expect(m.bar?.value == "70°")
+    }
+
+    @Test("A failed command on Off still reads Off, with live mode keys (I1)")
+    func failedOffKeepsItsMode() throws {
+        let op = ClimateOperation(entityID: "climate.home", action: "mode", startedAt: .now, error: "Couldn't update")
+        let snap = climateApplyingOperation(Self.snapshot(Self.state("off", action: "off")), op)
+        #expect(snap.commandFeedback != nil)
+        let bar = try #require(Self.model(snap).bar)
+        #expect(bar.label == "Off")
+        #expect(bar.value == nil)
+        #expect(!bar.pending)
+    }
+
+    @Test("The lit mode key does nothing; the others can be tapped (I2)")
+    func litKeyIsNotActionable() {
+        let m = Self.model(Self.heat, .medium)
+        #expect(m.modes.map(\.actionable) == [false, true, true, true])
+        var pending = Self.heat
+        pending.commandPending = true
+        #expect(Self.model(pending, .medium).modes.allSatisfy { !$0.actionable })
     }
 
     @Test("Off and other modes (R7)")

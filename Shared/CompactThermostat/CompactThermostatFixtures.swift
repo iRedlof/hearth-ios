@@ -7,13 +7,21 @@ import HearthKit
 /// heating to 70 at 69.5°, rooms Upstairs 71° and Downstairs 68°, outside 47° and cloudy. No
 /// fixture has an entity or opening evidence, so a key on one reaches no thermostat.
 enum CompactThermostatFixtures {
-    static let states = ["heat", "auto", "heat-only", "off", "pending", "setup", "long-names"]
+    static let states = ["heat", "auto", "heat-only", "off", "pending", "setup", "long-names",
+                         "failed-off", "auto-metric"]
     static let outside = CompactOutside(temperature: 47, condition: "cloudy")
+    /// The metric fixture's outside: 8 °C and cloudy.
+    private static let outsideMetric = CompactOutside(temperature: 8, condition: "cloudy")
+
+    /// The outside weather a fixture's header shows.
+    static func outside(_ state: String) -> CompactOutside { state == "auto-metric" ? outsideMetric : outside }
     private static let now = Date(timeIntervalSince1970: 1_792_515_600)
     private static let allModes = ["heat", "cool", "heat_cool", "off"]
 
     static func catalog() -> [(String, AnyView)] {
-        states.map { ("thermostat-compact-" + $0, AnyView(CompactThermostatFixtureView(snap: snapshot($0), outside: outside))) }
+        states.map {
+            ("thermostat-compact-" + $0, AnyView(CompactThermostatFixtureView(snap: snapshot($0), outside: outside($0))))
+        }
     }
 
     static func snapshot(_ state: String) -> ThermostatSnapshot {
@@ -24,6 +32,15 @@ enum CompactThermostatFixtures {
         case "pending":
             climateApplyingOperation(snapshot("heat"),
                                      ClimateOperation(entityID: "", action: "heatUp", startedAt: now, id: "fixture"))
+        case "failed-off":
+            climateApplyingOperation(mapped(climate("off", action: "off")),
+                                     ClimateOperation(entityID: "", action: "mode", startedAt: now, id: "fixture",
+                                                      error: "Couldn't update thermostat"))
+        case "auto-metric":
+            // A half-degree Celsius range: the widest Auto value the small bar has to hold (I5).
+            mapped(ClimateState(mode: "heat_cool", action: "idle", current: 22.5, humidity: nil, target: nil,
+                                low: 21.5, high: 24.5, fanMode: nil, fanModes: [], modes: allModes,
+                                min: 7, max: 35, step: 0.5, lastChanged: nil), up: "22°", down: "21°")
         case "setup": ThermostatFetchResult(setup: true).snapshot(now: now)
         case "long-names": mapped(climate("heat", action: "heating", target: 70), downstairs: "Downstairs Living Room")
         default: mapped(climate("heat", action: "heating", target: 70))
@@ -36,10 +53,11 @@ enum CompactThermostatFixtures {
                      fanMode: nil, fanModes: [], modes: modes, min: 45, max: 95, step: 1, lastChanged: nil)
     }
 
-    private static func mapped(_ state: ClimateState, downstairs: String = "Downstairs") -> ThermostatSnapshot {
+    private static func mapped(_ state: ClimateState, downstairs: String = "Downstairs",
+                               up: String = "71°", down: String = "68°") -> ThermostatSnapshot {
         thermostatSnapshot(state, name: "Home", now: now, stale: false, checkedAt: now,
-                           sensors: [ThermostatSensor(name: "Upstairs Temperature", value: "71°", id: "sensor.up"),
-                                     ThermostatSensor(name: "\(downstairs) Temperature", value: "68°", id: "sensor.down")])
+                           sensors: [ThermostatSensor(name: "Upstairs Temperature", value: up, id: "sensor.up"),
+                                     ThermostatSensor(name: "\(downstairs) Temperature", value: down, id: "sensor.down")])
     }
 }
 
