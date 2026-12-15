@@ -33,8 +33,9 @@ struct CpLiveActivityWidget: Widget {
 
     /// The content to draw: a key's confirm step only while the activity is not stale. A step makes
     /// the activity stale when it runs out (`CpLiveContent.stepUntil`), so it reverts to the keys at
-    /// its time with no update and the app suspended.
+    /// its time with no update and the app suspended; a working step instead draws no answer, with
+    /// Try again and Cancel (`cpLiveDrawn`).
     private static func drawn(_ context: ActivityViewContext<CpLiveActivityAttributes>) -> CpLiveContent {
-        context.isStale ? context.state.withoutStep : context.state
+        cpLiveDrawn(context.state, stale: context.isStale)
     }
 }

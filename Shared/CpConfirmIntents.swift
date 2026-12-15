@@ -152,35 +152,86 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
 
 /// The second tap's work on either surface (owner, 2026-12-15): the step stays and loads at once
 /// (the tapped key reads "Joining…", nothing can be tapped), then the card comes back when Hearth
-/// Brain confirms it, or the step shows the failure with Try again and Cancel. The intent returns
-/// once the brain has the command (`CpConfirmHandoff`), since WidgetKit draws nothing new until it
-/// does; the command runs on, and its end settles the step.
+/// Brain confirms it, or the step shows the failure (or, past the wait, no answer) with Try again
+/// and Cancel. The intent returns once the brain has the command (`CpConfirmHandoff`), since
+/// WidgetKit draws nothing new until it does; the command runs on, and its end settles the step.
+///
+/// Exactly once (review, 2026-12-15): the request ids are made before anything is sent and kept on
+/// the step; Try again after no answer reads the brain's row first (running: wait; ended: show it)
+/// and re-sends only the same ids, which the brain never runs twice. Join + Auto is one `joinAuto`
+/// on a brain that takes it. The phone's own ChargePoint (no brain) keeps the path it had: the step
+/// closes and the command runs in the app's process.
 @MainActor func cpConfirmAnswer(_ surface: CpConfirmSurface, token: String, answer wire: String) async {
     guard let answer = CpConfirmAnswer(wire: wire) else { return }
+    let brainMode = CpBrainModeCache.runsChargePoint
     let runId = UUID().uuidString
+    var count = 1
+    if case .choose(let step) = answer { count = cpConfirmRequestCount(step, joinAuto: CpBrainCommands.takesJoinAuto) }
+    let requestIds = (0..<count).map { _ in CpBrainCommandRequest.newRequestId() }
     // Checked against the target the surface shows now: a card changed under the step sends nothing.
     let outcome = CpPendingConfirmStore.answer(surface, token: token, answer: answer,
-                                               shownOrigin: CpPendingConfirmStore.shownOrigin(surface), runId: runId)
+                                               shownOrigin: CpPendingConfirmStore.shownOrigin(surface), runId: runId,
+                                               requestIds: requestIds, keepsStep: brainMode)
     // A double tap (`tooSoon`) or a tap while the choice runs (`busy`) leaves the step as drawn.
-    // A send draws the step loading (on the Live Activity, its key's running word); any other
-    // answer closes it.
     guard outcome != .tooSoon, outcome != .busy else { return }
-    switch (surface, outcome.sends?.step) {
-    case (.widget, _): CpPendingConfirmStore.reloadWidget()
-    case (.liveActivity, .perform(let name, _)?):
-        await CpLiveActivityController.drawWorking(name, origin: outcome.sends?.origin ?? "", token: token)
-    case (.liveActivity, _): await CpLiveActivityController.drawStep(nil, closing: token)
+    let via: HaBrainCommandVia = surface == .widget ? .widget : .liveActivity
+    guard let chosen = outcome.sends ?? outcome.retries else {
+        // Cancel, expired, a changed card: the step closes.
+        await cpConfirmRedraw(surface, token: token, wire: nil)
+        return
     }
-    guard let sent = outcome.sends else { return }
-    await CpConfirmHandoff.send(sent.step, origin: sent.origin, via: surface == .widget ? .widget : .liveActivity) {
-        // The run's own end: done closes the step (the card is already the brain's), a failure
-        // stays on it.
-        let end = CpPendingConfirmStore.finish(surface, token: token, runId: runId)
-        switch surface {
-        case .widget: CpPendingConfirmStore.reloadWidget()
-        case .liveActivity:
-            if case .failed? = end { await CpLiveActivityController.drawFailed(answer: wire, token: token) }
+    guard brainMode else {
+        // The phone's own ChargePoint: the step closed; the card shows its run, as before.
+        await cpConfirmRedraw(surface, token: token, wire: nil)
+        await CpCardSource.send(chosen.step, origin: chosen.origin, via: via)
+        return
+    }
+    await cpConfirmRedraw(surface, token: token, wire: wire)
+    guard let sending = CpPendingConfirmStore.load(surface)?.sending, sending.runId == runId else { return }
+    if outcome.retries != nil {
+        let row = await CpBrainCommands.requestRow(sending.requestId)
+        switch cpConfirmRetryStep(row.read ? row.outcome : nil) {
+        case .wait:
+            // Still running at the brain: loading again; its push, a read or the deadline settles it.
+            return
+        case .settled(let end):
+            await cpConfirmSettle(surface, token: token, runId: runId, wire: wire, end: end)
+            return
+        case .resend:
+            break
         }
+    }
+    await CpConfirmHandoff.send(chosen.step, origin: chosen.origin, via: via, requestIds: sending.requestIds,
+                                stillCurrent: { await MainActor.run { CpPendingConfirmStore.load(surface)?.sending?.runId == runId } },
+                                ended: { result in
+                                    await cpConfirmSettle(surface, token: token, runId: runId, wire: wire,
+                                                          end: cpConfirmSendEnd(result: result))
+                                })
+}
+
+/// The step drawn again: loading (`wire`, the choice) or closed (nil).
+@MainActor private func cpConfirmRedraw(_ surface: CpConfirmSurface, token: String, wire: String?) async {
+    switch surface {
+    case .widget: CpPendingConfirmStore.reloadWidget()
+    case .liveActivity:
+        if let wire, let until = CpPendingConfirmStore.load(.liveActivity)?.sending?.deadline {
+            await CpLiveActivityController.drawWorking(answer: wire, token: token, until: until)
+        } else {
+            await CpLiveActivityController.drawStep(nil, closing: token)
+        }
+    }
+}
+
+/// A run's end on its step: done closes it (the card is the brain's), a failure stays on it, not
+/// known keeps it loading until its deadline shows no answer (on the Live Activity, the stale
+/// working step draws it: `cpLiveDrawn`).
+@MainActor private func cpConfirmSettle(_ surface: CpConfirmSurface, token: String, runId: String, wire: String,
+                                        end: CpConfirmSendEnd) async {
+    let settled = CpPendingConfirmStore.finish(surface, token: token, runId: runId, end: end)
+    switch surface {
+    case .widget: CpPendingConfirmStore.reloadWidget()
+    case .liveActivity:
+        if case .failed? = settled { await CpLiveActivityController.drawFailed(answer: wire, token: token) }
     }
 }
 

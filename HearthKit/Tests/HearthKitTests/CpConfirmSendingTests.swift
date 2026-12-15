@@ -4,8 +4,9 @@ import Testing
 @testable import HearthKit
 
 /// The step stays while its choice runs (owner, 2026-12-15): loading at once, the card back only on
-/// Hearth Brain's acknowledgement, and a failure or timeout shown on the step with Try again and
-/// Cancel. A tap while it loads sends nothing.
+/// Hearth Brain's acknowledgement, and a failure (or no answer by the deadline) shown on the step
+/// with Try again and Cancel. A tap while it loads sends nothing; Try again after no answer is the
+/// same request, sent only if the brain has no row of it (review, 2026-12-15: exactly once).
 @Suite("ChargePoint confirm step while its choice runs")
 struct CpConfirmSendingTests {
     private typealias F = CpBrainFixture
@@ -13,37 +14,40 @@ struct CpConfirmSendingTests {
     private static let origin = CpPendingConfirmTests.origin
     private static let token = CpPendingConfirmTests.token
     private static let join = CpConfirmAnswer.choose(.perform("join"))
+    private static let requestId = "1a2b3c4d-0000-4000-8000-0000000000c1"
 
     private static func at(_ seconds: TimeInterval) -> Date { opened.addingTimeInterval(seconds) }
 
-    /// The brain's feedback as `CpBrainCommands.send` writes it: begun at `begun`, then `result`.
-    private static func feedback(_ command: String, begun: TimeInterval, result: CpBrainCommandResult? = nil,
-                                 ended: TimeInterval = 0) throws -> CpBrainCommandFeedback {
+    /// The brain's feedback as `CpBrainCommands.send` writes it for `requestId`: begun, then `result`.
+    private static func feedback(_ command: String = "join", requestId: String = requestId, begun: TimeInterval,
+                                 result: CpBrainCommandResult? = nil, ended: TimeInterval = 0) throws -> CpBrainCommandFeedback {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("cp-confirm-sending-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = CpBrainCommandFeedbackStore(storage: CpBrainModeFileStorage(
             directory: folder, name: CpBrainCommandFeedbackStore.recordName,
             maximumBytes: CpBrainCommandFeedbackStore.maximumBytes))
-        let id = UUID().uuidString.lowercased()
-        try store.begin(scope: F.scope, command: command, requestId: id, at: at(begun))
-        if let result { try store.finish(requestId: id, result: result, at: at(ended)) }
+        try store.begin(scope: F.scope, command: command, requestId: requestId, at: at(begun))
+        if let result { try store.finish(requestId: requestId, result: result, at: at(ended)) }
         return try #require(store.latest(scope: F.scope))
     }
 
-    /// The join step opened at 0 s and answered Join at 2 s.
+    /// The join step opened at 0 s and answered Join at 2 s, as run-1 with `requestId`.
     private static func answeredJoin(_ book: MemoryBook) throws {
         book.records[.widget] = try CpPendingConfirmTests.open(.join)
-        let outcome = book.book.answer(.widget, token: token, answer: join, now: at(2), runId: "run-1")
+        let outcome = book.book.answer(.widget, token: token, answer: join, now: at(2), runId: "run-1",
+                                       requestIds: [requestId])
         #expect(outcome == .send(.perform("join"), origin: origin))
     }
+
+    // MARK: Loading, then the acknowledgement
 
     @Test func theChoiceTurnsTheStepIntoItsLoadingLookBeforeAnythingIsSent() throws {
         let book = MemoryBook()
         try Self.answeredJoin(book)
         let record = try #require(book.records[.widget])
         #expect(record.sending?.runId == "run-1")
-        #expect(record.sending?.command == "join")
+        #expect(record.sending?.requestIds == [Self.requestId], "the request id is made before the send")
         #expect(cpPendingConfirmPhase(record, feedback: nil, now: Self.at(2.2)) == .loading)
         let keys = cpPendingConfirmSendingButtons(record, phase: .loading)
         #expect(keys.map(\.title) == ["Auto-run", "Joining…", "Cancel"], "the tapped key reads its running word")
@@ -63,92 +67,157 @@ struct CpConfirmSendingTests {
     @Test func loadingThenTheBrainsAcknowledgementThenTheCard() throws {
         let book = MemoryBook()
         try Self.answeredJoin(book)
-        let running = try Self.feedback("join", begun: 2.1)
+        let running = try Self.feedback(begun: 2.1)
         #expect(book.book.shown(.widget, now: Self.at(5), feedback: running) != nil, "loading while it runs")
-        // The brain's push or the phone's read settles it: done.
-        let done = try Self.feedback("join", begun: 2.1, result: .done, ended: 13)
+        let done = try Self.feedback(begun: 2.1, result: .done, ended: 13)
         #expect(book.book.shown(.widget, now: Self.at(13.5), feedback: done) == nil, "back to the card")
         #expect(book.records[.widget] == nil)
     }
 
-    @Test func theRunsOwnEndClosesTheStepOnDone() throws {
+    @Test func theRunsOwnDoneClosesTheStep() throws {
         let book = MemoryBook()
         try Self.answeredJoin(book)
-        let sending = try #require(book.records[.widget]?.sending)
-        let done = try Self.feedback("join", begun: 2.1, result: .done, ended: 13)
-        #expect(cpConfirmSendEnd(sending, feedback: done, now: Self.at(13)) == .done)
+        #expect(cpConfirmSendEnd(result: .done) == .done)
         #expect(book.book.finish(.widget, token: Self.token, runId: "run-1", end: .done, now: Self.at(13)) == nil)
         #expect(book.records[.widget] == nil)
     }
 
+    @Test func anotherRequestsFeedbackIsNeverThisRunsAcknowledgement() throws {
+        let book = MemoryBook()
+        try Self.answeredJoin(book)
+        let record = try #require(book.records[.widget])
+        let other = try Self.feedback(requestId: "1a2b3c4d-0000-4000-8000-0000000000ff", begun: 2.5, result: .done, ended: 3)
+        #expect(cpPendingConfirmPhase(record, feedback: other, now: Self.at(4)) == .loading)
+    }
+
+    // MARK: Failures stay on the step
+
     @Test func loadingThenAFailureShownOnTheStepWithTryAgainAndCancel() throws {
         let book = MemoryBook()
         try Self.answeredJoin(book)
-        let sending = try #require(book.records[.widget]?.sending)
-        let failed = try Self.feedback("join", begun: 2.1, result: .failed("ChargePoint refused the join"), ended: 8)
-        let end = cpConfirmSendEnd(sending, feedback: failed, now: Self.at(8))
+        let end = cpConfirmSendEnd(result: .failed("ChargePoint refused the join"))
         #expect(end == .failed("ChargePoint refused the join"))
         let record = try #require(book.book.finish(.widget, token: Self.token, runId: "run-1", end: end, now: Self.at(8)))
-        let phase = try #require(cpPendingConfirmPhase(record, feedback: failed, now: Self.at(9)))
+        let phase = try #require(cpPendingConfirmPhase(record, feedback: nil, now: Self.at(9)))
         #expect(phase == .failed("ChargePoint refused the join"))
         #expect(cpConfirmFailedTitle(.perform("join")) == "Couldn't join")
         let keys = cpPendingConfirmSendingButtons(record, phase: phase)
         #expect(keys.map(\.title) == ["Try again", "Cancel"])
         #expect(keys.first?.answer == Self.join, "Try again sends the same choice")
-        #expect(book.book.shown(.widget, now: Self.at(60), feedback: failed) != nil, "the failure stays on the step")
+        #expect(book.book.shown(.widget, now: Self.at(60)) != nil, "the failure stays on the step")
     }
 
     @Test func aFailureTheRunNeverSawIsReadFromTheBrainsFeedback() throws {
         let book = MemoryBook()
         try Self.answeredJoin(book)
         let record = try #require(book.records[.widget])
-        let failed = try Self.feedback("join", begun: 2.1, result: .failed("Not in line"), ended: 9)
+        let failed = try Self.feedback(begun: 2.1, result: .failed("Not in line"), ended: 9)
         #expect(cpPendingConfirmPhase(record, feedback: failed, now: Self.at(20)) == .failed("Not in line"))
     }
 
-    @Test func loadingThenNoAnswerWithinTheWaitIsTheTimeoutOnTheStep() throws {
-        let book = MemoryBook()
-        try Self.answeredJoin(book)
-        let record = try #require(book.records[.widget])
-        let running = try Self.feedback("join", begun: 2.1)
-        let deadline = try #require(record.sending?.deadline)
-        #expect(deadline == Self.at(2 + CpBrainCommandFeedback.pendingFor))
-        #expect(cpPendingConfirmPhase(record, feedback: running, now: deadline.addingTimeInterval(-1)) == .loading)
-        #expect(cpPendingConfirmPhase(record, feedback: running, now: deadline) == .failed(CpBrainCommandText.timeout))
-        #expect(cpPendingConfirmPhase(record, feedback: nil, now: deadline) == .failed(CpBrainCommandText.timeout),
-                "no feedback at all times out too")
-        #expect(book.book.shown(.widget, now: deadline.addingTimeInterval(60), feedback: running) != nil,
-                "the timeout is shown on the step, never a silent return")
-        #expect(record.expiresAt == deadline.addingTimeInterval(CpBrainCommandFeedback.failureShownFor))
+    @Test func noHomeAssistantOrARefusalIsAFailureOnTheStepNeverTheCard() {
+        #expect(cpConfirmSendEnd(result: .failed(CpBrainText.unreachable)) == .failed(CpBrainText.unreachable))
+        #expect(cpConfirmSendEnd(result: .failed(CpBrainCommandText.cardChanged)) == .failed(CpBrainCommandText.cardChanged))
     }
 
-    @Test func stillRunningAtTheBrainPastTheDeadlineIsTheTimeoutAndALaterDoneStillCloses() throws {
+    // MARK: A timeout is no answer, never the card (review item 1)
+
+    @Test func aLostAcceptedOrARowNotSeenInTimeKeepsLoadingThenShowsNoAnswerAtTheDeadline() throws {
         let book = MemoryBook()
         try Self.answeredJoin(book)
-        let sending = try #require(book.records[.widget]?.sending)
-        // The phone's own wait (60 s) ends with the brain still running it.
-        let still = try Self.feedback("join", begun: 2.1, result: .stillRunning, ended: 62)
-        #expect(cpConfirmSendEnd(sending, feedback: still, now: Self.at(62)) == .unsettled)
+        // The phone's wait ended with the brain never seen: CpBrainCommandRun's timeout.
+        let end = cpConfirmSendEnd(result: .failed(CpBrainCommandText.timeout))
+        #expect(end == .unsettled, "not known is not done")
+        let record = try #require(book.book.finish(.widget, token: Self.token, runId: "run-1", end: end, now: Self.at(17)))
+        let sending = try #require(record.sending)
+        let timedOut = try Self.feedback(begun: 2.1, result: .failed(CpBrainCommandText.timeout), ended: 17)
+        #expect(cpPendingConfirmPhase(record, feedback: timedOut, now: Self.at(20)) == .loading)
+        #expect(cpPendingConfirmPhase(record, feedback: timedOut, now: sending.deadline) == .noAnswer)
+        let keys = cpPendingConfirmSendingButtons(record, phase: .noAnswer)
+        #expect(keys.map(\.title) == ["Try again", "Cancel"])
+        #expect(book.book.shown(.widget, now: sending.deadline.addingTimeInterval(60), feedback: timedOut) != nil,
+                "no answer stays on the step")
+        #expect(cpConfirmNoAnswerTitle == "No answer from ChargePoint")
+    }
+
+    @Test func aRunWhoseProcessTimeRanOutKeepsLoadingThenShowsNoAnswer() throws {
+        let book = MemoryBook()
+        try Self.answeredJoin(book)
+        // The expiring activity cancelled the command: no result, or the run's stillRunning.
+        #expect(cpConfirmSendEnd(result: nil) == .unsettled)
+        #expect(cpConfirmSendEnd(result: .stillRunning) == .unsettled)
         let record = try #require(book.book.finish(.widget, token: Self.token, runId: "run-1", end: .unsettled,
-                                                   now: Self.at(62)))
-        #expect(cpPendingConfirmPhase(record, feedback: still, now: Self.at(63)) == .loading)
-        #expect(cpPendingConfirmPhase(record, feedback: still, now: sending.deadline)
-                == .failed(CpBrainCommandText.timeout), "no acknowledgement in the wait: the timeout, on the step")
-        let late = try Self.feedback("join", begun: 2.1, result: .done, ended: 80)
+                                                   now: Self.at(30)))
+        let deadline = try #require(record.sending?.deadline)
+        #expect(cpPendingConfirmPhase(record, feedback: nil, now: Self.at(31)) == .loading)
+        #expect(cpPendingConfirmPhase(record, feedback: nil, now: deadline) == .noAnswer)
+        let late = try Self.feedback(begun: 2.1, result: .done, ended: 80)
         #expect(cpPendingConfirmPhase(record, feedback: late, now: Self.at(81)) == .done,
-                "the brain finished it after all: the card, never a stale failure")
+                "the brain finished it after all: the card")
     }
 
-    @Test func tryAgainSendsTheSameChoiceAsANewRunAndCancelCloses() throws {
+    // MARK: Try again (review item 2)
+
+    @Test func tryAgainAfterNoAnswerIsTheSameRequestCheckedFirst() throws {
+        let book = MemoryBook()
+        try Self.answeredJoin(book)
+        let deadline = try #require(book.records[.widget]?.sending?.deadline)
+        let outcome = book.book.answer(.widget, token: Self.token, answer: Self.join, now: deadline, runId: "run-2",
+                                       requestIds: ["a-new-id-never-used"])
+        #expect(outcome == .retry(.perform("join"), origin: Self.origin))
+        let retried = try #require(book.records[.widget]?.sending)
+        #expect(retried.requestIds == [Self.requestId], "the original request id, so the brain refuses a repeat")
+        #expect(retried.runId == "run-2" && retried.startedAt == deadline)
+        #expect(cpPendingConfirmPhase(try #require(book.records[.widget]), feedback: nil, now: deadline.addingTimeInterval(1))
+                == .loading, "loading again, so Try again can't be tapped twice")
+        #expect(book.book.answer(.widget, token: Self.token, answer: Self.join, now: deadline.addingTimeInterval(2)) == .busy)
+    }
+
+    @Test func theBrainsRowDecidesWhatTryAgainDoes() {
+        #expect(cpConfirmRetryStep(.running) == .wait, "still running: send nothing")
+        #expect(cpConfirmRetryStep(.finished) == .settled(.done))
+        #expect(cpConfirmRetryStep(.ended("Not in line")) == .settled(.failed("Not in line")))
+        #expect(cpConfirmRetryStep(nil) == .resend, "no row: the same request again")
+    }
+
+    @Test func aLostPostThenTryAgainReachesTheBrainExactlyOnce() async throws {
+        let brain = DedupBrain(losesFirstPost: true)
+        let request = try #require(CpBrainCommandRequest.action("join"))
+        // The first POST never reached the brain: no row; the phone's wait ends without one.
+        let first = await CpBrainCommandRun.run(request, target: nil, requestId: Self.requestId, calls: brain.calls,
+                                                window: 0.2, sleep: { _ in try? await Task.sleep(for: .milliseconds(20)) })
+        #expect(cpConfirmSendEnd(result: first) == .unsettled)
+        // Try again: the row is read first (none), then the SAME request goes again.
+        #expect(cpConfirmRetryStep(brain.row(Self.requestId)) == .resend)
+        let second = await CpBrainCommandRun.run(request, target: nil, requestId: Self.requestId, calls: brain.calls,
+                                                 sleep: { _ in })
+        #expect(second == .done)
+        #expect(brain.ran == [Self.requestId], "one command at the brain")
+    }
+
+    @Test func aRunningRowThenTryAgainSendsNothing() async throws {
+        let brain = DedupBrain(losesFirstPost: false, finishes: false)
+        let request = try #require(CpBrainCommandRequest.action("join"))
+        // The brain took it (its 202 arrived) and is still running it when the phone stops waiting.
+        _ = await CpBrainCommandRun.run(request, target: nil, requestId: Self.requestId, calls: brain.calls,
+                                        window: 0.2, sleep: { _ in try? await Task.sleep(for: .milliseconds(20)) })
+        let posts = brain.posts
+        #expect(cpConfirmRetryStep(brain.row(Self.requestId)) == .wait)
+        #expect(brain.posts == posts, "Try again while it runs sends nothing")
+        #expect(brain.ran == [Self.requestId])
+    }
+
+    @Test func tryAgainAfterAFailureIsANewRequestAndCancelCloses() throws {
         let book = MemoryBook()
         try Self.answeredJoin(book)
         book.book.finish(.widget, token: Self.token, runId: "run-1", end: .failed("No connection"), now: Self.at(8))
         #expect(book.book.answer(.widget, token: Self.token, answer: .choose(.setAuto(.join)), now: Self.at(9))
                 == .notCurrent, "only Try again's choice")
-        #expect(book.book.answer(.widget, token: Self.token, answer: Self.join, now: Self.at(9), runId: "run-2")
-                == .send(.perform("join"), origin: Self.origin))
+        #expect(book.book.answer(.widget, token: Self.token, answer: Self.join, now: Self.at(9), runId: "run-2",
+                                 requestIds: ["1a2b3c4d-0000-4000-8000-0000000000c2"])
+                == .send(.perform("join"), origin: Self.origin), "it failed at the brain: a new attempt")
         let retried = try #require(book.records[.widget]?.sending)
-        #expect(retried.runId == "run-2" && retried.failure == nil && retried.startedAt == Self.at(9))
+        #expect(retried.runId == "run-2" && retried.failure == nil && retried.requestIds == ["1a2b3c4d-0000-4000-8000-0000000000c2"])
         // The first run's late end leaves the new run alone.
         book.book.finish(.widget, token: Self.token, runId: "run-1", end: .done, now: Self.at(10))
         #expect(book.records[.widget]?.sending?.runId == "run-2")
@@ -165,18 +234,36 @@ struct CpConfirmSendingTests {
                                  shownOrigin: "another-card") == .cardChanged)
     }
 
-    @Test func joinAndAutoWaitsForAutoNotTheJoin() throws {
+    // MARK: Join + Auto (review item 3)
+
+    @Test func joinAndAutoIsOneBrainCommandOnABrainThatTakesIt() throws {
+        let one = try #require(CpBrainCommandRequest.autoSteps("join", joinAuto: true))
+        #expect(one.map(\.word) == ["joinAuto"], "one command: the brain joins and arms Auto itself")
+        #expect(one.first?.feedbackName == "join", "the card reads Joining…")
+        #expect(cpConfirmRequestCount(.setAuto(.join), joinAuto: true) == 1)
+        let older = try #require(CpBrainCommandRequest.autoSteps("join"))
+        #expect(older.map(\.word) == ["join", "autoOn"], "a brain before 0.3.11 refuses joinAuto")
+        #expect(cpConfirmRequestCount(.setAuto(.join), joinAuto: false) == 2)
+        #expect(cpConfirmRequestCount(.perform("leave"), joinAuto: true) == 1)
+        #expect(CpBrainViewDecoder.takesJoinAuto(Data(#"{"capabilities":{"joinAuto":true}}"#.utf8)))
+        #expect(!CpBrainViewDecoder.takesJoinAuto(Data(#"{"capabilities":{"stop":true}}"#.utf8)))
+    }
+
+    @Test func joinAndAutoWaitsForItsLastRequest() throws {
         let book = MemoryBook()
         book.records[.widget] = try CpPendingConfirmTests.open(.join)
-        _ = book.book.answer(.widget, token: Self.token, answer: .choose(.setAuto(.join)), now: Self.at(2), runId: "r")
+        let ids = ["1a2b3c4d-0000-4000-8000-0000000000d1", "1a2b3c4d-0000-4000-8000-0000000000d2"]
+        _ = book.book.answer(.widget, token: Self.token, answer: .choose(.setAuto(.join)), now: Self.at(2), runId: "r",
+                             requestIds: ids)
         let record = try #require(book.records[.widget])
-        #expect(record.sending?.command == "auto")
-        let joinDone = try Self.feedback("join", begun: 2.1, result: .done, ended: 13)
+        let joinDone = try Self.feedback(requestId: ids[0], begun: 2.1, result: .done, ended: 13)
         #expect(cpPendingConfirmPhase(record, feedback: joinDone, now: Self.at(13.2)) == .loading, "Auto is still to go")
-        let autoDone = try Self.feedback("auto", begun: 13.3, result: .done, ended: 14.5)
+        let autoDone = try Self.feedback("auto", requestId: ids[1], begun: 13.3, result: .done, ended: 14.5)
         #expect(cpPendingConfirmPhase(record, feedback: autoDone, now: Self.at(15)) == .done)
         #expect(cpPendingConfirmSendingButtons(record, phase: .loading).first?.title == "Joining…")
     }
+
+    // MARK: The rest
 
     @Test func cancelOnTheAskingStepStillClosesAtOnce() throws {
         let book = MemoryBook()
@@ -185,12 +272,12 @@ struct CpConfirmSendingTests {
         #expect(book.records[.widget] == nil)
     }
 
-    @Test func anOlderFeedbackIsNotThisRunsAcknowledgement() throws {
+    @Test func thePhonesOwnChargePointClosesTheStepAsBefore() throws {
         let book = MemoryBook()
-        try Self.answeredJoin(book)
-        let record = try #require(book.records[.widget])
-        let earlier = try Self.feedback("join", begun: -30, result: .done, ended: -20)
-        #expect(cpPendingConfirmPhase(record, feedback: earlier, now: Self.at(3)) == .loading)
+        book.records[.widget] = try CpPendingConfirmTests.open(.join)
+        #expect(book.book.answer(.widget, token: Self.token, answer: Self.join, now: Self.at(2), keepsStep: false)
+                == .send(.perform("join"), origin: Self.origin))
+        #expect(book.records[.widget] == nil, "no brain row to wait on: the card shows the phone's own run")
     }
 
     @Test func aStepSavedBeforeSendingExistedStillReads() throws {
@@ -214,22 +301,6 @@ struct CpConfirmSendingTests {
     }
 }
 
-/// The step records in memory, as `CpPendingConfirmStore` keeps them in the App Group.
-final class MemoryBook: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: [CpConfirmSurface: CpPendingConfirm] = [:]
-
-    var records: [CpConfirmSurface: CpPendingConfirm] {
-        get { lock.withLock { stored } }
-        set { lock.withLock { stored = newValue } }
-    }
-
-    var book: CpPendingConfirmBook {
-        CpPendingConfirmBook(load: { [self] in records[$0] }, save: { [self] in records[$0.surface] = $0 },
-                             clear: { [self] in records[$0] = nil })
-    }
-}
-
 @Suite("ChargePoint confirm step's widget timeline")
 struct CpConfirmSendTimelineTests {
     @Test func aLoadingStepRedrawsAtItsDeadlineAndReadsTheBrainSoon() throws {
@@ -246,5 +317,57 @@ struct CpConfirmSendTimelineTests {
         #expect(cpConfirmSendReloadBy(record, phase: .failed("x"), now: at(3)) == nil)
         #expect(cpConfirmSendRedrawDates(record, phase: nil, now: at(3)).isEmpty)
         #expect(cpConfirmSendFreshSeconds <= 3, "the loading look is drawn without a read first")
+    }
+}
+
+/// The step records in memory, as `CpPendingConfirmStore` keeps them in the App Group.
+final class MemoryBook: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [CpConfirmSurface: CpPendingConfirm] = [:]
+
+    var records: [CpConfirmSurface: CpPendingConfirm] {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+
+    var book: CpPendingConfirmBook {
+        CpPendingConfirmBook(load: { [self] in records[$0] }, save: { [self] in records[$0.surface] = $0 },
+                             clear: { [self] in records[$0] = nil })
+    }
+}
+
+/// A brain that runs a request id at most once (its replay guard), and can lose the first POST
+/// before it arrives (no row at all) or keep a request running.
+final class DedupBrain: @unchecked Sendable {
+    private let lock = NSLock()
+    private var losesNextPost: Bool
+    private let finishes: Bool
+    private var rows: [String: String] = [:]
+    private(set) var ran: [String] = []
+    private(set) var posts = 0
+
+    init(losesFirstPost: Bool, finishes: Bool = true) {
+        losesNextPost = losesFirstPost
+        self.finishes = finishes
+    }
+
+    func row(_ id: String) -> CpBrainRequestRow.Outcome? {
+        lock.withLock { rows[id] }.map { $0 == "finished" ? .finished : .running }
+    }
+
+    var calls: CpBrainCommandCalls {
+        CpBrainCommandCalls(send: { [self] _, id, _, _ in
+            let lost: Bool = lock.withLock {
+                posts += 1
+                if losesNextPost { losesNextPost = false; return true }
+                if rows[id] == nil { rows[id] = finishes ? "finished" : "running"; ran.append(id) }
+                return false
+            }
+            if lost { throw URLError(.timedOut) }
+            return .accepted(requestId: id)
+        }, snapshotJson: { [self] in
+            let all = lock.withLock { rows }.map { ["id": $0.key, "outcome": $0.value] }
+            return try JSONSerialization.data(withJSONObject: ["requests": all])
+        })
     }
 }

@@ -12,14 +12,18 @@ import HearthKit
 @MainActor enum CpConfirmHandoff {
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpConfirmHandoff")
 
-    /// `ended`: after the command path returned (its feedback recorded), still awake.
-    static func send(_ step: CpConfirmStep, origin: String, via: HaBrainCommandVia,
-                     ended: @escaping @MainActor @Sendable () async -> Void) async {
+    /// `requestIds`: the ids the step made (kept for Try again). `stillCurrent`: whether the run is
+    /// still the step's (asked before each later step). `ended`: after the command path returned,
+    /// with its result (nil: none, the phone's own path), still awake.
+    static func send(_ step: CpConfirmStep, origin: String, via: HaBrainCommandVia, requestIds: [String],
+                     stillCurrent: @escaping @Sendable () async -> Bool,
+                     ended: @escaping @MainActor @Sendable (CpBrainCommandResult?) async -> Void) async {
         let started = Date()
         let awake = CpProcessAwake(reason: "ChargePoint command")
         let task = await CpCommandHandoff.start { onSent in
-            await CpCardSource.send(step, origin: origin, via: via, onSent: onSent)
-            await ended()
+            let result = await CpCardSource.send(step, origin: origin, via: via, requestIds: requestIds,
+                                                 stillCurrent: stillCurrent, onSent: onSent)
+            await ended(result)
             awake.end()
         }
         awake.onExpiry { task.cancel() }

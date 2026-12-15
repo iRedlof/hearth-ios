@@ -41,15 +41,18 @@ enum CpBrainCommands {
     /// its failure; afterwards the brain's card is read again and every surface reloads. `via`:
     /// the surface the owner used (Settings, the widget, the Live Activity, …). `onSent`: once the
     /// brain answered the POST (`CpBrainCommandRun.run`), after the card's "running" is recorded.
+    /// `requestId`: the id it goes out as (a confirm step makes it first, and keeps it for Try
+    /// again: the brain runs one id at most once); nil makes a new one.
     @discardableResult
     static func send(_ request: CpBrainCommandRequest, target: HaBrainTarget?,
-                     via: HaBrainCommandVia, onSent: @escaping @Sendable () async -> Void = {}) async -> CpBrainCommandResult {
+                     via: HaBrainCommandVia, requestId: String? = nil,
+                     onSent: @escaping @Sendable () async -> Void = {}) async -> CpBrainCommandResult {
         guard let context = HaConfigStore.context(), let config = context.config else {
             logger.error("brain command \(request.word, privacy: .public) not sent: no Home Assistant")
             await onSent()
             return .failed(CpBrainText.unreachable)
         }
-        let requestId = CpBrainCommandRequest.newRequestId()
+        let requestId = requestId ?? CpBrainCommandRequest.newRequestId()
         record("begin") { try $0.begin(scope: context.scope, command: request.feedbackName, requestId: requestId, at: Date()) }
         await CpWidgetOperation.reload()
         let result = await CpBrainCommandRun.run(request, target: target, requestId: requestId,
@@ -60,17 +63,54 @@ enum CpBrainCommands {
         return result
     }
 
-    /// Steps in order (Join + Auto), each with the card's feedback; the first that fails ends it.
+    /// Steps in order (Join + Auto on a brain before `joinAuto`), each with the card's feedback;
+    /// the first that does not finish ends it. `requestIds`: one per step (else new ones).
+    /// `stillCurrent` is asked before every step after the first: a step whose run was replaced,
+    /// cancelled (its process time ran out) or closed sends nothing more, and the run reads as not
+    /// known (`stillRunning`), never done.
     @discardableResult
-    static func send(steps: [CpBrainCommandRequest], via: HaBrainCommandVia,
+    static func send(steps: [CpBrainCommandRequest], via: HaBrainCommandVia, requestIds: [String]? = nil,
+                     stillCurrent: @escaping @Sendable () async -> Bool = { true },
                      onSent: @escaping @Sendable () async -> Void = {}) async -> CpBrainCommandResult {
         var result = CpBrainCommandResult.failed(CpBrainCommandText.cardChanged)
-        for step in steps {
-            result = await send(step, target: nil, via: via, onSent: onSent)
+        for (index, step) in steps.enumerated() {
+            let current = index == 0 ? true : await stillCurrent()
+            if index > 0, Task.isCancelled || !current {
+                logger.notice("brain command \(step.word, privacy: .public) not sent: its run is no longer current")
+                return .stillRunning
+            }
+            let id = requestIds.flatMap { index < $0.count ? $0[index] : nil }
+            result = await send(step, target: nil, via: via, requestId: id, onSent: onSent)
             if result != .done { return result }
         }
         return result
     }
+
+    /// The brain's row of `requestId` now: nil outcome when it has none (or `read` false: the
+    /// snapshot could not be read). What Try again after no answer checks before sending.
+    static func requestRow(_ requestId: String) async -> (read: Bool, outcome: CpBrainRequestRow.Outcome?) {
+        guard let config = HaConfigStore.context()?.config else { return (false, nil) }
+        do {
+            let data = try await calls(config, via: .widget).snapshotJson()
+            settle(with: data)
+            return (true, CpBrainRequestRow.outcome(of: requestId, in: data))
+        } catch {
+            logger.notice("brain row not read: \(error.localizedDescription, privacy: .private)")
+            return (false, nil)
+        }
+    }
+
+    /// Whether this account's brain takes Join + Auto as one `joinAuto` (its last snapshot's
+    /// `capabilities.joinAuto`, kept by every read: `noteCapabilities`).
+    static var takesJoinAuto: Bool { defaults.bool(forKey: joinAutoKey) }
+
+    /// Keeps what a snapshot says this brain takes.
+    static func noteCapabilities(_ data: Data) {
+        defaults.set(CpBrainViewDecoder.takesJoinAuto(data), forKey: joinAutoKey)
+    }
+
+    private static let joinAutoKey = "cp.brain.takesJoinAuto"
+    private static var defaults: UserDefaults { UserDefaults(suiteName: HaConfigStore.appGroup) ?? .standard }
 
     /// Morning commute's arm from a fetch (a widget timeline, the app's refresh): no card feedback
     /// and no reload, so it can never start another timeline. Each step still waits for its outcome.

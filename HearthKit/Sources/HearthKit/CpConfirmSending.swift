@@ -12,19 +12,23 @@ import Foundation
 public struct CpConfirmSending: Codable, Equatable, Sendable {
     /// The choice (`CpConfirmAnswer.wire`): what the key reads while it runs and what Try again sends.
     public let answer: String
-    /// The card command whose brain feedback ends it (`CpBrainCommandRequest.feedbackName` of the
-    /// last step): "join", "auto", "leave", "accept", "snooze", "rejoin", "stop".
-    public let command: String
+    /// The brain request ids this choice is sent as, in order (one; two for Join + Auto on a brain
+    /// before `joinAuto`). Made before anything is sent and kept across Try again after no answer,
+    /// so a re-send is the same request, which the brain never runs twice (its replay guard).
+    public let requestIds: [String]
     /// This run (a Try again is a new one): only its own end changes the record.
     public let runId: String
     public let startedAt: Date
-    /// How it failed; nil while it runs.
+    /// How it failed; nil while it runs (and for no answer, which is the deadline's, not a fact).
     public var failure: String? = nil
     public var endedAt: Date? = nil
 
-    public init(answer: String, command: String, runId: String, startedAt: Date) {
-        self.answer = answer; self.command = command; self.runId = runId; self.startedAt = startedAt
+    public init(answer: String, requestIds: [String], runId: String, startedAt: Date) {
+        self.answer = answer; self.requestIds = requestIds; self.runId = runId; self.startedAt = startedAt
     }
+
+    /// The request whose row ends the choice (its last step's).
+    public var requestId: String { requestIds.last ?? "" }
 
     /// The step's look once this run ended in `failure`.
     public func failed(_ failure: String, at date: Date) -> CpConfirmSending {
@@ -34,10 +38,15 @@ public struct CpConfirmSending: Codable, Equatable, Sendable {
         return next
     }
 
-    /// When a run that nothing settles is drawn as the timeout: the card's own wait.
+    /// Try again after no answer: the same requests, as run `runId`, loading from `now`.
+    public func retried(runId: String, now: Date) -> CpConfirmSending {
+        CpConfirmSending(answer: answer, requestIds: requestIds, runId: runId, startedAt: now)
+    }
+
+    /// When a run nothing settles shows no answer: the card's own wait.
     public var deadline: Date { startedAt.addingTimeInterval(CpBrainCommandFeedback.pendingFor) }
 
-    /// When the step goes, its failure shown for the card's time (`failureShownFor`).
+    /// When the step goes, its failure (or no answer) shown for the card's time (`failureShownFor`).
     public var shownUntil: Date {
         (endedAt ?? deadline).addingTimeInterval(CpBrainCommandFeedback.failureShownFor)
     }
@@ -49,64 +58,82 @@ public enum CpConfirmSendPhase: Equatable, Sendable {
     case loading
     /// The step says it didn't work, and why, with Try again and Cancel.
     case failed(String)
+    /// No acknowledgement by the deadline: it may still go through, so the step says so ("No answer
+    /// from ChargePoint"), with Try again, which checks the brain's row before sending anything.
+    case noAnswer
     /// Hearth Brain confirmed it: the step closes and the card shows the new state.
     case done
 }
 
 /// The phase of `sending` at `now`. `feedback`: this account's last brain command as the App
-/// Group keeps it, done or not (`CpBrainCommandFeedbackStore.latest`). The brain's feedback of
-/// this run done for its last step is the acknowledgement, even after a timeout was shown (an
-/// earlier step done, Join before Auto, is still loading). Else a failure (this run's own, or the
-/// brain's) is shown, and no acknowledgement by the deadline (the card's wait) is the timeout,
-/// whether the brain still runs it or never showed it: "Hearth Brain didn't answer", never
-/// "Couldn't" as if it surely failed. A run with no feedback (the phone's own ChargePoint, or one
-/// not begun) loads until the deadline.
+/// Group keeps it, done or not (`CpBrainCommandFeedbackStore.latest`); only this run's own request
+/// (`requestId`) counts. Its row done is the acknowledgement, even after no answer was shown. A
+/// failure (this run's, or the brain's row) is shown. A timeout is never a failure: still loading
+/// until the deadline, then no answer.
 public func cpConfirmSendPhase(_ sending: CpConfirmSending, feedback: CpBrainCommandFeedback?, now: Date) -> CpConfirmSendPhase {
-    let mine = feedback.flatMap { $0.startedAt >= sending.startedAt.addingTimeInterval(-cpConfirmFeedbackSlack) ? $0 : nil }
-    if let mine, mine.done, mine.command == sending.command { return .done }
+    let mine = feedback.flatMap { $0.requestId.lowercased() == sending.requestId.lowercased() ? $0 : nil }
+    if let mine, mine.done { return .done }
     if let failure = sending.failure { return .failed(failure) }
     if let mine, let failure = mine.failure, mine.endedAt != nil, failure != CpBrainCommandText.timeout {
         return .failed(failure)
     }
-    return now < sending.deadline ? .loading : .failed(CpBrainCommandText.timeout)
+    return now < sending.deadline ? .loading : .noAnswer
 }
 
-/// A feedback record begun up to this long before its step's run is still that run's (the two
-/// clocks are the same phone's; this only absorbs the order the two writes land in).
-let cpConfirmFeedbackSlack: TimeInterval = 1
-
-/// How a handed-off run's own end leaves its step (`CpConfirmHandoff`): the brain's feedback read
-/// once the command path returned.
+/// How a handed-off run's own end leaves its step (`CpConfirmHandoff`).
 public enum CpConfirmSendEnd: Equatable, Sendable {
-    /// Done (or no brain feedback: the phone's own ChargePoint, whose card shows its outcome): the
-    /// step closes.
+    /// Hearth Brain finished it: the step closes.
     case done
     case failed(String)
-    /// The phone stopped waiting while the brain still runs it: the step keeps loading; a later
-    /// read, the brain's push or the wait's end settles it.
+    /// Not known: the phone stopped waiting (a lost 202, a row not seen in time, the brain still
+    /// running it), or this process's time ran out. The step keeps loading; the brain's push, a
+    /// read, or the deadline (no answer) settles it. Never the card, never a failure.
     case unsettled
 }
 
-public func cpConfirmSendEnd(_ sending: CpConfirmSending, feedback: CpBrainCommandFeedback?, now: Date) -> CpConfirmSendEnd {
-    guard let feedback, feedback.startedAt >= sending.startedAt.addingTimeInterval(-cpConfirmFeedbackSlack) else {
-        return .done
-    }
-    switch cpConfirmSendPhase(sending, feedback: feedback, now: now) {
-    case .done: return .done
-    case .failed(let line): return .failed(line)
-    case .loading: return feedback.isRunning ? .unsettled : .done
+/// The end the command path's own result says (`CpBrainCommandResult`); nil: no result (cancelled,
+/// or the run ended without one).
+public func cpConfirmSendEnd(result: CpBrainCommandResult?) -> CpConfirmSendEnd {
+    switch result {
+    case .done?: return .done
+    case .failed(let line)? where line == CpBrainCommandText.timeout: return .unsettled
+    case .failed(let line)?: return .failed(line)
+    case .stillRunning?, nil: return .unsettled
     }
 }
 
-/// The card command a choice's brain feedback is named for (its last step's).
-public func cpConfirmCommand(_ step: CpConfirmStep) -> String {
-    switch step {
-    case .perform(let name, let minutes):
-        return CpBrainCommandRequest.action(name, snoozeMinutes: minutes)?.feedbackName ?? name
-    case .setAuto(let mode): return CpBrainCommandRequest.autoSteps(mode.rawValue)?.last?.feedbackName ?? "auto"
-    case .openExcludedChargers: return "excludedChargers"
+/// What Try again after no answer does, from the brain's row of the run's request.
+public enum CpConfirmRetryStep: Equatable, Sendable {
+    /// The brain is still running it: keep loading, send nothing.
+    case wait
+    /// It ended: show that, send nothing.
+    case settled(CpConfirmSendEnd)
+    /// No row (the brain never had it, or it could not be read): send the SAME request again,
+    /// which the brain runs at most once.
+    case resend
+}
+
+public func cpConfirmRetryStep(_ row: CpBrainRequestRow.Outcome?) -> CpConfirmRetryStep {
+    switch row {
+    case .running?: return .wait
+    case .finished?: return .settled(.done)
+    case .ended(let note)?: return .settled(.failed(CpBrainRequestRow.ownerLine(note)))
+    case nil: return .resend
     }
 }
+
+/// How many brain requests `step` is sent as: Join + Auto is one `joinAuto` on a brain that takes
+/// it, else its two steps; everything else one.
+public func cpConfirmRequestCount(_ step: CpConfirmStep, joinAuto: Bool) -> Int {
+    if case .setAuto(let mode) = step {
+        return CpBrainCommandRequest.autoSteps(mode.rawValue, joinAuto: joinAuto)?.count ?? 1
+    }
+    return 1
+}
+
+/// No answer's words on a step.
+public let cpConfirmNoAnswerTitle = "No answer from ChargePoint"
+public let cpConfirmNoAnswerLine = "It may still go through. Try again checks with Hearth Brain before sending."
 
 /// The tapped key's running word: the card's ("Joining…", `cpApplyingOperation`); Join + Auto
 /// joins first.

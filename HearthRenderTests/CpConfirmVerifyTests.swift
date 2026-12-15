@@ -66,6 +66,9 @@ final class CpConfirmVerifyTests: XCTestCase {
         var firstWorking: TimeInterval?, stepGone: TimeInterval?, firstWatch: TimeInterval?
         // `HEARTH_CP_RETAP=1`: about 2 s in, every key of the loading step is tapped again.
         var retapped = Self.setting("HEARTH_CP_RETAP", "0") != "1"
+        // `HEARTH_CP_TAP_AT=<seconds>|<label>`: that key tapped once, that long in (Try again).
+        let tapAt = Self.setting("HEARTH_CP_TAP_AT", "").split(separator: "|").map(String.init)
+        var tappedLater = tapAt.count != 2
         while Date().timeIntervalSince(tapped) < Self.sampleSeconds {
             let at = Date().timeIntervalSince(tapped)
             let stepShown = springboard.staticTexts.matching(NSPredicate(format: "label == %@", title)).firstMatch.exists
@@ -81,6 +84,12 @@ final class CpConfirmVerifyTests: XCTestCase {
             Render.shot(String(format: "cpspeed-%@-%05d", tag, Int(at * 1000)), group: group,
                         reached: "\(answer) tapped", shows: "step \(stepShown), working \(workingShown)",
                         source: "fake brain")
+            if !tappedLater, let when = TimeInterval(tapAt[0]), at >= when {
+                tappedLater = true
+                let later = springboard.buttons.matching(NSPredicate(format: "label == %@", tapAt[1])).firstMatch
+                NSLog("[CpConfirmSpeed] %@ tap %@ at t=%.2f found=%d", tag, tapAt[1], at, later.exists ? 1 : 0)
+                if later.exists { later.tap() }
+            }
             if !retapped, at >= 2 {
                 retapped = true
                 for button in springboard.buttons.allElementsBoundByIndex
@@ -94,6 +103,7 @@ final class CpConfirmVerifyTests: XCTestCase {
         func mark(_ value: TimeInterval?) -> String { value.map { String(format: "%.2f", $0) } ?? "never" }
         NSLog("[CpConfirmSpeed] %@ RESULT stepGone=%@ firstWorking=%@ firstWatch=%@", tag, mark(stepGone),
               mark(firstWorking), mark(firstWatch))
+        Self.assertOutcome(working: firstWorking, gone: stepGone, watch: firstWatch)
     }
 
     /// The Live Activity's key (an offer's Accept), then its step's choice, on the expanded Dynamic
@@ -149,6 +159,7 @@ final class CpConfirmVerifyTests: XCTestCase {
         let tapped = Date()
         tap(answer, at: "HEARTH_CP_LA_ANSWER_AT", "0.69,0.159")
         NSLog("[CpConfirmSpeed] %@ answered at %.3f", tag, tapped.timeIntervalSince1970)
+        var laWorking: TimeInterval?, laGone: TimeInterval?, laWatch: TimeInterval?
         // `HEARTH_CP_THEN_ISLAND=1`: once the answer is in, unlock and look at the Dynamic Island,
         // compact then long-pressed open, while the command runs.
         var islandShown = Self.setting("HEARTH_CP_THEN_ISLAND", "0") != "1"
@@ -173,7 +184,46 @@ final class CpConfirmVerifyTests: XCTestCase {
                   watchShown ? 1 : 0)
             Render.shot(String(format: "cpspeed-%@-%05d", tag, Int(at * 1000)), group: group, reached: "\(answer) tapped",
                         shows: "working \(workingShown)", source: "fake brain")
+            if workingShown, laWorking == nil { laWorking = at }
+            if !workingShown, laWorking != nil, laGone == nil { laGone = at }
+            if watchShown, laWatch == nil { laWatch = at }
             Thread.sleep(forTimeInterval: 0.5)
+        }
+        NSLog("[CpConfirmSpeed] %@ RESULT working=%@ gone=%@ watch=%@", tag, laWorking.map { "\($0)" } ?? "never",
+              laGone.map { "\($0)" } ?? "never", laWatch.map { "\($0)" } ?? "never")
+        // From the Lock Screen the app's intent takes about 3 s to start (the OS's launch).
+        let expect = Self.setting("HEARTH_CP_EXPECT", "")
+        if !expect.isEmpty {
+            XCTAssertNotNil(laWorking, "the row showed its running word")
+            if expect == "ack" { XCTAssertNotNil(laGone, "then the brain's new state"); XCTAssertNil(laWatch) }
+            if expect == "failed" || expect == "noanswer" { XCTAssertNotNil(laWatch, "the failure in the row") }
+        }
+    }
+
+    /// What the run must have shown (`HEARTH_CP_EXPECT`): `ack` (loading within 1.5 s, then the card),
+    /// `failed` / `noanswer` (loading, then the watched line on the step), `cancel` (gone within
+    /// 1.5 s, never loading). Unset: timings only.
+    private static func assertOutcome(working: TimeInterval?, gone: TimeInterval?, watch: TimeInterval?,
+                                      file: StaticString = #filePath, line: UInt = #line) {
+        let expect = setting("HEARTH_CP_EXPECT", "")
+        guard !expect.isEmpty else { return }
+        if expect == "cancel" {
+            XCTAssertNotNil(gone, "the step closed", file: file, line: line)
+            XCTAssertLessThan(gone ?? .infinity, 1.5, "at once", file: file, line: line)
+            XCTAssertNil(working, "nothing ran", file: file, line: line)
+            return
+        }
+        XCTAssertNotNil(working, "loading was shown", file: file, line: line)
+        XCTAssertLessThan(working ?? .infinity, 1.5, "loading within 1.5 s", file: file, line: line)
+        switch expect {
+        case "ack":
+            XCTAssertNotNil(gone, "back to the card on the acknowledgement", file: file, line: line)
+            XCTAssertGreaterThan(gone ?? 0, working ?? .infinity, "only after loading", file: file, line: line)
+            XCTAssertNil(watch, "no failure shown", file: file, line: line)
+        case "failed", "noanswer":
+            XCTAssertNotNil(watch, "the failure is shown on the step", file: file, line: line)
+        default:
+            XCTFail("unknown HEARTH_CP_EXPECT \(expect)", file: file, line: line)
         }
     }
 

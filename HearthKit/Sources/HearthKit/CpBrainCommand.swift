@@ -51,10 +51,13 @@ public struct CpBrainCommandRequest: Sendable, Equatable {
     }
 
     /// The Auto pill and switch (`CpDesiredAutoAction`), as the brain's steps, run in order:
-    /// Join + Auto is `join` and, once it finished, `autoOn`; resume is `autoOn`; pause `autoOff`.
-    public static func autoSteps(_ desired: String) -> [CpBrainCommandRequest]? {
+    /// Join + Auto is one `joinAuto` on a brain that takes it (`capabilities.joinAuto`, 0.3.11: the
+    /// brain joins and arms Auto itself), else `join` and, once it finished, `autoOn`; resume is
+    /// `autoOn`; pause `autoOff`.
+    public static func autoSteps(_ desired: String, joinAuto: Bool = false) -> [CpBrainCommandRequest]? {
         let autoOn = CpBrainCommandRequest(word: "autoOn", minutes: nil, feedbackName: "auto")
         switch CpDesiredAutoAction(rawValue: desired) {
+        case .join where joinAuto: return [CpBrainCommandRequest(word: "joinAuto", minutes: nil, feedbackName: "join")]
         case .join: return [CpBrainCommandRequest(word: "join", minutes: nil, feedbackName: "join"), autoOn]
         case .resume: return [autoOn]
         case .pause: return [CpBrainCommandRequest(word: "autoOff", minutes: nil, feedbackName: "autoOff")]
@@ -423,12 +426,15 @@ public enum CpCommandRoute {
         await brain(request, key.target)
     }
 
+    /// `joinAuto`: the brain takes Join + Auto as one command (`autoSteps`).
     public static func setAuto(_ desired: String, origin: String, scope: String?, brainMode: Bool,
+                               joinAuto: Bool = false,
                                brain: @Sendable ([CpBrainCommandRequest]) async -> Void,
                                refuse: @Sendable (_ name: String, _ line: String) async -> Void,
                                phone: @Sendable () async -> Void) async {
         guard brainMode else { return await phone() }
-        guard brainKey(origin, scope: scope) != nil, let steps = CpBrainCommandRequest.autoSteps(desired) else {
+        guard brainKey(origin, scope: scope) != nil,
+              let steps = CpBrainCommandRequest.autoSteps(desired, joinAuto: joinAuto) else {
             return await refuse("auto", CpBrainCommandText.cardChanged)
         }
         await brain(steps)

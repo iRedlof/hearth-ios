@@ -59,12 +59,22 @@ struct CpConfirmStepView: View {
 
     private var title: String {
         if case .failed? = phase, let sent = step.sentStep { return cpConfirmFailedTitle(sent) }
+        if phase == .noAnswer { return cpConfirmNoAnswerTitle }
         return step.content.title
     }
 
     private var message: String {
         if case .failed(let line)? = phase { return line }
+        if phase == .noAnswer { return cpConfirmNoAnswerLine }
         return step.content.message
+    }
+
+    /// Whether the step's choice may be tried again here: failed, or no answer.
+    private var settledBadly: Bool {
+        switch phase {
+        case .failed?, .noAnswer?: true
+        default: false
+        }
     }
 
     private var eyebrowText: String { phase == .loading ? cpConfirmWorkingEyebrow : step.content.eyebrow }
@@ -107,14 +117,19 @@ struct CpConfirmStepView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isRunning(button) ? button.title : "\(button.title), unavailable")
-        } else if case .failed? = phase, button.isChoice {
+        } else if settledBadly, button.isChoice {
             Button(intent: CpConfirmWidgetAnswerIntent(token: step.token, answer: button.answer)) { label }
                 .buttonStyle(.plain)
         } else if button.answer == .choose(.openExcludedChargers) {
             // Every charger excluded: the page that fixes it, by way of the app.
             Link(destination: cpExcludedChargersLink) { label }
-        } else if button.isChoice {
+        } else if button.isChoice, CpBrainModeCache.runsChargePoint {
             Button(intent: CpConfirmWidgetAnswerIntent(token: step.token, answer: button.answer)) { label }
+                .buttonStyle(.plain)
+        } else if button.isChoice {
+            // The phone's own ChargePoint: answered in the app's process, as before (its command
+            // runs there, past the extension's time).
+            Button(intent: CpConfirmAnswerIntent(.widget, token: step.token, answer: button.answer)) { label }
                 .buttonStyle(.plain)
         } else {
             Button(intent: CpConfirmCancelIntent(token: step.token)) { label }.buttonStyle(.plain)

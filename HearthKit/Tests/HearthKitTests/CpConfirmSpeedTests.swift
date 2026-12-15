@@ -161,7 +161,7 @@ struct CpConfirmSpeedTests {
         let shown = Self.liveOffer()
         #expect(shown.keys.map(\.command) == ["accept", "snooze"])
         let until = Self.t0.addingTimeInterval(CpBrainCommandFeedback.pendingFor)
-        let working = try #require(cpLiveWorkingContent(shown: shown, stored: nil, command: "accept", origin: "origin-a",
+        let working = try #require(cpLiveWorkingContent(shown: shown, stored: nil, answer: "perform:accept", origin: "origin-a",
                                                         token: "tok", until: until))
         #expect(cpLiveWorkingLabel(working) == "Accepting…")
         #expect(working.stepUntil == until)
@@ -175,16 +175,16 @@ struct CpConfirmSpeedTests {
 
     @Test func aWorkingStepIsNotDrawnWhenTheKeyChangedUnderIt() {
         let shown = Self.liveOffer()
-        #expect(cpLiveWorkingContent(shown: shown, stored: nil, command: "accept", origin: "another-origin",
+        #expect(cpLiveWorkingContent(shown: shown, stored: nil, answer: "perform:accept", origin: "another-origin",
                                      token: "tok", until: Self.t0) == nil)
-        #expect(cpLiveWorkingContent(shown: shown, stored: nil, command: "leave", origin: "origin-a",
+        #expect(cpLiveWorkingContent(shown: shown, stored: nil, answer: "perform:leave", origin: "origin-a",
                                      token: "tok", until: Self.t0) == nil, "no Leave key while a snooze is left")
     }
 
     @Test func aRefreshOfTheSameStateKeepsTheWorkingStepOnlyWhileTheCommandRuns() throws {
         let shown = Self.liveOffer()
         let until = Self.t0.addingTimeInterval(CpBrainCommandFeedback.pendingFor)
-        let working = try #require(cpLiveWorkingContent(shown: shown, stored: nil, command: "accept", origin: "origin-a",
+        let working = try #require(cpLiveWorkingContent(shown: shown, stored: nil, answer: "perform:accept", origin: "origin-a",
                                                         token: "tok", until: until))
         let now = Self.t0.addingTimeInterval(2)
         #expect(cpLiveKeepingWorking(shown, over: working, running: true, now: now) == working,
@@ -201,7 +201,7 @@ struct CpConfirmSpeedTests {
     @Test func aFailedRunOnTheActivitySaysSoWithTryAgainAndCancelAndARefreshKeepsIt() throws {
         let shown = Self.liveOffer()
         let until = Self.t0.addingTimeInterval(CpBrainCommandFeedback.pendingFor)
-        let working = try #require(cpLiveWorkingContent(shown: shown, stored: nil, command: "accept", origin: "origin-a",
+        let working = try #require(cpLiveWorkingContent(shown: shown, stored: nil, answer: "perform:accept", origin: "origin-a",
                                                         token: "tok", until: until))
         let failUntil = Self.t0.addingTimeInterval(20 + CpBrainCommandFeedback.failureShownFor)
         let failed = try #require(cpLiveFailedContent(shown: working, answer: "perform:accept", token: "tok",
@@ -217,6 +217,26 @@ struct CpConfirmSpeedTests {
         #expect(cpLiveKeepingWorking(shown, over: failed, running: false, now: failUntil) == shown)
         #expect(cpLiveFailedContent(shown: working, answer: "perform:accept", token: "other", until: failUntil) == nil,
                 "only over its own step")
+    }
+
+    @Test func aStaleWorkingStepIsDrawnAsNoAnswerNeverTheKeys() throws {
+        let shown = Self.liveOffer()
+        let until = Self.t0.addingTimeInterval(CpBrainCommandFeedback.pendingFor)
+        let working = try #require(cpLiveWorkingContent(shown: shown, stored: nil, answer: "perform:accept",
+                                                        origin: "origin-a", token: "tok", until: until))
+        #expect(cpLiveDrawn(working, stale: false) == working)
+        let drawn = cpLiveDrawn(working, stale: true)
+        let row = try #require(cpLiveFailedButtons(drawn), "no answer, with Try again and Cancel")
+        #expect(row.title == cpLiveNoAnswerTitle)
+        #expect(row.buttons.map(\.title) == ["Try again", "Cancel"])
+        #expect(row.buttons.first?.answer == .choose(.perform("accept")))
+        #expect(row.token == "tok")
+        #expect(cpLiveDrawn(shown.showing(CpLiveStep(kind: "accept", token: "t"), until: until), stale: true) == shown,
+                "a stale confirm step still goes back to the keys")
+        #expect(cpLiveWorkingLabel(working) == "Accepting…")
+        let snoozing = try #require(cpLiveWorkingContent(shown: shown, stored: nil, answer: "perform:snooze:30",
+                                                         origin: "origin-a", token: "tok", until: until))
+        #expect(cpLiveWorkingLabel(snoozing) == "Snoozing…")
     }
 
     @Test func theWorkingWordsAreTheCardsOwn() {

@@ -45,10 +45,11 @@ public struct CpPendingConfirm: Codable, Equatable, Sendable {
         return step
     }
 
-    /// The record once `step` was chosen (or tried again) at `now`, as run `runId`.
-    public func sending(_ step: CpConfirmStep, runId: String, now: Date) -> CpPendingConfirm {
+    /// The record once `step` was chosen (or tried again after a failure) at `now`: run `runId`,
+    /// sent as `requestIds`.
+    public func sending(_ step: CpConfirmStep, runId: String, requestIds: [String], now: Date) -> CpPendingConfirm {
         var next = self
-        next.sending = CpConfirmSending(answer: CpConfirmAnswer.choose(step).wire, command: cpConfirmCommand(step),
+        next.sending = CpConfirmSending(answer: CpConfirmAnswer.choose(step).wire, requestIds: requestIds,
                                         runId: runId, startedAt: now)
         return next
     }
@@ -146,11 +147,22 @@ public enum CpPendingConfirmOutcome: Equatable, Sendable {
     /// The step's choice is still running: a tap now (a repeat of it, or any other) sends nothing
     /// and the step keeps loading.
     case busy
+    /// Try again after no answer: the same requests (their ids kept), and only after the brain's
+    /// row of them says it has none (`cpConfirmRetryStep`).
+    case retry(CpConfirmStep, origin: String)
 
     /// A step that answers anything but a send closes (its record cleared); a send turns it into
     /// its running look (`CpPendingConfirm.sending`) before anything goes out, so a repeated tap
     /// finds it busy and cannot repeat the command.
-    public var spendsRecord: Bool { self != .notCurrent && self != .tooSoon && self != .busy }
+    public var spendsRecord: Bool {
+        if case .retry = self { return false }
+        return self != .notCurrent && self != .tooSoon && self != .busy
+    }
+
+    public var retries: (step: CpConfirmStep, origin: String)? {
+        if case .retry(let step, let origin) = self { return (step, origin) }
+        return nil
+    }
 
     public var sends: (step: CpConfirmStep, origin: String)? {
         if case .send(let step, let origin) = self { return (step, origin) }
@@ -169,14 +181,16 @@ public func cpPendingConfirmAnswer(_ record: CpPendingConfirm?, surface: CpConfi
     if let sending = record.sending {
         // A running choice ignores every tap; a failed one takes Try again (the same choice) or
         // Cancel; one the brain confirmed has closed.
-        switch cpConfirmSendPhase(sending, feedback: feedback, now: now) {
+        let phase = cpConfirmSendPhase(sending, feedback: feedback, now: now)
+        switch phase {
         case .loading: return .busy
         case .done: return .expired
-        case .failed:
+        case .failed, .noAnswer:
             if answer == .cancel { return .cancelled }
             guard answer.wire == sending.answer, case .choose(let step) = answer else { return .notCurrent }
             if let shownOrigin, shownOrigin != record.origin { return .cardChanged }
-            return .send(step, origin: record.origin)
+            // A real failure is tried again as new requests; no answer as the same ones.
+            return phase == .noAnswer ? .retry(step, origin: record.origin) : .send(step, origin: record.origin)
         }
     }
     if case .choose = answer, now.timeIntervalSince(record.openedAt) < CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS {
@@ -252,14 +266,21 @@ public struct CpPendingConfirmBook: Sendable {
     /// A tap on `surface`'s step: read and checked. A send turns the step into its running look,
     /// as run `runId`, before anything is sent (or, if that can't be kept, closes it, as any other
     /// spent answer does), so a repeated tap cannot repeat the command.
+    /// `requestIds`: the ids a new send goes out as (made by the caller, `cpConfirmRequestCount`);
+    /// a retry keeps the run's own. `keepsStep` false (the phone's own ChargePoint, which has no
+    /// brain row to wait on): a send closes the step, as before 2026-12-15.
     public func answer(_ surface: CpConfirmSurface, token: String, answer: CpConfirmAnswer, now: Date,
                        shownOrigin: String? = nil, feedback: CpBrainCommandFeedback? = nil,
-                       runId: String = UUID().uuidString) -> CpPendingConfirmOutcome {
+                       runId: String = UUID().uuidString, requestIds: [String] = [UUID().uuidString.lowercased()],
+                       keepsStep: Bool = true) -> CpPendingConfirmOutcome {
         let record = load(surface)
         let outcome = cpPendingConfirmAnswer(record, surface: surface, token: token, answer: answer, now: now,
                                              shownOrigin: shownOrigin, feedback: feedback)
-        if let sent = outcome.sends, let record {
-            do { try save(record.sending(sent.step, runId: runId, now: now)) } catch { clear(surface) }
+        if let sent = outcome.sends, let record, keepsStep {
+            do { try save(record.sending(sent.step, runId: runId, requestIds: requestIds, now: now)) } catch { clear(surface) }
+        } else if outcome.retries != nil, var record, let sending = record.sending {
+            record.sending = sending.retried(runId: runId, now: now)
+            do { try save(record) } catch { clear(surface) }
         } else if outcome.spendsRecord {
             clear(surface)
         }
@@ -309,7 +330,7 @@ public func cpPendingConfirmSendingButtons(_ record: CpPendingConfirm, phase: Cp
             $0.answer == sent ? CpPendingConfirmButton(title: cpConfirmWorkingLabel(step), answer: $0.answer,
                                                        destructive: $0.destructive, quiet: $0.quiet) : $0
         }
-    case .failed, .done:
+    case .failed, .noAnswer, .done:
         return [CpPendingConfirmButton(title: cpConfirmTryAgainTitle, answer: sent,
                                        destructive: choice?.destructive ?? false, quiet: false),
                 CpPendingConfirmButton(title: record.content.cancelTitle == "Not yet" ? "Cancel" : record.content.cancelTitle,

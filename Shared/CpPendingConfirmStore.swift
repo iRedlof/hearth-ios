@@ -47,12 +47,13 @@ enum CpPendingConfirmStore {
         cpPendingConfirmPhase(record, feedback: CpBrainCommands.latestFeedback(), now: now)
     }
 
-    /// Run `runId`'s own end, read from the brain's feedback once the command path returned:
-    /// done closes the step, a failure stays on it (`CpPendingConfirmBook.finish`).
+    /// Run `runId`'s own end (`cpConfirmSendEnd(result:)`): done closes the step, a failure stays on
+    /// it, not known leaves it loading (`CpPendingConfirmBook.finish`). Nil when the step is no
+    /// longer that run's.
     @discardableResult
-    static func finish(_ surface: CpConfirmSurface, token: String, runId: String, now: Date = .now) -> CpConfirmSendEnd? {
+    static func finish(_ surface: CpConfirmSurface, token: String, runId: String, end: CpConfirmSendEnd,
+                       now: Date = .now) -> CpConfirmSendEnd? {
         guard let sending = load(surface)?.sending, sending.runId == runId else { return nil }
-        let end = cpConfirmSendEnd(sending, feedback: CpBrainCommands.latestFeedback(), now: now)
         book.finish(surface, token: token, runId: runId, end: end, now: now)
         logger.notice("\(surface.rawValue, privacy: .public) confirm run ended: \(logWord(end), privacy: .public)")
         return end
@@ -95,10 +96,12 @@ enum CpPendingConfirmStore {
     /// anything is sent, so a repeated tap finds it busy; a tap on a replaced step leaves the newer
     /// one open.
     static func answer(_ surface: CpConfirmSurface, token: String, answer: CpConfirmAnswer,
-                       now: Date = .now, shownOrigin: String? = nil,
-                       runId: String = UUID().uuidString) -> CpPendingConfirmOutcome {
+                       now: Date = .now, shownOrigin: String? = nil, runId: String = UUID().uuidString,
+                       requestIds: [String] = [CpBrainCommandRequest.newRequestId()],
+                       keepsStep: Bool = true) -> CpPendingConfirmOutcome {
         let outcome = book.answer(surface, token: token, answer: answer, now: now, shownOrigin: shownOrigin,
-                                  feedback: CpBrainCommands.latestFeedback(), runId: runId)
+                                  feedback: CpBrainCommands.latestFeedback(), runId: runId, requestIds: requestIds,
+                                  keepsStep: keepsStep)
         logger.notice("\(surface.rawValue, privacy: .public) confirm answer \(answer.wire, privacy: .public): \(logWord(outcome), privacy: .public)")
         return outcome
     }
@@ -113,6 +116,7 @@ enum CpPendingConfirmStore {
         case .tooSoon: "too soon (double tap)"
         case .cardChanged: "card changed"
         case .busy: "busy (its choice is running)"
+        case .retry: "try again (the same request, checked first)"
         }
     }
 

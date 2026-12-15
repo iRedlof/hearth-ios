@@ -199,30 +199,31 @@ enum CpLiveActivityController {
     /// command working rather than the keys it was tapped from. The brain's next push (a new state)
     /// replaces it; the refresh after a failed command takes it back to the keys. Where it can't be
     /// drawn (the key changed, or this state's step writes are used up) the step just closes.
-    static func drawWorking(_ command: String, origin: String, token: String) async {
+    /// `answer`: the choice's wire; `until`: its run's deadline (then, stale, it draws no answer).
+    static func drawWorking(answer: String, token: String, until: Date) async {
         guard enabledHere, !inExtension else { return }
-        await CpLiveSyncGate.shared.run { await drawWorkingNow(command, origin: origin, token: token) }
+        let origin = CpPendingConfirmStore.load(.liveActivity)?.origin ?? ""
+        await CpLiveSyncGate.shared.run { await drawWorkingNow(answer, origin: origin, token: token, until: until) }
     }
 
-    private static func drawWorkingNow(_ command: String, origin: String, token: String) async {
+    private static func drawWorkingNow(_ answer: String, origin: String, token: String, until: Date) async {
         guard let live = showing else { return }
         let shown = live.content.state
         // Only over its own step: one a push already closed is left as the brain drew it.
         guard shown.pendingStep?.token == token else { return }
-        let until = Date().addingTimeInterval(CpBrainCommandFeedback.pendingFor)
         guard let next = cpLiveWorkingContent(shown: shown, stored: storedContent(accountName: live.attributes.accountName),
-                                              command: command, origin: origin, token: token, until: until),
+                                              answer: answer, origin: origin, token: token, until: until),
               cpLiveLocalWrite(next, over: shown, localStart: CpLiveStartTimes.time(live.id)) != .refused else {
-            log.notice("Live Activity working step not drawn; the step closes")
-            return await drawStepNow(nil, closing: token)
+            // Left as drawn (its buttons answer busy while the command runs), never the keys.
+            log.notice("Live Activity working step not drawn; the step stays as it is")
+            return
         }
         await write(live, next, staleDate: next.activityStaleDate)
     }
 
     /// The run under the activity's working step failed: the row says so ("Couldn't accept") with
     /// Try again and Cancel, for the card's failure time (`cpLiveFailedContent`); never a silent
-    /// return to the keys. Where it can't be drawn (the step is gone, or this state's step writes
-    /// are used up) the step closes and the widget's card shows the failure.
+    /// return to the keys.
     static func drawFailed(answer: String, token: String) async {
         guard enabledHere, !inExtension else { return }
         await CpLiveSyncGate.shared.run {
@@ -231,8 +232,9 @@ enum CpLiveActivityController {
             let until = Date().addingTimeInterval(CpBrainCommandFeedback.failureShownFor)
             guard let next = cpLiveFailedContent(shown: shown, answer: answer, token: token, until: until),
                   cpLiveLocalWrite(next, over: shown, localStart: CpLiveStartTimes.time(live.id)) != .refused else {
-                log.notice("Live Activity failed step not drawn; the step closes")
-                return await drawStepNow(nil, closing: token)
+                // The working step stays: at its deadline it draws no answer, with Try again.
+                log.notice("Live Activity failed step not drawn; the working step stays")
+                return
             }
             await write(live, next, staleDate: next.activityStaleDate)
         }
