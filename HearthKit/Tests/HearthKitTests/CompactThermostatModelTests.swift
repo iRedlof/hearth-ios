@@ -103,6 +103,11 @@ struct CompactThermostatModelTests {
         #expect(rangeShift(Self.state("heat", target: 70), by: 1) == nil)
         #expect(rangeShift(Self.state("heat_cool", low: 68, high: nil), by: 1) == nil)
         #expect(rangeShift(s, by: 2) == nil)
+        var noStep = s
+        noStep.step = 0
+        #expect(rangeShift(noStep, by: -1) == nil)
+        noStep.step = .nan
+        #expect(rangeShift(noStep, by: -1) == nil)
     }
 
     @Test("A stale snapshot cannot shift the range")
@@ -189,6 +194,48 @@ struct CompactThermostatModelTests {
         #expect(m.status == CompactStatus(glyph: "snowflake", word: "Cooling", tone: .blue))
         let idle = Self.model(Self.snapshot(Self.state("heat", target: 70)))
         #expect(idle.status == CompactStatus(glyph: "flame.fill", word: "Heat · Idle", tone: .yellow))
+    }
+
+    @Test("Auto says what it is doing, with the Auto glyph and violet (P4, P6)")
+    func autoHeatingStatus() {
+        let heating = Self.model(Self.snapshot(Self.state("heat_cool", action: "heating", low: 68, high: 74)))
+        #expect(heating.status == CompactStatus(glyph: "arrow.triangle.2.circlepath", word: "Auto · Heating", tone: .violet))
+        let cooling = Self.model(Self.snapshot(Self.state("heat_cool", action: "cooling", low: 68, high: 74)))
+        #expect(cooling.status.word == "Auto · Cooling")
+        let haAuto = Self.model(Self.snapshot(Self.state("auto", action: "heating", low: 68, high: 74)))
+        #expect(haAuto.status == CompactStatus(glyph: "arrow.triangle.2.circlepath", word: "Auto · Heating", tone: .violet))
+        let unreported = Self.model(Self.snapshot(Self.state("heat_cool", action: nil, low: 68, high: 74)))
+        #expect(unreported.status.word == "Auto · Idle")
+        #expect(Self.model(Self.heat).status.word == "Heating")
+    }
+
+    @Test("Any other action reads its own word; idle, off and unreported read Idle (P7)")
+    func otherActionsReadTheirWord() {
+        let preheating = Self.model(Self.snapshot(Self.state("heat", action: "preheating", target: 70)))
+        #expect(preheating.status == CompactStatus(glyph: "flame.fill", word: "Preheating", tone: .yellow))
+        let drying = Self.model(Self.snapshot(Self.state("dry", action: "drying", modes: ["dry", "off"])))
+        #expect(drying.status.word == "Drying")
+        let fan = Self.model(Self.snapshot(Self.state("fan_only", action: "fan")))
+        #expect(fan.status.word == "Fan")
+        let autoFan = Self.model(Self.snapshot(Self.state("heat_cool", action: "fan", low: 68, high: 74)))
+        #expect(autoFan.status.word == "Auto · Fan")
+        for action in ["idle", "off", nil] as [String?] {
+            #expect(Self.model(Self.snapshot(Self.state("cool", action: action, target: 72))).status.word == "Cool · Idle")
+        }
+        #expect(Self.model(Self.snapshot(Self.state("dry", action: "idle"))).status.word == "Dry · Idle")
+    }
+
+    @Test("The gallery sample draws the thermostat, not a setup card")
+    func sampleDrawsTheThermostat() {
+        let m = compactThermostatModel(.sample, outside: nil, family: .small)
+        #expect(m.bar != nil)
+        #expect(m.bar?.value == "70°")
+        #expect(m.hero == "69.5")
+        #expect(m.status.word == "Heating")
+        #expect(m.rooms.map(\.short) == ["Up", "Down"])
+        #expect(ThermostatSnapshot.sample.status == "Heating to 70°")
+        #expect(ThermostatSnapshot.sample.tone == .yellow)
+        #expect(ThermostatSnapshot.sample.checkedAt == "9:41 AM")
     }
 
     @Test("Lock Screen rectangular texts")

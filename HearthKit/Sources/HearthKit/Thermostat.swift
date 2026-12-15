@@ -30,7 +30,7 @@ public struct ClimateState: Sendable, Equatable {
 
     public var isRange: Bool { mode == "heat_cool" || mode == "auto" }
     public var isOff: Bool { mode == "off" }
-    public var isAvailable: Bool { ["off", "heat", "cool", "heat_cool", "auto", "fan_only", "dry"].contains(mode) }
+    public var isAvailable: Bool { CLIMATE_KNOWN_MODES.contains(mode) }
     /// A range command sends both values; a partial reading cannot form that command.
     public var canSetTemperature: Bool {
         guard climateNumber(min) != nil, climateNumber(max) != nil, min < max,
@@ -80,6 +80,9 @@ public struct ClimateState: Sendable, Equatable {
         )
     }
 }
+
+/// Every HA `hvac_mode` Hearth understands; anything else ("unavailable", "unknown") is not a mode.
+let CLIMATE_KNOWN_MODES: Set<String> = ["off", "heat", "cool", "heat_cool", "auto", "fan_only", "dry"]
 
 /// The thermostat's modes in the order the widget shows them, with their plain names.
 public let CLIMATE_MODES: [(mode: String, name: String)] =

@@ -17,9 +17,6 @@ private let compactKeyOrder: [(mode: String, label: String, glyph: String)] = [
 /// The Lock Screen gauge spans this many degrees below a heat setpoint, or above a cool one (R9).
 private let compactGaugeSpan = 10.0
 
-/// The modes a thermostat can be shown in; anything else ("unavailable", nothing read) is a card.
-private let compactShownModes: Set<String> = ["off", "heat", "cool", "heat_cool", "auto", "fan_only", "dry"]
-
 /// The compact Thermostat widget from one snapshot: honest state only (no optimistic flip). While a
 /// command is pending, every value stays as HA reported it and every key is inert.
 public func compactThermostatModel(_ snap: ThermostatSnapshot, outside: CompactOutside?,
@@ -44,13 +41,15 @@ public func compactThermostatModel(_ snap: ThermostatSnapshot, outside: CompactO
 
 /// Setup, sign-in, settings and an unavailable thermostat draw a message card: no bar, no keys (R7).
 private func compactIsCard(_ snap: ThermostatSnapshot) -> Bool {
-    snap.setup || snap.needsSignIn || snap.needsSettings || !compactShownModes.contains(snap.hvacMode)
+    snap.setup || snap.needsSignIn || snap.needsSettings || !CLIMATE_KNOWN_MODES.contains(snap.hvacMode)
 }
 
 /// "69.5" / "70": a whole number drops its ".0" (the number `degrees` draws, without the sign).
-func compactNumber(_ value: Double) -> String {
-    let text = degrees(value)
-    return text.hasSuffix("°") ? String(text.dropLast()) : text
+func compactNumber(_ value: Double) -> String { compactDroppingDegree(degrees(value)) }
+
+/// "70°" → "70", "68–74°" → "68–74"; text without a trailing degree sign is unchanged.
+private func compactDroppingDegree(_ text: String) -> String {
+    text.hasSuffix("°") ? String(text.dropLast()) : text
 }
 
 /// "68–74" (en dash), or nil unless HA reported both ends.
@@ -89,30 +88,31 @@ private func compactBar(_ snap: ThermostatSnapshot) -> CompactBar {
     }
 }
 
-/// The status tone by mode (heat yellow, cool blue, Auto violet), else the snapshot's own tone.
-private func compactTone(_ snap: ThermostatSnapshot) -> BeaconTone {
-    switch snap.hvacMode {
-    case "heat": return .yellow
-    case "cool": return .blue
-    case "heat_cool", "auto": return .violet
-    default: return snap.tone
-    }
-}
-
-/// R8: what it is doing ("Heating"), else "<Mode> · Idle"; Off; or the command's feedback / error.
+/// R8 / P4 / P6 / P7: what it is doing, else "<Mode> · Idle"; Off; or the command's feedback / error.
+/// The tone is the snapshot's (`beaconClimatePair`: heat yellow, cool blue, Auto violet, offline when stale).
 private func compactStatus(_ snap: ThermostatSnapshot, card: Bool) -> CompactStatus {
-    if card || snap.stale { return CompactStatus(glyph: nil, word: snap.status, tone: snap.tone) }
-    let tone = compactTone(snap)
+    let tone = snap.tone
+    if card || snap.stale { return CompactStatus(glyph: nil, word: snap.status, tone: tone) }
     if snap.commandPending { return CompactStatus(glyph: nil, word: snap.commandFeedback ?? "Updating…", tone: tone) }
     if let error = snap.commandError { return CompactStatus(glyph: nil, word: error, tone: tone) }
     if snap.hvacMode == "off" { return CompactStatus(glyph: CompactGlyph.off, word: "Off", tone: tone) }
+    let doing = compactActionWord(snap.hvacAction)
+    if compactShowsRange(snap) {
+        return CompactStatus(glyph: CompactGlyph.auto, word: "Auto · \(doing ?? "Idle")", tone: tone)
+    }
     switch snap.hvacAction {
     case "heating": return CompactStatus(glyph: CompactGlyph.heat, word: "Heating", tone: tone)
     case "cooling": return CompactStatus(glyph: CompactGlyph.cool, word: "Cooling", tone: tone)
     default:
         return CompactStatus(glyph: compactModeGlyph(snap.hvacMode),
-                             word: "\(climateModeDisplay(snap.hvacMode)) · Idle", tone: tone)
+                             word: doing ?? "\(climateModeDisplay(snap.hvacMode)) · Idle", tone: tone)
     }
+}
+
+/// P7: the action as a word ("Heating", "Drying", "Fan", "Preheating"); nil = idle (idle, off or unreported).
+private func compactActionWord(_ action: String?) -> String? {
+    guard let action, !["idle", "off", ""].contains(action) else { return nil }
+    return action.replacingOccurrences(of: "_", with: " ").capitalizedFirst
 }
 
 private func compactModeGlyph(_ mode: String) -> String? {
@@ -131,7 +131,7 @@ private func compactModeKeys(_ snap: ThermostatSnapshot, family: CompactFamily) 
 
 /// R6: the first two sensors with a reading.
 private func compactRooms(_ sensors: [ThermostatSensor]) -> [CompactRoom] {
-    sensors.filter { $0.value != "—" }.prefix(2).map { sensor in
+    sensors.filter(\.isReadable).prefix(2).map { sensor in
         let name = compactRoomLabel(sensor.name)
         return CompactRoom(label: name.label, short: name.short, value: sensor.value)
     }
@@ -155,7 +155,7 @@ public func compactRoomLabel(_ name: String) -> (label: String, short: String) {
 private func compactLockTarget(_ bar: CompactBar?) -> String {
     guard let bar else { return "" }
     guard let value = bar.value else { return bar.label }
-    return "\(bar.label) \(value.hasSuffix("°") ? String(value.dropLast()) : value)"
+    return "\(bar.label) \(compactDroppingDegree(value))"
 }
 
 /// R9: heat target−10…target; cool target…target+10; Auto low…high; nil otherwise. The value is clamped.
