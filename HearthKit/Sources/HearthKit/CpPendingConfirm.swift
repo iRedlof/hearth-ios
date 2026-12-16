@@ -183,7 +183,7 @@ public func cpPendingConfirmAnswer(_ record: CpPendingConfirm?, surface: CpConfi
         // Cancel; one the brain confirmed has closed.
         let phase = cpConfirmSendPhase(sending, feedback: feedback, now: now)
         switch phase {
-        case .loading: return .busy
+        case .loading, .finding: return .busy
         case .done: return .expired
         case .joinedWithoutAuto:
             // Joined: Turn Auto on acts on the run the join started, a new request; the card now
@@ -256,9 +256,10 @@ public struct CpPendingConfirmBook: Sendable {
     /// The step to draw on `surface`; a step that has run out, whose target changed, or whose
     /// choice Hearth Brain confirmed (`feedback`) is closed.
     public func shown(_ surface: CpConfirmSurface, now: Date, offered: Set<String>? = nil,
-                      shownOrigin: String? = nil, feedback: CpBrainCommandFeedback? = nil) -> CpPendingConfirm? {
+                      shownOrigin: String? = nil, feedback: CpBrainCommandFeedback? = nil,
+                      readingAfter: String? = nil) -> CpPendingConfirm? {
         guard let record = load(surface) else { return nil }
-        if cpPendingConfirmPhase(record, feedback: feedback, now: now) == .done {
+        if cpPendingConfirmPhase(record, feedback: feedback, now: now, readingAfter: readingAfter) == .done {
             clear(surface)
             return nil
         }
@@ -303,8 +304,12 @@ public struct CpPendingConfirmBook: Sendable {
               sending.runId == runId else { return load(surface) }
         switch end {
         case .done:
-            clear(surface)
-            return nil
+            // Kept as done: the step says "Finding your place…" while the brain still reads the
+            // result (`cpConfirmSendPhase`), and `shown` closes it once done.
+            var next = record
+            next.sending = sending.done(at: now)
+            do { try save(next) } catch { clear(surface) }
+            return next
         case .failed(let line):
             var next = record
             next.sending = sending.failed(line, at: now)
@@ -320,8 +325,8 @@ public struct CpPendingConfirmBook: Sendable {
 
 /// What a step looks like now: asking (`nil` phase), or its choice running, failed or confirmed.
 public func cpPendingConfirmPhase(_ record: CpPendingConfirm, feedback: CpBrainCommandFeedback?,
-                                  now: Date) -> CpConfirmSendPhase? {
-    record.sending.map { cpConfirmSendPhase($0, feedback: feedback, now: now) }
+                                  now: Date, readingAfter: String? = nil) -> CpConfirmSendPhase? {
+    record.sending.map { cpConfirmSendPhase($0, feedback: feedback, now: now, readingAfter: readingAfter) }
 }
 
 /// A sending step's buttons: while it runs, the choice it sent reading its running word (and
@@ -341,6 +346,9 @@ public func cpPendingConfirmSendingButtons(_ record: CpPendingConfirm, phase: Cp
             $0.answer == sent ? CpPendingConfirmButton(title: cpConfirmWorkingLabel(step), answer: $0.answer,
                                                        destructive: $0.destructive, quiet: $0.quiet) : $0
         }
+    case .finding:
+        // What went through, on the key that sent it; nothing to tap while the brain reads it.
+        return [CpPendingConfirmButton(title: cpConfirmDoneTitle(step), answer: sent, destructive: false, quiet: false)]
     case .joinedWithoutAuto:
         return [CpPendingConfirmButton(title: cpConfirmTurnAutoOnTitle, answer: .choose(.setAuto(.resume)),
                                        destructive: false, quiet: false),

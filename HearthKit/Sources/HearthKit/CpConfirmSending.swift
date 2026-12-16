@@ -22,6 +22,9 @@ public struct CpConfirmSending: Codable, Equatable, Sendable {
     /// How it failed; nil while it runs (and for no answer, which is the deadline's, not a fact).
     public var failure: String? = nil
     public var endedAt: Date? = nil
+    /// When this run's own wait saw the brain's row done (`CpPendingConfirmBook.finish`); nil
+    /// before. The step then shows `.finding` while the brain still reads the place (0.3.12).
+    public var doneAt: Date? = nil
 
     public init(answer: String, requestIds: [String], runId: String, startedAt: Date) {
         self.answer = answer; self.requestIds = requestIds; self.runId = runId; self.startedAt = startedAt
@@ -29,6 +32,14 @@ public struct CpConfirmSending: Codable, Equatable, Sendable {
 
     /// The request whose row ends the choice (its last step's).
     public var requestId: String { requestIds.last ?? "" }
+
+    /// The run's own wait saw the brain's row done at `date`.
+    public func done(at date: Date) -> CpConfirmSending {
+        var next = self
+        next.doneAt = date
+        next.endedAt = date
+        return next
+    }
 
     /// The step's look once this run ended in `failure`.
     public func failed(_ failure: String, at date: Date) -> CpConfirmSending {
@@ -65,8 +76,48 @@ public enum CpConfirmSendPhase: Equatable, Sendable {
     /// why): its own step, "Joined · Auto didn't start", whose key turns Auto on for the run the
     /// join started (a new request), never "Couldn't join".
     case joinedWithoutAuto(String)
+    /// Hearth Brain confirmed it and is still reading the result (its snapshot's `readingAfter`,
+    /// brain 0.3.12): "Joined · Finding your place…", never the card it had before. At most
+    /// `cpConfirmFindingFor`, then done.
+    case finding
     /// Hearth Brain confirmed it: the step closes and the card shows the new state.
     case done
+}
+
+/// The longest a confirmed step waits for the brain's read of the result before the card.
+public let cpConfirmFindingFor: TimeInterval = 20
+
+/// When a confirmed step's `.finding` gives way to the card at the latest; nil before done.
+public func cpConfirmFindingEnds(_ sending: CpConfirmSending) -> Date? {
+    sending.doneAt.map { $0.addingTimeInterval(cpConfirmFindingFor) }
+}
+
+/// What went through, as a confirmed step's title says it.
+public func cpConfirmDoneTitle(_ step: CpConfirmStep) -> String {
+    switch step {
+    case .perform(let name, _):
+        switch name {
+        case "join": return "Joined"
+        case "leave": return "Left the waitlist"
+        case "accept": return "Accepted"
+        case "snooze": return "Snoozed"
+        case "unsnooze", "rejoin": return "Back in line"
+        case "stop": return "Stopped"
+        default: return "Done"
+        }
+    case .setAuto(.join): return "Joined · Auto on"
+    case .setAuto(.pause): return "Auto off"
+    case .setAuto: return "Auto on"
+    case .openExcludedChargers: return "Done"
+    }
+}
+
+/// Its line while the brain reads the result.
+public func cpConfirmFindingLine(_ step: CpConfirmStep) -> String {
+    switch step {
+    case .perform("join", _), .setAuto(.join): return "Finding your place…"
+    default: return "Updating…"
+    }
 }
 
 /// The phase of `sending` at `now`. `feedback`: this account's last brain command as the App
@@ -74,9 +125,14 @@ public enum CpConfirmSendPhase: Equatable, Sendable {
 /// (`requestId`) counts. Its row done is the acknowledgement, even after no answer was shown. A
 /// failure (this run's, or the brain's row) is shown. A timeout is never a failure: still loading
 /// until the deadline, then no answer.
-public func cpConfirmSendPhase(_ sending: CpConfirmSending, feedback: CpBrainCommandFeedback?, now: Date) -> CpConfirmSendPhase {
+public func cpConfirmSendPhase(_ sending: CpConfirmSending, feedback: CpBrainCommandFeedback?, now: Date,
+                               readingAfter: String? = nil) -> CpConfirmSendPhase {
     let mine = feedback.flatMap { $0.requestId.lowercased() == sending.requestId.lowercased() ? $0 : nil }
-    if let mine, mine.done { return .done }
+    if sending.doneAt != nil || mine?.done == true {
+        let doneAt = sending.doneAt ?? mine?.endedAt ?? now
+        let reading = readingAfter?.lowercased() == sending.requestId.lowercased()
+        return reading && now < doneAt.addingTimeInterval(cpConfirmFindingFor) ? .finding : .done
+    }
     if let failure = sending.failure { return cpConfirmFailurePhase(failure) }
     if let mine, let failure = mine.failure, mine.endedAt != nil, failure != CpBrainCommandText.timeout {
         return cpConfirmFailurePhase(failure)
@@ -205,10 +261,13 @@ public let cpConfirmWorkingEyebrow = "ChargePoint · Working…"
 /// loading one reads as the timeout at its deadline), then the card at its end. Dates after `now`.
 public func cpConfirmSendRedrawDates(_ record: CpPendingConfirm, phase: CpConfirmSendPhase?, now: Date) -> [Date] {
     guard let sending = record.sending, let phase else { return [] }
-    let dates: [Date] = phase == .loading
-        ? [sending.startedAt.addingTimeInterval(cpConfirmConfirmingAfter),
-           sending.startedAt.addingTimeInterval(cpConfirmElapsedAfter), sending.deadline, record.expiresAt]
-        : [record.expiresAt]
+    let dates: [Date] = switch phase {
+    case .loading:
+        [sending.startedAt.addingTimeInterval(cpConfirmConfirmingAfter),
+         sending.startedAt.addingTimeInterval(cpConfirmElapsedAfter), sending.deadline, record.expiresAt]
+    case .finding: [cpConfirmFindingEnds(sending), record.expiresAt].compactMap { $0 }
+    default: [record.expiresAt]
+    }
     return dates.filter { $0 > now }
 }
 
@@ -250,9 +309,18 @@ public func cpConfirmLoadingRing(until: Date) -> ClosedRange<Date> {
 /// push nor the phone's own wait settle it first: `CpBrainCommandFeedback.recheckAfter`, never past
 /// the deadline. Nil once it is not loading.
 public func cpConfirmSendReloadBy(_ record: CpPendingConfirm, phase: CpConfirmSendPhase?, now: Date) -> Date? {
-    guard phase == .loading, let sending = record.sending else { return nil }
-    return min(now.addingTimeInterval(CpBrainCommandFeedback.recheckAfter), sending.deadline)
+    guard let sending = record.sending else { return nil }
+    if phase == .finding { return cpConfirmFindingEnds(sending) }
+    guard phase == .loading else { return nil }
+    // Near the brain's usual finish (a join: 6–10 s on the sandbox, 2026-12-15), then less often.
+    let next = cpConfirmSendRecheckAfter.lazy.map { sending.startedAt.addingTimeInterval($0) }
+        .first { $0 > now.addingTimeInterval(1) }
+    return min(next ?? now.addingTimeInterval(CpBrainCommandFeedback.recheckAfter), sending.deadline)
 }
+
+/// When a loading step asks WidgetKit to reload it, from the tap: should no push land, the read
+/// comes soon after the brain's usual finish. (WidgetKit may still defer a budgeted reload.)
+public let cpConfirmSendRecheckAfter: [TimeInterval] = [7, 12, 20, 30, 45]
 
 /// A loading step younger than this is drawn without reading the brain first (it was just
 /// answered: the read can only slow the loading look down); an older one reads the brain, which

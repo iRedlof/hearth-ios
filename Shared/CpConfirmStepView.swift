@@ -63,6 +63,7 @@ struct CpConfirmStepView: View {
         if case .failed? = phase, let sent = step.sentStep { return cpConfirmFailedTitle(sent) }
         if phase == .noAnswer { return cpConfirmNoAnswerTitle }
         if case .joinedWithoutAuto? = phase { return cpConfirmJoinedNoAutoTitle }
+        if phase == .finding, let sent = step.sentStep { return cpConfirmDoneTitle(sent) }
         if offStep { return cpConfirmJoinedNoAutoTitle }
         return step.content.title
     }
@@ -71,6 +72,7 @@ struct CpConfirmStepView: View {
         if case .failed(let line)? = phase { return line }
         if phase == .noAnswer { return cpConfirmNoAnswerLine }
         if case .joinedWithoutAuto(let why)? = phase { return why }
+        if phase == .finding, let sent = step.sentStep { return cpConfirmFindingLine(sent) }
         if offStep { return cpConfirmTurningAutoOnLine }
         return step.content.message
     }
@@ -101,7 +103,9 @@ struct CpConfirmStepView: View {
         }
     }
 
-    private var eyebrowText: String { phase == .loading ? cpConfirmWorkingEyebrow : step.content.eyebrow }
+    private var eyebrowText: String {
+        phase == .loading || phase == .finding ? cpConfirmWorkingEyebrow : step.content.eyebrow
+    }
 
     /// ChargePoint's mark and the sheet's small line ("ChargePoint · Amazon Day 1", "1 snooze left").
     private var eyebrow: some View {
@@ -133,7 +137,7 @@ struct CpConfirmStepView: View {
     @ViewBuilder private func key(_ button: CpPendingConfirmButton) -> some View {
         let label = CpConfirmStepKey(button: button, spinner: isRunning(button),
                                      ring: isRunning(button) ? step.sending.map(cpConfirmLoadingRing) : nil)
-        if phase == .loading {
+        if phase == .loading || phase == .finding {
             // Off while it runs (the key that sent it stays bright): a tap still reaches the step,
             // which answers busy and sends nothing, rather than falling through to the widget's
             // link and opening the app.

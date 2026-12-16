@@ -60,6 +60,12 @@ public enum CpBrainViewDecoder {
     /// when it is null, left out (a brain before targets) or not a target the brain would take.
     /// The snapshot's `capabilities.stop`: whether this brain takes `stop`. False when it is
     /// missing (a brain before Stop) or not a boolean.
+    /// The snapshot's `readingAfter` (brain 0.3.12): the request whose re-read still runs.
+    public static func readingAfter(_ data: Data) -> String? {
+        struct Body: Decodable { let readingAfter: String? }
+        return (try? decoder.decode(Body.self, from: data))?.readingAfter
+    }
+
     public static func canStop(_ data: Data) -> Bool {
         (try? decoder.decode(CapabilitiesBody.self, from: data))?.capabilities?.stop == true
     }
@@ -223,6 +229,9 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
     /// .offerExcluded`, brain 0.3.7): the Live Activity draws no Accept. nil: an ordinary offer, or
     /// an older brain or record.
     public let offerExcluded: Bool?
+    /// The request whose re-read the brain is still running (the snapshot's `readingAfter`, brain
+    /// 0.3.12): its confirm step says "Finding your place…". nil otherwise, and from older brains.
+    public let readingAfter: String?
 
     /// The brain time the phone's own Live Activity update of this answer carries (its order, and
     /// ActivityKit's `timestamp`): the brain's time for the state (0.3.2), else, from an older
@@ -235,8 +244,9 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
                 requestedAt: Date, receivedAt: Date, failedAt: Date? = nil, target: HaBrainTarget? = nil,
                 plugsCheckedAt: Date? = nil, canStop: Bool? = nil, stopTarget: HaBrainStopTarget? = nil,
                 acceptMode: CpAcceptMode? = nil, liveUpdatedAt: Date? = nil, excludedChargers: [Int64]? = nil,
-                offerExcluded: Bool? = nil) {
+                offerExcluded: Bool? = nil, readingAfter: String? = nil) {
         version = Self.currentVersion
+        self.readingAfter = readingAfter
         self.scope = scope; self.brainNow = brainNow; self.state = state; self.display = display
         self.observedAt = observedAt; self.requestedAt = requestedAt; self.receivedAt = receivedAt
         self.failedAt = failedAt; self.target = target; self.plugsCheckedAt = plugsCheckedAt; self.canStop = canStop
