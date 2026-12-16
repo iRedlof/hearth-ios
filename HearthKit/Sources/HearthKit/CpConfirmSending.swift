@@ -84,8 +84,11 @@ public enum CpConfirmSendPhase: Equatable, Sendable {
     case done
 }
 
-/// The longest a confirmed step waits for the brain's read of the result before the card.
-public let cpConfirmFindingFor: TimeInterval = 20
+/// The longest a confirmed step waits for the brain's read of the result before the card. Long
+/// enough for brain 0.3.14's retries of a failed re-read (every 5 s): while the brain still names
+/// the request, the card it would close onto shows the state from before the command (a leave
+/// whose re-read timed out closed onto "In line", Android, 2026-12-16).
+public let cpConfirmFindingFor: TimeInterval = 60
 
 /// When a confirmed step's `.finding` gives way to the card at the latest; nil before done.
 public func cpConfirmFindingEnds(_ sending: CpConfirmSending) -> Date? {
