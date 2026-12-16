@@ -326,6 +326,8 @@ import Testing
         let consumer = consume(h)
         defer { consumer.cancel() }
         h.runtime.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        // The join's preflight sees no queue; its re-read (0.3.12: after the row) the place.
+        h.runtime.stub.script(.userStatus, [.http(200, body: StubBodies.idle), .http(200, body: StubActionBodies.waiting)])
         let join = UUID()
         #expect(try await post(h, body("join", id: join.uuidString)).0 == .accepted)
         _ = try await runQueued(h, join)

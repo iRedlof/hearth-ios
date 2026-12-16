@@ -40,6 +40,7 @@ public actor PushCenter {
     /// When each phone was last sent a widget push (`PushPolicy.widgetGap`).
     var lastWidgetAt: [String: Date] = [:]
     private var delayedWake: Task<Void, Never>?
+    private var drainAgain = false
     var draining = false
     /// What became of each ticketed push, until the runtime takes them (`takeOutcomes`).
     var outcomes: [PushOutcome] = []
@@ -240,8 +241,12 @@ public actor PushCenter {
     /// replaced by this newer one, and a widget push by a newer widget push; an alert never is. A
     /// `ticket` asks for the result (`takeOutcomes`).
     func enqueue(_ message: PushMessage, for deviceId: String, ticket: PushTicket? = nil, notBefore: Date? = nil) {
+        let replaced = queue.filter { $0.deviceId == deviceId && message.supersedes($0.message) }
         let kept = queue.filter { !($0.deviceId == deviceId && message.supersedes($0.message)) }
-        queue = kept + [PushJob(deviceId: deviceId, message: message, ticket: ticket, notBefore: notBefore)]
+        // A replacement is never later than what it replaces: at once (nil) wins, else the earlier.
+        let times = replaced.map(\.notBefore) + [notBefore]
+        let due: Date? = times.contains { $0 == nil } ? nil : times.compactMap { $0 }.min()
+        queue = kept + [PushJob(deviceId: deviceId, message: message, ticket: ticket, notBefore: due)]
         wake.yield()
     }
 
@@ -290,27 +295,23 @@ public actor PushCenter {
     }
 
     /// Sends everything queued, one push at a time, oldest first. Tests call it directly.
-    /// Sends the queued widget pushes now and nothing else (a command's result, before its re-read):
-    /// a Live Activity update still queued may yet give way to a newer one or to the end.
-    func drainWidgets() async {
-        guard !draining else { return }
-        draining = true
-        defer { draining = false }
-        while !Task.isCancelled, let index = queue.firstIndex(where: {
-            if case .widgets = $0.message { return ($0.notBefore ?? .distantPast) <= clock.now() }
-            return false
-        }) {
-            let job = queue.remove(at: index)
-            lastWidgetAt[job.deviceId] = clock.now()
-            _ = await process(job)
-        }
-    }
-
     func drain() async {
-        guard !draining else { return }
+        // A wake while a drain runs is not lost: that drain looks at the queue again before it ends.
+        guard !draining else {
+            drainAgain = true
+            return
+        }
         draining = true
         defer { draining = false }
         defer { wakeWhenDue() }
+        drainAgain = true
+        while drainAgain, !Task.isCancelled {
+            drainAgain = false
+            await drainReady()
+        }
+    }
+
+    private func drainReady() async {
         while !Task.isCancelled,
               let index = queue.firstIndex(where: { ($0.notBefore ?? .distantPast) <= clock.now() }) {
             let job = queue.remove(at: index)

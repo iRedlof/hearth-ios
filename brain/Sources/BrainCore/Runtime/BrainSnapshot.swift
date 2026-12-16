@@ -129,6 +129,17 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     /// 0.3.12: the owner command whose row is done while the re-read after ChargePoint's answer
     /// still runs (`AccountRuntime.readingAfter`); nil otherwise.
     public var readingAfter: UUID?
+    /// 0.3.12: a confirmed owner command whose re-read did not bear it out (`BrainCorrection`).
+    public var corrected: BrainCorrection?
+}
+
+/// An owner command ChargePoint confirmed but whose re-read did not show it ("Join didn't take ·
+/// Try again"). The row stays as ChargePoint answered (a finished row never changes); the phone
+/// shows this on the request's step instead. Kept until the next owner command.
+public struct BrainCorrection: Sendable, Equatable {
+    public let requestId: UUID
+    public let note: String
+    public let at: Date
 }
 
 /// The saved site's shared chargers as the settings show them (0.3.9): which ones Avoid-shared
@@ -205,7 +216,8 @@ extension AccountRuntime {
             clients: clientReads, push: await pushStatus(), accountPaused: context.pause.isOn,
             accountIdle: isDormant(at: now),
             stations: QueuedStations.from(auto.lastIdentity, excluded: effectiveExcluded()),
-            shared: sharedSiteView(), fullSpeedEnabled: fullSpeedEnabled, readingAfter: readingAfter)
+            shared: sharedSiteView(), fullSpeedEnabled: fullSpeedEnabled, readingAfter: readingAfter,
+            corrected: correction)
     }
 }
 

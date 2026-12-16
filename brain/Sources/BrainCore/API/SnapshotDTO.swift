@@ -58,7 +58,7 @@ struct SnapshotJSON: Encodable {
         case lastReadAt, account, clients, stopTarget
         case push
         case excludedChargers, stations
-        case readingAfter
+        case readingAfter, corrected
     }
 
     /// `{queued, excludedQueued}`: how many chargers ChargePoint's waitlist names, and how many of
@@ -100,6 +100,7 @@ struct SnapshotJSON: Encodable {
         try c.encodeExplicitly(dto.target.map(TargetJSON.init), forKey: .target)
         try c.encodeExplicitly(dto.stopTarget.map { StopTargetJSON(sessionId: $0.sessionId) }, forKey: .stopTarget)
         try c.encodeExplicitly(dto.readingAfter?.uuidString.lowercased(), forKey: .readingAfter)
+        try c.encodeExplicitly(dto.corrected.map(CorrectionJSON.init), forKey: .corrected)
         try c.encode(CapabilitiesJSON.current, forKey: .capabilities)
         try c.encode(SettingsSnapshotJSON(settings: dto.settings, historyDays: dto.historyDays, shared: dto.shared,
                                           fullSpeedEnabled: dto.fullSpeedEnabled),
@@ -441,4 +442,15 @@ struct AcceptedJSON: Encodable {
 /// Every refusal with a body: `{"error": "..."}`. The text never carries anything the caller sent.
 struct ErrorJSON: Encodable {
     let error: String
+}
+
+/// The snapshot's `corrected`: `{id, note}` (0.3.12).
+struct CorrectionJSON: Encodable {
+    let id: String
+    let note: String
+
+    init(_ correction: BrainCorrection) {
+        id = correction.requestId.uuidString.lowercased()
+        note = correction.note
+    }
 }

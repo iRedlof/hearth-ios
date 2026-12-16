@@ -120,6 +120,18 @@ enum ActionNotes {
     }
 
     /// When the preflight read does not permit the action.
+    /// ChargePoint confirmed `action`, but the re-read right after it does not show it (0.3.12).
+    static func didntTake(_ action: CpOwnedAction) -> String {
+        let word = switch action {
+        case .join: "Join"
+        case .leave: "Leave"
+        case .accept: "Accept"
+        case .snooze: "Snooze"
+        default: "That"
+        }
+        return "\(word) didn't take · Try again"
+    }
+
     static func notOpen(_ action: CpOwnedAction) -> String {
         switch action {
         case .join: "Already in line, or ChargePoint can't take a join now"

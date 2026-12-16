@@ -177,6 +177,9 @@ public actor AccountRuntime {
     /// The request whose post-command re-read is running (the snapshot's `readingAfter`): its row
     /// is done, the view is not yet read again. The phone says "Joined · finding your place…".
     var readingAfter: UUID?
+    /// An owner command ChargePoint confirmed but its re-read did not bear out (a join still not in
+    /// line, a leave still in it, an offer unchanged): the snapshot's `corrected`, and the alert.
+    var correction: BrainCorrection?
     /// Test seam: called with the request id once its row is done, before the re-read.
     var afterFinishHook: (@Sendable (UUID) async -> Void)?
     /// Whether the running action's own call may have reached ChargePoint: it left the brain and
