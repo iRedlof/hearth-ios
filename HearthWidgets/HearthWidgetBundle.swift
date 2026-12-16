@@ -1,6 +1,10 @@
 import WidgetKit
 import SwiftUI
+import os
 import HearthKit
+
+/// The ChargePoint widget's timeline decisions, for Diagnostics and Console (no account data).
+private let cpTimelineLog = Logger(subsystem: "com.rohit.hearth", category: "CpTimeline")
 
 @main
 struct HearthWidgetBundle: WidgetBundle {
@@ -609,6 +613,7 @@ struct CpProvider: TimelineProvider {
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<CpEntry>) -> Void) {
         nonisolated(unsafe) let completion = completion
+        cpTimelineLog.notice("timeline asked")
         Task {
             if let timeline = await CpProvider.confirmTimeline() { completion(timeline); return }
             let snap = await CpProvider.fetch()
@@ -627,13 +632,24 @@ struct CpProvider: TimelineProvider {
         #endif
         // A step loading for a while reads the brain first: the read settles its feedback (done
         // closes the step; a failure shows on it) should the brain's push or the phone's wait not.
-        if let loading = CpPendingConfirmStore.load(.widget)?.sending,
-           now.timeIntervalSince(loading.startedAt) >= cpConfirmSendFreshSeconds {
+        let loading = CpPendingConfirmStore.load(.widget)?.sending
+        if let loading, now.timeIntervalSince(loading.startedAt) >= cpConfirmSendFreshSeconds {
             _ = await fetch()
         }
         let kept = CpCardSource.keptCard(now: now)
+        let feedback = CpBrainCommands.latestFeedback()
+        if let loading {
+            cpTimelineLog.notice("""
+                confirm timeline: run age \(now.timeIntervalSince(loading.startedAt), format: .fixed(precision: 1), privacy: .public) s, \
+                read \(now.timeIntervalSince(loading.startedAt) >= cpConfirmSendFreshSeconds, privacy: .public), \
+                feedback \(feedback.map { $0.requestId == loading.requestId ? ($0.done ? "done" : $0.failure != nil ? "failed" : "running") : "other" } ?? "none", privacy: .public)
+                """)
+        }
         guard let step = CpPendingConfirmStore.shown(.widget, now: now, shownOrigin: kept.map(CpCardSource.keyOrigin))
-        else { return nil }
+        else {
+            if loading != nil { cpTimelineLog.notice("confirm timeline: step closed, the card") }
+            return nil
+        }
         let card: CpSnapshot
         if let kept { card = kept } else { card = await fetch() }
         let phase = CpPendingConfirmStore.phase(step, now: now)
@@ -647,6 +663,7 @@ struct CpProvider: TimelineProvider {
                 : CpEntry(date: date, snap: card, confirm: step, confirmPhase: CpPendingConfirmStore.phase(step, now: date))
         }
         let reload = cpConfirmSendReloadBy(step, phase: phase, now: now) ?? step.expiresAt
+        cpTimelineLog.notice("confirm timeline: step \(String(describing: phase), privacy: .public), reload in \(reload.timeIntervalSince(now), format: .fixed(precision: 1), privacy: .public) s")
         return Timeline(entries: [CpEntry(date: now, snap: card, confirm: step, confirmPhase: phase)] + later,
                         policy: .after(reload))
     }
