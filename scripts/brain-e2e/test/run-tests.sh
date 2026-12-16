@@ -431,6 +431,14 @@ expect "a failed join writes no record" no_record
 expect "a failed join sends no leave (no place in line)" \
     [ "$(count_requests '.body.command == "leave"')" -eq 0 ]
 
+echo "- brain 0.3.12+: a join's row ends before its re-read; the run waits for the place"
+start_fake reread-after
+run_e2e --write-record
+expect "a join whose place comes after its row passes" rc_is 0
+expect "no ATTENTION for a place that came a moment later" out_lacks "ATTENTION"
+expect "not in line afterwards" not_in_line
+expect "watch-only is back on" watch_only_on
+
 echo "- a join still running at a failure is waited for, then left"
 start_fake join-slow
 run_e2e --write-record

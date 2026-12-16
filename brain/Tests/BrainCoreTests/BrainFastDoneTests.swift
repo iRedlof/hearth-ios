@@ -50,7 +50,9 @@ import Testing
         #expect(try await h.phoneCommand(.join).outcome == "finished")
         #expect(seen.alert?.hasPrefix("Joined") == true, "the owner is told before the push: \(seen.alert ?? "nil")")
         #expect(seen.run, "the run the join started is on the snapshot the push leads to")
-        #expect(seen.widgetQueued, "the result push is queued before the re-read, for the push loop to send")
+        #expect(!seen.widgetQueued, "no separate result push: the place push follows within seconds and carries both")
+        let widget = await h.pushesSent().filter { $0.token == PushFixtures.widget }
+        #expect(widget.count == 1, "one widget push for the command, after its re-read (0.3.13)")
     }
 
     @Test func aJoinTheReReadDoesNotSeeIsCorrected() async throws {

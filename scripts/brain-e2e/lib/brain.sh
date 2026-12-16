@@ -142,6 +142,8 @@ run_command() {
         COMMAND_PROBLEM="$1 ended $WAIT_OUTCOME"
         return 1
     fi
+    # 0.3.12+: the row ends before the re-read; what follows reads the state it left.
+    wait_settled || true
     return 0
 }
 
@@ -151,6 +153,23 @@ wait_snapshot() {
     deadline=$(($(now_epoch) + WAIT_SECONDS))
     while [ "$(now_epoch)" -le "$deadline" ]; do
         if snapshot && [ "$(snap "$1")" = true ]; then
+            return 0
+        fi
+        sleep "$POLL_SECONDS"
+    done
+    return 1
+}
+
+# wait_settled: from brain 0.3.12 a command's row ends at ChargePoint's answer and the re-read
+# (the place in line) comes after it, the snapshot naming the request in `readingAfter`
+# meanwhile. Waits up to SETTLE_SECONDS (default 10) for that to clear, so a check of `.spot` or
+# `.run` reads the state the command left; an older brain (no `readingAfter`) returns at once.
+# 0 once settled, 1 at the deadline (the caller decides: the snapshot is then still re-reading).
+wait_settled() {
+    local deadline
+    deadline=$(($(now_epoch) + ${SETTLE_SECONDS:-10}))
+    while [ "$(now_epoch)" -le "$deadline" ]; do
+        if snapshot && [ "$(snap '.readingAfter == null')" = true ]; then
             return 0
         fi
         sleep "$POLL_SECONDS"
@@ -177,6 +196,7 @@ restore_line() {
             return 0
             ;;
     esac
+    wait_settled || true
     if ! snapshot || [ "$(snap '.spot != null')" != true ]; then
         LINE_PROBLEM=" join-$outcome-but-no-place-seen"
         return 0

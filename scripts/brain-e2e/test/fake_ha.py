@@ -30,6 +30,8 @@ The Supervisor info is fixtures/supervisor-addon-info.json: the real reply's key
   ws-redirect      /api/websocket answers 302 to another host's websocket (it logs any token)
   health-<h>       the account's sign-in health starts as <h> (signedIn after a signIn command)
   join-slow        the join runs for JOIN_SLOW_SECONDS before it finishes (and the spot appears)
+  reread-after     brain 0.3.12+: the join's row finishes at once, the snapshot names it in
+                   `readingAfter`, and the spot appears REREAD_SECONDS later (the re-read)
   join-stuck       the join never finishes
   leave-fails      every leave finishes "failed" (the place stays)
   autooff-fails    every autoOff finishes "failed" (Auto stays on)
@@ -81,6 +83,7 @@ REGISTRY_TOKEN = "fake-registry-token"
 LOCATION_ID = "loc-sea41"
 # Longer than the tests' BRAIN_E2E_WAIT_SECONDS (5), shorter than two of them.
 JOIN_SLOW_SECONDS = 7
+REREAD_SECONDS = 3  # the sandbox's re-read after a join: two paced reads
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -139,6 +142,10 @@ class Brain:
 
     def snapshot(self) -> dict[str, Any]:
         snap: dict[str, Any] = fixture("brain-snapshot.json")
+        reread = getattr(self, "reread", None)
+        if reread and time.monotonic() >= reread[1]:
+            self.in_line, self.reread, reread = True, None, None
+        snap["readingAfter"] = reread[0] if reread else None
         spot = None
         if self.in_line:  # QueueSpotJSON's keys
             spot = {"position": 3, "building": "x", "chargers": 0, "joinedAt": snap["now"],
@@ -219,6 +226,8 @@ class Brain:
                                       "settle_at": time.monotonic() + delay})
                 self.commands += 1
                 return 202, {"requestId": request_id}
+            elif self.scenario == "reread-after":
+                self.reread = (request_id, time.monotonic() + REREAD_SECONDS)
             else:
                 self.in_line = True
         elif word == "leave":
