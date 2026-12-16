@@ -158,8 +158,31 @@ extension AccountRuntime {
     func reReadIfOwed() async {
         guard reReadOwed else { return }
         reReadOwed = false
-        await reReadAfterAction()
-        readingAfter = nil
+        if await reReadAfterAction() {
+            readingAfter = nil
+        } else if readingAfter != nil {
+            // The view still shows the state from before the command: the request stays named, so
+            // no phone closes onto it, and the loop reads again soon (0.3.14).
+            let now = clock.now()
+            reReadRetry = (since: now, next: now + ReReadRetry.every)
+            await log.warning("The re-read after a confirmed command failed; retrying every \(Int(ReReadRetry.every)) s")
+        }
+    }
+
+    /// The loop's retry of a failed owed re-read: once it reads, the request is no longer named and
+    /// the phones' widgets hear the state; given up after `ReReadRetry.giveUpAfter`.
+    func retryOwedReRead() async {
+        guard let retry = reReadRetry, readingAfter != nil else { reReadRetry = nil; return }
+        let now = clock.now()
+        guard now >= retry.next else { return }
+        if await reReadAfterAction() || now.timeIntervalSince(retry.since) >= ReReadRetry.giveUpAfter {
+            readingAfter = nil
+            reReadRetry = nil
+            if let view = phoneView(at: clock.now()) { widgetMoment = WidgetMoment(view) }
+            await pushes.enqueueWidgets(urgent: true)
+        } else {
+            reReadRetry = (since: retry.since, next: now + ReReadRetry.every)
+        }
     }
 
     /// Ends a request's row: a Finished / Failed step carrying the note, then its outcome.
@@ -458,17 +481,21 @@ extension AccountRuntime {
 
     /// The re-read after any action that was sent: the next state decides (an uncertain reply
     /// above all). A map 401 here is a lapse like any other.
-    private func reReadAfterAction() async {
-        guard session.isLive, !Task.isCancelled else { return }
+    /// True when it read (the view now shows what the action left).
+    @discardableResult
+    private func reReadAfterAction() async -> Bool {
+        guard session.isLive, !Task.isCancelled else { return false }
         let readAt = clock.now()
         let outcome = await read(.userStatus)
         schedule = schedule?.afterMap(at: readAt)
         if outcome == .unauthorized {
             _ = await lapse(.map)
-            return
+            return false
         }
         await observe(outcome)
         planRunReads(after: outcome, readAt: readAt)
+        if case .ok = outcome { return true }
+        return false
     }
 
     /// One ChargePoint call made for `actionRequest`, as its step: "map host · user status · 200 ·
@@ -494,4 +521,11 @@ extension AccountRuntime {
     func setActionSendHook(_ hook: (@Sendable () async -> Void)?) {
         actionSendHook = hook
     }
+}
+
+/// A failed re-read after a confirmed owner command (0.3.14): tried again this often, until it
+/// reads or this long has passed.
+enum ReReadRetry {
+    static let every: TimeInterval = 5
+    static let giveUpAfter: TimeInterval = 120
 }
