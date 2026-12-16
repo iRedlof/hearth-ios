@@ -110,7 +110,11 @@ The checks, in order (a failure skips the rest except 10 and 11):
 9. leave and clean: watch-only off (confirmed), leave, watch-only on, and the run ends (else
    ATTENTION);
 10. no test email, HA token or probe install id in the sandbox add-on log;
-11. production untouched: its `signInsThisHour` is the same before and after.
+11. production untouched: no production sign-in during the run.
+    - It fails when production's sign-ins today (logins + failed) rose, or its rolling
+      `signInsThisHour` rose.
+    - The hourly count may fall, when an old sign-in leaves the hour.
+    - A run across production's midnight fails safe: run it again.
 
 Exit codes: 0 passed, 1 a check failed, 64 refused argument or instance, 65 not the sandbox, 69
 DataDome hold, 75 rate limit, hold or another run, 78 configuration.

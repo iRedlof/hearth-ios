@@ -17,6 +17,10 @@ script did and did not call. The scenario (--scenario) bends one behaviour:
   datadome         the sandbox reports a held ipHold
   datadome-midrun  the hold appears once watch-only is turned off
   prod-signin      production's signInsThisHour grows on every read
+  hour-ageout      production's signInsThisHour drops 1 -> 0 (an old sign-in leaves the rolling
+                   hour) while its sign-ins today stay the same: no sign-in happened
+  masked-signin    signInsThisHour stays 1 (one ages out, one new) but sign-ins today rise 1 -> 2
+  midnight         production's day rolls over: sign-ins today drop 3 -> 0
   join-fails       the join request finishes "failed"
   bound            the isolation probe's random install is answered 200 (not not-bound)
   not-test         the sandbox's one account has test false
@@ -129,6 +133,12 @@ class Brain:
         held = {"prod-held": stamp(timedelta(hours=1)), "prod-held-past": stamp(-timedelta(hours=1))}
         alert = "Sign-in blocked by DataDome" if self.scenario == "prod-alert" else None
         logins = 3 + (self.prod_snapshot_reads if self.scenario == "prod-0216-signin" else 0)
+        # The baseline reads admin/brain once; check 11 reads it again before its snapshot.
+        after_baseline = self.prod_reads >= 2
+        if self.scenario == "masked-signin":
+            logins = 2 if after_baseline else 1
+        elif self.scenario == "midnight":
+            logins = 0 if after_baseline else 3
         requests = [{"id": "r1", "at": stamp(-timedelta(hours=5)), "command": "signIn",
                      "outcome": "finished", "note": None, "steps": []}]
         ago = {"prod-note": timedelta(minutes=10), "prod-note-old": timedelta(hours=3)}.get(self.scenario)
@@ -332,6 +342,8 @@ def build_app(scenario: str, request_log: Path, nonce: str | None) -> web.Applic
             return web.json_response({"error": "brain error"}, status=502)
         brain.prod_reads += 1
         count = 2 + (brain.prod_reads if scenario == "prod-signin" else 0)
+        if scenario in ("hour-ageout", "masked-signin"):
+            count = 1 if (scenario == "masked-signin" or brain.prod_reads == 1) else 0
         reply = brain.brain("production")
         reply["version"] = "0.2.15"
         reply["ipHold"] = {"held": False, "until": None, "cause": None}

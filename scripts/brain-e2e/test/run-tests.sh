@@ -392,7 +392,24 @@ expect "the leak names the failed check" out_has "no-secrets-in-log"
 expect "the leak writes no record" no_record
 expect "the leak never prints the email" out_lacks "$FAKE_EMAIL"
 
-echo "- production's sign-in count must not change"
+echo "- production's rolling sign-in hour may drop, but no sign-in count may rise"
+start_fake hour-ageout
+run_e2e --write-record
+expect "an old sign-in leaving the hour (1 -> 0) passes" rc_is 0
+expect "it writes the record" [ -f "$CASE_DIR/releases/0.3.0.json" ]
+start_fake masked-signin
+run_e2e --write-record
+expect "a new sign-in hidden by an age-out (hour 1 -> 1, today 1 -> 2) fails" rc_is 1
+expect "it names production-untouched" out_has "FAIL  production-untouched"
+expect "it says production signed in" out_has "signed in during the run"
+expect "it writes no record" no_record
+start_fake midnight
+run_e2e --write-record
+expect "a run across production's midnight fails (safe)" rc_is 1
+expect "it says the day rolled over" out_has "day rolled over"
+expect "it writes no record" no_record
+
+echo "- production's sign-in count must not rise"
 start_fake prod-signin
 run_e2e --write-record
 expect "a production sign-in exits 1" rc_is 1
