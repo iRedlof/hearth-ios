@@ -78,7 +78,13 @@ struct CpConfirmSendingTests {
         let book = MemoryBook()
         try Self.answeredJoin(book)
         #expect(cpConfirmSendEnd(result: .done) == .done)
-        #expect(book.book.finish(.widget, token: Self.token, runId: "run-1", end: .done, now: Self.at(13)) == nil)
+        let kept = try #require(book.book.finish(.widget, token: Self.token, runId: "run-1", end: .done, now: Self.at(13)),
+                                "kept as done (0.3.12): it may say Finding your place…")
+        #expect(kept.sending?.doneAt == Self.at(13))
+        let requestId = try #require(kept.sending?.requestId)
+        #expect(cpPendingConfirmPhase(kept, feedback: nil, now: Self.at(14), readingAfter: requestId) == .finding)
+        #expect(book.book.shown(.widget, now: Self.at(14), readingAfter: requestId) != nil, "still the step while the brain reads")
+        #expect(book.book.shown(.widget, now: Self.at(14)) == nil, "then the card")
         #expect(book.records[.widget] == nil)
     }
 
@@ -359,13 +365,123 @@ struct CpConfirmSendTimelineTests {
         _ = book.book.answer(.widget, token: CpPendingConfirmTests.token, answer: .choose(.perform("join")), now: at(2))
         let record = try #require(book.records[.widget])
         let sending = try #require(record.sending)
-        #expect(cpConfirmSendRedrawDates(record, phase: .loading, now: at(3)) == [sending.deadline, record.expiresAt])
-        #expect(cpConfirmSendReloadBy(record, phase: .loading, now: at(3)) == at(3 + CpBrainCommandFeedback.recheckAfter))
+        #expect(cpConfirmSendRedrawDates(record, phase: .loading, now: at(3)) ==
+                [sending.startedAt.addingTimeInterval(cpConfirmConfirmingAfter),
+                 sending.startedAt.addingTimeInterval(cpConfirmElapsedAfter), sending.deadline, record.expiresAt],
+                "it says it is confirming, then how long, without waiting for a reload")
+        #expect(cpConfirmSendReloadBy(record, phase: .loading, now: at(3)) == sending.startedAt.addingTimeInterval(7),
+                "near the brain's usual finish")
+        #expect(cpConfirmSendReloadBy(record, phase: .loading, now: sending.startedAt.addingTimeInterval(6.5))
+                == sending.startedAt.addingTimeInterval(12), "then the next one")
         #expect(cpConfirmSendReloadBy(record, phase: .loading, now: sending.deadline.addingTimeInterval(-2))
                 == sending.deadline, "never past the deadline")
         #expect(cpConfirmSendReloadBy(record, phase: .failed("x"), now: at(3)) == nil)
         #expect(cpConfirmSendRedrawDates(record, phase: nil, now: at(3)).isEmpty)
         #expect(cpConfirmSendFreshSeconds <= 3, "the loading look is drawn without a read first")
+    }
+}
+
+@Suite("ChargePoint confirm step's loading look")
+struct CpConfirmLoadingLookTests {
+    private let start = Date(timeIntervalSince1970: 1_000_000)
+    private var sending: CpConfirmSending {
+        CpConfirmSending(answer: "join", requestIds: ["r1"], runId: "run", startedAt: start)
+    }
+
+    @Test func justSentItKeepsTheQuestionsLine() {
+        #expect(cpConfirmLoadingLine(sending, now: start.addingTimeInterval(0.4)) == .sent)
+    }
+
+    @Test func pastThreeSecondsItSaysItIsConfirmingWithChargePoint() {
+        #expect(cpConfirmLoadingLine(sending, now: start.addingTimeInterval(cpConfirmConfirmingAfter)) == .confirming)
+        #expect(cpConfirmLoadingLine(sending, now: start.addingTimeInterval(9.9)) == .confirming)
+    }
+
+    @Test func pastTenSecondsItAlsoShowsHowLongSinceTheTap() {
+        #expect(cpConfirmLoadingLine(sending, now: start.addingTimeInterval(cpConfirmElapsedAfter)) == .confirmingSince(start))
+        #expect(cpConfirmLoadingLine(sending, now: start.addingTimeInterval(40)) == .confirmingSince(start))
+    }
+
+    @Test func theThresholdsMatchTheOwnersBudget() {
+        #expect(cpConfirmConfirmingAfter == 3)
+        #expect(cpConfirmElapsedAfter == 10)
+        #expect(cpConfirmConfirmingLine == "Confirming with ChargePoint…")
+    }
+
+    @Test func theRingRunsOverTheWholeWait() {
+        #expect(cpConfirmLoadingRing(sending) == start...sending.deadline)
+        #expect(cpConfirmLoadingRing(until: sending.deadline) == start...sending.deadline)
+    }
+}
+
+@Suite("ChargePoint confirm step after the brain's done (brain 0.3.12)")
+struct CpConfirmFindingTests {
+    private let start = Date(timeIntervalSince1970: 2_000_000)
+    private var sending: CpConfirmSending {
+        CpConfirmSending(answer: "join", requestIds: ["r1"], runId: "run", startedAt: start)
+    }
+
+    @Test func doneWhileTheBrainStillReadsThePlaceIsFinding() {
+        let done = sending.done(at: start.addingTimeInterval(4))
+        #expect(cpConfirmSendPhase(done, feedback: nil, now: start.addingTimeInterval(5), readingAfter: "R1") == .finding)
+    }
+
+    @Test func onceTheBrainHasReadItIsDone() {
+        let done = sending.done(at: start.addingTimeInterval(4))
+        #expect(cpConfirmSendPhase(done, feedback: nil, now: start.addingTimeInterval(5), readingAfter: nil) == .done)
+        #expect(cpConfirmSendPhase(done, feedback: nil, now: start.addingTimeInterval(5), readingAfter: "other") == .done)
+    }
+
+    @Test func findingNeverOutlastsItsCap() {
+        let done = sending.done(at: start.addingTimeInterval(4))
+        let late = start.addingTimeInterval(4 + cpConfirmFindingFor)
+        #expect(cpConfirmSendPhase(done, feedback: nil, now: late, readingAfter: "r1") == .done)
+    }
+
+    @Test func theWordsSayWhatWentThrough() {
+        #expect(cpConfirmDoneTitle(.perform("join")) == "Joined")
+        #expect(cpConfirmDoneTitle(.setAuto(.join)) == "Joined · Auto on")
+        #expect(cpConfirmDoneTitle(.perform("leave")) == "Left the waitlist")
+        #expect(cpConfirmFindingLine(.perform("join")) == "Finding your place…")
+        #expect(cpConfirmFindingLine(.perform("leave")) == "Updating…")
+    }
+
+    @Test func theTimelineRedrawsTheCardAtTheCap() throws {
+        let done = sending.done(at: start.addingTimeInterval(4))
+        #expect(done.doneAt == start.addingTimeInterval(4))
+        #expect(cpConfirmFindingEnds(done) == start.addingTimeInterval(4 + cpConfirmFindingFor))
+    }
+
+    @Test func aCorrectionTurnsTheConfirmedStepIntoTheFailure() {
+        let done = sending.done(at: start.addingTimeInterval(4))
+        let note = "Join didn't take · Try again"
+        let mine = CpBrainCorrection(requestId: "R1", note: note)
+        #expect(cpConfirmSendPhase(done, feedback: nil, now: start.addingTimeInterval(6), readingAfter: nil,
+                                   corrected: mine) == .failed(note))
+        #expect(cpConfirmSendPhase(sending, feedback: nil, now: start.addingTimeInterval(6), readingAfter: "r1",
+                                   corrected: mine) == .failed(note), "even before this phone saw it done")
+        let other = CpBrainCorrection(requestId: "other", note: note)
+        #expect(cpConfirmSendPhase(done, feedback: nil, now: start.addingTimeInterval(6), corrected: other) == .done)
+    }
+
+    @Test func theSnapshotCarriesTheCorrection() {
+        let data = Data(#"{"corrected":{"id":"6c3e2f0a-1111-4222-8333-944455556666","note":"Join didn't take · Try again"}}"#.utf8)
+        #expect(CpBrainViewDecoder.corrected(data) == CpBrainCorrection(requestId: "6c3e2f0a-1111-4222-8333-944455556666",
+                                                                         note: "Join didn't take · Try again"))
+        #expect(CpBrainViewDecoder.corrected(Data(#"{"corrected":null}"#.utf8)) == nil)
+    }
+
+    @Test func theSnapshotNamesTheRequestBeingReadAfter() {
+        let data = Data(#"{"readingAfter":"6c3e2f0a-1111-4222-8333-944455556666"}"#.utf8)
+        #expect(CpBrainViewDecoder.readingAfter(data) == "6c3e2f0a-1111-4222-8333-944455556666")
+        #expect(CpBrainViewDecoder.readingAfter(Data(#"{"readingAfter":null}"#.utf8)) == nil)
+        #expect(CpBrainViewDecoder.readingAfter(Data("{}".utf8)) == nil)
+    }
+
+    @Test func theElapsedHintCountsFromTheTapPastTenSeconds() {
+        // The live runs closed before 10 s; the hint's own rule, at and past its moment.
+        #expect(cpConfirmLoadingLine(sending, now: start.addingTimeInterval(9.99)) == .confirming)
+        #expect(cpConfirmLoadingLine(sending, now: start.addingTimeInterval(10)) == .confirmingSince(start))
     }
 }
 

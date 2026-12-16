@@ -16,6 +16,8 @@ struct CpConfirmStepView: View {
     let step: CpPendingConfirm
     /// Nil while the step asks; else its choice's phase (`CpPendingConfirmStore.phase`).
     var phase: CpConfirmSendPhase? = nil
+    /// The entry's date: what a loading step's line says by then (`cpConfirmLoadingLine`).
+    var now: Date = .now
     @Environment(\.cardStyle) private var cardStyle
 
     private var look: BeaconLook { beaconLook(cardStyle) }
@@ -61,6 +63,7 @@ struct CpConfirmStepView: View {
         if case .failed? = phase, let sent = step.sentStep { return cpConfirmFailedTitle(sent) }
         if phase == .noAnswer { return cpConfirmNoAnswerTitle }
         if case .joinedWithoutAuto? = phase { return cpConfirmJoinedNoAutoTitle }
+        if phase == .finding, let sent = step.sentStep { return cpConfirmDoneTitle(sent) }
         if offStep { return cpConfirmJoinedNoAutoTitle }
         return step.content.title
     }
@@ -69,8 +72,21 @@ struct CpConfirmStepView: View {
         if case .failed(let line)? = phase { return line }
         if phase == .noAnswer { return cpConfirmNoAnswerLine }
         if case .joinedWithoutAuto(let why)? = phase { return why }
+        if phase == .finding, let sent = step.sentStep { return cpConfirmFindingLine(sent) }
         if offStep { return cpConfirmTurningAutoOnLine }
         return step.content.message
+    }
+
+    /// A loading step's line grows with the wait: the question, then "Confirming with ChargePoint…",
+    /// then the same with the time since the tap ticking (a system timer: it counts on a widget).
+    private var messageText: Text {
+        guard phase == .loading, !offStep, let sending = step.sending else { return Text(message) }
+        switch cpConfirmLoadingLine(sending, now: now) {
+        case .sent: return Text(message)
+        case .confirming: return Text(cpConfirmConfirmingLine)
+        case .confirmingSince(let since):
+            return Text("\(cpConfirmConfirmingLine) \(Text(since, style: .timer).monospacedDigit())")
+        }
     }
 
     /// A choice the step never offered is running (Turn Auto on, after the join went through).
@@ -87,7 +103,9 @@ struct CpConfirmStepView: View {
         }
     }
 
-    private var eyebrowText: String { phase == .loading ? cpConfirmWorkingEyebrow : step.content.eyebrow }
+    private var eyebrowText: String {
+        phase == .loading || phase == .finding ? cpConfirmWorkingEyebrow : step.content.eyebrow
+    }
 
     /// ChargePoint's mark and the sheet's small line ("ChargePoint · Amazon Day 1", "1 snooze left").
     private var eyebrow: some View {
@@ -107,7 +125,7 @@ struct CpConfirmStepView: View {
                 .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(Self.titleShrink)
                 .accessibilityAddTraits(.isHeader)
             if messageLines > 0 {
-                Text(message).font(HearthFont.footnote.font(scale: textScale))
+                messageText.font(HearthFont.footnote.font(scale: textScale))
                     .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity))
                     .lineLimit(messageLines).fixedSize(horizontal: false, vertical: true)
             }
@@ -117,8 +135,9 @@ struct CpConfirmStepView: View {
     /// Cancel / Not yet and a quiet choice plain, a choice in ChargePoint's orange, Leave and Stop in
     /// the alert colour (`CpConfirmStepKey`).
     @ViewBuilder private func key(_ button: CpPendingConfirmButton) -> some View {
-        let label = CpConfirmStepKey(button: button, spinner: isRunning(button))
-        if phase == .loading {
+        let label = CpConfirmStepKey(button: button, spinner: isRunning(button),
+                                     ring: isRunning(button) ? step.sending.map(cpConfirmLoadingRing) : nil)
+        if phase == .loading || phase == .finding {
             // Off while it runs (the key that sent it stays bright): a tap still reaches the step,
             // which answers busy and sends nothing, rather than falling through to the widget's
             // link and opening the app.
@@ -146,8 +165,10 @@ struct CpConfirmStepView: View {
         }
     }
 
+    /// The key that sent the choice, while it runs and while the brain reads its result: bright,
+    /// with the moving ring, so "Joined · Finding your place…" never sits still.
     private func isRunning(_ button: CpPendingConfirmButton) -> Bool {
-        phase == .loading && step.sentStep.map { button.answer == .choose($0) } == true
+        (phase == .loading || phase == .finding) && step.sentStep.map { button.answer == .choose($0) } == true
     }
 
     private static let offOpacity: CGFloat = 0.4
@@ -165,15 +186,17 @@ struct CpConfirmStepKey: View {
     let button: CpPendingConfirmButton
     /// Its command is running: a spinner before "Joining…".
     var spinner = false
+    /// The spinner as a ring over the wait (`cpConfirmLoadingRing`), so it moves on a widget.
+    var ring: ClosedRange<Date>? = nil
     @Environment(\.cardStyle) private var cardStyle
 
     var body: some View {
         if button.destructive {
             BeaconPanelKey(title: button.title, style: .plain, wraps: wraps, tint: Color(argb: beaconLook(cardStyle).alert),
-                           spinner: spinner)
+                           spinner: spinner, ring: ring)
         } else {
             BeaconPanelKey(title: button.title, style: button.isPrimary ? .tone(.orange) : .plain, wraps: wraps,
-                           spinner: spinner)
+                           spinner: spinner, ring: ring)
         }
     }
 

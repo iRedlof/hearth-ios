@@ -137,7 +137,12 @@ enum CpBrainCommands {
 
     /// A brain answer in hand: the showing command takes the outcome its `requests` row gives.
     static func settle(with data: Data) {
+        let before = latestFeedback()
         record("settle") { try $0.reconcile(with: data, at: Date()) }
+        let after = latestFeedback()
+        if let before, before != after {
+            logger.notice("brain read settled the last command: \(after?.done == true ? "done" : after?.failure != nil ? "failed" : "running", privacy: .public)")
+        }
     }
 
     private static func refreshAfterCommand() async {

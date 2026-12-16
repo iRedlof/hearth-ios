@@ -29,6 +29,9 @@ struct BeaconPanelKey: View {
     var tint: Color? = nil
     /// A spinner before the label: the key's command is running ("Joining…"). It gives way first.
     var spinner = false
+    /// The spinner as a ring filling over this wait instead. WidgetKit draws a plain spinner still;
+    /// a timer-driven ring is animated by the system in widgets and Live Activities alike.
+    var ring: ClosedRange<Date>? = nil
     @Environment(\.cardStyle) private var cardStyle
     @Environment(\.cardTextScale) private var textScale
 
@@ -71,7 +74,7 @@ struct BeaconPanelKey: View {
         if spinner {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: PanelMetrics.keyIconGap) {
-                    ProgressView().controlSize(.mini).tint(ink)
+                    working
                     label.lineLimit(1).fixedSize()
                 }
                 label.lineLimit(1).fixedSize()
@@ -93,6 +96,19 @@ struct BeaconPanelKey: View {
             }
         }
     }
+
+    @ViewBuilder private var working: some View {
+        if let ring {
+            ProgressView(timerInterval: ring, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+                .progressViewStyle(.circular).tint(ink)
+                .frame(width: Self.ringSize, height: Self.ringSize)
+                .accessibilityHidden(true)
+        } else {
+            ProgressView().controlSize(.mini).tint(ink)
+        }
+    }
+
+    private static let ringSize: CGFloat = 13
 
     private var last: some View {
         label.multilineTextAlignment(.center)

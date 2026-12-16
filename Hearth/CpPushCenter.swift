@@ -56,7 +56,7 @@ enum CpPushCenter {
         guard CpLiveActivityController.enabledHere else { return }
         if CpBrainModeCache.runsChargePoint { begin() }
         Task {
-            await registrar.setWidgetToken(CpWidgetPushStore.token)
+            await registrar.setWidgetToken(await CpWidgetPushStore.registrableToken())
             await registrar.nudge()
         }
     }
