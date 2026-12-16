@@ -487,6 +487,32 @@ import Testing
 
     // MARK: - Watch-only (the runtime gate)
 
+    /// `joinAuto` (0.3.11) under watch-only: refused with the join's note, before boot and after it,
+    /// with no ChargePoint call at all and no run (so no Auto) started.
+    @Test func watchOnlyRefusesJoinAutoWithNoCall() async throws {
+        let h = try await RuntimeHarness.make()
+        defer { h.cleanup() }
+        h.stub.confirmActions()
+        let early = try await run(h, .joinAuto)
+        #expect(early.outcome == "failed")
+        #expect(early.note == "Watch-only is on; nothing was sent to ChargePoint")
+        #expect(h.stub.requests.isEmpty, "before boot: nothing at all")
+
+        await h.runtime.tick()
+        var settings = await h.runtime.settings
+        settings.location = Self.location
+        try await h.runtime.saveSettings(settings)
+        #expect(await h.runtime.settings.watchOnly, "on by default")
+        h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        let before = h.stub.requests.count
+        let row = try await run(h, .joinAuto)
+        #expect(row.outcome == "failed")
+        #expect(row.note == "Watch-only is on; nothing was sent to ChargePoint")
+        #expect(h.stub.requests.count == before, "no ChargePoint call")
+        #expect(h.stub.actionRequests.isEmpty)
+        #expect(await h.runtime.runRecord == nil, "no run, so no Auto")
+    }
+
     @Test func watchOnlyOnMeansNoActionCall() async throws {
         let h = try await RuntimeHarness.make()
         defer { h.cleanup() }
@@ -606,7 +632,10 @@ import Testing
                                    stopTarget: kind == .stop ? StopTarget(sessionId: PhoneStub.sessionId) : nil)
         #expect(try await h.runtime.acceptCommand(command), sourceLocation: sourceLocation)
         await h.runtime.runCommand(command)
-        let rows = try await h.store.requests(filter: "all", limit: 50)
+        // Every row of a test shares the manual clock's one time, so the log's newest-first order is
+        // by id among them: past 50 rows the newest may fall outside a page of 50 (9 acting kinds ×
+        // 6 passes is 54 in `watchOnlyOnMeansNoActionCall`). The row is looked for among all of them.
+        let rows = try await h.store.requests(filter: "all", limit: 500)
         return try #require(rows.first { $0.id == command.requestId }, sourceLocation: sourceLocation)
     }
 }
