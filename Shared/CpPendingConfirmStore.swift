@@ -40,13 +40,14 @@ enum CpPendingConfirmStore {
     static func shown(_ surface: CpConfirmSurface, now: Date = .now, offered: Set<String>? = nil,
                       shownOrigin: String? = nil) -> CpPendingConfirm? {
         book.shown(surface, now: now, offered: offered, shownOrigin: shownOrigin, feedback: CpBrainCommands.latestFeedback(),
-                   readingAfter: CpBrainViewCache.current()?.readingAfter)
+                   readingAfter: CpBrainViewCache.current()?.readingAfter, corrected: CpBrainViewCache.current()?.corrected)
     }
 
     /// What a sending step draws now (`cpConfirmSendPhase`); nil while it asks.
     static func phase(_ record: CpPendingConfirm, now: Date = .now) -> CpConfirmSendPhase? {
         cpPendingConfirmPhase(record, feedback: CpBrainCommands.latestFeedback(), now: now,
-                              readingAfter: CpBrainViewCache.current()?.readingAfter)
+                              readingAfter: CpBrainViewCache.current()?.readingAfter,
+                              corrected: CpBrainViewCache.current()?.corrected)
     }
 
     /// Run `runId`'s own end (`cpConfirmSendEnd(result:)`): done closes the step, a failure stays on

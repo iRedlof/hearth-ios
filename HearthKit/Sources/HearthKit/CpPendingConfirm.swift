@@ -257,9 +257,10 @@ public struct CpPendingConfirmBook: Sendable {
     /// choice Hearth Brain confirmed (`feedback`) is closed.
     public func shown(_ surface: CpConfirmSurface, now: Date, offered: Set<String>? = nil,
                       shownOrigin: String? = nil, feedback: CpBrainCommandFeedback? = nil,
-                      readingAfter: String? = nil) -> CpPendingConfirm? {
+                      readingAfter: String? = nil, corrected: CpBrainCorrection? = nil) -> CpPendingConfirm? {
         guard let record = load(surface) else { return nil }
-        if cpPendingConfirmPhase(record, feedback: feedback, now: now, readingAfter: readingAfter) == .done {
+        if cpPendingConfirmPhase(record, feedback: feedback, now: now, readingAfter: readingAfter,
+                                 corrected: corrected) == .done {
             clear(surface)
             return nil
         }
@@ -325,8 +326,10 @@ public struct CpPendingConfirmBook: Sendable {
 
 /// What a step looks like now: asking (`nil` phase), or its choice running, failed or confirmed.
 public func cpPendingConfirmPhase(_ record: CpPendingConfirm, feedback: CpBrainCommandFeedback?,
-                                  now: Date, readingAfter: String? = nil) -> CpConfirmSendPhase? {
-    record.sending.map { cpConfirmSendPhase($0, feedback: feedback, now: now, readingAfter: readingAfter) }
+                                  now: Date, readingAfter: String? = nil,
+                                  corrected: CpBrainCorrection? = nil) -> CpConfirmSendPhase? {
+    record.sending.map { cpConfirmSendPhase($0, feedback: feedback, now: now, readingAfter: readingAfter,
+                                            corrected: corrected) }
 }
 
 /// A sending step's buttons: while it runs, the choice it sent reading its running word (and

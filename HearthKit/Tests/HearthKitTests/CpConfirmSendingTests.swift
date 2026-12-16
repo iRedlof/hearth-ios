@@ -452,6 +452,25 @@ struct CpConfirmFindingTests {
         #expect(cpConfirmFindingEnds(done) == start.addingTimeInterval(4 + cpConfirmFindingFor))
     }
 
+    @Test func aCorrectionTurnsTheConfirmedStepIntoTheFailure() {
+        let done = sending.done(at: start.addingTimeInterval(4))
+        let note = "Join didn't take · Try again"
+        let mine = CpBrainCorrection(requestId: "R1", note: note)
+        #expect(cpConfirmSendPhase(done, feedback: nil, now: start.addingTimeInterval(6), readingAfter: nil,
+                                   corrected: mine) == .failed(note))
+        #expect(cpConfirmSendPhase(sending, feedback: nil, now: start.addingTimeInterval(6), readingAfter: "r1",
+                                   corrected: mine) == .failed(note), "even before this phone saw it done")
+        let other = CpBrainCorrection(requestId: "other", note: note)
+        #expect(cpConfirmSendPhase(done, feedback: nil, now: start.addingTimeInterval(6), corrected: other) == .done)
+    }
+
+    @Test func theSnapshotCarriesTheCorrection() {
+        let data = Data(#"{"corrected":{"id":"6c3e2f0a-1111-4222-8333-944455556666","note":"Join didn't take · Try again"}}"#.utf8)
+        #expect(CpBrainViewDecoder.corrected(data) == CpBrainCorrection(requestId: "6c3e2f0a-1111-4222-8333-944455556666",
+                                                                         note: "Join didn't take · Try again"))
+        #expect(CpBrainViewDecoder.corrected(Data(#"{"corrected":null}"#.utf8)) == nil)
+    }
+
     @Test func theSnapshotNamesTheRequestBeingReadAfter() {
         let data = Data(#"{"readingAfter":"6c3e2f0a-1111-4222-8333-944455556666"}"#.utf8)
         #expect(CpBrainViewDecoder.readingAfter(data) == "6c3e2f0a-1111-4222-8333-944455556666")

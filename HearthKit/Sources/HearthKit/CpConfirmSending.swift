@@ -126,7 +126,11 @@ public func cpConfirmFindingLine(_ step: CpConfirmStep) -> String {
 /// failure (this run's, or the brain's row) is shown. A timeout is never a failure: still loading
 /// until the deadline, then no answer.
 public func cpConfirmSendPhase(_ sending: CpConfirmSending, feedback: CpBrainCommandFeedback?, now: Date,
-                               readingAfter: String? = nil) -> CpConfirmSendPhase {
+                               readingAfter: String? = nil, corrected: CpBrainCorrection? = nil) -> CpConfirmSendPhase {
+    // The brain's re-read did not bear its "done" out (brain 0.3.12, `corrected`): the failure, with Try again.
+    if let corrected, corrected.requestId.lowercased() == sending.requestId.lowercased() {
+        return .failed(corrected.note)
+    }
     let mine = feedback.flatMap { $0.requestId.lowercased() == sending.requestId.lowercased() ? $0 : nil }
     if sending.doneAt != nil || mine?.done == true {
         let doneAt = sending.doneAt ?? mine?.endedAt ?? now
@@ -326,3 +330,12 @@ public let cpConfirmSendRecheckAfter: [TimeInterval] = [7, 12, 20, 30, 45]
 /// answered: the read can only slow the loading look down); an older one reads the brain, which
 /// settles its feedback, before it is drawn.
 public let cpConfirmSendFreshSeconds: TimeInterval = 3
+
+/// The snapshot's `corrected` (brain 0.3.12): a request ChargePoint confirmed whose re-read did not
+/// show it, and what to tell the owner ("Join didn't take · Try again").
+public struct CpBrainCorrection: Codable, Sendable, Equatable {
+    public let requestId: String
+    public let note: String
+
+    public init(requestId: String, note: String) { self.requestId = requestId; self.note = note }
+}
