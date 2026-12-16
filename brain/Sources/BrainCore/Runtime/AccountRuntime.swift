@@ -170,6 +170,18 @@ public actor AccountRuntime {
     var actionRequest: UUID?
     /// Test seam: awaited right before an action call's last watch-only check and its send.
     var actionSendHook: (@Sendable () async -> Void)?
+    /// An owner command's re-read is owed until its row is done (`runCommandOnLane`): set while
+    /// the command runs, so `attempt` leaves the re-read to after the row instead of before it.
+    var deferReRead = false
+    var reReadOwed = false
+    /// The request whose post-command re-read is running (the snapshot's `readingAfter`): its row
+    /// is done, the view is not yet read again. The phone says "Joined · finding your place…".
+    var readingAfter: UUID?
+    /// An owner command ChargePoint confirmed but its re-read did not bear out (a join still not in
+    /// line, a leave still in it, an offer unchanged): the snapshot's `corrected`, and the alert.
+    var correction: BrainCorrection?
+    /// Test seam: called with the request id once its row is done, before the re-read.
+    var afterFinishHook: (@Sendable (UUID) async -> Void)?
     /// Whether the running action's own call may have reached ChargePoint: it left the brain and
     /// was not refused with a 401 (a 401 means nothing happened).
     var actionCallSent = false

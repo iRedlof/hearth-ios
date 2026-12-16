@@ -64,28 +64,98 @@ extension AccountRuntime {
             // The location a join is sent for: its run starts only while it is still the saved one.
             let location = settings.location
             stopAck = nil
+            // 0.3.12: the re-read after ChargePoint's answer comes after the row (`deferReRead`).
+            deferReRead = true
             var outcome = BrainCommandKind.auto.contains(command.kind) ? await setAuto(command) : await perform(command)
+            deferReRead = false
             if command.kind == .stop, case .finished = outcome, let ack = stopAck {
                 stopAck = nil
+                await reReadIfOwed()
                 return ack
             }
             // Join + Auto: the run the join starts is armed before the row ends, in this one act.
             if command.kind == .joinAuto { outcome = await joinThenAuto(command, outcome, location: location) }
-            await finishRequest(command.requestId, outcome)
+            // What the owner is told and the run it starts or ends come first, so the snapshot the
+            // result push leads to already shows them; the re-read only adds the place.
+            correction = nil
+            let reReading = reReadOwed
+            let preflight = actionPreflight
             await tellOutcome(command, outcome)
-            if command.kind != .joinAuto { await followCommand(command, outcome, location: location) }
+            // An accept's or snooze's answer is recorded on what its re-read shows, as before
+            // (Auto reads the two together); every other follow-up (a run started or ended) first.
+            let followsReRead = [.accept, .snooze].contains(command.kind)
+            if command.kind != .joinAuto, !followsReRead { await followCommand(command, outcome, location: location) }
+            if reReading { readingAfter = command.requestId }
+            await finishRequest(command.requestId, outcome)
+            await commandEnded(command, outcome, reReading: reReading, preflight: preflight,
+                               then: followsReRead ? { await self.followCommand(command, outcome, location: location) } : nil)
             ownerCommandDone(command)
-            await pushRunState()
-            await pushWidgetsIfChanged()
+            await pushRunState(force: command.source == .iphone)
+            await pushWidgetsIfChanged(urgent: true)
             return nil
         }
         if let ack {
             let outcome = await awaitStopAck(ack, requestId: command.requestId)
-            await finishRequest(command.requestId, outcome)
             await tellOutcome(command, outcome)
+            await finishRequest(command.requestId, outcome)
             ownerCommandDone(command)
+            // Its end reaches the phone's widget like any command's.
+            if command.source == .iphone { await pushes.enqueueWidgets(urgent: true) }
         }
         wakeEarly()
+    }
+
+    /// A command's row is done: the phone hears it at once (its widget; a failure too), queued for
+    /// the push loop, which sends it while the account gate is held only by the re-read. Then the
+    /// owed re-read runs, the snapshot naming the request meanwhile (`readingAfter`); a confirmed
+    /// action it does not bear out is corrected; and the widget hears the place it read.
+    private func commandEnded(_ command: BrainCommand, _ outcome: RequestOutcome, reReading: Bool,
+                              preflight: CpObservedIdentity?, then follow: (() async -> Void)?) async {
+        let phone = command.source == .iphone
+        if phone { await pushes.enqueueWidgets(urgent: true) }
+        await afterFinishHook?(command.requestId)
+        let readAt = clock.now()
+        await reReadIfOwed()
+        await follow?()
+        guard reReading else { return }
+        if case .finished = outcome { await correctIfNotTaken(command, preflight: preflight, readAt: readAt) }
+        // An accept's words name the hold the re-read found ("plug in by …").
+        if command.kind == .accept, correction == nil { await tellOutcome(command, outcome) }
+        if phone {
+            if let view = phoneView(at: clock.now()) { widgetMoment = WidgetMoment(view) }
+            await pushes.enqueueWidgets(urgent: true)
+        }
+    }
+
+    /// The re-read after a confirmed action, taken at or after `readAt`, against what the action
+    /// should have left: a join in line, a leave out of it, an accepted or snoozed offer gone.
+    /// A re-read that failed proves nothing and corrects nothing.
+    private func correctIfNotTaken(_ command: BrainCommand, preflight: CpObservedIdentity?, readAt: Date) async {
+        guard let action = command.kind.action, let read = auto.lastIdentityAt, read >= readAt,
+              let identity = auto.lastIdentity else { return }
+        let took: Bool = switch action {
+        case .join: identity.queued
+        case .leave: !identity.queued
+        case .accept, .snooze:
+            preflight.map { identity.sameTargetKey != $0.sameTargetKey || identity.phase != $0.phase } ?? true
+        default: true
+        }
+        guard !took else { return }
+        let note = ActionNotes.didntTake(action)
+        correction = BrainCorrection(requestId: command.requestId, note: note, at: clock.now())
+        actionAlert = note
+        await log.warning("\(command.kind.rawValue) \(command.requestId.uuidString.lowercased()): ChargePoint said yes, "
+            + "but the re-read does not show it; the owner is told to try again")
+        // A join that didn't take leaves no run, nor the Auto a joinAuto armed on it.
+        if action == .join, runRecord != nil { await finishRun("the join didn't take") }
+    }
+
+    /// The owed re-read (`reReadOwed`), then nothing pending.
+    func reReadIfOwed() async {
+        guard reReadOwed else { return }
+        reReadOwed = false
+        await reReadAfterAction()
+        readingAfter = nil
     }
 
     /// Ends a request's row: a Finished / Failed step carrying the note, then its outcome.
@@ -214,7 +284,7 @@ extension AccountRuntime {
                     return .failed(ActionNotes.signInFailed)
                 }
             }
-            await reReadAfterAction()
+            if deferReRead { reReadOwed = true } else { await reReadAfterAction() }
             switch verdict {
             case .confirmed: return .finished(ActionNotes.done(action, minutes: command.minutes))
             case .refused(let note): return .failed(note)
@@ -409,6 +479,11 @@ extension AccountRuntime {
         await record(.requestStep(id: id, label: "ChargePoint call",
                                   detail: cpCallDetail(host: host, name: name, code: code, ms: ms), tone: tone),
                      at: clock.now())
+    }
+
+    /// Test seam (see `afterFinishHook`).
+    func setAfterFinishHook(_ hook: (@Sendable (UUID) async -> Void)?) {
+        afterFinishHook = hook
     }
 
     /// Test seam (see `actionSendHook`).

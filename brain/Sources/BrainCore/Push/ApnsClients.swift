@@ -25,6 +25,11 @@ public enum PushPolicy {
     static let tokenWindow: TimeInterval = 60
     /// After a 429 the token gets nothing for this long.
     static let holdAfterTooMany: TimeInterval = 60
+    /// A widget push that is not a command's result or an offer waits this long after the phone's
+    /// last widget push: WidgetKit rations push reloads (the Simulator's chronod logged "Reduced
+    /// budget for com.rohit.hearth.widgets to: 8", 2026-12-15), so a burst becomes one push and the
+    /// pushes the owner waits on (a tap's result, an offer) are never the ones rationed.
+    static let widgetGap: TimeInterval = 20
 
     /// When a push is no use any more: a Live Activity update is soon stale, an alert lasts longer.
     static let liveExpiry: TimeInterval = 5 * 60

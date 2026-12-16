@@ -65,15 +65,23 @@ extension AccountRuntime {
     }
 
     /// After each reading and each command: a widget push to the account's phones when the
-    /// moment changed. The first view after a start only sets the baseline (the phones' widgets
-    /// read the brain on their own timeline), so a restart pushes nothing.
-    func pushWidgetsIfChanged() async {
+    /// moment changed. The first view after a start pushes once, unhurried (0.3.12): a delayed
+    /// push the restart lost is made good.
+    /// `urgent`: a command's result. A new offer is always urgent; any other change waits out
+    /// `PushPolicy.widgetGap` after the phone's last widget push (`PushCenter.enqueueWidgets`).
+    func pushWidgetsIfChanged(urgent: Bool = false) async {
         guard let view = phoneView(at: clock.now()) else { return }
         let moment = WidgetMoment(view)
         let previous = widgetMoment
         widgetMoment = moment
-        guard let previous, previous != moment else { return }
-        let phones = await pushes.enqueueWidgets()
+        guard let previous else {
+            // The first view after a start: once, unhurried, so a push a restart lost is made good.
+            await pushes.enqueueWidgets(urgent: false)
+            return
+        }
+        guard previous != moment else { return }
+        let offer = moment.offer != nil && moment.offer != previous.offer
+        let phones = await pushes.enqueueWidgets(urgent: urgent || offer)
         if phones > 0 { await log.debug("Widget push queued for \(phones) phone(s): the ChargePoint view changed") }
     }
 }
