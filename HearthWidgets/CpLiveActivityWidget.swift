@@ -36,6 +36,10 @@ struct CpLiveActivityWidget: Widget {
     /// its time with no update and the app suspended; a working step instead draws no answer, with
     /// Try again and Cancel (`cpLiveDrawn`).
     private static func drawn(_ context: ActivityViewContext<CpLiveActivityAttributes>) -> CpLiveContent {
-        cpLiveDrawn(context.state, stale: context.isStale)
+        // The step record's running choice: a confirm step whose working step could not be written
+        // still draws working (then no answer), never the live keys.
+        let record = CpPendingConfirmStore.load(.liveActivity)
+        let sending = record?.sending.map { (token: record?.token ?? "", answer: $0.answer) }
+        return cpLiveDrawn(context.state, stale: context.isStale, sending: sending)
     }
 }

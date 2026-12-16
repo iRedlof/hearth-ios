@@ -185,6 +185,12 @@ public func cpPendingConfirmAnswer(_ record: CpPendingConfirm?, surface: CpConfi
         switch phase {
         case .loading: return .busy
         case .done: return .expired
+        case .joinedWithoutAuto:
+            // Joined: Turn Auto on acts on the run the join started, a new request; the card now
+            // shows that run, so it is not checked against the target the join was drawn with.
+            if answer == .cancel { return .cancelled }
+            guard answer == .choose(.setAuto(.resume)) else { return .notCurrent }
+            return .send(.setAuto(.resume), origin: shownOrigin ?? record.origin)
         case .failed, .noAnswer:
             if answer == .cancel { return .cancelled }
             guard answer.wire == sending.answer, case .choose(let step) = answer else { return .notCurrent }
@@ -326,10 +332,19 @@ public func cpPendingConfirmSendingButtons(_ record: CpPendingConfirm, phase: Cp
     let choice = record.content.choices.first { $0.step == step }
     switch phase {
     case .loading:
-        return cpPendingConfirmButtons(record.content).map {
+        let keys = cpPendingConfirmButtons(record.content)
+        // A choice the step never offered (Turn Auto on): its running word alone.
+        guard keys.contains(where: { $0.answer == sent }) else {
+            return [CpPendingConfirmButton(title: cpConfirmWorkingLabel(step), answer: sent, destructive: false, quiet: false)]
+        }
+        return keys.map {
             $0.answer == sent ? CpPendingConfirmButton(title: cpConfirmWorkingLabel(step), answer: $0.answer,
                                                        destructive: $0.destructive, quiet: $0.quiet) : $0
         }
+    case .joinedWithoutAuto:
+        return [CpPendingConfirmButton(title: cpConfirmTurnAutoOnTitle, answer: .choose(.setAuto(.resume)),
+                                       destructive: false, quiet: false),
+                CpPendingConfirmButton(title: "Cancel", answer: .cancel, destructive: false, quiet: false)]
     case .failed, .noAnswer, .done:
         return [CpPendingConfirmButton(title: cpConfirmTryAgainTitle, answer: sent,
                                        destructive: choice?.destructive ?? false, quiet: false),

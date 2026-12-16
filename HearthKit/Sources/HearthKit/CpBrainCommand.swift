@@ -130,7 +130,13 @@ public enum CpBrainCommandText {
     static let refusalWords: [String: String] = [
         "watch-only": watchOnly, "no-location": noLocation, "not-signed-in": CpBrainText.brainSignedOut,
         "paused": HaBrainText.paused, "not-bound": HaBrainText.notBound,
+        CP_REQUEST_ID_REUSED: requestIdReused,
     ]
+
+    /// The brain refused a request id already used by another command (0.3.11).
+    public static let requestIdReused = "This was already sent as another command · Cancel and start again"
+    /// Join + Auto's Auto refused with no reason given.
+    public static let autoNotStartedLine = "Auto didn't go on"
 
     /// Home Assistant's lines for a phone-route call that can never succeed as it stands: final,
     /// shown as they are, never waited on.

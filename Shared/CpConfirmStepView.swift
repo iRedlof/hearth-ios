@@ -60,19 +60,29 @@ struct CpConfirmStepView: View {
     private var title: String {
         if case .failed? = phase, let sent = step.sentStep { return cpConfirmFailedTitle(sent) }
         if phase == .noAnswer { return cpConfirmNoAnswerTitle }
+        if case .joinedWithoutAuto? = phase { return cpConfirmJoinedNoAutoTitle }
+        if offStep { return cpConfirmJoinedNoAutoTitle }
         return step.content.title
     }
 
     private var message: String {
         if case .failed(let line)? = phase { return line }
         if phase == .noAnswer { return cpConfirmNoAnswerLine }
+        if case .joinedWithoutAuto(let why)? = phase { return why }
+        if offStep { return cpConfirmTurningAutoOnLine }
         return step.content.message
+    }
+
+    /// A choice the step never offered is running (Turn Auto on, after the join went through).
+    private var offStep: Bool {
+        guard phase == .loading, let sent = step.sentStep else { return false }
+        return !step.content.choices.contains { $0.step == sent }
     }
 
     /// Whether the step's choice may be tried again here: failed, or no answer.
     private var settledBadly: Bool {
         switch phase {
-        case .failed?, .noAnswer?: true
+        case .failed?, .noAnswer?, .joinedWithoutAuto?: true
         default: false
         }
     }

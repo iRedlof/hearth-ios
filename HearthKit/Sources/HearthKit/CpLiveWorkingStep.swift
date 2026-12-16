@@ -104,15 +104,28 @@ public func cpLiveFailedContent(shown: CpLiveContent, answer: String, token: Str
 /// What the activity draws (`CpLiveActivityWidget`): its content, or, once stale (a step's time ran
 /// out, or the brain's state is old), the content without its step, except that a working step
 /// draws as no answer with Try again and Cancel. A command that was never acknowledged never ends
-/// on the keys it was tapped from.
-public func cpLiveDrawn(_ content: CpLiveContent, stale: Bool) -> CpLiveContent {
-    guard stale else { return content }
-    guard let kind = content.pendingStep?.kind, kind.hasPrefix(cpLiveWorkingKindPrefix),
-          let token = content.pendingStep?.token else { return content.withoutStep }
-    var drawn = content
-    drawn.pendingStep = CpLiveStep(kind: cpLiveNoAnswerKindPrefix + kind.dropFirst(cpLiveWorkingKindPrefix.count),
-                                   token: token)
-    return drawn
+/// on the keys it was tapped from. `sending`: the step record's running choice (its token and
+/// answer wire), read from the App Group; a confirm step whose choice is running (its working step
+/// could not be written) draws as that working step, or, stale, no answer: never the live keys.
+public func cpLiveDrawn(_ content: CpLiveContent, stale: Bool,
+                        sending: (token: String, answer: String)? = nil) -> CpLiveContent {
+    var shown = content
+    if let sending, let step = content.pendingStep, step.token == sending.token,
+       !step.kind.hasPrefix(cpLiveWorkingKindPrefix), !step.kind.hasPrefix(cpLiveFailedKindPrefix),
+       !step.kind.hasPrefix(cpLiveNoAnswerKindPrefix) {
+        shown.pendingStep = cpLiveWorkingStep(answer: sending.answer, token: sending.token)
+    }
+    guard stale else { return shown }
+    guard let step = shown.pendingStep else { return shown }
+    if step.kind.hasPrefix(cpLiveNoAnswerKindPrefix) { return shown }
+    guard step.kind.hasPrefix(cpLiveWorkingKindPrefix) else { return shown.withoutStep }
+    shown.pendingStep = cpLiveNoAnswerStep(step)
+    return shown
+}
+
+/// A working step's no-answer step: the same choice and token.
+func cpLiveNoAnswerStep(_ working: CpLiveStep) -> CpLiveStep {
+    CpLiveStep(kind: cpLiveNoAnswerKindPrefix + working.kind.dropFirst(cpLiveWorkingKindPrefix.count), token: working.token)
 }
 
 /// What a refresh of the same brain state sends over a shown working or failed step: the step
@@ -122,15 +135,35 @@ public func cpLiveDrawn(_ content: CpLiveContent, stale: Bool) -> CpLiveContent 
 /// "Accepting…" back to the keys too soon, nor a failure away before it has been seen.
 public func cpLiveKeepingWorking(_ content: CpLiveContent, over shown: CpLiveContent, running: Bool,
                                  now: Date) -> CpLiveContent {
-    guard content.pendingStep == nil, let step = shown.pendingStep, let until = shown.stepUntil, until > now,
+    guard content.pendingStep == nil, let step = shown.pendingStep,
           content.updatedAt == shown.updatedAt, content.origin == shown.origin else { return content }
-    let choice: CpConfirmStep?
-    if running, let working = cpLiveStepChoice(shown, prefix: cpLiveWorkingKindPrefix) {
-        choice = working
+    let kept: CpLiveContent
+    if let unanswered = cpLiveStepChoice(shown, prefix: cpLiveNoAnswerKindPrefix) {
+        // No answer stays until the brain's state changes or the owner cancels (no time of its own).
+        guard cpLiveHasKey(content, for: unanswered) else { return content }
+        kept = cpLivePersisting(content, step)
+    } else if let working = cpLiveStepChoice(shown, prefix: cpLiveWorkingKindPrefix), running {
+        guard cpLiveHasKey(content, for: working) else { return content }
+        if let until = shown.stepUntil, until > now { return content.showing(step, until: until) }
+        // Past its deadline with no answer: kept as no answer, never the keys it was tapped from.
+        kept = cpLivePersisting(content, cpLiveNoAnswerStep(step))
+    } else if let failed = cpLiveStepChoice(shown, prefix: cpLiveFailedKindPrefix), let until = shown.stepUntil,
+              until > now, cpLiveHasKey(content, for: failed) {
+        kept = content.showing(step, until: until)
     } else {
-        choice = cpLiveStepChoice(shown, prefix: cpLiveFailedKindPrefix)
+        return content
     }
-    guard let command = choice.flatMap(cpLiveKeyCommand),
-          content.keys.contains(where: { $0.command == command }) else { return content }
-    return content.showing(step, until: until)
+    return kept
+}
+
+private func cpLiveHasKey(_ content: CpLiveContent, for step: CpConfirmStep) -> Bool {
+    guard let command = cpLiveKeyCommand(step) else { return false }
+    return content.keys.contains { $0.command == command }
+}
+
+/// `content` with `step` and no time of its own (it never makes the activity stale).
+private func cpLivePersisting(_ content: CpLiveContent, _ step: CpLiveStep) -> CpLiveContent {
+    var next = content.withoutStep
+    next.pendingStep = step
+    return next
 }

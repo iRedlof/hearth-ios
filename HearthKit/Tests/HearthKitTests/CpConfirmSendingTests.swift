@@ -263,6 +263,55 @@ struct CpConfirmSendingTests {
         #expect(cpPendingConfirmSendingButtons(record, phase: .loading).first?.title == "Joining…")
     }
 
+    // MARK: Round 3
+
+    @Test func joinAndAutosPlanIsTheTapsWhateverTheBrainSaysLater() {
+        #expect(cpConfirmJoinAuto(.setAuto(.join), requestIds: ["a"]), "one id: joinAuto")
+        #expect(!cpConfirmJoinAuto(.setAuto(.join), requestIds: ["a", "b"]), "two ids: join then autoOn")
+        #expect(!cpConfirmJoinAuto(.perform("join"), requestIds: ["a"]))
+        #expect(CpBrainCommandText.line(for: .refused(CP_REQUEST_ID_REUSED)) == CpBrainCommandText.requestIdReused,
+                "the brain's refusal of a reused id is said plainly")
+    }
+
+    @Test func joinedButAutoNotStartedIsItsOwnStepWithTurnAutoOn() throws {
+        let book = MemoryBook()
+        book.records[.widget] = try CpPendingConfirmTests.open(.join)
+        _ = book.book.answer(.widget, token: Self.token, answer: .choose(.setAuto(.join)), now: Self.at(2), runId: "r",
+                             requestIds: [Self.requestId])
+        let line = CP_JOIN_AUTO_NOT_STARTED + ": Auto couldn't be saved; nothing changed"
+        let record = try #require(book.book.finish(.widget, token: Self.token, runId: "r",
+                                                   end: cpConfirmSendEnd(result: .failed(line)), now: Self.at(13)))
+        let phase = try #require(cpPendingConfirmPhase(record, feedback: nil, now: Self.at(14)))
+        #expect(phase == .joinedWithoutAuto("Auto couldn't be saved; nothing changed"), "never Couldn't join")
+        #expect(cpConfirmJoinedNoAutoTitle == "Joined · Auto didn't start")
+        let keys = cpPendingConfirmSendingButtons(record, phase: phase)
+        #expect(keys.map(\.title) == ["Turn Auto on", "Cancel"])
+        #expect(keys.first?.answer == .choose(.setAuto(.resume)))
+        // Turn Auto on: Auto only, a new request, on the card as it is now (the join moved it).
+        #expect(book.book.answer(.widget, token: Self.token, answer: .choose(.setAuto(.join)), now: Self.at(15))
+                == .notCurrent, "never the join again")
+        let outcome = book.book.answer(.widget, token: Self.token, answer: .choose(.setAuto(.resume)), now: Self.at(15),
+                                       shownOrigin: "the-card-now", runId: "r2",
+                                       requestIds: ["1a2b3c4d-0000-4000-8000-0000000000e1"])
+        #expect(outcome == .send(.setAuto(.resume), origin: "the-card-now"))
+        let auto = try #require(book.records[.widget]?.sending)
+        #expect(auto.requestIds == ["1a2b3c4d-0000-4000-8000-0000000000e1"] && auto.answer == "auto:resume")
+        let loading = cpPendingConfirmSendingButtons(try #require(book.records[.widget]), phase: .loading)
+        #expect(loading.map(\.title) == ["Enabling Auto…"])
+        #expect(CpBrainCommandRequest.autoSteps("resume")?.map(\.word) == ["autoOn"], "Auto only")
+    }
+
+    @Test func cancelOnJoinedWithoutAutoCloses() throws {
+        let book = MemoryBook()
+        book.records[.widget] = try CpPendingConfirmTests.open(.join)
+        _ = book.book.answer(.widget, token: Self.token, answer: .choose(.setAuto(.join)), now: Self.at(2), runId: "r")
+        book.book.finish(.widget, token: Self.token, runId: "r", end: .failed(CP_JOIN_AUTO_NOT_STARTED), now: Self.at(13))
+        #expect(cpPendingConfirmPhase(try #require(book.records[.widget]), feedback: nil, now: Self.at(14))
+                == .joinedWithoutAuto(CpBrainCommandText.autoNotStartedLine))
+        #expect(book.book.answer(.widget, token: Self.token, answer: .cancel, now: Self.at(14)) == .cancelled)
+        #expect(book.records[.widget] == nil)
+    }
+
     // MARK: The rest
 
     @Test func cancelOnTheAskingStepStillClosesAtOnce() throws {

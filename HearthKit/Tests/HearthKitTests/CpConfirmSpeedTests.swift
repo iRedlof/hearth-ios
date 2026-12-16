@@ -191,7 +191,8 @@ struct CpConfirmSpeedTests {
                 "a widget reload mid-command leaves Accepting…")
         #expect(cpLiveKeepingWorking(shown, over: working, running: false, now: now) == shown,
                 "once the command ended (a failure), the keys come back")
-        #expect(cpLiveKeepingWorking(shown, over: working, running: true, now: until) == shown, "its time ran out")
+        #expect(cpLiveFailedButtons(cpLiveKeepingWorking(shown, over: working, running: true, now: until))?.title
+                == cpLiveNoAnswerTitle, "its time ran out: no answer, never the keys (review round 3)")
         var held = shown
         held.phase = .held; held.word = "On hold"; held.updatedAt = Self.t0.addingTimeInterval(9)
         #expect(cpLiveKeepingWorking(held, over: working, running: true, now: now) == held, "a new state replaces it")
@@ -237,6 +238,38 @@ struct CpConfirmSpeedTests {
         let snoozing = try #require(cpLiveWorkingContent(shown: shown, stored: nil, answer: "perform:snooze:30",
                                                          origin: "origin-a", token: "tok", until: until))
         #expect(cpLiveWorkingLabel(snoozing) == "Snoozing…")
+    }
+
+    @Test func pastItsDeadlineARefreshKeepsNoAnswerNeverTheKeys() throws {
+        let shown = Self.liveOffer()
+        let until = Self.t0.addingTimeInterval(CpBrainCommandFeedback.pendingFor)
+        let working = try #require(cpLiveWorkingContent(shown: shown, stored: nil, answer: "perform:accept",
+                                                        origin: "origin-a", token: "tok", until: until))
+        let late = until.addingTimeInterval(5)
+        let refreshed = cpLiveKeepingWorking(shown, over: working, running: true, now: late)
+        let row = try #require(cpLiveFailedButtons(refreshed), "no answer, kept")
+        #expect(row.title == cpLiveNoAnswerTitle && row.token == "tok")
+        #expect(refreshed.stepUntil == nil, "no time of its own: it never goes stale back to the keys")
+        // And again, an hour on: still no answer, until the brain's state changes or Cancel.
+        let later = cpLiveKeepingWorking(shown, over: refreshed, running: false, now: late.addingTimeInterval(3600))
+        #expect(cpLiveFailedButtons(later)?.title == cpLiveNoAnswerTitle)
+        var held = shown
+        held.phase = .held; held.word = "On hold"; held.updatedAt = Self.t0.addingTimeInterval(90)
+        #expect(cpLiveKeepingWorking(held, over: refreshed, running: true, now: late) == held, "a new state replaces it")
+        #expect(cpLiveDrawn(refreshed, stale: true) == refreshed, "stale, it stays no answer")
+    }
+
+    @Test func aConfirmStepWhoseChoiceRunsDrawsWorkingFromTheRecordNeverTheKeys() {
+        let shown = Self.liveOffer()
+        let until = Self.t0.addingTimeInterval(10)
+        let confirm = shown.showing(CpLiveStep(kind: "accept", token: "tok"), until: until)
+        let running = (token: "tok", answer: "perform:accept")
+        #expect(cpLiveWorkingLabel(cpLiveDrawn(confirm, stale: false, sending: running)) == "Accepting…",
+                "the working step could not be written: drawn from the record")
+        #expect(cpLiveFailedButtons(cpLiveDrawn(confirm, stale: true, sending: running))?.title == cpLiveNoAnswerTitle,
+                "stale: no answer, not Accept and Snooze")
+        #expect(cpLiveDrawn(confirm, stale: true, sending: nil) == shown, "an unanswered confirm step still reverts")
+        #expect(cpLiveDrawn(confirm, stale: false, sending: (token: "other", answer: "perform:accept")) == confirm)
     }
 
     @Test func theWorkingWordsAreTheCardsOwn() {

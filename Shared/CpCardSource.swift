@@ -65,8 +65,10 @@ import HearthKit
             return await CpWidgetOperation.perform(name, origin: origin, snoozeMinutes: minutes, via: via,
                                                    requestIds: requestIds, onSent: onSent)
         case .setAuto(let mode):
+            // Join + Auto's plan was decided at the tap (one id: joinAuto); never re-read here.
+            let joinAuto = requestIds.map { cpConfirmJoinAuto(step, requestIds: $0) }
             return await CpWidgetOperation.setAuto(mode.rawValue, origin: origin, via: via, requestIds: requestIds,
-                                                   stillCurrent: stillCurrent, onSent: onSent)
+                                                   joinAuto: joinAuto, stillCurrent: stillCurrent, onSent: onSent)
         // Nothing to send: the step's key links to Excluded chargers (`cpExcludedChargersLink`).
         case .openExcludedChargers: return nil
         }

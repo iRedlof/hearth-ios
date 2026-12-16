@@ -61,6 +61,10 @@ public enum CpConfirmSendPhase: Equatable, Sendable {
     /// No acknowledgement by the deadline: it may still go through, so the step says so ("No answer
     /// from ChargePoint"), with Try again, which checks the brain's row before sending anything.
     case noAnswer
+    /// Join + Auto joined, and Auto then didn't go on (the brain's `CP_JOIN_AUTO_NOT_STARTED`, with
+    /// why): its own step, "Joined · Auto didn't start", whose key turns Auto on for the run the
+    /// join started (a new request), never "Couldn't join".
+    case joinedWithoutAuto(String)
     /// Hearth Brain confirmed it: the step closes and the card shows the new state.
     case done
 }
@@ -73,11 +77,18 @@ public enum CpConfirmSendPhase: Equatable, Sendable {
 public func cpConfirmSendPhase(_ sending: CpConfirmSending, feedback: CpBrainCommandFeedback?, now: Date) -> CpConfirmSendPhase {
     let mine = feedback.flatMap { $0.requestId.lowercased() == sending.requestId.lowercased() ? $0 : nil }
     if let mine, mine.done { return .done }
-    if let failure = sending.failure { return .failed(failure) }
+    if let failure = sending.failure { return cpConfirmFailurePhase(failure) }
     if let mine, let failure = mine.failure, mine.endedAt != nil, failure != CpBrainCommandText.timeout {
-        return .failed(failure)
+        return cpConfirmFailurePhase(failure)
     }
     return now < sending.deadline ? .loading : .noAnswer
+}
+
+/// A failure line's phase: a join that went through with Auto refused is its own step.
+func cpConfirmFailurePhase(_ line: String) -> CpConfirmSendPhase {
+    guard line.hasPrefix(CP_JOIN_AUTO_NOT_STARTED) else { return .failed(line) }
+    let why = line.dropFirst(CP_JOIN_AUTO_NOT_STARTED.count).drop { $0 == ":" || $0 == " " }
+    return .joinedWithoutAuto(why.isEmpty ? CpBrainCommandText.autoNotStartedLine : String(why))
 }
 
 /// How a handed-off run's own end leaves its step (`CpConfirmHandoff`).
@@ -130,6 +141,19 @@ public func cpConfirmRequestCount(_ step: CpConfirmStep, joinAuto: Bool) -> Int 
     }
     return 1
 }
+
+/// Join + Auto's request plan, decided at the tap (its request ids, `cpConfirmRequestCount`): one id
+/// is one `joinAuto`; two, the join then `autoOn`. Try again sends the same plan, whatever the brain
+/// says it takes by then.
+public func cpConfirmJoinAuto(_ step: CpConfirmStep, requestIds: [String]) -> Bool {
+    if case .setAuto(.join) = step { return requestIds.count == 1 }
+    return false
+}
+
+/// "Joined · Auto didn't start"'s words and key.
+public let cpConfirmJoinedNoAutoTitle = "Joined · Auto didn't start"
+public let cpConfirmTurnAutoOnTitle = "Turn Auto on"
+public let cpConfirmTurningAutoOnLine = "Turning Auto on for this run."
 
 /// No answer's words on a step.
 public let cpConfirmNoAnswerTitle = "No answer from ChargePoint"

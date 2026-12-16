@@ -34,13 +34,15 @@ import HearthKit
 
     /// `stillCurrent`: asked before each step after the first (`CpBrainCommands.send(steps:)`).
     @discardableResult
+    /// `joinAuto`: the plan a confirm step decided at its tap; nil asks what the brain takes now.
     static func setAuto(_ desired: String, origin encoded: String, via: HaBrainCommandVia,
-                        requestIds: [String]? = nil, stillCurrent: @escaping @Sendable () async -> Bool = { true },
+                        requestIds: [String]? = nil, joinAuto: Bool? = nil,
+                        stillCurrent: @escaping @Sendable () async -> Bool = { true },
                         onSent: @escaping @Sendable () async -> Void = {}) async -> CpBrainCommandResult? {
         let box = CpResultBox()
         await CpCommandRoute.setAuto(desired, origin: encoded, scope: CpBrainCommands.scope,
                                      brainMode: CpBrainModeCache.runsChargePoint,
-                                     joinAuto: CpBrainCommands.takesJoinAuto,
+                                     joinAuto: joinAuto ?? CpBrainCommands.takesJoinAuto,
                                      brain: { steps in
                                          await box.put(await CpBrainCommands.send(steps: steps, via: via,
                                                                                   requestIds: requestIds,
