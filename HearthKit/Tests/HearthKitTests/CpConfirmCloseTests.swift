@@ -19,7 +19,16 @@ import Testing
         for step: CpConfirmStep in [.perform("join"), .setAuto(.join), .perform("stop")] {
             #expect(!cpConfirmWaitsForResult(step), "\(step): loading, then the brain's push and read")
         }
-        #expect(cpConfirmWaitBound == 6)
+        #expect(cpConfirmWaitBound == 10, "a sandbox leave (4 s) and its paced re-read (3 s) fit")
+    }
+
+    @Test func aFindingStepTheIntentLeftBeforeItsOwnEndStillEnds() {
+        // Live4 (2026-12-15): the leave's intent returned at its cap with the row done and the
+        // re-read still running; the step had no doneAt, so "finding" had no end but the step's.
+        let start = Date(timeIntervalSince1970: 3_000_000)
+        let sending = CpConfirmSending(answer: "leave", requestIds: ["r1"], runId: "run", startedAt: start)
+        let ends = cpConfirmFindingEnds(sending)
+        #expect(ends == start.addingTimeInterval(cpConfirmWaitBound + cpConfirmFindingFor))
     }
 
     @Test func aWaitingHandOffReturnsAtTheCommandsEndNotItsSentMark() async {

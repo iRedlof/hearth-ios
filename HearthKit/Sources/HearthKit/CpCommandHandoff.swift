@@ -69,4 +69,4 @@ public func cpConfirmWaitsForResult(_ step: CpConfirmStep) -> Bool {
 }
 
 /// The longest a fast command keeps its intent.
-public let cpConfirmWaitBound: TimeInterval = 6
+public let cpConfirmWaitBound: TimeInterval = 10

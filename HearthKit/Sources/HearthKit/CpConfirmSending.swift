@@ -89,7 +89,8 @@ public let cpConfirmFindingFor: TimeInterval = 20
 
 /// When a confirmed step's `.finding` gives way to the card at the latest; nil before done.
 public func cpConfirmFindingEnds(_ sending: CpConfirmSending) -> Date? {
-    sending.doneAt.map { $0.addingTimeInterval(cpConfirmFindingFor) }
+    // An intent that returned at its cap before its own end has no doneAt: from the cap on.
+    (sending.doneAt ?? sending.startedAt.addingTimeInterval(cpConfirmWaitBound)).addingTimeInterval(cpConfirmFindingFor)
 }
 
 /// What went through, as a confirmed step's title says it.
