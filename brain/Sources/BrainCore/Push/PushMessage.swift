@@ -167,4 +167,6 @@ struct PushJob: Sendable {
     let deviceId: String
     let message: PushMessage
     var ticket: PushTicket? = nil
+    /// Not sent before this (a widget change waiting out `PushPolicy.widgetGap`); nil: at once.
+    var notBefore: Date? = nil
 }

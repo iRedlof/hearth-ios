@@ -58,6 +58,7 @@ struct SnapshotJSON: Encodable {
         case lastReadAt, account, clients, stopTarget
         case push
         case excludedChargers, stations
+        case readingAfter
     }
 
     /// `{queued, excludedQueued}`: how many chargers ChargePoint's waitlist names, and how many of
@@ -98,6 +99,7 @@ struct SnapshotJSON: Encodable {
         try c.encodeExplicitly(dto.phone.map(PhoneJSON.init), forKey: .phone)
         try c.encodeExplicitly(dto.target.map(TargetJSON.init), forKey: .target)
         try c.encodeExplicitly(dto.stopTarget.map { StopTargetJSON(sessionId: $0.sessionId) }, forKey: .stopTarget)
+        try c.encodeExplicitly(dto.readingAfter?.uuidString.lowercased(), forKey: .readingAfter)
         try c.encode(CapabilitiesJSON.current, forKey: .capabilities)
         try c.encode(SettingsSnapshotJSON(settings: dto.settings, historyDays: dto.historyDays, shared: dto.shared,
                                           fullSpeedEnabled: dto.fullSpeedEnabled),

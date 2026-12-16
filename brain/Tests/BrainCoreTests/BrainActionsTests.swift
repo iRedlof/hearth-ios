@@ -94,12 +94,13 @@ import Testing
             #expect(contentType == "application/x-www-form-urlencoded")
             #expect(body.isEmpty)
         }
-        // Preflight first, the action, then the re-read; every call is a step.
+        // Preflight first, the action, then the re-read. The row ends with the action (0.3.12):
+        // every call up to it is a step, and the re-read comes after the row is done.
         let made = Array(h.stub.requests.dropFirst(before))
         let actionIndex = try #require(made.firstIndex { $0.kind == c.sent })
         #expect(made.first?.kind == .userStatus, "a preflight read before the action")
         #expect(made[(actionIndex + 1)...].contains { $0.kind == .userStatus }, "a re-read after the action")
-        #expect(row.steps.filter { $0.label == "ChargePoint call" }.count == made.count)
+        #expect(row.steps.filter { $0.label == "ChargePoint call" }.count == actionIndex + 1)
         #expect(row.steps.first?.label == "Received from Dashboard")
         #expect(row.steps.last?.label == "Finished")
     }

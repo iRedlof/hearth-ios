@@ -126,6 +126,9 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     public var shared = SharedSiteView.none
     /// Whether "Full speed only" is available (F-44): the snapshot shows the setting only then.
     public var fullSpeedEnabled = FullSpeedPolicy.fullSpeedEnabled
+    /// 0.3.12: the owner command whose row is done while the re-read after ChargePoint's answer
+    /// still runs (`AccountRuntime.readingAfter`); nil otherwise.
+    public var readingAfter: UUID?
 }
 
 /// The saved site's shared chargers as the settings show them (0.3.9): which ones Avoid-shared
@@ -202,7 +205,7 @@ extension AccountRuntime {
             clients: clientReads, push: await pushStatus(), accountPaused: context.pause.isOn,
             accountIdle: isDormant(at: now),
             stations: QueuedStations.from(auto.lastIdentity, excluded: effectiveExcluded()),
-            shared: sharedSiteView(), fullSpeedEnabled: fullSpeedEnabled)
+            shared: sharedSiteView(), fullSpeedEnabled: fullSpeedEnabled, readingAfter: readingAfter)
     }
 }
 

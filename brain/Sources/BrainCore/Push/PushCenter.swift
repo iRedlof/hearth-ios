@@ -37,6 +37,9 @@ public actor PushCenter {
     var sends: [String: [Date]] = [:]
     /// Tokens APNs asked to slow down (429), until when.
     var heldUntil: [String: Date] = [:]
+    /// When each phone was last sent a widget push (`PushPolicy.widgetGap`).
+    var lastWidgetAt: [String: Date] = [:]
+    private var delayedWake: Task<Void, Never>?
     var draining = false
     /// What became of each ticketed push, until the runtime takes them (`takeOutcomes`).
     var outcomes: [PushOutcome] = []
@@ -227,6 +230,7 @@ public actor PushCenter {
 
     /// Shuts the APNs clients down (at the brain's stop).
     public func shutdown() async {
+        delayedWake?.cancel()
         await closeClients()
     }
 
@@ -235,19 +239,39 @@ public actor PushCenter {
     /// Queues `message` for `deviceId`. A Live Activity update still waiting for the same phone is
     /// replaced by this newer one, and a widget push by a newer widget push; an alert never is. A
     /// `ticket` asks for the result (`takeOutcomes`).
-    func enqueue(_ message: PushMessage, for deviceId: String, ticket: PushTicket? = nil) {
+    func enqueue(_ message: PushMessage, for deviceId: String, ticket: PushTicket? = nil, notBefore: Date? = nil) {
         let kept = queue.filter { !($0.deviceId == deviceId && message.supersedes($0.message)) }
-        queue = kept + [PushJob(deviceId: deviceId, message: message, ticket: ticket)]
+        queue = kept + [PushJob(deviceId: deviceId, message: message, ticket: ticket, notBefore: notBefore)]
         wake.yield()
     }
 
+    /// Wakes the queue when the first waiting job is due (`PushJob.notBefore`).
+    private func wakeWhenDue() {
+        delayedWake?.cancel()
+        guard let due = queue.compactMap(\.notBefore).min() else { return }
+        let clock = self.clock
+        delayedWake = Task { [weak self] in
+            do { try await clock.sleep(until: due) } catch { return }
+            await self?.poke()
+        }
+    }
+
+    private func poke() { wake.yield() }
+
     /// Queues a widget push for every phone of this account with a widget token: each one's
-    /// ChargePoint widget shows the account. Returns how many phones were queued.
+    /// ChargePoint widget shows the account. Returns how many phones were queued. `urgent` (a
+    /// command's result, an offer) goes at once; anything else waits out `PushPolicy.widgetGap`
+    /// after the phone's last widget push, and a newer one replaces it while it waits.
     @discardableResult
-    func enqueueWidgets() async -> Int {
+    func enqueueWidgets(urgent: Bool = false) async -> Int {
         await current()
         let phones = book.devices.filter { $0.widgetToken != nil }
-        for phone in phones { enqueue(.widgets, for: phone.deviceId) }
+        let now = clock.now()
+        for phone in phones {
+            let after = lastWidgetAt[phone.deviceId].map { $0 + PushPolicy.widgetGap }
+            let notBefore = urgent ? nil : after.flatMap { $0 > now ? $0 : nil }
+            enqueue(.widgets, for: phone.deviceId, notBefore: notBefore)
+        }
         return phones.count
     }
 
@@ -266,12 +290,31 @@ public actor PushCenter {
     }
 
     /// Sends everything queued, one push at a time, oldest first. Tests call it directly.
+    /// Sends the queued widget pushes now and nothing else (a command's result, before its re-read):
+    /// a Live Activity update still queued may yet give way to a newer one or to the end.
+    func drainWidgets() async {
+        guard !draining else { return }
+        draining = true
+        defer { draining = false }
+        while !Task.isCancelled, let index = queue.firstIndex(where: {
+            if case .widgets = $0.message { return ($0.notBefore ?? .distantPast) <= clock.now() }
+            return false
+        }) {
+            let job = queue.remove(at: index)
+            lastWidgetAt[job.deviceId] = clock.now()
+            _ = await process(job)
+        }
+    }
+
     func drain() async {
         guard !draining else { return }
         draining = true
         defer { draining = false }
-        while !queue.isEmpty, !Task.isCancelled {
-            let job = queue.removeFirst()
+        defer { wakeWhenDue() }
+        while !Task.isCancelled,
+              let index = queue.firstIndex(where: { ($0.notBefore ?? .distantPast) <= clock.now() }) {
+            let job = queue.remove(at: index)
+            if case .widgets = job.message { lastWidgetAt[job.deviceId] = clock.now() }
             let ok = await process(job)
             if let ticket = job.ticket { outcomes.append(PushOutcome(ticket: ticket, kind: job.message.kind, ok: ok)) }
             // An offer that could not ride on the activity is never lost: it goes as an alert.

@@ -65,7 +65,9 @@ extension AccountRuntime {
 
     /// Brings the run's Live Activity in line with the phone view (after each reading and each
     /// command). Nothing without a run.
-    func pushRunState() async {
+    /// `force`: a phone command just ended: its activity gets the brain's state now, even unchanged,
+    /// with a new brain time, so the phone's own working step on it is replaced.
+    func pushRunState(force: Bool = false) async {
         // Signed out for a moment (a session ChargePoint ended, being signed in again) is not the
         // run's end: the activity keeps its last content until the next good reading.
         guard let record = runRecord, session.isLive, let device = await runPushDevice(record) else { return }
@@ -86,14 +88,14 @@ extension AccountRuntime {
                                   canStart: true, offerAlert: pending != nil, checkedAt: view.observedAt,
                                   updatedAt: view.updatedAt, offerExcluded: view.offerExcluded,
                                   portNote: view.display.portNote)
-        if newToken, action == .none,
+        if newToken || force, action == .none,
            let content = cpLiveContent(view.state, origin: origin, checkedAt: view.observedAt, updatedAt: view.updatedAt,
                                        offerExcluded: view.offerExcluded, portNote: view.display.portNote) {
             action = .update(content, alert: false)
         }
         // A new activity, and any push that carries an alert, get a new time: an alert equal to the
         // phone's own update of the same state could be dropped as obsolete, and the offer with it.
-        if freshActivity || Self.carriesAlert(action) {
+        if freshActivity || force || Self.carriesAlert(action) {
             action = restamped(action, at: now, after: freshActivity ? device.activityStartedAt : nil)
         }
         var carried = false
@@ -113,12 +115,13 @@ extension AccountRuntime {
                 await send(.liveStart(content, accountName: view.display.accountName), to: device, showing: content, at: now)
             }
         case .update(let content, let alert):
-            guard !device.activityTokens.isEmpty, alert || newToken || !onlyCheckedChanged(content, at: now) else { break }
+            guard !device.activityTokens.isEmpty, alert || newToken || force || !onlyCheckedChanged(content, at: now)
+            else { break }
             carried = alert
             // Priority 10 for anything the owner sees change (the place in line, Auto, a snooze
             // left, a phase); 5 only when the "Checked" time alone moved, which can wait for the
             // device (Apple: mix 5 and 10; Info.plist asks for the frequent-updates budget).
-            let urgent = alert || newToken || !onlyCheckedDiffers(content)
+            let urgent = alert || newToken || force || !onlyCheckedDiffers(content)
             await send(.liveUpdate(content, alert: alert ? pending : nil, urgent: urgent), to: device, showing: content,
                  at: now)
         case .end(let final):
