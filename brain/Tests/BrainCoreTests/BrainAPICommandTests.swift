@@ -78,6 +78,29 @@ import Testing
         #expect(rows.first == before, "the finished row and its steps are unchanged")
     }
 
+    /// cp-confirm-speed round 3: a phone's Try again re-sends its request id. The same id with
+    /// another command is never that request: refused, never "already received".
+    @Test func aReplayedIdWithAnotherCommandIsRefused() async throws {
+        let h = try await APIHarness.make()
+        defer { h.cleanup() }
+        await h.runtime.runtime.tick()
+        let id = UUID().uuidString.lowercased()
+        try await h.test { client in
+            try await client.execute(uri: "/v1/command", method: .post, headers: authorized(),
+                                     body: signInBody(id)) { #expect($0.status == .accepted) }
+            let other = ByteBuffer(string: #"{"command":"autoOff","source":"dashboard","requestId":"\#(id)"}"#)
+            try await client.execute(uri: "/v1/command", method: .post, headers: authorized(), body: other) { response in
+                #expect(response.status == .conflict)
+                let error = try response.jsonObject()["error"] as? String
+                #expect(error == BrainAPIPolicy.requestIdReused)
+            }
+            // The same command again is still the one request.
+            try await client.execute(uri: "/v1/command", method: .post, headers: authorized(),
+                                     body: signInBody(id)) { #expect($0.status == .accepted) }
+        }
+        #expect(try await requests(h).count == 1)
+    }
+
     @Test func duplicateWhileQueuedRunsOnce() async throws {
         let h = try await APIHarness.make()
         defer { h.cleanup() }

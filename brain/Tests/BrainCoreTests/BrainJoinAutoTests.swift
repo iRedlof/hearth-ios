@@ -35,6 +35,26 @@ import Testing
         #expect(h.stub.count(.join) == 0)
     }
 
+    @Test func autoRefusedAfterAFinishedJoinFailsTheRowWithBothFacts() async throws {
+        // Every run.json write after the join's first one fails: Auto on cannot be kept.
+        let writes = RunFileWrites()
+        let system = KeptFileOps.system
+        let ops = KeptFileOps(write: { data, url, sync in
+            if url.lastPathComponent == "run.json", writes.next() > 1 {
+                throw BrainFileError.cannotWrite(path: url.path, errno: ENOSPC)
+            }
+            return try system.write(data, url, sync)
+        }, remove: system.remove, moveAside: system.moveAside)
+        let h = try await RuntimeHarness.auto(run: false, keptFiles: ops)
+        defer { h.cleanup() }
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        let row = try await h.command(.joinAuto)
+        #expect(row.outcome == "failed")
+        #expect(row.note.hasPrefix(CP_JOIN_AUTO_NOT_STARTED), "\(row.note)")
+        #expect(h.stub.count(.join) == 1, "the join was sent, once")
+        #expect(await h.runtime.runRecord?.run.armed != true, "and Auto is not on")
+    }
+
     @Test func joinAutoIsAnActingJoinOnTheWire() throws {
         #expect(BrainCommandKind.joinAuto.action == .join)
         #expect(BrainCommandKind.acting.contains(.joinAuto), "refused while watch-only, like join")
@@ -53,4 +73,11 @@ import Testing
     @Test func theSnapshotSaysTheBrainTakesJoinAuto() {
         #expect(CapabilitiesJSON.current.joinAuto, "a phone sends joinAuto only to a brain that says so")
     }
+}
+
+/// Counts calls, from 1.
+final class RunFileWrites: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func next() -> Int { lock.withLock { count += 1; return count } }
 }

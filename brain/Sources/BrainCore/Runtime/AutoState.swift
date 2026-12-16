@@ -70,7 +70,7 @@ enum AutoNotes {
 /// `joinAuto`'s notes (0.3.11): both halves done, or the join done and Auto not.
 enum JoinAutoNotes {
     static let joinedAutoOn = "Joined; Auto is on"
-    static let autoNotStartedPrefix = "Joined, but Auto didn't start"
+    static let autoNotStartedPrefix = CP_JOIN_AUTO_NOT_STARTED
     static func autoNotStarted(_ why: String) -> String { "\(autoNotStartedPrefix): \(why)" }
 }
 
