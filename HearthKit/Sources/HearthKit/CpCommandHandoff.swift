@@ -16,13 +16,17 @@ public enum CpCommandHandoff {
     /// Starts `command` in its own task and returns once it calls `onSent`, once it ends, or at
     /// `bound`, whichever comes first. The command runs on after the return; the task is returned
     /// for a caller that keeps it (or cancels it, when its time runs out).
+    /// `waitsForEnd` (owner bug, TestFlight 86): the intent returns at the command's end, not at
+    /// the hand-off, still at most `bound`. The reload that follows an intent is free, so a fast
+    /// command's final state is drawn with it; after the return only budgeted reloads can draw it,
+    /// and a phone does not keep the extension's own wait running.
     @discardableResult
-    public static func start(bound: TimeInterval = bound,
+    public static func start(bound: TimeInterval = bound, waitsForEnd: Bool = false,
                              _ command: @escaping @Sendable (_ onSent: @escaping @Sendable () async -> Void) async -> Void)
         async -> Task<Void, Never> {
         let gate = HandoffGate()
         let task = Task {
-            await command { await gate.open() }
+            await command { if !waitsForEnd { await gate.open() } }
             await gate.open()
         }
         let timer = Task {
@@ -52,3 +56,11 @@ private actor HandoffGate {
         await withCheckedContinuation { waiting.append($0) }
     }
 }
+
+/// Whether a confirm's intent waits for the result before it returns. The owner chose the loading
+/// ring plus the brain's push for every confirm (2026-12-16, option A in live5/00-compare.mp4): no
+/// intent waits; the command's own follow-up read (`CpBrainCommandRun.fastWait`) still runs after.
+public func cpConfirmWaitsForResult(_ step: CpConfirmStep) -> Bool { false }
+
+/// The longest a fast command keeps its intent.
+public let cpConfirmWaitBound: TimeInterval = 10

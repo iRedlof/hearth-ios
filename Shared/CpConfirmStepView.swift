@@ -40,6 +40,9 @@ struct CpConfirmStepView: View {
             HStack(spacing: PanelMetrics.keySpacing) {
                 ForEach(buttons, id: \.title) { button in key(button) }
             }
+            // While a choice's intent waits for the brain (a fast command, up to 6 s), WidgetKit
+            // draws no new entry; the system's own pending look shows the keys are working.
+            .invalidatableContent()
         }
         .padding(.horizontal, Self.sidePadding)
         .padding(.top, Self.topPadding).padding(.bottom, PanelMetrics.bodyBottomPadding)

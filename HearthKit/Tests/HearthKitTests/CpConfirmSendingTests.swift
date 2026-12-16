@@ -432,6 +432,13 @@ struct CpConfirmFindingTests {
         #expect(cpConfirmSendPhase(done, feedback: nil, now: start.addingTimeInterval(5), readingAfter: "other") == .done)
     }
 
+    @Test func aStepTheBrainStillNamesNeverClosesOntoTheOldCard() {
+        // A leave whose re-read timed out (Android, 2026-12-16): brain 0.3.14 retries every 5 s.
+        let done = sending.done(at: start.addingTimeInterval(4))
+        #expect(cpConfirmSendPhase(done, feedback: nil, now: start.addingTimeInterval(4 + 30), readingAfter: "r1") == .finding)
+        #expect(cpConfirmFindingFor == CP_REREAD_RETRY_SECONDS, "one cap with the brain's retries (0.3.14)")
+    }
+
     @Test func findingNeverOutlastsItsCap() {
         let done = sending.done(at: start.addingTimeInterval(4))
         let late = start.addingTimeInterval(4 + cpConfirmFindingFor)

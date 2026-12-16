@@ -222,6 +222,14 @@ public struct CpBrainCommandCalls: Sendable {
 /// read and the waits between them; a call still in flight then is cancelled.
 public enum CpBrainCommandRun {
     public static let pollInterval: TimeInterval = 1
+    /// A waiting intent's pace (`fastWait`): its row read about three times a second.
+    public static let fastPollInterval: TimeInterval = 0.3
+    /// Set by a confirm step whose intent waits for the result (`cpConfirmWaitsForResult`): rows
+    /// are read every `fastPollInterval`, and a finished row is done only once the brain's re-read
+    /// of it is too (`readingAfter` no longer names it), so the card it reloads to is current.
+    @TaskLocal public static var fastWait = false
+    /// The longest a fast wait waits for the brain's re-read after the row is done.
+    public static let fastSettleFor: TimeInterval = 6
     /// How long a request the brain has not shown yet is looked for.
     public static let ackWindow: TimeInterval = 15
     /// How long a request the brain shows `running` is waited on.
@@ -340,8 +348,10 @@ public enum CpBrainCommandRun {
     private static func outcome(of requestId: String, calls: CpBrainCommandCalls, bounds: Bounds,
                                 clock: Clock, sleep: Sleep, seen: SeenRunning) async -> CpBrainCommandResult {
         var seenRunning = false
+        let fast = fastWait
+        var finishedAt: Date?
         while !Task.isCancelled, !bounds.passed(clock(), seenRunning: seenRunning) {
-            await sleep(pollInterval)
+            await sleep(fast ? fastPollInterval : pollInterval)
             if Task.isCancelled { break }
             // A read that fails, or a row not there yet, is asked again until the bound. The read's
             // error is not the outcome: the brain may still finish the request.
@@ -351,7 +361,12 @@ public enum CpBrainCommandRun {
             case .running:
                 if !seenRunning { await seen.mark() }
                 seenRunning = true
-            case .finished: return .done
+            case .finished:
+                // A fast wait also waits out the brain's re-read, a few seconds at most.
+                guard fast, CpBrainViewDecoder.readingAfter(data)?.lowercased() == requestId.lowercased(),
+                      clock().timeIntervalSince(finishedAt ?? clock()) < fastSettleFor else { return .done }
+                if finishedAt == nil { finishedAt = clock() }
+                seenRunning = true
             case .ended(let note): return .failed(CpBrainRequestRow.ownerLine(note))
             }
         }

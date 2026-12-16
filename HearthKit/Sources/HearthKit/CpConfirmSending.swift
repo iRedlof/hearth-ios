@@ -1,4 +1,5 @@
 import Foundation
+import HearthCore
 
 // A confirm step after its choice (owner, 2026-12-15): "shoot a loading over there and then when
 // you get an acknowledgement you go back to the old page so that you don't jump the gun and go
@@ -84,12 +85,16 @@ public enum CpConfirmSendPhase: Equatable, Sendable {
     case done
 }
 
-/// The longest a confirmed step waits for the brain's read of the result before the card.
-public let cpConfirmFindingFor: TimeInterval = 20
+/// The longest a confirmed step waits for the brain's read of the result before the card. Long
+/// enough for brain 0.3.14's retries of a failed re-read (every 5 s): while the brain still names
+/// the request, the card it would close onto shows the state from before the command (a leave
+/// whose re-read timed out closed onto "In line", Android, 2026-12-16).
+public let cpConfirmFindingFor: TimeInterval = CP_REREAD_RETRY_SECONDS
 
 /// When a confirmed step's `.finding` gives way to the card at the latest; nil before done.
 public func cpConfirmFindingEnds(_ sending: CpConfirmSending) -> Date? {
-    sending.doneAt.map { $0.addingTimeInterval(cpConfirmFindingFor) }
+    // An intent that returned at its cap before its own end has no doneAt: from the cap on.
+    (sending.doneAt ?? sending.startedAt.addingTimeInterval(cpConfirmWaitBound)).addingTimeInterval(cpConfirmFindingFor)
 }
 
 /// What went through, as a confirmed step's title says it.

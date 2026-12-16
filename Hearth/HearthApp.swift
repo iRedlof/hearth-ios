@@ -282,6 +282,10 @@ struct ContentView: View {
             // Leaving the app: ask iOS to bring ChargePoint back at auto-run's next action time.
             if newPhase == .background { CpBackgroundRefresh.schedule() }
             guard newPhase == .active else { return }
+            // The ChargePoint widget redraws whenever Hearth is opened: a reload from the app in
+            // the foreground is not rationed, so a step a dropped push left loading closes at once
+            // (owner bug, TestFlight 86).
+            CpWidgetOperation.reload()
             // First: the Live Activity from the freshest stored state, so opening Hearth fixes a
             // stale one at once (the widget extension may have read since the app last ran).
             Task { await CpLiveActivityController.syncFromStore() }

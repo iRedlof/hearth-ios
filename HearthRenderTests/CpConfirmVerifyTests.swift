@@ -121,6 +121,43 @@ final class CpConfirmVerifyTests: XCTestCase {
         Self.assertOutcome(working: firstWorking, gone: stepGone, watch: firstWatch)
     }
 
+    /// A rapid sequence on the widget (owner bug, TestFlight 86): `HEARTH_CP_SEQ` is
+    /// `key|choice|step title` steps joined by `;`, each started `HEARTH_CP_GAP` s after the
+    /// previous one closed. Logs each choice's tap and its step's close (epoch seconds).
+    func testLiveSequence() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment[Self.modeKey] == "live", "Set \(Self.modeKey)=live")
+        let steps = Self.setting("HEARTH_CP_SEQ", "").split(separator: ";").map { $0.split(separator: "|").map(String.init) }
+        let gap = TimeInterval(Self.setting("HEARTH_CP_GAP", "6")) ?? 6
+        XCUIDevice.shared.press(.home)
+        Render.settle(2)
+        for (index, step) in steps.enumerated() where step.count == 3 {
+            let key = springboard.buttons.matching(NSPredicate(format: "label == %@", step[0])).firstMatch
+            // The widget's page: from the first page, one page at a time (as testFake1WidgetConfirm).
+            if index == 0, !key.waitForExistence(timeout: 3) {
+                for _ in 0..<4 { swipePage(left: false) }
+                for _ in 0..<6 where !key.waitForExistence(timeout: 3) { swipePage(left: true) }
+            }
+            guard key.waitForExistence(timeout: 40) else {
+                NSLog("[CpSeq] %d no %@ key", index, step[0])
+                Render.shot("cpseq-\(index)-nokey", group: group, reached: "Home Screen", shows: "no key", source: Self.source)
+                return XCTFail("step \(index): no \(step[0]) key")
+            }
+            key.tap()
+            let title = springboard.staticTexts.matching(NSPredicate(format: "label == %@", step[2])).firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 6), "step \(index) opened")
+            Thread.sleep(forTimeInterval: Self.answerDelay)
+            let tapped = Date()
+            springboard.buttons.matching(NSPredicate(format: "label == %@", step[1])).firstMatch.tap()
+            NSLog("[CpSeq] %d %@ answered=%.3f", index, step[1], tapped.timeIntervalSince1970)
+            while title.exists, Date().timeIntervalSince(tapped) < 70 { Thread.sleep(forTimeInterval: 0.25) }
+            NSLog("[CpSeq] %d %@ closed=%.3f after=%.2f", index, step[1], Date().timeIntervalSince1970,
+                  Date().timeIntervalSince(tapped))
+            Render.shot("cpseq-\(index)-closed", group: group, reached: "\(step[1]) closed", shows: "card",
+                        source: Self.source)
+            Thread.sleep(forTimeInterval: gap)
+        }
+    }
+
     /// The Live Activity's key (an offer's Accept), then its step's choice, on the expanded Dynamic
     /// Island (`HEARTH_CP_LA_PLACE=island`) or the Lock Screen (`lock`): the row read every half
     /// second for `HEARTH_CP_SAMPLE_SECONDS`, with a screenshot each time. The app is opened first, so

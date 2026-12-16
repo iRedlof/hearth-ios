@@ -282,7 +282,7 @@ struct CpConfirmSpeedTests {
     }
 }
 
-private actor Marks {
+actor Marks {
     private(set) var all: [String] = []
     func add(_ mark: String) { all.append(mark) }
     func count(_ mark: String) -> Int { all.filter { $0 == mark }.count }
