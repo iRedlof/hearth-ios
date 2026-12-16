@@ -594,6 +594,8 @@ struct CpEntry: TimelineEntry {
     let snap: CpSnapshot
     /// A key's open confirm step, drawn in place of the card until it runs out (`CpPendingConfirm`).
     var confirm: CpPendingConfirm? = nil
+    /// Its choice's phase once sent (loading, failed); nil while it asks.
+    var confirmPhase: CpConfirmSendPhase? = nil
 }
 
 struct CpProvider: TimelineProvider {
@@ -623,13 +625,30 @@ struct CpProvider: TimelineProvider {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return nil }
         #endif
+        // A step loading for a while reads the brain first: the read settles its feedback (done
+        // closes the step; a failure shows on it) should the brain's push or the phone's wait not.
+        if let loading = CpPendingConfirmStore.load(.widget)?.sending,
+           now.timeIntervalSince(loading.startedAt) >= cpConfirmSendFreshSeconds {
+            _ = await fetch()
+        }
         let kept = CpCardSource.keptCard(now: now)
         guard let step = CpPendingConfirmStore.shown(.widget, now: now, shownOrigin: kept.map(CpCardSource.keyOrigin))
         else { return nil }
         let card: CpSnapshot
         if let kept { card = kept } else { card = await fetch() }
-        return Timeline(entries: [CpEntry(date: now, snap: card, confirm: step), CpEntry(date: step.expiresAt, snap: card)],
-                        policy: .after(step.expiresAt))
+        let phase = CpPendingConfirmStore.phase(step, now: now)
+        guard phase != nil else {
+            return Timeline(entries: [CpEntry(date: now, snap: card, confirm: step), CpEntry(date: step.expiresAt, snap: card)],
+                            policy: .after(step.expiresAt))
+        }
+        // Loading, then (if nothing settles it) the timeout on the step, then the card.
+        let later = cpConfirmSendRedrawDates(step, phase: phase, now: now).map { date in
+            date >= step.expiresAt ? CpEntry(date: date, snap: card)
+                : CpEntry(date: date, snap: card, confirm: step, confirmPhase: CpPendingConfirmStore.phase(step, now: date))
+        }
+        let reload = cpConfirmSendReloadBy(step, phase: phase, now: now) ?? step.expiresAt
+        return Timeline(entries: [CpEntry(date: now, snap: card, confirm: step, confirmPhase: phase)] + later,
+                        policy: .after(reload))
     }
 
     /// What the same stored reading says later (an offer run out, a place in line grown old), so
@@ -638,13 +657,24 @@ struct CpProvider: TimelineProvider {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return [] }
         #endif
-        // Hearth Brain's view is read fresh each refresh; its countdown ticks by itself.
-        if CpBrainModeCache.runsChargePoint { return [] }
+        // Hearth Brain's view is read fresh each refresh; its countdown ticks by itself. A command
+        // running on the card is drawn at the moments its feedback changes by itself.
+        if CpBrainModeCache.runsChargePoint { return commandEntries(now: now) }
         do {
             let stored = try CpSessionStore.repository().store.snapshot(now: now)
             return try laterDates(stored, after: now).map { CpEntry(date: $0, snap: try stored.displaySnapshot(now: $0)) }
         } catch {
             return []   // no stored state: the entry for now already says so
+        }
+    }
+
+    /// A brain command on the card ("Joining…"): its look at each moment it changes with no new
+    /// answer (`CpBrainCommandFeedback.redrawDates`), so a command nothing settles reads as the
+    /// timeout at the wait's end instead of "Joining…" until the next reload.
+    private static func commandEntries(now: Date) -> [CpEntry] {
+        guard let feedback = CpBrainCommands.feedback(), let record = CpBrainViewCache.current() else { return [] }
+        return feedback.redrawDates(after: now).map {
+            CpEntry(date: $0, snap: CpBrainCard.actionable(record, feedback: feedback, now: $0))
         }
     }
 
@@ -665,8 +695,10 @@ struct CpProvider: TimelineProvider {
     /// instead of a flat interval that can miss a two-minute window (`cpNextReload`).
     private static func nextReload(now: Date = .now) -> Date {
         if CpBrainModeCache.runsChargePoint {
-            // From Hearth Brain's last answer: just past its deadline, else the in-line or idle pace.
-            return CpBrainViewCache.current()?.nextReload(now: now) ?? now.addingTimeInterval(CP_RELOAD_IDLE_SECONDS)
+            // From Hearth Brain's last answer: just past its deadline, else the in-line or idle pace;
+            // sooner while a command runs, so its outcome is read even if the brain's push is late.
+            let paced = CpBrainViewCache.current()?.nextReload(now: now) ?? now.addingTimeInterval(CP_RELOAD_IDLE_SECONDS)
+            return CpBrainCommands.feedback()?.reloadBy(now: now).map { min($0, paced) } ?? paced
         }
         do { return try CpSessionStore.repository().store.snapshot(now: now).nextReload(now: now) }
         catch { return now.addingTimeInterval(CP_RELOAD_IDLE_SECONDS) }   // no stored state: idle pace
@@ -686,7 +718,7 @@ struct ChargePointWidget: Widget {
         let configuration = StaticConfiguration(kind: HearthAppGroup.chargePointWidgetKind, provider: CpProvider()) { entry in
             CardStyledContent(beacon: .chargePoint) {
                 ParityWidgetContent(prefix: "chargepoint") {
-                    if let step = entry.confirm { CpConfirmStepView(step: step) }
+                    if let step = entry.confirm { CpConfirmStepView(step: step, phase: entry.confirmPhase) }
                     else { CpBeaconView(entry.snap, drawnFor: entry.date) }
                 }
             }

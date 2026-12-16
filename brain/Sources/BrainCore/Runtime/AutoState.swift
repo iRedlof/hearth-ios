@@ -67,6 +67,13 @@ enum AutoNotes {
     static let keptByResume: Set<String> = [inFlight, acted, uncertain]
 }
 
+/// `joinAuto`'s notes (0.3.11): both halves done, or the join done and Auto not.
+enum JoinAutoNotes {
+    static let joinedAutoOn = "Joined; Auto is on"
+    static let autoNotStartedPrefix = CP_JOIN_AUTO_NOT_STARTED
+    static func autoNotStarted(_ why: String) -> String { "\(autoNotStartedPrefix): \(why)" }
+}
+
 /// What Auto and the run keep in memory between readings. A restart loses it on purpose: what
 /// must survive is in run.json (the engine's `CpRun`), and a restored run is checked against its
 /// first reading (`verifiedRun`).

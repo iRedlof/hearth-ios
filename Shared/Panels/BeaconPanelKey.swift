@@ -27,6 +27,8 @@ struct BeaconPanelKey: View {
     /// Draws the label and icon in this colour instead of the style's ink: the amber of a key
     /// whose action failed ("Try again").
     var tint: Color? = nil
+    /// A spinner before the label: the key's command is running ("Joining…"). It gives way first.
+    var spinner = false
     @Environment(\.cardStyle) private var cardStyle
     @Environment(\.cardTextScale) private var textScale
 
@@ -66,7 +68,16 @@ struct BeaconPanelKey: View {
 
     /// The first two of each test their natural width: a truncating Text would always "fit".
     @ViewBuilder private var fitted: some View {
-        if let icon {
+        if spinner {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: PanelMetrics.keyIconGap) {
+                    ProgressView().controlSize(.mini).tint(ink)
+                    label.lineLimit(1).fixedSize()
+                }
+                label.lineLimit(1).fixedSize()
+                last
+            }
+        } else if let icon {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: PanelMetrics.keyIconGap) {
                     Image(systemName: icon).font(HearthFont.caption.font.weight(.semibold))

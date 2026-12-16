@@ -64,14 +64,16 @@ extension AccountRuntime {
             // The location a join is sent for: its run starts only while it is still the saved one.
             let location = settings.location
             stopAck = nil
-            let outcome = BrainCommandKind.auto.contains(command.kind) ? await setAuto(command) : await perform(command)
+            var outcome = BrainCommandKind.auto.contains(command.kind) ? await setAuto(command) : await perform(command)
             if command.kind == .stop, case .finished = outcome, let ack = stopAck {
                 stopAck = nil
                 return ack
             }
+            // Join + Auto: the run the join starts is armed before the row ends, in this one act.
+            if command.kind == .joinAuto { outcome = await joinThenAuto(command, outcome, location: location) }
             await finishRequest(command.requestId, outcome)
             await tellOutcome(command, outcome)
-            await followCommand(command, outcome, location: location)
+            if command.kind != .joinAuto { await followCommand(command, outcome, location: location) }
             ownerCommandDone(command)
             await pushRunState()
             await pushWidgetsIfChanged()

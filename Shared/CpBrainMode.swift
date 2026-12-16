@@ -52,6 +52,7 @@ enum CpBrainModeCache {
                          let data = try await client.brainSnapshotJson(.bundled, install: install)
                          keepHealth(data)
                          CpWidgetPushStore.noteBrain(data)
+                         CpBrainCommands.noteCapabilities(data)
                          return data
                      })
     }

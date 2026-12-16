@@ -71,18 +71,26 @@ public enum CpBrainViewDecoder {
         (try? decoder.decode(CapabilitiesBody.self, from: data))?.capabilities?.widgetPush == true
     }
 
+    /// The snapshot's `capabilities.joinAuto` (brain 0.3.11): the brain takes Join + Auto as one
+    /// `joinAuto` command. False when missing (an older brain, which refuses the word).
+    public static func takesJoinAuto(_ data: Data) -> Bool {
+        (try? decoder.decode(CapabilitiesBody.self, from: data))?.capabilities?.joinAuto == true
+    }
+
     private struct CapabilitiesBody: Decodable {
         struct Capabilities: Decodable {
             let stop: Bool?
             let widgetPush: Bool?
+            let joinAuto: Bool?
 
-            private enum Keys: String, CodingKey { case stop, widgetPush }
+            private enum Keys: String, CodingKey { case stop, widgetPush, joinAuto }
 
             /// Each flag on its own: a damaged one never hides the other.
             init(from decoder: any Decoder) throws {
                 let container = try decoder.container(keyedBy: Keys.self)
                 stop = try? container.decodeIfPresent(Bool.self, forKey: .stop)
                 widgetPush = try? container.decodeIfPresent(Bool.self, forKey: .widgetPush)
+                joinAuto = try? container.decodeIfPresent(Bool.self, forKey: .joinAuto)
             }
         }
         let capabilities: Capabilities?

@@ -98,6 +98,12 @@ public actor EventStore {
         try accepting.contains(id) || reader.requestExists(id)
     }
 
+    /// The command request `id` was received as; nil when the store has none (or it is still being
+    /// received).
+    public func requestCommand(_ id: UUID) throws -> String? {
+        try reader.requestCommand(id)
+    }
+
     /// Requests newest first. `filter`: nil or "all", or `finished | failed | dropped`.
     /// `before`: the page after that request (`GET /v1/requests?before=`); throws
     /// `EventStoreError.unknownRequest` when the store has no such request.

@@ -7,8 +7,15 @@ import HearthKit
 /// Not yet closes it; a choice sends the command to the target the key was drawn with. Nothing here
 /// opens the app. ChargePoint's orange runs as a bar along the top edge, clipped by the widget's
 /// own rounded corners (owner, 2026-12-12, option A); the regular card keeps its rail.
+///
+/// Once a choice is sent (owner, 2026-12-15) the step stays: loading (`phase` `.loading`: the eyebrow
+/// says it is working, the tapped key reads "Joining…" with a spinner, every key is off), then the
+/// card once Hearth Brain confirms it, or the failure in place ("Couldn't join", why, then Try
+/// again and Cancel).
 struct CpConfirmStepView: View {
     let step: CpPendingConfirm
+    /// Nil while the step asks; else its choice's phase (`CpPendingConfirmStore.phase`).
+    var phase: CpConfirmSendPhase? = nil
     @Environment(\.cardStyle) private var cardStyle
 
     private var look: BeaconLook { beaconLook(cardStyle) }
@@ -29,7 +36,7 @@ struct CpConfirmStepView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             HStack(spacing: PanelMetrics.keySpacing) {
-                ForEach(cpPendingConfirmButtons(step.content), id: \.title) { button in key(button) }
+                ForEach(buttons, id: \.title) { button in key(button) }
             }
         }
         .padding(.horizontal, Self.sidePadding)
@@ -46,13 +53,49 @@ struct CpConfirmStepView: View {
             .clipShape(ContainerRelativeShape())
     }
 
+    private var buttons: [CpPendingConfirmButton] {
+        phase.map { cpPendingConfirmSendingButtons(step, phase: $0) } ?? cpPendingConfirmButtons(step.content)
+    }
+
+    private var title: String {
+        if case .failed? = phase, let sent = step.sentStep { return cpConfirmFailedTitle(sent) }
+        if phase == .noAnswer { return cpConfirmNoAnswerTitle }
+        if case .joinedWithoutAuto? = phase { return cpConfirmJoinedNoAutoTitle }
+        if offStep { return cpConfirmJoinedNoAutoTitle }
+        return step.content.title
+    }
+
+    private var message: String {
+        if case .failed(let line)? = phase { return line }
+        if phase == .noAnswer { return cpConfirmNoAnswerLine }
+        if case .joinedWithoutAuto(let why)? = phase { return why }
+        if offStep { return cpConfirmTurningAutoOnLine }
+        return step.content.message
+    }
+
+    /// A choice the step never offered is running (Turn Auto on, after the join went through).
+    private var offStep: Bool {
+        guard phase == .loading, let sent = step.sentStep else { return false }
+        return !step.content.choices.contains { $0.step == sent }
+    }
+
+    /// Whether the step's choice may be tried again here: failed, or no answer.
+    private var settledBadly: Bool {
+        switch phase {
+        case .failed?, .noAnswer?, .joinedWithoutAuto?: true
+        default: false
+        }
+    }
+
+    private var eyebrowText: String { phase == .loading ? cpConfirmWorkingEyebrow : step.content.eyebrow }
+
     /// ChargePoint's mark and the sheet's small line ("ChargePoint · Amazon Day 1", "1 snooze left").
     private var eyebrow: some View {
         HStack(spacing: PanelMetrics.noticeGap + 1) {
             Image("CpLogo").renderingMode(.template).resizable().scaledToFit()
                 .frame(width: Self.logoSize, height: Self.logoSize).foregroundStyle(orange)
                 .accessibilityHidden(true)
-            Text(step.content.eyebrow).font(HearthFont.footnote.font(scale: textScale).weight(.semibold))
+            Text(eyebrowText).font(HearthFont.footnote.font(scale: textScale).weight(.semibold))
                 .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
                 .minimumScaleFactor(PanelMetrics.promptMessageShrink)
         }
@@ -60,11 +103,11 @@ struct CpConfirmStepView: View {
 
     private func question(messageLines: Int) -> some View {
         VStack(alignment: .leading, spacing: Self.messageGap) {
-            Text(step.content.title).font(HearthFont.cardHeading.font(scale: textScale).weight(.bold))
+            Text(title).font(HearthFont.cardHeading.font(scale: textScale).weight(.bold))
                 .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(Self.titleShrink)
                 .accessibilityAddTraits(.isHeader)
             if messageLines > 0 {
-                Text(step.content.message).font(HearthFont.footnote.font(scale: textScale))
+                Text(message).font(HearthFont.footnote.font(scale: textScale))
                     .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity))
                     .lineLimit(messageLines).fixedSize(horizontal: false, vertical: true)
             }
@@ -74,11 +117,28 @@ struct CpConfirmStepView: View {
     /// Cancel / Not yet and a quiet choice plain, a choice in ChargePoint's orange, Leave and Stop in
     /// the alert colour (`CpConfirmStepKey`).
     @ViewBuilder private func key(_ button: CpPendingConfirmButton) -> some View {
-        let label = CpConfirmStepKey(button: button)
-        if button.answer == .choose(.openExcludedChargers) {
+        let label = CpConfirmStepKey(button: button, spinner: isRunning(button))
+        if phase == .loading {
+            // Off while it runs (the key that sent it stays bright): a tap still reaches the step,
+            // which answers busy and sends nothing, rather than falling through to the widget's
+            // link and opening the app.
+            Button(intent: CpConfirmWidgetAnswerIntent(token: step.token, answer: button.answer)) {
+                label.opacity(isRunning(button) ? 1 : Self.offOpacity)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isRunning(button) ? button.title : "\(button.title), unavailable")
+        } else if settledBadly, button.isChoice {
+            Button(intent: CpConfirmWidgetAnswerIntent(token: step.token, answer: button.answer)) { label }
+                .buttonStyle(.plain)
+        } else if button.answer == .choose(.openExcludedChargers) {
             // Every charger excluded: the page that fixes it, by way of the app.
             Link(destination: cpExcludedChargersLink) { label }
+        } else if button.isChoice, CpBrainModeCache.runsChargePoint {
+            Button(intent: CpConfirmWidgetAnswerIntent(token: step.token, answer: button.answer)) { label }
+                .buttonStyle(.plain)
         } else if button.isChoice {
+            // The phone's own ChargePoint: answered in the app's process, as before (its command
+            // runs there, past the extension's time).
             Button(intent: CpConfirmAnswerIntent(.widget, token: step.token, answer: button.answer)) { label }
                 .buttonStyle(.plain)
         } else {
@@ -86,6 +146,11 @@ struct CpConfirmStepView: View {
         }
     }
 
+    private func isRunning(_ button: CpPendingConfirmButton) -> Bool {
+        phase == .loading && step.sentStep.map { button.answer == .choose($0) } == true
+    }
+
+    private static let offOpacity: CGFloat = 0.4
     private static let sidePadding: CGFloat = 16
     private static let topPadding: CGFloat = 12
     private static let accentHeight: CGFloat = 4
@@ -98,13 +163,17 @@ struct CpConfirmStepView: View {
 /// One button of a confirm step, on the widget and the Live Activity alike.
 struct CpConfirmStepKey: View {
     let button: CpPendingConfirmButton
+    /// Its command is running: a spinner before "Joining…".
+    var spinner = false
     @Environment(\.cardStyle) private var cardStyle
 
     var body: some View {
         if button.destructive {
-            BeaconPanelKey(title: button.title, style: .plain, wraps: wraps, tint: Color(argb: beaconLook(cardStyle).alert))
+            BeaconPanelKey(title: button.title, style: .plain, wraps: wraps, tint: Color(argb: beaconLook(cardStyle).alert),
+                           spinner: spinner)
         } else {
-            BeaconPanelKey(title: button.title, style: button.isPrimary ? .tone(.orange) : .plain, wraps: wraps)
+            BeaconPanelKey(title: button.title, style: button.isPrimary ? .tone(.orange) : .plain, wraps: wraps,
+                           spinner: spinner)
         }
     }
 

@@ -53,14 +53,24 @@ import HearthKit
     /// Sends the answer with the origin the key was drawn with (captured at the first tap); the
     /// runtime (or the brain) refuses it when the card has changed since. `via`: where the key was
     /// (the widget's step, the Live Activity's, or the app's sheet a widget link opened: `widget`).
-    static func send(_ step: CpConfirmStep, origin: String, via: HaBrainCommandVia) async {
+    /// `requestIds`: the ids a confirm step made (nil: new ones). `stillCurrent`: asked before each
+    /// later step of Join + Auto on an older brain. `onSent`: once Hearth Brain has the command
+    /// (`CpCommandHandoff`). Returns the brain's result; nil on the phone's own path.
+    @discardableResult
+    static func send(_ step: CpConfirmStep, origin: String, via: HaBrainCommandVia, requestIds: [String]? = nil,
+                     stillCurrent: @escaping @Sendable () async -> Bool = { true },
+                     onSent: @escaping @Sendable () async -> Void = {}) async -> CpBrainCommandResult? {
         switch step {
         case .perform(let name, let minutes):
-            await CpWidgetOperation.perform(name, origin: origin, snoozeMinutes: minutes, via: via)
+            return await CpWidgetOperation.perform(name, origin: origin, snoozeMinutes: minutes, via: via,
+                                                   requestIds: requestIds, onSent: onSent)
         case .setAuto(let mode):
-            await CpWidgetOperation.setAuto(mode.rawValue, origin: origin, via: via)
+            // Join + Auto's plan was decided at the tap (one id: joinAuto); never re-read here.
+            let joinAuto = requestIds.map { cpConfirmJoinAuto(step, requestIds: $0) }
+            return await CpWidgetOperation.setAuto(mode.rawValue, origin: origin, via: via, requestIds: requestIds,
+                                                   joinAuto: joinAuto, stillCurrent: stillCurrent, onSent: onSent)
         // Nothing to send: the step's key links to Excluded chargers (`cpExcludedChargersLink`).
-        case .openExcludedChargers: break
+        case .openExcludedChargers: return nil
         }
     }
 

@@ -31,8 +31,28 @@ public struct CpPendingConfirm: Codable, Equatable, Sendable {
     public let token: String
     public let content: CpConfirmContent
     public let openedAt: Date
+    /// The command a choice started, while the step shows it running or failed (`CpConfirmSending`);
+    /// nil while the step still asks (and in records written before it existed).
+    public var sending: CpConfirmSending? = nil
 
-    public var expiresAt: Date { openedAt.addingTimeInterval(CP_PENDING_CONFIRM_SECONDS) }
+    /// When the step goes by itself: 10 s after it opened while it asks; once a choice is running,
+    /// after its failure (or the timeout) has been shown for its time.
+    public var expiresAt: Date { sending?.shownUntil ?? openedAt.addingTimeInterval(CP_PENDING_CONFIRM_SECONDS) }
+
+    /// The choice that is running or failed; nil while the step asks.
+    public var sentStep: CpConfirmStep? {
+        guard let sending, case .choose(let step)? = CpConfirmAnswer(wire: sending.answer) else { return nil }
+        return step
+    }
+
+    /// The record once `step` was chosen (or tried again after a failure) at `now`: run `runId`,
+    /// sent as `requestIds`.
+    public func sending(_ step: CpConfirmStep, runId: String, requestIds: [String], now: Date) -> CpPendingConfirm {
+        var next = self
+        next.sending = CpConfirmSending(answer: CpConfirmAnswer.choose(step).wire, requestIds: requestIds,
+                                        runId: runId, startedAt: now)
+        return next
+    }
 
     public var request: CpConfirmRequest? { CpConfirmRequest(kind: kind, origin: origin, autoMode: autoMode) }
 
@@ -59,7 +79,9 @@ public func cpOpenPendingConfirm(_ request: CpConfirmRequest, surface: CpConfirm
 public func cpPendingConfirmShown(_ record: CpPendingConfirm?, surface: CpConfirmSurface, now: Date,
                                   offered: Set<String>? = nil, shownOrigin: String? = nil) -> CpPendingConfirm? {
     guard let record, record.surface == surface, cpPendingConfirmLive(record, now: now) else { return nil }
-    if let offered, !offered.contains(record.command), !(record.kind == .unsnooze && offered.contains("rejoin")) {
+    // A sending step stays whatever the keys are now: its command is what changes them.
+    if record.sending == nil, let offered, !offered.contains(record.command),
+       !(record.kind == .unsnooze && offered.contains("rejoin")) {
         return nil
     }
     if let shownOrigin, shownOrigin != record.origin { return nil }
@@ -68,7 +90,7 @@ public func cpPendingConfirmShown(_ record: CpPendingConfirm?, surface: CpConfir
 
 func cpPendingConfirmLive(_ record: CpPendingConfirm, now: Date) -> Bool {
     let age = now.timeIntervalSince(record.openedAt)
-    return age.isFinite && age >= 0 && age < CP_PENDING_CONFIRM_SECONDS && record.request != nil
+    return age.isFinite && age >= 0 && now < record.expiresAt && record.request != nil
 }
 
 // MARK: - Answers
@@ -122,9 +144,25 @@ public enum CpPendingConfirmOutcome: Equatable, Sendable {
     /// The surface's keys now carry another target than the one captured: the card changed under
     /// the step. It closes, nothing is sent.
     case cardChanged
+    /// The step's choice is still running: a tap now (a repeat of it, or any other) sends nothing
+    /// and the step keeps loading.
+    case busy
+    /// Try again after no answer: the same requests (their ids kept), and only after the brain's
+    /// row of them says it has none (`cpConfirmRetryStep`).
+    case retry(CpConfirmStep, origin: String)
 
-    /// The step is cleared before anything is sent, so a repeated tap cannot repeat it.
-    public var spendsRecord: Bool { self != .notCurrent && self != .tooSoon }
+    /// A step that answers anything but a send closes (its record cleared); a send turns it into
+    /// its running look (`CpPendingConfirm.sending`) before anything goes out, so a repeated tap
+    /// finds it busy and cannot repeat the command.
+    public var spendsRecord: Bool {
+        if case .retry = self { return false }
+        return self != .notCurrent && self != .tooSoon && self != .busy
+    }
+
+    public var retries: (step: CpConfirmStep, origin: String)? {
+        if case .retry(let step, let origin) = self { return (step, origin) }
+        return nil
+    }
 
     public var sends: (step: CpConfirmStep, origin: String)? {
         if case .send(let step, let origin) = self { return (step, origin) }
@@ -136,10 +174,31 @@ public enum CpPendingConfirmOutcome: Equatable, Sendable {
 /// guard and within its lifetime, among the choices it offers, while the surface still shows the
 /// captured target (`shownOrigin`; nil: not checked), sends anything, and always to that target.
 public func cpPendingConfirmAnswer(_ record: CpPendingConfirm?, surface: CpConfirmSurface, token: String,
-                                   answer: CpConfirmAnswer, now: Date,
-                                   shownOrigin: String? = nil) -> CpPendingConfirmOutcome {
+                                   answer: CpConfirmAnswer, now: Date, shownOrigin: String? = nil,
+                                   feedback: CpBrainCommandFeedback? = nil) -> CpPendingConfirmOutcome {
     guard let record, record.surface == surface, !token.isEmpty, record.token == token else { return .notCurrent }
     guard cpPendingConfirmLive(record, now: now) else { return .expired }
+    if let sending = record.sending {
+        // A running choice ignores every tap; a failed one takes Try again (the same choice) or
+        // Cancel; one the brain confirmed has closed.
+        let phase = cpConfirmSendPhase(sending, feedback: feedback, now: now)
+        switch phase {
+        case .loading: return .busy
+        case .done: return .expired
+        case .joinedWithoutAuto:
+            // Joined: Turn Auto on acts on the run the join started, a new request; the card now
+            // shows that run, so it is not checked against the target the join was drawn with.
+            if answer == .cancel { return .cancelled }
+            guard answer == .choose(.setAuto(.resume)) else { return .notCurrent }
+            return .send(.setAuto(.resume), origin: shownOrigin ?? record.origin)
+        case .failed, .noAnswer:
+            if answer == .cancel { return .cancelled }
+            guard answer.wire == sending.answer, case .choose(let step) = answer else { return .notCurrent }
+            if let shownOrigin, shownOrigin != record.origin { return .cardChanged }
+            // A real failure is tried again as new requests; no answer as the same ones.
+            return phase == .noAnswer ? .retry(step, origin: record.origin) : .send(step, origin: record.origin)
+        }
+    }
     if case .choose = answer, now.timeIntervalSince(record.openedAt) < CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS {
         return .tooSoon
     }
@@ -194,10 +253,15 @@ public struct CpPendingConfirmBook: Sendable {
         self.load = load; self.save = save; self.clear = clear
     }
 
-    /// The step to draw on `surface`; a step that has run out or whose target changed is closed.
+    /// The step to draw on `surface`; a step that has run out, whose target changed, or whose
+    /// choice Hearth Brain confirmed (`feedback`) is closed.
     public func shown(_ surface: CpConfirmSurface, now: Date, offered: Set<String>? = nil,
-                      shownOrigin: String? = nil) -> CpPendingConfirm? {
+                      shownOrigin: String? = nil, feedback: CpBrainCommandFeedback? = nil) -> CpPendingConfirm? {
         guard let record = load(surface) else { return nil }
+        if cpPendingConfirmPhase(record, feedback: feedback, now: now) == .done {
+            clear(surface)
+            return nil
+        }
         if let live = cpPendingConfirmShown(record, surface: surface, now: now, offered: offered, shownOrigin: shownOrigin) {
             return live
         }
@@ -205,17 +269,89 @@ public struct CpPendingConfirmBook: Sendable {
         return nil
     }
 
-    /// A tap on `surface`'s step: read, checked, and cleared before anything is sent when it is spent.
+    /// A tap on `surface`'s step: read and checked. A send turns the step into its running look,
+    /// as run `runId`, before anything is sent (or, if that can't be kept, closes it, as any other
+    /// spent answer does), so a repeated tap cannot repeat the command.
+    /// `requestIds`: the ids a new send goes out as (made by the caller, `cpConfirmRequestCount`);
+    /// a retry keeps the run's own. `keepsStep` false (the phone's own ChargePoint, which has no
+    /// brain row to wait on): a send closes the step, as before 2026-12-15.
     public func answer(_ surface: CpConfirmSurface, token: String, answer: CpConfirmAnswer, now: Date,
-                       shownOrigin: String? = nil) -> CpPendingConfirmOutcome {
-        let outcome = cpPendingConfirmAnswer(load(surface), surface: surface, token: token, answer: answer, now: now,
-                                             shownOrigin: shownOrigin)
-        if outcome.spendsRecord { clear(surface) }
+                       shownOrigin: String? = nil, feedback: CpBrainCommandFeedback? = nil,
+                       runId: String = UUID().uuidString, requestIds: [String] = [UUID().uuidString.lowercased()],
+                       keepsStep: Bool = true) -> CpPendingConfirmOutcome {
+        let record = load(surface)
+        let outcome = cpPendingConfirmAnswer(record, surface: surface, token: token, answer: answer, now: now,
+                                             shownOrigin: shownOrigin, feedback: feedback)
+        if let sent = outcome.sends, let record, keepsStep {
+            do { try save(record.sending(sent.step, runId: runId, requestIds: requestIds, now: now)) } catch { clear(surface) }
+        } else if outcome.retries != nil, var record, let sending = record.sending {
+            record.sending = sending.retried(runId: runId, now: now)
+            do { try save(record) } catch { clear(surface) }
+        } else if outcome.spendsRecord {
+            clear(surface)
+        }
         return outcome
+    }
+
+    /// Run `runId`'s own end on `surface`'s step (`cpConfirmSendEnd`): done closes it, a failure is
+    /// kept on it, unsettled leaves it loading. Another run's step (a Try again since, or a new
+    /// step) is left alone. Returns the step as it is now.
+    @discardableResult
+    public func finish(_ surface: CpConfirmSurface, token: String, runId: String, end: CpConfirmSendEnd,
+                       now: Date) -> CpPendingConfirm? {
+        guard let record = load(surface), record.token == token, let sending = record.sending,
+              sending.runId == runId else { return load(surface) }
+        switch end {
+        case .done:
+            clear(surface)
+            return nil
+        case .failed(let line):
+            var next = record
+            next.sending = sending.failed(line, at: now)
+            do { try save(next) } catch { clear(surface) }
+            return next
+        case .unsettled:
+            return record
+        }
     }
 }
 
 // MARK: - The Live Activity's step
+
+/// What a step looks like now: asking (`nil` phase), or its choice running, failed or confirmed.
+public func cpPendingConfirmPhase(_ record: CpPendingConfirm, feedback: CpBrainCommandFeedback?,
+                                  now: Date) -> CpConfirmSendPhase? {
+    record.sending.map { cpConfirmSendPhase($0, feedback: feedback, now: now) }
+}
+
+/// A sending step's buttons: while it runs, the choice it sent reading its running word (and
+/// nothing to tap, `CpConfirmStepView`); once it failed, Try again (the same choice) beside Cancel.
+public func cpPendingConfirmSendingButtons(_ record: CpPendingConfirm, phase: CpConfirmSendPhase) -> [CpPendingConfirmButton] {
+    guard let step = record.sentStep else { return cpPendingConfirmButtons(record.content) }
+    let sent = CpConfirmAnswer.choose(step)
+    let choice = record.content.choices.first { $0.step == step }
+    switch phase {
+    case .loading:
+        let keys = cpPendingConfirmButtons(record.content)
+        // A choice the step never offered (Turn Auto on): its running word alone.
+        guard keys.contains(where: { $0.answer == sent }) else {
+            return [CpPendingConfirmButton(title: cpConfirmWorkingLabel(step), answer: sent, destructive: false, quiet: false)]
+        }
+        return keys.map {
+            $0.answer == sent ? CpPendingConfirmButton(title: cpConfirmWorkingLabel(step), answer: $0.answer,
+                                                       destructive: $0.destructive, quiet: $0.quiet) : $0
+        }
+    case .joinedWithoutAuto:
+        return [CpPendingConfirmButton(title: cpConfirmTurnAutoOnTitle, answer: .choose(.setAuto(.resume)),
+                                       destructive: false, quiet: false),
+                CpPendingConfirmButton(title: "Cancel", answer: .cancel, destructive: false, quiet: false)]
+    case .failed, .noAnswer, .done:
+        return [CpPendingConfirmButton(title: cpConfirmTryAgainTitle, answer: sent,
+                                       destructive: choice?.destructive ?? false, quiet: false),
+                CpPendingConfirmButton(title: record.content.cancelTitle == "Not yet" ? "Cancel" : record.content.cancelTitle,
+                                       answer: .cancel, destructive: false, quiet: false)]
+    }
+}
 
 /// The buttons of the step `content` carries (`CpLiveContent.pendingStep`), with its token; nil when
 /// it carries none, or one the activity cannot ask (no origin, an unknown key). The words are the

@@ -455,3 +455,12 @@ enum HaBrainReason {
     static let unknownCharger = "unknown-charger"
     static let noLocation = "no-location"
 }
+
+/// `joinAuto`'s note when the join finished and Auto then could not go on (brain 0.3.11): the
+/// brain's row starts with this, and the phone draws it as its own step ("Joined · Auto didn't
+/// start", with Turn Auto on), never as a join that failed. Shared, so the two never drift.
+public let CP_JOIN_AUTO_NOT_STARTED = "Joined, but Auto didn't start"
+
+/// The brain's 409 for a request id already used by another command (brain 0.3.11): a phone's Try
+/// again re-sends its id, and the same id with a different command is never that request.
+public let CP_REQUEST_ID_REUSED = "request-id-reused"

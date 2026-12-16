@@ -17,6 +17,8 @@ public enum BrainAPIPolicy {
     public static let watchOnly = "watch-only"
     public static let noLocation = "no-location"
     public static let notSignedIn = "not-signed-in"
+    /// A request id already used by another command (0.3.11): never "already received".
+    public static let requestIdReused = CP_REQUEST_ID_REUSED
     /// Where a command may come from (an "auto" request is the brain's own, never the API's).
     public static let commandSources: Set<BrainRequestSource> = [.iphone, .dashboard]
     /// Any failed public stations read: no HTTP code or ChargePoint text is passed on.
@@ -219,6 +221,13 @@ public struct BrainAPI: Sendable {
         // A retry of an id already received (its 202 was lost) is 202 again before any gate that
         // may have closed since: a full queue, watch-only turned on, the brain restarting.
         if let command = parsed.command, await alreadyReceived(command, unit) {
+            // The same id with another command is never that request (0.3.11): refused, so a phone
+            // never takes it for "already received".
+            if let earlier = try? await unit.runtime.store.requestCommand(command.requestId),
+               earlier != command.kind.rawValue {
+                await log.warning("Refused \(command.kind.rawValue) \(wire(command.requestId)): its id is already \(earlier)'s")
+                return await refusal(.conflict, BrainAPIPolicy.requestIdReused)
+            }
             return await json(.accepted, AcceptedJSON(requestId: command.requestId))
         }
         // A paused account makes no ChargePoint call and takes no acting command.
@@ -246,7 +255,7 @@ public struct BrainAPI: Sendable {
             return await refusal(.badRequest, parsed.problem ?? "Invalid command")
         }
         if BrainCommandKind.watchOnly.contains(kind) { return await watchOnly(command, unit) }
-        if BrainCommandKind.auto.contains(kind), await !unit.runtime.keptFilesLoaded {
+        if BrainCommandKind.auto.contains(kind) || kind == .joinAuto, await !unit.runtime.keptFilesLoaded {
             await log.info("Refused \(kind.rawValue) \(wire(command.requestId)): the brain is starting")
             return await refusal(.serviceUnavailable, BrainAPIPolicy.brainStarting)
         }
@@ -254,7 +263,7 @@ public struct BrainAPI: Sendable {
             await log.info("Refused autoOn \(wire(command.requestId)): no location is saved")
             return await refusal(.conflict, BrainAPIPolicy.noLocation)
         }
-        if kind == .join, await unit.runtime.settings.location == nil {
+        if kind == .join || kind == .joinAuto, await unit.runtime.settings.location == nil {
             await log.info("Refused join \(wire(command.requestId)): no location is saved")
             return await refusal(.conflict, BrainAPIPolicy.noLocation)
         }
@@ -301,6 +310,13 @@ public struct BrainAPI: Sendable {
         if fresh {
             await unit.commands.enqueue(command)
             await log.info("Accepted \(name) from \(command.source.rawValue)")
+        } else if let earlier = try? await unit.runtime.store.requestCommand(command.requestId),
+                  earlier != command.kind.rawValue {
+            // The id is another command's: this one is refused, and nothing runs.
+            await unit.commands.release()
+            await unit.runtime.releasePlugCheck(command.requestId)
+            await log.warning("Refused \(name): its id is already \(earlier)'s")
+            return await refusal(.conflict, BrainAPIPolicy.requestIdReused)
         } else {
             await unit.commands.release()
             await unit.runtime.releasePlugCheck(command.requestId)

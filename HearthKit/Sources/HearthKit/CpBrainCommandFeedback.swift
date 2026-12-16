@@ -77,6 +77,41 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
         return cpApplyingOperation(display, operation(error: CpBrainCommandText.timeout), now: now)
     }
 
+    /// How soon a widget showing this command running asks to read the brain again, if the brain's
+    /// widget push has not reloaded it first: a join takes the brain about 11 s (sandbox, 2026-12-15).
+    public static let recheckAfter: TimeInterval = 15
+
+    /// The phone has not seen this command end (it may still be waiting on it, or have handed it off).
+    public var isRunning: Bool { endedAt == nil }
+
+    /// The moments after `now` when `applied(to:now:)` draws the card differently with no new
+    /// answer: a running command's deadline (it then reads as the timeout), and when a failure has
+    /// had its time. A widget timeline gives each its own entry, so the card never stays on
+    /// "Joining…" past the wait, even when nothing reloads it.
+    public func redrawDates(after now: Date) -> [Date] {
+        if done || CpBrainCommandRequest.settingsOnlyWords.contains(command) { return [] }
+        let dates: [Date]
+        if failure != nil, let endedAt {
+            dates = [endedAt.addingTimeInterval(Self.failureShownFor)]
+        } else if let stillWorkingSince {
+            let lapse = stillWorkingSince.addingTimeInterval(Self.stillWorkingShownFor)
+            dates = [lapse, lapse.addingTimeInterval(Self.failureShownFor)]
+        } else if endedAt == nil {
+            let deadline = startedAt.addingTimeInterval(Self.pendingFor)
+            dates = [deadline, deadline.addingTimeInterval(Self.failureShownFor)]
+        } else {
+            dates = []
+        }
+        return dates.filter { $0 > now }
+    }
+
+    /// When a widget drawing this command should read the brain again: `recheckAfter` from `now`
+    /// while it runs, so its outcome is drawn soon even without the brain's push; nil once it ended.
+    public func reloadBy(now: Date) -> Date? {
+        guard isRunning, !CpBrainCommandRequest.settingsOnlyWords.contains(command) else { return nil }
+        return now.addingTimeInterval(Self.recheckAfter)
+    }
+
     /// The command drawn running, its line "Still working…" in place of "Joining…".
     private func stillWorking(on display: CpSnapshot) -> CpSnapshot {
         // Drawn as of its start, so the running look holds while the brain still runs it.
@@ -107,6 +142,15 @@ public struct CpBrainCommandFeedbackStore: Sendable {
               let record = try? JSONDecoder().decode(CpBrainCommandFeedback.self, from: data),
               record.scope == scope, !record.done,
               record.startedAt.timeIntervalSinceReferenceDate.isFinite else { return nil }
+        return record
+    }
+
+    /// This account's last command, done or not (a confirm step's acknowledgement is its last
+    /// step done, `cpConfirmSendPhase`); nil when there is none.
+    public func latest(scope: String) -> CpBrainCommandFeedback? {
+        guard let data = try? storage.read(),
+              let record = try? JSONDecoder().decode(CpBrainCommandFeedback.self, from: data),
+              record.scope == scope, record.startedAt.timeIntervalSinceReferenceDate.isFinite else { return nil }
         return record
     }
 

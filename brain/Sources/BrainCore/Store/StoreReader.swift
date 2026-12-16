@@ -13,6 +13,10 @@ struct StoreReader {
         try db.pluck(RequestsTable.table.filter(RequestsTable.id == id.uuidString)) != nil
     }
 
+    func requestCommand(_ id: UUID) throws -> String? {
+        try db.pluck(RequestsTable.table.filter(RequestsTable.id == id.uuidString))?[RequestsTable.command]
+    }
+
     /// Newest first. `filter` is nil, "all", or an outcome (`finished | failed | dropped`).
     /// `before`: only those after that request in this order (older, or as old and listed later);
     /// throws `EventStoreError.unknownRequest` when the store has no such request.
