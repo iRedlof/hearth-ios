@@ -10,9 +10,12 @@ final class WidgetPlacementTests: XCTestCase {
         app.launchArguments = ["-parityState", "chargepoint-offer", "-parityWidgetKit"]
         app.launch()
         Thread.sleep(forTimeInterval: 2)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        // A fresh install asks for notifications first (the Live Activity and push alerts need it).
+        let allow = springboard.alerts.buttons["Allow"].firstMatch
+        if allow.waitForExistence(timeout: 3) { allow.tap(); Thread.sleep(forTimeInterval: 1) }
         XCUIDevice.shared.press(.home)
         Thread.sleep(forTimeInterval: 1.5)
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         // Long-press an empty area to enter edit mode.
         let start = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
         start.press(forDuration: 1.6)
@@ -58,10 +61,40 @@ final class WidgetPlacementTests: XCTestCase {
         dump(springboard, "placed")
     }
 
+    /// Removes the ChargePoint widget from the Home Screen (QA set-up, e.g. before a placement test
+    /// from a clean Home Screen). Removing or adding a widget does not make WidgetKit hand the push
+    /// token over again (2026-12-15); only a new token does (`CpWidgetPushToken`).
+    func testRemoveChargePointWidget() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let remove = springboard.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Remove Widget'")).firstMatch
+        if !remove.exists {
+            XCUIDevice.shared.press(.home)
+            Thread.sleep(forTimeInterval: 1.5)
+            // The ChargePoint widget is the top one (row 1, full width) on the QA Home Screen.
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).press(forDuration: 1.4)
+        }
+        // No element dump here: the menu animates in, and enumerating it then races the snapshot.
+        guard remove.waitForExistence(timeout: 4) else { return XCTFail("No Remove Widget in the menu") }
+        remove.tap()
+        let confirm = springboard.buttons.matching(NSPredicate(format: "label == 'Remove'")).firstMatch
+        if confirm.waitForExistence(timeout: 3) { confirm.tap() }
+        Thread.sleep(forTimeInterval: 1.5)
+        let done = springboard.buttons["Done"].firstMatch
+        if done.exists { done.tap() }
+    }
+
+    /// One snapshot of the tree, so an animating Home Screen can't fail the test mid-dump.
     private func dump(_ app: XCUIApplication, _ title: String) {
-        let buttons = app.buttons.allElementsBoundByIndex.prefix(40).map { $0.label }.filter { !$0.isEmpty }
-        let cells = app.cells.allElementsBoundByIndex.prefix(30).map { $0.label }.filter { !$0.isEmpty }
-        let texts = app.staticTexts.allElementsBoundByIndex.prefix(30).map { $0.label }.filter { !$0.isEmpty }
-        print("PLACEMENT [\(title)] buttons=\(buttons) cells=\(cells) texts=\(texts)")
+        guard let root = try? app.snapshot() else { return print("PLACEMENT [\(title)] no snapshot") }
+        var buttons: [String] = [], texts: [String] = []
+        func walk(_ node: XCUIElementSnapshot) {
+            if !node.label.isEmpty {
+                if node.elementType == .button { buttons.append(node.label) }
+                if node.elementType == .staticText { texts.append(node.label) }
+            }
+            node.children.forEach(walk)
+        }
+        walk(root)
+        print("PLACEMENT [\(title)] buttons=\(buttons.prefix(40)) texts=\(texts.prefix(30))")
     }
 }

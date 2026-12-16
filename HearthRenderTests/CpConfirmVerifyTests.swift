@@ -22,6 +22,13 @@ final class CpConfirmVerifyTests: XCTestCase {
     /// Past `CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS` (0.7 s): an earlier answer is the first tap's double tap.
     private static let answerDelay: TimeInterval = 1.0
 
+    /// `fake`: the loopback fake brain. `live`: the SANDBOX brain and its Test account, signed in
+    /// on the QA simulator by the host (cp-confirm-live); the driver itself sends nothing.
+    private static let modes: Set<String> = ["fake", "live"]
+    private static var source: String {
+        ProcessInfo.processInfo.environment[modeKey] == "live" ? "sandbox brain (live)" : "fake brain"
+    }
+
     private static func setting(_ key: String, _ fallback: String) -> String {
         ProcessInfo.processInfo.environment[key] ?? fallback
     }
@@ -32,8 +39,8 @@ final class CpConfirmVerifyTests: XCTestCase {
 
     /// The widget's key, then the step's choice; the Home Screen read every half second after.
     func testFake1WidgetConfirm() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment[Self.modeKey] == "fake",
-                          "Set \(Self.modeKey)=fake to run this")
+        try XCTSkipUnless(Self.modes.contains(ProcessInfo.processInfo.environment[Self.modeKey] ?? ""),
+                          "Set \(Self.modeKey)=fake (or live) to run this")
         let key = Self.setting("HEARTH_CP_KEY", "Join")
         let answer = Self.setting("HEARTH_CP_ANSWER", "Join")
         let title = Self.setting("HEARTH_CP_STEP_TITLE", "Join the waitlist?")
@@ -57,14 +64,14 @@ final class CpConfirmVerifyTests: XCTestCase {
         }
         guard first.waitForExistence(timeout: 10) else {
             NSLog("[CpConfirmSpeed] no %@ key; Home Screen:\n%@", key, springboard.debugDescription)
-            Render.shot("cpspeed-\(tag)-nokey", group: group, reached: "Home Screen", shows: "no key", source: "fake brain")
+            Render.shot("cpspeed-\(tag)-nokey", group: group, reached: "Home Screen", shows: "no key", source: Self.source)
             return XCTFail("the widget's \(key) key")
         }
         first.tap()
         let step = springboard.staticTexts.matching(NSPredicate(format: "label == %@", title)).firstMatch
         XCTAssertTrue(step.waitForExistence(timeout: 6), "the step opened")
         Render.shot("cpspeed-\(tag)-step", group: group, reached: "widget key \(key)", shows: "the step",
-                    source: "fake brain")
+                    source: Self.source)
         Thread.sleep(forTimeInterval: Self.answerDelay)
         let choice = springboard.buttons.matching(NSPredicate(format: "label == %@", answer)).firstMatch
         XCTAssertTrue(choice.exists, "the step's \(answer) choice")
@@ -91,7 +98,7 @@ final class CpConfirmVerifyTests: XCTestCase {
                   workingShown ? 1 : 0, watchShown ? 1 : 0)
             Render.shot(String(format: "cpspeed-%@-%05d", tag, Int(at * 1000)), group: group,
                         reached: "\(answer) tapped", shows: "step \(stepShown), working \(workingShown)",
-                        source: "fake brain")
+                        source: Self.source)
             if !tappedLater, let when = TimeInterval(tapAt[0]), at >= when {
                 tappedLater = true
                 let later = springboard.buttons.matching(NSPredicate(format: "label == %@", tapAt[1])).firstMatch
