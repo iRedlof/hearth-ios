@@ -205,8 +205,45 @@ public let cpConfirmWorkingEyebrow = "ChargePoint · Working…"
 /// loading one reads as the timeout at its deadline), then the card at its end. Dates after `now`.
 public func cpConfirmSendRedrawDates(_ record: CpPendingConfirm, phase: CpConfirmSendPhase?, now: Date) -> [Date] {
     guard let sending = record.sending, let phase else { return [] }
-    let dates: [Date] = phase == .loading ? [sending.deadline, record.expiresAt] : [record.expiresAt]
+    let dates: [Date] = phase == .loading
+        ? [sending.startedAt.addingTimeInterval(cpConfirmConfirmingAfter),
+           sending.startedAt.addingTimeInterval(cpConfirmElapsedAfter), sending.deadline, record.expiresAt]
+        : [record.expiresAt]
     return dates.filter { $0 > now }
+}
+
+/// A loading step never sits on a still label (owner, 2026-12-15): its key's ring runs over the
+/// whole wait (`cpConfirmLoadingRing`), and its line says more as the wait grows.
+public enum CpConfirmLoadingLine: Equatable, Sendable {
+    /// Just sent: the step's own line stays.
+    case sent
+    /// "Confirming with ChargePoint…".
+    case confirming
+    /// The same, with the time since the tap counting up from `since`.
+    case confirmingSince(Date)
+}
+
+/// From this long after the tap, the step says it is confirming with ChargePoint.
+public let cpConfirmConfirmingAfter: TimeInterval = 3
+/// From this long after the tap, it also shows how long it has been.
+public let cpConfirmElapsedAfter: TimeInterval = 10
+public let cpConfirmConfirmingLine = "Confirming with ChargePoint…"
+
+public func cpConfirmLoadingLine(_ sending: CpConfirmSending, now: Date) -> CpConfirmLoadingLine {
+    let age = now.timeIntervalSince(sending.startedAt)
+    if age >= cpConfirmElapsedAfter { return .confirmingSince(sending.startedAt) }
+    return age >= cpConfirmConfirmingAfter ? .confirming : .sent
+}
+
+/// The wait the loading key's ring fills over: tap to deadline. WidgetKit animates only
+/// timer-driven views, so this (`ProgressView(timerInterval:)`) moves where a spinner would not.
+public func cpConfirmLoadingRing(_ sending: CpConfirmSending) -> ClosedRange<Date> {
+    sending.startedAt...sending.deadline
+}
+
+/// The same for a Live Activity step, which keeps only its deadline (`stepUntil`).
+public func cpConfirmLoadingRing(until: Date) -> ClosedRange<Date> {
+    until.addingTimeInterval(-CpBrainCommandFeedback.pendingFor)...until
 }
 
 /// How soon a widget showing a loading step reads Hearth Brain again, should neither the brain's

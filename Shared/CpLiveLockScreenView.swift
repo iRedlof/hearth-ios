@@ -268,7 +268,10 @@ struct CpLiveKeyRow: View {
     /// `wraps`: a failure's words ("Couldn't accept") beside two keys may take two lines.
     @ViewBuilder private func workingFace(_ word: String, wraps: Bool = false) -> some View {
         switch style {
-        case .card: BeaconPanelKey(title: word, style: .plain, wraps: wraps, spinner: cpLiveWorkingLabel(content) != nil)
+        case .card:
+            let running = cpLiveWorkingLabel(content) != nil
+            BeaconPanelKey(title: word, style: .plain, wraps: wraps, spinner: running,
+                           ring: running ? content.stepUntil.map { cpConfirmLoadingRing(until: $0) } : nil)
         case .island: CpLiveIslandKey(title: word, main: false)
         }
     }

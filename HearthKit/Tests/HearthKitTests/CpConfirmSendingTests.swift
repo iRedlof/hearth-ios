@@ -359,13 +359,49 @@ struct CpConfirmSendTimelineTests {
         _ = book.book.answer(.widget, token: CpPendingConfirmTests.token, answer: .choose(.perform("join")), now: at(2))
         let record = try #require(book.records[.widget])
         let sending = try #require(record.sending)
-        #expect(cpConfirmSendRedrawDates(record, phase: .loading, now: at(3)) == [sending.deadline, record.expiresAt])
+        #expect(cpConfirmSendRedrawDates(record, phase: .loading, now: at(3)) ==
+                [sending.startedAt.addingTimeInterval(cpConfirmConfirmingAfter),
+                 sending.startedAt.addingTimeInterval(cpConfirmElapsedAfter), sending.deadline, record.expiresAt],
+                "it says it is confirming, then how long, without waiting for a reload")
         #expect(cpConfirmSendReloadBy(record, phase: .loading, now: at(3)) == at(3 + CpBrainCommandFeedback.recheckAfter))
         #expect(cpConfirmSendReloadBy(record, phase: .loading, now: sending.deadline.addingTimeInterval(-2))
                 == sending.deadline, "never past the deadline")
         #expect(cpConfirmSendReloadBy(record, phase: .failed("x"), now: at(3)) == nil)
         #expect(cpConfirmSendRedrawDates(record, phase: nil, now: at(3)).isEmpty)
         #expect(cpConfirmSendFreshSeconds <= 3, "the loading look is drawn without a read first")
+    }
+}
+
+@Suite("ChargePoint confirm step's loading look")
+struct CpConfirmLoadingLookTests {
+    private let start = Date(timeIntervalSince1970: 1_000_000)
+    private var sending: CpConfirmSending {
+        CpConfirmSending(answer: "join", requestIds: ["r1"], runId: "run", startedAt: start)
+    }
+
+    @Test func justSentItKeepsTheQuestionsLine() {
+        #expect(cpConfirmLoadingLine(sending, now: start.addingTimeInterval(0.4)) == .sent)
+    }
+
+    @Test func pastThreeSecondsItSaysItIsConfirmingWithChargePoint() {
+        #expect(cpConfirmLoadingLine(sending, now: start.addingTimeInterval(cpConfirmConfirmingAfter)) == .confirming)
+        #expect(cpConfirmLoadingLine(sending, now: start.addingTimeInterval(9.9)) == .confirming)
+    }
+
+    @Test func pastTenSecondsItAlsoShowsHowLongSinceTheTap() {
+        #expect(cpConfirmLoadingLine(sending, now: start.addingTimeInterval(cpConfirmElapsedAfter)) == .confirmingSince(start))
+        #expect(cpConfirmLoadingLine(sending, now: start.addingTimeInterval(40)) == .confirmingSince(start))
+    }
+
+    @Test func theThresholdsMatchTheOwnersBudget() {
+        #expect(cpConfirmConfirmingAfter == 3)
+        #expect(cpConfirmElapsedAfter == 10)
+        #expect(cpConfirmConfirmingLine == "Confirming with ChargePoint…")
+    }
+
+    @Test func theRingRunsOverTheWholeWait() {
+        #expect(cpConfirmLoadingRing(sending) == start...sending.deadline)
+        #expect(cpConfirmLoadingRing(until: sending.deadline) == start...sending.deadline)
     }
 }
 

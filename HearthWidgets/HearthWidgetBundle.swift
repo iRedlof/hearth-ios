@@ -736,7 +736,7 @@ struct ChargePointWidget: Widget {
         let configuration = StaticConfiguration(kind: HearthAppGroup.chargePointWidgetKind, provider: CpProvider()) { entry in
             CardStyledContent(beacon: .chargePoint) {
                 ParityWidgetContent(prefix: "chargepoint") {
-                    if let step = entry.confirm { CpConfirmStepView(step: step, phase: entry.confirmPhase) }
+                    if let step = entry.confirm { CpConfirmStepView(step: step, phase: entry.confirmPhase, now: entry.date) }
                     else { CpBeaconView(entry.snap, drawnFor: entry.date) }
                 }
             }
