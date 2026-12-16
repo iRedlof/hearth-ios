@@ -614,6 +614,7 @@ struct CpProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<CpEntry>) -> Void) {
         nonisolated(unsafe) let completion = completion
         cpTimelineLog.notice("timeline asked")
+        CpWidgetPushStore.noteDrawn()
         Task {
             if let timeline = await CpProvider.confirmTimeline() { completion(timeline); return }
             let snap = await CpProvider.fetch()
@@ -758,12 +759,13 @@ struct ChargePointWidget: Widget {
 }
 
 /// WidgetKit's push token for the ChargePoint widget: kept for the app, which registers it with
-/// Hearth Brain beside the phone's other tokens (`CpWidgetPushStore`). Cleared when no ChargePoint
-/// widget is set up, so the brain stops pushing a phone that shows none.
+/// Hearth Brain beside the phone's other tokens (`CpWidgetPushStore`). Kept even when no ChargePoint
+/// widget is set up (WidgetKit does not hand it over again when one is added); registered only while
+/// one is, so the brain stops pushing a phone that shows none.
 @available(iOSApplicationExtension 26.0, *)
 struct CpWidgetPushHandler: WidgetPushHandler {
     func pushTokenDidChange(_ pushInfo: WidgetPushInfo, widgets: [WidgetInfo]) {
         let showing = widgets.contains { $0.kind == HearthAppGroup.chargePointWidgetKind }
-        CpWidgetPushStore.keep(token: showing ? cpPushTokenHex(pushInfo.token) : nil)
+        CpWidgetPushStore.keep(token: cpPushTokenHex(pushInfo.token), showing: showing)
     }
 }
