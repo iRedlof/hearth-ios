@@ -90,8 +90,11 @@ extension AccountRuntime {
             await commandEnded(command, outcome, reReading: reReading, preflight: preflight,
                                then: followsReRead ? { await self.followCommand(command, outcome, location: location) } : nil)
             ownerCommandDone(command)
-            await pushRunState(force: command.source == .iphone)
-            await pushWidgetsIfChanged(urgent: true)
+            // Not while the re-read is owed: the view is still the one from before the command.
+            if reReadRetry == nil {
+                await pushRunState(force: command.source == .iphone)
+                await pushWidgetsIfChanged(urgent: true)
+            }
             return nil
         }
         if let ack {
@@ -119,10 +122,12 @@ extension AccountRuntime {
         if phone, !reReading { await pushes.enqueueWidgets(urgent: true) }
         await afterFinishHook?(command.requestId)
         let readAt = clock.now()
-        await reReadIfOwed()
+        await reReadIfOwed(command, preflight: preflight)
         await follow?()
-        guard reReading else { return }
-        if case .finished = outcome { await correctIfNotTaken(command, preflight: preflight, readAt: readAt) }
+        guard reReading, reReadRetry == nil else { return }
+        if case .finished = outcome, correction == nil {
+            await correctIfNotTaken(command, preflight: preflight, readAt: readAt)
+        }
         // An accept's words name the hold the re-read found ("plug in by …").
         if command.kind == .accept, correction == nil { await tellOutcome(command, outcome) }
         if phone {
@@ -155,34 +160,59 @@ extension AccountRuntime {
     }
 
     /// The owed re-read (`reReadOwed`), then nothing pending.
-    func reReadIfOwed() async {
+    func reReadIfOwed(_ command: BrainCommand? = nil, preflight: CpObservedIdentity? = nil) async {
         guard reReadOwed else { return }
         reReadOwed = false
-        if await reReadAfterAction() {
+        let readAt = clock.now()
+        switch await reReadAfterAction() {
+        case .read:
             readingAfter = nil
-        } else if readingAfter != nil {
-            // The view still shows the state from before the command: the request stays named, so
-            // no phone closes onto it, and the loop reads again soon (0.3.14).
+        case .unreachable where readingAfter != nil && command != nil:
+            // ChargePoint could not be reached: the view is still the one from before the command,
+            // so the request stays named (no phone closes onto it) and the loop reads again soon.
             let now = clock.now()
-            reReadRetry = (since: now, next: now + ReReadRetry.every)
-            await log.warning("The re-read after a confirmed command failed; retrying every \(Int(ReReadRetry.every)) s")
+            reReadRetry = OwedReRead(since: now, next: now + ReReadRetry.every, command: command!,
+                                     preflight: preflight, readAt: readAt)
+            await log.warning("The re-read after a confirmed command could not reach ChargePoint; retrying every \(Int(ReReadRetry.every)) s")
+        default:
+            // Refused (a 403, a 429) or no session: not retried; the owner is told to check.
+            if let id = readingAfter { await couldNotConfirm(id) }
+            readingAfter = nil
         }
     }
 
-    /// The loop's retry of a failed owed re-read: once it reads, the request is no longer named and
-    /// the phones' widgets hear the state; given up after `ReReadRetry.giveUpAfter`.
+    /// The loop's retry of an owed re-read ChargePoint could not be reached for. Once it reads, the
+    /// request is no longer named, the command is checked as at its end (`correctIfNotTaken`) and the
+    /// phones' widgets hear it. A refusal, or `ReReadRetry.giveUpAfter` with no read, ends it with
+    /// "Couldn't confirm with ChargePoint", pushed.
     func retryOwedReRead() async {
         guard let retry = reReadRetry, readingAfter != nil else { reReadRetry = nil; return }
         let now = clock.now()
         guard now >= retry.next else { return }
-        if await reReadAfterAction() || now.timeIntervalSince(retry.since) >= ReReadRetry.giveUpAfter {
-            readingAfter = nil
-            reReadRetry = nil
-            if let view = phoneView(at: clock.now()) { widgetMoment = WidgetMoment(view) }
-            await pushes.enqueueWidgets(urgent: true)
-        } else {
-            reReadRetry = (since: retry.since, next: now + ReReadRetry.every)
+        let result = await reReadAfterAction()
+        let expired = clock.now().timeIntervalSince(retry.since) >= ReReadRetry.giveUpAfter
+        if result == .unreachable, !expired {
+            reReadRetry = OwedReRead(since: retry.since, next: clock.now() + ReReadRetry.every, command: retry.command,
+                                     preflight: retry.preflight, readAt: retry.readAt)
+            return
         }
+        let id = retry.command.requestId
+        reReadRetry = nil
+        readingAfter = nil
+        if result == .read {
+            await correctIfNotTaken(retry.command, preflight: retry.preflight, readAt: retry.readAt)
+        } else {
+            await couldNotConfirm(id)
+        }
+        if let view = phoneView(at: clock.now()) { widgetMoment = WidgetMoment(view) }
+        await pushes.enqueueWidgets(urgent: true)
+    }
+
+    /// The command went through at ChargePoint, but no read could show what it left.
+    private func couldNotConfirm(_ id: UUID) async {
+        correction = BrainCorrection(requestId: id, note: ReReadRetry.couldNotConfirm, at: clock.now())
+        actionAlert = ReReadRetry.couldNotConfirm
+        await log.warning("\(id.uuidString.lowercased()): ChargePoint's answer could not be confirmed by a read")
     }
 
     /// Ends a request's row: a Finished / Failed step carrying the note, then its outcome.
@@ -481,21 +511,25 @@ extension AccountRuntime {
 
     /// The re-read after any action that was sent: the next state decides (an uncertain reply
     /// above all). A map 401 here is a lapse like any other.
-    /// True when it read (the view now shows what the action left).
+    /// `.read` when it read (the view now shows what the action left); `.unreachable` for a
+    /// timeout or network failure, the only one retried.
     @discardableResult
-    private func reReadAfterAction() async -> Bool {
-        guard session.isLive, !Task.isCancelled else { return false }
+    private func reReadAfterAction() async -> ReReadResult {
+        guard session.isLive, !Task.isCancelled else { return .failed }
         let readAt = clock.now()
         let outcome = await read(.userStatus)
         schedule = schedule?.afterMap(at: readAt)
         if outcome == .unauthorized {
             _ = await lapse(.map)
-            return false
+            return .failed
         }
         await observe(outcome)
         planRunReads(after: outcome, readAt: readAt)
-        if case .ok = outcome { return true }
-        return false
+        switch outcome {
+        case .ok: return .read
+        case .unreachable: return .unreachable
+        default: return .failed
+        }
     }
 
     /// One ChargePoint call made for `actionRequest`, as its step: "map host · user status · 200 ·
@@ -527,5 +561,18 @@ extension AccountRuntime {
 /// reads or this long has passed.
 enum ReReadRetry {
     static let every: TimeInterval = 5
-    static let giveUpAfter: TimeInterval = 120
+    /// The phone's confirm step waits the same (`CP_REREAD_RETRY_SECONDS`).
+    static let giveUpAfter: TimeInterval = CP_REREAD_RETRY_SECONDS
+    static let couldNotConfirm = "Couldn't confirm with ChargePoint · check the card"
+}
+
+enum ReReadResult { case read, unreachable, failed }
+
+/// An owed re-read being retried: when it began and is next due, and the command it confirms.
+struct OwedReRead: Sendable {
+    let since: Date
+    let next: Date
+    let command: BrainCommand
+    let preflight: CpObservedIdentity?
+    let readAt: Date
 }

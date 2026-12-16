@@ -178,7 +178,7 @@ public actor AccountRuntime {
     /// is done, the view is not yet read again. The phone says "Joined · finding your place…".
     var readingAfter: UUID?
     /// A failed owed re-read, retried from the loop until it reads (`retryOwedReRead`).
-    var reReadRetry: (since: Date, next: Date)?
+    var reReadRetry: OwedReRead?
     /// An owner command ChargePoint confirmed but its re-read did not bear out (a join still not in
     /// line, a leave still in it, an offer unchanged): the snapshot's `corrected`, and the alert.
     var correction: BrainCorrection?
@@ -331,8 +331,9 @@ public actor AccountRuntime {
         await CpLane.working(lane) {
             await endHoldIfDue()
             if !Task.isCancelled { await reviveLostSession() }
-            if !Task.isCancelled { await retryOwedReRead() }
             if !Task.isCancelled { await fireTimerIfDue() }
+            // After the timer: a slow retry read never delays a due Auto step.
+            if !Task.isCancelled { await retryOwedReRead() }
             if !Task.isCancelled { await readMapIfDue() }
             if !Task.isCancelled { await reviveLostSession() }
         }

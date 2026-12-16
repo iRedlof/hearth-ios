@@ -24,8 +24,70 @@ import Testing
         #expect(await h.runtime.spot == nil, "out of line, as the leave left it")
     }
 
-    @Test func aRetryIsDueSoon() {
+    @Test func aRetryIsDueSoonAndGivesUpWhenThePhoneDoes() {
         #expect(ReReadRetry.every <= 10)
-        #expect(ReReadRetry.giveUpAfter >= 60)
+        #expect(ReReadRetry.giveUpAfter == CP_REREAD_RETRY_SECONDS, "one shared cap with the phone's step")
+    }
+
+    static let withWidget = PushFixtures.device(widget: PushFixtures.widget)
+
+    /// Leaves the account in line, then a phone leave whose re-read is `reRead`.
+    static func leave(_ h: RuntimeHarness, reRead: StubChargePoint.Reply) async throws -> RequestRow {
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        _ = try await h.phoneCommand(.join)
+        _ = await h.pushesSent()
+        h.stub.script(.userStatus, [.http(200, body: StubActionBodies.waiting), reRead])
+        return try await h.phoneCommand(.leave)
+    }
+
+    @Test func noWidgetPushCarriesTheViewFromBeforeTheCommand() async throws {
+        let h = try await RuntimeHarness.auto(run: false)
+        defer { h.cleanup() }
+        try await h.setUpPushes([Self.withWidget])
+        let before = await h.pushesSent().count
+        h.stub.setDefault(.userStatus, .offline(.timedOut))
+        _ = try await Self.leave(h, reRead: .offline(.timedOut))
+        let widget = await h.pushesSent().dropFirst(before).filter { $0.token == PushFixtures.widget }
+        #expect(await h.runtime.reReadRetry != nil)
+        #expect(widget.isEmpty, "no push of the stale view while the re-read is owed")
+        let afterJoin = await h.pushesSent().filter { $0.token == PushFixtures.widget }.count
+        h.clock.advance(1)
+        await h.runtime.pushWidgetsIfChanged(urgent: true)
+        #expect(await h.pushesSent().filter { $0.token == PushFixtures.widget }.count == afterJoin,
+                "the command's own pushes wait for the retry")
+    }
+
+    @Test func givingUpTellsTheOwnerAndPushesThat() async throws {
+        let h = try await RuntimeHarness.auto(run: false)
+        defer { h.cleanup() }
+        h.stub.setDefault(.userStatus, .offline(.timedOut))
+        let row = try await Self.leave(h, reRead: .offline(.timedOut))
+        await h.runFor(CP_REREAD_RETRY_SECONDS + 10)
+        #expect(await h.runtime.readingAfter == nil)
+        #expect(await h.runtime.correction?.requestId == row.id)
+        #expect(await h.runtime.correction?.note == ReReadRetry.couldNotConfirm)
+        #expect(await h.runtime.actionAlert == ReReadRetry.couldNotConfirm)
+    }
+
+    @Test func aRetryThatReadsStillChecksTheCommandTook() async throws {
+        let h = try await RuntimeHarness.auto(run: false)
+        defer { h.cleanup() }
+        // The retry reads, and still shows the place: the leave didn't take.
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        let row = try await Self.leave(h, reRead: .offline(.timedOut))
+        await h.runFor(ReReadRetry.every + 2)
+        #expect(await h.runtime.readingAfter == nil)
+        #expect(await h.runtime.correction?.requestId == row.id)
+        #expect(await h.runtime.correction?.note == ActionNotes.didntTake(.leave))
+    }
+
+    @Test func aRefusedReReadIsNotRetried() async throws {
+        let h = try await RuntimeHarness.auto(run: false)
+        defer { h.cleanup() }
+        let row = try await Self.leave(h, reRead: .http(429, body: "{}"))
+        #expect(await h.runtime.reReadRetry == nil, "a refusal is not retried every 5 s")
+        #expect(await h.runtime.readingAfter == nil)
+        #expect(await h.runtime.correction?.requestId == row.id)
+        #expect(await h.runtime.correction?.note == ReReadRetry.couldNotConfirm)
     }
 }
