@@ -20,14 +20,21 @@ import HearthKit
                      ended: @escaping @MainActor @Sendable (CpBrainCommandResult?) async -> Void) async {
         let started = Date()
         let awake = CpProcessAwake(reason: "ChargePoint command")
-        let task = await CpCommandHandoff.start { onSent in
-            let result = await CpCardSource.send(step, origin: origin, via: via, requestIds: requestIds,
-                                                 stillCurrent: stillCurrent, onSent: onSent)
+        // A fast command keeps the intent until it is done (owner bug, TestFlight 86): the reload
+        // after an intent is free, while a phone neither keeps this process's own wait running
+        // nor reloads for every push. A slow one (a join) still returns at the hand-off.
+        let waits = cpConfirmWaitsForResult(step)
+        let task = await CpCommandHandoff.start(bound: waits ? cpConfirmWaitBound : CpCommandHandoff.bound,
+                                                waitsForEnd: waits) { onSent in
+            let result = await CpBrainCommandRun.$fastWait.withValue(waits) {
+                await CpCardSource.send(step, origin: origin, via: via, requestIds: requestIds,
+                                        stillCurrent: stillCurrent, onSent: onSent)
+            }
             await ended(result)
             awake.end()
         }
         awake.onExpiry { task.cancel() }
-        logger.notice("confirm command handed off after \(Date().timeIntervalSince(started), format: .fixed(precision: 2), privacy: .public) s")
+        logger.notice("confirm command \(waits ? "waited for" : "handed off", privacy: .public) after \(Date().timeIntervalSince(started), format: .fixed(precision: 2), privacy: .public) s")
     }
 }
 

@@ -16,13 +16,17 @@ public enum CpCommandHandoff {
     /// Starts `command` in its own task and returns once it calls `onSent`, once it ends, or at
     /// `bound`, whichever comes first. The command runs on after the return; the task is returned
     /// for a caller that keeps it (or cancels it, when its time runs out).
+    /// `waitsForEnd` (owner bug, TestFlight 86): the intent returns at the command's end, not at
+    /// the hand-off, still at most `bound`. The reload that follows an intent is free, so a fast
+    /// command's final state is drawn with it; after the return only budgeted reloads can draw it,
+    /// and a phone does not keep the extension's own wait running.
     @discardableResult
-    public static func start(bound: TimeInterval = bound,
+    public static func start(bound: TimeInterval = bound, waitsForEnd: Bool = false,
                              _ command: @escaping @Sendable (_ onSent: @escaping @Sendable () async -> Void) async -> Void)
         async -> Task<Void, Never> {
         let gate = HandoffGate()
         let task = Task {
-            await command { await gate.open() }
+            await command { if !waitsForEnd { await gate.open() } }
             await gate.open()
         }
         let timer = Task {
@@ -52,3 +56,17 @@ private actor HandoffGate {
         await withCheckedContinuation { waiting.append($0) }
     }
 }
+
+/// Commands the brain finishes in about 1–4 s: their intent waits for the result (and the brain's
+/// re-read) up to `cpConfirmWaitBound`, so the free post-intent reload draws it. A join (a place to
+/// find) and a stop keep the loading look and the brain's push.
+public func cpConfirmWaitsForResult(_ step: CpConfirmStep) -> Bool {
+    switch step {
+    case .perform(let name, _): ["leave", "snooze", "accept", "unsnooze", "rejoin", "still", "done"].contains(name)
+    case .setAuto(.pause), .setAuto(.resume): true
+    default: false
+    }
+}
+
+/// The longest a fast command keeps its intent.
+public let cpConfirmWaitBound: TimeInterval = 6
