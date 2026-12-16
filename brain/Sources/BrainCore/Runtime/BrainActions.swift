@@ -112,7 +112,11 @@ extension AccountRuntime {
     private func commandEnded(_ command: BrainCommand, _ outcome: RequestOutcome, reReading: Bool,
                               preflight: CpObservedIdentity?, then follow: (() async -> Void)?) async {
         let phone = command.source == .iphone
-        if phone { await pushes.enqueueWidgets(urgent: true) }
+        // A command with no re-read to come (a failure, a refusal) pushes its end now. One with a
+        // re-read pushes once, after it: live on the sandbox (2026-12-15) none of 3 result pushes
+        // sent 4–5 s before their place push arrived (APNs kept only the later widget push), so a
+        // separate result push only spent WidgetKit's rationed budget (0.3.13).
+        if phone, !reReading { await pushes.enqueueWidgets(urgent: true) }
         await afterFinishHook?(command.requestId)
         let readAt = clock.now()
         await reReadIfOwed()
