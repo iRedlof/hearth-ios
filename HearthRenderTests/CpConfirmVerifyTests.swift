@@ -45,8 +45,16 @@ final class CpConfirmVerifyTests: XCTestCase {
         Render.settle(2)
         let first = springboard.buttons.matching(NSPredicate(format: "label == %@", key)).firstMatch
         // The widget's page: from the first page, one page at a time.
+        let leftover = springboard.buttons.matching(NSPredicate(format: "label == %@", "Try again")).firstMatch
         for _ in 0..<4 { swipePage(left: false) }
-        for _ in 0..<6 where !first.waitForExistence(timeout: 3) { swipePage(left: true) }
+        for _ in 0..<6 where !first.waitForExistence(timeout: 3) {
+            // A failed or unanswered step left by an earlier run stays on the widget: Cancel it.
+            if leftover.exists {
+                springboard.buttons.matching(NSPredicate(format: "label == %@", "Cancel")).firstMatch.tap()
+                if first.waitForExistence(timeout: 6) { break }
+            }
+            swipePage(left: true)
+        }
         guard first.waitForExistence(timeout: 10) else {
             NSLog("[CpConfirmSpeed] no %@ key; Home Screen:\n%@", key, springboard.debugDescription)
             Render.shot("cpspeed-\(tag)-nokey", group: group, reached: "Home Screen", shows: "no key", source: "fake brain")
