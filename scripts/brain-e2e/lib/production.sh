@@ -34,26 +34,26 @@ guard_production() {
     return 0
 }
 
-# read_production_signins: PRODUCTION_SIGNINS as "<source>:<count>", or 1. From 0.3's admin/brain
-# (gate.signInsThisHour, after its ipHold check) when production answers it, else from the legacy
-# snapshot (signIn.loginsToday + failedLoginsToday). The baseline and check 11 compare the same
-# source, so a production that changes version mid-run fails the check (safely).
+# read_production_signins: PRODUCTION_HOUR and PRODUCTION_DAY, or 1.
+# - PRODUCTION_HOUR: 0.3's admin/brain gate.signInsThisHour (after its ipHold check), or "none"
+#   on a 0.2.x production with no admin/brain. A rolling hour: it drops when an old sign-in
+#   leaves it, so only a rise means a sign-in.
+# - PRODUCTION_DAY: the snapshot's signIn.loginsToday + failedLoginsToday (always read). It only
+#   rises within a day, so a sign-in that an age-out hides from the hour still shows here.
 read_production_signins() {
-    local count
     production_brain_read
+    PRODUCTION_HOUR=none
     if [ "$HTTP_STATUS" = 200 ] && [ "$(json_field '.role')" = production ]; then
         if [ "$(json_field '.ipHold.held == true')" = true ]; then
             stop_for_hold "$(json_field '.ipHold.until // empty')" production "it reports an IP hold"
         fi
-        count="$(json_field '.gate.signInsThisHour')"
-        PRODUCTION_SIGNINS="brain:$count"
-    else
-        production_snapshot_read
-        [ "$HTTP_STATUS" = 200 ] || return 1
-        count="$(json_field '(.signIn.loginsToday // empty) + (.signIn.failedLoginsToday // 0)')"
-        PRODUCTION_SIGNINS="snapshot:$count"
+        PRODUCTION_HOUR="$(json_field '.gate.signInsThisHour')"
+        [[ "$PRODUCTION_HOUR" =~ ^[0-9]+$ ]] || return 1
     fi
-    [[ "$PRODUCTION_SIGNINS" =~ ^(brain|snapshot):[0-9]+$ ]]
+    production_snapshot_read
+    [ "$HTTP_STATUS" = 200 ] || return 1
+    PRODUCTION_DAY="$(json_field '(.signIn.loginsToday // empty) + (.signIn.failedLoginsToday // 0)')"
+    [[ "$PRODUCTION_DAY" =~ ^[0-9]+$ ]]
 }
 
 # production_baseline: before the first check. Production must show no hold, and its sign-in
@@ -62,5 +62,6 @@ production_baseline() {
     guard_production || refuse "$EXIT_CHECK_FAILED" "$PRODUCTION_PROBLEM; can't tell whether production is held"
     read_production_signins ||
         refuse "$EXIT_CHECK_FAILED" "cannot read production's sign-in count; check 11 could never pass"
-    PRODUCTION_SIGNINS_BEFORE="$PRODUCTION_SIGNINS"
+    PRODUCTION_HOUR_BEFORE="$PRODUCTION_HOUR"
+    PRODUCTION_DAY_BEFORE="$PRODUCTION_DAY"
 }
