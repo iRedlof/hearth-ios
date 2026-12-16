@@ -177,6 +177,8 @@ public actor AccountRuntime {
     /// The request whose post-command re-read is running (the snapshot's `readingAfter`): its row
     /// is done, the view is not yet read again. The phone says "Joined · finding your place…".
     var readingAfter: UUID?
+    /// A failed owed re-read, retried from the loop until it reads (`retryOwedReRead`).
+    var reReadRetry: OwedReRead?
     /// An owner command ChargePoint confirmed but its re-read did not bear out (a join still not in
     /// line, a leave still in it, an offer unchanged): the snapshot's `corrected`, and the alert.
     var correction: BrainCorrection?
@@ -330,6 +332,8 @@ public actor AccountRuntime {
             await endHoldIfDue()
             if !Task.isCancelled { await reviveLostSession() }
             if !Task.isCancelled { await fireTimerIfDue() }
+            // After the timer: a slow retry read never delays a due Auto step.
+            if !Task.isCancelled { await retryOwedReRead() }
             if !Task.isCancelled { await readMapIfDue() }
             if !Task.isCancelled { await reviveLostSession() }
         }
@@ -383,6 +387,8 @@ public actor AccountRuntime {
             let reads = calling && session.isLive && (schedule.idleReads || runRecord != nil)
             if reads { due += [schedule.nextMap, schedule.nextAccount] }
         }
+        // An owner command's re-read that failed is retried soon (`ReReadRetry`, 0.3.14).
+        if calling, session.isLive, let retry = reReadRetry { due.append(retry.next) }
         // A reading Auto has not seen yet (the re-read after its own step) is taken at once.
         if calling, auto.pending != nil { due.append(now) }
         // The damaged-file hold's end (`endHoldIfDue`) and the timer are acted on only while calling.

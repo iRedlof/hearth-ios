@@ -70,7 +70,8 @@ extension AccountRuntime {
     /// `urgent`: a command's result. A new offer is always urgent; any other change waits out
     /// `PushPolicy.widgetGap` after the phone's last widget push (`PushCenter.enqueueWidgets`).
     func pushWidgetsIfChanged(urgent: Bool = false) async {
-        guard let view = phoneView(at: clock.now()) else { return }
+        // While a confirmed command's re-read is owed the view is the one from before it: no push.
+        guard reReadRetry == nil, let view = phoneView(at: clock.now()) else { return }
         let moment = WidgetMoment(view)
         let previous = widgetMoment
         widgetMoment = moment
