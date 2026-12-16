@@ -57,16 +57,10 @@ private actor HandoffGate {
     }
 }
 
-/// Commands the brain finishes in about 1–4 s: their intent waits for the result (and the brain's
-/// re-read) up to `cpConfirmWaitBound`, so the free post-intent reload draws it. A join (a place to
-/// find) and a stop keep the loading look and the brain's push.
-public func cpConfirmWaitsForResult(_ step: CpConfirmStep) -> Bool {
-    switch step {
-    case .perform(let name, _): ["leave", "snooze", "accept", "unsnooze", "rejoin", "still", "done"].contains(name)
-    case .setAuto(.pause), .setAuto(.resume): true
-    default: false
-    }
-}
+/// Whether a confirm's intent waits for the result before it returns. The owner chose the loading
+/// ring plus the brain's push for every confirm (2026-12-16, option A in live5/00-compare.mp4): no
+/// intent waits; the command's own follow-up read (`CpBrainCommandRun.fastWait`) still runs after.
+public func cpConfirmWaitsForResult(_ step: CpConfirmStep) -> Bool { false }
 
 /// The longest a fast command keeps its intent.
 public let cpConfirmWaitBound: TimeInterval = 10

@@ -10,16 +10,13 @@ import Testing
 @Suite struct CpConfirmCloseTests {
     private static let id = "0b7c6a52-3f0e-4c1a-9d6e-2a8f1e4b5c90"
 
-    @Test func fastCommandsKeepTheIntentUntilTheyAreDone() {
+    @Test func noConfirmWaitsInsideItsIntent() {
+        // The owner chose option A (ring + push) for every confirm (2026-12-16).
         for step: CpConfirmStep in [.perform("leave"), .perform("snooze", snoozeMinutes: 30), .perform("accept"),
-                                    .perform("unsnooze"), .perform("rejoin"), .perform("still"), .perform("done"),
-                                    .setAuto(.pause), .setAuto(.resume)] {
-            #expect(cpConfirmWaitsForResult(step), "\(step)")
+                                    .perform("join"), .setAuto(.join), .setAuto(.pause), .perform("stop")] {
+            #expect(!cpConfirmWaitsForResult(step), "\(step)")
         }
-        for step: CpConfirmStep in [.perform("join"), .setAuto(.join), .perform("stop")] {
-            #expect(!cpConfirmWaitsForResult(step), "\(step): loading, then the brain's push and read")
-        }
-        #expect(cpConfirmWaitBound == 10, "a sandbox leave (4 s) and its paced re-read (3 s) fit")
+        #expect(cpConfirmWaitBound == 10)
     }
 
     @Test func aFindingStepTheIntentLeftBeforeItsOwnEndStillEnds() {

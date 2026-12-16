@@ -26,7 +26,9 @@ import HearthKit
         let waits = cpConfirmWaitsForResult(step)
         let task = await CpCommandHandoff.start(bound: waits ? cpConfirmWaitBound : CpCommandHandoff.bound,
                                                 waitsForEnd: waits) { onSent in
-            let result = await CpBrainCommandRun.$fastWait.withValue(waits) {
+            // The follow-up read is fast for every confirm (0.3 s, and waits out the brain's re-read),
+            // so a process iOS lets run closes the step soon after the brain.
+            let result = await CpBrainCommandRun.$fastWait.withValue(true) {
                 await CpCardSource.send(step, origin: origin, via: via, requestIds: requestIds,
                                         stillCurrent: stillCurrent, onSent: onSent)
             }
