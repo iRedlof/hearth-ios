@@ -165,8 +165,10 @@ struct CpConfirmStepView: View {
         }
     }
 
+    /// The key that sent the choice, while it runs and while the brain reads its result: bright,
+    /// with the moving ring, so "Joined · Finding your place…" never sits still.
     private func isRunning(_ button: CpPendingConfirmButton) -> Bool {
-        phase == .loading && step.sentStep.map { button.answer == .choose($0) } == true
+        (phase == .loading || phase == .finding) && step.sentStep.map { button.answer == .choose($0) } == true
     }
 
     private static let offOpacity: CGFloat = 0.4
