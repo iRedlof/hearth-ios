@@ -449,13 +449,17 @@ import Testing
         Task { await h.commands.run(on: h.runtime.runtime) }
     }
 
-    /// Waits until request `id` has ended (the consumer runs it), and returns its row.
+    /// Waits until request `id` has ended (the consumer runs it) and, as a phone does, until the
+    /// snapshot no longer names it (`readingAfter`: its re-read and final words are done), and
+    /// returns its row. Waiting on the row alone raced the accept's re-read.
     private func runQueued(_ h: APIHarness, _ id: UUID,
                            sourceLocation: SourceLocation = #_sourceLocation) async throws -> RequestRow {
         let store = h.runtime.store
+        let runtime = h.runtime.runtime
         let ended = await eventually {
             let row = (try? await store.requests(filter: nil, limit: 50))?.first { $0.id == id }
-            return row.map { !StoreVocabulary.inFlight.contains($0.outcome) } ?? false
+            let done = row.map { !StoreVocabulary.inFlight.contains($0.outcome) } ?? false
+            return done ? await runtime.snapshot().readingAfter != id : false
         }
         #expect(ended, "request \(id) ended", sourceLocation: sourceLocation)
         return try #require(try await rows(h).first { $0.id == id }, sourceLocation: sourceLocation)
