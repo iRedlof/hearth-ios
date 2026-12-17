@@ -33,6 +33,10 @@ extension AccountRuntime {
         // A restored run not yet borne out by a reading takes no step.
         guard auto.verifiedRun == record.startedAt else { return }
         guard await trackLine(observation, started: record.startedAt, at: now) else { return }
+        // Auto off: the owner answers, and is told of each offer (QA-01).
+        guard runRecord?.run.armed == true else {
+            return await tellOfferWithAutoOff(observation.identity, started: record.startedAt)
+        }
         await autoStep(observation, at: now)
     }
 
