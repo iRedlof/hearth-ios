@@ -38,13 +38,24 @@ extension AccountRuntime {
     /// (`ReadPolicy.freshSession`: a host that refuses a new session would only burn sign-ins), and
     /// once per session. Returns whether a new session was adopted.
     func signInAgainMidCharge(after read: CpRead) async -> Bool {
-        guard runRecord != nil, session.isLive, signInState?.holdUntil == nil, !Task.isCancelled else { return false }
+        guard runRecord != nil else { return false }
+        return await signInAgainAfterRefusal(after: read, note: "refused mid-charge")
+    }
+
+    /// After a loop read of the account or driver host was refused (401) on a session that is not
+    /// new: one sign-in now (QA-06: with no run it waited for the next account read, 30 min). The
+    /// same guards as mid-charge, and the same once-per-session mark (`refusedSignInFor`): only
+    /// through the sign-in machine (cap, DataDome hold), never in the damaged-file hold or the
+    /// new-session back-off. Only the loop's own reads call this, never a command: a tap never signs
+    /// in for it. Returns whether a new session was adopted.
+    func signInAgainAfterRefusal(after read: CpRead, note: String = "refused") async -> Bool {
+        guard session.isLive, signInState?.holdUntil == nil, !Task.isCancelled else { return false }
         let now = clock.now()
         if let until = accountBackoffUntil, now < until { return false }
         let started = signInState?.machine.sessionStartedAt
-        guard !sessionIsFresh(at: now), started != nil, midChargeSignInFor != started else { return false }
-        midChargeSignInFor = started
-        await log.info("\(read.host.rawValue) host · \(read.name): refused mid-charge; signing in again now")
+        guard !sessionIsFresh(at: now), started != nil, refusedSignInFor != started else { return false }
+        refusedSignInFor = started
+        await log.info("\(read.host.rawValue) host · \(read.name): \(note); signing in again now")
         // A driver-host 401 marks the account host lapsed as well (the same sign-in serves both); the
         // map host's session is kept, so the run's reads go on whatever the sign-in does.
         if read.host != .account { _ = await drive(at: now) { $0.machine.lapse(host: .account, at: now) } }

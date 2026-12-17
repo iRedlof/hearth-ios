@@ -87,6 +87,8 @@ extension AccountRuntime {
     /// `midCharge`: the reading shows the run's live session, whose numbers need a session the
     /// account and driver hosts take: a 401 on a session that is not new signs in again at once
     /// (`signInAgainMidCharge`), not at the next account read (5 min later, production 2026-12-16).
+    /// Any other loop read refused on a session that is not new signs in again at once too
+    /// (`signInAgainAfterRefusal`, QA-06). Only the loop calls this: commands have their own path.
     private func accountRead(_ read: CpRead, midCharge: Bool = false) async -> CpReadOutcome? {
         guard session.isLive, !Task.isCancelled else { return nil }
         if let until = accountBackoffUntil {
@@ -112,6 +114,10 @@ extension AccountRuntime {
                 await markNewSessionRefused(after: read.name)
             } else if midCharge {
                 _ = await signInAgainMidCharge(after: read)
+            } else {
+                // QA-06: with no run (or not charging) the sign-in is not left to the next account
+                // read, 30 min away; a Join tapped meanwhile would pay for it, or fail.
+                _ = await signInAgainAfterRefusal(after: read)
             }
         case .blocked, .refused, .unreachable, .cancelled:
             break

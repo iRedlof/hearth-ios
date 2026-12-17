@@ -118,8 +118,9 @@ public actor AccountRuntime {
     /// A phone's refresh read the run: the loop's next step pushes its Live Activity with a new
     /// brain time, and the widgets at once when their moment changed.
     var refreshPushOwed = false
-    /// The session a mid-charge 401 last signed in again for (by its start): once per session.
-    var midChargeSignInFor: Date?
+    /// The session a loop read's 401 last signed in again for (by its start): once per session
+    /// (mid-charge, 0.3.15; with no run too, QA-06).
+    var refusedSignInFor: Date?
     /// When each client last read the snapshot (`GET /v1/snapshot?client=`), in memory only.
     var clientReads: [SnapshotClient: Date] = [:]
     /// The owner's settings (settings.json). The defaults, so watch-only, until boot loads them.

@@ -83,7 +83,8 @@ import Testing
     }
 
     /// The place-in-line read is an account-host call like any other: its 401 on a session that
-    /// is not new is an account lapse, and the next account call due signs in first.
+    /// is not new is an account lapse, and it signs in again at once (QA-06: before, the next
+    /// account call due signed in first, up to 30 min later), so the next read uses the new session.
     @Test func placeInLineRefusalIsAnAccountLapse() async throws {
         let stub = StubChargePoint()
         stub.script(.userStatus, [.http(200, body: StubBodies.idle)]) // the boot read: not in line yet
@@ -94,12 +95,13 @@ import Testing
 
         await h.runFor(5 * 60 + 1) // the boot read, then +5 min in line: the session is 5 min old
         #expect(h.stub.requests.map(\.kind) == [.login, .userStatus, .profile, .userStatus, .inlineStatus,
-                                                 .snoozeDetail])
+                                                 .login, .snoozeDetail])
         #expect(try h.count("SELECT COUNT(*) FROM events WHERE kind = 'logout' AND host = 'account'") == 1)
 
         await h.runFor(5 * 60)
         // The offer's snoozes left were read once, with the first reading of it (ruling R22).
-        #expect(h.stub.requests.map(\.kind).suffix(3) == [.userStatus, .login, .inlineStatus])
+        #expect(h.stub.requests.map(\.kind).suffix(2) == [.userStatus, .inlineStatus])
+        #expect(h.stub.count(.login) == 2, "one sign-in for the refusal, none at the next read")
         let inline = try #require(h.stub.requests(.inlineStatus).last)
         #expect(inline.cookie?.contains("coulomb_sess=\(StubChargePoint.coulomb(2))") == true)
     }
