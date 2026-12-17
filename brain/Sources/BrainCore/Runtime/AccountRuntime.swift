@@ -85,6 +85,9 @@ public actor AccountRuntime {
     /// The pushes to the owner's iPhone (Phase 3b): tokens, the APNs key and the send queue. It
     /// has no ChargePoint transport; `AccountRuntime+Push.swift` decides what it sends.
     public let pushes: PushCenter
+    /// The account's event journal (`EventJournal`): every request, ChargePoint call, state
+    /// change, push and sign-in, one JSON line each, kept 14 days.
+    public nonisolated let journal: EventJournal
 
     /// The machine and what is kept beside it; nil until the clock is synchronized and the
     /// brain has booted.
@@ -124,8 +127,15 @@ public actor AccountRuntime {
     /// The run the brain owns (run.json); nil: no run. Its phone is the one the pushes never
     /// forget or evict (`PushCenter.runPhone`).
     var runRecord: RunRecord? {
-        didSet { pushes.runPhone.set(runRecord?.deviceId) }
+        didSet {
+            pushes.runPhone.set(runRecord?.deviceId)
+            journalRunChange(from: oldValue)
+        }
     }
+    /// Why the run is ending (`finishRun`), for the journal's run-end line.
+    var runEndReason: String?
+    /// What the journal last logged of the readings (`JournalReading`).
+    var journalReading: JournalReading?
     /// Whether boot has loaded settings.json and run.json; until then they are not changed.
     var keptFilesLoaded = false
     /// Watch-only on was asked for before boot: applied right after the files are loaded.
@@ -270,7 +280,10 @@ public actor AccountRuntime {
         role = context.role
         store = context.store
         credentials = context.credentials
-        transport = context.transport
+        let journal = EventJournal(directory: context.directory.appendingPathComponent(JournalPolicy.directoryName),
+                                   timeZone: config.timeZone, secrets: context.secrets)
+        self.journal = journal
+        transport = CpCallJournal.wrapping(context.transport, journal: journal, clock: context.clock)
         clock = context.clock
         udid = context.udid
         secrets = context.secrets
@@ -283,7 +296,7 @@ public actor AccountRuntime {
         days = LocalDays(timeZone: config.timeZone)
         pushes = PushCenter(directory: context.directory, keyDirectory: context.keyDirectory, secrets: secrets,
                             store: store, log: log, clock: clock, clients: config.apnsClients,
-                            pause: config.pushPause, directorySync: config.directorySync)
+                            pause: config.pushPause, directorySync: config.directorySync, journal: journal)
     }
 
     // MARK: - The loop
@@ -382,6 +395,7 @@ public actor AccountRuntime {
     /// flight to finish (`exclusively`), so nothing is half-written, then no step runs again.
     public func retire() async {
         await exclusively { retired = true }
+        await journal.close()
         wakeEarly()
     }
 
@@ -492,6 +506,7 @@ public actor AccountRuntime {
 
     /// Appends one event. A refused append is logged, never thrown: the loop goes on.
     func record(_ event: BrainEvent, at: Date) async {
+        if let line = JournalEntry.mirroring(event, at: at) { journal.log(line) }
         do {
             try await store.append(event, at: at)
         } catch {

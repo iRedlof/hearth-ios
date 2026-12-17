@@ -10,6 +10,10 @@
   routes, for that account.
 - `accounts/{id}/location/stations` (GET, brain 0.3.6): the saved site's chargers from the
   brain's last map read; the brain makes no ChargePoint call for it.
+- `accounts/{id}/events` (GET `?limit=1..100&before=<id>`, brain 0.3.22): the account's event
+  timeline, newest first, read only: `{"events":[{id, at, kind, text, detail, source, tone}]}`
+  (every request, ChargePoint call, state change, push and sign-in, kept 14 days). Only for a
+  Home Assistant administrator on the allowlist (ruling F-54).
 
 `{id}` must be an `AccountId` (`acc_` and 8 Crockford base32 characters), `{phoneId}` 12
 Crockford base32 characters and `{installId}` a UUID: the route patterns admit nothing else (no
@@ -28,6 +32,7 @@ from .const import (
     ACCOUNT_ID_PATTERN,
     ACCOUNTS_PATH,
     BRAIN_PATH,
+    EVENTS_QUERY_KEYS,
     LOCATIONS_QUERY_KEYS,
     PHONE_ID_PATTERN,
     REQUESTS_QUERY_KEYS,
@@ -178,6 +183,16 @@ class AdminLocationStationsView(AdminView):
         return await self.forward(request, "GET", path)
 
 
+class AdminEventsView(AdminView):
+    url = f"{_ACCOUNT}/events"
+    name = "api:hearth_brain:admin:events"
+    requires_ha_admin = True
+
+    async def get(self, request: web.Request, **match: str) -> web.Response:
+        path = _account_path(request, "/events")
+        return await self.forward(request, "GET", path, query_keys=EVENTS_QUERY_KEYS)
+
+
 class AdminSettingsView(AdminView):
     url = f"{_ACCOUNT}/settings"
     name = "api:hearth_brain:admin:settings"
@@ -208,6 +223,7 @@ ADMIN_VIEWS: Final = (
     AdminCredentialsView,
     AdminLocationsView,
     AdminLocationStationsView,
+    AdminEventsView,
     AdminSettingsView,
     AdminPushView,
 )

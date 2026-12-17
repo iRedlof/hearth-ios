@@ -30,11 +30,21 @@ import Testing
         let files: [String: Data]
 
         static func of(_ h: RuntimeHarness) async throws -> Footprint {
+            // The event journal's lines logged so far are on disk first.
+            await h.runtime.journal.flush()
             let names = try FileManager.default.contentsOfDirectory(atPath: h.dir.path).sorted()
             var files: [String: Data] = [:]
-            // The SQLite files change on any read (WAL); the request log is compared instead.
+            // The SQLite files change on any read (WAL); the request log is compared instead. The
+            // event journal's directory is read file by file (the other account's must not move).
             for name in names where !name.hasPrefix("brain.sqlite") {
-                files[name] = try Data(contentsOf: h.dir.appendingPathComponent(name))
+                let url = h.dir.appendingPathComponent(name)
+                guard name == JournalPolicy.directoryName else {
+                    files[name] = try Data(contentsOf: url)
+                    continue
+                }
+                for day in try FileManager.default.contentsOfDirectory(atPath: url.path) {
+                    files["\(name)/\(day)"] = try Data(contentsOf: url.appendingPathComponent(day))
+                }
             }
             let rows = try await h.store.requests(filter: nil, limit: 100)
             return Footprint(calls: h.stub.requests.count, requests: rows.map { "\($0.command) \($0.outcome)" },

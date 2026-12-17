@@ -23,16 +23,16 @@ extension PushCenter {
     /// Sends `job` to each of its tokens; true when at least one took it.
     func process(_ job: PushJob) async -> Bool {
         guard let device = book.device(job.deviceId) else {
-            await skip("\(PushDevice.label(job.deviceId)) is not registered; nothing sent")
+            await skip("\(PushDevice.label(job.deviceId)) is not registered; nothing sent", job)
             return false
         }
         let tokens = job.message.tokens(of: device)
         guard !tokens.isEmpty else {
-            await skip("\(device.label) has no token for \(job.message.kind); nothing sent")
+            await skip("\(device.label) has no token for \(job.message.kind); nothing sent", job)
             return false
         }
         guard key != nil else {
-            await skip("No APNs key is set; pushes are off (see DOCS.md)")
+            await skip("No APNs key is set; pushes are off (see DOCS.md)", job)
             return false
         }
         var sent = false
@@ -179,6 +179,8 @@ extension PushCenter {
         // Every push is an info line, a Live Activity one with its phase: the add-on's log shows
         // each update the phone was sent (2026-12-11: updates at debug looked like none was sent).
         let line = "Push \(message.logName) to \(device.label): \(note)"
+        journal?.log(.push(message, deviceId: device.deviceId, outcome: ok ? "sent" : "failed", note: note,
+                           at: clock.now()))
         if ok {
             await log.info(line)
         } else {
@@ -192,8 +194,9 @@ extension PushCenter {
         return ok
     }
 
-    /// Nothing was sent: said once until the reason changes.
-    private func skip(_ why: String) async {
+    /// Nothing was sent: journaled each time, logged once until the reason changes.
+    private func skip(_ why: String, _ job: PushJob) async {
+        journal?.log(.push(job.message, deviceId: job.deviceId, outcome: "skipped", note: why, at: clock.now()))
         guard why != lastSkip else { return }
         lastSkip = why
         await log.info(why)

@@ -79,6 +79,8 @@ public actor ChargePointGate {
             // Only a stop act's acknowledgement polls have their own allowance and pacing.
             let pass = try await enter(lane: GateLane.current, account: account, act: act,
                                        ackPoll: act?.kind == .stop && GateCallKind.isStopAck(request))
+            // The journal's split of the call's time: its wait for this turn, then the answer.
+            GateAdmission.current?.mark(clock.now())
             let reply: (Data, HTTPURLResponse)
             do {
                 reply = try await base(request)

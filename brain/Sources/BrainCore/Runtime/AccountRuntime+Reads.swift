@@ -53,6 +53,7 @@ extension AccountRuntime {
         guard let schedule, schedule.pruneDue(at: now) else { return }
         self.schedule = schedule.afterPrune(at: now, days: days)
         let cutoff = now - TimeInterval(config.retentionDays) * 86_400
+        await journal.prune(at: now)
         do {
             try await store.prune(olderThan: cutoff)
             await log.info("Pruned event detail older than \(config.retentionDays) days")
@@ -214,6 +215,7 @@ extension AccountRuntime {
         if let identity = observation?.identity { await watchHold(identity, charger: next?.offerCharger, held: held) }
         auto.lastIdentity = observation?.identity
         auto.lastIdentityAt = now
+        journalReadingIfChanged(JournalReading(identity: observation?.identity, spot: next))
         auto.pending = observation
         await observePhone(statusJson: body, inline: inline, placeSkipped: placeSkipped)
     }

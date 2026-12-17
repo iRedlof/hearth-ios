@@ -12,7 +12,8 @@ import Hummingbird
 // - `DELETE /v1/accounts/{id}`: 204 once its runtime has stopped and its files are gone;
 // - `DELETE /v1/accounts/{id}/phones/{phoneId}`: 204 (the opaque `phones[].id`; an id the account
 //   has no phone for is 409 `not-bound`);
-// - `DELETE /v1/accounts/{id}/bindings/{installId}`: 204 (the brief's form, by install id).
+// - `DELETE /v1/accounts/{id}/bindings/{installId}`: 204 (the brief's form, by install id);
+// - `GET /v1/accounts/{id}/events?limit=&before=`: the account's event timeline (`BrainAPI+Journal`).
 // An id that is not an account's is 404 `{"error":"unknown-account"}`.
 extension BrainAPI {
     func mountAdminRoutes(_ router: Router<BasicRequestContext>) {
@@ -36,6 +37,10 @@ extension BrainAPI {
                     return await self.failed(error, doing: "unlink a phone")
                 }
             }
+        }
+        // The account's event journal (read-only): admin only, never a phone or legacy route.
+        router.get("/v1/accounts/:id/events") { request, context in
+            await self.onAccount(.account, request, context) { await self.journalEvents(request, $0) }
         }
         router.delete("/v1/accounts/:id/bindings/:installId") { _, context in
             await self.withId(context) { id in

@@ -191,6 +191,8 @@ public actor AccountHost {
             for unit in units.values {
                 group.addTask { [log] in
                     await unit.runtime.pushes.shutdown()
+                    // The journal's queued lines are written before the process ends.
+                    await unit.runtime.journal.close()
                     do {
                         try await unit.runtime.store.checkpoint()
                     } catch {

@@ -51,6 +51,9 @@ REQUESTS_QUERY_KEYS: Final = ("filter", "limit", "before")
 # The snapshot's reader names itself (iphone | dashboard); the add-on shows when each last read.
 SNAPSHOT_QUERY_KEYS: Final = ("client",)
 LOCATIONS_QUERY_KEYS: Final = ("lat", "lon")
+# The account's event timeline (brain 0.3.22): newest first, `limit` 1-100, paged by `before`
+# (an event id).
+EVENTS_QUERY_KEYS: Final = ("limit", "before")
 # The add-on refuses larger bodies with 413; the views refuse them before forwarding.
 MAX_BODY_BYTES: Final = 4096
 # Every call to the add-on; the credentials POST answers 204 at once (sign-in runs later).

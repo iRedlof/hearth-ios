@@ -37,7 +37,11 @@ extension AccountRuntime {
         let fresh = try await store.receive(id: command.requestId, source: command.source.rawValue,
                                             command: command.kind.rawValue,
                                             label: command.receivedLabel, at: clock.now())
-        if fresh { ownerCommandReceived(command) }
+        if fresh {
+            journal.log(.request(id: command.requestId, command: command.kind.rawValue, source: command.source.rawValue,
+                                 via: command.via?.rawValue, at: clock.now()))
+            ownerCommandReceived(command)
+        }
         if fresh, let phone = Self.phoneId(command) { await pushes.noteCommand(from: phone) }
         return fresh
     }

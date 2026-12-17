@@ -23,6 +23,8 @@ public actor PushCenter {
     let directorySync: OwnerOnlyFile.DirectorySync
     /// The run's phone, never forgotten or evicted (set by the runtime).
     nonisolated let runPhone: RunPhone
+    /// The account's event journal: every push queued, coalesced, sent, failed or skipped.
+    let journal: EventJournal?
 
     private var loaded = false
     var book = PushBook()
@@ -57,7 +59,7 @@ public actor PushCenter {
          clock: any BrainClock, clients: ApnsClients = .production,
                 pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
                 directorySync: @escaping OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync,
-                runPhone: RunPhone = RunPhone()) {
+                runPhone: RunPhone = RunPhone(), journal: EventJournal? = nil) {
         tokensFile = directory.appendingPathComponent("push-tokens.json")
         keyFile = (keyDirectory ?? directory).appendingPathComponent(Self.keyFileName)
         self.secrets = secrets
@@ -68,6 +70,7 @@ public actor PushCenter {
         self.pause = pause
         self.directorySync = directorySync
         self.runPhone = runPhone
+        self.journal = journal
         (wakes, wake) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
     }
 
@@ -256,6 +259,15 @@ public actor PushCenter {
         let times = replaced.map(\.notBefore) + [notBefore]
         let due: Date? = times.contains { $0 == nil } ? nil : times.compactMap { $0 }.min()
         queue = kept + [PushJob(deviceId: deviceId, message: message, ticket: ticket, notBefore: due)]
+        if let journal {
+            let now = clock.now()
+            for job in replaced {
+                journal.log(.push(job.message, deviceId: deviceId, outcome: "coalesced",
+                                  note: "replaced by a newer \(message.kind)", at: now))
+            }
+            journal.log(.push(message, deviceId: deviceId, outcome: "queued",
+                              note: due.map { "not before \($0.formatted(JournalTime.style))" }, at: now))
+        }
         wake.yield()
     }
 
@@ -329,7 +341,10 @@ public actor PushCenter {
             if let ticket = job.ticket { outcomes.append(PushOutcome(ticket: ticket, kind: job.message.kind, ok: ok)) }
             // An offer that could not ride on the activity is never lost: it goes as an alert.
             if !ok, case .liveUpdate(_, let alert?, _) = job.message {
-                queue.insert(PushJob(deviceId: job.deviceId, message: .alert(alert, timeSensitive: true)), at: 0)
+                let fallback = PushMessage.alert(alert, timeSensitive: true)
+                queue.insert(PushJob(deviceId: job.deviceId, message: fallback), at: 0)
+                journal?.log(.push(fallback, deviceId: job.deviceId, outcome: "queued",
+                                   note: "the Live Activity could not carry the offer", at: clock.now()))
             }
         }
     }
