@@ -566,6 +566,8 @@ struct ChargePointPage: View {
     private var waitlistGroup: some View {
         HearthGroup("Waitlist") {
             autoWaitlistRow
+            // Home Assistant signed in, no brain-mode answer kept yet: the phone's Auto is held.
+            if let line = CpBrainModeCache.autoWaitsLine { HearthFootnote(line, icon: "pause.circle") }
 
             // Part of Auto-waitlist: indented under it.
             NavigationLink {

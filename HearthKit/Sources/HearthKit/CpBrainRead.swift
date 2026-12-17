@@ -290,3 +290,112 @@ public enum CpBrainBackgroundCheck {
         return Task { await check() }
     }
 }
+
+/// Whether Hearth Brain runs ChargePoint, for a read about to choose its path (QA-09). A kept
+/// verdict decides. With none for the account in force (a new install or sign-in the app has not
+/// probed yet), Home Assistant is asked once, in whichever process reads (the widget too), so the
+/// widget never falls to the phone's own path, and its "Shared storage unavailable" card, only
+/// because the app has not run.
+public enum CpBrainModeResolve {
+    /// After a card that could not be read, the widget reads again this soon (not at the idle pace).
+    public static let failedCardRetry: TimeInterval = 60
+
+    /// `canProbe`: a real Home Assistant is signed in (never in the DEBUG harnesses). `backoff`:
+    /// the account's last failed probe (`CpBrainModeProbeBackoff`), kept across processes; while it
+    /// holds nothing is asked. `keepBackoff` keeps the next one (nil: an answer came).
+    public static func runsChargePoint(cached: CpBrainVerdict?, canProbe: Bool, scope: String, now: Date,
+                                       backoff: CpBrainModeProbeBackoff?,
+                                       keepBackoff: (CpBrainModeProbeBackoff?) -> Void,
+                                       probe: () async -> CpBrainVerdict?) async -> Bool {
+        if let cached { return cached.runsChargePoint }
+        guard canProbe, !(backoff?.holds(scope: scope, now: now) ?? false) else { return false }
+        // A refresh joined in flight may answer for the account signed in before: no answer here.
+        guard let verdict = await probe(), verdict.scope == scope else {
+            keepBackoff(CpBrainModeProbeBackoff.after(backoff, scope: scope, now: now))
+            return false
+        }
+        if backoff != nil { keepBackoff(nil) }
+        return verdict.runsChargePoint
+    }
+
+    /// After this many failed probes in a row the widget goes back to its usual pace.
+    public static let failedProbesBeforeIdlePace = 3
+
+    /// The widget's next reload after a card it could not read: 60 s, or the backoff's end if later;
+    /// from the third failed probe in a row, `nextReload` (its usual pace).
+    /// Only the signed-in account's (`scope`) backoff counts, and the wait is never past now + 5
+    /// minutes (a clock set back).
+    public static func reloadAfterFailure(now: Date, scope: String, backoff: CpBrainModeProbeBackoff?,
+                                          nextReload: Date) -> Date {
+        let backoff = backoff?.scope == scope ? backoff : nil
+        if let backoff, backoff.failures >= failedProbesBeforeIdlePace { return nextReload }
+        let longest = now.addingTimeInterval(CpBrainModeProbeBackoff.steps.last ?? failedCardRetry)
+        return max(now.addingTimeInterval(failedCardRetry), min(backoff?.retryAt ?? now, longest))
+    }
+
+    /// The ChargePoint page's quiet line while the phone's Auto is held for want of a verdict
+    /// (Home Assistant signed in, no brain-mode answer kept): nil otherwise. Never on widgets.
+    public static func autoWaitsLine(verdict: CpBrainVerdict?, haConfigured: Bool) -> String? {
+        haConfigured && verdict == nil ? cpAutoWaitsForHaLine : nil
+    }
+
+    /// Whether the phone's own Auto may act on this read: only when a kept verdict says the phone
+    /// runs ChargePoint, or there is no Home Assistant (so no brain). With no verdict (a new sign-in,
+    /// a backoff holding) the brain may own the account, and both would act.
+    public static func phoneMayRunAuto(verdict: CpBrainVerdict?, haConfigured: Bool) -> Bool {
+        guard haConfigured else { return true }
+        return verdict?.runsChargePoint == false
+    }
+}
+
+/// A probe for an account with no verdict that Home Assistant did not answer (review of QA-09):
+/// kept in the App Group, so no process asks again before `retryAt`: 1, 2, then every 5 minutes.
+public struct CpBrainModeProbeBackoff: Codable, Sendable, Equatable {
+    public static let steps: [TimeInterval] = [60, 120, 300]
+
+    public let scope: String
+    public let failures: Int
+    public let retryAt: Date
+
+    public init(scope: String, failures: Int, retryAt: Date) {
+        self.scope = scope; self.failures = failures; self.retryAt = retryAt
+    }
+
+    /// The backoff after one more failed probe for `scope` at `now`.
+    public static func after(_ previous: CpBrainModeProbeBackoff?, scope: String, now: Date) -> CpBrainModeProbeBackoff {
+        let failures = (previous?.scope == scope ? previous?.failures ?? 0 : 0) + 1
+        return CpBrainModeProbeBackoff(scope: scope, failures: failures,
+                                       retryAt: now.addingTimeInterval(steps[min(failures, steps.count) - 1]))
+    }
+
+    /// What to keep when `incoming` is written over `stored` (the app and the widget both write):
+    /// for the same account never less than either holds; an answer (nil) clears it.
+    /// A stored one more than 5 minutes ahead of `now` (a clock set back) is dropped, not kept.
+    public static func merged(stored: CpBrainModeProbeBackoff?, incoming: CpBrainModeProbeBackoff?,
+                              now: Date) -> CpBrainModeProbeBackoff? {
+        guard let incoming else { return nil }
+        guard let stored, stored.scope == incoming.scope,
+              stored.retryAt.timeIntervalSince(now) <= steps.last ?? 0 else { return incoming }
+        return CpBrainModeProbeBackoff(scope: incoming.scope, failures: max(stored.failures, incoming.failures),
+                                       retryAt: max(stored.retryAt, incoming.retryAt))
+    }
+
+    /// No probe for `scope` yet (a clock set far back asks again).
+    public func holds(scope: String, now: Date) -> Bool {
+        self.scope == scope && now < retryAt && retryAt.timeIntervalSince(now) <= Self.steps.last ?? 0
+    }
+}
+
+/// The ChargePoint page's line while the phone's Auto waits for a brain-mode answer.
+public let cpAutoWaitsForHaLine = "Auto waits for Home Assistant"
+
+/// Logs the phone's Auto hold once per hold (`note` true: log now); a run of Auto ends the hold.
+public struct CpAutoHoldLog: Sendable {
+    private var holding = false
+    public init() {}
+
+    public mutating func note(held: Bool) -> Bool {
+        defer { holding = held }
+        return held && !holding
+    }
+}

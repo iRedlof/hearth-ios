@@ -617,9 +617,15 @@ struct CpProvider: TimelineProvider {
         CpWidgetPushStore.noteDrawn()
         Task {
             if let timeline = await CpProvider.confirmTimeline() { completion(timeline); return }
-            let snap = await CpProvider.fetch()
+            let (snap, unread) = await CpProvider.fetchReporting()
             let entries = [CpEntry(date: .now, snap: snap)] + CpProvider.laterEntries()
-            completion(Timeline(entries: entries, policy: .after(CpProvider.nextReload())))
+            // A card that could not be read is read again soon, not at the idle pace (QA-09).
+            let reload = unread
+                ? CpBrainModeResolve.reloadAfterFailure(now: .now, scope: CpBrainModeCache.signedInScope,
+                                                        backoff: CpBrainModeCache.currentProbeBackoff,
+                                                        nextReload: CpProvider.nextReload())
+                : CpProvider.nextReload()
+            completion(Timeline(entries: entries, policy: .after(reload)))
         }
     }
 
@@ -723,11 +729,17 @@ struct CpProvider: TimelineProvider {
     }
 
     private static func fetch(advanceAuto: Bool = true) async -> CpSnapshot {
+        await fetchReporting(advanceAuto: advanceAuto).snap
+    }
+
+    /// The card, and whether it is the one drawn when nothing could be read.
+    private static func fetchReporting(advanceAuto: Bool = true) async -> (snap: CpSnapshot, unread: Bool) {
         #if DEBUG
-        if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return .sample }
+        if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return (.sample, false) }
         #endif
         // iOS schedules refreshes at its discretion; Auto remains best-effort.
-        return await CpLiveSnapshot.fetch(advanceAuto: advanceAuto)
+        let result = await CpLiveSnapshot.fetchReporting(advanceAuto: advanceAuto)
+        return (result.snapshot, result.storeFailed)
     }
 }
 

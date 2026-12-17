@@ -88,6 +88,77 @@ enum CpBrainModeCache {
     /// True only while a cached verdict says Hearth Brain owns ChargePoint for this home.
     static var runsChargePoint: Bool { current()?.runsChargePoint ?? false }
 
+    /// `runsChargePoint` for a ChargePoint read: with no verdict yet for the signed-in account,
+    /// Home Assistant is probed once first, in this process (QA-09: the widget, after an install or
+    /// a new sign-in, read before the app had probed and showed "Unavailable").
+    static func resolvedRunsChargePoint() async -> Bool {
+        guard let scope = HaConfigStore.context()?.scope else { return false }
+        return await CpBrainModeResolve.runsChargePoint(cached: current(), canProbe: canProbe, scope: scope, now: Date(),
+                                                        backoff: probeBackoff, keepBackoff: { probeBackoff = $0 },
+                                                        probe: { await refresh() })
+    }
+
+    /// The last unanswered probe (App Group defaults, shared by the app and the widget).
+    private static let backoffKey = "cp.brainMode.probeBackoff"
+    private static var probeBackoff: CpBrainModeProbeBackoff? {
+        get {
+            guard let data = UserDefaults(suiteName: HaConfigStore.appGroup)?.data(forKey: backoffKey) else { return nil }
+            do { return try JSONDecoder().decode(CpBrainModeProbeBackoff.self, from: data) } catch {
+                logger.error("brain probe backoff unreadable: \(error.localizedDescription, privacy: .public)")
+                return nil   // unreadable: as if none, so the probe goes out
+            }
+        }
+        set {
+            let defaults = UserDefaults(suiteName: HaConfigStore.appGroup)
+            // The app and the widget both write: never lower what the other kept.
+            guard let merged = CpBrainModeProbeBackoff.merged(stored: probeBackoff, incoming: newValue, now: Date()) else {
+                return defaults?.removeObject(forKey: backoffKey) ?? ()
+            }
+            do { defaults?.set(try JSONEncoder().encode(merged), forKey: backoffKey) } catch {
+                logger.error("brain probe backoff not kept: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    /// The probe backoff in force, for the widget's reload after an unread card.
+    static var currentProbeBackoff: CpBrainModeProbeBackoff? { probeBackoff }
+
+    /// The signed-in account, for the widget's reload (`CpBrainModeResolve.reloadAfterFailure`).
+    static var signedInScope: String { HaConfigStore.context()?.scope ?? "" }
+
+    /// The ChargePoint page's quiet line while the phone's Auto waits for a verdict.
+    static var autoWaitsLine: String? {
+        guard canProbe else { return nil }   // the DEBUG harnesses' Auto is the phone's
+        return CpBrainModeResolve.autoWaitsLine(verdict: current(), haConfigured: HaConfigStore.context()?.config != nil)
+    }
+
+    /// One log line per hold of the phone's Auto (`CpAutoHoldLog`), in this process.
+    private static let holdLog = OSAllocatedUnfairLock(initialState: CpAutoHoldLog())
+
+    static func noteAutoHold(_ held: Bool) {
+        guard holdLog.withLock({ $0.note(held: held) }) else { return }
+        logger.notice("ChargePoint: the phone's Auto waits for Home Assistant (no brain-mode answer kept)")
+    }
+
+    /// Whether the phone's own Auto may act now (`CpBrainModeResolve.phoneMayRunAuto`).
+    static var phoneMayRunAuto: Bool {
+        #if DEBUG
+        // The DEBUG harnesses' made-up accounts and Home Assistant: their Auto is the phone's.
+        if !canProbe, HaConfigStore.context()?.config != nil { return true }
+        #endif
+        return CpBrainModeResolve.phoneMayRunAuto(verdict: current(), haConfigured: HaConfigStore.context()?.config != nil)
+    }
+
+    /// A real Home Assistant is signed in; the DEBUG harnesses' made-up one is never asked.
+    private static var canProbe: Bool {
+        #if DEBUG
+        if CpSessionStore.fixtureActive || CpSessionStore.demoTransportProvider != nil || CpSessionStore.demoAccountsStored {
+            return false
+        }
+        #endif
+        return HaConfigStore.context()?.config != nil
+    }
+
     /// Settings' and Home's brain status from what the App Group keeps (no network): the verdict,
     /// this stint's last brain answer and the health read with it. Nil outside brain mode.
     static func status() -> CpBrainStatus? {
