@@ -237,6 +237,13 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
         }
         return
     }
+    // The confirm trace (Diagnostics): the tap, the intent's return, the command's end, the close;
+    // timed from the intent's own start (`tapAt` above), as the phone's diagnostics are.
+    CpConfirmTraceStore.record(.tap, runId: runId, surface: surface, step: chosen.step, tapAt: tapAt, now: tapAt)
+    defer {
+        if surface == .widget { CpConfirmTraceStore.stampReload(.intentReturn) }
+        CpConfirmTraceStore.record(.intentReturned, runId: runId, surface: surface, step: chosen.step, tapAt: tapAt)
+    }
     guard brainMode else {
         // The phone's own ChargePoint: the step closed; the card shows its run, as before.
         await cpConfirmRedraw(surface, token: token, wire: nil)
@@ -252,7 +259,8 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
             // Still running at the brain: loading again; its push, a read or the deadline settles it.
             return
         case .settled(let end):
-            await cpConfirmSettle(surface, token: token, runId: runId, wire: wire, end: end)
+            await cpConfirmSettle(surface, token: token, runId: runId, wire: wire, end: end, step: chosen.step,
+                                  tapAt: tapAt)
             return
         case .resend:
             break
@@ -262,7 +270,8 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
                                 stillCurrent: { await MainActor.run { CpPendingConfirmStore.load(surface)?.sending?.runId == runId } },
                                 ended: { result in
                                     await cpConfirmSettle(surface, token: token, runId: runId, wire: wire,
-                                                          end: cpConfirmSendEnd(result: result))
+                                                          end: cpConfirmSendEnd(result: result), step: chosen.step,
+                                                          tapAt: tapAt)
                                 })
 }
 
@@ -283,12 +292,25 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
 /// known keeps it loading until its deadline shows no answer (on the Live Activity, the stale
 /// working step draws it: `cpLiveDrawn`).
 @MainActor private func cpConfirmSettle(_ surface: CpConfirmSurface, token: String, runId: String, wire: String,
-                                        end: CpConfirmSendEnd) async {
+                                        end: CpConfirmSendEnd, step: CpConfirmStep, tapAt: Date) async {
     let settled = CpPendingConfirmStore.finish(surface, token: token, runId: runId, end: end)
+    CpConfirmTraceStore.record(.commandEnded, runId: runId, surface: surface, step: step, tapAt: tapAt,
+                               outcome: cpConfirmTraceOutcome(end))
     switch surface {
-    case .widget: CpPendingConfirmStore.reloadWidget()
+    case .widget:
+        CpConfirmTraceStore.stampReload(.ownWait)
+        CpPendingConfirmStore.reloadWidget()
     case .liveActivity:
         if case .failed? = settled { await CpLiveActivityController.drawFailed(answer: wire, token: token) }
+    }
+}
+
+/// A run's own end as the confirm trace says it.
+private func cpConfirmTraceOutcome(_ end: CpConfirmSendEnd) -> String {
+    switch end {
+    case .done: "done"
+    case .failed: "failed"
+    case .unsettled: "unsettled"
     }
 }
 

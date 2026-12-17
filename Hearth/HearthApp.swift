@@ -287,6 +287,8 @@ struct ContentView: View {
             // The ChargePoint widget redraws whenever Hearth is opened: a reload from the app in
             // the foreground is not rationed, so a step a dropped push left loading closes at once
             // (owner bug, TestFlight 86).
+            // The confirm log: a step this reload closes names Hearth coming to the foreground.
+            CpConfirmTraceStore.stampReload(.appForeground)
             CpWidgetOperation.reload(.foreground)
             // The phone's diagnostics: this foreground, then the ring uploaded (brain mode only).
             CpPhoneLog.app("foreground")
