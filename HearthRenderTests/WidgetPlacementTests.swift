@@ -5,9 +5,16 @@ import XCTest
 /// records what it saw so a failure says where the Home Screen UI differed.
 @MainActor
 final class WidgetPlacementTests: XCTestCase {
-    func testPlaceChargePointWidget() {
+    func testPlaceChargePointWidget() { place(launchArguments: ["-parityState", "chargepoint-offer", "-parityWidgetKit"],
+                                              galleryTitle: "ChargePoint") }
+
+    /// The Home Alarm card (garage and front door), live from the account the simulator holds
+    /// (the demo Home Assistant for the progress verification), for `ProgressVerifyTests`.
+    func testPlaceAlarmWidget() { place(launchArguments: [], galleryTitle: "Home Alarm") }
+
+    private func place(launchArguments: [String], galleryTitle: String) {
         let app = XCUIApplication()
-        app.launchArguments = ["-parityState", "chargepoint-offer", "-parityWidgetKit"]
+        app.launchArguments = launchArguments
         app.launch()
         Thread.sleep(forTimeInterval: 2)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -38,11 +45,11 @@ final class WidgetPlacementTests: XCTestCase {
         hearth.tap()
         Thread.sleep(forTimeInterval: 1.5)
         dump(springboard, "Hearth widgets")
-        // Page through Hearth's widgets until the ChargePoint one is showing.
+        // Page through Hearth's widgets until the wanted one is showing.
         for page in 0..<14 {
             let visible = springboard.staticTexts.allElementsBoundByIndex.map { $0.label }
-            if visible.contains(where: { $0.localizedCaseInsensitiveContains("ChargePoint") }) {
-                print("PLACEMENT found ChargePoint on page \(page): \(visible)")
+            if visible.contains(where: { $0.localizedCaseInsensitiveContains(galleryTitle) }) {
+                print("PLACEMENT found \(galleryTitle) on page \(page): \(visible)")
                 break
             }
             springboard.swipeLeft()
@@ -74,6 +81,30 @@ final class WidgetPlacementTests: XCTestCase {
             springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).press(forDuration: 1.4)
         }
         // No element dump here: the menu animates in, and enumerating it then races the snapshot.
+        guard remove.waitForExistence(timeout: 4) else { return XCTFail("No Remove Widget in the menu") }
+        remove.tap()
+        let confirm = springboard.buttons.matching(NSPredicate(format: "label == 'Remove'")).firstMatch
+        if confirm.waitForExistence(timeout: 3) { confirm.tap() }
+        Thread.sleep(forTimeInterval: 1.5)
+        let done = springboard.buttons["Done"].firstMatch
+        if done.exists { done.tap() }
+    }
+
+    /// Removes the Home Alarm widget placed by `testPlaceAlarmWidget` (found by its header's
+    /// "Checked" stamp on the Home Screen's pages).
+    func testRemoveAlarmWidget() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 1.5)
+        let stamp = springboard.staticTexts["Checked"].firstMatch
+        for _ in 0..<4 where !stamp.waitForExistence(timeout: 2) {
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)))
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+        guard stamp.exists else { return XCTFail("No Home Alarm widget on the Home Screen") }
+        stamp.press(forDuration: 1.4)
+        let remove = springboard.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Remove Widget'")).firstMatch
         guard remove.waitForExistence(timeout: 4) else { return XCTFail("No Remove Widget in the menu") }
         remove.tap()
         let confirm = springboard.buttons.matching(NSPredicate(format: "label == 'Remove'")).firstMatch

@@ -613,7 +613,22 @@ public struct HaStateStore: Sendable {
     public func expireDoorOperation(now: Date = .now) throws -> HaStoreSnapshot {
         try locked {
             var stored = try read()
-            if var operation = stored.doorOperation, operation.pending,
+            if var operation = stored.doorOperation, operation.pending, let step = operation.stepAction,
+               now >= operation.startedAt, now.timeIntervalSince(operation.startedAt) > step.timing.deadline + widgetStepExpiryGrace {
+                // A garage step past its deadline that nothing settled: no answer, held in place
+                // (its own wait ended with the extension), never "interrupted".
+                let outcome = garageWindowOutcome(step, reading: stored.readings[operation.entityID],
+                                                  entityID: operation.entityID, startedAt: operation.startedAt)
+                operation.endedAt = now
+                operation.outcome = outcome
+                operation.error = widgetHeldLine(step, outcome).forms[0]
+                if step == .garageClose && outcome == .noAnswer {
+                    operation.followUpUntil = now.addingTimeInterval(garageCloseFollowUpFor)
+                }
+                stored.doorOperation = operation
+                stored.collectionReads.removeValue(forKey: "doors")
+                try write(stored)
+            } else if var operation = stored.doorOperation, operation.pending,
                now.timeIntervalSince(operation.startedAt) > 90 || now < operation.startedAt {
                 operation.endedAt = now
                 operation.error = "Update interrupted · Refresh to check"
@@ -622,6 +637,28 @@ public struct HaStateStore: Sendable {
                 try write(stored)
             }
             return stored.snapshot
+        }
+    }
+
+    /// One locked read-modify-write of the card's command operations, for the widget progress
+    /// steps (`HaStateStore+Progress.swift`). It is written only when `body` reports a change.
+    func transactCommands<T>(_ body: (inout HaCommandState) throws -> (changed: Bool, value: T))
+        throws -> (snapshot: HaStoreSnapshot, value: T) {
+        try locked {
+            var stored = try read()
+            var state = HaCommandState(scope: stored.scope, config: stored.config, readings: stored.readings,
+                failures: stored.failures, doorOperation: stored.doorOperation, doorActionRevision: stored.doorActionRevision,
+                alarmOperation: stored.alarmOperation, alarmRevision: stored.alarmRevision,
+                collectionReads: stored.collectionReads)
+            let result = try body(&state)
+            if result.changed {
+                stored.readings = state.readings; stored.failures = state.failures
+                stored.doorOperation = state.doorOperation; stored.doorActionRevision = state.doorActionRevision
+                stored.alarmOperation = state.alarmOperation; stored.alarmRevision = state.alarmRevision
+                stored.collectionReads = state.collectionReads
+                try write(stored)
+            }
+            return (stored.snapshot, result.value)
         }
     }
 
@@ -686,14 +723,21 @@ public struct HaStateStore: Sendable {
     }
 
     /// Alarm and door share one operation: two conflicting security taps cannot execute together.
+    /// `jammedRetry`: the tap is the gated Try again of this door's own failed Unlock that left it
+    /// jammed; accepted only within its window (`lockJammedUnlockRetryAllowed`), checked here
+    /// under the command lock, and marked on the new operation for the send.
     public func beginAlarmOperation(expectedScope: String, expectedRevision: String, entityID: String,
-                                    action: String, now: Date = .now) throws -> HaStoreSnapshot? {
+                                    action: String, jammedRetry: Bool = false, now: Date = .now) throws -> HaStoreSnapshot? {
         try locked {
             var stored = try read()
             guard stored.scope == expectedScope, stored.alarmRevision == expectedRevision,
                   let config = stored.config, config.isComplete, stored.alarmOperation?.pending != true,
                   (AlarmAction(rawValue: action) != nil && config.entityId == entityID)
                     || (LockAction(rawValue: action) != nil && config.hasLock && config.lockId == entityID) else { return nil }
+            if jammedRetry {
+                guard action == LockAction.unlock.rawValue,
+                      lockJammedUnlockRetryAllowed(stored.alarmOperation, entityID: entityID, now: now) else { return nil }
+            }
             if var counterpart = stored.doorOperation, counterpart.pending, counterpart.entityID == entityID {
                 let age = now.timeIntervalSince(counterpart.startedAt)
                 guard age > 90 || age < 0 else { return nil }
@@ -702,7 +746,9 @@ public struct HaStateStore: Sendable {
                 stored.doorOperation = counterpart
                 stored.collectionReads.removeValue(forKey: "doors")
             }
-            stored.alarmOperation = AlarmOperation(entityID: entityID, action: action, startedAt: now)
+            var operation = AlarmOperation(entityID: entityID, action: action, startedAt: now)
+            if jammedRetry { operation.jammedRetry = true }
+            stored.alarmOperation = operation
             stored.alarmRevision = UUID().uuidString
             try write(stored)
             return stored.snapshot
@@ -765,7 +811,19 @@ public struct HaStateStore: Sendable {
     public func expireAlarmOperation(now: Date = .now) throws -> HaStoreSnapshot {
         try locked {
             var stored = try read()
-            if var operation = stored.alarmOperation, operation.pending,
+            if var operation = stored.alarmOperation, operation.pending, let step = operation.stepAction,
+               now.timeIntervalSince(operation.startedAt) > step.timing.deadline + widgetStepExpiryGrace {
+                // A lock step past its deadline that nothing settled: what the newest reading says
+                // (jammed, the wrong end), else no answer; held in place.
+                let outcome = lockWindowOutcome(step, reading: stored.readings[operation.entityID],
+                                                entityID: operation.entityID, startedAt: operation.startedAt)
+                operation.outcome = outcome
+                operation.endedAt = now
+                operation.error = widgetHeldLine(step, outcome).forms[0]
+                stored.alarmOperation = operation
+                stored.alarmRevision = UUID().uuidString
+                try write(stored)
+            } else if var operation = stored.alarmOperation, operation.pending,
                now.timeIntervalSince(operation.startedAt) > 90 {
                 operation.error = "Update interrupted · Refresh to check"
                 stored.alarmOperation = operation

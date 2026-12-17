@@ -1,0 +1,51 @@
+import Foundation
+
+/// The Alarm card's timeline while one of its own steps runs or is held (progress transparency).
+/// WidgetKit redraws nothing while an intent runs and budgets reloads, so the step's look changes
+/// as entries of one timeline: the line at 3 s and 10 s, no answer at the deadline (drawn even if
+/// the extension's own wait was ended first), a duplicate tap's note going after 4 s, and a failed
+/// Unlock's Try again giving way to the row's own key when its window closes. The ring and the
+/// elapsed time tick by themselves between entries.
+public struct AlarmProgressTimeline: Equatable, Sendable {
+    /// When the card is drawn again, after `now`, in order.
+    public let redraws: [Date]
+    /// When the provider should read again; nil: the ordinary refresh. Just after a pending step's
+    /// expected time (a phone may not keep the extension's own wait running after the intent
+    /// returns, so this read is what closes the step there), then just after its deadline plus
+    /// the store's grace, so a step nothing settled is ended once. At most two reads per step.
+    public let reloadAt: Date?
+}
+
+/// When a pending step's provider read comes (`AlarmProgressTimeline.reloadAt`).
+func widgetStepReloadAt(_ progress: WidgetProgress, now: Date) -> Date {
+    let expected = progress.startedAt.addingTimeInterval(progress.action.timing.expected + 1)
+    return now < expected ? expected : progress.deadline.addingTimeInterval(widgetStepExpiryGrace + 1)
+}
+
+public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> AlarmProgressTimeline {
+    var dates: [Date] = []
+    var reload: Date?
+    if let door = context.doorOperation, let step = door.stepAction, door.pending {
+        let progress = WidgetProgress(action: step, startedAt: door.startedAt, name: "")
+        dates += progress.redrawDates(now: now)
+        if let tap = door.duplicateTapAt { dates.append(tap.addingTimeInterval(garageDuplicateTapShownFor)) }
+        reload = widgetStepReloadAt(progress, now: now)
+    }
+    // A Close's deferred safety follow-up: one read at its bound, so the owner hears either way.
+    if let door = context.doorOperation, !door.pending, door.followUpDone != true, let until = door.followUpUntil, until > now {
+        let bound = until.addingTimeInterval(1)
+        reload = min(reload ?? bound, bound)
+    }
+    if let lock = context.alarmOperation, let step = lock.stepAction {
+        if lock.pending {
+            let progress = WidgetProgress(action: step, startedAt: lock.startedAt, name: "")
+            dates += progress.redrawDates(now: now)
+            let lockReload = widgetStepReloadAt(progress, now: now)
+            reload = min(reload ?? lockReload, lockReload)
+        } else if lock.unlockRetryOpen(now: now), let ended = lock.endedAt {
+            dates.append(ended.addingTimeInterval(unlockRetryWindow + 0.5))
+        }
+    }
+    let redraws = Array(Set(dates.filter { $0 > now })).sorted()
+    return AlarmProgressTimeline(redraws: redraws, reloadAt: reload.map { max($0, now.addingTimeInterval(1)) })
+}

@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import os
 import WidgetKit
 import HearthKit
 
@@ -56,13 +57,54 @@ struct DoorCloseIntent: AppIntent {
     }
 }
 
+/// Check again on the garage row's held line ("No answer from the garage · Check again"): a
+/// re-read only, never a send (on a toggle relay a re-send could reverse a moving door). The store
+/// marks the hold rechecked; the reload's live read then ends it with HA's own state.
+struct DoorCheckAgainIntent: AppIntent {
+    static var title: LocalizedStringResource { "Check the garage again" }
+    static var isDiscoverable: Bool { false }
+
+    @Parameter(title: "Account scope") var scope: String
+    @Parameter(title: "Operation") var operation: String
+
+    init() {}
+    init(scope: String, operation: String) { self.scope = scope; self.operation = operation }
+
+    func perform() async throws -> some IntentResult {
+        guard !scope.isEmpty, !operation.isEmpty, let store = HaConfigStore.store else { return .result() }
+        _ = try store.recheckDoorOperation(expectedScope: scope, operationID: operation)
+        RefreshTurnsStore.bump(kind: DoorActionRuntime.kind)
+        await MainActor.run { RefreshSignal.shared.bump() }
+        return .result()
+    }
+}
+
 enum DoorActionRuntime {
+    /// The garage row lives on the Alarm card.
+    static let kind = "com.rohit.hearth.alarm"
+
+    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "GarageStep")
+
+    /// Settles the step in the store; a failed write is logged (the deadline entry and the store's
+    /// own expiry still end the step), never silently dropped.
+    private static func record(_ write: () throws -> HaStoreSnapshot?) {
+        do { _ = try write() } catch {
+            logger.error("garage step store write failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     private static func notify() async {
-        // The garage row lives on the Alarm card.
-        WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.alarm")
+        WidgetCenter.shared.reloadTimelines(ofKind: kind)
         await MainActor.run { RefreshSignal.shared.bump() }
     }
 
+    /// Starts the garage's step and returns once Home Assistant has the command (its service call
+    /// returned), at the latest `CpCommandHandoff.bound`. WidgetKit draws nothing while an intent
+    /// runs, and its completion reload is the one that is free: so the intent returns at the send,
+    /// and that reload draws the ring and "Opening garage…" at once. The step's own wait then runs
+    /// on in this process (an expiring activity) to HA's answer, which it settles with one reload.
+    /// If iOS takes the time back first, the step stays pending: its timeline's deadline entry
+    /// draws no answer, and the next reload's read-only check (`AlarmLiveSnapshot`) settles it.
     static func perform(scope: String, revision: String, entityID: String, action: String,
                         replacingOperation: String = "") async throws {
         guard !scope.isEmpty, !revision.isEmpty, !entityID.isEmpty,
@@ -75,8 +117,14 @@ enum DoorActionRuntime {
         guard let started = try store.beginDoorOperation(expectedScope: scope, expectedRevision: revision,
                 entityID: entityID, action: action,
                 replacingID: replacingOperation.isEmpty ? nil : replacingOperation), let config = started.config,
-              let operation = started.doorOperation else { return }
-        await notify()
+              let operation = started.doorOperation else {
+            // A tap while this garage's own command runs (KEEP): it sends nothing, and the row
+            // says so ("Still moving · wait"), drawn by this intent's own completion reload.
+            if action != DoorAction.stop.rawValue {
+                record { try store.noteDoorDuplicateTap(expectedScope: scope, entityID: entityID) }
+            }
+            return
+        }
         let client = HaClient(config)
         let isCurrent: @Sendable () -> Bool = {
             guard let current = HaConfigStore.context(), current.scope == scope,
@@ -86,47 +134,146 @@ enum DoorActionRuntime {
             let age = Date().timeIntervalSince(active.startedAt)
             return age >= 0 && age <= 90
         }
+        let awake = CpProcessAwake(reason: "Garage command")
+        let task = await CpCommandHandoff.start { onSent in
+            await run(store: store, scope: scope, operation: operation, client: client, entityID: entityID,
+                      action: action, ownedStop: action == DoorAction.stop.rawValue && !replacingOperation.isEmpty,
+                      isCurrent: isCurrent, onSent: onSent)
+            awake.end()
+        }
+        awake.onExpiry { task.cancel() }
+    }
+
+    /// The held operation is still this one (no newer garage command took over).
+    private static func stillOurs(_ id: String, scope: String) -> Bool {
+        guard let current = HaConfigStore.context(), current.scope == scope else { return false }
+        return current.doorOperation?.id == id
+    }
+
+    private static func run(store: HaStateStore, scope: String, operation: DoorOperation, client: HaClient,
+                            entityID: String, action: String, ownedStop: Bool,
+                            isCurrent: @escaping @Sendable () -> Bool,
+                            onSent: @escaping @Sendable () async -> Void) async {
+        let id = operation.id
+        let seen = StepStateSeen()
+        let result: GarageStepResult
         do {
-            let outcome = try await executeDoorAction(entityID: entityID, action: action,
-                ownedStopTakeover: action == "stop" && !replacingOperation.isEmpty,
-                isCurrent: isCurrent,
-                claimDispatch: {
-                    try store.claimDoorDispatch(expectedScope: scope, operationID: operation.id) != nil
-                },
+            result = try await runGarageStep(entityID: entityID, action: action, startedAt: operation.startedAt,
+                ownedStopTakeover: ownedStop, isCurrent: isCurrent,
+                claimDispatch: { try store.claimDoorDispatch(expectedScope: scope, operationID: id) != nil },
                 read: {
-                    let json = try await client.stateJson(entityID)
-                    // The executor validates identity/freshness and distinguishes owned Stop preflight
-                    // from its strict known-state confirmation; no cached fallback enters this path.
-                    return HaStateReading(entityID: entityID, json: json, checkedAt: .now)
+                    // The executor validates identity/freshness; no cached fallback enters this path.
+                    HaStateReading(entityID: entityID, json: try await client.stateJson(entityID), checkedAt: .now)
                 },
                 send: { command in
                     guard isCurrent() else { throw HaError("Configuration changed · Refresh to check") }
-                    try await client.callService(domain: command.domain, service: command.service,
-                        entityId: command.entityID, isAuthorized: isCurrent,
-                        serviceGate: store.doorServiceGate(entityID: command.entityID))
+                    // HA's reply can wait for the door; the ring draws once the call is on its way.
+                    try await widgetSendMarkingEarly({
+                        try await client.callService(domain: command.domain, service: command.service,
+                            entityId: command.entityID, isAuthorized: isCurrent,
+                            serviceGate: store.doorServiceGate(entityID: command.entityID))
+                    }, mark: onSent)
                 },
+                sent: onSent,
                 observe: { reading in
-                    guard try store.observeDoorOperation(expectedScope: scope, operationID: operation.id,
-                            reading: reading) != nil else { return }
-                    await notify()
+                    _ = try store.observeDoorOperation(expectedScope: scope, operationID: id, reading: reading)
+                    // A new state from HA redraws the step (its deadline entry is drawn from it).
+                    if await seen.changed(doorFromState(reading.json)?.state) { await notify() }
                 },
-                wait: { try await Task.sleep(for: .seconds(2)) })
-            switch outcome {
-            case .confirmed:
-                _ = try store.finishDoorOperation(expectedScope: scope, operationID: operation.id, error: nil)
-            case .obsolete:
-                _ = try store.finishDoorOperation(expectedScope: scope, operationID: operation.id,
-                    error: "Update interrupted · Refresh to check")
-            case .rejected: throw HaError("Action no longer available · Refresh to check")
-            case .unconfirmed: throw HaError("Couldn't confirm · Refresh to check")
-            }
-            await notify()
+                sleep: { try await Task.sleep(for: .seconds($0)) })
+        } catch is CancellationError {
+            // iOS took the time back: the step stays pending for its deadline entry and the next
+            // reload's check to settle; nothing claims it was interrupted.
+            return
         } catch {
-            let message = error is CancellationError ? "Update interrupted · Refresh to check" : friendlyError(error)
-            let settled = try store.finishDoorOperation(expectedScope: scope, operationID: operation.id, error: message)
+            record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: friendlyError(error)) }
             await notify()
-            guard settled != nil else { return }
-            throw HaError(message)
+            return
+        }
+        // HA's own last_changed for the door now: the hold stands until HA reports a change after it.
+        let heldSince = (try? store.snapshot())?.readings[entityID].flatMap { doorFromState($0.json)?.since }
+        let isStep = WidgetProgressAction(garage: action) != nil
+        switch result {
+        case .confirmed:
+            record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: nil, heldSince: nil) }
+        case .noAnswer where isStep:
+            record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .noAnswer, heldSince: heldSince) }
+            if action == DoorAction.close.rawValue {
+                // Closing, or no answer to the final read: the safety follow-up is deferred, not dropped.
+                await notify()
+                await GarageCloseSafety.followUp(store: store, scope: scope, operationID: id, client: client,
+                                                 entityID: entityID, isCurrent: { stillOurs(id, scope: scope) })
+            }
+        case .didntClose:
+            // Open, stopped or unchanged at the window: a definite failure, at once.
+            record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .wrongEnd, heldSince: heldSince) }
+            GarageCloseSafety.notify(.didntClose)
+        case .refused where isStep:
+            record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .refused, heldSince: heldSince) }
+            if action == DoorAction.close.rawValue { GarageCloseSafety.notify(.didntClose) }
+        case .refused(let message):
+            record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: message) }
+        case .noAnswer:
+            record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: "Couldn't confirm · Refresh to check") }
+        case .obsolete:
+            record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: "Update interrupted · Refresh to check") }
+        case .rejected:
+            record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: "Action no longer available · Refresh to check") }
+        }
+        await notify()
+    }
+}
+
+/// The garage Close's safety follow-up (roadmap "Garage Close at the 60 s window"): the Safety
+/// alerts notification for a Close that didn't go through, and the deferred follow-up after a no
+/// answer, bounded at `garageCloseFollowUpFor`. The card's own line is the store's (`settle…`).
+enum GarageCloseSafety {
+    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "GarageCloseSafety")
+    /// How often the follow-up reads while the extension still runs (read-only).
+    private static let readEvery: TimeInterval = 10
+
+    static func notify(_ result: GarageCloseFollowUp) {
+        guard HouseFeaturesStore.safetyEnabled else { return }
+        switch result {
+        case .didntClose:
+            HouseNotify.postImmediate(id: "safety-garage-close", title: GarageSafetyText.didntClose,
+                                      body: GarageSafetyText.didntCloseBody)
+        case .unconfirmed:
+            HouseNotify.postImmediate(id: "safety-garage-close", title: GarageSafetyText.unconfirmed,
+                                      body: GarageSafetyText.unconfirmedBody)
+        case .waiting, .closed: break
+        }
+    }
+
+    /// Applies `result` once (the store decides who applied it) and posts its notification.
+    @discardableResult
+    static func apply(_ result: GarageCloseFollowUp, store: HaStateStore, scope: String, operationID: String,
+                      reading: HaStateReading?, reload: Bool = true) -> Bool {
+        do {
+            guard try store.settleGarageCloseFollowUp(expectedScope: scope, operationID: operationID,
+                                                      result: result, reading: reading) != nil else { return false }
+        } catch {
+            logger.error("garage close follow-up store write failed: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+        notify(result)
+        if reload { WidgetCenter.shared.reloadTimelines(ofKind: DoorActionRuntime.kind) }
+        return true
+    }
+
+    /// Reads (never sends) until a known state or the bound, while this process runs. If iOS ends
+    /// it first, the widget's reads finish the follow-up (`AlarmLiveSnapshot`).
+    static func followUp(store: HaStateStore, scope: String, operationID: String, client: HaClient, entityID: String,
+                         isCurrent: @escaping @Sendable () -> Bool) async {
+        while !Task.isCancelled, isCurrent() {
+            guard let operation = HaConfigStore.context()?.doorOperation, operation.id == operationID else { return }
+            let reading = try? await HaStateReading(entityID: entityID, json: client.stateJson(entityID), checkedAt: .now)
+            guard let result = garageCloseFollowUp(operation, reading: reading, now: .now) else { return }
+            if result != .waiting {
+                apply(result, store: store, scope: scope, operationID: operationID, reading: reading)
+                return
+            }
+            try? await Task.sleep(for: .seconds(readEvery))
         }
     }
 }

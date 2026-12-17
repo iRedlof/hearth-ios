@@ -39,6 +39,19 @@ public struct AlarmSnapshot: Codable, Sendable, Equatable {
     /// The rail's table of the house doors with no row in the body; nil when there are none, and
     /// the rail keeps its plain layout.
     public var house: AlarmHouseTable?
+    /// The front door's own Lock / Unlock while it runs (progress transparency): its ring on the
+    /// key and its line on the rail. Nil once its deadline passes (then `lockHeld` reads no answer).
+    public var lockProgress: WidgetProgress?
+    /// The time the step is drawn at (`WidgetProgress.drawnTime`), for its line.
+    public var lockProgressDrawnAt: Date?
+    /// A held lock line ("No answer from the lock · Check again", "Lock jammed · Try again").
+    public var lockHeld: WidgetHeldLine?
+    /// The operation a held line's Check again re-reads.
+    public var lockHeldOperation: String?
+    /// What a held line's Try again re-sends (a `LockAction` raw value), and whether it is the
+    /// gated retry of an Unlock that left the lock jammed.
+    public var lockRetry: String?
+    public var lockRetryJammed: Bool?
 
     /// Front door and garage share the middle of the card as two compact rows. With no garage
     /// (or during setup) the single front-door row keeps its roomier layout.

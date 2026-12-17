@@ -313,13 +313,14 @@ struct AlarmGarageRowTests {
         #expect(alarmGarageStatusLines(garage) == ["Didn't open · refresh to check", "Didn't open"])
     }
 
-    @Test("A retry in flight replaces the reason with the command's progress")
+    @Test("A retry in flight replaces the reason with the command's progress step")
     func retryInFlight() throws {
-        let retry = DoorOperation(entityID: Self.garageID, action: "open", startedAt: Self.commandEnded.addingTimeInterval(5))
+        // Progress transparency: a running Open names its step ("Opening garage…", then the short form).
+        let retry = DoorOperation(entityID: Self.garageID, action: "open", startedAt: Self.now.addingTimeInterval(-1))
         let garage = try #require(Self.stored(Self.context(operation: retry)).garage)
         #expect(garage.pending)
         #expect(garage.commandNotice == nil)
-        #expect(alarmGarageStatusLines(garage) == ["Opening…"])
+        #expect(alarmGarageStatusLines(garage) == ["Opening garage…", "Opening…"])
     }
 
     @Test("Another door's failed command leaves the garage row alone")

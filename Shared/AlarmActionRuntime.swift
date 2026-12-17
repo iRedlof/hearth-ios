@@ -13,9 +13,16 @@ enum AlarmActionRuntime {
         revision: String,
         entityID: String,
         action: String,
+        jammedRetry: Bool = false,
         injectedRecord: (@Sendable (ActionHistoryRecord) -> Void)? = nil
     ) async throws {
         guard !scope.isEmpty, !revision.isEmpty, !entityID.isEmpty, let store = HaConfigStore.store else { return }
+        // The front door's Lock / Unlock is a progress step of its own (returns at the send).
+        if LockAction(rawValue: action) != nil {
+            try await LockStepRuntime.perform(scope: scope, revision: revision, entityID: entityID, action: action,
+                                              jammedRetry: jammedRetry)
+            return
+        }
         _ = try store.expireAlarmOperation()
         guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
                 entityID: entityID, action: action), let config = started.config,

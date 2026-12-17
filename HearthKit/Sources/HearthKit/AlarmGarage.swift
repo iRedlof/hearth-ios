@@ -17,6 +17,18 @@ public struct AlarmGarageRow: Codable, Sendable, Equatable {
     public var actionRevision: String   // the door-command origin rendered with the button
     public var replacingOperation: String   // the pending Open/Close a Stop tap takes over
     public var commandNotice: String?   // "Didn't open · try again": why its last command failed
+    /// Its own Open / Close while it runs (progress transparency): the row's line, the key's ring
+    /// and the travel bar. Nil once its deadline passes (then `held` reads no answer).
+    public var progress: WidgetProgress?
+    /// The time the step is drawn at (`WidgetProgress.drawnTime`), for its line.
+    public var progressDrawnAt: Date?
+    /// A held step line ("No answer from the garage · Check again", "Didn't open · Try again"),
+    /// kept until HA reports the door changed after it, a Check again, or a new command.
+    public var held: WidgetHeldLine?
+    /// The operation a held line's Check again re-reads.
+    public var heldOperation: String?
+    /// A second tap while the door moved sent nothing: "Still moving · wait", for a few seconds.
+    public var duplicateTap: Bool?
 
     public init(entityID: String, name: String, state: String, since: String? = nil, open: Bool? = nil,
                 moving: Bool = false, action: DoorAction? = nil, stale: Bool = false, error: String? = nil,
@@ -133,7 +145,8 @@ public func alarmGarageRow(entityID: String, reading: HaStateReading?, error: St
 /// replaces it (the rule the Doors card applied).
 public func garageCommandFailure(_ operation: DoorOperation?, entityID: String, readings: [String: HaStateReading],
                                  failures: [String: HaStateFailure]) -> GarageCommandFailure? {
-    guard let operation, !operation.pending, operation.entityID == entityID,
+    // A widget step's held ending is drawn by its own rule (`alarmApplyingDoorOperation`).
+    guard let operation, !operation.pending, operation.entityID == entityID, operation.outcome == nil,
           let error = operation.error else { return nil }
     if let ended = operation.endedAt, let read = readings[entityID], read.checkedAt > ended,
        failures[entityID] == nil { return nil }
@@ -144,7 +157,8 @@ public func garageCommandFailure(_ operation: DoorOperation?, entityID: String, 
 /// over only this garage's own unfinished Open/Close; while any other door command is pending the
 /// button is inert, as the store accepts one door command at a time.
 public func alarmApplyingDoorOperation(_ snapshot: AlarmSnapshot, _ operation: DoorOperation?,
-                                       actionRevision: String) -> AlarmSnapshot {
+                                       actionRevision: String, reading: HaStateReading? = nil,
+                                       now: Date = .now) -> AlarmSnapshot {
     guard var garage = snapshot.garage else { return snapshot }
     garage.actionRevision = actionRevision
     if let operation, operation.pending, let action = DoorAction(rawValue: operation.action) {
@@ -156,13 +170,59 @@ public func alarmApplyingDoorOperation(_ snapshot: AlarmSnapshot, _ operation: D
             garage.since = nil
             garage.action = stoppable ? .stop : nil
             garage.replacingOperation = stoppable ? operation.id : ""
+            if let step = operation.stepAction {
+                let progress = WidgetProgress(action: step, startedAt: operation.startedAt, name: garage.title)
+                if progress.phase(now: now) == .working {
+                    garage.progress = progress
+                    garage.progressDrawnAt = progress.drawnTime(now: now)
+                    garage.duplicateTap = operation.duplicateTapAt.map {
+                        now >= $0 && now.timeIntervalSince($0) < garageDuplicateTapShownFor
+                    } ?? false
+                } else {
+                    // Past its deadline with nothing settled yet: what the newest reading says
+                    // (a Close still open: Garage didn't close), else no answer with Check again.
+                    let outcome = garageWindowOutcome(step, reading: reading, entityID: operation.entityID,
+                                                      startedAt: operation.startedAt)
+                    garage.held = widgetHeldLine(step, outcome)
+                    garage.heldOperation = operation.id
+                    // Try again re-sends the same command (the store ends this step at the tap).
+                    garage.action = outcome == .noAnswer ? nil : action
+                    garage.replacingOperation = ""
+                    garage.moving = false
+                }
+            }
         } else {
             garage.action = nil
+        }
+    } else if let operation, operation.entityID == garage.entityID, let step = operation.stepAction,
+              let outcome = operation.outcome, garageHoldStands(operation, reading: reading) {
+        garage.held = widgetHeldLine(step, outcome)
+        garage.heldOperation = operation.id
+        garage.commandNotice = nil
+        // Try again re-sends the same command only while the door can still take it.
+        if garage.held?.key == .tryAgain && garage.action != DoorAction(rawValue: operation.action) {
+            garage.held = WidgetHeldLine(forms: [step.failedTitle], key: .rowAction)
         }
     }
     var result = snapshot
     result.garage = garage
     return result
+}
+
+/// How long a duplicate tap's "Still moving · wait" shows (Android 1.9.12).
+public let garageDuplicateTapShownFor: TimeInterval = 4
+public let garageStillMoving = "Still moving · wait"
+
+/// Whether a garage step's held line still stands: until HA reports the door changed after it
+/// (its last_changed past the one kept at the end, HA clock against HA clock), or a reading
+/// after a deliberate Check again. A background read with no change keeps it.
+public func garageHoldStands(_ operation: DoorOperation, reading: HaStateReading?) -> Bool {
+    guard let ended = operation.endedAt else { return true }
+    guard let reading, reading.entityID == operation.entityID, reading.checkedAt >= ended,
+          let door = doorFromState(reading.json), door.id == operation.entityID else { return true }
+    if let recheck = operation.recheckAt, reading.checkedAt >= recheck { return false }
+    guard let since = door.since else { return true }
+    return since <= (operation.heldSince ?? ended)
 }
 
 /// A compact door row's one-line status, longest first; the view shows the first that fits, so a
@@ -183,6 +243,12 @@ public func alarmDoorStatusLines(state: String, since: String?, stale: Bool) -> 
 /// The garage row's one-line status, longest first. A failed command's reason takes the line
 /// ("Didn't open · try again", else "Didn't open") until a newer reading or a retry.
 public func alarmGarageStatusLines(_ garage: AlarmGarageRow) -> [String] {
+    if garage.duplicateTap == true { return [garageStillMoving, "Still moving"] }
+    if let held = garage.held { return held.forms }
+    if let progress = garage.progress {
+        return widgetProgressForms(progress, now: garage.progressDrawnAt ?? progress.startedAt)
+            .map { $0.text(now: garage.progressDrawnAt ?? progress.startedAt) }
+    }
     guard let notice = garage.commandNotice, !garage.pending else {
         return alarmDoorStatusLines(state: garage.state, since: garage.since, stale: garage.stale)
     }

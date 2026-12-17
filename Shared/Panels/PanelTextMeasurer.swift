@@ -61,7 +61,7 @@ private final class PanelFontCache: @unchecked Sendable {
     }
 }
 
-private extension UIFont.Weight {
+extension UIFont.Weight {
     init(_ weight: Font.Weight) {
         switch weight {
         case .ultraLight: self = .ultraLight
@@ -77,7 +77,7 @@ private extension UIFont.Weight {
     }
 }
 
-private extension UIFont.TextStyle {
+extension UIFont.TextStyle {
     init(_ style: Font.TextStyle) {
         switch style {
         case .largeTitle: self = .largeTitle

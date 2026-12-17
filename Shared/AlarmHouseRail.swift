@@ -24,7 +24,11 @@ struct AlarmHouseRail: View {
     let house: AlarmHouseTable?
     let fillARGB: UInt32
     let inkARGB: UInt32
+    /// The card's own step (the front door's Lock / Unlock): its line in place of the detail,
+    /// fitted whole on one line or two (progress transparency). Nil: the detail.
+    var stepLine: WidgetLineForms? = nil
     @Environment(\.cardTextScale) private var textScale
+    @Environment(\.widgetRailWidth) private var railWidth
 
     private var ink: Color { Color(argb: inkARGB) }
     private var detailLines: [String] {
@@ -93,6 +97,24 @@ struct AlarmHouseRail: View {
     /// The detail's first lines; with no room for the table the open doors are said here instead.
     /// Beside a table each line keeps to one; without one a line may wrap into the lines left.
     @ViewBuilder private func details(_ fit: AlarmHouseRailFit) -> some View {
+        if let stepLine {
+            // Never dropped: with no room for a detail line the step keeps one line of its own.
+            WidgetFormsText(forms: stepLine, width: max(0, railWidth - 2 * PanelMetrics.railHorizontalPadding),
+                            pointSize: HearthFont.footnote.pointSize(scale: textScale), relativeTo: .footnote,
+                            wrapLines: fit.detailLines >= Self.stepLines ? Self.stepLines : 1,
+                            alignment: detailTrailing ? .trailing : .leading)
+                .foregroundStyle(ink.opacity(PanelMetrics.railDetailOpacity))
+                .frame(maxWidth: .infinity, alignment: Alignment(horizontal: detailAlignment, vertical: .center))
+                .padding(.top, PanelMetrics.railDetailGap)
+        } else {
+            plainDetails(fit)
+        }
+    }
+
+    /// A step's line may take two lines of the rail while it runs (roadmap "Alarm progress copy").
+    private static let stepLines = 2
+
+    @ViewBuilder private func plainDetails(_ fit: AlarmHouseRailFit) -> some View {
         let (lines, extra) = shownLines(fit)
         let shown = lines + extra
         if !shown.isEmpty {
