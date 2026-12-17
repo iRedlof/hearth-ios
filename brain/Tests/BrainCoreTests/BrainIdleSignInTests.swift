@@ -89,4 +89,18 @@ import Testing
         await h.runFor(60)
         #expect(h.stub.count(.login) == logins)
     }
+
+    /// The sandbox never signs in in the background with no run (`SandboxRules`), this path too.
+    @Test func theSandboxNeverSignsInIdle() async throws {
+        let stub = StubChargePoint()
+        stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        stub.setDefault(.profile, .http(401, body: "{}"))
+        let h = try await RuntimeHarness.make(stub: stub, role: .sandbox)
+        defer { h.cleanup() }
+        await h.runtime.tick()
+        let logins = h.stub.count(.login)
+        await h.runFor(2 * 3600)
+        #expect(await h.runtime.runRecord == nil)
+        #expect(h.stub.count(.login) == logins, "no idle sign-in in the sandbox")
+    }
 }
