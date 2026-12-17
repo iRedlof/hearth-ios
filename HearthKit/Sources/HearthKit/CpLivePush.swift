@@ -100,6 +100,8 @@ public enum CpLiveAdoption {
                                          sleep: (TimeInterval) async -> Void) async -> Bool {
         let deadline = firstSeen.addingTimeInterval(tokenlessGrace)
         while !hasToken() {
+            // Cancelled: `Task.sleep` would return at once and spin out the grace. Not judged.
+            guard !Task.isCancelled else { return false }
             let left = deadline.timeIntervalSince(now())
             guard left > 0 else { return true }
             await sleep(min(tokenPoll, left))

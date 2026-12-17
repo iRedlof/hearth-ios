@@ -403,6 +403,7 @@ enum CpLiveActivityController {
     /// activity is, then replaced by the app's own (with a token) from the newer content, or ended.
     /// Tokenless only after a grace from when this phone first saw it (`CpLiveFirstSeen`): a
     /// device's foreground push-start reaches the app before its token, and is then kept.
+    /// Runs under `CpLiveSyncGate`: confirm-step drawing waits on it during the grace (up to 3 s).
     private static func confirmsTokenless(_ activity: Activity<CpLiveActivityAttributes>) async -> Bool {
         let firstSeen = CpLiveFirstSeen.note(activity.id)
         return await CpLiveAdoption.confirmsTokenless(firstSeen: firstSeen, hasToken: { activity.pushToken != nil },

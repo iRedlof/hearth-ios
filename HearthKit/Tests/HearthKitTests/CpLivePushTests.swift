@@ -260,6 +260,21 @@ import Testing
         #expect(CpLiveAdoption.tokenlessGrace == 3)
     }
 
+    /// Re-review: a cancelled sync's `try? await Task.sleep` returns at once, so the wait must stop
+    /// rather than spin out the grace. Cancelled: not judged tokenless (nothing is replaced).
+    @Test func aCancelledWaitStopsAtOnceAndReplacesNothing() async {
+        let clock = Clock(F.t0)
+        let sleeps = Clock(F.t0)   // counts the sleeps, as a cancelled `Task.sleep` returns at once
+        let wait = Task {
+            await CpLiveAdoption.confirmsTokenless(firstSeen: F.t0, hasToken: { false }, now: { clock.now },
+                                                   sleep: { _ in sleeps.advance(1); clock.advance(0.001) })
+        }
+        wait.cancel()
+        let tokenless = await wait.value
+        #expect(!tokenless, "cancelled: never a replacement")
+        #expect(sleeps.now.timeIntervalSince(F.t0) <= 1, "no spinning through the grace")
+    }
+
     /// Seen long ago (the background launch at its push-start): no wait at the first open.
     @Test func anActivitySeenLongAgoIsTokenlessAtOnce() async {
         let clock = Clock(F.t0)
