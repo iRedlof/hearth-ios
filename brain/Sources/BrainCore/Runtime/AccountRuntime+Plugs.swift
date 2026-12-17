@@ -61,12 +61,20 @@ extension AccountRuntime {
     /// last counts answer), within `PlugCheckPolicy.cooldown` of the last attempt (that
     /// attempt answers), during the public map's block back-off, or once the owner's hourly
     /// budget is spent (`PublicMapGuard`); then the last counts answer, with a plain note.
+    ///
+    /// During a run it is the owner's refresh too (0.3.15): the run's next read is pulled forward
+    /// to now (`pullRunReadForward`), and the loop, woken below, makes it and pushes it.
     public func runPlugCheck(_ command: BrainCommand) async {
         // The owner's plug check is background work (lane 4), whoever asks for it.
-        let outcome = await CpLane.working(.background) { await exclusively { await checkPlugs() } }
+        let (outcome, pulled) = await CpLane.working(.background) {
+            await exclusively { () -> (RequestOutcome, Bool) in
+                let pulled = pullRunReadForward(for: command)
+                return (await checkPlugs(), pulled)
+            }
+        }
         releasePlugCheck(command.requestId)
         await log.info("checkPlugs \(command.requestId.uuidString.lowercased()) from \(command.source.rawValue): "
-            + outcome.note)
+            + outcome.note + (pulled ? " · the run's next read pulled to now" : ""))
         await finishRequest(command.requestId, outcome)
         wakeEarly()
     }

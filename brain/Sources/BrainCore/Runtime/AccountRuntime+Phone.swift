@@ -108,15 +108,31 @@ extension AccountRuntime {
         return nil
     }
 
-    /// The live session's numbers, at their own pace (`PacedRead`).
+    /// The live session's numbers, at their own pace (`PacedRead`): every 2.5 min during a run
+    /// (`LiveReadPolicy.chargingDetailEvery`), every 5 min without one; an owner's refresh may pull
+    /// the pace forward (`pullRunReadForward`). A first reading of the session reads them at once (a new
+    /// key is due). A 401 is skipped until the next sign-in, as before.
     private func chargingReply(_ sessionId: Int64, at now: Date) async -> (sessionId: Int64, json: String)? {
         guard phone.charging.due(sessionId, at: now) else {
             return phone.charging.kept(sessionId).map { (sessionId, $0) }
         }
         let reply = await sideRead(.chargingDetail(sessionId: sessionId))
-        phone.charging = phone.charging.after(reply, for: sessionId, at: now)
-        if case .ok(let body) = reply { return (sessionId, body) }
-        return nil
+        let pace = runRecord == nil ? ReadPolicy.mapEvery : LiveReadPolicy.chargingDetailEvery
+        phone.charging = phone.charging.after(reply, for: sessionId, at: now, pace: pace)
+        guard case .ok(let body) = reply else { return nil }
+        await log.info("Charging detail: \(Self.chargingNumbers(body))")
+        return (sessionId, body)
+    }
+
+    /// The session's numbers for the log (kW, kWh, minutes; no names), so a slow charging card can be
+    /// told apart from numbers ChargePoint did not move.
+    static func chargingNumbers(_ body: String) -> String {
+        guard let charging = cpChargingFrom(body) else { return "no numbers in the reply" }
+        func number(_ value: Double?, _ unit: String) -> String {
+            value.map { String(format: "%.2f \(unit)", $0) } ?? "— \(unit)"
+        }
+        let minutes = charging.minutes.map { "\($0) min" } ?? "— min"
+        return "\(number(charging.powerKw, "kW")) · \(number(charging.energyKwh, "kWh")) · \(minutes)"
     }
 
     /// One side read (portal or driver host). A 401 never lapses the session and never signs in:

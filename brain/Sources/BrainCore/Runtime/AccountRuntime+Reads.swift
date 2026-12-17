@@ -22,6 +22,7 @@ extension AccountRuntime {
         let now = clock.now()
         guard let schedule, schedule.mapDue(at: now, running: runRecord != nil), session.isLive else { return }
         self.schedule = schedule.afterMap(at: now)
+        lastMapReadAt = now
         let first = await read(.userStatus)
         guard first == .unauthorized else { return await observeAndPlan(first, readAt: now) }
         guard await lapse(.map), !Task.isCancelled else { return }

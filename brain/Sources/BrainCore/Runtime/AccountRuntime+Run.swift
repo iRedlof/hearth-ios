@@ -46,7 +46,7 @@ extension AccountRuntime {
         guard case .finished = outcome else { return }
         switch command.kind {
         case .join, .joinAuto: await startRun(source: command.source, deviceId: Self.phoneId(command), via: command.via,
-                                              location: location)
+                                              location: location, logsStart: command.kind != .joinAuto)
         case .leave: await finishRun("left the waitlist")
         case .done: await finishRun("told ChargePoint you're done")
         case .rejoin: await foldManual(.unsnooze)
@@ -108,8 +108,13 @@ extension AccountRuntime {
     /// start: …"), so the phone shows it, never a silent join without Auto.
     func joinThenAuto(_ command: BrainCommand, _ joined: RequestOutcome, location: CpLocation?) async -> RequestOutcome {
         guard case .finished = joined else { return joined }
+        let kept = runRecord?.startedAt
         await followCommand(command, joined, location: location)
+        let started = runRecord.map { $0.startedAt != kept } ?? false
         let armed = await autoOn(source: command.source, deviceId: Self.phoneId(command), via: command.via)
+        // The run's start line says the Auto it ended up with (0.3.15: it said "Auto off" before Auto
+        // went on, for every joinAuto).
+        if started { await log.info(Self.runStartLine(command.source, autoOn: runRecord?.run.armed == true)) }
         await log.info("joinAuto \(command.requestId.uuidString.lowercased()) from \(command.source.rawValue): "
             + "joined, Auto \(armed.note)")
         switch armed {
@@ -193,8 +198,9 @@ extension AccountRuntime {
 
     /// A finished Join starts a run (Auto off until `autoOn`). A run already kept, and borne out
     /// by a reading, goes on; a restored one not yet borne out is ended, and a new one starts.
+    /// `logsStart`: false for `joinAuto`, whose start line comes once Auto is on (`joinThenAuto`).
     private func startRun(source: BrainRequestSource, deviceId: String?, via: BrainCommandVia?,
-                          location: CpLocation?) async {
+                          location: CpLocation?, logsStart: Bool = true) async {
         let now = clock.now()
         if let record = runRecord {
             guard auto.verifiedRun != record.startedAt else {
@@ -204,7 +210,12 @@ extension AccountRuntime {
             await finishRun("a new join replaced the restored run")
         }
         _ = await saveNewRun(CpRun(startedAt: epochMs(now)), source: source, deviceId: deviceId, via: via, at: now,
-                             location: location)
+                             location: location, logsStart: logsStart)
+    }
+
+    /// The log line of a run's start, with its Auto.
+    static func runStartLine(_ source: BrainRequestSource, autoOn: Bool) -> String {
+        "Run started from \(source.rawValue); Auto \(autoOn ? "on" : "off")"
     }
 
     /// Why an off-phone run was given `device`, for the log.
@@ -222,7 +233,7 @@ extension AccountRuntime {
     /// run never belongs to a site it was not joined at; ruling R24). `device` is the source;
     /// `deviceId` the initiating phone (never a push token: those stay in push-tokens.json).
     private func saveNewRun(_ run: CpRun, source: BrainRequestSource, deviceId: String?, via: BrainCommandVia? = nil,
-                            at now: Date, location: CpLocation?) async -> Bool {
+                            at now: Date, location: CpLocation?, logsStart: Bool = true) async -> Bool {
         // A run started off the phone is given its phone as it starts (`PushBook.offPhoneTarget`).
         let offPhone = deviceId == nil && source != .iphone ? await pushes.offPhoneDevice() : nil
         let deviceId = deviceId ?? offPhone?.deviceId
@@ -250,7 +261,7 @@ extension AccountRuntime {
         auto.resetRun(verified: now)
         runStartVia = (now, via)
         await dropOwnerAnswer()
-        await log.info("Run started from \(source.rawValue); Auto \(run.armed ? "on" : "off")")
+        if logsStart { await log.info(Self.runStartLine(source, autoOn: run.armed)) }
         if let offPhone { await log.info("The run's pushes go to \(offPhone.label), \(Self.whyChosen(offPhone))") }
         planRunReads(readAt: now)
         return true

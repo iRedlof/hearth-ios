@@ -30,6 +30,22 @@ public enum ReadPolicy {
     }
 }
 
+/// The reads the owner waits on during a run (0.3.15, the owner's day on production 0.3.14).
+public enum LiveReadPolicy {
+    /// A live session's numbers (kW, kWh, time) during a run: every 2.5 min. At the 5-min map pace
+    /// the Live Activity moved only every 5 min, and every 10 min when the numbers stood still
+    /// (`PushPolicy.refreshAfter`). With no run, the 5-min pace stays.
+    public static let chargingDetailEvery: TimeInterval = 150
+    /// An owner's refresh during a run pulls the run's next map read forward to now, at most this
+    /// often per account: a map read this recent pulls nothing.
+    public static let refreshGap: TimeInterval = 20
+    /// A refresh pulls the session's numbers forward at most this often.
+    public static let refreshDetailGap: TimeInterval = 60
+    /// The reads owner refreshes may pull forward per account in any rolling hour (status and
+    /// numbers); past it, a refresh pulls nothing and the run keeps its own pace.
+    public static let refreshCallsPerHour = 60
+}
+
 /// When each periodic job is next due. A value type: every step returns a new schedule.
 ///
 /// A read slot is used only when the read actually happens, so a read skipped for want of a
