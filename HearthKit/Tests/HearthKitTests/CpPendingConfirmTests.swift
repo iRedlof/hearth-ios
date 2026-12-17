@@ -247,22 +247,48 @@ struct CpPendingConfirmTests {
     }
 
     /// QA-04: Leave tapped three times about 0.45 s apart. The third tap landed on the step's Leave,
-    /// drawn where the key was, 0.91 s after the first, and left the line. Each tap too soon starts
-    /// the guard again, so a burst of taps never answers; a choice needs a pause first.
+    /// drawn where the key was, 0.91 s after the first, and left the line. A choice is taken from
+    /// 1 s after the step opened and 0.5 s after the last early tap, so a burst of taps (each under
+    /// 0.5 s after the one before) never answers, however long it goes on.
     @Test func aTripleTapOnLeaveNeverLeaves() throws {
         let box = Box()
         let book = Self.book(box)
         try book.save(try Self.open(.leave))
         let leave = CpConfirmAnswer.choose(.perform("leave"))
-        for age in [0.45, 0.91, 1.36, 1.8] {
+        for age in [0.45, 0.91, 1.36, 1.8, 2.25] {
             #expect(book.answer(.widget, token: Self.token, answer: leave, now: Self.opened.addingTimeInterval(age)) == .tooSoon,
                     "tap at +\(age) s")
         }
         #expect(box.records[.widget] != nil, "the step stays open")
         #expect(box.records[.widget]?.sending == nil, "nothing was sent")
-        #expect(book.answer(.widget, token: Self.token, answer: leave, now: Self.opened.addingTimeInterval(2.79)) == .tooSoon)
-        #expect(book.answer(.widget, token: Self.token, answer: leave, now: Self.opened.addingTimeInterval(3.8))
+        #expect(book.answer(.widget, token: Self.token, answer: leave, now: Self.opened.addingTimeInterval(2.9))
                 == .send(.perform("leave"), origin: Self.origin), "a deliberate tap after a pause")
+    }
+
+    /// Review: a bounce (the first tap's own second contact) must not eat the deliberate confirm
+    /// that follows it a second after the step opened.
+    @Test func aConfirmAfterABounceTapStillSends() throws {
+        let box = Box()
+        let book = Self.book(box)
+        try book.save(try Self.open(.leave))
+        let leave = CpConfirmAnswer.choose(.perform("leave"))
+        #expect(book.answer(.widget, token: Self.token, answer: leave, now: Self.opened.addingTimeInterval(0.2)) == .tooSoon)
+        #expect(book.answer(.widget, token: Self.token, answer: leave, now: Self.opened.addingTimeInterval(1.1))
+                == .send(.perform("leave"), origin: Self.origin))
+        #expect(CP_PENDING_CONFIRM_EARLY_TAP_SECONDS == 0.5)
+    }
+
+    /// An early tap is answered on the step: its choices read "Tap again" (Cancel stays), so the
+    /// owner sees the tap was taken and what to do; a step never tapped early reads as before.
+    @Test func anEarlyTapMakesTheChoicesReadTapAgain() throws {
+        var record = try Self.open(.leave)
+        let plain = cpPendingConfirmButtons(record)
+        #expect(plain == cpPendingConfirmButtons(record.content))
+        record.earlyTapAt = Self.opened.addingTimeInterval(0.4)
+        let after = cpPendingConfirmButtons(record)
+        #expect(after.filter(\.isChoice).allSatisfy { $0.title == cpConfirmTapAgainTitle })
+        #expect(after.map(\.answer) == plain.map(\.answer), "the same answers, in the same places")
+        #expect(after.first { !$0.isChoice }?.title == plain.first { !$0.isChoice }?.title)
     }
 
     /// The double-tap UX stays: a deliberate second tap a second or more after the first sends.

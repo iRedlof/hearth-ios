@@ -59,7 +59,7 @@ struct CpConfirmStepView: View {
     }
 
     private var buttons: [CpPendingConfirmButton] {
-        phase.map { cpPendingConfirmSendingButtons(step, phase: $0) } ?? cpPendingConfirmButtons(step.content)
+        phase.map { cpPendingConfirmSendingButtons(step, phase: $0) } ?? cpPendingConfirmButtons(step)
     }
 
     private var title: String {

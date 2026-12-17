@@ -9,11 +9,18 @@ import Foundation
 /// How long a confirm step stays on a surface before it reverts by itself.
 public let CP_PENDING_CONFIRM_SECONDS: TimeInterval = 10
 
-/// An answer this soon after its step opened, or after a tap refused as too soon, is the first
-/// tap's own double or triple tap (the step's button drawn under the finger), never a choice: it is
-/// refused and the step stays open. Each refused tap starts the guard again (QA-04: a triple tap
-/// 0.45 s apart answered Leave at +0.91 s under the 0.7 s guard), so only a pause makes a choice.
+/// An answer this soon after its step opened is the first tap's own double tap (the step's button
+/// drawn under the finger), never a choice: it is refused and the step stays open (QA-04: a triple
+/// tap 0.45 s apart answered Leave at +0.91 s under the 0.7 s guard).
 public let CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS: TimeInterval = 1.0
+
+/// After a tap refused as too soon, the next choice is taken only this much later, so a burst of
+/// taps (each under this after the one before) never answers, while a bounce never eats the
+/// deliberate confirm that follows a second after the step opened.
+public let CP_PENDING_CONFIRM_EARLY_TAP_SECONDS: TimeInterval = 0.5
+
+/// The step's choices once a tap came too soon: the tap was taken, and another is what it needs.
+public let cpConfirmTapAgainTitle = "Tap again"
 
 /// Where a step was opened, and the only place it is drawn and answered.
 public enum CpConfirmSurface: String, Codable, Sendable, CaseIterable {
@@ -40,9 +47,11 @@ public struct CpPendingConfirm: Codable, Equatable, Sendable {
     /// while none was (and in records written before it existed).
     public var earlyTapAt: Date? = nil
 
-    /// When a choice is first taken: the guard after the opening, or after the last early tap.
+    /// When a choice is first taken: 1 s after the opening, and 0.5 s after the last early tap.
     public var answersFrom: Date {
-        max(openedAt, earlyTapAt ?? openedAt).addingTimeInterval(CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS)
+        let opening = openedAt.addingTimeInterval(CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS)
+        guard let earlyTapAt else { return opening }
+        return max(opening, earlyTapAt.addingTimeInterval(CP_PENDING_CONFIRM_EARLY_TAP_SECONDS))
     }
 
     /// When the step goes by itself: 10 s after it opened while it asks; once a choice is running,
@@ -234,6 +243,17 @@ public struct CpPendingConfirmButton: Equatable, Sendable {
     /// The key drawn in ChargePoint's orange: a choice that is neither quiet nor destructive (Leave
     /// and Stop are plain in the alert colour; Cancel / Not yet and a quiet choice are plain).
     public var isPrimary: Bool { isChoice && !quiet && !destructive }
+}
+
+/// An asking step's buttons: the sheet's, with the choices reading "Tap again" once a tap came too
+/// soon (the same answers, in the same places).
+public func cpPendingConfirmButtons(_ record: CpPendingConfirm) -> [CpPendingConfirmButton] {
+    let buttons = cpPendingConfirmButtons(record.content)
+    guard record.earlyTapAt != nil else { return buttons }
+    return buttons.map {
+        $0.isChoice ? CpPendingConfirmButton(title: cpConfirmTapAgainTitle, answer: $0.answer,
+                                             destructive: $0.destructive, quiet: $0.quiet) : $0
+    }
 }
 
 /// The sheet's buttons in the sheet's order: Join's and Snooze's options then Cancel, else Cancel

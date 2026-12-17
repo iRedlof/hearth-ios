@@ -172,8 +172,13 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
     let outcome = CpPendingConfirmStore.answer(surface, token: token, answer: answer,
                                                shownOrigin: CpPendingConfirmStore.shownOrigin(surface), runId: runId,
                                                requestIds: requestIds, keepsStep: brainMode)
-    // A double tap (`tooSoon`) or a tap while the choice runs (`busy`) leaves the step as drawn.
-    guard outcome != .tooSoon, outcome != .busy else { return }
+    // A tap while the choice runs (`busy`) leaves the step as drawn. A double tap (`tooSoon`)
+    // leaves it open, its choices reading "Tap again", so the tap is seen to have been taken.
+    if outcome == .tooSoon {
+        if surface == .widget { CpPendingConfirmStore.reloadWidget() }
+        return
+    }
+    guard outcome != .busy else { return }
     let via: HaBrainCommandVia = surface == .widget ? .widget : .liveActivity
     guard let chosen = outcome.sends ?? outcome.retries else {
         // Cancel, expired, a changed card: the step closes.
