@@ -138,6 +138,9 @@ struct RuntimePaths: Sendable {
     let measuredChargers: URL
     /// The live session's told alerts (0.3.9, `PowerKept`), so a restart never repeats one.
     let power: URL
+    /// When the last account-lapse sign-in went (0.3.15, `AccountLapseSignIns`), so a restart never
+    /// spends the hourly one again.
+    let accountLapseSignIns: URL
 
     init(directory: URL) {
         session = directory.appendingPathComponent("session.json")
@@ -154,6 +157,7 @@ struct RuntimePaths: Sendable {
         ownerAnswer = directory.appendingPathComponent("owner-answer.json")
         measuredChargers = directory.appendingPathComponent("measured-chargers.json")
         power = directory.appendingPathComponent("power.json")
+        accountLapseSignIns = directory.appendingPathComponent("account-lapse-signins.json")
     }
 }
 

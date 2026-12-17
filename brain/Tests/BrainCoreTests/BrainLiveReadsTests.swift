@@ -198,7 +198,7 @@ import Testing
         h.stub.setDefault(.userStatus, .http(200, body: Self.chargingInLine))
         await h.runFor(31)
         #expect(detail.count == 1)
-        h.clock.advance(40) // the numbers are not due for another ~110 s
+        h.clock.advance(70) // past the refresh's 60-s gap; the numbers are not due for another ~80 s
         _ = try await Self.checkPlugs(h)
         #expect(detail.count == 2, "a refresh reads the session's numbers with the status")
         let view = try #require(await h.runtime.snapshot().phone)
@@ -281,5 +281,94 @@ import Testing
         h.stub.setDefault(.inlineStatus, .http(401, body: "{}"))
         await h.runFor(50 * 60)
         #expect(h.stub.count(.login) == logins + 1, "the blocked one only: the hold is never overridden")
+    }
+
+    // MARK: - Review of #196: never a sign-in loop, a bounded refresh
+
+    /// The account and driver hosts refuse every session, the new one too, for an hour: one sign-in
+    /// for the numbers, and the refusal of its new session is found within that same read.
+    @Test func everyAccountAndDriverCallRefusedForAnHourSignsInOnce() async throws {
+        let h = try await BrainRunPushTests.phoneRun()
+        defer { h.cleanup() }
+        h.stub.setDefault(.userStatus, .http(200, body: Self.chargingInLine))
+        h.stub.setDefault(.chargingDetail, .http(200, body: Self.detail(kwh: 1)))
+        await h.runFor(10 * 60)
+        let logins = h.stub.count(.login)
+        let times = CallTimes(h)
+        h.stub.setDefault(.inlineStatus, .http(401, body: "{}"))
+        h.stub.setDefault(.chargingDetail, .http(401, body: "{}"))
+        h.stub.setDefault(.profile, .http(401, body: "{}"))
+        await h.runFor(60 * 60)
+        #expect(h.stub.count(.login) - logins == 1, "one sign-in in the hour, never a loop")
+        let login = try #require(times.times(.login).first)
+        let refused = try #require(h.logs.lines.first { $0.contains("refused a new session") })
+        #expect(refused.contains("place in line") || refused.contains("charging detail"), "\(refused)")
+        let retried = times.times(.inlineStatus).filter { $0 >= login }
+        #expect(retried.first.map { $0.timeIntervalSince(login) < 1 } == true, "the refused read again at once, on the new session")
+    }
+
+    /// The reviewer's probe: the account host alone refuses every session.
+    @Test func theAccountHostRefusingEverySessionSignsInOnceAnHour() async throws {
+        let h = try await BrainRunPushTests.phoneRun()
+        defer { h.cleanup() }
+        h.stub.setDefault(.userStatus, .http(200, body: Self.chargingInLine))
+        h.stub.setDefault(.chargingDetail, .http(200, body: Self.detail(kwh: 1)))
+        await h.runFor(10 * 60)
+        let logins = h.stub.count(.login)
+        h.stub.setDefault(.inlineStatus, .http(401, body: "{}"))
+        await h.runFor(60 * 60)
+        #expect(h.stub.count(.login) - logins <= 1)
+    }
+
+    /// The hour's one account-lapse sign-in is kept on disk: a restart never spends it again.
+    @Test func theHourlyAccountLapseSignInSurvivesARestart() async throws {
+        let h = try await BrainRunPushTests.phoneRun()
+        defer { h.cleanup() }
+        await h.runtime.noteAccountLapseSignIn(at: h.clock.now())
+        let restarted = try await h.restarted()
+        await restarted.runtime.tick()
+        #expect(await restarted.runtime.accountLapseSignInAllowed(at: h.clock.now() + 30 * 60) == false)
+        #expect(await restarted.runtime.accountLapseSignInAllowed(at: h.clock.now() + 61 * 60))
+    }
+
+    /// A refresh only uses the session the brain has: a 401 it meets starts no sign-in, and the
+    /// run's own next read is where the 401 is handled.
+    @Test func aRefreshIsNeverTheFirstSignInAfterA401() async throws {
+        let h = try await BrainRunPushTests.phoneRun()
+        defer { h.cleanup() }
+        h.stub.setDefault(.userStatus, .http(200, body: Self.chargingInLine))
+        h.stub.setDefault(.chargingDetail, .http(200, body: Self.detail(kwh: 1)))
+        await h.runFor(10 * 60 + 5)
+        let logins = h.stub.count(.login)
+        h.stub.script(.userStatus, [.http(401, body: "{}")])
+        h.stub.setDefault(.chargingDetail, .http(401, body: "{}"))
+        h.clock.advance(21)
+        _ = try await Self.checkPlugs(h, source: .dashboard)
+        #expect(h.stub.count(.login) == logins, "the refresh's 401 signs nothing in")
+        // An account host already lapsed: a refresh makes no account read and no sign-in either.
+        h.clock.advance(25)
+        _ = try await Self.checkPlugs(h, source: .dashboard)
+        #expect(h.stub.count(.login) == logins)
+    }
+
+    /// A dashboard refresh every 20 s for an hour while charging: the run's own reads plus at most
+    /// `LiveReadPolicy.refreshCallsPerHour` extra calls (the numbers ahead of their pace at most
+    /// once a minute).
+    @Test func refreshesEveryTwentySecondsForAnHourStayWithinTheirBudget() async throws {
+        let h = try await BrainRunPushTests.phoneRun()
+        defer { h.cleanup() }
+        h.stub.setDefault(.userStatus, .http(200, body: Self.chargingInLine))
+        h.stub.setDefault(.chargingDetail, .http(200, body: Self.detail(kwh: 1)))
+        await h.runFor(31)
+        let s0 = h.stub.count(.userStatus), d0 = h.stub.count(.chargingDetail)
+        for _ in 0..<180 {
+            await h.runFor(20)
+            _ = try await Self.checkPlugs(h, source: .dashboard)
+        }
+        let status = h.stub.count(.userStatus) - s0, details = h.stub.count(.chargingDetail) - d0
+        // Without refreshes: 120 status (30 s) + 24 numbers (150 s) = 144 an hour.
+        #expect(status + details <= 144 + LiveReadPolicy.refreshCallsPerHour, "status \(status) + numbers \(details)")
+        #expect(details <= 24 + 60 && details >= 24, "numbers \(details)")
+        print("BUDGET hour: status=\(status) numbers=\(details) total=\(status + details)")
     }
 }

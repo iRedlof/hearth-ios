@@ -26,12 +26,18 @@ extension AccountRuntime {
 
     /// One map read now, as the loop makes it (an owner's refresh brings it forward,
     /// `refreshRun`): the run's next read is planned from it.
-    func readMapNow(at now: Date) async {
+    /// `signsIn` false (an owner's refresh): a 401 starts no sign-in; the schedule is left as it
+    /// was, so the run's own read meets the 401 at its time and the loop's rules handle it.
+    func readMapNow(at now: Date, signsIn: Bool = true) async {
         guard let schedule, session.isLive else { return }
         self.schedule = schedule.afterMap(at: now)
         lastMapReadAt = now
         let first = await read(.userStatus)
         guard first == .unauthorized else { return await observeAndPlan(first, readAt: now) }
+        guard signsIn else {
+            self.schedule = schedule
+            return
+        }
         guard await lapse(.map), !Task.isCancelled else { return }
         let retry = await read(.userStatus)
         guard retry == .unauthorized else { return await observeAndPlan(retry, readAt: now) }
@@ -50,7 +56,7 @@ extension AccountRuntime {
         let now = clock.now()
         guard let schedule, schedule.accountDue(at: now, running: runRecord != nil), session.isLive else { return }
         self.schedule = schedule.afterAccount(at: now)
-        _ = await accountRead(.profile)
+        _ = await accountRead(.profile, midCharge: chargingInRun)
     }
 
     /// Event detail older than `retentionDays` goes once a day at 03:00 local time
@@ -95,9 +101,17 @@ extension AccountRuntime {
             accountBackoffUntil = min(until, now + ReadPolicy.mapBackoffLimit)
             if now < until { return nil }
         }
-        if signInState?.holdUntil == nil {
+        if signInState?.machine.accountLapsed == true {
+            // A refresh only uses the session the brain has; and mid-charge, past the hour's one
+            // account-lapse sign-in, a read on the refused session is not made either (it would
+            // only 401). Outside a charging run the new-session back-off above rules (R15).
+            guard !refreshingRun, !midCharge || accountLapseSignInAllowed(at: clock.now()) else { return nil }
+        }
+        if signInState?.holdUntil == nil, !refreshingRun {
             let now = clock.now()
+            let before = signInState?.machine.sessionStartedAt
             await perform(await drive(at: now) { $0.machine.accountCallDue(at: now) })
+            if midCharge, signInState?.machine.sessionStartedAt != before { await noteAccountLapseSignIn(at: now) }
         }
         guard session.isLive, !Task.isCancelled else { return nil }
         let outcome = await self.read(read)
@@ -110,8 +124,10 @@ extension AccountRuntime {
             _ = await lapse(.account)
             if fresh {
                 await markNewSessionRefused(after: read.name)
-            } else if midCharge {
-                _ = await signInAgainMidCharge(after: read)
+            } else if midCharge, await signInAgainMidCharge(after: read) {
+                // Once more on the new session: a 401 there is the new session refused (the back-off
+                // above, and no further sign-in), found within this one read.
+                return await accountRead(read)
             }
         case .blocked, .refused, .unreachable, .cancelled:
             break

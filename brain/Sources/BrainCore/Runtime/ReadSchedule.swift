@@ -39,6 +39,22 @@ public enum LiveReadPolicy {
     /// An owner's refresh during a run reads the run at once, at most this often per account: a
     /// map read this recent (the run's own or a refresh's) answers it.
     public static let refreshGap: TimeInterval = 20
+    /// A refresh reads the session's numbers ahead of their pace at most this often.
+    public static let refreshDetailGap: TimeInterval = 60
+    /// The extra calls owner refreshes may make per account in any rolling hour (status and
+    /// numbers reads); past it, a refresh answers from the run's own last read.
+    public static let refreshCallsPerHour = 60
+}
+
+/// Sign-ins after the account or driver host refused the session (0.3.15 review): one an hour at
+/// most, kept on disk. The 2026-12-10 lesson: repeated sign-ins are what trips DataDome.
+public enum AccountLapsePolicy {
+    public static let signInEvery: TimeInterval = 3600
+}
+
+/// account-lapse-signins.json.
+struct AccountLapseSignIns: Codable, Equatable, Sendable {
+    let lastAt: Date?
 }
 
 /// When each periodic job is next due. A value type: every step returns a new schedule.

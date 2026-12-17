@@ -144,7 +144,7 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     /// Failed or blocked sign-ins in a row since the ladder last reset.
     private var failuresInARow = 0
     /// The account host lapsed and no sign-in has succeeded since.
-    private var accountLapsed = false
+    public private(set) var accountLapsed = false
     private var lastAttemptID = 0
     /// The hold after DataDome blocks in a row (nil: none since the last successful sign-in).
     /// Optional, so a state file written before it reads as no hold.

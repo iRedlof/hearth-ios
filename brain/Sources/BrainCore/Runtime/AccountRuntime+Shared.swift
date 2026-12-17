@@ -146,6 +146,15 @@ extension AccountRuntime {
                 await log.warning("power.json could not be read (\(type(of: error))); the session starts afresh")
             }
         }
+        if let data = await readKept(paths.accountLapseSignIns, "account-lapse-signins.json") {
+            do {
+                accountLapseSignInAt = try JSONDecoder().decode(AccountLapseSignIns.self, from: data).lastAt
+            } catch {
+                // Fails closed: an unreadable record counts as a sign-in just now.
+                accountLapseSignInAt = clock.now()
+                await log.warning("account-lapse-signins.json could not be read (\(type(of: error))); counted as just now")
+            }
+        }
         await refreshSharedKnown()
     }
 
@@ -183,7 +192,7 @@ extension AccountRuntime {
     }
 
     @discardableResult
-    private func writeKept<Value: Encodable>(_ value: Value, to url: URL, _ name: String) async -> Bool {
+    func writeKept<Value: Encodable>(_ value: Value, to url: URL, _ name: String) async -> Bool {
         do {
             _ = try OwnerOnlyFile.write(try JSONEncoder().encode(value), to: url, directorySync: config.directorySync)
             return true

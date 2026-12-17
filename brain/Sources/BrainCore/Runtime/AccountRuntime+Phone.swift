@@ -114,10 +114,12 @@ extension AccountRuntime {
     /// A 401 mid-run signs in again at once when it may (`signInAgainMidCharge`), and the numbers
     /// are read once more on the new session.
     private func chargingReply(_ sessionId: Int64, at now: Date) async -> (sessionId: Int64, json: String)? {
-        let due = refreshingRun
-            ? phone.charging.dueEarly(sessionId, at: now, gap: LiveReadPolicy.refreshGap)
-            : phone.charging.due(sessionId, at: now)
-        guard due else { return phone.charging.kept(sessionId).map { (sessionId, $0) } }
+        let paced = phone.charging.due(sessionId, at: now)
+        // A refresh reads them ahead of their pace at most every minute, within its hourly budget.
+        let early = !paced && refreshingRun && refreshCallAllowed(at: now)
+            && phone.charging.dueEarly(sessionId, at: now, gap: LiveReadPolicy.refreshDetailGap)
+        guard paced || early else { return phone.charging.kept(sessionId).map { (sessionId, $0) } }
+        if early { refreshCalls.append(now) }
         let read = CpRead.chargingDetail(sessionId: sessionId)
         let refusedBefore = refusedThisSession(.driver)
         var reply = await sideRead(read)
