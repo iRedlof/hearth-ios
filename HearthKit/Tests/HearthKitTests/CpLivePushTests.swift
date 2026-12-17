@@ -126,6 +126,84 @@ import Testing
         #expect(!CpLiveAdoption.replacesTokenless(hasPushToken: false, startedHere: false, canStart: true, brainMode: false))
     }
 
+    // MARK: - Replacing the brain's tokenless activity on first open (QA-03 review)
+
+    /// What the app does with the brain's tokenless activity at its first foreground sync: the
+    /// same `cpLiveDecide` it runs for any showing activity, then `CpLiveAdoption.replacement`.
+    private static func firstOpen(_ state: CpState, shown: CpLiveContent, updatedAt: Date?) -> CpLiveAdoption.Replacement {
+        let action = cpLiveDecide(state, origin: "", current: shown, canStart: true, offerAlert: false,
+                                  checkedAt: F.t0, updatedAt: updatedAt)
+        return CpLiveAdoption.replacement(for: action, shown: shown)
+    }
+
+    /// The brain push-started it while the owner was in line, and the first open comes later.
+    private static let pushedInLine = CpLiveContent(phase: .inLine, word: "In line", place: 1, chargers: 43,
+                                                    site: "MG1", autoOn: false, origin: "",
+                                                    checkedAt: F.t0.addingTimeInterval(-600),
+                                                    updatedAt: F.t0.addingTimeInterval(-600))
+
+    private static let charging = CpCharging(sessionId: 9, powerKw: 7.2, energyKwh: 4.1, minutes: 40, canStop: true,
+                                             charger: "MG-29 P3")
+
+    @Test func aFirstOpenWhileChargingReplacesItWithTheChargingState() throws {
+        // Charging, in the line (ChargePoint's waitlist reads CHARGING) and out of it.
+        for waitlist in [CpWaitlist.inLine(place: nil, state: "CHARGING", stations: 0, offer: nil, auto: false), .notQueued] {
+            let replacement = Self.firstOpen(F.state(waitlist, charging: Self.charging), shown: Self.pushedInLine,
+                                             updatedAt: F.t0)
+            guard case .replace(let content) = replacement else {
+                Issue.record("\(waitlist): \(replacement), never left frozen on In line #1")
+                continue
+            }
+            #expect(content.phase == .charging)
+            #expect(content.kwh == 4.1)
+        }
+    }
+
+    @Test func aFirstOpenWhileHeldReplacesItWithTheHold() throws {
+        let held = CpWaitlist.inLine(place: nil, state: "PENDING_PLUG_IN", stations: 43, offer: F.offer(1200), auto: false)
+        guard case .replace(let content) = Self.firstOpen(F.state(held), shown: Self.pushedInLine, updatedAt: F.t0) else {
+            Issue.record("held: not replaced")
+            return
+        }
+        #expect(content.phase == .held)
+    }
+
+    @Test func aFirstOpenAfterLeaveEndsItAtOnce() {
+        #expect(Self.firstOpen(F.state(.notQueued), shown: Self.pushedInLine, updatedAt: F.t0) == .end(final: nil),
+                "never a tokenless activity left behind")
+        #expect(Self.firstOpen(F.state(.notQueued, signedOut: true), shown: Self.pushedInLine, updatedAt: F.t0)
+                == .end(final: nil))
+    }
+
+    /// Charged and done: the Complete card is left a while, as `cpLiveDecide` leaves it, and the
+    /// tokenless one is ended with it rather than replaced.
+    @Test func aFirstOpenWhenDoneEndsItWithTheCompleteCard() {
+        let done = CpWaitlist.inLine(place: nil, state: "PENDING_PLUG_OUT", stations: 0, offer: nil, auto: false)
+        guard case .end(let final?) = Self.firstOpen(F.state(done), shown: Self.pushedInLine, updatedAt: F.t0) else {
+            Issue.record("done: not ended with its final card")
+            return
+        }
+        #expect(final.phase == .done)
+    }
+
+    /// The cached brain view is older than what the brain pushed (by the brain's state time): the
+    /// replacement starts from the pushed content, never putting the older state back.
+    @Test func olderCachedContentNeverReplacesNewerPushedContent() throws {
+        let pushedOffer = CpLiveContent(phase: .offer, word: "You're up", deadline: F.t0.addingTimeInterval(900),
+                                        level: "P3", charger: "MG-29", site: "MG1", autoOn: false, origin: "",
+                                        checkedAt: F.t0, updatedAt: F.t0)
+        let olderInLine = F.state(.inLine(place: 2, state: "WAITING", stations: 43, offer: nil, auto: false))
+        #expect(Self.firstOpen(olderInLine, shown: pushedOffer, updatedAt: F.t0.addingTimeInterval(-60))
+                == .replace(pushedOffer))
+        // Newer cached content wins.
+        guard case .replace(let newer) = Self.firstOpen(olderInLine, shown: pushedOffer,
+                                                        updatedAt: F.t0.addingTimeInterval(60)) else {
+            Issue.record("newer cache: not replaced")
+            return
+        }
+        #expect(newer.phase == .inLine && newer.place == 2)
+    }
+
     // MARK: - An old cache never marks a newer pushed activity stale (review I-1)
 
     @Test func aPushedActivityNewerThanTheCacheIsNotMarkedStale() {

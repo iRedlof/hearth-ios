@@ -153,6 +153,22 @@ import Testing
         #expect(await harness.log.sent.map(\.pushToStartToken) == [Self.start, renewed])
     }
 
+    /// QA-03 review: a background wake is suspended within seconds, so the app's background time
+    /// is held from the change itself, across the debounce and the push-to-start wait, until the
+    /// send is done; never only around the send.
+    @Test func backgroundTimeIsHeldFromTheChangeUntilTheSendIsDone() async throws {
+        let harness = Harness(Self.context(brainMode: true, awaitsPushToStart: true))
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.pass()                        // the debounce
+        await harness.settle()                      // the push-to-start wait
+        let events = harness.events.value
+        #expect(events.first == "hold", "held before the debounce began")
+        #expect(events.firstIndex(of: "sleep 2.0") ?? -1 > events.firstIndex(of: "hold") ?? Int.max)
+        #expect(events.firstIndex(of: "sleep 5.0") ?? Int.max < events.firstIndex(of: "send") ?? -1)
+        #expect(events.last == "release", "released only after the send")
+        #expect(events.filter { $0 == "hold" }.count == events.filter { $0 == "release" }.count)
+    }
+
     // MARK: - When to send (I4)
 
     @Test func registrationSentOnTokenChange() async throws {
@@ -510,6 +526,8 @@ private struct Harness {
     let registrar: CpPushRegistrar
     private let slept: Box<[TimeInterval]>
     var sleeps: [TimeInterval] { slept.value }
+    /// The order of holds, sleeps, sends and releases.
+    let events: Box<[String]>
 
     init(_ context: CpPushContext, record: CpPushSentRecord? = nil, outcome: CpPushSendOutcome = .registered,
          now: Date = CpPushRegistrarTests.now, systemPushToStart: String? = nil) {
@@ -520,15 +538,24 @@ private struct Harness {
          now: Date = CpPushRegistrarTests.now, systemPushToStart: @escaping @Sendable () -> String?) {
         let box = Box<CpPushContext?>(context), recordBox = Box(record), log = SentLog(outcome)
         let sleeper = ManualSleep(), slept = Box<[TimeInterval]>([]), outcomes = Box<[CpPushSendOutcome?]>([])
+        let events = Box<[String]>([])
         self.context = box; self.record = recordBox; self.log = log; self.sleeper = sleeper; self.slept = slept
-        self.outcomes = outcomes
-        registrar = CpPushRegistrar(context: { box.value }, send: { await log.record($0) },
+        self.outcomes = outcomes; self.events = events
+        registrar = CpPushRegistrar(context: { box.value }, send: {
+                                        events.set(events.value + ["send"])
+                                        return await log.record($0)
+                                    },
                                     sent: record, rememberSent: { recordBox.set($0) },
                                     outcomeChanged: { outcomes.set(outcomes.value + [$0]) },
                                     systemPushToStartToken: systemPushToStart, now: { now },
                                     sleep: { seconds in
                                         slept.set(slept.value + [seconds])
+                                        events.set(events.value + ["sleep \(seconds)"])
                                         await sleeper.sleep()
+                                    },
+                                    holdRuntime: {
+                                        events.set(events.value + ["hold"])
+                                        return { events.set(events.value + ["release"]) }
                                     })
     }
 

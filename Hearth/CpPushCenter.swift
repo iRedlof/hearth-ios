@@ -26,7 +26,13 @@ enum CpPushCenter {
         outcomeChanged: { _ in
             Task { @MainActor in NotificationCenter.default.post(name: outcomeDidChange, object: nil) }
         },
-        systemPushToStartToken: { systemPushToStartToken() })
+        systemPushToStartToken: { systemPushToStartToken() },
+        // A background launch (iOS waking Hearth with a token, QA-03) is suspended within seconds:
+        // UIKit's background time is held from each change until its send is done.
+        holdRuntime: {
+            let held = await CpPushBackgroundTask.begin()
+            return { await CpPushBackgroundTask.end(held) }
+        })
 
     /// ActivityKit's own copy of the push-to-start token (QA-02): `pushToStartTokenUpdates` need
     /// not yield on a launch, so every registration reads this too.
@@ -184,10 +190,6 @@ enum CpPushCenter {
 
     private static func register(_ registration: CpPushRegistration) async -> CpPushSendOutcome {
         guard let config = HaConfigStore.context()?.config else { return .failed(CpBrainText.unreachable) }
-        // A background launch (iOS waking Hearth with a push-started activity's token, QA-03) is
-        // suspended within seconds: the send asks for the time to finish.
-        let background = await CpPushBackgroundTask.begin()
-        defer { Task { await CpPushBackgroundTask.end(background) } }
         let outcome = await CpPushSendOutcome.of { try await HaClient(config).brainRegisterPush(registration, instance: .bundled) }
         // What was sent, never a token: which kinds, and how many activities.
         let what = registration.forgetsDevice ? "forget this iPhone"
@@ -254,8 +256,8 @@ enum CpPushCenter {
     }
 }
 
-/// UIKit's extra background time for one registration send, so a background launch is not
-/// suspended mid-request. On the main actor, as UIKit asks.
+/// UIKit's extra background time for one registration (from its change to its send), so a
+/// background launch is not suspended before it is sent. On the main actor, as UIKit asks.
 @MainActor enum CpPushBackgroundTask {
     /// One task's id, ended once: by the send, or by UIKit's expiry (both on the main thread).
     final class Held: @unchecked Sendable { fileprivate var id = UIBackgroundTaskIdentifier.invalid }

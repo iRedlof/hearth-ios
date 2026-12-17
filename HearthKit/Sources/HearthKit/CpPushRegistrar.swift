@@ -168,6 +168,8 @@ public struct CpPushSentRecord: Codable, Sendable, Equatable {
 ///   phone. Otherwise nothing is ever sent.
 public actor CpPushRegistrar {
     public typealias Sleep = @Sendable (TimeInterval) async -> Void
+    /// Holds the process's background time (UIKit's background task) and returns its release.
+    public typealias HoldRuntime = @Sendable () async -> (@Sendable () async -> Void)
     public static let debounce: TimeInterval = 2
     /// The same body is sent again after this long.
     public static let refreshAfter: TimeInterval = 24 * 60 * 60
@@ -184,6 +186,7 @@ public actor CpPushRegistrar {
     private let systemPushToStartToken: @Sendable () -> String?
     private let now: @Sendable () -> Date
     private let sleep: Sleep
+    private let holdRuntime: HoldRuntime
 
     private var alertToken: String?
     private var pushToStartToken: String?
@@ -215,10 +218,12 @@ public actor CpPushRegistrar {
                 outcomeChanged: @escaping @Sendable (CpPushSendOutcome?) -> Void = { _ in },
                 systemPushToStartToken: @escaping @Sendable () -> String? = { nil },
                 now: @escaping @Sendable () -> Date = Date.init,
-                sleep: @escaping Sleep = CpBrainCommandRun.realSleep) {
+                sleep: @escaping Sleep = CpBrainCommandRun.realSleep,
+                holdRuntime: @escaping HoldRuntime = { { } }) {
         self.context = context; self.send = send; self.sent = sent
         self.rememberSent = rememberSent; self.outcomeChanged = outcomeChanged
         self.systemPushToStartToken = systemPushToStartToken; self.now = now; self.sleep = sleep
+        self.holdRuntime = holdRuntime
     }
 
     public func setAlertToken(_ token: String?) {
@@ -290,10 +295,14 @@ public actor CpPushRegistrar {
     private func schedule() {
         generation += 1
         let turn = generation
-        let wait = sleep
+        let wait = sleep, hold = holdRuntime
         pending = Task { [weak self] in
+            // Held from the change, across the debounce and any token wait, until the send is done:
+            // a background wake is suspended within seconds (QA-03).
+            let release = await hold()
             await wait(Self.debounce)
             await self?.fire(turn)
+            await release()
         }
     }
 

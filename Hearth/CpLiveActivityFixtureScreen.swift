@@ -35,7 +35,14 @@ struct CpLiveActivityFixtureScreen: View {
                 if let i = args.firstIndex(of: "-cpLiveFixtureStateAge"), i + 1 < args.count, let age = Double(args[i + 1]) {
                     content.updatedAt = Date(timeIntervalSince1970: (drawnFor.timeIntervalSince1970 - age).rounded(.down))
                 }
-                CpLiveActivityController.start(content, accountName: CpLiveFixture.account)
+                // `-cpLiveFixtureTokenless`: started as the brain's push-start lands on this Simulator
+                // (no update token, not recorded as the app's own), for the account the brain shows, so
+                // the app's next foreground sync meets it as QA-03's tokenless activity.
+                if ProcessInfo.processInfo.arguments.contains("-cpLiveFixtureTokenless") {
+                    CpLiveActivityController.startTokenlessForTest(content)
+                } else {
+                    CpLiveActivityController.start(content, accountName: CpLiveFixture.account)
+                }
             }
         }
     }

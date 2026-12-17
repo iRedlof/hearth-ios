@@ -360,14 +360,14 @@ enum CpLiveActivityController {
             await current.end(nil, dismissalPolicy: .immediate)
             live = nil
         }
-        // One the brain started by push whose update token iOS never gave the app (QA-03): the app
-        // starts its own beside it; `endDuplicates` keeps that one and ends this.
+        // One the brain started by push whose update token iOS never gave the app (QA-03): it is
+        // never left behind (`CpLiveAdoption.replacement`).
         if let current = live,
            CpLiveAdoption.replacesTokenless(hasPushToken: current.pushToken != nil,
                                             startedHere: CpLiveStartTimes.time(current.id) != nil,
                                             canStart: canStart, brainMode: CpBrainModeCache.runsChargePoint) {
-            log.notice("Live Activity: the brain's has no update token here; starting the app's own")
-            live = nil
+            await replaceTokenless(current, read: read, pending: pending)
+            return
         }
         let action = cpLiveDecide(read.state, origin: read.origin, current: live?.content.state,
                                   canStart: canStart, offerAlert: pending != nil, checkedAt: read.checkedAt,
@@ -386,8 +386,6 @@ enum CpLiveActivityController {
                 await old.end(nil, dismissalPolicy: .immediate)
             }
             CpLiveDiagnostics.recordStart(start(content, accountName: read.accountName))
-            // Started beside the brain's tokenless one (QA-03): that one goes now.
-            if CpBrainModeCache.runsChargePoint { await endDuplicates() }
         case .update(let content, let alert):
             let config = alert ? pending.map {
                 AlertConfiguration(title: "\($0.title)", body: "\($0.body)", sound: .default)
@@ -397,6 +395,26 @@ enum CpLiveActivityController {
             if let live {
                 await finish(live, final: final, by: read, dismissalPolicy: final == nil ? .immediate : .default)
             }
+        }
+    }
+
+    /// The brain's tokenless activity at the app's first foreground sync: decided as any showing
+    /// activity is, then replaced by the app's own (with a token) from the newer content, or ended.
+    private static func replaceTokenless(_ current: Activity<CpLiveActivityAttributes>, read: CpLiveRead,
+                                         pending: CpAlertContent?) async {
+        let action = cpLiveDecide(read.state, origin: read.origin, current: current.content.state, canStart: true,
+                                  offerAlert: false, checkedAt: read.checkedAt, updatedAt: read.updatedAt,
+                                  offerExcluded: read.offerExcluded, portNote: read.portNote)
+        // A start can't carry an alert: an offer alert behind this refresh is the notification.
+        if let pending { CpNotify.post(title: pending.title, body: pending.body, id: pending.id) }
+        switch CpLiveAdoption.replacement(for: action, shown: current.content.state) {
+        case .replace(let content):
+            log.notice("Live Activity: the brain's has no update token here; the app's own replaces it (\(content.phase.rawValue, privacy: .public))")
+            CpLiveDiagnostics.recordStart(start(content, accountName: read.accountName))
+            await endDuplicates()
+        case .end(let final):
+            log.notice("Live Activity: the brain's has no update token here and the run is over; ended")
+            await finish(current, final: final, by: read, dismissalPolicy: final == nil ? .immediate : .default)
         }
     }
 
@@ -496,6 +514,19 @@ enum CpLiveActivityController {
     }
 
     #if DEBUG
+    /// `-cpLiveFixtureTokenless`: an activity with no update token, not recorded as started here,
+    /// for the brain's account: what a push-start leaves on the Simulator (QA-03).
+    static func startTokenlessForTest(_ content: CpLiveContent) {
+        let attributes = CpLiveActivityAttributes(accountName: CpBrainViewCache.current()?.display.accountName)
+        do {
+            _ = try Activity.request(attributes: attributes, content: ActivityContent(state: content, staleDate: nil),
+                                     pushType: nil)
+            log.notice("Fixture: a tokenless activity (\(content.phase.rawValue, privacy: .public)) started")
+        } catch {
+            log.error("Fixture: tokenless activity refused: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     /// The site of the activity `-cpLiveProbeExtension` starts, to check whether the widget
     /// extension can update it (the Simulator's could not see it, 2026-12-07).
     static let probeSite = "Extension probe"

@@ -66,6 +66,29 @@ public enum CpLiveAdoption {
         brainMode && canStart && !hasPushToken && !startedHere
     }
 
+    /// What becomes of the brain's tokenless activity (`replacesTokenless`) once the app has
+    /// decided its next step with it showing (`cpLiveDecide`, whose older-read guard orders the
+    /// pushed content against the cached answer by the brain's state time).
+    public enum Replacement: Equatable, Sendable {
+        /// The app's own activity, with a token, starts with this content, and the tokenless one ends.
+        case replace(CpLiveContent)
+        /// The run is over: the tokenless one ends (with the Complete card when done), and nothing starts.
+        case end(final: CpLiveContent?)
+    }
+
+    /// Never leaves a tokenless activity behind: any state still shown (in line, an offer, a hold,
+    /// snoozed, charging) is replaced, from the newer of the pushed content and the answer; out of
+    /// line or done, it ends.
+    public static func replacement(for action: CpLiveAction, shown: CpLiveContent) -> Replacement {
+        let content: CpLiveContent
+        switch action {
+        case .end(let final): return .end(final: final)
+        case .none: content = shown                     // the answer is older, or shows the same
+        case .update(let next, _), .start(let next): content = next
+        }
+        return content.phase == .done ? .end(final: content) : .replace(content)
+    }
+
     /// Brain mode, with a cached answer that cannot drive the activity: what it shows is marked
     /// stale, unless it was read after that answer (the brain pushed a newer reading since; its own
     /// stale date then says when it goes old). Content with no reading is always marked.
