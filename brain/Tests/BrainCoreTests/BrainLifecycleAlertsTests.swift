@@ -88,6 +88,33 @@ import Testing
         #expect(h.logs.lines.contains { $0.contains("Charging alert: Charging done") })
     }
 
+    /// The move-by of one run's session never reaches the next run's "Charging done" (review).
+    @Test func aLaterRunNeverTellsAnEarlierSessionsMoveBy() async throws {
+        let h = try await PowerTrackTests.charging(shared: [])
+        defer { h.cleanup() }
+        try await h.setUpPushes([PushFixtures.device()])
+        h.stub.setDefault(.chargingDetail, .http(200, body: PowerTrackTests.chargingDetail(
+            now: h.clock.now(), elapsed: 600, kw: 6.6, points: PowerTrackTests.series(dropAt: 4000, until: 540))))
+        await h.runFor(31)
+        h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        await h.runFor(60)
+        #expect(await h.runtime.runRecord == nil)
+
+        // A second run that charges with no move-by known (its detail is not read).
+        h.stub.setDefault(.chargingDetail, .http(500, body: "{}"))
+        // Another session (its own id), whose detail is not read.
+        let next = #"{"user_status":{"charging":{"state":"in_use","sessionId":987655}}}"#
+        h.stub.setDefault(.userStatus, .http(200, body: next))
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle), .http(200, body: StubActionBodies.waiting)])
+        #expect(try await h.command(.join).outcome == "finished")
+        await h.runFor(31)
+        h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        await h.runFor(60)
+        #expect(await h.runtime.runRecord == nil)
+        let bodies = await Self.told(h, "Charging done").map(BrainAutoOffOfferTests.body)
+        #expect(bodies.count == 2 && bodies.last == "Move your car to free the charger.", "\(bodies)")
+    }
+
     @Test func withNoMoveByItAsksToFreeTheCharger() async throws {
         let h = try await BrainRunPushTests.phoneRun([PushFixtures.device()])
         defer { h.cleanup() }
