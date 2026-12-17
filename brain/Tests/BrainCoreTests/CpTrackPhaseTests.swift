@@ -333,6 +333,21 @@ import Testing
         #expect(track(left, nil).event == .ended(.removed, alert: false, untilMs: nil))
     }
 
+    /// QA-10: with Auto off, an offer that ran out and emptied the line is told; a Leave the
+    /// owner sent, or a line emptied another way, still ends the run in silence.
+    @Test func anOfferThatRanOutWithAutoOffIsTold() {
+        let paused = Run(cpPauseRun(armed.run), RunTrack(phase: "ACCEPT_PENDING", phaseUntil: now - 1_000, outReads: 1))
+        let lost = track(paused, nil)
+        #expect(lost.event == .ranOutWithAutoOff(untilMs: now - 1_000))
+        #expect(lost.run == Run(), "the run is over")
+        #expect(track(with(paused) { $0.track.lastAct = CP_ACT_LEAVE }, nil).event
+            == .ended(.offerRanOut, alert: false, untilMs: now - 1_000))
+        #expect(track(with(paused) { $0.track.phaseUntil = now + 60_000 }, nil).event
+            == .ended(.removed, alert: false, untilMs: now + 60_000), "before its deadline: removed, not ran out")
+        #expect(track(with(armed) { $0.track = paused.track }, nil).event
+            == .ended(.offerRanOut, alert: true, untilMs: now - 1_000), "Auto on keeps its own note")
+    }
+
     @Test func aTrackRestoredFromBefore0216KeepsTheOneShotFlags() {
         let restored = Run(armed: true, drivePushed: true, startedAt: 1_000, offerPushed: true)
         let offer = track(restored, "ACCEPT_PENDING", until: now + 600_000).run

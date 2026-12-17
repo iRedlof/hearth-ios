@@ -356,6 +356,8 @@ extension AccountRuntime {
             await log.warning("The run ended (\(why)), but its file could not be removed cleanly")
         }
         auto.resetRun(verified: nil)
+        // The ended session's move-by belongs to this run only (QA-07 review).
+        endedSessionMoveBy = nil
         await log.info("Run ended: \(why)")
     }
 
@@ -397,6 +399,9 @@ extension AccountRuntime {
 
     /// Why the run is over at this reading, or nil. A restored run must first be borne out: a
     /// waitlist at the saved location, or charging (until then Auto takes no step for it).
+    /// `runOver`'s reason once the session that was charging is gone.
+    static let chargingFinished = "charging finished"
+
     func runOver(_ record: RunRecord, _ identity: CpObservedIdentity, at now: Date) -> String? {
         let charging = Self.charging(identity)
         let waitlist = Self.hasWaitlist(identity)
@@ -413,7 +418,7 @@ extension AccountRuntime {
             auto.idleSince = nil
             return nil
         }
-        if auto.sawCharging { return "charging finished" }
+        if auto.sawCharging { return Self.chargingFinished }
         guard !waitlist else {
             auto.idleSince = nil
             return nil
