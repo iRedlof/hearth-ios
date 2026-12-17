@@ -230,7 +230,7 @@ final class LiveSettingsRuntime: SettingsRuntime {
             // Retain the existing app RefreshSignal and CP timeline behavior.
             SettingsEffectAudit.reached("timelines")
             SettingsEffectAudit.reached("appUpdater")
-            CpWidgetOperation.reload()
+            CpWidgetOperation.reload(.app)
         case .alert(let key, let on):
             guard let preference = CpAlertPreference(rawValue: key) else { throw HaError("Unknown ChargePoint alert") }
             localEdit = .alert(preference, on)

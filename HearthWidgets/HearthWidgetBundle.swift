@@ -616,7 +616,11 @@ struct CpProvider: TimelineProvider {
         cpTimelineLog.notice("timeline asked")
         CpWidgetPushStore.noteDrawn()
         Task {
-            if let timeline = await CpProvider.confirmTimeline() { completion(timeline); return }
+            if let confirm = await CpProvider.confirmTimeline() {
+                completion(confirm.timeline)
+                CpPhoneLog.drawn(state: CpPhoneDiagnosticWords.stateKind(nil, confirm: true), nextReload: confirm.reload)
+                return
+            }
             let (snap, unread) = await CpProvider.fetchReporting()
             let entries = [CpEntry(date: .now, snap: snap)] + CpProvider.laterEntries()
             // A card that could not be read is read again soon, not at the idle pace (QA-09).
@@ -626,14 +630,26 @@ struct CpProvider: TimelineProvider {
                                                         nextReload: CpProvider.nextReload())
                 : CpProvider.nextReload()
             completion(Timeline(entries: entries, policy: .after(reload)))
+            // After the timeline is handed over, never before: the draw's diagnostics, then the
+            // ring's upload after this brain read (at most every 15 minutes, brain mode only).
+            CpPhoneLog.drawn(state: CpPhoneDiagnosticWords.stateKind(CpProvider.drawnState(), unread: unread),
+                             nextReload: reload)
+            await CpPhoneLog.upload(.widget)
         }
+    }
+
+    /// The state the card was drawn from, for its diagnostics' state kind: the brain's last answer
+    /// in brain mode, else the phone's stored reading. Nil when there is none.
+    private static func drawnState() -> CpState? {
+        if CpBrainModeCache.runsChargePoint { return CpBrainViewCache.current()?.state }
+        return try? CpSessionStore.context().viewState   // none: drawn as `noView`
     }
 
     /// A key's step is open (`CpPendingConfirmStore`): it is drawn at once, with no ChargePoint or
     /// Hearth Brain read first, and the card it covered comes back at its expiry; the reload asked
     /// for then reads the card afresh. A step whose captured target is no longer the kept card's
     /// (the card changed under it) is closed. Nil when no step is open on the widget.
-    private static func confirmTimeline(now: Date = .now) async -> Timeline<CpEntry>? {
+    private static func confirmTimeline(now: Date = .now) async -> (timeline: Timeline<CpEntry>, reload: Date)? {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return nil }
         #endif
@@ -661,8 +677,8 @@ struct CpProvider: TimelineProvider {
         if let kept { card = kept } else { card = await fetch() }
         let phase = CpPendingConfirmStore.phase(step, now: now)
         guard phase != nil else {
-            return Timeline(entries: [CpEntry(date: now, snap: card, confirm: step), CpEntry(date: step.expiresAt, snap: card)],
-                            policy: .after(step.expiresAt))
+            return (Timeline(entries: [CpEntry(date: now, snap: card, confirm: step), CpEntry(date: step.expiresAt, snap: card)],
+                             policy: .after(step.expiresAt)), step.expiresAt)
         }
         // Loading, then (if nothing settles it) the timeout on the step, then the card.
         let later = cpConfirmSendRedrawDates(step, phase: phase, now: now).map { date in
@@ -671,8 +687,8 @@ struct CpProvider: TimelineProvider {
         }
         let reload = cpConfirmSendReloadBy(step, phase: phase, now: now) ?? step.expiresAt
         cpTimelineLog.notice("confirm timeline: step \(String(describing: phase), privacy: .public), reload in \(reload.timeIntervalSince(now), format: .fixed(precision: 1), privacy: .public) s")
-        return Timeline(entries: [CpEntry(date: now, snap: card, confirm: step, confirmPhase: phase)] + later,
-                        policy: .after(reload))
+        return (Timeline(entries: [CpEntry(date: now, snap: card, confirm: step, confirmPhase: phase)] + later,
+                         policy: .after(reload)), reload)
     }
 
     /// What the same stored reading says later (an offer run out, a place in line grown old), so

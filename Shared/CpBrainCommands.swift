@@ -90,12 +90,15 @@ enum CpBrainCommands {
     /// snapshot could not be read). What Try again after no answer checks before sending.
     static func requestRow(_ requestId: String) async -> (read: Bool, outcome: CpBrainRequestRow.Outcome?) {
         guard let config = HaConfigStore.context()?.config else { return (false, nil) }
+        let startedAt = Date()
         do {
             let data = try await calls(config, via: .widget).snapshotJson()
+            CpPhoneLog.read("requestRow", startedAt: startedAt)
             settle(with: data)
             return (true, CpBrainRequestRow.outcome(of: requestId, in: data))
         } catch {
             logger.notice("brain row not read: \(error.localizedDescription, privacy: .private)")
+            CpPhoneLog.readFailed("requestRow", startedAt: startedAt, error: error)
             return (false, nil)
         }
     }

@@ -33,7 +33,10 @@ struct CpCheckNowIntent: LiveActivityIntent {
         // (when missing or older than 2 minutes); the read below then has them.
         await CpBrainPlugRefresh.ask(.checkNow, bumpApp: true, via: .intent)
         let (snapshot, storeFailed, brain) = await CpLiveSnapshot.fetchReporting(advanceAuto: true)
+        CpPhoneLog.noteReload(.intent)
         WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.chargepoint")
+        CpPhoneLog.intent("checkNow", surface: .app, tapAt: startedAt, outcome: Task.isCancelled ? "cancelled" : "done",
+                          code: storeFailed ? "storeUnavailable" : nil)
         // Every run leaves one line on ChargePoint → Diagnostics, so an automation that never
         // fires can be told from one that fires and finds nothing to do. AppIntents does not say
         // what started the run (automation, Siri, the app), so the record does not either.

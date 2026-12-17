@@ -18,9 +18,11 @@ struct CpWidgetRefreshIntent: LiveActivityIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         if CpSessionStore.fixtureReloadHandled() { return .result() }
+        let tapAt = Date()
         RefreshTurnsStore.bump(kind: Self.kind)
         await CpBrainPlugRefresh.widgetRefreshKey()
         RefreshSignal.shared.bump()
+        CpPhoneLog.intent("refresh", surface: .widget, tapAt: tapAt, outcome: Task.isCancelled ? "cancelled" : "done")
         return .result()
     }
 }
