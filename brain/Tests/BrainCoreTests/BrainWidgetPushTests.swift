@@ -172,15 +172,17 @@ import Testing
         #expect(await h.pushesSent().filter { $0.pushType == "widgets" }.allSatisfy { $0.token == PushFixtures.widget })
     }
 
-    @Test func thePlaceInLineAloneDoesNotSpendTheWidgetBudget() async throws {
+    /// 0.3.23: a new place alone is pushed once, within its own budget (`BrainWidgetPlaceTests`),
+    /// never at every reading.
+    @Test func thePlaceInLineAloneSpendsOnePushNotOneAReading() async throws {
         let phone = PushFixtures.device(activities: [PushFixtures.activity], widget: PushFixtures.widget)
         let h = try await BrainRunPushTests.phoneRun([phone])
         defer { h.cleanup() }
         await h.runFor(31)
         let before = await Self.widgetPushes(h)
         h.stub.setDefault(.inlineStatus, .http(200, body: #"{"positionInline":2}"#))
-        await h.runFor(120)
-        #expect(await Self.widgetPushes(h) == before)
+        await h.runFor(600)
+        #expect(await Self.widgetPushes(h) == before + 1)
     }
 
     /// 0.3.5: a run's alert carries only its own words, never the phone view (no Notification

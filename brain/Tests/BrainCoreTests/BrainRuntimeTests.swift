@@ -71,7 +71,7 @@ import Testing
     @Test func watchOnlyNeverCallsActions() async throws {
         let stub = StubChargePoint()
         stub.setDefault(.userStatus, .http(200, body: StubBodies.acceptPending))
-        let h = try await RuntimeHarness.make(stub: stub)
+        let h = try await RuntimeHarness.make(stub: stub, runCadence: .production)
         defer { h.cleanup() }
 
         await h.runFor(24 * 3600)
@@ -81,7 +81,8 @@ import Testing
         // Reads only: the snoozes-left read is the phone view's (ruling R22).
         #expect(Set(h.stub.requests.map(\.kind)).isSubset(of: [.login, .userStatus, .inlineStatus, .profile,
                                                                 .snoozeDetail]))
-        #expect(h.stub.count(.userStatus) == 288)
+        // 0.3.23: in line with no run, the map every 60 s and the place every 5 min.
+        #expect(h.stub.count(.userStatus) == 1440)
         #expect(h.stub.count(.inlineStatus) == 288)
         #expect(h.stub.count(.profile) == 48)
         // The offer is seen and shown, never acted on.

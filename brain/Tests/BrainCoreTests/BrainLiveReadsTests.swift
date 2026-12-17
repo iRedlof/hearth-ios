@@ -72,20 +72,21 @@ import Testing
 
     // MARK: - (b) A hold is read every 30 s until the car charges
 
-    /// Production's cadence (30 s, 5 s from 3 min before the deadline) over a whole 30-min hold:
-    /// the plug-in is seen within one read, never at the next 5-min read.
-    @Test func aHoldIsReadEveryThirtySecondsThenFiveNearItsDeadline() async throws {
-        let h = try await BrainRunPushTests.phoneRun()
+    /// Production's cadence at a charger (30 s; 10 s, never faster, only in the last 2 min before
+    /// the deadline, 0.3.23) over a whole 30-min hold: the plug-in is seen within one read, never at
+    /// the next 5-min read. The first hold read is the in-line one after the join's (60 s).
+    @Test func aHoldIsReadEveryThirtySecondsThenTenNearItsDeadline() async throws {
+        let h = try await BrainRunPushTests.phoneRun(runCadence: .production)
         defer { h.cleanup() }
         let times = CallTimes(h)
         let start = h.clock.now()
         h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.held(now: start, secondsLeft: 1800)))
         await h.runFor(1800)
         let reads = times.times(.userStatus).map { Int($0.timeIntervalSince(start)) }
-        #expect(reads.filter { $0 < 1620 } == Array(stride(from: 30, to: 1620, by: 30)), "\(reads)")
-        #expect(reads.filter { $0 >= 1620 } == Array(stride(from: 1620, to: 1800, by: 5)), "\(reads)")
-        // The worst case the report states: 53 + 36 user_status reads in a 30-min hold.
-        #expect(reads.count == 89)
+        #expect(reads.filter { $0 < 1680 } == Array(stride(from: 60, to: 1680, by: 30)), "\(reads)")
+        #expect(reads.filter { $0 >= 1680 } == Array(stride(from: 1680, to: 1800, by: 10)), "\(reads)")
+        // The worst case: 54 + 12 user_status reads in a 30-min hold.
+        #expect(reads.count == 66)
         #expect(times.times(.stations).isEmpty, "a hold reads no plug counts")
     }
 

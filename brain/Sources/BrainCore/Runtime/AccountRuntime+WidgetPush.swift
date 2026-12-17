@@ -8,13 +8,14 @@ import HearthCore
 // - A WidgetKit push (iOS 26, `PushMessage.widgets`) goes to every phone of the account with a
 //   widget token whenever the view's moment changes (`WidgetMoment`): a join, an offer, accepted or
 //   held, snoozed, back in line, charging, the end, a lost place, signed out, Auto. The phone then
-//   reloads the widget, whose timeline reads the brain. The place in line alone and the session's
-//   numbers do not count: WidgetKit budgets these reloads (Apple: about 40 to 70 a day), so they
-//   are kept for what the owner acts on, and the widget's own timeline catches up the rest.
+//   reloads the widget, whose timeline reads the brain. The session's numbers do not count:
+//   WidgetKit budgets these reloads (Apple: about 40 to 70 a day), so they are kept for what the
+//   owner acts on, and the widget's own timeline catches up the rest. A new place in line alone
+//   pushes within its own budget (0.3.23, `WidgetPlacePolicy`).
 // - An alert carries only its own words (0.3.5): the widget push is how the widget learns.
 
-/// What a widget push is sent for: the phone view's state, without the place in line, the plug
-/// counts or the charging numbers.
+/// What a widget push is sent for: the phone view's state and its place in line (a change of the
+/// place alone is budgeted, `WidgetPlacePolicy`), without the plug counts or the charging numbers.
 struct WidgetMoment: Sendable, Equatable {
     let signedOut: Bool
     let needsReauth: Bool
@@ -28,6 +29,8 @@ struct WidgetMoment: Sendable, Equatable {
     var offerNote: CpPortNote?
     var slowed = false
     var zeroIncluded = false
+    /// The place in line, while in line and known.
+    var place: Int?
 
     init(_ view: BrainPhoneView) {
         self.init(view.state)
@@ -43,12 +46,20 @@ struct WidgetMoment: Sendable, Equatable {
         case .notQueued:
             waitlist = "notQueued"
             offer = nil
-        case let .inLine(_, phase, _, offer, _):
+        case let .inLine(place, phase, _, offer, _):
             waitlist = phase
             self.offer = offer
+            self.place = place
         }
         charging = state.charging?.sessionId
         autoOn = state.autoOn
+    }
+
+    /// The moment without its place in line: what a state push is sent for.
+    var withoutPlace: WidgetMoment {
+        var moment = self
+        moment.place = nil
+        return moment
     }
 }
 
@@ -69,18 +80,27 @@ extension AccountRuntime {
     /// push the restart lost is made good.
     /// `urgent`: a command's result. A new offer is always urgent; any other change waits out
     /// `PushPolicy.widgetGap` after the phone's last widget push (`PushCenter.enqueueWidgets`).
+    /// A new place in line alone goes within its budget (`pushPlaceIfBudgeted`); an unknown place
+    /// (its read failed) is no change.
     func pushWidgetsIfChanged(urgent: Bool = false) async {
         // While a confirmed command's re-read is owed the view is the one from before it: no push.
         guard reReadRetry == nil, let view = phoneView(at: clock.now()) else { return }
         let moment = WidgetMoment(view)
-        let previous = widgetMoment
-        widgetMoment = moment
-        guard let previous else {
+        guard let previous = widgetMoment else {
+            widgetMoment = moment
             // The first view after a start: once, unhurried, so a push a restart lost is made good.
             await pushes.enqueueWidgets(urgent: false)
             return
         }
-        guard previous != moment else { return }
+        guard previous.withoutPlace == moment.withoutPlace else {
+            widgetMoment = moment
+            return await pushStateChange(moment, from: previous, urgent: urgent)
+        }
+        guard let place = moment.place, place != previous.place else { return }
+        await pushPlaceIfBudgeted(moment)
+    }
+
+    private func pushStateChange(_ moment: WidgetMoment, from previous: WidgetMoment, urgent: Bool) async {
         let offer = moment.offer != nil && moment.offer != previous.offer
         let phones = await pushes.enqueueWidgets(urgent: urgent || offer)
         if phones > 0 { await log.debug("Widget push queued for \(phones) phone(s): the ChargePoint view changed") }

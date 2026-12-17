@@ -55,7 +55,9 @@ import Testing
         await h.runFor(end.timeIntervalSince(h.clock.now()) - 1.5)
         #expect(await BrainWidgetPushTests.widgetPushes(h) == widgetsBefore, "not before the end")
         let readsBefore = h.stub.count(.userStatus)
-        await h.runFor(1.6)   // at the end itself: the loop wakes for it, not at the next read
+        // At the end (within the loop's 1-s shortest nap): the loop wakes for it, not at the next
+        // read 30 s on. 0.3.23: a snooze gets no near-deadline reads, so no read lands on the end.
+        await h.runFor(2.6)
         let liveUpdates = await h.pushesSent().filter { $0.token == PushFixtures.activity }
         #expect(try liveUpdates.last?.contentState().phase == .inLine, "back in line, by push")
         #expect(liveUpdates.last?.priority == "10")
