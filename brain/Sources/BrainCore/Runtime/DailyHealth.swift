@@ -1,0 +1,277 @@
+import Foundation
+
+/// The daily self-check's budgets (owner, 2026-12-16: "check the logs every day for anything
+/// unexpected, even when I don't report a problem"). A day over a budget is a finding.
+public enum DailyHealthBudget {
+    /// A phone or dashboard command's result reaches the phone (any push sent) this soon after it ends.
+    public static let commandPush: TimeInterval = 5
+    /// A new offer is told with an alert (an alert push, or the Live Activity's alert) this soon.
+    public static let offerAlert: TimeInterval = 60
+    /// A run's end is told (its Live Activity's end, or an alert) this soon.
+    public static let runEndTold: TimeInterval = 60
+    /// The reads around a plug-in: CHARGING is seen within this of the read before it.
+    public static let plugInDetectMs = 75_000
+    /// The charging numbers are read at least this often while charging.
+    public static let chargingDetailGapMs = 330_000
+    /// join, leave, accept and snooze end within this, 9 times in 10.
+    public static let commandP90Ms = 10_000
+    /// More password sign-ins than this in a day is unexpected.
+    public static let signInsPerDay = 10
+    /// Two consecutive charging-detail reads further apart than this are of different sessions.
+    static let chargingDetailSpanMs = 1_800_000
+    /// The commands whose result the owner waits on (a push is expected).
+    static let actingCommands: Set<String> = ["join", "joinAuto", "leave", "accept", "snooze", "rejoin", "still",
+                                              "done", "stop", "autoOn", "autoOff", "checkPlugs"]
+    /// The commands whose latency is followed.
+    static let timedCommands = ["join", "leave", "accept", "snooze"]
+}
+
+/// One account's day, read from its event journal against `DailyHealthBudget`.
+public struct DailyHealthReport: Codable, Sendable, Equatable {
+    /// The local day (`yyyy-MM-dd`, the HA time zone).
+    public let day: String
+    public let computedAt: Date
+    /// The day is still going (today): the numbers so far.
+    public let partial: Bool
+    /// `ok`, or the worst finding's severity: `p2`, `p1`, `p0`.
+    public let status: String
+    public let findings: [DailyHealthFinding]
+    public let metrics: DailyHealthMetrics
+}
+
+/// Something over budget. `p0`: the owner missed something that matters (an offer with no alert).
+public struct DailyHealthFinding: Codable, Sendable, Equatable {
+    public let severity: String
+    public let check: String
+    public let count: Int
+    public let text: String
+}
+
+/// Milliseconds: how many, the median, the 90th percentile and the largest.
+public struct DailyHealthStat: Codable, Sendable, Equatable {
+    public let count: Int
+    public let p50: Int?
+    public let p90: Int?
+    public let max: Int?
+
+    init(_ values: [Int]) {
+        let sorted = values.sorted()
+        count = sorted.count
+        p50 = Self.rank(sorted, 0.5)
+        p90 = Self.rank(sorted, 0.9)
+        max = sorted.last
+    }
+
+    /// The nearest-rank percentile.
+    private static func rank(_ sorted: [Int], _ p: Double) -> Int? {
+        guard !sorted.isEmpty else { return nil }
+        let index = Int((p * Double(sorted.count)).rounded(.up)) - 1
+        return sorted[min(sorted.count - 1, Swift.max(0, index))]
+    }
+}
+
+public struct DailyHealthMetrics: Codable, Sendable, Equatable {
+    public var requests = 0
+    public var commands = 0
+    public var commandsWithoutPush = 0
+    public var commandPushMs = DailyHealthStat([])
+    public var offers = 0
+    public var offersWithoutAlert = 0
+    /// Offers no alert was due for: the owner's offer alert was off, there was no run's phone to
+    /// tell, or the line is from before 0.3.24 (which recorded neither: never a P0 on its say).
+    public var offersNotAlerted = 0
+    public var plugIns = 0
+    public var plugInDetectMs = DailyHealthStat([])
+    public var chargingDetailGapMs = DailyHealthStat([])
+    public var commandMs: [String: DailyHealthStat] = [:]
+    public var cpCalls = 0
+    public var http401 = 0
+    public var http504 = 0
+    public var signIns = 0
+    public var signInFailures = 0
+    public var dataDomeBlocks = 0
+    public var gateHeld = 0
+    public var runs = 0
+    public var runsEndedSilently = 0
+    public var requestsNeverClosed = 0
+    public var pushesSent = 0
+    public var pushesFailed = 0
+    public var errors = 0
+}
+
+/// Computes a day's report. `lines` are the day's journal lines; `after` are the next day's, read
+/// only to see what followed a late event (a push just after midnight).
+enum DailyHealth {
+    static func report(day: String, lines: [JournalEntry], after: [JournalEntry], partial: Bool,
+                       at now: Date) -> DailyHealthReport {
+        let all = lines + after
+        var m = DailyHealthMetrics()
+        let sent = all.filter { $0.kind == .push && $0.outcome == "sent" }
+        countCalls(lines, into: &m)
+        followCommands(lines, all: all, sent: sent, partial: partial, now: now, into: &m)
+        followOffers(lines, sent: sent, into: &m)
+        followCharging(lines, into: &m)
+        followRuns(lines, sent: sent, partial: partial, now: now, into: &m)
+        let findings = Self.findings(m)
+        let status = ["p0", "p1", "p2"].first { level in findings.contains { $0.severity == level } } ?? "ok"
+        return DailyHealthReport(day: day, computedAt: now, partial: partial, status: status, findings: findings,
+                                 metrics: m)
+    }
+
+    private static func countCalls(_ lines: [JournalEntry], into m: inout DailyHealthMetrics) {
+        for line in lines {
+            switch line.kind {
+            case .cpCall:
+                m.cpCalls += 1
+                if line.http == 401 { m.http401 += 1 }
+                if line.http == 504 { m.http504 += 1 }
+                if line.outcome == "dataDome" { m.dataDomeBlocks += 1 }
+                if line.outcome == "held" { m.gateHeld += 1 }
+            case .signIn:
+                m.signIns += 1
+                if line.outcome != "ok" { m.signInFailures += 1 }
+            case .push:
+                if line.outcome == "sent" { m.pushesSent += 1 }
+                if line.outcome == "failed" { m.pushesFailed += 1 }
+            case .error:
+                m.errors += 1
+            default:
+                break
+            }
+        }
+    }
+
+    /// Each phone or dashboard command: did a push follow its end within the budget; how long it
+    /// took; did it end at all.
+    private static func followCommands(_ lines: [JournalEntry], all: [JournalEntry], sent: [JournalEntry],
+                                       partial: Bool, now: Date, into m: inout DailyHealthMetrics) {
+        let ends = Dictionary(all.filter { $0.kind == .requestDone }.compactMap { line in
+            line.request.map { ($0, line) }
+        }, uniquingKeysWith: { first, _ in first })
+        // An account with no phone to push to says nothing about pushes.
+        let pushes = !all.filter { $0.kind == .push }.isEmpty
+        var waits: [Int] = []
+        var timed: [String: [Int]] = [:]
+        for received in lines where received.kind == .request {
+            m.requests += 1
+            guard let id = received.request, let end = ends[id] else {
+                // Still running at the day's end, or never closed (a restart dropped it).
+                if !partial || now.timeIntervalSince(received.t) > 600 { m.requestsNeverClosed += 1 }
+                continue
+            }
+            if let command = end.command ?? received.command, DailyHealthBudget.timedCommands.contains(command),
+               let ms = end.ms {
+                timed[command, default: []].append(ms)
+            }
+            guard ["iphone", "dashboard"].contains(received.source ?? ""), pushes,
+                  DailyHealthBudget.actingCommands.contains(received.command ?? "") else { continue }
+            m.commands += 1
+            let first = sent.first { $0.t >= received.t && $0.t <= end.t + DailyHealthBudget.commandPush }
+            if let first {
+                waits.append(Int((first.t.timeIntervalSince(end.t) * 1000).rounded()))
+            } else {
+                m.commandsWithoutPush += 1
+            }
+        }
+        m.commandPushMs = DailyHealthStat(waits.map { Swift.max(0, $0) })
+        m.commandMs = timed.mapValues(DailyHealthStat.init)
+    }
+
+    /// Each new offer (a reading turning to ACCEPT_PENDING, or a new deadline on it): was an alert
+    /// sent within the budget.
+    private static func followOffers(_ lines: [JournalEntry], sent: [JournalEntry], into m: inout DailyHealthMetrics) {
+        var shown: Date??
+        for line in lines where line.kind == .state {
+            guard line.to == "ACCEPT_PENDING" else {
+                shown = nil
+                continue
+            }
+            if line.from == "ACCEPT_PENDING", shown == .some(line.deadline) { continue }
+            shown = .some(line.deadline)
+            m.offers += 1
+            // Due only when the line says the alert was on and a run's phone was there to tell; an
+            // older line that says neither is not due (an upgrade day is never a false P0).
+            guard line.offerAlert == true, line.owned == true else {
+                m.offersNotAlerted += 1
+                continue
+            }
+            let told = sent.contains {
+                $0.t >= line.t && $0.t <= line.t + DailyHealthBudget.offerAlert && ($0.alert != nil || $0.push == "alert")
+            }
+            if !told { m.offersWithoutAlert += 1 }
+        }
+    }
+
+    /// Each plug-in (charging seen after it was not): how far apart the read that saw it and the
+    /// read before it were. And the charging numbers' read gaps.
+    private static func followCharging(_ lines: [JournalEntry], into m: inout DailyHealthMetrics) {
+        var charging = false
+        var lastStatusRead: Date?
+        var previousStatusRead: Date?
+        var detects: [Int] = []
+        for line in lines {
+            if line.kind == .cpCall, line.call == "userStatus" {
+                previousStatusRead = lastStatusRead
+                lastStatusRead = line.t
+            }
+            guard line.kind == .state, let now = line.charging else { continue }
+            if now, !charging {
+                m.plugIns += 1
+                if let seen = lastStatusRead, let before = previousStatusRead {
+                    detects.append(Int((seen.timeIntervalSince(before) * 1000).rounded()))
+                }
+            }
+            charging = now
+        }
+        m.plugInDetectMs = DailyHealthStat(detects)
+        let details = lines.filter { $0.kind == .cpCall && $0.call == "chargingDetail" }.map(\.t)
+        let gaps = zip(details, details.dropFirst()).map { Int(($1.timeIntervalSince($0) * 1000).rounded()) }
+        m.chargingDetailGapMs = DailyHealthStat(gaps.filter { $0 <= DailyHealthBudget.chargingDetailSpanMs })
+    }
+
+    /// Each run's end: was the phone told (its activity ended, or an alert) within the budget.
+    private static func followRuns(_ lines: [JournalEntry], sent: [JournalEntry], partial: Bool, now: Date,
+                                   into m: inout DailyHealthMetrics) {
+        for line in lines where line.kind == .run {
+            if line.outcome == "started" { m.runs += 1 }
+            guard line.outcome == "ended" else { continue }
+            if partial, now.timeIntervalSince(line.t) < DailyHealthBudget.runEndTold { continue }
+            let told = sent.contains {
+                $0.t >= line.t - 5 && $0.t <= line.t + DailyHealthBudget.runEndTold
+                    && ($0.push == "liveEnd" || $0.push == "alert")
+            }
+            if !told { m.runsEndedSilently += 1 }
+        }
+    }
+
+    // MARK: - Findings
+
+    static func findings(_ m: DailyHealthMetrics) -> [DailyHealthFinding] {
+        var out: [DailyHealthFinding] = []
+        func add(_ severity: String, _ check: String, _ count: Int, _ text: String) {
+            if count > 0 { out.append(DailyHealthFinding(severity: severity, check: check, count: count, text: text)) }
+        }
+        add("p0", "offersWithoutAlert", m.offersWithoutAlert,
+            "\(m.offersWithoutAlert) of \(m.offers - m.offersNotAlerted) offers had no alert within \(Int(DailyHealthBudget.offerAlert)) s")
+        add("p1", "commandsWithoutPush", m.commandsWithoutPush,
+            "\(m.commandsWithoutPush) of \(m.commands) commands had no push within \(Int(DailyHealthBudget.commandPush)) s")
+        add("p1", "runsEndedSilently", m.runsEndedSilently,
+            "\(m.runsEndedSilently) runs ended without the phone being told")
+        add("p1", "requestsNeverClosed", m.requestsNeverClosed, "\(m.requestsNeverClosed) requests never finished")
+        add("p1", "dataDomeBlocks", m.dataDomeBlocks, "\(m.dataDomeBlocks) ChargePoint calls were blocked by DataDome")
+        let slowDetects = m.plugInDetectMs.max.map { $0 > DailyHealthBudget.plugInDetectMs ? 1 : 0 } ?? 0
+        add("p2", "plugInDetect", slowDetects,
+            "a plug-in took up to \((m.plugInDetectMs.max ?? 0) / 1000) s to show (budget \(DailyHealthBudget.plugInDetectMs / 1000) s)")
+        let slowDetail = m.chargingDetailGapMs.max.map { $0 > DailyHealthBudget.chargingDetailGapMs ? 1 : 0 } ?? 0
+        add("p2", "chargingDetailCadence", slowDetail,
+            "charging numbers went up to \((m.chargingDetailGapMs.max ?? 0) / 1000) s without a read (budget \(DailyHealthBudget.chargingDetailGapMs / 1000) s)")
+        for command in DailyHealthBudget.timedCommands {
+            guard let p90 = m.commandMs[command]?.p90, p90 > DailyHealthBudget.commandP90Ms else { continue }
+            add("p2", "\(command)Latency", 1, "\(command) took \(p90) ms at p90 (budget \(DailyHealthBudget.commandP90Ms) ms)")
+        }
+        add("p2", "signIns", m.signIns > DailyHealthBudget.signInsPerDay ? m.signIns : 0,
+            "\(m.signIns) password sign-ins (budget \(DailyHealthBudget.signInsPerDay))")
+        add("p2", "pushesFailed", m.pushesFailed, "\(m.pushesFailed) pushes failed")
+        return out
+    }
+}

@@ -271,6 +271,8 @@ public actor AccountRuntime {
     var reconcileAfterPause = false
     /// When a phone last called this account (`notePhoneCall`); the dormancy clock.
     var lastPhoneCallAt: Date
+    /// When the next daily self-check runs (`selfCheckIfDue`); nil until the first step.
+    var nextSelfCheck: Date?
 
     /// `context.store` must have been opened with `context.secrets` as its secret source
     /// (`{ await secrets.all() }`), and `context.credentials` must register into the same
@@ -340,6 +342,7 @@ public actor AccountRuntime {
         // only the prune runs (`AccountHost`, `DormancyPolicy`).
         guard !context.pause.isOn, !isDormant(at: now) else {
             await pruneIfDue()
+            await selfCheckIfDue()
             return nextWake()
         }
         // ChargePoint's shared flags from the saved cache, before anything decides (Auto, a join).
@@ -380,6 +383,7 @@ public actor AccountRuntime {
         }
         if !Task.isCancelled { await readStationInfoIfDue() }
         if !Task.isCancelled { await pruneIfDue() }
+        if !Task.isCancelled { await selfCheckIfDue() }
         return nextWake()
     }
 
@@ -412,6 +416,8 @@ public actor AccountRuntime {
         // Paused or dormant: no read and no sign-in runs (`step`), so neither deadline may pull the
         // wake in (an overdue one would wake the loop every second for nothing).
         let calling = !context.pause.isOn && !isDormant(at: now)
+        // The daily self-check reads only the journal: it runs paused or dormant too.
+        if let nextSelfCheck { due.append(nextSelfCheck) }
         if let schedule {
             due.append(schedule.nextPrune)
             // The sandbox reads only during a run (`ReadSchedule.idleReads`).

@@ -104,7 +104,7 @@ struct JournalView {
             return "ChargePoint 401 · \(e.host ?? "a") host refused the session"
         case .sessionEnded:
             return "Session ended · \(e.note.map { Self.words(camel: $0) } ?? "")"
-        case .error, .journal:
+        case .error, .journal, .selfCheck:
             return e.note ?? "Error"
         }
     }
@@ -170,6 +170,8 @@ struct JournalView {
         if let value = e.kwh { detail["kwh"] = .double(value) }
         if let value = e.request { detail["request"] = .text(value) }
         if e.kind == .state, let value = e.from { detail["from"] = .text(value) }
+        if let value = e.offerAlert { detail["offerAlert"] = .flag(value) }
+        if let value = e.owned { detail["owned"] = .flag(value) }
         return detail
     }
 
@@ -206,6 +208,12 @@ struct JournalView {
             return e.outcome == "ok" ? "ok" : "fail"
         case .signedOut, .journal:
             return "warn"
+        case .selfCheck:
+            switch e.outcome {
+            case "ok": return "ok"
+            case "p2": return "warn"
+            default: return "fail"
+            }
         case .error:
             return "fail"
         case .request, .state, .run, .auto, .sessionEnded:

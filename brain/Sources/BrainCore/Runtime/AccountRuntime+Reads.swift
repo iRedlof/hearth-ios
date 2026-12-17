@@ -216,7 +216,7 @@ extension AccountRuntime {
         if let identity = observation?.identity { await watchHold(identity, charger: next?.offerCharger, held: held) }
         auto.lastIdentity = observation?.identity
         auto.lastIdentityAt = now
-        journalReadingIfChanged(JournalReading(identity: observation?.identity, spot: next))
+        await journalReadingIfChanged(JournalReading(identity: observation?.identity, spot: next))
         auto.pending = observation
         await observePhone(statusJson: body, inline: inline, placeSkipped: placeSkipped)
     }

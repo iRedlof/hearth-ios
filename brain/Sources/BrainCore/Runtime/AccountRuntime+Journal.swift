@@ -21,14 +21,28 @@ struct JournalReading: Equatable, Sendable {
         deadline = identity?.deadlineMs.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) } ?? spot?.offerUntil
         charging = identity?.sessionID != nil
     }
+
+    init(waitlist: String, position: Int? = nil, deadline: Date? = nil, charging: Bool = false) {
+        self.waitlist = waitlist
+        self.position = position
+        self.deadline = deadline
+        self.charging = charging
+    }
 }
 
 extension AccountRuntime {
     /// A `state` line when the reading differs from the last one logged.
-    func journalReadingIfChanged(_ reading: JournalReading) {
+    func journalReadingIfChanged(_ reading: JournalReading) async {
+        guard reading != journalReading else { return }
+        // An offer is due an alert only when the run has a phone to tell: a run from the dashboard
+        // with no phone registered has none. Looked up first (the one suspension), then the change
+        // is checked, recorded and logged with none, so two readings never log out of order.
+        var owned = false
+        if reading.waitlist == "ACCEPT_PENDING", let record = runRecord { owned = await hasRunPhone(record) }
         let previous = journalReading
         guard reading != previous else { return }
         journalReading = reading
+        let alertOn = offerAlertOn
         journal.log(JournalEntry(t: clock.now(), kind: .state).with {
             $0.from = previous?.waitlist
             $0.to = reading.waitlist
@@ -36,7 +50,28 @@ extension AccountRuntime {
             $0.deadline = reading.deadline
             $0.charging = reading.charging
             $0.note = previous.map { Self.journalChange(from: $0, to: reading) }
+            if reading.waitlist == "ACCEPT_PENDING" {
+                $0.offerAlert = alertOn
+                $0.owned = owned
+            }
         })
+    }
+
+    /// Whether the run has a phone to push to, as `runPushDevice` would find it, read-only: it never
+    /// chooses or ties a phone, and never writes run.json (a log line must change nothing).
+    private func hasRunPhone(_ record: RunRecord) async -> Bool {
+        let sameRun = pushTrack.run == record.startedAt
+        let tied = (sameRun ? pushTrack.device : nil) ?? record.deviceId
+        if let tied, await pushes.device(tied) != nil { return true }
+        guard tied != nil || record.source != BrainRequestSource.iphone.rawValue else { return false }
+        return await pushes.offPhoneDevice() != nil
+    }
+
+    /// Whether the owner's alert for an offer now is on: the offer alert, or the second-offer alert
+    /// once the run's snooze is spent (the alert `AccountRuntime+Auto` would choose).
+    private var offerAlertOn: Bool {
+        let alert: CpAlert = runRecord?.run.snoozeUsed == true ? .secondOffer : .offer
+        return cpAlertAllowed(alert, prefs: settings.alerts.cpPrefs)
     }
 
     /// What changed, in words: "position 3 → 1", "charging started", ...
