@@ -122,9 +122,13 @@ extension AccountRuntime {
         if phone, !reReading { await pushes.enqueueWidgets(urgent: true) }
         await afterFinishHook?(command.requestId)
         let readAt = clock.now()
-        await reReadIfOwed(command, preflight: preflight)
+        // The request stays named (`readingAfter`) until its words are final: a phone that closes
+        // onto it once it is no longer named reads the accept's hold, never the words from before
+        // the re-read (the race behind the flaky `theSnapshotAlertSaysHowTheActionEnded`).
+        await reReadIfOwed(command, preflight: preflight, keepsNamed: true)
         await follow?()
         guard reReading, reReadRetry == nil else { return }
+        defer { if readingAfter == command.requestId { readingAfter = nil } }
         if case .finished = outcome, correction == nil {
             await correctIfNotTaken(command, preflight: preflight, readAt: readAt)
         }
@@ -159,14 +163,16 @@ extension AccountRuntime {
         if action == .join, runRecord != nil { await finishRun("the join didn't take") }
     }
 
-    /// The owed re-read (`reReadOwed`), then nothing pending.
-    func reReadIfOwed(_ command: BrainCommand? = nil, preflight: CpObservedIdentity? = nil) async {
+    /// The owed re-read (`reReadOwed`), then nothing pending. `keepsNamed`: a read that went through
+    /// leaves the request named; the caller clears it once the command's words are final.
+    func reReadIfOwed(_ command: BrainCommand? = nil, preflight: CpObservedIdentity? = nil,
+                      keepsNamed: Bool = false) async {
         guard reReadOwed else { return }
         reReadOwed = false
         let readAt = clock.now()
         switch await reReadAfterAction() {
         case .read:
-            readingAfter = nil
+            if !keepsNamed { readingAfter = nil }
         case .unreachable where readingAfter != nil && command != nil:
             // ChargePoint could not be reached: the view is still the one from before the command,
             // so the request stays named (no phone closes onto it) and the loop reads again soon.
