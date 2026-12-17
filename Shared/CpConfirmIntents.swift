@@ -175,7 +175,10 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
     // A tap while the choice runs (`busy`) leaves the step as drawn. A double tap (`tooSoon`)
     // leaves it open, its choices reading "Tap again", so the tap is seen to have been taken.
     if outcome == .tooSoon {
-        if surface == .widget { CpPendingConfirmStore.reloadWidget() }
+        switch surface {
+        case .widget: CpPendingConfirmStore.reloadWidget()
+        case .liveActivity: await CpLiveActivityController.drawEarlyTap(token: token)
+        }
         return
     }
     guard outcome != .busy else { return }

@@ -19,7 +19,8 @@ public let CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS: TimeInterval = 1.0
 /// deliberate confirm that follows a second after the step opened.
 public let CP_PENDING_CONFIRM_EARLY_TAP_SECONDS: TimeInterval = 0.5
 
-/// The step's choices once a tap came too soon: the tap was taken, and another is what it needs.
+/// The step's one-line caption once a tap came too soon: the tap was taken, and another is what it
+/// needs. Every choice keeps its own title (Join beside Join + Auto, the Snooze lengths).
 public let cpConfirmTapAgainTitle = "Tap again"
 
 /// Where a step was opened, and the only place it is drawn and answered.
@@ -245,15 +246,10 @@ public struct CpPendingConfirmButton: Equatable, Sendable {
     public var isPrimary: Bool { isChoice && !quiet && !destructive }
 }
 
-/// An asking step's buttons: the sheet's, with the choices reading "Tap again" once a tap came too
-/// soon (the same answers, in the same places).
-public func cpPendingConfirmButtons(_ record: CpPendingConfirm) -> [CpPendingConfirmButton] {
-    let buttons = cpPendingConfirmButtons(record.content)
-    guard record.earlyTapAt != nil else { return buttons }
-    return buttons.map {
-        $0.isChoice ? CpPendingConfirmButton(title: cpConfirmTapAgainTitle, answer: $0.answer,
-                                             destructive: $0.destructive, quiet: $0.quiet) : $0
-    }
+/// An asking step's caption: "Tap again" once a tap came too soon; nil otherwise, and while its
+/// choice runs (that has its own words).
+public func cpPendingConfirmCaption(_ record: CpPendingConfirm) -> String? {
+    record.earlyTapAt != nil && record.sending == nil ? cpConfirmTapAgainTitle : nil
 }
 
 /// The sheet's buttons in the sheet's order: Join's and Snooze's options then Cancel, else Cancel
@@ -270,6 +266,7 @@ public func cpPendingConfirmButtons(_ content: CpConfirmContent) -> [CpPendingCo
 
 /// The App Group record of one surface's step, read, checked and cleared in one place: what the
 /// intents and the widget timeline use (`CpPendingConfirmStore` gives it the App Group defaults).
+/// Invariant: one writer per surface's record at a time (its own intent runs, one tap after another), so load-then-save takes no lock.
 public struct CpPendingConfirmBook: Sendable {
     public let load: @Sendable (CpConfirmSurface) -> CpPendingConfirm?
     public let save: @Sendable (CpPendingConfirm) throws -> Void
@@ -400,7 +397,7 @@ public func cpPendingConfirmSendingButtons(_ record: CpPendingConfirm, phase: Cp
 /// it carries none, or one the activity cannot ask (no origin, an unknown key). The words are the
 /// sheet's; only the buttons are drawn.
 public func cpLiveStepButtons(_ content: CpLiveContent) -> (token: String, buttons: [CpPendingConfirmButton])? {
-    guard let step = content.pendingStep, let kind = CpConfirmKind(rawValue: step.kind),
+    guard let step = content.pendingStep, let kind = CpConfirmKind(rawValue: cpLiveStepKind(step)),
           [.accept, .snooze, .leave].contains(kind),
           let request = CpConfirmRequest(kind: kind, origin: content.origin, autoMode: nil) else { return nil }
     let words = cpConfirmContent(request, context: CpConfirmContext(site: content.site, address: "", chargers: 0,

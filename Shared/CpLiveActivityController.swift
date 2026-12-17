@@ -194,6 +194,20 @@ enum CpLiveActivityController {
         await write(live, next, staleDate: next.activityStaleDate)
     }
 
+    /// An early tap on the activity's step (`tooSoon`): the step redrawn with "Tap again", one local
+    /// write of the same content in its band, once, and only while the step's own writes keep their
+    /// room (`cpLiveEarlyTapContent`).
+    static func drawEarlyTap(token: String) async {
+        guard enabledHere, !inExtension else { return }
+        await CpLiveSyncGate.shared.run {
+            guard let live = showing,
+                  let next = cpLiveEarlyTapContent(shown: live.content.state, token: token),
+                  case .step = cpLiveLocalWrite(next, over: live.content.state, localStart: CpLiveStartTimes.time(live.id))
+            else { return }
+            await write(live, next, staleDate: next.activityStaleDate)
+        }
+    }
+
     /// The answer's tap on the activity's step: the step gives way to the command's running word
     /// ("Accepting…", `cpLiveWorkingContent`) until the feedback's wait runs out, so the row shows the
     /// command working rather than the keys it was tapped from. The brain's next push (a new state)
