@@ -85,13 +85,15 @@ actor PhoneDiagnosticsLimiter {
     }
 }
 
-/// The entries each account's journal already has this local day, by `<phone id>:<seq>`: a batch
-/// sent again (its answer was lost, or a lease ran out) is written once. Seeded from the day's
-/// journal the first time a day is seen, so a restart forgets nothing.
+/// The entries each account's journal already has, by `<phone id>:<epoch>:<seq>`: a batch sent
+/// again (its answer was lost, or a lease ran out) is written once. Seeded from today's and
+/// yesterday's journal the first time a day is seen, so neither a restart nor midnight (a batch of
+/// 23:55 sent again at 00:05) forgets anything.
 actor PhoneDiagnosticsSeen {
     private var seen: [AccountId: (day: String, keys: Set<String>)] = [:]
 
-    static func key(phone: String, seq: Int) -> String { "\(phone):\(seq)" }
+    /// A ring that started over (a new epoch) reuses seqs: the epoch is part of the key.
+    static func key(phone: String, epoch: String?, seq: Int) -> String { "\(phone):\(epoch ?? "-"):\(seq)" }
 
     /// The keys of `keys` not seen yet that day (each counted once, also within `keys`), now seen.
     func fresh(_ keys: [String], account: AccountId, day: String,
@@ -163,20 +165,24 @@ extension BrainAPI {
     /// `seq`; an entry with none is always new), in order.
     private func freshEntries(_ entries: [CpPhoneDiagnostic], phone: String, unit: AccountUnit,
                               at now: Date) async -> [CpPhoneDiagnostic] {
-        let keys = entries.compactMap { $0.seq.map { PhoneDiagnosticsSeen.key(phone: phone, seq: $0) } }
+        let keys = entries.compactMap { entry in
+            entry.seq.map { PhoneDiagnosticsSeen.key(phone: phone, epoch: entry.epoch, seq: $0) }
+        }
         guard !keys.isEmpty else { return entries }
         let journal = unit.runtime.journal
-        let fresh = await diagnosticsSeen.fresh(keys, account: unit.id, day: LocalDays(timeZone: timeZone).key(for: now)) {
-            let lines = await journal.entries(onDayOf: now)
+        let days = LocalDays(timeZone: timeZone)
+        let yesterday = days.bounds(for: now).start - 1
+        let fresh = await diagnosticsSeen.fresh(keys, account: unit.id, day: days.key(for: now)) {
+            let lines = await journal.entries(onDayOf: yesterday) + journal.entries(onDayOf: now)
             return Set(lines.compactMap { line in
                 guard line.kind == .phone, let device = line.device, let seq = line.phoneSeq else { return nil }
-                return PhoneDiagnosticsSeen.key(phone: device, seq: seq)
+                return PhoneDiagnosticsSeen.key(phone: device, epoch: line.phoneEpoch, seq: seq)
             })
         }
         var written: Set<String> = []
         return entries.filter { entry in
             guard let seq = entry.seq else { return true }
-            let key = PhoneDiagnosticsSeen.key(phone: phone, seq: seq)
+            let key = PhoneDiagnosticsSeen.key(phone: phone, epoch: entry.epoch, seq: seq)
             return fresh.contains(key) && written.insert(key).inserted
         }
     }
@@ -190,6 +196,7 @@ extension JournalEntry {
             $0.source = PhoneDiagnosticsSource.phone
             $0.device = phone
             $0.phoneSeq = entry.seq
+            $0.phoneEpoch = entry.epoch
             $0.phoneEvent = entry.kind.rawValue
             $0.name = entry.name
             $0.surface = entry.surface

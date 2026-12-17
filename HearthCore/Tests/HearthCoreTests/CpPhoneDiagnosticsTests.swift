@@ -90,6 +90,15 @@ import Testing
         #expect(odd?.ms == nil && odd?.http == nil && odd?.name == "join")
     }
 
+    @Test func anEpochIsKeptOnlyAsAUUID() {
+        let entry = CpPhoneDiagnostic(t: Self.now, kind: .app, name: "launch", seq: 3,
+                                      epoch: "5F0C3D1E-8A2B-4C6D-9E7F-102938475600")
+        #expect(entry.validated(now: Self.now)?.epoch == "5f0c3d1e-8a2b-4c6d-9e7f-102938475600")
+        var odd = entry
+        odd.epoch = "owner@example.com"
+        #expect(odd.validated(now: Self.now)?.epoch == nil && odd.validated(now: Self.now)?.seq == 3)
+    }
+
     @Test func decodingDropsUnknownFieldsAndBadEntries() throws {
         let body = Data("""
         {"entries":[

@@ -103,6 +103,8 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     /// The phone's own id for the entry (`CpPhoneDiagnostic.seq`): with `device` (the phone's
     /// opaque id), what a re-sent entry is known by.
     public var phoneSeq: Int?
+    /// The phone's ring the seq counts in (`CpPhoneDiagnostic.epoch`).
+    public var phoneEpoch: String?
 
     public init(t: Date, kind: Kind) {
         self.t = t

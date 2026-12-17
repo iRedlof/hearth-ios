@@ -4,8 +4,9 @@ import Foundation
 public enum JournalPolicy {
     /// Days of files kept: today and the 13 before it.
     public static let retentionDays = 14
-    /// A day's file stops growing past this (one "full" line is written, then lines are dropped
-    /// until the next day). A busy day is well under 1 MB.
+    /// A day's file stops taking the brain's lines past this (one "full" line is written, then they
+    /// are dropped until the next day); the phone's lines have their own quarter on top, so a file
+    /// can reach 20 MB (`JournalLimits`). A busy day is well under 1 MB.
     public static let maxBytesPerDay = 16 * 1024 * 1024
     /// `GET /v1/accounts/{id}/events?limit=`: the accepted range and the default.
     public static let viewLimit = 1...100
@@ -22,9 +23,10 @@ public enum JournalPolicy {
     static let fileSuffix = ".jsonl"
 }
 
-/// A journal's byte caps per day file: all of it, and the part the phone's lines (kind `phone`) may
-/// take (0.3.26). Past the phone's part its lines are dropped; the brain's own lines are held to
-/// `maxBytesPerDay` minus nothing the phone wrote, so a phone can never crowd them out.
+/// A journal's byte caps per day file: the brain's own lines, and the phone's lines (kind `phone`,
+/// 0.3.26), each counted on their own. Past its cap the phone's lines are dropped; the brain's are
+/// held to `maxBytesPerDay` whatever the phone wrote, so a phone can never crowd them out. A day
+/// file can therefore reach `maxBytesPerDay + maxPhoneBytesPerDay` (16 + 4 MB = 20 MB).
 public struct JournalLimits: Sendable {
     public let maxBytesPerDay: Int
     public let maxPhoneBytesPerDay: Int

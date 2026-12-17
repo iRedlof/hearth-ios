@@ -71,15 +71,18 @@ public struct CpPhoneDiagnostic: Codable, Sendable, Equatable {
     /// The entry's own id on this install (its ring's order, increasing): the brain writes an entry
     /// it already has from this phone only once, so a batch sent twice is never two lines.
     public var seq: Int?
+    /// The ring `seq` counts in (a random UUID, new whenever the phone's ring starts over): a ring
+    /// that starts over reuses seqs, and its entries must never be taken for a re-send.
+    public var epoch: String?
 
     public init(t: Date, kind: Kind, name: String, surface: String? = nil, outcome: String? = nil,
                 code: String? = nil, message: String? = nil, ms: Int? = nil, tapAt: Date? = nil,
                 ringAt: Date? = nil, reason: String? = nil, state: String? = nil, http: Int? = nil,
-                version: String? = nil, hasToken: Bool? = nil, seq: Int? = nil) {
+                version: String? = nil, hasToken: Bool? = nil, seq: Int? = nil, epoch: String? = nil) {
         self.t = t; self.kind = kind; self.name = name; self.surface = surface; self.outcome = outcome
         self.code = code; self.message = message; self.ms = ms; self.tapAt = tapAt; self.ringAt = ringAt
         self.reason = reason; self.state = state; self.http = http; self.version = version
-        self.hasToken = hasToken; self.seq = seq
+        self.hasToken = hasToken; self.seq = seq; self.epoch = epoch
     }
 
     /// The entry as it may be kept and sent: every text field scrubbed and bounded (empty ones left
@@ -103,7 +106,8 @@ public struct CpPhoneDiagnostic: Codable, Sendable, Equatable {
             ms: ms.flatMap { (0...CpPhoneDiagnosticPolicy.maxMs).contains($0) ? $0 : nil },
             tapAt: time(tapAt), ringAt: time(ringAt), reason: text(reason, word), state: text(state, word),
             http: http.flatMap { (100...599).contains($0) ? $0 : nil }, version: text(version, word),
-            hasToken: hasToken, seq: seq.flatMap { $0 >= 0 ? $0 : nil })
+            hasToken: hasToken, seq: seq.flatMap { $0 >= 0 ? $0 : nil },
+            epoch: epoch.flatMap { UUID(uuidString: $0) }?.uuidString.lowercased())
     }
 }
 

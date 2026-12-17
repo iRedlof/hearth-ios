@@ -196,6 +196,47 @@ import Testing
         #expect(report.metrics.phone?.intentsSlow == 3, "self-check counts are not inflated by the resend")
     }
 
+    /// A ring that started over on the phone (a new `epoch`) reuses seqs 1, 2, …: its entries are
+    /// all new, while a true re-send (same epoch and seq) is still written once.
+    @Test func aRingResetIsNeverTakenForAResend() async throws {
+        let h = try await PhoneRoutesTests.twoLinked()
+        defer { h.cleanup() }
+        let first = UUID().uuidString.lowercased()
+        let second = UUID().uuidString.lowercased()
+        func batch(_ epoch: String) -> [[String: Any]] {
+            (1...3).map { Self.entry("app", "foreground", at: h.clock.now(), ["seq": $0, "epoch": epoch]) }
+        }
+        #expect(try await Self.post(h, Self.installA, batch(first)).1["accepted"] as? Int == 3)
+        let (_, reset) = try await Self.post(h, Self.installA, batch(second))
+        #expect(reset["accepted"] as? Int == 3 && reset["duplicate"] as? Int == 0, "the new ring's entries are all new")
+        let (_, again) = try await Self.post(h, Self.installA, batch(second))
+        #expect(again["accepted"] as? Int == 0 && again["duplicate"] as? Int == 3, "a true re-send is still once")
+        #expect(await Self.phoneLines(h, Self.a).count == 6)
+    }
+
+    /// A batch sent at 23:55 and sent again after midnight is written once: the seen ids are
+    /// seeded from yesterday's journal too.
+    @Test func aResendAfterMidnightIsWrittenOnce() async throws {
+        let h = try await PhoneRoutesTests.twoLinked()
+        defer { h.cleanup() }
+        h.clock.set(t0 + 14 * 3600 + 55 * 60) // 23:55 in Los Angeles
+        let epoch = UUID().uuidString.lowercased()
+        let batch = (1...2).map { Self.entry("app", "foreground", at: h.clock.now(), ["seq": $0, "epoch": epoch]) }
+        #expect(try await Self.post(h, Self.installA, batch).1["accepted"] as? Int == 2)
+        h.clock.advance(10 * 60) // 00:05 the next day
+        // A fresh API (a restart in between, too): only the journal knows.
+        let restarted = BrainAPI(host: h.host, secret: apiSecret, log: BrainLog(secrets: h.secrets, clock: h.clock,
+                                                                                 sink: { _ in }), timeZone: losAngeles)
+        let body = ByteBuffer(bytes: try JSONSerialization.data(withJSONObject: ["entries": batch]))
+        let text = try await Application(responder: restarted.responder()).test(.router) { client in
+            try await client.execute(uri: "/v1/phone/diagnostics", method: .post, headers: phone(Self.installA),
+                                     body: body) { $0.text }
+        }
+        let reply = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+        #expect(reply?["accepted"] as? Int == 0 && reply?["duplicate"] as? Int == 2)
+        #expect(await Self.phoneLines(h, Self.a).count == 2)
+    }
+
     /// The limit is the account's: a phone linked again (a new install id) does not start over.
     @Test func linkingAgainDoesNotResetTheLimit() async throws {
         let h = try await PhoneRoutesTests.twoLinked()
