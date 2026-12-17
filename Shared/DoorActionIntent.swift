@@ -231,6 +231,13 @@ enum DoorActionRuntime {
                 await GarageCloseSafety.followUp(store: store, scope: scope, operationID: id, client: client,
                                                  entityID: entityID, isCurrent: { stillOurs(id, scope: scope) })
             }
+        case .notSent where isStep:
+            // Its dispatch deadline passed first (F-62): "Open wasn't sent · Check again". Nothing
+            // went, so a Close's scheduled "Can't confirm the garage closed" goes too.
+            record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .notSent, heldSince: heldSince) }
+            if isClose { GarageCloseSafety.cancelUnconfirmed(id) }
+        case .notSent:
+            record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: "Couldn't confirm · Refresh to check") }
         case .didntClose:
             // Open, stopped or going up at the window: a definite failure; its alert is owed.
             record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .wrongEnd, heldSince: heldSince) }

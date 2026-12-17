@@ -15,6 +15,8 @@ public enum GarageStepResult: Equatable, Sendable {
     case refused(String)
     /// The window ended with no target from HA: "No answer from the garage", with Check again.
     case noAnswer
+    /// Its dispatch deadline passed before it was sent, so it never was (F-62): "Open wasn't sent".
+    case notSent
     /// A Close whose final read at the window's end found the door open (or stopped, or
     /// unchanged): a definite failure, "Garage didn't close", with Try again (roadmap "Garage
     /// Close at the 60 s window"). An Open never ends this way: it keeps its own no answer.
@@ -61,7 +63,7 @@ public func runGarageStep(entityID: String, action: String, startedAt: Date,
     // The store's claim, at send time: past the dispatch deadline the command is never sent.
     switch try claimDispatch(preflightDone) {
     case .claimed: break
-    case .late: return .noAnswer
+    case .late: return .notSent
     case .notCurrent: return .obsolete
     }
     let dispatchedAt = now()

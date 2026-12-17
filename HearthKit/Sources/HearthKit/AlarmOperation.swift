@@ -120,6 +120,12 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
     if !operation.pending, let reading, let observed, reading.checkedAt >= (operation.endedAt ?? .distantFuture),
        operation.recheckAt.map({ reading.checkedAt >= $0 }) == true
         || observed.lastChanged.map({ $0 > (operation.heldSince ?? operation.endedAt ?? .distantFuture) }) == true {
+        // Never sent: after the re-read (or a change from HA) the card's normal keys come back.
+        if outcome == .notSent {
+            var cleared = snapshot
+            cleared.operation = nil
+            return cleared
+        }
         switch lockHeldDecision(sent: step, state: observed.state) {
         case .clear:
             var cleared = snapshot

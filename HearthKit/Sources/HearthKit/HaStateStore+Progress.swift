@@ -334,7 +334,7 @@ func garageCloseEnding(_ operation: inout DoorOperation, outcome: WidgetHeldOutc
     switch outcome {
     case .noAnswer: operation.followUpUntil = now.addingTimeInterval(garageCloseFollowUpFor)
     case .wrongEnd, .refused: operation.closeAlertDue = true
-    case .jammed, .stillMoving: break
+    case .jammed, .stillMoving, .notSent: break
     }
 }
 

@@ -85,6 +85,16 @@ extension WidgetProgressAction {
         }
     }
 
+    /// Never sent (its dispatch deadline passed first, F-62): "Open wasn't sent", "Lock wasn't sent".
+    public var notSentTitle: String {
+        switch self {
+        case .garageOpen: "Open wasn't sent"
+        case .garageClose: "Close wasn't sent"
+        case .lock: "Lock wasn't sent"
+        case .unlock: "Unlock wasn't sent"
+        }
+    }
+
     /// HA still reports it moving after the held no answer: neutral, never "Didn't".
     public var stillMovingTitle: String {
         switch self {
@@ -244,6 +254,10 @@ public enum WidgetHeldOutcome: String, Codable, Sendable, CaseIterable {
     case noAnswer
     /// HA still reports it moving after the held no answer: "Still locking", with Check again.
     case stillMoving
+    /// Its dispatch deadline passed before it was sent, so it never was (F-62): "Lock wasn't
+    /// sent", with Check again; after the re-read the card's normal keys come back. "No answer" is
+    /// only for a command that was sent and not confirmed.
+    case notSent
 }
 
 /// What a held line's key does.
@@ -270,6 +284,8 @@ public let widgetTryAgain = "Try again"
 public let widgetCheckShort = "Check"
 public let widgetLockJammed = "Lock jammed"
 public let widgetNoAnswer = "No answer"
+/// The shortest whole form of a never-sent command's line.
+public let widgetNotSent = "Not sent"
 private let widgetSeparator = " · "
 
 /// The held line for `action` ended as `outcome`. `retryOpen`: a failed Unlock's Try again is still
@@ -285,6 +301,10 @@ public func widgetHeldLine(_ action: WidgetProgressAction, _ outcome: WidgetHeld
     case .stillMoving:
         return WidgetHeldLine(forms: [action.stillMovingTitle + widgetSeparator + widgetCheckAgain,
                                       action.stillMovingTitle], key: .checkAgain)
+    case .notSent:
+        // The row already names its door, so the narrowest rows may drop the action word.
+        return WidgetHeldLine(forms: [action.notSentTitle + widgetSeparator + widgetCheckAgain, action.notSentTitle,
+                                      widgetNotSent], key: .checkAgain)
     case .jammed: title = widgetLockJammed; key = .tryAgain
     case .refused, .wrongEnd: title = action.failedTitle; key = .tryAgain
     }
@@ -298,7 +318,7 @@ public func widgetHeldLine(_ action: WidgetProgressAction, _ outcome: WidgetHeld
 public let widgetKeptPhrases = [
     "Still disarming", "Still unlocking", "Still locking", "Still arming", "Still opening", "Still closing",
     "Didn't disarm", "Didn't unlock", "Didn't lock", "Didn't arm", "Didn't open", "Didn't close", "didn't close",
-    "Check again", "Try again", "Lock jammed", "No answer",
+    "Check again", "Try again", "Lock jammed", "No answer", "wasn't sent", "Not sent",
 ]
 
 /// `text` with the spaces inside every kept phrase swapped for no-break spaces (U+00A0), so a

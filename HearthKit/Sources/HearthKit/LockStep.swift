@@ -53,7 +53,7 @@ public func runLockStep(entityID: String, action: String, startedAt: Date, jamme
     // command is never sent, and the step reads no answer.
     switch try claimDispatch(preflightDone) {
     case .claimed: break
-    case .late: return .held(.noAnswer, baseline: start.lastChanged, uncertain: false)
+    case .late: return .held(.notSent, baseline: start.lastChanged, uncertain: false)
     case .notCurrent: return .obsolete
     }
     var uncertain = false

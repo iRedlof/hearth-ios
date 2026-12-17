@@ -102,7 +102,7 @@ struct StepSafetyReviewTests {
             try store.claimGarageStepDispatch(expectedScope: "scope", operationID: operation.id, now: ha.now,
                                               preflightEnded: preflight)
         }
-        #expect(result == .noAnswer)
+        #expect(result == .notSent)
         #expect(ha.sends.isEmpty)
         #expect(try store.snapshot().doorOperation?.dispatchedAt == nil)
         // Within 5 s it is claimed once, and only once.
@@ -112,7 +112,7 @@ struct StepSafetyReviewTests {
                                                   now: Self.tap.addingTimeInterval(4.5)) == .notCurrent)
     }
 
-    @Test("C1: an Unlock resumed at 45 s sends nothing and reads no answer")
+    @Test("C1/F-62: an Unlock resumed at 45 s sends nothing and reads Unlock wasn't sent, never no answer")
     func lateUnlockNeverGoes() async throws {
         let store = try store()
         let operation = try #require(try beginLock(store, "unlock"))
@@ -121,8 +121,9 @@ struct StepSafetyReviewTests {
         let result = try await runLockStep(entityID: "lock.front", action: "unlock", startedAt: Self.tap, isCurrent: { true },
             claimDispatch: { _ in try store.claimLockStepDispatch(expectedScope: "scope", operationID: operation.id, now: ha.now) },
             read: { try ha.reading() }, send: { try ha.send($0.service) }, sleep: { ha.advance($0) }, now: { ha.now })
-        guard case .held(.noAnswer, _, false) = result else { Issue.record("not no answer: \(result)"); return }
+        guard case .held(.notSent, _, false) = result else { Issue.record("not 'wasn't sent': \(result)"); return }
         #expect(ha.sends.isEmpty)
+        #expect(widgetHeldLine(.unlock, .notSent).forms == ["Unlock wasn't sent · Check again", "Unlock wasn't sent", "Not sent"])
     }
 
     @Test("M3: the jammed Unlock window is checked again at send time, by the same claim")
@@ -428,5 +429,45 @@ struct StepSafetyReviewTests {
         #expect(houseSafetyAlertPresentsInForeground(LockSafetyText.didntLockID))
         #expect(houseSafetyAlertPresentsInForeground(GarageSafetyText.didntCloseID))
         #expect(houseSafetyAlertPresentsInForeground("leaveby-1") == false)
+    }
+
+    // MARK: F-62 — "wasn't sent" is not "No answer"
+
+    @Test("F-62: a Lock resumed late reads Lock wasn't sent · Check again; the re-read brings the normal keys back")
+    func lateLockWasntSent() async throws {
+        let store = try store()
+        let operation = try #require(try beginLock(store))
+        let ha = ProgressFakeHa(entityID: "lock.front", initial: "unlocked", start: Self.tap)
+        ha.advance(45)
+        let result = try await runLockStep(entityID: "lock.front", action: "lock", startedAt: Self.tap, isCurrent: { true },
+            claimDispatch: { preflight in
+                try store.claimLockStepDispatch(expectedScope: "scope", operationID: operation.id, now: ha.now, preflightEnded: preflight)
+            },
+            read: { try ha.reading() }, send: { try ha.send($0.service) }, sleep: { ha.advance($0) }, now: { ha.now })
+        guard case .held(.notSent, let baseline, _) = result else { Issue.record("not 'wasn't sent': \(result)"); return }
+        #expect(ha.sends.isEmpty)
+        _ = try store.finishLockStep(expectedScope: "scope", operationID: operation.id, outcome: .notSent, heldSince: baseline,
+                                     now: Self.tap.addingTimeInterval(45))
+        let held = alarmStoredSnapshot(try store.snapshot(), now: Self.tap.addingTimeInterval(46))
+        #expect(held.lockHeld?.forms.first == "Lock wasn't sent · Check again")
+        #expect(held.lockHeld?.key == .checkAgain)
+        #expect(held.lockRetry == nil)
+        // Check again: a re-read only; with it the normal Lock key is back (never "Didn't lock").
+        _ = try store.recheckLockOperation(expectedScope: "scope", operationID: operation.id, now: Self.tap.addingTimeInterval(50))
+        _ = try store.merge(["lock.front": HaStateReading(entityID: "lock.front",
+            json: #"{"entity_id":"lock.front","state":"unlocked"}"#, checkedAt: Self.tap.addingTimeInterval(51))], expectedScope: "scope")
+        let back = alarmStoredSnapshot(try store.snapshot(), now: Self.tap.addingTimeInterval(52))
+        #expect(back.lockHeld == nil)
+        #expect(back.doorAction == .lock)
+    }
+
+    @Test("F-62: each action's wasn't-sent words; No answer stays for a sent command")
+    func wasntSentCopy() {
+        #expect(widgetHeldLine(.garageOpen, .notSent).forms.first == "Open wasn't sent · Check again")
+        #expect(widgetHeldLine(.garageClose, .notSent).forms.first == "Close wasn't sent · Check again")
+        #expect(widgetHeldLine(.lock, .notSent).forms.first == "Lock wasn't sent · Check again")
+        #expect(widgetHeldLine(.garageOpen, .notSent).key == .checkAgain)
+        #expect(widgetHeldLine(.garageOpen, .noAnswer).forms.first == "No answer from the garage · Check again")
+        #expect(widgetKeepPhrases("Lock wasn't sent · Check again").contains("wasn't\u{00A0}sent"))
     }
 }
