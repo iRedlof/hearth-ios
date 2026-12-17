@@ -36,3 +36,41 @@ extension AccountRuntime {
         await pushAlert(alert, content)
     }
 }
+
+extension AccountRuntime {
+    /// QA-10 (2026-12-16): an offer ran out unanswered with Auto off, and ChargePoint took you out
+    /// of the line. One alert, always sent (as Auto's own "Offer missed", `BrainLineAlert`): no
+    /// switch turns off losing the place. The run's end then ends the Live Activity, and the
+    /// widgets get the change.
+    func tellRanOutWithAutoOff() async {
+        let content = cpOfferRanOutAlert(site: settings.location?.title)
+        let text = "\(content.title): \(content.body)"
+        actionAlert = text
+        await log.info("Line alert (Auto off): \(text)")
+        await pushNotice(content)
+    }
+
+    /// QA-07 (2026-12-16): the session finished charging: "Charging done", once per run, whichever
+    /// way it ended (`PENDING_PLUG_OUT`, or straight out of line, as on 12-14 and 12-16), when the
+    /// move alerts are on. The move-by is ChargePoint's deadline for the reading, else the site's
+    /// limit for the session (`PowerTrack.moveBy`), while it is ahead; else "free the charger".
+    /// Not told when a reading already showed the car unplugged (`DIB_PLUG_OUT`) since it last
+    /// charged: there is nothing to move.
+    func tellChargingDone(_ identity: CpObservedIdentity) async {
+        guard runRecord != nil, !pushTrack.doneChargingTold else { return }
+        pushTrack.doneChargingTold = true
+        let now = clock.now()
+        let deadline = identity.deadlineMs.map(Self.date(ms:))
+        let moveBy = [deadline, power.moveBy, endedSessionMoveBy].compactMap { $0 }.first { $0 > now }
+        let content = cpChargingDoneAlert(moveBy: moveBy.map { ActionAlerts.clockTime($0, in: config.timeZone) })
+        let text = "\(content.title): \(content.body)"
+        guard !pushTrack.unplugged else {
+            return await log.info("Charging alert: \(text) (not sent: the car was already unplugged)")
+        }
+        guard cpAlertAllowed(.doneCharging, prefs: settings.alerts.cpPrefs) else {
+            return await log.info("Charging alert: \(text) (not sent: the move alerts are off)")
+        }
+        await log.info("Charging alert: \(text)")
+        await pushAlert(.doneCharging, content)
+    }
+}
