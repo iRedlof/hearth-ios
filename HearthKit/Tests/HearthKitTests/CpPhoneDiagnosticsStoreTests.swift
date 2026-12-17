@@ -195,13 +195,13 @@ import Testing
         _ = store.kept() // folds it into the ring
         let ring = dir.appendingPathComponent(CpPhoneDiagnosticsStore.name + ".json")
         let before = try Data(contentsOf: ring)
-        let pending = dir.appendingPathComponent(CpPhoneDiagnosticsStore.name + "-pending.jsonl")
+        let pending = store.pendingFile
         for index in 0..<10 { store.record(Self.entry("n\(index)"), scope: Self.scope, now: Self.t0) }
         #expect(try Data(contentsOf: ring) == before, "the ring is untouched by a record")
         let lines = try String(contentsOf: pending, encoding: .utf8).split(separator: "\n")
         #expect(lines.count == 10)
         #expect(store.kept().map(\.entry.name) == ["first"] + (0..<10).map { "n\($0)" })
-        #expect(try Data(contentsOf: pending).isEmpty, "folded into the ring")
+        #expect(!FileManager.default.fileExists(atPath: pending.path), "folded into the ring, then removed")
     }
 
     @MainActor
@@ -259,6 +259,83 @@ import Testing
         _ = uploader.claimBatch(trigger: .foreground, scope: Self.scope, at: Self.t0 + 9)
         let after = try FileManager.default.attributesOfItem(atPath: ring.path)[.modificationDate] as? Date
         #expect(after == modified)
+    }
+
+    // MARK: - Scoped re-review (0.3.26)
+
+    static func ringFile(_ dir: URL) -> URL { dir.appendingPathComponent(CpPhoneDiagnosticsStore.name + ".json") }
+
+    /// A ring that cannot be read starts over with a new epoch: its seqs start at 1 again, and
+    /// every new entry is sent (and, the brain keying on epoch + seq, journaled).
+    @Test func aRingResetMidDayStartsANewEpoch() async throws {
+        let (store, dir) = try Self.store()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for index in 0..<3 { store.record(Self.entry("a\(index)"), scope: Self.scope, now: Self.t0) }
+        let brain = Brain([.accepted(dropped: 0)])
+        #expect(await Self.run(store, brain) == .uploaded(3))
+        let firstEpoch = Set(brain.sentEntries.map(\.epoch))
+        try Data("not a ring".utf8).write(to: Self.ringFile(dir))
+        for index in 0..<3 { store.record(Self.entry("b\(index)"), scope: Self.scope, now: Self.t0 + 60) }
+        #expect(await Self.run(store, brain, at: Self.t0 + 60) == .uploaded(3))
+        let second = Array(brain.sentEntries.suffix(3))
+        #expect(second.map(\.seq) == [1, 2, 3], "the new ring counts from 1")
+        #expect(Set(second.map(\.epoch)).count == 1 && !firstEpoch.contains(second[0].epoch))
+        #expect(second.allSatisfy { $0.epoch.flatMap(UUID.init(uuidString:)) != nil })
+    }
+
+    /// A re-sent batch (a lease that ran out) carries the same epoch and seqs: the brain dedupes it.
+    @Test func aResendCarriesTheSameEpochAndSeqs() throws {
+        let (store, dir) = try Self.store()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for index in 0..<3 { store.record(Self.entry("n\(index)"), scope: Self.scope, now: Self.t0) }
+        let uploader = CpPhoneDiagnosticsUploader(store: store)
+        guard case .ready(let first) = uploader.claimBatch(trigger: .foreground, scope: Self.scope, at: Self.t0),
+              case .ready(let again) = uploader.claimBatch(trigger: .foreground, scope: Self.scope,
+                                                           at: Self.t0 + CpPhoneDiagnosticsUploader.lease + 1) else {
+            Issue.record("no claims"); return
+        }
+        func ids(_ body: Data) throws -> [String] {
+            try CpPhoneDiagnosticBatch.decode(body).compactMap { $0.map { "\($0.epoch ?? "-"):\($0.seq ?? -1)" } }
+        }
+        #expect(try ids(first.body) == ids(again.body))
+    }
+
+    /// A ring with fields this build does not know, or without ones it added, is read as it is:
+    /// a schema change never starts the ring over.
+    @Test func aRingWithOtherFieldsIsKept() throws {
+        let (store, dir) = try Self.store()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let old = #"{"nextSeq":3,"entries":[{"seq":1,"scope":"s","entry":{"t":1796749200,"kind":"app","name":"launch"}},"#
+            + #"{"seq":2,"scope":"s","entry":{"t":1796749201,"kind":"teleport","name":"x"}}],"#
+            + #""upload":{"bytesToday":10},"futureField":{"a":1}}"#
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data(old.utf8).write(to: Self.ringFile(dir))
+        let kept = store.kept()
+        #expect(kept.map(\.seq) == [1], "the readable entry is kept, the unreadable one alone dropped")
+        store.record(Self.entry("next"), scope: "s", now: Self.t0)
+        #expect(store.kept().map(\.seq) == [1, 3], "seqs go on from the kept nextSeq")
+    }
+
+    /// A pending file folded into the ring but not removed (a kill, or a failed unlink) is never
+    /// folded twice, and the next fold removes it.
+    @Test func aPendingFileIsNeverFoldedTwice() throws {
+        let (store, dir) = try Self.store()
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: store.pendingDirectory.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        for index in 0..<3 { store.record(Self.entry("n\(index)"), scope: Self.scope, now: Self.t0) }
+        // The pending file cannot be removed: its folder is read-only.
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: store.pendingDirectory.path)
+        #expect(store.kept().count == 3)
+        #expect(store.kept().count == 3, "folded once, though the file is still there")
+        store.record(Self.entry("later"), scope: Self.scope, now: Self.t0) // appended to the same file
+        #expect(store.kept().map(\.entry.name) == ["n0", "n1", "n2", "later"])
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: store.pendingDirectory.path)
+        #expect(store.kept().count == 4)
+        #expect(!FileManager.default.fileExists(atPath: store.pendingFile.path), "removed at the next fold")
+        store.record(Self.entry("new"), scope: Self.scope, now: Self.t0)
+        #expect(store.kept().map(\.entry.name).last == "new", "a new pending file is folded in whole")
     }
 
     @Test func twoUploadsAtOnceNeverSendTheSameEntriesTwice() async throws {

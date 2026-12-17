@@ -1,4 +1,5 @@
 import Foundation
+import os
 #if canImport(Darwin)
 import Darwin
 #else
@@ -9,12 +10,17 @@ import Glibc
 /// kept in the App Group for the upload to the brain (`CpPhoneDiagnosticsUploader`). Shared by the
 /// app and the widget extension.
 ///
-/// - Recording is one small append: a JSON line added to `<name>-pending.jsonl` under its own
-///   `flock` (no read, no rewrite), so a tap never waits on the ring. The pending lines are folded
-///   into the ring (`<name>.json`, staged and renamed by `CpBrainModeFileStorage`) when the ring is
-///   read or uploaded from, or when the pending file passes `pendingFoldBytes`.
-/// - At most `capacity` entries: the oldest are dropped. Each is given its `seq` (increasing, this
-///   install's own) as it is folded in: the brain writes an entry it already has once.
+/// - Recording is one small append: a JSON line added to `<name>.pending/entries.jsonl` under its
+///   own `flock` (no read, no rewrite), so a tap never waits on the ring. The pending lines are
+///   folded into the ring (`<name>.json`, staged and renamed by `CpBrainModeFileStorage`) when the
+///   ring is read or uploaded from, or when the pending file passes `pendingFoldBytes`; then the
+///   pending file is removed. The ring notes which file (inode and birth) and how many of its bytes
+///   it took, so a kill between the two, or a removal that fails, never folds a line twice.
+/// - At most `capacity` entries: the oldest are dropped. Each is given its `seq` (increasing) as it
+///   is folded in, counted in the ring's `epoch` (random, new whenever the ring starts over): the
+///   brain writes an entry it already has (same epoch and seq) once.
+/// - The ring is read leniently: unknown fields are ignored, missing ones take their defaults, and
+///   an entry that cannot be read is dropped alone, so a schema change never starts it over.
 /// - Each entry is validated and scrubbed (`CpPhoneDiagnostic.validated`) before it is kept, and
 ///   tagged with the account it belongs to (`scope`: the Home Assistant connection and the brain
 ///   account it was recorded under); only that account's entries are ever uploaded.
@@ -46,9 +52,36 @@ public struct CpPhoneDiagnosticsStore: Sendable {
 
     /// The whole record: the ring and the upload's bookkeeping (`CpPhoneDiagnosticsUploader`).
     struct Record: Codable, Sendable, Equatable {
+        /// The ring `seq` counts in: new whenever the ring starts over.
+        var epoch = UUID()
         var nextSeq = 1
         var entries: [Kept] = []
         var upload = UploadState()
+        /// The pending file the ring last took lines from, and how many of its bytes.
+        var fold: Fold?
+
+        init() {}
+
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            epoch = (try? c.decodeIfPresent(UUID.self, forKey: .epoch)) ?? UUID()
+            entries = ((try? c.decodeIfPresent([Lenient<Kept>].self, forKey: .entries)) ?? []).compactMap(\.value)
+            let counted = (try? c.decodeIfPresent(Int.self, forKey: .nextSeq)) ?? 1
+            nextSeq = max(counted, (entries.map(\.seq).max() ?? 0) + 1)
+            upload = (try? c.decodeIfPresent(UploadState.self, forKey: .upload)) ?? UploadState()
+            fold = try? c.decodeIfPresent(Fold.self, forKey: .fold)
+        }
+    }
+
+    struct Fold: Codable, Sendable, Equatable {
+        let file: String
+        let bytes: Int
+    }
+
+    /// One array element, nil when it cannot be read (the others are kept).
+    struct Lenient<T: Decodable & Sendable>: Decodable, Sendable {
+        let value: T?
+        init(from decoder: any Decoder) throws { value = try? T(from: decoder) }
     }
 
     struct UploadState: Codable, Sendable, Equatable {
@@ -63,7 +96,21 @@ public struct CpPhoneDiagnosticsStore: Sendable {
         /// The local day the bytes are counted for, and the bytes sent that day.
         var dayStart: Date?
         var bytesToday = 0
+
+        init() {}
+
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            notBefore = try? c.decodeIfPresent(Date.self, forKey: .notBefore)
+            leaseUntil = try? c.decodeIfPresent(Date.self, forKey: .leaseUntil)
+            leaseToken = try? c.decodeIfPresent(UUID.self, forKey: .leaseToken)
+            lastWidgetAttempt = try? c.decodeIfPresent(Date.self, forKey: .lastWidgetAttempt)
+            dayStart = try? c.decodeIfPresent(Date.self, forKey: .dayStart)
+            bytesToday = (try? c.decodeIfPresent(Int.self, forKey: .bytesToday)) ?? 0
+        }
     }
+
+    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpPhoneDiagnostics")
 
     let storage: CpBrainModeFileStorage
     private let directory: URL
@@ -73,7 +120,9 @@ public struct CpPhoneDiagnosticsStore: Sendable {
         storage = CpBrainModeFileStorage(directory: directory, name: Self.name, maximumBytes: Self.maximumBytes)
     }
 
-    private var pendingFile: URL { directory.appendingPathComponent(Self.name + "-pending.jsonl") }
+    /// The pending lines' own folder (so its file can be replaced without touching the ring's).
+    var pendingDirectory: URL { directory.appendingPathComponent(Self.name + ".pending", isDirectory: true) }
+    var pendingFile: URL { pendingDirectory.appendingPathComponent("entries.jsonl") }
     private var pendingLock: URL { directory.appendingPathComponent(Self.name + "-pending.lock") }
 
     /// Keeps `entry` (validated and scrubbed) for `scope`'s account: one appended line. False when
@@ -88,11 +137,20 @@ public struct CpPhoneDiagnosticsStore: Sendable {
             }
             // Rare (about every 800 entries): the ring takes the pending lines, so neither grows
             // without bound between uploads.
-            if size > Self.pendingFoldBytes { _ = try? change { _ in () } }
+            if size > Self.pendingFoldBytes { fold() }
             return true
         } catch {
             // Dropped: the trace never fails its caller (a full disk, a locked phone).
             return false
+        }
+    }
+
+    /// The pending lines into the ring now; a failure is logged (they wait for the next fold).
+    private func fold() {
+        do {
+            try change { _ in () }
+        } catch {
+            Self.logger.error("diagnostics pending lines not folded: \(String(describing: type(of: error)), privacy: .public)")
         }
     }
 
@@ -107,32 +165,62 @@ public struct CpPhoneDiagnosticsStore: Sendable {
     /// when something changed; returns what `body` returns.
     func change<T>(_ body: (inout Record) -> T) throws -> T {
         try withPendingLock {
-            let pending = Self.pendingLines(pendingFile)
+            let (data, file) = Self.readPending(pendingFile)
             var result: T?
-            try storage.update { data in
-                let before = data.flatMap { try? Self.decoder.decode(Record.self, from: $0) } ?? Record()
+            var folded = false
+            try storage.update { raw in
+                // A ring that cannot be read at all starts over, with a new epoch (`Record()`).
+                let before = raw.flatMap { try? Self.decoder.decode(Record.self, from: $0) } ?? Record()
                 var record = before
-                for line in pending {
+                // Only what the ring has not taken from this very file yet.
+                let skip = record.fold.flatMap { $0.file == file && $0.bytes <= data.count ? $0.bytes : nil } ?? 0
+                let lines = data.count > skip ? Self.pendingLines(data.dropFirst(skip)) : []
+                for line in lines {
                     record.entries.append(Kept(seq: record.nextSeq, scope: line.scope, entry: line.entry))
                     record.nextSeq += 1
                 }
+                if let file, data.count > skip { record.fold = Fold(file: file, bytes: data.count) }
                 if record.entries.count > Self.capacity {
                     record.entries.removeFirst(record.entries.count - Self.capacity)
                 }
                 result = body(&record)
-                return record == before && data != nil ? nil : try Self.encoder.encode(record)
+                folded = file != nil
+                return record == before && raw != nil ? nil : try Self.encoder.encode(record)
             }
-            // The ring has them now (written above, or nothing new was pending).
-            if !pending.isEmpty { try? Data().write(to: pendingFile) }
+            // The ring has the file's lines now: the file goes (a failure is retried at the next
+            // fold, which skips what the ring already took).
+            if folded { removePending() }
             guard let result else { throw CocoaError(.fileWriteUnknown) }
             return result
         }
     }
 
+    private func removePending() {
+        do {
+            try FileManager.default.removeItem(at: pendingFile)
+        } catch CocoaError.fileNoSuchFile {
+            // Already gone.
+        } catch {
+            Self.logger.error("diagnostics pending file not removed: \(String(describing: type(of: error)), privacy: .public)")
+        }
+    }
+
+    /// The pending file's bytes, and which file it is (inode and birth time; nil when there is
+    /// none), so a fold can tell a file it already took lines from.
+    private static func readPending(_ url: URL) -> (Data, String?) {
+        var info = stat()
+        guard stat(url.path, &info) == 0, let data = try? Data(contentsOf: url) else { return (Data(), nil) }
+        #if canImport(Darwin)
+        let born = info.st_birthtimespec
+        #else
+        let born = info.st_ctim
+        #endif
+        return (data, "\(info.st_ino)-\(born.tv_sec).\(born.tv_nsec)")
+    }
+
     /// The pending lines that decode, oldest first (a torn last line is skipped).
-    private static func pendingLines(_ url: URL) -> [Pending] {
-        guard let data = try? Data(contentsOf: url), !data.isEmpty else { return [] }
-        return data.split(separator: UInt8(ascii: "\n")).compactMap { try? decoder.decode(Pending.self, from: $0) }
+    private static func pendingLines(_ data: Data.SubSequence) -> [Pending] {
+        data.split(separator: UInt8(ascii: "\n")).compactMap { try? decoder.decode(Pending.self, from: Data($0)) }
     }
 
     /// Appends `data` (O_APPEND, made 0600 when missing); the file's size after it.
@@ -147,7 +235,10 @@ public struct CpPhoneDiagnosticsStore: Sendable {
     }
 
     private func withPendingLock<T>(_ body: () throws -> T) throws -> T {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        if !FileManager.default.fileExists(atPath: pendingDirectory.path) {
+            try FileManager.default.createDirectory(at: pendingDirectory, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+        }
         let descriptor = open(pendingLock.path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw Self.posixError() }
         defer { close(descriptor) }

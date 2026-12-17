@@ -108,10 +108,12 @@ public struct CpPhoneDiagnosticsUploader: Sendable {
             }
             let room = min(CpPhoneDiagnosticPolicy.maxBytesPerRequest,
                            CpPhoneDiagnosticPolicy.maxBytesPerDay - upload.bytesToday)
-            // Each entry carries its `seq`: the brain writes an entry it already has once.
+            // Each entry carries its `seq` and the ring's epoch: the brain writes an entry it
+            // already has once, and never takes a ring that started over for a re-send.
             let batch = CpPhoneDiagnosticBatch.first(of: mine.map { kept in
                 var entry = kept.entry
                 entry.seq = kept.seq
+                entry.epoch = record.epoch.uuidString.lowercased()
                 return entry
             }, limit: room)
             guard !batch.isEmpty, let body = try? CpPhoneDiagnosticBatch.encode(batch) else {
