@@ -356,6 +356,7 @@ extension AccountRuntime {
     /// Ends the run (`endRun`: it is over in memory at once, whatever the file removal does).
     func finishRun(_ why: String) async {
         guard runRecord != nil else { return }
+        runEndReason = why
         await pushRunEnded()
         do {
             try await endRun()

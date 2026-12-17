@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -64,6 +65,7 @@ ADMIN_ROUTES: list[tuple[str, str, str, Any]] = [
     ),
     ("delete", f"accounts/{MAIN_ID}/credentials", f"/v1/accounts/{MAIN_ID}/credentials", None),
     ("get", f"accounts/{MAIN_ID}/locations", f"/v1/accounts/{MAIN_ID}/locations", None),
+    ("get", f"accounts/{MAIN_ID}/events", f"/v1/accounts/{MAIN_ID}/events", None),
     (
         "get",
         f"accounts/{MAIN_ID}/location/stations",
@@ -228,6 +230,11 @@ async def test_the_query_keys_are_todays_allowlists(
             {"filter": "all", "before": INSTALL_ID},
         ),
         ("locations", {"lat": "1", "lon": "2", "account": FRIEND_ID}, {"lat": "1", "lon": "2"}),
+        (
+            "events",
+            {"limit": "50", "before": INSTALL_ID, "since": "2026-12-16T17:30:00Z", "id": FRIEND_ID},
+            {"limit": "50", "before": INSTALL_ID},
+        ),
     ):
         both.mock_calls.clear()
         response = await client.get(
@@ -317,6 +324,115 @@ async def test_a_brain_sourced_request_row_passes_through(
     assert await response.json() == rows
 
 
+# The timeline contract ha-dashboard PR #14 reads: newest first, each row exactly these keys.
+TIMELINE_KEYS = {"id", "at", "kind", "text", "detail", "source", "tone"}
+TIMELINE_SOURCES = {"iphone", "dashboard", "auto", "brain", None}
+TIMELINE_TONES = {"plain", "ok", "warn", "fail"}
+TIMELINE_PAGE = {
+    "events": [
+        {
+            "id": "0f0e5a52-7c1b-4f1e-9d3a-2b6c8e4d1a90",
+            "at": "2026-12-16T09:30:31-08:00",
+            "kind": "cpCall",
+            "text": "ChargePoint 401 · user status · 140 ms",
+            "detail": {"http": 401, "ms": 140, "gateWaitMs": 0, "call": "userStatus"},
+            "source": "brain",
+            "tone": "warn",
+        },
+        {
+            "id": "5b1d2c3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
+            "at": "2026-12-16T09:30:30-08:00",
+            "kind": "requestDone",
+            "text": "Join finished · 1.1 s",
+            "detail": {"ms": 1100},
+            "source": "iphone",
+            "tone": "ok",
+        },
+        {
+            "id": "9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+            "at": "2026-12-16T09:30:29-08:00",
+            "kind": "state",
+            "text": "In line #3",
+            "detail": None,
+            "source": None,
+            "tone": "plain",
+        },
+    ]
+}
+
+
+def assert_timeline_shape(body: Any) -> None:
+    assert set(body) == {"events"}
+    for event in body["events"]:
+        assert set(event) == TIMELINE_KEYS
+        assert isinstance(event["id"], str)
+        assert event["id"]
+        assert isinstance(event["at"], str)
+        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d", event["at"])
+        assert isinstance(event["kind"], str)
+        assert isinstance(event["text"], str)
+        assert event["detail"] is None or isinstance(event["detail"], dict)
+        assert event["source"] in TIMELINE_SOURCES
+        assert event["tone"] in TIMELINE_TONES
+    times = [event["at"] for event in body["events"]]
+    assert times == sorted(times, reverse=True), "newest first"
+
+
+async def test_the_event_timeline_contract(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    """`admin/accounts/{id}/events?limit=1..100&before=<id>` → the brain's `…/events`."""
+    assert_timeline_shape(TIMELINE_PAGE)
+    both.clear_requests()
+    both.get(f"{SANDBOX_BASE}/v1/accounts/{MAIN_ID}/events", json=TIMELINE_PAGE)
+    client = await hass_client()
+    path = f"/api/hearth_brain/sandbox/admin/accounts/{MAIN_ID}/events"
+    cursor = TIMELINE_PAGE["events"][-1]["id"]
+
+    response = await client.get(path, params={"limit": "100", "before": cursor})
+
+    assert response.status == 200
+    body = await response.json()
+    assert body == TIMELINE_PAGE
+    assert_timeline_shape(body)
+    forwarded = calls_to(both, SANDBOX_HOST)
+    assert len(forwarded) == 1
+    assert forwarded[0][1].path == f"/v1/accounts/{MAIN_ID}/events"
+    assert dict(forwarded[0][1].query) == {"limit": "100", "before": cursor}
+    assert calls_to(both, HOST) == []
+    for method in ("post", "put", "patch", "delete"):
+        refused = await getattr(client, method)(path)
+        assert refused.status == 405, method
+    assert len(calls_to(both, SANDBOX_HOST)) == 1, "read only: nothing else reaches the brain"
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected_status", "expected"),
+    [
+        (404, {"error": "unknown-account"}, 404, {"error": "unknown-account"}),
+        (404, {"error": "Not Found"}, 501, {"error": "brain-too-old"}),
+        (404, None, 501, {"error": "brain-too-old"}),
+    ],
+)
+async def test_the_event_timeline_errors_the_dashboard_hides(
+    hass: HomeAssistant,
+    hass_client: Any,
+    both: AiohttpClientMocker,
+    status: int,
+    body: dict[str, str] | None,
+    expected_status: int,
+    expected: dict[str, str],
+) -> None:
+    both.clear_requests()
+    both.get(f"{BASE}/v1/accounts/{MAIN_ID}/events", status=status, json=body)
+    client = await hass_client()
+
+    response = await client.get(f"/api/hearth_brain/production/admin/accounts/{MAIN_ID}/events")
+
+    assert response.status == expected_status
+    assert await response.json() == expected
+
+
 @pytest.mark.parametrize(
     ("status", "body"),
     [
@@ -376,3 +492,47 @@ async def test_an_accounts_snapshot_account_block_passes_through(
     response = await client.get(f"/api/hearth_brain/production/admin/accounts/{MAIN_ID}/snapshot")
 
     assert await response.json() == body
+
+
+@pytest.mark.parametrize(
+    ("allow_admin", "allow_reader", "as_admin", "expected"),
+    [
+        (True, False, True, 200),  # an HA administrator on the allowlist
+        (False, True, False, 403),  # allowlisted, but not an HA administrator
+        (False, False, True, 403),  # an HA administrator not on the allowlist
+    ],
+)
+async def test_the_event_timeline_is_for_allowlisted_ha_admins_only(
+    hass: HomeAssistant,
+    hass_client: Any,
+    hass_admin_user: User,
+    hass_read_only_user: User,
+    hass_read_only_access_token: str,
+    aioclient_mock: AiohttpClientMocker,
+    allow_admin: bool,
+    allow_reader: bool,
+    as_admin: bool,
+    expected: int,
+) -> None:
+    """Ruling F-54: every account's timeline is an administrator's view."""
+    allowed = [
+        u.id
+        for u, on in ((hass_admin_user, allow_admin), (hass_read_only_user, allow_reader))
+        if on
+    ]
+    await setup_both(hass, aioclient_mock, allowed, allowed)
+    aioclient_mock.get(f"{BASE}/v1/accounts/{MAIN_ID}/events", json={"events": []})
+    aioclient_mock.get(f"{BASE}/v1/accounts/{MAIN_ID}/snapshot", json={})
+    client = await (hass_client() if as_admin else hass_client(hass_read_only_access_token))
+
+    response = await client.get(f"/api/hearth_brain/production/admin/accounts/{MAIN_ID}/events")
+
+    assert response.status == expected
+    forwarded = [c for c in aioclient_mock.mock_calls if c[1].path.endswith("/events")]
+    assert len(forwarded) == (1 if expected == 200 else 0)
+    if allow_reader:
+        # The other admin views are unchanged: an allowlisted non-administrator still reads them.
+        snapshot = await client.get(
+            f"/api/hearth_brain/production/admin/accounts/{MAIN_ID}/snapshot"
+        )
+        assert snapshot.status == 200

@@ -1,0 +1,137 @@
+import Foundation
+
+/// One line of an account's event journal (`EventJournal`): the brain's own record of what it was
+/// asked, what it called, what it saw and what it told the phone, kept so a complaint ("at 5:10 the
+/// widget still said #3") can be traced to the exact timeline.
+///
+/// Every field is a fixed word, a number, a time, an id the brain made, or a short note written by
+/// the brain itself. No field ever holds a password, email, session id, cookie, push token or a
+/// ChargePoint reply body; the whole line is also scrubbed by `Redactor` before it is written.
+/// Fields that do not apply are left out of the JSON line.
+public struct JournalEntry: Codable, Sendable, Equatable {
+    public enum Kind: String, Codable, Sendable, CaseIterable {
+        /// A phone, dashboard or brain request was received (`request`, `command`, `source`, `via`).
+        case request
+        /// A step of a request (`request`, `label`, `tone`, `note`).
+        case requestStep
+        /// A request finished (`request`, `outcome`, `note`, `ms`: since it was received).
+        case requestDone
+        /// One ChargePoint call (`host`, `call`, `lane`, `outcome`, `http`, `ms`, `gateWaitMs`).
+        case cpCall
+        /// The waitlist the readings show changed (`from`, `to`, `position`, `deadline`, `charging`).
+        case state
+        /// The run started (`source`, `autoOn`) or ended (`note`: why).
+        case run
+        /// Auto was turned on or off for the run (`autoOn`).
+        case auto
+        /// One push (`push`, `priority`, `outcome`: queued, coalesced, sent, failed or skipped,
+        /// `why`, `device`, and what it shows: `phase`, `position`, `deadline`, `kwh`, `alert`).
+        case push
+        /// A password sign-in finished (`outcome`: ok or failed, `note`: why it failed).
+        case signIn
+        /// A ChargePoint host refused the session (HTTP 401; `host`, `ms`: the session's age).
+        case signedOut
+        /// The brain ended the session itself (`note`: why).
+        case sessionEnded
+        /// Something went wrong (`note`).
+        case error
+        /// The journal's own notes (a day's file is full).
+        case journal
+    }
+
+    /// The line's own id (a lowercase UUID, set when it is logged): the admin view's cursor.
+    public var id = ""
+    public var t: Date
+    /// The order lines were logged in this process (a restart starts again at 1).
+    public var seq: Int = 0
+    public var kind: Kind
+    /// The request a line belongs to (its lowercase id).
+    public var request: String?
+    public var command: String?
+    public var source: String?
+    public var via: String?
+    public var label: String?
+    public var tone: String?
+    public var outcome: String?
+    public var note: String?
+    public var host: String?
+    public var call: String?
+    public var lane: String?
+    public var http: Int?
+    public var ms: Int?
+    public var gateWaitMs: Int?
+    public var from: String?
+    public var to: String?
+    public var position: Int?
+    public var deadline: Date?
+    public var charging: Bool?
+    public var autoOn: Bool?
+    public var push: String?
+    public var priority: Int?
+    public var device: String?
+    public var why: String?
+    public var phase: String?
+    public var kwh: Double?
+    public var alert: String?
+
+    public init(t: Date, kind: Kind) {
+        self.t = t
+        self.kind = kind
+    }
+
+    /// A copy with `change` applied.
+    func with(_ change: (inout JournalEntry) -> Void) -> JournalEntry {
+        var next = self
+        change(&next)
+        return next
+    }
+}
+
+// MARK: - The lines the brain logs
+
+extension JournalEntry {
+    static func request(id: UUID, command: String, source: String, via: String?, at t: Date) -> JournalEntry {
+        JournalEntry(t: t, kind: .request).with {
+            $0.request = id.uuidString.lowercased()
+            $0.command = command
+            $0.source = source
+            $0.via = via
+        }
+    }
+
+    /// The journal's line for a store event; nil for the events it logs itself, with more detail
+    /// (ChargePoint calls: `CpCallJournal`; pushes: `PushCenter`; received requests: the receive).
+    static func mirroring(_ event: BrainEvent, at t: Date) -> JournalEntry? {
+        switch event {
+        case .login(let ok, let reason):
+            return JournalEntry(t: t, kind: .signIn).with {
+                $0.outcome = ok ? "ok" : "failed"
+                $0.note = reason
+            }
+        case .logout(let host, let sessionAge):
+            return JournalEntry(t: t, kind: .signedOut).with {
+                $0.host = host.rawValue
+                $0.ms = Int((sessionAge * 1000).rounded())
+            }
+        case .requestStep(let id, let label, let detail, let tone):
+            return JournalEntry(t: t, kind: .requestStep).with {
+                $0.request = id.uuidString.lowercased()
+                $0.label = label
+                $0.note = detail
+                $0.tone = tone
+            }
+        case .requestFinished(let id, let outcome, let note):
+            return JournalEntry(t: t, kind: .requestDone).with {
+                $0.request = id.uuidString.lowercased()
+                $0.outcome = outcome
+                $0.note = note
+            }
+        case .error(let text):
+            return JournalEntry(t: t, kind: .error).with { $0.note = text }
+        case .sessionEnded(let reason):
+            return JournalEntry(t: t, kind: .sessionEnded).with { $0.note = reason.rawValue }
+        case .call, .callBlocked, .requestReceived, .push:
+            return nil
+        }
+    }
+}

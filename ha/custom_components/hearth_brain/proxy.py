@@ -191,6 +191,10 @@ class BrainView(HomeAssistantView):
     cors_allowed = False
     # The phone and admin routes are 0.3's: a brain's other 404 there is `brain-too-old`.
     versioned: ClassVar[bool] = False
+    # Ruling F-54: a route that shows every account's history (the event timeline, the daily
+    # self-check) is for a Home Assistant administrator on the allowlist, not any allowlisted
+    # person.
+    requires_ha_admin: ClassVar[bool] = False
 
     def target(self, request: web.Request) -> Target | web.Response:
         """The request's instance and entry, or the refusal (503 without one, 403, 400)."""
@@ -203,6 +207,9 @@ class BrainView(HomeAssistantView):
         user: User | None = request.get(KEY_HASS_USER)
         if user is None or not is_allowed(user, entry):
             LOGGER.debug("Refused %s for a user who is not allowlisted", self.url)
+            return json_response(self, FORBIDDEN, HTTPStatus.FORBIDDEN)
+        if self.requires_ha_admin and not user.is_admin:
+            LOGGER.debug("Refused %s for an allowlisted user who is not an administrator", self.url)
             return json_response(self, FORBIDDEN, HTTPStatus.FORBIDDEN)
         headers = self.upstream_headers(request, user)
         if isinstance(headers, web.Response):

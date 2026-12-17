@@ -62,8 +62,13 @@ extension AccountRuntime {
     /// store, so it is durable (and shown as running) before the API answers 202. Returns false
     /// when the store already has this id: the caller must not run it again.
     public func acceptSignIn(requestId: UUID, source: BrainRequestSource) async throws -> Bool {
-        try await store.receive(id: requestId, source: source.rawValue, command: StoreVocabulary.signIn,
-                                label: "Received from \(source.title)", at: clock.now())
+        let now = clock.now()
+        let fresh = try await store.receive(id: requestId, source: source.rawValue, command: StoreVocabulary.signIn,
+                                            label: "Received from \(source.title)", at: now)
+        if fresh {
+            journal.log(.request(id: requestId, command: StoreVocabulary.signIn, source: source.rawValue, via: nil, at: now))
+        }
+        return fresh
     }
 
     /// Runs an accepted "Sign in now" and finishes its row. The machine's `signInNow` is used
@@ -239,8 +244,10 @@ extension AccountRuntime {
     func receiveEntry(_ command: String, source: BrainRequestSource) async -> UUID? {
         let requestId = UUID()
         do {
+            let now = clock.now()
             _ = try await store.receive(id: requestId, source: source.rawValue, command: command,
-                                        label: "Received from \(source.title)", at: clock.now())
+                                        label: "Received from \(source.title)", at: now)
+            journal.log(.request(id: requestId, command: command, source: source.rawValue, via: nil, at: now))
             return requestId
         } catch {
             await log.error("Could not record the \(command) request: \(error)")
