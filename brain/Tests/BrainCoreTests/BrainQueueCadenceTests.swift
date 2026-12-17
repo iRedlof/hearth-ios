@@ -4,9 +4,10 @@ import Testing
 @testable import BrainCore
 
 /// 0.3.23: while the owner is in a ChargePoint queue the brain reads it often enough that the widget
-/// and the Live Activity follow on their own, and no more: waiting in line every 60 s (never faster,
-/// whatever `active_read_seconds` says), at most one read per 10 s and only in the last 2 min before
-/// an offer's or hold's deadline. With no queue only the 5-min status read goes (no plug polling).
+/// and the Live Activity follow on their own, and no more: a queue with no run every 60 s (never
+/// faster, whatever `active_read_seconds` says); a run at the option's 30 s as in 0.3.20 (0.3.25,
+/// F-58), a snooze at 60 s; at most one read per 10 s and only in the last 2 min before an offer's
+/// or hold's deadline. With no queue only the 5-min status read goes (no plug polling).
 /// Fake clock and stub ChargePoint: nothing here reaches ChargePoint. Each test pins a cadence (it
 /// fails if the cadence gets slower or faster) and the worst case per hour (it fails if the calls
 /// exceed it), at production's options (30 s, 5 s, floored to 60 s and 10 s in line) or the
@@ -109,7 +110,9 @@ import Testing
 
     // MARK: - A run
 
-    @Test func aRunInLineIsReadEvery60sWithinItsHour() async throws {
+    /// 0.3.25 (F-58): a run in line is read at the option's 30 s, as production 0.3.20 ran it for
+    /// weeks; the 60 s floor is for a queue with no run only.
+    @Test func aRunInLineIsReadEvery30sWithinItsHour() async throws {
         let h = try await RuntimeHarness.auto(auto: false, runCadence: .production)
         defer { h.cleanup() }
         h.stub.setDefault(.stations, .http(200, body: LocationTests.nearby))
@@ -117,15 +120,49 @@ import Testing
         let calls = await Self.calls(h) { await h.runFor(Self.hour) }
 
         let status = calls.times(.userStatus)
-        #expect(Self.gaps(status).allSatisfy { $0 == 60 }, "the option's 30 s floored to 60 s: \(Self.gaps(status))")
-        #expect((59...61).contains(status.count))
+        #expect(Self.gaps(status).allSatisfy { $0 == 30 }, "a run in line every 30 s: \(Self.gaps(status))")
+        #expect((119...121).contains(status.count))
         let place = calls.times(.inlineStatus)
         #expect(Self.gaps(place).allSatisfy { $0 == 300 }, "the place every 5 min: \(Self.gaps(place))")
-        // The worst case per hour: 60 status + 12 place + 12 plugs + 2 profile = 86.
+        // The worst case per hour, as 0.3.20: 120 status + 12 place + 12 plugs + 2 profile = 146.
         #expect(place.count <= 13)
         #expect(calls.times(.stations).count <= 13, "the run's plugs every 5 min")
         #expect(calls.times(.profile).count <= 3)
-        #expect(calls.all.count <= 90, "\(calls.all.count) calls in the hour")
+        #expect(calls.all.count <= 150, "\(calls.all.count) calls in the hour")
+    }
+
+    /// An offer in a production run reaches the widget and the Live Activity within 30 s.
+    @Test func anOfferInAProductionRunIsSeenWithin30s() async throws {
+        let h = try await BrainRunPushTests.phoneRun([BrainWidgetPlaceTests.phone], runCadence: .production)
+        defer { h.cleanup() }
+        await h.runFor(61) // just after a read: at 60 s the next would be 59 s away
+        let widgets = await BrainWidgetPushTests.widgetPushes(h)
+        let shown = h.clock.now()
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: shown, secondsLeft: 900)))
+        let calls = await Self.calls(h) { await h.runFor(30) }
+
+        let read = try #require(calls.times(.userStatus).first)
+        #expect(read.timeIntervalSince(shown) <= 30, "the offer is read within 30 s")
+        #expect(await BrainWidgetPushTests.widgetPushes(h) == widgets + 1, "the widget at once")
+        let live = await h.pushesSent().last { $0.pushType == "liveactivity" }
+        #expect(try live?.contentState().phase == .offer, "the Live Activity at once")
+    }
+
+    /// In line to charging: the first charging read within 30 s, and its numbers at once.
+    @Test func aChargeAfterTheLineIsReadWithin30s() async throws {
+        let h = try await RuntimeHarness.auto(auto: false, runCadence: .production)
+        defer { h.cleanup() }
+        await h.runFor(61 + 7) // mid-gap
+        let started = h.clock.now()
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.charging))
+        let calls = await Self.calls(h) { await h.runFor(30) }
+
+        let read = try #require(calls.times(.userStatus).first)
+        #expect(read.timeIntervalSince(started) <= 30, "the charge is read within 30 s")
+        let detail = try #require(calls.times(.chargingDetail).first, "its numbers with that read")
+        #expect(detail == read)
+        let next = await Self.calls(h) { await h.runFor(120) }
+        #expect(Self.gaps(next.times(.userStatus)).allSatisfy { $0 == 30 }, "charging every 30 s")
     }
 
     @Test func anOfferInARunIsReadEvery10sOnlyInItsLast2MinInProduction() async throws {
@@ -138,12 +175,12 @@ import Testing
         let status = calls.times(.userStatus)
         let window = status.filter { $0 >= start + 480 && $0 < start + 600 }
         #expect(Self.gaps(window).allSatisfy { $0 == 10 } && window.count == 12, "\(Self.gaps(window))")
-        #expect(Self.gaps(status.filter { $0 < start + 480 }).allSatisfy { $0 == 60 }, "60 s before the window")
+        #expect(Self.gaps(status.filter { $0 < start + 480 }).allSatisfy { $0 == 30 }, "30 s before the window")
         #expect(Self.gaps(status).allSatisfy { $0 >= 10 }, "never more than one read per 10 s")
-        // The worst case for an hour with one offer: 58 + 12 status, the place, the snoozes once.
-        #expect(status.count <= 71, "\(status.count)")
+        // The worst case for an hour with one offer: 116 + 12 status, the place, the snoozes once.
+        #expect(status.count <= 129, "\(status.count)")
         #expect(calls.times(.snoozeDetail).count <= 2)
-        #expect(calls.all.count <= 100, "\(calls.all.count) calls in the hour")
+        #expect(calls.all.count <= 160, "\(calls.all.count) calls in the hour")
     }
 
     /// A hold keeps the option's 30 s (the plug-in is seen within 30 s, 0.3.15), and its last 2 min

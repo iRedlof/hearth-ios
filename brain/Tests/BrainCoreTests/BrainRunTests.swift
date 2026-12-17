@@ -168,12 +168,12 @@ import Testing
         await h.runFor(700)
 
         let reads = times.times(.userStatus).map { Int($0.timeIntervalSince(start)) }
-        // 0.3.23: the option's 30 s and 5 s are floored to 60 s in line and 10 s near the deadline,
-        // and the fast reads start 2 min before it.
-        #expect(reads.filter { $0 < 480 } == Array(stride(from: 60, through: 420, by: 60)), "60 s in line")
+        // A run: the option's 30 s in line (0.3.25, F-58, as 0.3.20); its 5 s floored to 10 s near
+        // the deadline, from 2 min before it (0.3.23).
+        #expect(reads.filter { $0 < 480 } == Array(stride(from: 30, through: 450, by: 30)), "30 s in line")
         #expect(reads.filter { $0 >= 480 && $0 < 600 } == Array(stride(from: 480, to: 600, by: 10)),
                 "10 s from 2 min before the deadline")
-        #expect(reads.filter { $0 >= 600 } == [600, 660], "60 s again once it passed")
+        #expect(reads.filter { $0 >= 600 } == [600, 630, 660, 690], "30 s again once it passed")
     }
 
     /// 0.3.23: a queue with no run (seen, not owned) is read at the in-line period (60 s) once a
@@ -194,14 +194,14 @@ import Testing
         #expect(cadence.active == 30 && cadence.deadline == 5)
         let now = t0
         #expect(cadence.nextMapRead(after: now, tracking: false, deadline: now + 60) == now + ReadPolicy.mapEvery)
-        // 0.3.23: waiting in line never under 60 s; at a charger (held, charging) the option's 30 s;
-        // near a deadline (its last 2 min) never under 10 s.
-        #expect(cadence.nextMapRead(after: now, tracking: true, deadline: nil) == now + 60)
-        #expect(cadence.nextMapRead(after: now, tracking: true, waiting: false, deadline: nil) == now + 30)
+        // A run (0.3.25, F-58): the option's 30 s, in line as at a charger; a snooze never under
+        // 60 s (`inLine`); near a deadline (its last 2 min) never under 10 s (0.3.23).
+        #expect(cadence.nextMapRead(after: now, tracking: true, deadline: nil) == now + 30)
+        #expect(cadence.nextMapRead(after: now, tracking: true, snoozed: true, deadline: nil) == now + 60)
         #expect(cadence.nextMapRead(after: now, tracking: true, deadline: now + 130) == now + 10)
         #expect(cadence.nextMapRead(after: now, tracking: true, deadline: now + 120) == now + 10)
-        #expect(cadence.nextMapRead(after: now, tracking: true, waiting: false, deadline: now + 120) == now + 10)
-        #expect(cadence.nextMapRead(after: now, tracking: true, deadline: now) == now + 60)
+        #expect(cadence.nextMapRead(after: now, tracking: true, snoozed: true, deadline: now + 120) == now + 10)
+        #expect(cadence.nextMapRead(after: now, tracking: true, deadline: now) == now + 30)
         #expect(RunCadence.deadlineLead == 120)
         // An option can only slow the in-line and near-deadline reads, never speed them up.
         #expect(RunCadence(activeSeconds: 20, deadlineSeconds: 3).inLine == 60)

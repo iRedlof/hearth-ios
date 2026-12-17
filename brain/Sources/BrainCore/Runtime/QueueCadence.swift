@@ -9,6 +9,8 @@ import HearthCore
 //   period in production (`RunCadence.inLine`: 60 s, never faster), not every 5 min. Without a run
 //   nothing acts on a deadline (Auto needs one), so there is no near-deadline rate. The sandbox
 //   keeps its compiled rule: no read at all without a run (`SandboxRules.allowsIdleReads`).
+// - A run in line reads at the option's `active` (30 s), as production 0.3.20 did for weeks
+//   (0.3.25, F-58); only its snooze keeps the 60 s floor.
 // - The place in line (account host) is read at a state change and at most every `placeEvery`,
 //   run or not. Every extra account-host call is DataDome risk on the owner's real account.
 // - A new place alone pushes the widgets, within WidgetKit's budget (`WidgetPlacePolicy`). Offers,
@@ -23,11 +25,6 @@ public enum QueueReadPolicy {
     static let queuePhases: Set<String> = ["WAITING", "PENDING", "ACCEPT_PENDING", "PENDING_PLUG_IN",
                                            "DIB_PENDING_PLUG_IN", "PASS", "CHARGING_FAULT", "DIB_PLUG_OUT"]
 
-    /// The phases at a charger: the hold before the plug-in and the prompts after it. A run reads
-    /// them at `RunCadence.active` (the plug-in is detected within 30 s, 0.3.15), not the in-line floor.
-    static let atChargerPhases: Set<String> = ["PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN", "CHARGING_FAULT",
-                                               "DIB_PLUG_OUT", "CHARGING"]
-
     /// Whether a reading shows a queue, with no live session (a charge is read at its own pace).
     static func queued(_ identity: CpObservedIdentity) -> Bool {
         identity.sessionID == nil && queuePhases.contains(identity.phase)
@@ -41,12 +38,6 @@ public enum QueueReadPolicy {
     static func fastReadDeadline(_ identity: CpObservedIdentity) -> Date? {
         guard deadlinePhases.contains(identity.phase), let ms = identity.deadlineMs else { return nil }
         return Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
-    }
-
-    /// Whether a run's reading is waiting in line (read at `RunCadence.inLine`): not charging and
-    /// not at a charger.
-    static func waitsInLine(_ identity: CpObservedIdentity) -> Bool {
-        identity.sessionID == nil && !atChargerPhases.contains(identity.phase)
     }
 }
 

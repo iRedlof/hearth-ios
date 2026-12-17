@@ -115,8 +115,9 @@ struct ReadSchedule: Equatable, Sendable {
 }
 
 /// The map read's cadence while the brain has a run (spec §5.3, Global Constraints): every
-/// `active` seconds while held at a charger or charging, at least `inLineFloor` apart while waiting
-/// in line (0.3.23), and every `nearDeadline` seconds from `deadlineLead` before an offer's or hold's deadline
+/// `active` seconds in line, held at a charger or charging (as 0.3.20, 0.3.25 F-58), at least
+/// `inLineFloor` apart while snoozed and for a queue with no run (`inLine`, 0.3.23), and every
+/// `nearDeadline` seconds from `deadlineLead` before an offer's or hold's deadline
 /// until it passes. With no run, or a run with no waitlist, Phase 1's `ReadPolicy.mapEvery`
 /// applies. Both rates are add-on options (`active_read_seconds`, `deadline_read_seconds`); the
 /// floors are compiled in and on by default (`floored`), so an option can only ever make the
@@ -129,7 +130,8 @@ public struct RunCadence: Sendable, Equatable {
     public static let defaultDeadlineSeconds = 5
     /// The fast reads start this long before a known deadline (0.3.23: 2 min, was 3).
     public static let deadlineLead: TimeInterval = 120
-    /// The in-line reads are never closer than this, whatever `active_read_seconds` says (0.3.23).
+    /// A queue with no run, and a run's snooze, are never read closer than this, whatever
+    /// `active_read_seconds` says (0.3.23; a run in line reads at `active`, 0.3.25).
     public static let inLineFloor: TimeInterval = 60
     /// The near-deadline reads are never closer than this, whatever `deadline_read_seconds` says.
     public static let deadlineFloor: TimeInterval = 10
@@ -151,7 +153,7 @@ public struct RunCadence: Sendable, Equatable {
         self.floored = floored
     }
 
-    /// The period while waiting in line: `active`, but never under `inLineFloor`.
+    /// The period of a queue with no run and of a run's snooze: `active`, never under `inLineFloor`.
     var inLine: TimeInterval { floored ? max(active, Self.inLineFloor) : active }
 
     /// The period near a deadline: `deadline`, but never under `deadlineFloor` nor over `base`.
@@ -160,11 +162,11 @@ public struct RunCadence: Sendable, Equatable {
     }
 
     /// When the map read after one at `now` is due. `tracking`: a run is active and the account
-    /// is in line or charging; `waiting`: waiting in line (`inLine`), not held at a charger or
-    /// charging (`active`); `deadline`: the offer's (or hold's) deadline, when one is known.
-    func nextMapRead(after now: Date, tracking: Bool, waiting: Bool = true, deadline due: Date?) -> Date {
+    /// is in line or charging; `snoozed`: the run is snoozed (read at `inLine`), else at `active`;
+    /// `deadline`: the offer's (or hold's) deadline, when one is known.
+    func nextMapRead(after now: Date, tracking: Bool, snoozed: Bool = false, deadline due: Date?) -> Date {
         guard tracking else { return now + ReadPolicy.mapEvery }
-        let base = waiting ? inLine : active
+        let base = snoozed ? inLine : active
         guard let due, now < due else { return now + base }
         let windowStart = due - Self.deadlineLead
         if now >= windowStart { return now + nearDeadline(base: base) }

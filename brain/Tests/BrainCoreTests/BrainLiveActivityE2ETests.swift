@@ -42,19 +42,23 @@ import Testing
 }
 
 /// How soon a change ChargePoint shows reaches the Live Activity: the brain's read interval for the
-/// state (production's cadence, `RunCadence()` floored, 0.3.23), plus the push path, which sends in
-/// the same step. Built from the brain's own constants, so they move with the cadence.
+/// state (production's cadence, `RunCadence()`: a run at the option's 30 s, a snooze at the 60 s
+/// floor, 0.3.25), plus the push path, which sends in the same step. Built from the brain's own
+/// constants, so they move with the cadence.
 enum LiveE2EBound {
     /// Production's run cadence, the one the E2E runs on.
     static let cadence = RunCadence()
-    /// Waiting in line (or snoozed): a map read every `RunCadence.inLine` (60 s, never faster).
+    /// Snoozed during a run (and a queue with no run): a map read every `RunCadence.inLine` (60 s,
+    /// never faster).
     static let inLine = cadence.inLine
+    /// Waiting in line during a run (0.3.25, F-58): every `RunCadence.active` (30 s), as 0.3.20.
+    static let runInLine = cadence.active
     /// Held at a charger or charging: every `RunCadence.active` (30 s).
     static let atCharger = cadence.active
     /// The place in line is read only when the waitlist state changes, else at most every
     /// `QueueReadPolicy.placeEvery` (an account-host call, ruling R13), at the next in-line read.
-    /// So a move from #5 to #3 can take up to 6 min to show.
-    static let place = QueueReadPolicy.placeEvery + inLine
+    /// So a move from #5 to #3 can take up to 5.5 min to show.
+    static let place = QueueReadPolicy.placeEvery + runInLine
     /// The charging numbers: their own paced read during a run (`LiveReadPolicy.chargingDetailEvery`,
     /// 0.3.15), at the next charging read.
     static let chargingNumbers = LiveReadPolicy.chargingDetailEvery + atCharger
@@ -158,7 +162,7 @@ final class LiveE2ERun: @unchecked Sendable {
         let start = line.nowSeconds
         let deadline = start + 600
         line.move { $0.step = .offer(start: start - 60, deadline: deadline, token: "T0K3N-1") }
-        mark("offer 1", within: LiveE2EBound.inLine) {
+        mark("offer 1", within: LiveE2EBound.runInLine) {
             $0.phase == .offer && $0.deadline == Self.date(deadline) && $0.snoozesLeft == 1
         }
         await drive(120)
@@ -186,7 +190,7 @@ final class LiveE2ERun: @unchecked Sendable {
         let start = line.nowSeconds
         let deadline = start + 300
         line.move { $0.step = .offer(start: start - 60, deadline: deadline, token: "T0K3N-2") }
-        mark("offer 2", within: LiveE2EBound.inLine) {
+        mark("offer 2", within: LiveE2EBound.runInLine) {
             $0.phase == .offer && $0.deadline == Self.date(deadline) && $0.snoozesLeft == 0
         }
         // Into the reads near the deadline (`RunCadence.deadlineLead`), then the owner accepts.
