@@ -18,7 +18,8 @@ public struct JournalEntry: Codable, Sendable, Equatable {
         case requestDone
         /// One ChargePoint call (`host`, `call`, `lane`, `outcome`, `http`, `ms`, `gateWaitMs`).
         case cpCall
-        /// The waitlist the readings show changed (`from`, `to`, `position`, `deadline`, `charging`).
+        /// The waitlist the readings show changed (`from`, `to`, `position`, `deadline`, `charging`;
+        /// on an offer, `offerAlert` and `owned`).
         case state
         /// The run started (`source`, `autoOn`) or ended (`note`: why).
         case run
@@ -37,6 +38,8 @@ public struct JournalEntry: Codable, Sendable, Equatable {
         case error
         /// The journal's own notes (a day's file is full).
         case journal
+        /// The daily self-check's result (`outcome`: ok, p2, p1 or p0; `note`: its findings).
+        case selfCheck
     }
 
     /// The line's own id (a lowercase UUID, set when it is logged): the admin view's cursor.
@@ -73,6 +76,12 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     public var phase: String?
     public var kwh: Double?
     public var alert: String?
+    /// On an offer's `state` line: whether the owner's alert for it (the offer alert, or the
+    /// second-offer alert once the snooze is spent) was on. A setting only, never its content.
+    public var offerAlert: Bool?
+    /// On an offer's `state` line: whether the brain had a run with a phone to tell then
+    /// (`runPushDevice`); only that phone is told.
+    public var owned: Bool?
 
     public init(t: Date, kind: Kind) {
         self.t = t

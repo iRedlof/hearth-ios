@@ -259,6 +259,11 @@ public actor AccountHost {
 
     // MARK: - Admin
 
+    /// Every account the host runs, in id order.
+    public func accountIds() -> [AccountId] {
+        units.keys.sorted { $0.rawValue < $1.rawValue }
+    }
+
     public func brainInfo() async -> BrainInfo {
         BrainInfo(version: BrainVersion.current, role: role, accounts: units.count, gate: await gate.status,
                   ipHold: await gate.ipHold)

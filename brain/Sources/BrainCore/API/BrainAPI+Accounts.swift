@@ -38,6 +38,8 @@ extension BrainAPI {
                 }
             }
         }
+        // The daily self-check of every account (read-only).
+        router.get("/v1/health/daily") { request, _ in await self.dailyHealth(request) }
         // The account's event journal (read-only): admin only, never a phone or legacy route.
         router.get("/v1/accounts/:id/events") { request, context in
             await self.onAccount(.account, request, context) { await self.journalEvents(request, $0) }

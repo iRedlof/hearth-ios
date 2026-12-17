@@ -33,6 +33,7 @@ PHONE_ID = wire("accounts")["accounts"][0]["phones"][0]["id"]
 # (method, admin route, brain path, body)
 ADMIN_ROUTES: list[tuple[str, str, str, Any]] = [
     ("get", "brain", "/v1/brain", None),
+    ("get", "health/daily", "/v1/health/daily", None),
     ("get", "accounts", "/v1/accounts", None),
     ("post", "accounts", "/v1/accounts", wire("request-account-create")),
     ("patch", f"accounts/{MAIN_ID}", f"/v1/accounts/{MAIN_ID}", wire("request-account-patch")),
@@ -242,6 +243,12 @@ async def test_the_query_keys_are_todays_allowlists(
         )
         assert response.status == 200
         assert dict(both.mock_calls[0][1].query) == kept
+    both.mock_calls.clear()
+    await client.get(
+        "/api/hearth_brain/production/admin/health/daily",
+        params={"date": "2026-12-15", "account": MAIN_ID},
+    )
+    assert dict(both.mock_calls[0][1].query) == {"date": "2026-12-15"}
     for route in ("brain", "accounts"):
         both.mock_calls.clear()
         await client.get(f"/api/hearth_brain/production/admin/{route}", params={"id": MAIN_ID})
@@ -406,6 +413,59 @@ async def test_the_event_timeline_contract(
     assert len(calls_to(both, SANDBOX_HOST)) == 1, "read only: nothing else reaches the brain"
 
 
+async def test_the_daily_self_check_passes_through_read_only(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    daily = {
+        "date": "2026-12-15",
+        "accounts": [
+            {
+                "account": MAIN_ID,
+                "report": {
+                    "day": "2026-12-15",
+                    "status": "p0",
+                    "partial": False,
+                    "findings": [
+                        {
+                            "severity": "p0",
+                            "check": "offersWithoutAlert",
+                            "count": 2,
+                            "text": "2 of 2 offers had no alert within 60 s",
+                        }
+                    ],
+                },
+            },
+            {"account": FRIEND_ID, "report": None},
+        ],
+    }
+    both.clear_requests()
+    both.get(f"{SANDBOX_BASE}/v1/health/daily", json=daily)
+    client = await hass_client()
+    path = "/api/hearth_brain/sandbox/admin/health/daily"
+
+    response = await client.get(path, params={"date": "2026-12-15"})
+
+    assert response.status == 200
+    assert await response.json() == daily
+    for method in ("post", "put", "patch", "delete"):
+        assert (await getattr(client, method)(path)).status == 405, method
+    assert len(calls_to(both, SANDBOX_HOST)) == 1
+    assert calls_to(both, HOST) == []
+
+
+async def test_an_old_brain_has_no_daily_self_check(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    both.clear_requests()
+    both.get(f"{BASE}/v1/health/daily", status=404, json={"error": "Not Found"})
+    client = await hass_client()
+
+    response = await client.get("/api/hearth_brain/production/admin/health/daily")
+
+    assert response.status == 501
+    assert await response.json() == {"error": "brain-too-old"}
+
+
 @pytest.mark.parametrize(
     ("status", "body", "expected_status", "expected"),
     [
@@ -494,6 +554,7 @@ async def test_an_accounts_snapshot_account_block_passes_through(
     assert await response.json() == body
 
 
+@pytest.mark.parametrize("route", [f"accounts/{MAIN_ID}/events", "health/daily"])
 @pytest.mark.parametrize(
     ("allow_admin", "allow_reader", "as_admin", "expected"),
     [
@@ -513,8 +574,9 @@ async def test_the_event_timeline_is_for_allowlisted_ha_admins_only(
     allow_reader: bool,
     as_admin: bool,
     expected: int,
+    route: str,
 ) -> None:
-    """Ruling F-54: every account's timeline is an administrator's view."""
+    """Ruling F-54: every account's timeline and daily check are an administrator's view."""
     allowed = [
         u.id
         for u, on in ((hass_admin_user, allow_admin), (hass_read_only_user, allow_reader))
@@ -522,13 +584,15 @@ async def test_the_event_timeline_is_for_allowlisted_ha_admins_only(
     ]
     await setup_both(hass, aioclient_mock, allowed, allowed)
     aioclient_mock.get(f"{BASE}/v1/accounts/{MAIN_ID}/events", json={"events": []})
+    aioclient_mock.get(f"{BASE}/v1/health/daily", json={"date": "2026-12-15", "accounts": []})
     aioclient_mock.get(f"{BASE}/v1/accounts/{MAIN_ID}/snapshot", json={})
     client = await (hass_client() if as_admin else hass_client(hass_read_only_access_token))
 
-    response = await client.get(f"/api/hearth_brain/production/admin/accounts/{MAIN_ID}/events")
+    response = await client.get(f"/api/hearth_brain/production/admin/{route}")
 
     assert response.status == expected
-    forwarded = [c for c in aioclient_mock.mock_calls if c[1].path.endswith("/events")]
+    brain_path = "/v1/health/daily" if route == "health/daily" else f"/v1/accounts/{MAIN_ID}/events"
+    forwarded = [c for c in aioclient_mock.mock_calls if c[1].path == brain_path]
     assert len(forwarded) == (1 if expected == 200 else 0)
     if allow_reader:
         # The other admin views are unchanged: an allowlisted non-administrator still reads them.

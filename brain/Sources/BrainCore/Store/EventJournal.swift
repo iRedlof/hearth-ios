@@ -85,6 +85,13 @@ public final class EventJournal: Sendable {
         return await JournalFiles.offPool { files.readNewest(before: before, limit: limit) }
     }
 
+    /// Whether the journal has a file for the local day containing `day` (one cheap file check,
+    /// no read): the self-check skips a day with none without queueing a read.
+    public func hasDay(_ day: Date) -> Bool {
+        FileManager.default.fileExists(atPath: directory.appendingPathComponent(
+            JournalWriter.fileName(files.days.key(for: day))).path)
+    }
+
     /// The lines of the local day containing `day`, oldest first (the daily self-check).
     public func entries(onDayOf day: Date) async -> [JournalEntry] {
         await flush()
@@ -414,7 +421,8 @@ struct JournalFiles: Sendable {
             guard let time = JournalID.time(before) else { return [] }
             let key = days.key(for: time)
             let needle = Data("\"id\":\"\(before)\"".utf8)
-            // Its own day's file, else the next (a line stamped before midnight, written after).
+            // Its own day's file, else the next (a line stamped before midnight, written after). A
+            // line written in a later day's file (a clock stepped back) is not found: the page ends.
             for index in files.indices where files[index].day >= key {
                 let raw = Self.lines(files[index].url)
                 if let line = raw.lastIndex(where: { $0.range(of: needle) != nil }) {

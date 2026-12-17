@@ -1,6 +1,9 @@
 """The admin routes: `/api/hearth_brain/{instance}/admin/…` (spec §6), for the dashboard.
 
 - `brain` (GET): the brain's `/v1/brain` (version, role, gate and IP hold).
+- `health/daily` (GET `?date=yyyy-MM-dd`, brain 0.3.24): every account's daily self-check for
+  that day, `{"date", "accounts":[{"account", "report"}]}`, read only. Only for a Home Assistant
+  administrator on the allowlist (ruling F-54).
 - `accounts` (GET, POST `{nickname}`) and `accounts/{id}` (PATCH `{nickname?, paused?}`,
   DELETE). A removal the brain accepted drops the account's email fingerprint (M2).
 - `accounts/{id}/phones/{phoneId}` (DELETE): unlinks one phone by its opaque id (the summary's
@@ -33,6 +36,7 @@ from .const import (
     ACCOUNTS_PATH,
     BRAIN_PATH,
     EVENTS_QUERY_KEYS,
+    HEALTH_DAILY_QUERY_KEYS,
     LOCATIONS_QUERY_KEYS,
     PHONE_ID_PATTERN,
     REQUESTS_QUERY_KEYS,
@@ -64,6 +68,17 @@ class AdminBrainView(AdminView):
 
     async def get(self, request: web.Request, **match: str) -> web.Response:
         return await self.forward(request, "GET", BRAIN_PATH)
+
+
+class AdminDailyHealthView(AdminView):
+    url = f"{_ROOT}/health/daily"
+    name = "api:hearth_brain:admin:health_daily"
+    requires_ha_admin = True
+
+    async def get(self, request: web.Request, **match: str) -> web.Response:
+        return await self.forward(
+            request, "GET", "/v1/health/daily", query_keys=HEALTH_DAILY_QUERY_KEYS
+        )
 
 
 class AdminAccountsView(AdminView):
@@ -213,6 +228,7 @@ class AdminPushView(AdminView):
 
 ADMIN_VIEWS: Final = (
     AdminBrainView,
+    AdminDailyHealthView,
     AdminAccountsView,
     AdminAccountView,
     AdminPhoneView,
