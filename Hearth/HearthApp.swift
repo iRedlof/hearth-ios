@@ -285,6 +285,7 @@ struct ContentView: View {
             // The ChargePoint widget redraws whenever Hearth is opened: a reload from the app in
             // the foreground is not rationed, so a step a dropped push left loading closes at once
             // (owner bug, TestFlight 86).
+            CpConfirmTraceStore.stampReload(.appForeground)
             CpWidgetOperation.reload()
             // First: the Live Activity from the freshest stored state, so opening Hearth fixes a
             // stale one at once (the widget extension may have read since the app last ran).
