@@ -188,34 +188,3 @@ struct AlarmProgressTimelineTests {
     }
 }
 
-/// A step's intent returns once its one service call is on its way, not when HA replies.
-@Suite("A blocking service call doesn't keep the ring off the widget")
-struct WidgetSendMarkingEarlyTests {
-    @Test("A send HA holds is marked sent while it is still in flight, and still runs to its own end")
-    func slowSendMarksEarly() async throws {
-        let marks = MarkLog()
-        try await widgetSendMarkingEarly(after: .milliseconds(250), sleep: { _ in }, {
-            // HA holds the call: it returns only once the mark has come (or after 5 s, failing).
-            for _ in 0..<500 where await marks.entries.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-            await marks.add("send-returned", .zero)
-        }, mark: { await marks.add("mark", .zero) })
-        #expect(await marks.entries.map(\.0) == ["mark", "send-returned"])
-        #expect(widgetStepSentAfter == .milliseconds(250))
-    }
-
-    @Test("A refusal is the send's own error; a fast send isn't marked by the timer after it ended")
-    func refusalAndFastSend() async throws {
-        let marks = MarkLog()
-        await #expect(throws: HaError.self) {
-            try await widgetSendMarkingEarly(after: .milliseconds(200), { throw HaError("Refused") },
-                                             mark: { await marks.add("mark", .zero) })
-        }
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(await marks.entries.isEmpty)
-    }
-}
-
-private actor MarkLog {
-    var entries: [(String, Duration)] = []
-    func add(_ name: String, _ at: Duration) { entries.append((name, at)) }
-}

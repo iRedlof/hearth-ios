@@ -51,7 +51,15 @@ final class ProgressVerifyTests: XCTestCase {
             Render.shot("progress-\(tag)-nokey", group: group, reached: "Home Screen", shows: "no key", source: "demo HA")
             return XCTFail("the widget's \(keyLabel) key")
         }
-        let spot = key.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // Tap a point fixed from the Home Screen's origin, resolved before the timestamp: a
+        // coordinate made from the key would query the Home Screen again inside `tap()`, after it.
+        let keyFrame = key.frame
+        let origin = springboard.coordinate(withNormalizedOffset: .zero)
+        let spot = origin.withOffset(CGVector(dx: keyFrame.midX, dy: keyFrame.midY))
+        // Where the key and the rail's state are, for the host's video timing (points).
+        let rail = springboard.staticTexts.matching(NSPredicate(format: "label == %@", Self.setting("HEARTH_PROGRESS_RAIL", "Disarmed"))).firstMatch
+        func frame(_ rect: CGRect) -> String { String(format: "%.1f,%.1f,%.1f,%.1f", rect.minX, rect.minY, rect.width, rect.height) }
+        NSLog("[ProgressVerify] %@ FRAMES key=%@ rail=%@", tag, frame(key.frame), rail.exists ? frame(rail.frame) : "none")
         Render.shot("progress-\(tag)-before", group: group, reached: "Home Screen", shows: "before the tap", source: "demo HA")
         // Warm the Home Screen query first, so the first sample after the tap is a fast one.
         let workingKeyLabel = Self.setting("HEARTH_PROGRESS_WORKING_KEY", "")

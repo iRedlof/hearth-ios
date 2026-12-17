@@ -32,6 +32,10 @@ public struct AlarmBeaconView: View {
     }
 
     public var body: some View {
+        #if DEBUG
+        // Tap → ring timing (StepTiming): the moment the widget draws a running step.
+        let _ = (snap.lockProgress ?? snap.garage?.progress).map { StepTiming.mark("draw.step", "") ; return $0 }
+        #endif
         // Both halves pinned to the widget's height (`BeaconTwoPanel`), so a tall rail or body
         // gives way inside its own half instead of growing the card.
         BeaconTwoPanel { rail } surface: { surface }

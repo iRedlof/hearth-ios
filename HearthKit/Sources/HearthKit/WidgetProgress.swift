@@ -307,28 +307,3 @@ public func widgetKeepPhrases(_ text: String) -> String {
     }
 }
 
-/// How long a step's one service call is in flight before its intent may return. Home Assistant's
-/// REST call blocks until the device acts (the demo lock takes 2 s; the owner's lock p50 4.6 s), so
-/// waiting for its reply kept the ring off the widget for that long (live run, 2026-12-17). After
-/// this the request is on its way; the ring draws while HA works, and a late refusal still settles
-/// the step in place.
-public let widgetStepSentAfter: Duration = .milliseconds(250)
-
-/// Runs `send` and calls `mark` once it returns or once it has been in flight for `after`,
-/// whichever is first (`mark` may run again at the end: the hand-off gate opens once). Errors and
-/// cancellation are `send`'s own.
-public func widgetSendMarkingEarly(after: Duration = widgetStepSentAfter,
-                                   sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-                                   _ send: @escaping @Sendable () async throws -> Void,
-                                   mark: @escaping @Sendable () async -> Void) async throws {
-    let marker = Task {
-        try? await sleep(after)
-        if !Task.isCancelled { await mark() }
-    }
-    defer { marker.cancel() }
-    try await withTaskCancellationHandler {
-        try await send()
-    } onCancel: {
-        marker.cancel()
-    }
-}

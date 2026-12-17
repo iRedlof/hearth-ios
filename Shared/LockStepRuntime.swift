@@ -48,34 +48,40 @@ enum LockStepRuntime {
 
     static func perform(scope: String, revision: String, entityID: String, action: String,
                         jammedRetry: Bool) async throws {
+        StepTiming.mark("intent.start")
         guard !scope.isEmpty, !revision.isEmpty, !entityID.isEmpty, let store = HaConfigStore.store,
               LockAction(rawValue: action) != nil else { return }
         _ = try store.expireAlarmOperation()
-        // A second tap while the first runs is refused here (one command at a time): one send.
-        guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
-                entityID: entityID, action: action, jammedRetry: jammedRetry), let config = started.config,
-              let operation = started.alarmOperation else { return }
-        let client = HaClient(config)
-        let isCurrent: @Sendable () -> Bool = {
-            guard let current = HaConfigStore.context(), current.scope == scope,
-                  current.alarmRevision == started.alarmRevision, haSameConnection(current.config, config),
-                  current.config?.lockId == config.lockId,
-                  let active = current.alarmOperation, active.id == operation.id, active.pending,
-                  Date().timeIntervalSince(active.startedAt) <= 90 else { return false }
-            return true
-        }
         let awake = CpProcessAwake(reason: "Lock command")
-        let task = await CpCommandHandoff.start { onSent in
-            await run(store: store, scope: scope, operation: operation, client: client, config: config,
-                      isCurrent: isCurrent, onSent: onSent)
+        // Write the pending step, hand the step (its live read, its one call, its wait) to its
+        // own task, return. A lock's call blocks until the lock has acted, so it must never sit
+        // between the tap and the ring. A second tap while the first runs is refused (one send).
+        let begun = try widgetStepPerform(begin: { () throws -> (HaStoreSnapshot, AlarmOperation, HaConfig)? in
+            guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
+                    entityID: entityID, action: action, jammedRetry: jammedRetry), let config = started.config,
+                  let operation = started.alarmOperation else { return nil }
+            StepTiming.mark("pending.written", operation.id)
+            return (started, operation, config)
+        }, step: { begun in
+            let (started, operation, config) = begun
+            let isCurrent: @Sendable () -> Bool = {
+                guard let current = HaConfigStore.context(), current.scope == scope,
+                      current.alarmRevision == started.alarmRevision, haSameConnection(current.config, config),
+                      current.config?.lockId == config.lockId,
+                      let active = current.alarmOperation, active.id == operation.id, active.pending,
+                      Date().timeIntervalSince(active.startedAt) <= 90 else { return false }
+                return true
+            }
+            await run(store: store, scope: scope, operation: operation, client: HaClient(config), config: config,
+                      isCurrent: isCurrent)
             awake.end()
-        }
-        awake.onExpiry { task.cancel() }
+        }, handedOff: { task in awake.onExpiry { task.cancel() } })
+        guard let begun else { awake.end(); return }
+        StepTiming.mark("intent.return", begun.1.id)
     }
 
     private static func run(store: HaStateStore, scope: String, operation: AlarmOperation, client: HaClient,
-                            config: HaConfig, isCurrent: @escaping @Sendable () -> Bool,
-                            onSent: @escaping @Sendable () async -> Void) async {
+                            config: HaConfig, isCurrent: @escaping @Sendable () -> Bool) async {
         let id = operation.id, entityID = operation.entityID
         let seen = StepStateSeen()
         let result: LockStepResult
@@ -95,14 +101,11 @@ enum LockStepRuntime {
                 send: { command in
                     // Final origin check before this sole service call; never resolves a new selection.
                     guard isCurrent() else { throw HaError("Configuration changed · Refresh to check") }
-                    // HA's lock call blocks until the lock acts (2 s on the demo, p50 4.6 s on the
-                    // owner's): the ring draws once the call is on its way, not at its reply.
-                    try await widgetSendMarkingEarly({
-                        try await client.callService(domain: command.domain, service: command.service,
-                            entityId: command.entityID, isAuthorized: isCurrent)
-                    }, mark: onSent)
+                    StepTiming.mark("ha.call", id)
+                    try await client.callService(domain: command.domain, service: command.service,
+                        entityId: command.entityID, isAuthorized: isCurrent)
                 },
-                sent: onSent,
+                sent: { StepTiming.mark("ha.answered", id) },
                 observe: { reading in
                     _ = try store.observeAlarmOperation(expectedScope: scope, operationID: id, reading: reading)
                     // A new state from HA (locking, jammed) redraws the step, so its deadline entry

@@ -415,6 +415,7 @@ struct AlarmProvider: TimelineProvider {
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<AlarmEntry>) -> Void) {
         nonisolated(unsafe) let completion = completion
+        StepTiming.mark("provider.start")
         Task {
             let entry = await Self.fetch()
             #if DEBUG
@@ -429,6 +430,8 @@ struct AlarmProvider: TimelineProvider {
             let entries = progress.entries.map { AlarmEntry(date: $0.0, snap: $0.1) }
             let interval = entry.snap.garage?.pending == true ? Self.pendingGarageRefreshInterval : Self.refreshInterval
             let next = progress.reloadAt ?? Date().addingTimeInterval(interval)
+            StepTiming.mark(entry.snap.lockProgress != nil || entry.snap.garage?.progress != nil
+                            ? "provider.done.step" : "provider.done")
             completion(Timeline(entries: entries, policy: .after(next)))
         }
     }

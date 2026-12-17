@@ -245,3 +245,49 @@ struct GarageCloseWindowTests {
         #expect(row?.held?.key == .tryAgain)
     }
 }
+
+/// The intent's order (tap → ring budget, 0.5 s): the pending step is written, then the intent
+/// returns; Home Assistant's call runs after, in its own task, and the return never awaits it.
+@Suite("Widget step intent: return never awaits the Home Assistant call")
+struct WidgetStepIntentOrderTests {
+    private actor Order {
+        var events: [String] = []
+        func add(_ event: String) { events.append(event) }
+    }
+
+    @Test("Pending written, intent returned, then the call; a call that never answers can't hold the return")
+    func returnBeforeTheCall() async throws {
+        let order = Order()
+        let ha = ProgressFakeHa(entityID: "lock.front_door", initial: "unlocked")
+        let released = AsyncStream<Void>.makeStream()
+        let pending = SafetyAlertCount()
+        let begun: String? = widgetStepPerform(begin: { pending.bump(); return "op-1" }, step: { _ in
+            await order.add("call started")
+            // A lock call that blocks until the lock acts; here until the test lets it go.
+            for await _ in released.stream { break }
+            try? ha.send("lock")
+            await order.add("call returned")
+        })
+        await order.add("intent returned")
+        #expect(begun == "op-1")
+        #expect(pending.value == 1)
+        #expect(ha.sends.isEmpty)
+        released.continuation.yield()
+        for _ in 0..<200 where await order.events.count < 3 { try await Task.sleep(for: .milliseconds(5)) }
+        let events = await order.events
+        // The intent returned while the call was still in flight (it was held until after the return).
+        let returned = try #require(events.firstIndex(of: "intent returned"))
+        let answered = try #require(events.firstIndex(of: "call returned"))
+        #expect(returned < answered)
+        #expect(ha.sends == ["lock"])
+    }
+
+    @Test("A refused begin (duplicate tap, stale card) runs no step and sends nothing")
+    func refusedBeginSendsNothing() async throws {
+        let ha = ProgressFakeHa(entityID: "cover.garage", initial: "closed")
+        let begun: String? = widgetStepPerform(begin: { nil }, step: { _ in try? ha.send("open_cover") })
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(begun == nil)
+        #expect(ha.sends.isEmpty)
+    }
+}

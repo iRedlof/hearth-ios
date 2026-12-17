@@ -98,15 +98,15 @@ enum DoorActionRuntime {
         await MainActor.run { RefreshSignal.shared.bump() }
     }
 
-    /// Starts the garage's step and returns once Home Assistant has the command (its service call
-    /// returned), at the latest `CpCommandHandoff.bound`. WidgetKit draws nothing while an intent
-    /// runs, and its completion reload is the one that is free: so the intent returns at the send,
-    /// and that reload draws the ring and "Opening garage…" at once. The step's own wait then runs
-    /// on in this process (an expiring activity) to HA's answer, which it settles with one reload.
-    /// If iOS takes the time back first, the step stays pending: its timeline's deadline entry
-    /// draws no answer, and the next reload's read-only check (`AlarmLiveSnapshot`) settles it.
+    /// Starts the garage's step and returns as soon as its pending state is written
+    /// (`widgetStepPerform`). WidgetKit draws nothing while an intent runs, and its completion
+    /// reload is the free one, so that reload draws the ring and "Opening garage…" at once. The
+    /// step itself (the live read, the one call, the wait) runs on in this process (an expiring
+    /// activity) to HA's answer, which it settles with one reload. If iOS takes the time back
+    /// first, the step stays pending: its deadline entry and the next read settle it.
     static func perform(scope: String, revision: String, entityID: String, action: String,
                         replacingOperation: String = "") async throws {
+        StepTiming.mark("intent.start")
         guard !scope.isEmpty, !revision.isEmpty, !entityID.isEmpty,
               let store = HaConfigStore.store else { return }
         // The Alarm card's garage is the only door a widget shows a control for. The store's own
@@ -114,10 +114,23 @@ enum DoorActionRuntime {
         // read and theirs rotates the revision this tap carries.
         guard garageCommandTarget(HaConfigStore.context()?.config, entityID: entityID) else { return }
         _ = try store.expireDoorOperation()
-        guard let started = try store.beginDoorOperation(expectedScope: scope, expectedRevision: revision,
-                entityID: entityID, action: action,
-                replacingID: replacingOperation.isEmpty ? nil : replacingOperation), let config = started.config,
-              let operation = started.doorOperation else {
+        let awake = CpProcessAwake(reason: "Garage command")
+        // Write the pending step, hand the step (its live read, its one call, its wait) to its
+        // own task, return: no Home Assistant round trip sits between the tap and the ring.
+        let begun = try widgetStepPerform(begin: { () throws -> (HaConfig, DoorOperation)? in
+            guard let started = try store.beginDoorOperation(expectedScope: scope, expectedRevision: revision,
+                    entityID: entityID, action: action,
+                    replacingID: replacingOperation.isEmpty ? nil : replacingOperation),
+                  let config = started.config, let operation = started.doorOperation else { return nil }
+            StepTiming.mark("pending.written", operation.id)
+            return (config, operation)
+        }, step: { begun in
+            await run(store: store, scope: scope, operation: begun.1, config: begun.0, entityID: entityID,
+                      action: action, ownedStop: action == DoorAction.stop.rawValue && !replacingOperation.isEmpty)
+            awake.end()
+        }, handedOff: { task in awake.onExpiry { task.cancel() } })
+        guard let begun else {
+            awake.end()
             // A tap while this garage's own command runs (KEEP): it sends nothing, and the row
             // says so ("Still moving · wait"), drawn by this intent's own completion reload.
             if action != DoorAction.stop.rawValue {
@@ -125,6 +138,18 @@ enum DoorActionRuntime {
             }
             return
         }
+        StepTiming.mark("intent.return", begun.1.id)
+    }
+
+    /// The held operation is still this one (no newer garage command took over).
+    private static func stillOurs(_ id: String, scope: String) -> Bool {
+        guard let current = HaConfigStore.context(), current.scope == scope else { return false }
+        return current.doorOperation?.id == id
+    }
+
+    private static func run(store: HaStateStore, scope: String, operation: DoorOperation, config: HaConfig,
+                            entityID: String, action: String, ownedStop: Bool) async {
+        let id = operation.id
         let client = HaClient(config)
         let isCurrent: @Sendable () -> Bool = {
             guard let current = HaConfigStore.context(), current.scope == scope,
@@ -134,27 +159,6 @@ enum DoorActionRuntime {
             let age = Date().timeIntervalSince(active.startedAt)
             return age >= 0 && age <= 90
         }
-        let awake = CpProcessAwake(reason: "Garage command")
-        let task = await CpCommandHandoff.start { onSent in
-            await run(store: store, scope: scope, operation: operation, client: client, entityID: entityID,
-                      action: action, ownedStop: action == DoorAction.stop.rawValue && !replacingOperation.isEmpty,
-                      isCurrent: isCurrent, onSent: onSent)
-            awake.end()
-        }
-        awake.onExpiry { task.cancel() }
-    }
-
-    /// The held operation is still this one (no newer garage command took over).
-    private static func stillOurs(_ id: String, scope: String) -> Bool {
-        guard let current = HaConfigStore.context(), current.scope == scope else { return false }
-        return current.doorOperation?.id == id
-    }
-
-    private static func run(store: HaStateStore, scope: String, operation: DoorOperation, client: HaClient,
-                            entityID: String, action: String, ownedStop: Bool,
-                            isCurrent: @escaping @Sendable () -> Bool,
-                            onSent: @escaping @Sendable () async -> Void) async {
-        let id = operation.id
         let seen = StepStateSeen()
         let result: GarageStepResult
         do {
@@ -167,14 +171,12 @@ enum DoorActionRuntime {
                 },
                 send: { command in
                     guard isCurrent() else { throw HaError("Configuration changed · Refresh to check") }
-                    // HA's reply can wait for the door; the ring draws once the call is on its way.
-                    try await widgetSendMarkingEarly({
-                        try await client.callService(domain: command.domain, service: command.service,
-                            entityId: command.entityID, isAuthorized: isCurrent,
-                            serviceGate: store.doorServiceGate(entityID: command.entityID))
-                    }, mark: onSent)
+                    StepTiming.mark("ha.call", id)
+                    try await client.callService(domain: command.domain, service: command.service,
+                        entityId: command.entityID, isAuthorized: isCurrent,
+                        serviceGate: store.doorServiceGate(entityID: command.entityID))
                 },
-                sent: onSent,
+                sent: { StepTiming.mark("ha.answered", id) },
                 observe: { reading in
                     _ = try store.observeDoorOperation(expectedScope: scope, operationID: id, reading: reading)
                     // A new state from HA redraws the step (its deadline entry is drawn from it).
