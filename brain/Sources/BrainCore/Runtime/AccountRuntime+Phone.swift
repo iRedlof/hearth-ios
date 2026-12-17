@@ -108,15 +108,47 @@ extension AccountRuntime {
         return nil
     }
 
-    /// The live session's numbers, at their own pace (`PacedRead`).
+    /// The live session's numbers, at their own pace (`PacedRead`): every 2.5 min during a run
+    /// (`LiveReadPolicy.chargingDetailEvery`), every 5 min without one, and with an owner's refresh
+    /// (`refreshingRun`). A first reading of the session reads them at once (a new key is due).
+    /// A 401 mid-run signs in again at once when it may (`signInAgainMidCharge`), and the numbers
+    /// are read once more on the new session.
     private func chargingReply(_ sessionId: Int64, at now: Date) async -> (sessionId: Int64, json: String)? {
-        guard phone.charging.due(sessionId, at: now) else {
-            return phone.charging.kept(sessionId).map { (sessionId, $0) }
+        let due = refreshingRun
+            ? phone.charging.dueEarly(sessionId, at: now, gap: LiveReadPolicy.refreshGap)
+            : phone.charging.due(sessionId, at: now)
+        guard due else { return phone.charging.kept(sessionId).map { (sessionId, $0) } }
+        let read = CpRead.chargingDetail(sessionId: sessionId)
+        let refusedBefore = refusedThisSession(.driver)
+        var reply = await sideRead(read)
+        // Only a 401 this read got, never a skip of a session refused before (that would sign in
+        // again for every read of a host that refuses every session).
+        if case .failed = reply, runRecord != nil, !refusedBefore, refusedThisSession(.driver),
+           await signInAgainMidCharge(after: read) {
+            reply = await sideRead(read)
         }
-        let reply = await sideRead(.chargingDetail(sessionId: sessionId))
-        phone.charging = phone.charging.after(reply, for: sessionId, at: now)
-        if case .ok(let body) = reply { return (sessionId, body) }
-        return nil
+        let pace = runRecord == nil ? ReadPolicy.mapEvery : LiveReadPolicy.chargingDetailEvery
+        phone.charging = phone.charging.after(reply, for: sessionId, at: now, pace: pace)
+        guard case .ok(let body) = reply else { return nil }
+        await log.info("Charging detail: \(Self.chargingNumbers(body))")
+        return (sessionId, body)
+    }
+
+    /// Whether `host`'s side read was refused (401) on the session in use now.
+    private func refusedThisSession(_ host: CpHost) -> Bool {
+        guard let refusal = phone.refused[host] else { return false }
+        return refusal.sessionStart == signInState?.machine.sessionStartedAt
+    }
+
+    /// The session's numbers for the log (kW, kWh, minutes; no names), so a slow charging card can be
+    /// told apart from numbers ChargePoint did not move.
+    static func chargingNumbers(_ body: String) -> String {
+        guard let charging = cpChargingFrom(body) else { return "no numbers in the reply" }
+        func number(_ value: Double?, _ unit: String) -> String {
+            value.map { String(format: "%.2f \(unit)", $0) } ?? "— \(unit)"
+        }
+        let minutes = charging.minutes.map { "\($0) min" } ?? "— min"
+        return "\(number(charging.powerKw, "kW")) · \(number(charging.energyKwh, "kWh")) · \(minutes)"
     }
 
     /// One side read (portal or driver host). A 401 never lapses the session and never signs in:

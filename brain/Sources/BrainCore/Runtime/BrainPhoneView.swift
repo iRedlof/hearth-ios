@@ -81,8 +81,9 @@ enum SideReply<Value: Sendable>: Sendable {
     case failed
 }
 
-/// One side read's pace, whatever the map's: every attempt is timed, and the next one waits the
-/// full `ReadPolicy.mapEvery` after it, success or failure; after DataDome blocks, the wait grows
+/// One side read's pace, whatever the map's: every attempt is timed, and the next one waits its
+/// pace after it (`ReadPolicy.mapEvery`; a run's session numbers, `LiveReadPolicy.chargingDetailEvery`),
+/// success or failure; after DataDome blocks, the wait grows
 /// as the map's does (`ReadPolicy.mapBackoff`: 10, 20, 40, then 60 min). A good reply is kept
 /// for its key (the session, the site) until the read is due again; a failed one keeps nothing
 /// (`kept`). The last good reply and when it was read stay for the key across failed reads
@@ -117,14 +118,24 @@ struct PacedRead<Key: Sendable & Equatable, Value: Sendable>: Sendable {
         return now.timeIntervalSince(attemptedAt) >= wait
     }
 
+    /// Whether a read for `key` may go at `now` ahead of its pace (the owner asked for it): never
+    /// during a block's back-off, nor within `gap` of the last attempt for the key.
+    func dueEarly(_ key: Key, at now: Date, gap: TimeInterval) -> Bool {
+        guard let attemptedAt else { return true }
+        if blocks > 0, now < attemptedAt || now.timeIntervalSince(attemptedAt) < wait { return false }
+        guard self.key == key, now >= attemptedAt else { return true }
+        return now.timeIntervalSince(attemptedAt) >= min(gap, wait)
+    }
+
     /// The kept good reply for `key`, while its read is not due.
     func kept(_ key: Key) -> Value? { self.key == key ? value : nil }
 
-    /// After an attempt for `key` at `now`.
-    func after(_ reply: SideReply<Value>, for key: Key, at now: Date) -> PacedRead {
+    /// After an attempt for `key` at `now`; the next one waits `pace` (a block, its back-off).
+    func after(_ reply: SideReply<Value>, for key: Key, at now: Date,
+               pace: TimeInterval = ReadPolicy.mapEvery) -> PacedRead {
         let sameKey = self.key == key
         // The block ladder survives a key change and a failure (a timeout); only a good reply resets it.
-        var next = PacedRead(key: key, value: nil, attemptedAt: now, wait: ReadPolicy.mapEvery, blocks: blocks,
+        var next = PacedRead(key: key, value: nil, attemptedAt: now, wait: pace, blocks: blocks,
                              good: sameKey ? good : nil, goodAt: sameKey ? goodAt : nil)
         switch reply {
         case .ok(let value):

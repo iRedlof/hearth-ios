@@ -517,6 +517,7 @@ extension AccountRuntime {
     private func reReadAfterAction() async -> ReReadResult {
         guard session.isLive, !Task.isCancelled else { return .failed }
         let readAt = clock.now()
+        lastMapReadAt = readAt
         let outcome = await read(.userStatus)
         schedule = schedule?.afterMap(at: readAt)
         if outcome == .unauthorized {

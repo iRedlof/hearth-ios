@@ -111,23 +111,24 @@ import Testing
 
     // MARK: - A side read that fails
 
-    /// A failed charging-detail read waits the full map period before it is tried again, however
-    /// fast the run reads the map (it is never retried every 30 s or 5 s).
-    @Test func aFailedChargingReadWaitsAMapPeriod() async throws {
+    /// A failed charging-detail read waits its full pace before it is tried again, however fast the
+    /// run reads the map (never every 30 s or 5 s): 2.5 min during a run (0.3.15,
+    /// `LiveReadPolicy.chargingDetailEvery`), and a DataDome block backs it off for longer.
+    @Test func aFailedChargingReadWaitsItsPace() async throws {
         let phase = try S.phase("charging")
         let stub = S.stub(phase)
         stub.setDefault(.chargingDetail, .http(403, body: "{}"))
         let h = try await S.prepare(phase, stub: stub) // reads at t0 and t0 + 5 min
         defer { h.cleanup() }
         #expect(stub.count(.chargingDetail) == 2)
-        await h.runFor(4 * 60)
-        #expect(stub.count(.userStatus) > 6, "the run's fast reads")
-        #expect(stub.count(.chargingDetail) == 2, "no retry within the map period")
-        await h.runFor(90)
+        await h.runFor(2 * 60)
+        #expect(stub.count(.userStatus) > 3, "the run's fast reads")
+        #expect(stub.count(.chargingDetail) == 2, "no retry within the pace")
+        await h.runFor(60)
         #expect(stub.count(.chargingDetail) == 3)
         // Blocked by DataDome: a longer back-off (ReadPolicy.mapBackoff).
         stub.setDefault(.chargingDetail, .http(403, body: StubBodies.dataDomeBlock))
-        await h.runFor(5 * 60)
+        await h.runFor(3 * 60)
         #expect(stub.count(.chargingDetail) == 4)
         await h.runFor(5 * 60)
         #expect(stub.count(.chargingDetail) == 4, "backing off after the block")

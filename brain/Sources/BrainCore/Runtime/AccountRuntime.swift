@@ -109,6 +109,17 @@ public actor AccountRuntime {
     var stopAckLimit: TimeInterval = StopAck.limit
     /// When the brain last had a good ChargePoint reading (the map or account host answered).
     var lastReadAt: Date?
+    /// When the map was last read (the loop's, a re-read's or a refresh's attempt): an owner's
+    /// refresh this recent answers from it (`LiveReadPolicy.refreshGap`).
+    var lastMapReadAt: Date?
+    /// An owner's refresh is reading the run: the session's numbers are read with it, ahead of
+    /// their pace (`PacedRead.dueEarly`).
+    var refreshingRun = false
+    /// A phone's refresh read the run: the loop's next step pushes its Live Activity with a new
+    /// brain time, and the widgets at once when their moment changed.
+    var refreshPushOwed = false
+    /// The session a mid-charge 401 last signed in again for (by its start): once per session.
+    var midChargeSignInFor: Date?
     /// When each client last read the snapshot (`GET /v1/snapshot?client=`), in memory only.
     var clientReads: [SnapshotClient: Date] = [:]
     /// The owner's settings (settings.json). The defaults, so watch-only, until boot loads them.
@@ -342,8 +353,10 @@ public actor AccountRuntime {
         }
         if !Task.isCancelled { await enforceSandboxLimits() }
         if !Task.isCancelled { await alertMoveByIfDue() }
-        if !Task.isCancelled { await pushRunState() }
-        if !Task.isCancelled { await pushWidgetsIfChanged() }
+        let refreshed = refreshPushOwed
+        refreshPushOwed = false
+        if !Task.isCancelled { await pushRunState(force: refreshed) }
+        if !Task.isCancelled { await pushWidgetsIfChanged(urgent: refreshed) }
         await CpLane.working(loopLane(at: clock.now())) {
             if !Task.isCancelled { await readAccountIfDue() }
             if !Task.isCancelled { await reviveLostSession() }

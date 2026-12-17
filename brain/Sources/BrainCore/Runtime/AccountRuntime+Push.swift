@@ -119,9 +119,11 @@ extension AccountRuntime {
             else { break }
             carried = alert
             // Priority 10 for anything the owner sees change (the place in line, Auto, a snooze
-            // left, a phase); 5 only when the "Checked" time alone moved, which can wait for the
-            // device (Apple: mix 5 and 10; Info.plist asks for the frequent-updates budget).
-            let urgent = alert || newToken || force || !onlyCheckedDiffers(content)
+            // left, a phase); 5 when only the "Checked" time moved, or only a live session's
+            // numbers (every 2.5 min while charging, 0.3.15), which can wait for the device and
+            // leave the budget to the changes that matter (Apple: mix 5 and 10; Info.plist asks for
+            // the frequent-updates budget).
+            let urgent = alert || newToken || force || !(onlyCheckedDiffers(content) || onlyNumbersDiffer(content))
             await send(.liveUpdate(content, alert: alert ? pending : nil, urgent: urgent), to: device, showing: content,
                  at: now)
         case .end(let final):
@@ -340,6 +342,17 @@ extension AccountRuntime {
     private func onlyCheckedChanged(_ content: CpLiveContent, at now: Date) -> Bool {
         let recent = pushTrack.shownAt.map { now.timeIntervalSince($0) < PushPolicy.refreshAfter } ?? false
         return onlyCheckedDiffers(content) && recent
+    }
+
+    /// Charging before and now, and only the session's numbers (kWh, the session's speed line, not its slowdown) and
+    /// the "Checked" time differ from what was pushed.
+    private func onlyNumbersDiffer(_ content: CpLiveContent) -> Bool {
+        guard var shown = pushTrack.shown, shown.phase == .charging, content.phase == .charging else { return false }
+        shown.checkedAt = content.checkedAt
+        shown.kwh = content.kwh
+        // A slowdown turning on or off is no mere number: it stays urgent.
+        if shown.portNote?.slowed == content.portNote?.slowed { shown.portNote = content.portNote }
+        return shown.showsSame(as: content)
     }
 
     /// What the owner sees is what was pushed, apart from the "Checked" time (and the brain time).
