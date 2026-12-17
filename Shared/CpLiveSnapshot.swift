@@ -23,7 +23,9 @@ enum CpLiveSnapshot {
             if CommuteStore.enabled, brain.failure == nil { await startCommuteOnBrain(brain, now: nowParam ?? Date()) }
             return (snapshot: CpBrainViewCache.card(brain), storeFailed: false, brain: Optional(brain))
         }, phone: {
-            let (snapshot, storeFailed) = await read(now: nowParam, advanceAuto: advanceAuto)
+            // The phone's Auto acts only on a kept verdict that says the phone runs ChargePoint:
+            // never for an account the brain may own (no verdict yet, a probe backing off).
+            let (snapshot, storeFailed) = await read(now: nowParam, advanceAuto: advanceAuto && CpBrainModeCache.phoneMayRunAuto)
             return (snapshot: snapshot, storeFailed: storeFailed, brain: CpBrainReadResult?.none)
         }).value
         await CpLiveActivityController.syncFromStore()

@@ -620,7 +620,10 @@ struct CpProvider: TimelineProvider {
             let (snap, unread) = await CpProvider.fetchReporting()
             let entries = [CpEntry(date: .now, snap: snap)] + CpProvider.laterEntries()
             // A card that could not be read is read again soon, not at the idle pace (QA-09).
-            let reload = unread ? CpBrainModeResolve.reloadAfterFailure(now: .now) : CpProvider.nextReload()
+            let reload = unread
+                ? CpBrainModeResolve.reloadAfterFailure(now: .now, backoff: CpBrainModeCache.currentProbeBackoff,
+                                                        nextReload: CpProvider.nextReload())
+                : CpProvider.nextReload()
             completion(Timeline(entries: entries, policy: .after(reload)))
         }
     }

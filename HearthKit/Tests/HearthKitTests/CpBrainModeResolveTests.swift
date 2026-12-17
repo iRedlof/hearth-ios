@@ -109,7 +109,8 @@ import Testing
         // Another account (a new sign-in): its own first probe at once, and its answer clears it.
         let other = await CpBrainModeResolve.runsChargePoint(cached: nil, canProbe: true, scope: "scope-other", now: Self.now,
                                                              backoff: kept.value, keepBackoff: { kept.set($0) },
-                                                             probe: { probes.note(); return Self.verdict(.on) })
+                                                             probe: { probes.note()
+                                                                 return CpBrainVerdict(scope: "scope-other", mode: .on, checkedAt: Self.now) })
         #expect(other)
         #expect(probes.made == 1)
         #expect(kept.value == nil)
@@ -130,10 +131,58 @@ import Testing
         func set(_ next: Value) { lock.withLock { stored = next } }
     }
 
-    /// The widget's next reload after a card it could not read comes soon, not at the idle pace.
-    @Test func anUnreadCardIsReadAgainWithinAMinute() {
-        let next = CpBrainModeResolve.reloadAfterFailure(now: Self.now)
-        #expect(next.timeIntervalSince(Self.now) == CpBrainModeResolve.failedCardRetry)
-        #expect(CpBrainModeResolve.failedCardRetry <= 60)
+    /// Review: a refresh joined mid-flight for account A (`CpBrainModeRefreshGate`) can return A's
+    /// verdict while B is signed in. A verdict for another account is no answer for this one.
+    @Test func aVerdictForAnotherAccountIsNoAnswer() async {
+        let kept = Box<CpBrainModeProbeBackoff?>(nil)
+        let runs = await CpBrainModeResolve.runsChargePoint(cached: nil, canProbe: true, scope: "scope-B", now: Self.now,
+                                                            backoff: nil, keepBackoff: { kept.set($0) },
+                                                            probe: { CpBrainVerdict(scope: "scope-A", mode: .on, checkedAt: Self.now) })
+        #expect(!runs, "A's verdict never puts B in brain mode")
+        #expect(kept.value?.scope == "scope-B", "B backs off as for no answer")
+    }
+
+    /// The widget's next reload after a card it could not read: 60 s, or the backoff's end if later;
+    /// after 3 failed probes in a row, its usual pace (it does not keep waking for an absent brain).
+    @Test func anUnreadCardIsReadAgainAtTheLaterOfAMinuteAndTheBackoff() {
+        let paced = Self.now.addingTimeInterval(900)
+        #expect(CpBrainModeResolve.reloadAfterFailure(now: Self.now, backoff: nil, nextReload: paced)
+                == Self.now.addingTimeInterval(CpBrainModeResolve.failedCardRetry))
+        let one = CpBrainModeProbeBackoff(scope: "s", failures: 1, retryAt: Self.now.addingTimeInterval(45))
+        #expect(CpBrainModeResolve.reloadAfterFailure(now: Self.now, backoff: one, nextReload: paced)
+                == Self.now.addingTimeInterval(60))
+        let two = CpBrainModeProbeBackoff(scope: "s", failures: 2, retryAt: Self.now.addingTimeInterval(120))
+        #expect(CpBrainModeResolve.reloadAfterFailure(now: Self.now, backoff: two, nextReload: paced)
+                == Self.now.addingTimeInterval(120))
+        let three = CpBrainModeProbeBackoff(scope: "s", failures: 3, retryAt: Self.now.addingTimeInterval(300))
+        #expect(CpBrainModeResolve.reloadAfterFailure(now: Self.now, backoff: three, nextReload: paced) == paced)
+        #expect(CpBrainModeResolve.failedCardRetry == 60)
+    }
+
+    /// The app and the widget both write the backoff: a write never lowers what the other kept.
+    @Test func backoffWritesMergeMonotonically() {
+        let higher = CpBrainModeProbeBackoff(scope: "s", failures: 3, retryAt: Self.now.addingTimeInterval(300))
+        let lower = CpBrainModeProbeBackoff(scope: "s", failures: 1, retryAt: Self.now.addingTimeInterval(60))
+        #expect(CpBrainModeProbeBackoff.merged(stored: higher, incoming: lower) == higher)
+        #expect(CpBrainModeProbeBackoff.merged(stored: lower, incoming: higher) == higher)
+        let mixed = CpBrainModeProbeBackoff(scope: "s", failures: 2, retryAt: Self.now.addingTimeInterval(400))
+        #expect(CpBrainModeProbeBackoff.merged(stored: higher, incoming: mixed)
+                == CpBrainModeProbeBackoff(scope: "s", failures: 3, retryAt: Self.now.addingTimeInterval(400)))
+        #expect(CpBrainModeProbeBackoff.merged(stored: higher, incoming: nil) == nil, "an answer clears it")
+        let other = CpBrainModeProbeBackoff(scope: "t", failures: 1, retryAt: Self.now)
+        #expect(CpBrainModeProbeBackoff.merged(stored: higher, incoming: other) == other, "another account starts over")
+    }
+
+    /// Review (safety): with no kept verdict (a backoff holding, a new sign-in) the read falls to
+    /// the phone's path with Auto. The phone's Auto may act only when a kept verdict says the phone
+    /// runs ChargePoint (or there is no Home Assistant, so no brain): never for an account the brain
+    /// may own, so the phone and the brain never both act.
+    @Test func thePhonesAutoRunsOnlyOnAKeptPhoneVerdict() {
+        #expect(!CpBrainModeResolve.phoneMayRunAuto(verdict: nil, haConfigured: true), "unknown: no phone Auto")
+        #expect(!CpBrainModeResolve.phoneMayRunAuto(verdict: Self.verdict(.on), haConfigured: true))
+        #expect(!CpBrainModeResolve.phoneMayRunAuto(verdict: Self.verdict(.unreachable), haConfigured: true))
+        #expect(!CpBrainModeResolve.phoneMayRunAuto(verdict: Self.verdict(.notAllowed), haConfigured: true))
+        #expect(CpBrainModeResolve.phoneMayRunAuto(verdict: Self.verdict(.off), haConfigured: true))
+        #expect(CpBrainModeResolve.phoneMayRunAuto(verdict: nil, haConfigured: false), "no Home Assistant: no brain")
     }
 }

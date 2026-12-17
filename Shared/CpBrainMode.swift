@@ -110,11 +110,26 @@ enum CpBrainModeCache {
         }
         set {
             let defaults = UserDefaults(suiteName: HaConfigStore.appGroup)
-            guard let newValue else { return defaults?.removeObject(forKey: backoffKey) ?? () }
-            do { defaults?.set(try JSONEncoder().encode(newValue), forKey: backoffKey) } catch {
+            // The app and the widget both write: never lower what the other kept.
+            guard let merged = CpBrainModeProbeBackoff.merged(stored: probeBackoff, incoming: newValue) else {
+                return defaults?.removeObject(forKey: backoffKey) ?? ()
+            }
+            do { defaults?.set(try JSONEncoder().encode(merged), forKey: backoffKey) } catch {
                 logger.error("brain probe backoff not kept: \(error.localizedDescription, privacy: .public)")
             }
         }
+    }
+
+    /// The probe backoff in force, for the widget's reload after an unread card.
+    static var currentProbeBackoff: CpBrainModeProbeBackoff? { probeBackoff }
+
+    /// Whether the phone's own Auto may act now (`CpBrainModeResolve.phoneMayRunAuto`).
+    static var phoneMayRunAuto: Bool {
+        #if DEBUG
+        // The DEBUG harnesses' made-up accounts and Home Assistant: their Auto is the phone's.
+        if !canProbe, HaConfigStore.context()?.config != nil { return true }
+        #endif
+        return CpBrainModeResolve.phoneMayRunAuto(verdict: current(), haConfigured: HaConfigStore.context()?.config != nil)
     }
 
     /// A real Home Assistant is signed in; the DEBUG harnesses' made-up one is never asked.

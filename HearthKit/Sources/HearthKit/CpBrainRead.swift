@@ -309,7 +309,8 @@ public enum CpBrainModeResolve {
                                        probe: () async -> CpBrainVerdict?) async -> Bool {
         if let cached { return cached.runsChargePoint }
         guard canProbe, !(backoff?.holds(scope: scope, now: now) ?? false) else { return false }
-        guard let verdict = await probe() else {
+        // A refresh joined in flight may answer for the account signed in before: no answer here.
+        guard let verdict = await probe(), verdict.scope == scope else {
             keepBackoff(CpBrainModeProbeBackoff.after(backoff, scope: scope, now: now))
             return false
         }
@@ -317,7 +318,23 @@ public enum CpBrainModeResolve {
         return verdict.runsChargePoint
     }
 
-    public static func reloadAfterFailure(now: Date) -> Date { now.addingTimeInterval(failedCardRetry) }
+    /// After this many failed probes in a row the widget goes back to its usual pace.
+    public static let failedProbesBeforeIdlePace = 3
+
+    /// The widget's next reload after a card it could not read: 60 s, or the backoff's end if later;
+    /// from the third failed probe in a row, `nextReload` (its usual pace).
+    public static func reloadAfterFailure(now: Date, backoff: CpBrainModeProbeBackoff?, nextReload: Date) -> Date {
+        if let backoff, backoff.failures >= failedProbesBeforeIdlePace { return nextReload }
+        return max(now.addingTimeInterval(failedCardRetry), backoff?.retryAt ?? now)
+    }
+
+    /// Whether the phone's own Auto may act on this read: only when a kept verdict says the phone
+    /// runs ChargePoint, or there is no Home Assistant (so no brain). With no verdict (a new sign-in,
+    /// a backoff holding) the brain may own the account, and both would act.
+    public static func phoneMayRunAuto(verdict: CpBrainVerdict?, haConfigured: Bool) -> Bool {
+        guard haConfigured else { return true }
+        return verdict?.runsChargePoint == false
+    }
 }
 
 /// A probe for an account with no verdict that Home Assistant did not answer (review of QA-09):
@@ -338,6 +355,15 @@ public struct CpBrainModeProbeBackoff: Codable, Sendable, Equatable {
         let failures = (previous?.scope == scope ? previous?.failures ?? 0 : 0) + 1
         return CpBrainModeProbeBackoff(scope: scope, failures: failures,
                                        retryAt: now.addingTimeInterval(steps[min(failures, steps.count) - 1]))
+    }
+
+    /// What to keep when `incoming` is written over `stored` (the app and the widget both write):
+    /// for the same account never less than either holds; an answer (nil) clears it.
+    public static func merged(stored: CpBrainModeProbeBackoff?, incoming: CpBrainModeProbeBackoff?) -> CpBrainModeProbeBackoff? {
+        guard let incoming else { return nil }
+        guard let stored, stored.scope == incoming.scope else { return incoming }
+        return CpBrainModeProbeBackoff(scope: incoming.scope, failures: max(stored.failures, incoming.failures),
+                                       retryAt: max(stored.retryAt, incoming.retryAt))
     }
 
     /// No probe for `scope` yet (a clock set far back asks again).
