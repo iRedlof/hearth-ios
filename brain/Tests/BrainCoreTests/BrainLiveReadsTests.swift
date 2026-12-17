@@ -74,7 +74,7 @@ import Testing
 
     /// Production's cadence at a charger (30 s; 10 s, never faster, only in the last 2 min before
     /// the deadline, 0.3.23) over a whole 30-min hold: the plug-in is seen within one read, never at
-    /// the next 5-min read. The first hold read is the in-line one after the join's (60 s).
+    /// the next 5-min read. The first hold read is the run's in-line one after the join's (30 s, 0.3.25).
     @Test func aHoldIsReadEveryThirtySecondsThenTenNearItsDeadline() async throws {
         let h = try await BrainRunPushTests.phoneRun(runCadence: .production)
         defer { h.cleanup() }
@@ -83,10 +83,10 @@ import Testing
         h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.held(now: start, secondsLeft: 1800)))
         await h.runFor(1800)
         let reads = times.times(.userStatus).map { Int($0.timeIntervalSince(start)) }
-        #expect(reads.filter { $0 < 1680 } == Array(stride(from: 60, to: 1680, by: 30)), "\(reads)")
+        #expect(reads.filter { $0 < 1680 } == Array(stride(from: 30, to: 1680, by: 30)), "\(reads)")
         #expect(reads.filter { $0 >= 1680 } == Array(stride(from: 1680, to: 1800, by: 10)), "\(reads)")
-        // The worst case: 54 + 12 user_status reads in a 30-min hold.
-        #expect(reads.count == 66)
+        // The worst case: 55 + 12 user_status reads in a 30-min hold.
+        #expect(reads.count == 67)
         #expect(times.times(.stations).isEmpty, "a hold reads no plug counts")
     }
 

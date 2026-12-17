@@ -455,15 +455,15 @@ extension AccountRuntime {
     func planRunReads(readAt now: Date) {
         let identity = auto.lastIdentity
         planRunReads(readAt: now, tracking: identity.map(Self.hasWaitlist) ?? true,
-                     waiting: identity.map(QueueReadPolicy.waitsInLine) ?? true,
+                     snoozed: identity?.phase == "PASS",
                      deadline: identity.flatMap(QueueReadPolicy.fastReadDeadline))
     }
 
-    /// `waiting` (0.3.23): waiting in line, read at the in-line floor; false while held at a
-    /// charger or charging. A read that failed counts as waiting (the slower rate).
-    private func planRunReads(readAt now: Date, tracking: Bool, waiting: Bool = true, deadline: Date?) {
+    /// A run reads at the option's `active` (30 s), in line as at a charger, as 0.3.20 did for weeks
+    /// (0.3.25, F-58); `snoozed` (PASS) at the in-line floor (60 s). A read that failed keeps `active`.
+    private func planRunReads(readAt now: Date, tracking: Bool, snoozed: Bool = false, deadline: Date?) {
         guard runRecord != nil, freshSessionRefusals == 0, let schedule else { return }
-        let next = runCadence.nextMapRead(after: now, tracking: tracking, waiting: waiting, deadline: deadline)
+        let next = runCadence.nextMapRead(after: now, tracking: tracking, snoozed: snoozed, deadline: deadline)
         self.schedule = schedule.withNextMap(min(schedule.nextMap, next))
     }
 
