@@ -86,6 +86,7 @@ extension AccountRuntime {
         // run's end: the activity keeps its last content until the next good reading.
         guard let record = runRecord, session.isLive, let device = await runPushDevice(record) else { return }
         await applyPushOutcomes()
+        await restoreLostActivity(record, on: device)
         let now = clock.now()
         // A new activity token (the phone replaced its activity, or the one started by push sent its
         // token) has been sent nothing yet: it gets the state now, not at the next change. Any
@@ -158,6 +159,29 @@ extension AccountRuntime {
         guard let at = liveRevision.at, at.timeIntervalSince1970 > now.timeIntervalSince1970.rounded(.down),
               at != record.liveStampedAt else { return }
         _ = await keepRecord(started: record.startedAt) { $0.with(liveStampedAt: at) }
+    }
+
+    /// QA-08: the phone had an activity this run pushed to, and has lost it while the run goes on
+    /// (an app update ends an app's Live Activities; so may iOS): its registration with no activity
+    /// token has stood `LiveRestorePolicy.grace`. It is started again by push at this push (`cpLiveDecide`
+    /// with nothing shown), once a run (`RunRecord.liveRestored`, kept first, so a restart never
+    /// brings back one the owner swiped away; not kept: not restored now, tried at the next push).
+    private func restoreLostActivity(_ record: RunRecord, on device: PushDevice) async {
+        guard device.activityTokens.isEmpty, !pushTrack.shownTokens.isEmpty, pushTrack.shown != nil,
+              !record.liveRestored,
+              LiveRestorePolicy.restores(await pushes.activityLoss(of: device.deviceId), now: clock.now())
+        else { return }
+        var first = false
+        let kept = await keepRecord(started: record.startedAt) { current in
+            first = !current.liveRestored
+            return current.restoringLive()
+        }
+        guard kept, first else { return }
+        pushTrack.shown = nil
+        pushTrack.shownAt = nil
+        pushTrack.shownTokens = []
+        pushTrack.startSent = false
+        await log.info("The run's Live Activity is gone from \(device.label); starting it again by push")
     }
 
     static func carriesAlert(_ action: CpLiveAction) -> Bool {

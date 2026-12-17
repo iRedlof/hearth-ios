@@ -74,9 +74,13 @@ public struct RunRecord: Codable, Sendable, Equatable {
     /// The Live Activity's latest brain time when it ran ahead of the clock (`LiveRevision`, 0.3.2):
     /// after a restart the next time is later than it. A file from before has none.
     public let liveStampedAt: Date?
+    /// The run's lost Live Activity was started again by push (QA-08, `LiveRestorePolicy`): only
+    /// once a run, across a restart too. A file from before 0.3.21 has none (false).
+    public let liveRestored: Bool
 
     public init(run: CpRun, startedAt: Date, source: String, device: String?, answered: [AnsweredOffer] = [],
-                deviceId: String? = nil, track: RunTrack = RunTrack(), liveStampedAt: Date? = nil) {
+                deviceId: String? = nil, track: RunTrack = RunTrack(), liveStampedAt: Date? = nil,
+                liveRestored: Bool = false) {
         runWire = cpRunToWire(run)
         self.startedAt = startedAt
         self.source = source
@@ -85,30 +89,41 @@ public struct RunRecord: Codable, Sendable, Equatable {
         self.deviceId = deviceId
         self.track = track
         self.liveStampedAt = liveStampedAt
+        self.liveRestored = liveRestored
     }
 
     /// The same run with `liveStampedAt` kept.
     func with(liveStampedAt: Date?) -> RunRecord {
         RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered,
-                  deviceId: deviceId, track: track, liveStampedAt: liveStampedAt)
+                  deviceId: deviceId, track: track, liveStampedAt: liveStampedAt,
+                  liveRestored: liveRestored)
+    }
+
+    /// The same run, its lost Live Activity started again (`liveRestored`).
+    func restoringLive() -> RunRecord {
+        RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered,
+                  deviceId: deviceId, track: track, liveStampedAt: liveStampedAt, liveRestored: true)
     }
 
     /// The same run with `run` as its engine run.
     func with(run: CpRun) -> RunRecord {
         RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered,
-                  deviceId: deviceId, track: track, liveStampedAt: liveStampedAt)
+                  deviceId: deviceId, track: track, liveStampedAt: liveStampedAt,
+                  liveRestored: liveRestored)
     }
 
     /// The same run with `track` as its lifecycle.
     func with(track: RunTrack) -> RunRecord {
         RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered,
-                  deviceId: deviceId, track: track, liveStampedAt: liveStampedAt)
+                  deviceId: deviceId, track: track, liveStampedAt: liveStampedAt,
+                  liveRestored: liveRestored)
     }
 
     /// The same run with `offer` answered too.
     func answering(_ offer: AnsweredOffer) -> RunRecord {
         RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered + [offer],
-                  deviceId: deviceId, track: track, liveStampedAt: liveStampedAt)
+                  deviceId: deviceId, track: track, liveStampedAt: liveStampedAt,
+                  liveRestored: liveRestored)
     }
 
     /// The same run without the newest `offer` (a step that, after all, sent nothing).
@@ -116,19 +131,22 @@ public struct RunRecord: Codable, Sendable, Equatable {
         var kept = answered
         if let index = kept.lastIndex(of: offer) { kept.remove(at: index) }
         return RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: kept,
-                         deviceId: deviceId, track: track, liveStampedAt: liveStampedAt)
+                         deviceId: deviceId, track: track, liveStampedAt: liveStampedAt,
+                         liveRestored: liveRestored)
     }
 
     /// The same run, given to the phone `deviceId` (a run started off the phone), its source kept.
     func tied(to deviceId: String) -> RunRecord {
         RunRecord(run: run, startedAt: startedAt, source: source, device: device, answered: answered,
-                  deviceId: deviceId, track: track, liveStampedAt: liveStampedAt)
+                  deviceId: deviceId, track: track, liveStampedAt: liveStampedAt,
+                  liveRestored: liveRestored)
     }
 
     /// The same run, now the phone `deviceId`'s (a Join from another phone took it over).
     func taken(by deviceId: String) -> RunRecord {
         RunRecord(run: run, startedAt: startedAt, source: BrainRequestSource.iphone.rawValue, device: device,
-                  answered: answered, deviceId: deviceId, track: track, liveStampedAt: liveStampedAt)
+                  answered: answered, deviceId: deviceId, track: track, liveStampedAt: liveStampedAt,
+                  liveRestored: liveRestored)
     }
 
     /// Whether `action` was already sent for an offer that may be `identity`.
@@ -154,7 +172,7 @@ public struct RunRecord: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, runWire, startedAt, source, device, answered, deviceId, track, liveStampedAt
+        case version, runWire, startedAt, source, device, answered, deviceId, track, liveStampedAt, liveRestored
     }
 
     public init(from decoder: any Decoder) throws {
@@ -172,6 +190,8 @@ public struct RunRecord: Codable, Sendable, Equatable {
         track = try c.decodeIfPresent(RunTrack.self, forKey: .track) ?? RunTrack()
         // A file from before 0.3.2 has no Live Activity time.
         liveStampedAt = try c.decodeIfPresent(Date.self, forKey: .liveStampedAt)
+        // A file from before 0.3.21 has no restore mark.
+        liveRestored = try c.decodeIfPresent(Bool.self, forKey: .liveRestored) ?? false
         if let problem { throw KeptFileError(description: problem) }
     }
 
@@ -186,6 +206,8 @@ public struct RunRecord: Codable, Sendable, Equatable {
         try c.encodeExplicitly(deviceId, forKey: .deviceId)
         try c.encode(track, forKey: .track)
         try c.encodeIfPresent(liveStampedAt, forKey: .liveStampedAt)
+        // Left out until set, so a run without a restore reads and writes as before.
+        if liveRestored { try c.encode(liveRestored, forKey: .liveRestored) }
     }
 }
 
