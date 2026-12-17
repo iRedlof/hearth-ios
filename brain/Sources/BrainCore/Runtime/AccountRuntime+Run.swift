@@ -356,6 +356,8 @@ extension AccountRuntime {
             await log.warning("The run ended (\(why)), but its file could not be removed cleanly")
         }
         auto.resetRun(verified: nil)
+        // The ended session's move-by belongs to this run only (QA-07 review).
+        endedSessionMoveBy = nil
         await log.info("Run ended: \(why)")
     }
 
