@@ -54,6 +54,8 @@ extension AccountRuntime {
     /// way it ended (`PENDING_PLUG_OUT`, or straight out of line, as on 12-14 and 12-16), when the
     /// move alerts are on. The move-by is ChargePoint's deadline for the reading, else the site's
     /// limit for the session (`PowerTrack.moveBy`), while it is ahead; else "free the charger".
+    /// Not told when a reading already showed the car unplugged (`DIB_PLUG_OUT`) since it last
+    /// charged: there is nothing to move.
     func tellChargingDone(_ identity: CpObservedIdentity) async {
         guard runRecord != nil, !pushTrack.doneChargingTold else { return }
         pushTrack.doneChargingTold = true
@@ -62,6 +64,9 @@ extension AccountRuntime {
         let moveBy = [deadline, power.moveBy, endedSessionMoveBy].compactMap { $0 }.first { $0 > now }
         let content = cpChargingDoneAlert(moveBy: moveBy.map { ActionAlerts.clockTime($0, in: config.timeZone) })
         let text = "\(content.title): \(content.body)"
+        guard !pushTrack.unplugged else {
+            return await log.info("Charging alert: \(text) (not sent: the car was already unplugged)")
+        }
         guard cpAlertAllowed(.doneCharging, prefs: settings.alerts.cpPrefs) else {
             return await log.info("Charging alert: \(text) (not sent: the move alerts are off)")
         }

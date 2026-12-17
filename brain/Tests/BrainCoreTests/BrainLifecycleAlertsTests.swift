@@ -143,6 +143,46 @@ import Testing
         #expect(await Self.told(h, "Charging done").count == 1, "and not again at the end")
     }
 
+    /// The owner unplugged before the session ended (ChargePoint showed `DIB_PLUG_OUT`,
+    /// "Unplugged"): there is no car to move, so no "Charging done" (coordinator, 2026-12-17).
+    @Test(arguments: [true, false])
+    func anOwnerWhoAlreadyUnpluggedIsNotTold(sessionStillOpen: Bool) async throws {
+        let h = try await BrainRunPushTests.phoneRun([PushFixtures.device()])
+        defer { h.cleanup() }
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.charging))
+        await h.runFor(31)
+        h.stub.setDefault(.userStatus, .http(200, body: sessionStillOpen ? Self.unpluggedWithSession
+                                                                       : StubActionBodies.prompt(fault: false)))
+        await h.runFor(60)
+        h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        await h.runFor(60)
+        #expect(await h.runtime.runRecord == nil)
+        #expect(await Self.told(h, "Charging done").isEmpty, "already unplugged: nothing to move")
+        #expect(h.logs.lines.contains { $0.contains("Charging done") && $0.contains("already unplugged") })
+    }
+
+    /// Unplugged, then plugged back in ("Keep charging"): the session that then ends is told.
+    @Test func pluggedBackInIsToldAgain() async throws {
+        let h = try await BrainRunPushTests.phoneRun([PushFixtures.device()])
+        defer { h.cleanup() }
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.charging))
+        await h.runFor(31)
+        h.stub.setDefault(.userStatus, .http(200, body: Self.unpluggedWithSession))
+        await h.runFor(60)
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.charging))
+        await h.runFor(60)
+        h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        await h.runFor(60)
+        #expect(await h.runtime.runRecord == nil)
+        #expect(await Self.told(h, "Charging done").count == 1)
+    }
+
+    /// ChargePoint's "still here?" prompt after an unplug, the session still open.
+    static let unpluggedWithSession =
+        #"{"user_status":{"charging":{"state":"in_use","sessionId":987654},"#
+            + #""waitlist":{"state":{"state":"DIB_PLUG_OUT","deviceId":16235001,"portNo":1,"token":"PR0MPT-t0k"},"#
+            + #""stations":\#(StubAutoBodies.stations)}}}"#
+
     @Test func theMoveSwitchIsRespected() async throws {
         let h = try await BrainRunPushTests.phoneRun([PushFixtures.device()])
         defer { h.cleanup() }
