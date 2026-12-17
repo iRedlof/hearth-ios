@@ -48,7 +48,7 @@ import Testing
         await h.runFor(700)
         #expect(h.stub.count(.snooze) == 0, "a snooze on a spent pass drops you from the line")
         let titles = await alertTitles(h)
-        #expect(titles.contains("🚗 Drive now"), "\(titles)")
+        #expect(titles.contains { $0.hasPrefix("Drive now · ") }, "\(titles)")
     }
 
     /// A hold that ran out unanswered while you stay in line: "Hold missed", once.

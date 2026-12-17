@@ -366,6 +366,7 @@ extension AccountRuntime {
         auto.resetRun(verified: nil)
         // The ended session's move-by belongs to this run only (QA-07 review).
         endedSessionMoveBy = nil
+        endedSessionCharger = nil
         await log.info("Run ended: \(why)")
     }
 

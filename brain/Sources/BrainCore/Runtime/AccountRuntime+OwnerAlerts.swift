@@ -55,16 +55,20 @@ extension AccountRuntime {
     /// move alerts are on. The move-by is ChargePoint's deadline for the reading, else the site's
     /// limit for the session (`PowerTrack.moveBy`), while it is ahead; else "free the charger".
     /// Not told when a reading already showed the car unplugged (`DIB_PLUG_OUT`) since it last
-    /// charged: there is nothing to move.
+    /// charged: there is nothing to move. When the plug is not known (the session went straight out
+    /// of line) it says "Charging finished at <charger>." with no move line (2026-12-17).
     func tellChargingDone(_ identity: CpObservedIdentity) async {
         guard runRecord != nil, !pushTrack.doneChargingTold else { return }
         pushTrack.doneChargingTold = true
         let now = clock.now()
         let deadline = identity.deadlineMs.map(Self.date(ms:))
         let moveBy = [deadline, power.moveBy, endedSessionMoveBy].compactMap { $0 }.first { $0 > now }
-        let content = cpChargingDoneAlert(moveBy: moveBy.map { ActionAlerts.clockTime($0, in: config.timeZone) })
+        // Plugged in: move the car. Not known (straight out of line): no move line (Android's rule).
+        let content = pushTrack.plug == .plugged
+            ? cpChargingDoneAlert(moveBy: moveBy.map { ActionAlerts.clockTime($0, in: config.timeZone) })
+            : cpChargingFinishedAlert(charger: endedSessionCharger ?? chargingChargerNow ?? "your charger")
         let text = "\(content.title): \(content.body)"
-        guard !pushTrack.unplugged else {
+        guard pushTrack.plug != .unplugged else {
             return await log.info("Charging alert: \(text) (not sent: the car was already unplugged)")
         }
         guard cpAlertAllowed(.doneCharging, prefs: settings.alerts.cpPrefs) else {
@@ -72,5 +76,24 @@ extension AccountRuntime {
         }
         await log.info("Charging alert: \(text)")
         await pushAlert(.doneCharging, content)
+    }
+}
+
+extension AccountRuntime {
+    /// With Auto off, an offer went unanswered and ChargePoint kept you in line on its pass
+    /// (2026-12-17). One alert, always sent, in the shared words. Auto on keeps Android's note.
+    func tellOfferMissedWithAutoOff() async {
+        let content = cpOfferMissedAlert(site: settings.location?.title)
+        let text = "\(content.title): \(content.body)"
+        actionAlert = text
+        await log.info("Line alert (Auto off): \(text)")
+        await pushNotice(content)
+    }
+}
+
+extension AccountRuntime {
+    /// The live session's charger (short name), if the newest reading names one.
+    var chargingChargerNow: String? {
+        phone.evidence?.reading.observation.provider.charging?.charger.map(cpChargerShort).flatMap { $0.isEmpty ? nil : $0 }
     }
 }

@@ -105,6 +105,8 @@ extension AccountRuntime {
     func endPowerIfNoSession(_ identity: CpObservedIdentity) async {
         guard identity.sessionID == nil, power.sessionId != nil else { return }
         endedSessionMoveBy = power.moveBy
+        endedSessionCharger = phone.evidence?.reading.observation.provider.charging?.charger
+            .map(cpChargerShort).flatMap { $0.isEmpty ? nil : $0 }
         power = PowerTrack()
         await keepPowerIfChanged()
     }

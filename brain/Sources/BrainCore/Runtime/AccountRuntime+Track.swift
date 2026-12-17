@@ -66,6 +66,10 @@ extension AccountRuntime {
             await tellRanOutWithAutoOff()
             await finishRun("out of line (\(cpRunEndName(.offerRanOut)))")
             return false
+        case .missedWithAutoOff:
+            await log.warning("Auto off: MissedOffer: deadline passed unanswered, now \(live ?? "-"); still in line")
+            await tellOfferMissedWithAutoOff()
+            return true
         case .missed(let kind, let untilMs):
             await log.warning("Auto: \(Self.missedName(kind)): deadline passed unanswered, now \(live ?? "-")")
             // An excluded offer Auto let lapse has had its one note ("… (excluded): not accepted").

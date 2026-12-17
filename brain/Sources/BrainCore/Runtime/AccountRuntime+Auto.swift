@@ -87,7 +87,13 @@ extension AccountRuntime {
                     let fallback = cpAutoDecide(run, state: identity.phase, untilMs: identity.deadlineMs, snoozesLeft: 0,
                                                 charging: false, now: epochMs(now))
                     if case .alert(let alert, let updated) = fallback,
-                       await keepRun(started: started, { _ in updated }) { await autoAlert(alert, identity) }
+                       await keepRun(started: started, { _ in updated }) {
+                        if alert == .driveNow {
+                            await tellDriveNow(identity, noSnoozesLeft: false)
+                        } else {
+                            await autoAlert(alert, identity)
+                        }
+                    }
                 } else {
                     await tellOwnersTurn(run, started: started, identity)
                 }
@@ -100,6 +106,8 @@ extension AccountRuntime {
                 // QA-20: told with the accept a moment ago; one alert for one event.
                 return await log.info("Auto: Drive now for this hold went with the accept; not told again")
             }
+            // The engine's Drive now: the hold has no snooze left (the pass spent, or a count of 0).
+            if alert == .driveNow { return await tellDriveNow(identity, noSnoozesLeft: true) }
             await autoAlert(alert, identity)
         case .done:
             run.armed = false
@@ -351,7 +359,7 @@ extension AccountRuntime {
             next.drivePushed = true
             return next
         }
-        if kept { await autoAlert(.driveNow, identity) }
+        if kept { await tellDriveNow(identity, noSnoozesLeft: false) }
     }
 
     /// The run after the step, merged as the iPhone merges a late Auto result
@@ -445,6 +453,18 @@ extension AccountRuntime {
         await pushAlert(alert, content)
     }
 
+    /// Drive now, in the shared words (`cpDriveNowAlert`), in place of the accept's alert.
+    /// `noSnoozesLeft`: that is why (the pass is spent, or ChargePoint's count is 0); not after a
+    /// snooze that failed or one already answered. Always sent.
+    private func tellDriveNow(_ identity: CpObservedIdentity, noSnoozesLeft: Bool) async {
+        let subjects = alertSubjects(identity)
+        let content = cpDriveNowAlert(charger: subjects.who, by: subjects.by, noSnoozesLeft: noSnoozesLeft)
+        let text = "\(content.title): \(content.body)"
+        actionAlert = text
+        await log.info("Auto alert: \(text)")
+        await pushAlert(.driveNow, content)
+    }
+
     /// Auto's step ended: accepted or snoozed (as the iPhone tells it after its own step), or it
     /// failed and the owner must act: the step was sent and refused, or Auto gave up on an offer it
     /// could not send to (`gaveUp`). A step that sent nothing is tried again first, in silence. A
@@ -469,7 +489,7 @@ extension AccountRuntime {
             // the next reading, a second later in production). Told once, now, instead of
             // "Accepted … I'll take the next step" followed by Drive now.
             auto.driveToldFor = hold.deadlineMs
-            return await autoAlert(.driveNow, hold)
+            return await tellDriveNow(hold, noSnoozesLeft: true)
         }
         guard cpAlertAllowed(alert, prefs: settings.alerts.cpPrefs) else { return }
         let subjects = alertSubjects(auto.lastIdentity ?? identity)

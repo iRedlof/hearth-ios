@@ -64,8 +64,10 @@ import Testing
 
     // MARK: - QA-07, charging done
 
-    /// The owner's 12-16 session: charging, then out of line with no `PENDING_PLUG_OUT`.
-    @Test func chargingThatEndsOutOfLineSaysDoneWithTheMoveBy() async throws {
+    /// The owner's 12-16 session: charging, then out of line with no `PENDING_PLUG_OUT`. Whether the
+    /// car is still plugged in is not known, so no move line (2026-12-17, Android's rule), even with
+    /// a move-by known.
+    @Test func chargingThatEndsOutOfLineSaysChargingFinished() async throws {
         let h = try await PowerTrackTests.charging(shared: [])
         defer { h.cleanup() }
         try await h.setUpPushes([PushFixtures.device()])
@@ -73,7 +75,7 @@ import Testing
         h.stub.setDefault(.chargingDetail, .http(200, body: PowerTrackTests.chargingDetail(
             now: now, elapsed: 600, kw: 6.6, points: PowerTrackTests.series(dropAt: 4000, until: 540))))
         await h.runFor(31)
-        let moveBy = try #require(await h.runtime.phoneView(at: h.clock.now())?.chargingPower?.moveBy)
+        #expect(await h.runtime.phoneView(at: h.clock.now())?.chargingPower?.moveBy != nil, "a move-by is known")
         await h.runFor(20 * 60)
         h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
         await h.runFor(60)
@@ -81,8 +83,8 @@ import Testing
         #expect(await h.runtime.runRecord == nil, "charging finished ends the run")
         let done = await Self.told(h, "Charging done")
         #expect(done.count == 1)
-        #expect(done.first.flatMap(BrainAutoOffOfferTests.body)
-            == "Move your car by \(ActionAlerts.clockTime(moveBy, in: losAngeles))")
+        let body = try #require(done.first.flatMap(BrainAutoOffOfferTests.body))
+        #expect(body.hasPrefix("Charging finished at ") && body.hasSuffix(".") && !body.contains("Move"), "\(body)")
         #expect(done.first?.headers["apns-collapse-id"] == "cp.doneCharging")
         #expect(done.first?.aps["interruption-level"] as? String == "time-sensitive")
         #expect(h.logs.lines.contains { $0.contains("Charging alert: Charging done") })
@@ -112,10 +114,11 @@ import Testing
         await h.runFor(60)
         #expect(await h.runtime.runRecord == nil)
         let bodies = await Self.told(h, "Charging done").map(BrainAutoOffOfferTests.body)
-        #expect(bodies.count == 2 && bodies.last == "Move your car to free the charger.", "\(bodies)")
+        #expect(bodies.count == 2 && bodies.last == "Charging finished at your charger.", "\(bodies)")
     }
 
-    @Test func withNoMoveByItAsksToFreeTheCharger() async throws {
+    /// Plug state unknown, charger not named: "Charging finished at your charger."
+    @Test func outOfLineWithNoChargerNamedSaysYourCharger() async throws {
         let h = try await BrainRunPushTests.phoneRun([PushFixtures.device()])
         defer { h.cleanup() }
         h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.charging))
@@ -124,7 +127,7 @@ import Testing
         await h.runFor(60)
         #expect(await h.runtime.runRecord == nil)
         let done = await Self.told(h, "Charging done")
-        #expect(done.map(BrainAutoOffOfferTests.body) == ["Move your car to free the charger."])
+        #expect(done.map(BrainAutoOffOfferTests.body) == ["Charging finished at your charger."])
     }
 
     @Test func plugOutThenTheEndSaysItOnce() async throws {
@@ -136,7 +139,10 @@ import Testing
         // the car leaves and the line empties.
         h.stub.setDefault(.userStatus, .http(200, body: Self.plugOutWithSession))
         await h.runFor(120)
-        #expect(await Self.told(h, "Charging done").count == 1, "said when it was done")
+        let told = await Self.told(h, "Charging done")
+        #expect(told.count == 1, "said when it was done")
+        #expect(told.first.flatMap(BrainAutoOffOfferTests.body) == "Move your car to free the charger.",
+                "known plugged in: the move line stays")
         h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
         await h.runFor(60)
         #expect(await h.runtime.runRecord == nil)

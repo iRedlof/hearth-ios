@@ -230,9 +230,11 @@ import Testing
         #expect(!track(open, "PENDING_PLUG_IN", until: now + 1_800_000).run.run.snoozeUsed)
     }
 
-    @Test func anUnarmedRunsMissedOfferSpendsThePassButAlertsNothing() {
+    /// 2026-12-17: Auto off, the missed offer is told in the shared words (`missedWithAutoOff`); it
+    /// was silent before.
+    @Test func anUnarmedRunsMissedOfferSpendsThePassAndIsTold() {
         let t = track(Run(phase: "ACCEPT_PENDING", phaseUntil: now - 1), "WAITING", out: false)
-        #expect(t.event == .none)
+        #expect(t.event == .missedWithAutoOff(untilMs: now - 1))
         #expect(t.run.run.snoozeUsed)
         #expect(!t.run.run.armed)
     }
@@ -277,10 +279,12 @@ import Testing
         #expect(track(again, "PASS", start: now).event == .missed(.missedOffer, untilMs: now))
     }
 
-    @Test func bug5APausedRunSpendsThePassSilentlyOurOwnSnoozeIsNotAMiss() {
+    /// Bug 5, revised 2026-12-17: a paused (Auto off) run's unseen offer that became the pass is
+    /// told once in the shared words; our own snooze is still never a miss.
+    @Test func bug5APausedRunsMissedPassIsToldOurOwnSnoozeIsNotAMiss() {
         let t = track(Run(phase: "WAITING"), "PASS", until: now + 1_800_000, start: now)
         #expect(t.run.run.snoozeUsed)
-        #expect(t.event == .none)
+        #expect(t.event == .missedWithAutoOff(untilMs: now))
         let ours = track(with(armed) { $0.track.phase = "WAITING"; $0.track.lastAct = CP_ACT_SNOOZE }, "PASS",
                          until: now + 1_800_000, start: now)
         #expect(ours.event == .none)
@@ -331,6 +335,20 @@ import Testing
     @Test func aRunWhoseLeaveWasSentEndsSilently() {
         let left = with(armed) { $0.track.phase = "WAITING"; $0.track.lastAct = CP_ACT_LEAVE; $0.track.outReads = 1 }
         #expect(track(left, nil).event == .ended(.removed, alert: false, untilMs: nil))
+    }
+
+    /// With Auto off, an unanswered offer ChargePoint turns into its pass (you stay in line) is
+    /// told once; a missed hold stays silent, and Auto on keeps Android's note (2026-12-17).
+    @Test func anOfferMissedInLineWithAutoOffIsToldOnce() {
+        let offer = Run(cpPauseRun(armed.run), RunTrack(phase: "ACCEPT_PENDING", phaseUntil: now - 1_000))
+        let passed = track(offer, "PASS", until: now + 1_799_000, start: now - 1_000)
+        #expect(passed.event == .missedWithAutoOff(untilMs: now - 1_000))
+        #expect(passed.run.run.snoozeUsed, "the pass is spent")
+        #expect(track(passed.run, "PASS", until: now + 1_799_000, start: now - 1_000).event == .none, "once")
+        let held = Run(cpPauseRun(armed.run), RunTrack(phase: "PENDING_PLUG_IN", phaseUntil: now - 1_000))
+        #expect(track(held, "WAITING").event == .none, "a hold missed with Auto off stays silent")
+        #expect(track(with(armed) { $0.track = offer.track }, "PASS", until: now + 1_799_000, start: now - 1_000).event
+            == .missed(.missedOffer, untilMs: now - 1_000))
     }
 
     /// QA-10: with Auto off, an offer that ran out and emptied the line is told; a Leave the

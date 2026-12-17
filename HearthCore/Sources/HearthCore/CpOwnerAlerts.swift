@@ -35,3 +35,27 @@ public func cpChargingDoneAlert(moveBy: String?) -> CpAlertContent {
                    body: moveBy.map { "Move your car by \($0)" } ?? "Move your car to free the charger.",
                    id: "cp.doneCharging")
 }
+
+/// Drive now (2026-12-17): the spot is held and Auto will not snooze it. One alert, in place of the
+/// accept's (its id), never "Accepted" and then "Drive now". `noSnoozesLeft`: say so only when that
+/// is why (the pass is spent, or ChargePoint's count is 0), not after a snooze that failed.
+public func cpDriveNowAlert(charger: String, by: String, noSnoozesLeft: Bool) -> CpAlertContent {
+    CpAlertContent(title: "Drive now · \(charger)",
+                   body: "Spot held · plug in by \(by)" + (noSnoozesLeft ? " · no snoozes left" : ""),
+                   id: "cp.accepted")
+}
+
+/// An offer that went unanswered with Auto off, and ChargePoint kept you in line on its pass
+/// (2026-12-17). Always sent, once. `site`: the saved location's name.
+public func cpOfferMissedAlert(site: String?) -> CpAlertContent {
+    let place = site.map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
+    return CpAlertContent(title: "Offer missed",
+                          body: place.map { "You're still in line at \($0)." } ?? "You're still in line.",
+                          id: "cp.missedOffer")
+}
+
+/// The session finished and whether the car is still plugged in is not known (it went straight
+/// out of line, 2026-12-17): no move line. Once per session, when the move alerts are on.
+public func cpChargingFinishedAlert(charger: String) -> CpAlertContent {
+    CpAlertContent(title: "Charging done", body: "Charging finished at \(charger).", id: "cp.doneCharging")
+}
