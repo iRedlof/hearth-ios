@@ -46,6 +46,8 @@ public actor PushCenter {
     var outcomes: [PushOutcome] = []
     /// The last "nothing sent because" line, logged once until the reason changes.
     var lastSkip: String?
+    /// Since when each phone has registered no Live Activity token (QA-08), in memory only.
+    private var activityLosses: [String: ActivityLoss] = [:]
     private let wakes: AsyncStream<Void>
     private let wake: AsyncStream<Void>.Continuation
 
@@ -91,6 +93,10 @@ public actor PushCenter {
         await current()
         return book.device(id)
     }
+
+    /// Since when the phone `deviceId` has registered no Live Activity token; nil when its
+    /// latest named one, or it has not registered since the brain started.
+    func activityLoss(of deviceId: String) -> ActivityLoss? { activityLosses[deviceId.lowercased()] }
 
     /// Where a run started off the phone is told (`PushBook.offPhoneTarget`).
     func offPhoneDevice() async -> PushDevice? {
@@ -138,6 +144,8 @@ public actor PushCenter {
         let reinstalled = book.reinstalls(of: device)
         let next = book.registering(device, keeping: runPhone.value)
         try writeBook(next)
+        let id = device.deviceId.lowercased()
+        activityLosses[id] = ActivityLoss.after(activityLosses[id], registering: device, at: clock.now())
         await adopt(next)
         for old in reinstalled {
             await log.info("\(old.label) is \(device.label) now: the same phone, reinstalled (its alert token)")
@@ -171,6 +179,7 @@ public actor PushCenter {
             _ = await process(PushJob(deviceId: id, message: .liveEnd(ending, dismissNow: true)))
         }
         queue.removeAll { $0.deviceId == id }
+        activityLosses[id] = nil
         let next = PushBook(devices: book.devices.filter { $0.deviceId != id })
         let saved = Result { try writeBook(next) }
         await adopt(next)
