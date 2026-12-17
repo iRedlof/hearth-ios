@@ -111,6 +111,9 @@ enum LockStepRuntime {
                 deliveryUnknown: {
                     StepTiming.mark("ha.unknown", id)
                     record { try store.markLockSendUncertain(expectedScope: scope, operationID: id); return nil }
+                    // A Lock of unknown delivery: "Can't confirm" is scheduled for its bound now, with
+                    // the system, and cancelled or replaced once a reading after the send decides it.
+                    LockConfirmSafety.schedule(operation, name: lockName(config))
                 },
                 observe: { reading in
                     _ = try store.observeAlarmOperation(expectedScope: scope, operationID: id, reading: reading)
@@ -136,8 +139,10 @@ enum LockStepRuntime {
             await notify()
             return
         }
+        defer { LockConfirmSafety.settle(store: store, scope: scope, name: lockName(config)) }
         switch result {
         case .confirmed:
+            LockConfirmSafety.cancel(id)
             record { try store.finishLockStep(expectedScope: scope, operationID: id, outcome: nil, heldSince: nil) }
             ActionHistoryStore.record(ActionHistoryRecord(timestamp: .now, entityIDs: [entityID],
                                                           sourceKey: "alarm.\(operation.action)"), now: .now)
@@ -220,6 +225,45 @@ enum LockStepRuntime {
             })
         record { try store.endLockSafetyRetry(expectedScope: scope, operationID: id, locked: locked.value); return nil }
         return ran
+    }
+}
+
+/// The lock's own name for its notices ("Front Door"), else one made from its entity id.
+func lockName(_ config: HaConfig) -> String {
+    let name = config.lockName.trimmingCharacters(in: .whitespaces)
+    if !name.isEmpty { return name }
+    return config.lockId.dropFirst("lock.".count).replacingOccurrences(of: "_", with: " ").capitalized
+}
+
+/// A Lock's "Can't confirm" notice (roadmap "Can't confirm notices"): scheduled at its bound when
+/// the send's delivery is unknown, cancelled by a reading after the send that finds it locked,
+/// replaced by "<name> didn't lock · Try again" when one finds it not locked. Safety alerts only.
+enum LockConfirmSafety {
+    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "LockConfirmSafety")
+
+    static func schedule(_ operation: AlarmOperation, name: String) {
+        guard HouseFeaturesStore.safetyEnabled, let at = lockConfirmFollowUpAt(operation) else { return }
+        HouseNotify.schedule(id: LockSafetyText.cantConfirmID(operation.id), title: LockSafetyText.cantConfirm(name),
+                             body: LockSafetyText.cantConfirmBody, after: at.timeIntervalSinceNow)
+    }
+
+    static func cancel(_ operationID: String) { HouseNotify.cancel(ids: [LockSafetyText.cantConfirmID(operationID)]) }
+
+    /// Decides the deferred notice once from the newest reading kept after the send (the step's
+    /// own last read, or the widget's later one).
+    static func settle(store: HaStateStore, scope: String, name: String) {
+        do {
+            let context = try store.snapshot()
+            guard let operation = context.alarmOperation, let decided = try store.settleLockConfirmFollowUp(
+                expectedScope: scope, operationID: operation.id, reading: context.readings[operation.entityID]) else { return }
+            cancel(operation.id)
+            if decided.1 == .didntLock, HouseFeaturesStore.safetyEnabled {
+                HouseNotify.postImmediate(id: LockSafetyText.didntLockID, title: LockSafetyText.didntLock(name),
+                                          body: LockSafetyText.didntLockBody)
+            }
+        } catch {
+            logger.error("lock confirm follow-up store write failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 }
 

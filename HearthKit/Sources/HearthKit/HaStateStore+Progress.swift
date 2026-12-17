@@ -230,12 +230,14 @@ extension HaStateStore {
         }.value
     }
 
-    /// The lock step's send may have reached HA: no Safety retry may follow it.
+    /// The lock step's send may have reached HA: no Safety retry may follow it, and a Lock's
+    /// "Can't confirm" notice is deferred to its bound (`lockConfirmFollowUp`).
     public func markLockSendUncertain(expectedScope: String, operationID: String) throws {
         _ = try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
                   operation.pending else { return (false, false) }
             operation.sendUncertain = true
+            operation.confirmFollowUpUntil = lockConfirmFollowUpAt(operation)
             state.alarmOperation = operation
             return (true, true)
         }
@@ -278,6 +280,21 @@ extension HaStateStore {
             state.alarmRevision = UUID().uuidString
             return (true, true)
         }
+    }
+
+    /// Decides a Lock's deferred "Can't confirm" once, from a reading after its send: the one
+    /// caller that applied it gets the snapshot (so a notice is posted, or cancelled, once).
+    public func settleLockConfirmFollowUp(expectedScope: String, operationID: String,
+                                          reading: HaStateReading?) throws -> (HaStoreSnapshot, LockConfirmFollowUp)? {
+        let result = try transactCommands { state -> (changed: Bool, value: LockConfirmFollowUp?) in
+            guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
+                  let decision = lockConfirmFollowUp(operation, reading: reading), decision != .waiting
+            else { return (false, nil) }
+            operation.confirmFollowUpDone = true
+            state.alarmOperation = operation
+            return (true, decision)
+        }
+        return result.value.map { (result.snapshot, $0) }
     }
 
     /// A widget reload's read-only check of a pending lock step (see `settleGarageStep`).

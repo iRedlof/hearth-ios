@@ -27,6 +27,10 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
     /// Safety alerts' background Lock retry (F-59) is running for this held step: the card reads
     /// "Still locking" and refuses taps until it ends.
     public var retrying: Bool?
+    /// A Lock whose send's delivery was unknown and that no read after it answered: its "Can't
+    /// confirm" notice waits until then (`lockConfirmFollowUp`); done once a reading decided it.
+    public var confirmFollowUpUntil: Date?
+    public var confirmFollowUpDone: Bool?
     public var pending: Bool { error == nil }
     public init(entityID: String, action: String, startedAt: Date, id: String = UUID().uuidString,
                 error: String? = nil) {
