@@ -15,8 +15,10 @@ import Testing
     private static let start = String(repeating: "cd", count: 40)
     private static let activity = String(repeating: "ef", count: 40)
 
-    private static func context(brainMode: Bool, scope: String = "scope-home") -> CpPushContext {
-        CpPushContext(brainMode: brainMode, deviceId: installId, environment: .sandbox, scope: scope)
+    private static func context(brainMode: Bool, scope: String = "scope-home",
+                                awaitsPushToStart: Bool = false) -> CpPushContext {
+        CpPushContext(brainMode: brainMode, deviceId: installId, environment: .sandbox, scope: scope,
+                      awaitsPushToStart: awaitsPushToStart)
     }
 
     // MARK: - Format
@@ -91,6 +93,64 @@ import Testing
         #expect(CpPushEnvironmentRule.environment(embeddedProfile: profile("production"), simulator: false) == .production)
         #expect(CpPushEnvironmentRule.environment(embeddedProfile: Data("no key".utf8), simulator: false) == .sandbox)
         #expect(CpPushEnvironmentRule.environment(embeddedProfile: nil, simulator: true) == .sandbox)
+    }
+
+    // MARK: - The push-to-start token (QA-02)
+
+    /// QA-02: the owner's iPhone registered without its push-to-start token on every launch since
+    /// 2026-12-15, because the app only took it from `pushToStartTokenUpdates`, which need not yield
+    /// on a launch. ActivityKit's own copy (`Activity.pushToStartToken`) is read at every send.
+    @Test func thePushToStartTokenActivityKitKeepsIsRegisteredWhenTheStreamNeverYields() async throws {
+        let harness = Harness(Self.context(brainMode: true), systemPushToStart: Self.start)
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.settle()
+        let sent = await harness.log.sent
+        #expect(sent.count == 1)
+        #expect(sent.last?.pushToStartToken == Self.start)
+        #expect(sent.last?.alertToken == Self.alert)
+    }
+
+    /// A launch's first registration waits a little for the push-to-start token, so the brain,
+    /// which replaces the phone's whole record, is never sent a body without it while it is coming.
+    @Test func theFirstRegistrationOfALaunchWaitsForThePushToStartToken() async throws {
+        let harness = Harness(Self.context(brainMode: true, awaitsPushToStart: true))
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.pass()                        // the debounce; the wait begins
+        await harness.pass(release: false)
+        await harness.registrar.setPushToStartToken(Self.start)
+        await harness.settle(sleeps: 2)             // the wait and the new change's debounce
+        let sent = await harness.log.sent
+        #expect(sent.count == 1, "one registration, never one without the token first")
+        #expect(sent.first?.pushToStartToken == Self.start)
+        #expect(harness.sleeps.contains(CpPushRegistrar.pushToStartWait))
+    }
+
+    /// No token comes (Live Activities off, an older iOS): after the wait the rest is registered,
+    /// and later changes in the same launch do not wait again.
+    @Test func withoutAPushToStartTokenTheWaitEndsOnceAndTheRestIsRegistered() async throws {
+        let harness = Harness(Self.context(brainMode: true, awaitsPushToStart: true))
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.pass()                        // the debounce
+        await harness.settle()                      // the wait
+        #expect(await harness.log.sent.map(\.pushToStartToken) == [nil])
+        await harness.registrar.setAlertToken(Self.alert2)
+        await harness.settle()
+        #expect(await harness.log.sent.count == 2)
+        #expect(harness.sleeps.filter { $0 == CpPushRegistrar.pushToStartWait }.count == 1, "waited once")
+    }
+
+    /// The token changed while the app was away (no stream yield in this launch): the foreground's
+    /// nudge reads ActivityKit's new one and registers it.
+    @Test func aChangedPushToStartTokenIsRegisteredAtTheNextNudge() async throws {
+        let system = Box<String?>(Self.start)
+        let harness = Harness(Self.context(brainMode: true), systemPushToStart: { system.value })
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.settle()
+        let renewed = String(repeating: "ce", count: 40)
+        system.set(renewed)
+        await harness.registrar.nudge()
+        await harness.settle()
+        #expect(await harness.log.sent.map(\.pushToStartToken) == [Self.start, renewed])
     }
 
     // MARK: - When to send (I4)
@@ -452,18 +512,31 @@ private struct Harness {
     var sleeps: [TimeInterval] { slept.value }
 
     init(_ context: CpPushContext, record: CpPushSentRecord? = nil, outcome: CpPushSendOutcome = .registered,
-         now: Date = CpPushRegistrarTests.now) {
+         now: Date = CpPushRegistrarTests.now, systemPushToStart: String? = nil) {
+        self.init(context, record: record, outcome: outcome, now: now, systemPushToStart: { systemPushToStart })
+    }
+
+    init(_ context: CpPushContext, record: CpPushSentRecord? = nil, outcome: CpPushSendOutcome = .registered,
+         now: Date = CpPushRegistrarTests.now, systemPushToStart: @escaping @Sendable () -> String?) {
         let box = Box<CpPushContext?>(context), recordBox = Box(record), log = SentLog(outcome)
         let sleeper = ManualSleep(), slept = Box<[TimeInterval]>([]), outcomes = Box<[CpPushSendOutcome?]>([])
         self.context = box; self.record = recordBox; self.log = log; self.sleeper = sleeper; self.slept = slept
         self.outcomes = outcomes
         registrar = CpPushRegistrar(context: { box.value }, send: { await log.record($0) },
                                     sent: record, rememberSent: { recordBox.set($0) },
-                                    outcomeChanged: { outcomes.set(outcomes.value + [$0]) }, now: { now },
+                                    outcomeChanged: { outcomes.set(outcomes.value + [$0]) },
+                                    systemPushToStartToken: systemPushToStart, now: { now },
                                     sleep: { seconds in
                                         slept.set(slept.value + [seconds])
                                         await sleeper.sleep()
                                     })
+    }
+
+    /// Lets every waiting sleep pass once at least `sleeps` have started (`release` false: only
+    /// waits for them), without waiting for a send: a send may itself be waiting.
+    func pass(sleeps: Int = 1, release: Bool = true) async {
+        while await sleeper.waiting < sleeps { await Task.yield() }
+        if release { await sleeper.releaseAll() }
     }
 
     /// Lets every waiting debounce pass once at least `sleeps` have started, then waits for the send.

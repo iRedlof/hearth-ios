@@ -25,7 +25,15 @@ enum CpPushCenter {
         context: { context() }, send: { await register($0) }, sent: loadSent(), rememberSent: { saveSent($0) },
         outcomeChanged: { _ in
             Task { @MainActor in NotificationCenter.default.post(name: outcomeDidChange, object: nil) }
-        })
+        },
+        systemPushToStartToken: { systemPushToStartToken() })
+
+    /// ActivityKit's own copy of the push-to-start token (QA-02): `pushToStartTokenUpdates` need
+    /// not yield on a launch, so every registration reads this too.
+    private static func systemPushToStartToken() -> String? {
+        guard #available(iOS 17.2, *) else { return nil }
+        return Activity<CpLiveActivityAttributes>.pushToStartToken.map(cpPushTokenHex)
+    }
 
     /// Posted on the main thread when the registration's outcome changes (the Settings row).
     static let outcomeDidChange = Notification.Name("com.rohit.hearth.cpPushOutcomeDidChange")
@@ -117,6 +125,11 @@ enum CpPushCenter {
         guard state.claim(id) else { return }
         Task {
             guard let activity = activity(id) else { return state.release(id) }
+            // A token ActivityKit already holds (a relaunch while the activity shows) is taken at
+            // once; the sequence then brings any change.
+            if let token = activity.pushToken {
+                await registrar.setActivityToken(cpPushTokenHex(token), for: id, startedAt: CpLiveStartTimes.time(id))
+            }
             for await token in activity.pushTokenUpdates {
                 await registrar.setActivityToken(cpPushTokenHex(token), for: id, startedAt: CpLiveStartTimes.time(id))
             }
@@ -159,11 +172,22 @@ enum CpPushCenter {
                              environment: CpPushIdentity.environment, scope: ha.scope,
                              instance: .bundled, account: linkedAccount(),
                              sendsActivityStart: CpBrainViewCache.current()?.liveUpdatedAt != nil,
-                             takesWidgetToken: CpWidgetPushStore.brainTakesToken(scope: ha.scope))
+                             takesWidgetToken: CpWidgetPushStore.brainTakesToken(scope: ha.scope),
+                             awaitsPushToStart: awaitsPushToStart)
+    }
+
+    /// This iPhone can be pushed to start an activity: iOS 17.2 with Live Activities on.
+    private static var awaitsPushToStart: Bool {
+        guard #available(iOS 17.2, *) else { return false }
+        return CpLiveActivityController.activitiesEnabled
     }
 
     private static func register(_ registration: CpPushRegistration) async -> CpPushSendOutcome {
         guard let config = HaConfigStore.context()?.config else { return .failed(CpBrainText.unreachable) }
+        // A background launch (iOS waking Hearth with a push-started activity's token, QA-03) is
+        // suspended within seconds: the send asks for the time to finish.
+        let background = await CpPushBackgroundTask.begin()
+        defer { Task { await CpPushBackgroundTask.end(background) } }
         let outcome = await CpPushSendOutcome.of { try await HaClient(config).brainRegisterPush(registration, instance: .bundled) }
         // What was sent, never a token: which kinds, and how many activities.
         let what = registration.forgetsDevice ? "forget this iPhone"
@@ -227,6 +251,27 @@ enum CpPushCenter {
         return CpPushRow.make(notificationsAllowed: allowed,
                               activitiesEnabled: CpLiveActivityController.activitiesEnabled,
                               outcome: await registrar.lastOutcome)
+    }
+}
+
+/// UIKit's extra background time for one registration send, so a background launch is not
+/// suspended mid-request. On the main actor, as UIKit asks.
+@MainActor enum CpPushBackgroundTask {
+    /// One task's id, ended once: by the send, or by UIKit's expiry (both on the main thread).
+    final class Held: @unchecked Sendable { fileprivate var id = UIBackgroundTaskIdentifier.invalid }
+
+    static func begin() -> Held {
+        let held = Held()
+        held.id = UIApplication.shared.beginBackgroundTask(withName: "Hearth Brain push registration") {
+            end(held)
+        }
+        return held
+    }
+
+    static func end(_ held: Held) {
+        guard held.id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(held.id)
+        held.id = .invalid
     }
 }
 
