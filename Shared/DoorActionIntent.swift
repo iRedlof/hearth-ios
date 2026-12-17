@@ -107,7 +107,7 @@ enum DoorActionRuntime {
     static func perform(scope: String, revision: String, entityID: String, action: String,
                         replacingOperation: String = "") async throws {
         StepTiming.mark("intent.start")
-        let clock = StepDispatchClock()
+        let clock = WidgetDispatchClock()
         guard !scope.isEmpty, !revision.isEmpty, !entityID.isEmpty,
               let store = HaConfigStore.store else { return }
         // The Alarm card's garage is the only door a widget shows a control for. The store's own
@@ -115,6 +115,9 @@ enum DoorActionRuntime {
         // read and theirs rotates the revision this tap carries.
         guard garageCommandTarget(HaConfigStore.context()?.config, entityID: entityID) else { return }
         _ = try store.expireDoorOperation()
+        // An owed "Garage didn't close" is posted before this tap replaces its operation (N4;
+        // the store also carries it over).
+        GarageCloseSafety.postOwedAlert(store: store, scope: scope)
         let awake = CpProcessAwake(reason: "Garage command")
         // Write the pending step, hand the step (its live read, its one call, its wait) to its
         // own task, return: no Home Assistant round trip sits between the tap and the ring.
@@ -150,7 +153,7 @@ enum DoorActionRuntime {
     }
 
     private static func run(store: HaStateStore, scope: String, operation: DoorOperation, config: HaConfig,
-                            entityID: String, action: String, ownedStop: Bool, clock: StepDispatchClock) async {
+                            entityID: String, action: String, ownedStop: Bool, clock: WidgetDispatchClock) async {
         let id = operation.id
         let client = HaClient(config)
         let isCurrent: @Sendable () -> Bool = {
@@ -185,9 +188,14 @@ enum DoorActionRuntime {
                 send: { command in
                     guard isCurrent() else { throw HaError("Configuration changed · Refresh to check") }
                     StepTiming.mark("ha.call", id)
-                    try await client.callService(domain: command.domain, service: command.service,
-                        entityId: command.entityID, isAuthorized: { isCurrent() && clock.inTime(id: id) },
-                        serviceGate: store.doorServiceGate(entityID: command.entityID))
+                    do {
+                        try await client.callService(domain: command.domain, service: command.service,
+                            entityId: command.entityID, isAuthorized: { isCurrent() && clock.inTime(id: id) },
+                            serviceGate: store.doorServiceGate(entityID: command.entityID))
+                    } catch where clock.expiredAtBoundary {
+                        // Stopped at its dispatch boundary: never sent ("Open wasn't sent"), N3.
+                        throw WidgetNotSent()
+                    }
                 },
                 sent: { StepTiming.mark("ha.answered", id) },
                 deliveryUnknown: {

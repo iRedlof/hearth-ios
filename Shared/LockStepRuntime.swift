@@ -51,7 +51,7 @@ enum LockStepRuntime {
         StepTiming.mark("intent.start")
         // After device auth (a gated Unlock reaches here only once iOS has authenticated): the
         // dispatch clock and a jammed Unlock's window both start now.
-        let clock = StepDispatchClock()
+        let clock = WidgetDispatchClock()
         guard !scope.isEmpty, !revision.isEmpty, !entityID.isEmpty, let store = HaConfigStore.store,
               LockAction(rawValue: action) != nil else { return }
         _ = try store.expireAlarmOperation()
@@ -84,7 +84,7 @@ enum LockStepRuntime {
     }
 
     private static func run(store: HaStateStore, scope: String, operation: AlarmOperation, client: HaClient,
-                            config: HaConfig, isCurrent: @escaping @Sendable () -> Bool, clock: StepDispatchClock) async {
+                            config: HaConfig, isCurrent: @escaping @Sendable () -> Bool, clock: WidgetDispatchClock) async {
         let id = operation.id, entityID = operation.entityID
         let seen = StepStateSeen()
         let result: LockStepResult
@@ -110,8 +110,12 @@ enum LockStepRuntime {
                     // Final origin check before this sole service call; never resolves a new selection.
                     guard isCurrent() else { throw HaError("Configuration changed · Refresh to check") }
                     StepTiming.mark("ha.call", id)
-                    try await client.callService(domain: command.domain, service: command.service,
-                        entityId: command.entityID, isAuthorized: { isCurrent() && clock.inTime(id: id) })
+                    do {
+                        try await client.callService(domain: command.domain, service: command.service,
+                            entityId: command.entityID, isAuthorized: { isCurrent() && clock.inTime(id: id) })
+                    } catch where clock.expiredAtBoundary {
+                        throw WidgetNotSent()   // stopped at its dispatch boundary: "Lock wasn't sent" (N3)
+                    }
                 },
                 sent: { StepTiming.mark("ha.answered", id) },
                 deliveryUnknown: {
@@ -189,7 +193,7 @@ enum LockStepRuntime {
             return false
         }
         guard began else { return false }
-        await notify()   // "Still locking", taps refused, while the retry runs
+        await notify()   // "Still locking", taps refused, while the retry runs (at most 20 s)
         let stillOurs: @Sendable () -> Bool = {
             guard let current = HaConfigStore.context(), current.scope == scope,
                   haSameConnection(current.config, config), current.config?.lockId == entityID,
@@ -206,15 +210,19 @@ enum LockStepRuntime {
         let ran = await lockSafetyRetry(action: action, outcome: outcome, enabled: HouseFeaturesStore.safetyEnabled,
             execute: {
                 guard !unknown.value else { return }
+                // Each attempt has its own dispatch window (N5), as automations do per step.
+                let attempt = WidgetDispatchClock()
                 _ = try await executeAlarmAction(entityID: entityID, action: action, isCurrent: stillOurs, read: read,
                     send: { command in
+                        attempt.preflight(ended: .now)
                         // Each retry send, claimed under the store's lock: still this step's retry.
-                        guard stillOurs(), try store.claimLockSafetyRetrySend(expectedScope: scope, operationID: id) else {
-                            throw HaError("Configuration changed")
+                        guard stillOurs(), attempt.inTime(id: id),
+                              try store.claimLockSafetyRetrySend(expectedScope: scope, operationID: id) else {
+                            throw WidgetNotSent()
                         }
                         try await widgetSendClassifying({
                             try await client.callService(domain: command.domain, service: command.service,
-                                                         entityId: command.entityID, isAuthorized: stillOurs)
+                                entityId: command.entityID, isAuthorized: { stillOurs() && attempt.inTime(id: id) })
                         }, unknown: { unknown.set() })
                     },
                     wait: { try await Task.sleep(for: .seconds(2)) }, confirmationAttempts: 1)

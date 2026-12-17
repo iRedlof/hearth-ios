@@ -66,6 +66,7 @@ public func runLockStep(entityID: String, action: String, startedAt: Date, jamme
         // A send cut off by the step's own cancellation (iOS took the time back) is not HA's refusal.
         if Task.isCancelled { throw CancellationError() }
         switch widgetSendFailure(error) {
+        case .notSent: return .held(.notSent, baseline: start.lastChanged, uncertain: false)
         case .refused:
             // One re-read: a refusal that went through anyway is no failure.
             let after: HaStateReading?

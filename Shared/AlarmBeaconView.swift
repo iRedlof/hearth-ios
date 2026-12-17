@@ -318,7 +318,8 @@ public struct AlarmBeaconView: View {
                     // While an action runs the other keys dim; the pressed one stays bright ("Working…").
                     let pressed = snap.alarmKeyTitle(for: action.rawValue) != nil
                     actionLabel(action).opacity(snap.commandPending && !pressed ? PanelMetrics.keyPendingOpacity : 1)
-                } else if snap.operation?.sendUncertain == true, snap.operation?.action == action.rawValue {
+                } else if snap.operation?.sendUncertain == true || snap.operation?.notSent == true,
+                          snap.operation?.action == action.rawValue {
                     // Its send's delivery is unknown: Check again re-reads only, never a second send.
                     Button(intent: WidgetRefreshIntent(Self.kind)) { actionLabel(action) }
                         .buttonStyle(.plain)

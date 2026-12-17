@@ -78,6 +78,7 @@ public func runGarageStep(entityID: String, action: String, startedAt: Date,
         // A send cut off by the step's own cancellation (iOS took the time back) is not HA's refusal.
         if Task.isCancelled { throw CancellationError() }
         switch widgetSendFailure(error) {
+        case .notSent: return .notSent
         case .refused(let message): return .refused(message)
         case .deliveryUnknown:
             // It may have reached HA: keep reading, end as no answer, never Try again.

@@ -79,17 +79,13 @@ struct StepSafetyReviewTests {
         #expect(widgetDispatchExpiry(tap: tap, preflightEnded: tap.addingTimeInterval(14), now: tap.addingTimeInterval(15.1)) == .hardCap)
     }
 
-    @Test("F-61: clock skew: on a wall clock an age outside −1 s..15 s is expired; a monotonic age decides when there is one")
+    @Test("F-61: clock skew: an age outside −1 s..15 s on the wall clock is expired")
     func clockSkew() {
         let tap = Self.tap
         #expect(widgetDispatchExpiry(tap: tap, preflightEnded: nil, now: tap.addingTimeInterval(-0.9)) == nil)
         #expect(widgetDispatchExpiry(tap: tap, preflightEnded: nil, now: tap.addingTimeInterval(-1.5)) == .clockSkew)
         #expect(widgetDispatchExpiry(tap: tap, preflightEnded: nil, now: tap.addingTimeInterval(14.9)) == nil)
         #expect(widgetDispatchExpiry(tap: tap, preflightEnded: nil, now: tap.addingTimeInterval(15.1)) == .hardCap)
-        // The wall clock jumped (back 2 s, or ahead 30 s) but the monotonic age says 1 s: it sends.
-        #expect(widgetDispatchExpiry(tap: tap, preflightEnded: nil, now: tap.addingTimeInterval(-2), monotonicAge: 1) == nil)
-        #expect(widgetDispatchExpiry(tap: tap, preflightEnded: nil, now: tap.addingTimeInterval(30), monotonicAge: 1) == nil)
-        #expect(widgetDispatchExpiry(tap: tap, preflightEnded: nil, now: tap.addingTimeInterval(2), monotonicAge: 16) == .hardCap)
     }
 
     @Test("C1: a garage send resumed at 45 s (a frozen extension woke) is refused by the store and sends nothing")
@@ -257,17 +253,19 @@ struct StepSafetyReviewTests {
         _ = try store.claimLockStepDispatch(expectedScope: "scope", operationID: operation.id, now: Self.tap)
         _ = try store.finishLockStep(expectedScope: "scope", operationID: operation.id, outcome: .wrongEnd, heldSince: nil,
                                      now: Self.tap.addingTimeInterval(30))
-        #expect(try store.beginLockSafetyRetry(expectedScope: "scope", operationID: operation.id))
-        #expect(try store.beginLockSafetyRetry(expectedScope: "scope", operationID: operation.id) == false)
+        let began = Self.tap.addingTimeInterval(30)
+        #expect(try store.beginLockSafetyRetry(expectedScope: "scope", operationID: operation.id, now: began))
+        #expect(try store.beginLockSafetyRetry(expectedScope: "scope", operationID: operation.id, now: began) == false)
         let card = alarmStoredSnapshot(try store.snapshot(), now: Self.tap.addingTimeInterval(31))
         #expect(card.lockHeld?.forms == ["Still locking"])
         #expect(card.lockHeld?.key == .busy)
         #expect(card.alarmKeyTitle(for: "lock") == "Still locking")
         #expect(try beginLock(store, at: Self.tap.addingTimeInterval(32)) == nil)   // Try again refused meanwhile
-        #expect(try store.claimLockSafetyRetrySend(expectedScope: "scope", operationID: operation.id))
+        #expect(try store.claimLockSafetyRetrySend(expectedScope: "scope", operationID: operation.id, now: began.addingTimeInterval(3)))
         try store.endLockSafetyRetry(expectedScope: "scope", operationID: operation.id, locked: true)
         #expect(try store.snapshot().alarmOperation == nil)   // Locked: the held line goes
-        #expect(try store.claimLockSafetyRetrySend(expectedScope: "scope", operationID: operation.id) == false)
+        #expect(try store.claimLockSafetyRetrySend(expectedScope: "scope", operationID: operation.id,
+                                                   now: began.addingTimeInterval(4)) == false)
     }
 
     @Test("I3: never on Unlock, never after no answer")

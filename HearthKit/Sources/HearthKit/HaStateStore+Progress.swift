@@ -85,8 +85,14 @@ extension HaStateStore {
     /// widget's read, the store's expiry, the deferred follow-up) and whichever asks first posts it.
     public func takeGarageCloseAlert(expectedScope: String) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in
-            guard state.scope == expectedScope, var operation = state.doorOperation,
-                  operation.closeAlertDue == true, operation.closeAlertDone != true else { return (false, false) }
+            guard state.scope == expectedScope, var operation = state.doorOperation else { return (false, false) }
+            if operation.carriedCloseAlert == true {
+                // The replaced operation's owed alert (N4).
+                operation.carriedCloseAlert = false
+                state.doorOperation = operation
+                return (true, true)
+            }
+            guard operation.closeAlertDue == true, operation.closeAlertDone != true else { return (false, false) }
             operation.closeAlertDone = true
             state.doorOperation = operation
             return (true, true)
@@ -250,13 +256,14 @@ extension HaStateStore {
     /// Safety alerts' Lock retry (F-59) begins on this held step: only a Lock held after a definite
     /// failure of a send whose delivery was known, with no newer command. While it runs the card
     /// reads "Still locking" and the store refuses taps.
-    public func beginLockSafetyRetry(expectedScope: String, operationID: String) throws -> Bool {
+    public func beginLockSafetyRetry(expectedScope: String, operationID: String, now: Date = .now) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
-                  !operation.pending, operation.stepAction == .lock, operation.retrying != true,
+                  !operation.pending, operation.stepAction == .lock, !alarmRetryActive(operation, now: now),
                   operation.sendUncertain != true,
                   [.refused, .wrongEnd, .jammed].contains(operation.outcome) else { return (false, false) }
             operation.retrying = true
+            operation.retryStartedAt = now
             state.alarmOperation = operation
             state.alarmRevision = UUID().uuidString
             return (true, true)
@@ -264,12 +271,26 @@ extension HaStateStore {
     }
 
     /// Each of the retry's sends, claimed under the store's lock: still this step's retry.
-    public func claimLockSafetyRetrySend(expectedScope: String, operationID: String) throws -> Bool {
+    public func claimLockSafetyRetrySend(expectedScope: String, operationID: String, now: Date = .now) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in
             let ok = state.scope == expectedScope && state.alarmOperation?.id == operationID
-                && state.alarmOperation?.retrying == true
+                && alarmRetryActive(state.alarmOperation, now: now)
             return (false, ok)
         }.value
+    }
+
+    /// An Alarm action its dispatch deadline stopped before it was sent (F-62): held as "Arm
+    /// wasn't sent · Check again", whose key re-reads only.
+    public func finishAlarmNotSent(expectedScope: String, operationID: String) throws -> HaStoreSnapshot? {
+        try progressResult(transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
+                  operation.pending else { return (false, false) }
+            operation.notSent = true
+            operation.error = alarmNotSentTitle(operation.action) + " · " + widgetCheckAgain
+            state.alarmOperation = operation
+            state.alarmRevision = UUID().uuidString
+            return (true, true)
+        })
     }
 
     /// The retry ended: locked (the held line goes) or not (the held line stays, taps allowed again).

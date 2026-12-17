@@ -27,6 +27,10 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
     /// Safety alerts' background Lock retry (F-59) is running for this held step: the card reads
     /// "Still locking" and refuses taps until it ends.
     public var retrying: Bool?
+    /// When the Safety retry began: it holds the card at most `widgetSafetyRetryStaleAfter`.
+    public var retryStartedAt: Date?
+    /// Its dispatch deadline stopped it before it was sent (F-62): "Arm wasn't sent · Check again".
+    public var notSent: Bool?
     /// A Lock whose send's delivery was unknown and that no read after it answered: its "Can't
     /// confirm" notice waits until then (`lockConfirmFollowUp`); done once a reading decided it.
     public var confirmFollowUpUntil: Date?
@@ -71,6 +75,9 @@ public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: Alarm
         }
         result.actions = []
         result.doorAction = nil
+    } else if operation.notSent == true {
+        // Never sent (its dispatch deadline): Check again, then the normal keys return.
+        result.commandFeedback = operation.error ?? alarmNotSentTitle(operation.action)
     } else if operation.sendUncertain == true {
         // Its send's delivery is unknown: it may have gone through; Check again, never Try again.
         result.commandFeedback = alarmNoAnswer
@@ -100,7 +107,7 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
             return result
         }
     }
-    if operation.retrying == true {
+    if alarmRetryActive(operation, now: now) {
         // Safety alerts' Lock retry (F-59) runs: the card says so and refuses taps until it ends.
         let line = WidgetHeldLine(forms: [WidgetProgressAction.lock.stillMovingTitle], key: .busy)
         result.commandPending = false
@@ -197,7 +204,7 @@ extension AlarmSnapshot {
             case .busy: return lockHeld.forms.first
             }
         }
-        if !operation.pending, operation.sendUncertain == true { return AlarmKeyText.checkAgain }
+        if !operation.pending, operation.sendUncertain == true || operation.notSent == true { return AlarmKeyText.checkAgain }
         return operation.pending ? AlarmKeyText.working : AlarmKeyText.tryAgain
     }
 

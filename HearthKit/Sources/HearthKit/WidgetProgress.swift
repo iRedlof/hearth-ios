@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // Progress transparency (roadmap "Train 2", Android `WidgetProgress.kt` #53), ChargePoint's confirm
 // pattern brought to the Home Assistant widget keys:
@@ -338,46 +339,124 @@ public func widgetKeepPhrases(_ text: String) -> String {
 public enum WidgetSendFailure: Equatable, Sendable {
     case refused(String)
     case deliveryUnknown
+    /// Stopped by its dispatch deadline before the request went (`WidgetNotSent`): never sent.
+    case notSent
 }
 
 public func widgetSendFailure(_ error: Error) -> WidgetSendFailure {
+    if error is WidgetNotSent { return .notSent }
     if let ha = error as? HaError, (400..<500).contains(ha.code) { return .refused(ha.message) }
     return .deliveryUnknown
 }
 
-/// When a step's command may still be sent (roadmap "Dispatch deadline", F-61): within 5 s after
-/// its preflight read ends, and never later than 15 s after the tap. Otherwise it is never sent and
-/// the step reads "No answer · Check again". An extension frozen after the tap must not wake and
-/// send late; a cold start plus a remote-access preflight still sends an ordinary tap.
+/// A step's command is sent within this long after its preflight read ends (roadmap "Dispatch
+/// deadline", F-61), or never; the step then reads "<Action> wasn't sent · Check again" (F-62).
 public let widgetDispatchAfterPreflight: TimeInterval = 5
+/// And never later than this after the tap (the hard cap), on the continuous clock and on the wall
+/// clock alike: either one expiring blocks the send. An extension frozen or a device asleep after
+/// the tap must not wake and send late; a cold start plus a remote-access preflight still sends.
 public let widgetDispatchHardCap: TimeInterval = 15
-/// On a wall clock (no monotonic one across processes), an age below this is a clock moved back.
+/// On the wall clock, an age below minus this is a clock moved back: not trusted, never sent.
 public let widgetDispatchSkewTolerance: TimeInterval = 1
 
 /// Why a send was refused, for its log line.
 public enum WidgetDispatchExpiry: String, Sendable, Equatable {
     /// More than 5 s after the preflight read ended.
     case afterPreflight
-    /// More than 15 s after the tap.
+    /// More than 15 s after the tap, on either clock.
     case hardCap
-    /// The wall clock says the tap is in the future (beyond the tolerance): not trusted.
+    /// The wall clock says the tap is in the future (beyond the tolerance).
     case clockSkew
 }
 
 /// The deadline's verdict now; nil: it may be sent. `monotonicAge`: the time since the tap on a
-/// monotonic clock, where the tap and the send are in one process (it then decides the cap, and
-/// the wall clock's skew no longer matters); else the wall clock's `now − tap` does.
+/// continuous clock (one that counts through device sleep), where the tap and the send are in one
+/// process. The wall clock's cap and skew are always applied too (#222 re-review N2).
 public func widgetDispatchExpiry(tap: Date, preflightEnded: Date?, now: Date,
                                  monotonicAge: TimeInterval? = nil) -> WidgetDispatchExpiry? {
-    if let monotonicAge {
-        if monotonicAge > widgetDispatchHardCap { return .hardCap }
-    } else {
-        let age = now.timeIntervalSince(tap)
-        if age < -widgetDispatchSkewTolerance { return .clockSkew }
-        if age > widgetDispatchHardCap { return .hardCap }
-    }
+    if let monotonicAge, monotonicAge > widgetDispatchHardCap { return .hardCap }
+    let age = now.timeIntervalSince(tap)
+    if age < -widgetDispatchSkewTolerance { return .clockSkew }
+    if age > widgetDispatchHardCap { return .hardCap }
     if let preflightEnded, now.timeIntervalSince(preflightEnded) > widgetDispatchAfterPreflight { return .afterPreflight }
     return nil
+}
+
+/// The error a send stopped by its dispatch deadline throws (at the claim, or at the request's
+/// dispatch boundary): it was never sent, so the step reads "wasn't sent", never no answer.
+public struct WidgetNotSent: Error, Equatable, Sendable {
+    public init() {}
+}
+
+/// A step's dispatch clock (F-61): a continuous clock from its own start (the intent's, or a
+/// Safety retry attempt's: each has its own window), plus the wall clock. The store's claim checks
+/// it before connecting; `inTime` again at the request's dispatch boundary. Every expiry is logged.
+public final class WidgetDispatchClock: @unchecked Sendable {
+    public let tap: Date
+    private let start: ContinuousClock.Instant
+    private let now: @Sendable () -> (Date, ContinuousClock.Instant)
+    private let lock = NSLock()
+    private var preflightEnded: Date?
+    private var expired = false
+
+    public init(tap: Date = .now,
+                now: @escaping @Sendable () -> (Date, ContinuousClock.Instant) = { (Date(), ContinuousClock().now) },
+                start: ContinuousClock.Instant = ContinuousClock().now) {
+        self.tap = tap; self.now = now; self.start = start
+    }
+
+    /// The time since its start on the continuous clock (it counts through device sleep).
+    public var monotonicAge: TimeInterval {
+        let elapsed = start.duration(to: now().1).components
+        return Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+    }
+
+    /// Whether `inTime` ever refused a send (a request stopped at its dispatch boundary).
+    public var expiredAtBoundary: Bool { lock.withLock { expired } }
+
+    /// The claim's verdict, with the preflight's end kept for the second check; logged when late.
+    public func claimed(_ claim: WidgetDispatchClaim, preflight: Date, id: String) -> WidgetDispatchClaim {
+        lock.withLock { preflightEnded = preflight }
+        if case .late(let expiry) = claim { log(expiry, id: id, preflight: preflight) }
+        return claim
+    }
+
+    /// A preflight read ended (a Safety retry attempt's own, just before its send).
+    public func preflight(ended at: Date) { lock.withLock { preflightEnded = at } }
+
+    /// Still within the deadline now; a late one is logged and must not be sent.
+    public func inTime(id: String) -> Bool {
+        let preflight = lock.withLock { preflightEnded }
+        guard let expiry = widgetDispatchExpiry(tap: tap, preflightEnded: preflight, now: now().0, monotonicAge: monotonicAge)
+        else { return true }
+        lock.withLock { expired = true }
+        log(expiry, id: id, preflight: preflight)
+        return false
+    }
+
+    private func log(_ expiry: WidgetDispatchExpiry?, id: String, preflight: Date?) {
+        let slow = preflight.map { $0.timeIntervalSince(tap) > widgetDispatchAfterPreflight } ?? false
+        widgetDispatchLogger.notice("dispatch expired \(expiry?.rawValue ?? "jammedWindow", privacy: .public) \(String(id.prefix(8)), privacy: .public) age=\(self.monotonicAge, format: .fixed(precision: 2), privacy: .public)s slowPreflight=\(slow, privacy: .public)")
+    }
+}
+
+private let widgetDispatchLogger = Logger(subsystem: "com.rohit.hearth", category: "StepDispatch")
+
+/// Safety alerts' Lock retry (F-59) holds the card ("Still locking") at most this long: a retry
+/// iOS killed mid-run must not leave the lock without controls (#222 re-review N1). Its longest
+/// run: two attempts of a read, a send and a check, 5 s apart.
+public let widgetSafetyRetryStaleAfter: TimeInterval = 20
+
+/// Whether `operation`'s Safety retry still holds the card at `now`.
+public func alarmRetryActive(_ operation: AlarmOperation?, now: Date) -> Bool {
+    guard let operation, operation.retrying == true, let started = operation.retryStartedAt else { return false }
+    let age = now.timeIntervalSince(started)
+    return age >= -widgetDispatchSkewTolerance && age < widgetSafetyRetryStaleAfter
+}
+
+/// An Alarm action its dispatch deadline stopped (F-62): "Arm wasn't sent", "Disarm wasn't sent".
+public func alarmNotSentTitle(_ action: String) -> String {
+    AlarmAction(rawValue: action)?.isArm == true ? "Arm wasn't sent" : action == "disarm" ? "Disarm wasn't sent" : "Wasn't sent"
 }
 
 /// The store's answer to a step asking to send its one command.
@@ -402,7 +481,7 @@ public func widgetSendClassifying(_ send: () async throws -> Void, unknown: () a
     } catch {
         if Task.isCancelled { throw CancellationError() }
         switch widgetSendFailure(error) {
-        case .refused: throw error
+        case .refused, .notSent: throw error
         case .deliveryUnknown: await unknown()
         }
     }

@@ -559,8 +559,13 @@ public struct HaStateStore: Sendable {
                 stored.alarmRevision = UUID().uuidString
             }
             stored.doorActionRevision = UUID().uuidString
-            stored.doorOperation = DoorOperation(entityID: entityID, action: action.rawValue, startedAt: now,
+            // A Close's owed "Garage didn't close" survives a tap that replaces it (N4).
+            let owed = stored.doorOperation.map { ($0.closeAlertDue == true && $0.closeAlertDone != true)
+                                                  || $0.carriedCloseAlert == true } ?? false
+            var next = DoorOperation(entityID: entityID, action: action.rawValue, startedAt: now,
                 actionRevision: stored.doorActionRevision)
+            if owed { next.carriedCloseAlert = true }
+            stored.doorOperation = next
             stored.collectionReads.removeValue(forKey: "doors")
             try write(stored)
             return stored.snapshot
@@ -731,8 +736,9 @@ public struct HaStateStore: Sendable {
             var stored = try read()
             guard stored.scope == expectedScope, stored.alarmRevision == expectedRevision,
                   let config = stored.config, config.isComplete, stored.alarmOperation?.pending != true,
-                  // Safety alerts' Lock retry runs: taps wait for it ("Still locking", F-59).
-                  stored.alarmOperation?.retrying != true,
+                  // Safety alerts' Lock retry runs: taps wait for it ("Still locking", F-59), at
+                  // most `widgetSafetyRetryStaleAfter` (a retry iOS killed never blocks for good).
+                  !alarmRetryActive(stored.alarmOperation, now: now),
                   (AlarmAction(rawValue: action) != nil && config.entityId == entityID)
                     || (LockAction(rawValue: action) != nil && config.hasLock && config.lockId == entityID) else { return nil }
             if jammedRetry {
@@ -824,6 +830,12 @@ public struct HaStateStore: Sendable {
                 operation.outcome = outcome
                 operation.endedAt = now
                 operation.error = widgetHeldLine(step, outcome).forms[0]
+                stored.alarmOperation = operation
+                stored.alarmRevision = UUID().uuidString
+                try write(stored)
+            } else if var operation = stored.alarmOperation, operation.retrying == true, !alarmRetryActive(operation, now: now) {
+                // A Safety retry that iOS ended mid-run: the card is the lock's again (N1).
+                operation.retrying = false
                 stored.alarmOperation = operation
                 stored.alarmRevision = UUID().uuidString
                 try write(stored)
