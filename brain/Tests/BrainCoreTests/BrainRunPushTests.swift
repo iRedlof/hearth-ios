@@ -114,13 +114,16 @@ import Testing
 
         h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)))
         await h.runFor(31)
-        #expect(await h.pushesSent().count == 1, "started once; no update token yet")
+        sent = await h.pushesSent()
+        #expect(sent.filter { $0.pushType == "liveactivity" }.count == 1, "started once; no update token yet")
+        // Auto is off: the offer is the owner's, and with no activity to carry it, an alert (QA-01).
+        #expect(sent.filter { $0.pushType == "alert" }.map(\.token) == [PushFixtures.alert])
 
         // The started activity's token arrives: the next change updates it.
         try await h.runtime.pushes.register(PushFixtures.device(activities: [PushFixtures.activity]))
         h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
         await h.runFor(31)
-        sent = await h.pushesSent()
+        sent = await h.pushesSent().filter { $0.pushType == "liveactivity" }
         #expect(sent.count == 2)
         #expect(sent.last?.token == PushFixtures.activity)
         #expect(sent.last?.event == "update")
