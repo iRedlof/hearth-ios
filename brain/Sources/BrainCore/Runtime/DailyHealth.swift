@@ -20,9 +20,16 @@ public enum DailyHealthBudget {
     public static let signInsPerDay = 10
     /// Two consecutive charging-detail reads further apart than this are of different sessions.
     static let chargingDetailSpanMs = 1_800_000
-    /// The commands whose result the owner waits on (a push is expected).
+    /// The commands whose result the owner waits on (a push is expected). Not `checkPlugs` (QA-35):
+    /// a plug check sends no push by design (the widget push leaves the plug counts out; the phone
+    /// reads the result from the request row), so it owes none. Its row must still close.
     static let actingCommands: Set<String> = ["join", "joinAuto", "leave", "accept", "snooze", "rejoin", "still",
-                                              "done", "stop", "autoOn", "autoOff", "checkPlugs"]
+                                              "done", "stop", "autoOn", "autoOff"]
+    /// ChargePoint calls with no reply (timeouts, connection errors) a day before a P2 (QA-36).
+    public static let unreachablePerDay = 5
+    /// A ChargePoint call slower than this is slow; more than `slowCallsPerDay` of them is a P2.
+    public static let slowCallMs = 3000
+    public static let slowCallsPerDay = 10
     /// The commands whose latency is followed.
     static let timedCommands = ["join", "leave", "accept", "snooze"]
     /// A phone intent run (the phone's own record, 0.3.26) longer than this, or timed out, is a P1.
@@ -90,6 +97,12 @@ public struct DailyHealthMetrics: Codable, Sendable, Equatable {
     public var cpCalls = 0
     public var http401 = 0
     public var http504 = 0
+    /// HTTP 403 replies that were not a DataDome block (an early DataDome sign: any is a P1), and
+    /// calls with no reply (QA-36).
+    public var http403 = 0
+    public var unreachable = 0
+    /// Calls slower than `DailyHealthBudget.slowCallMs`.
+    public var slowCalls = 0
     public var signIns = 0
     public var signInFailures = 0
     public var dataDomeBlocks = 0
@@ -145,6 +158,10 @@ enum DailyHealth {
                 m.cpCalls += 1
                 if line.http == 401 { m.http401 += 1 }
                 if line.http == 504 { m.http504 += 1 }
+                // A DataDome block (also a 403) is its own P1 (`dataDomeBlocks`), never counted twice.
+                if line.http == 403, line.outcome != "dataDome" { m.http403 += 1 }
+                if line.outcome == "unreachable" { m.unreachable += 1 }
+                if (line.ms ?? 0) > DailyHealthBudget.slowCallMs { m.slowCalls += 1 }
                 if line.outcome == "dataDome" { m.dataDomeBlocks += 1 }
                 if line.outcome == "held" { m.gateHeld += 1 }
             case .signIn:
@@ -304,6 +321,12 @@ enum DailyHealth {
             "\(m.runsEndedSilently) runs ended without the phone being told")
         add("p1", "requestsNeverClosed", m.requestsNeverClosed, "\(m.requestsNeverClosed) requests never finished")
         add("p1", "dataDomeBlocks", m.dataDomeBlocks, "\(m.dataDomeBlocks) ChargePoint calls were blocked by DataDome")
+        // A 403 is the account-risk signal (DataDome's first sign): any is a P1 (QA-36).
+        add("p1", "http403", m.http403, "\(m.http403) ChargePoint calls were refused with 403")
+        add("p2", "unreachable", m.unreachable > DailyHealthBudget.unreachablePerDay ? m.unreachable : 0,
+            "\(m.unreachable) ChargePoint calls had no reply (budget \(DailyHealthBudget.unreachablePerDay))")
+        add("p2", "slowCalls", m.slowCalls > DailyHealthBudget.slowCallsPerDay ? m.slowCalls : 0,
+            "\(m.slowCalls) ChargePoint calls took over \(DailyHealthBudget.slowCallMs / 1000) s (budget \(DailyHealthBudget.slowCallsPerDay))")
         let slowDetects = m.plugInDetectMs.max.map { $0 > DailyHealthBudget.plugInDetectMs ? 1 : 0 } ?? 0
         add("p2", "plugInDetect", slowDetects,
             "a plug-in took up to \((m.plugInDetectMs.max ?? 0) / 1000) s to show (budget \(DailyHealthBudget.plugInDetectMs / 1000) s)")
