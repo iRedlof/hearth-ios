@@ -23,14 +23,18 @@ public enum CpLiveAdoption {
         public let hasPushToken: Bool
         /// The reading its content shows (`CpLiveContent.checkedAt`).
         public let checkedAt: Date?
+        /// This phone started it (`Activity.request`), not the brain's push.
+        public let startedHere: Bool
 
-        public init(id: String, hasPushToken: Bool, checkedAt: Date?) {
-            self.id = id; self.hasPushToken = hasPushToken; self.checkedAt = checkedAt
+        public init(id: String, hasPushToken: Bool, checkedAt: Date?, startedHere: Bool = false) {
+            self.id = id; self.hasPushToken = hasPushToken; self.checkedAt = checkedAt; self.startedHere = startedHere
         }
 
         /// One showing `content`, ordered by the brain's time for its state when it has one.
-        public static func order(id: String, hasPushToken: Bool, content: CpLiveContent) -> Shown {
-            Shown(id: id, hasPushToken: hasPushToken, checkedAt: content.updatedAt ?? content.checkedAt)
+        public static func order(id: String, hasPushToken: Bool, content: CpLiveContent,
+                                 startedHere: Bool = false) -> Shown {
+            Shown(id: id, hasPushToken: hasPushToken, checkedAt: content.updatedAt ?? content.checkedAt,
+                  startedHere: startedHere)
         }
     }
 
@@ -46,8 +50,20 @@ public enum CpLiveAdoption {
     static func keep(_ showing: [Shown]) -> String? {
         let updatable = showing.filter(\.hasPushToken)
         guard let newest = updatable.max(by: { ($0.checkedAt ?? .distantPast) < ($1.checkedAt ?? .distantPast) })
-        else { return showing.first?.id }
+        else {
+            // None the brain can update yet: the app's own, whose token is coming (QA-03), else the first.
+            return (showing.first(where: \.startedHere) ?? showing.first)?.id
+        }
         return newest.id
+    }
+
+    /// QA-03: iOS does not hand the app the update token of an activity the brain started by
+    /// push (seen on the iOS 27 Simulator in the background and the foreground alike), so the
+    /// brain can neither update nor end it. In brain mode, wherever the app may start one (the
+    /// foreground), it starts its own, with a token, and the duplicate check keeps that one.
+    public static func replacesTokenless(hasPushToken: Bool, startedHere: Bool, canStart: Bool,
+                                         brainMode: Bool) -> Bool {
+        brainMode && canStart && !hasPushToken && !startedHere
     }
 
     /// Brain mode, with a cached answer that cannot drive the activity: what it shows is marked

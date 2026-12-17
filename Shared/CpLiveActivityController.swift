@@ -360,6 +360,15 @@ enum CpLiveActivityController {
             await current.end(nil, dismissalPolicy: .immediate)
             live = nil
         }
+        // One the brain started by push whose update token iOS never gave the app (QA-03): the app
+        // starts its own beside it; `endDuplicates` keeps that one and ends this.
+        if let current = live,
+           CpLiveAdoption.replacesTokenless(hasPushToken: current.pushToken != nil,
+                                            startedHere: CpLiveStartTimes.time(current.id) != nil,
+                                            canStart: canStart, brainMode: CpBrainModeCache.runsChargePoint) {
+            log.notice("Live Activity: the brain's has no update token here; starting the app's own")
+            live = nil
+        }
         let action = cpLiveDecide(read.state, origin: read.origin, current: live?.content.state,
                                   canStart: canStart, offerAlert: pending != nil, checkedAt: read.checkedAt,
                                   updatedAt: read.updatedAt, offerExcluded: read.offerExcluded, portNote: read.portNote)
@@ -377,6 +386,8 @@ enum CpLiveActivityController {
                 await old.end(nil, dismissalPolicy: .immediate)
             }
             CpLiveDiagnostics.recordStart(start(content, accountName: read.accountName))
+            // Started beside the brain's tokenless one (QA-03): that one goes now.
+            if CpBrainModeCache.runsChargePoint { await endDuplicates() }
         case .update(let content, let alert):
             let config = alert ? pending.map {
                 AlertConfiguration(title: "\($0.title)", body: "\($0.body)", sound: .default)
@@ -421,7 +432,8 @@ enum CpLiveActivityController {
     private static func endDuplicates() async {
         let shown = Activity<CpLiveActivityAttributes>.activities.filter { [.active, .stale].contains($0.activityState) }
         let extra = CpLiveAdoption.duplicates(showing: shown.map {
-            CpLiveAdoption.Shown.order(id: $0.id, hasPushToken: $0.pushToken != nil, content: $0.content.state)
+            CpLiveAdoption.Shown.order(id: $0.id, hasPushToken: $0.pushToken != nil, content: $0.content.state,
+                                       startedHere: CpLiveStartTimes.time($0.id) != nil)
         })
         guard !extra.isEmpty else { return }
         log.notice("Live Activity: \(extra.count, privacy: .public) duplicate ended, one kept")

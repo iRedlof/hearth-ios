@@ -104,6 +104,28 @@ import Testing
         #expect(CpLiveAdoption.duplicates(showing: []).isEmpty)
     }
 
+    /// QA-03: iOS never handed Hearth the update token of an activity the brain started by push
+    /// (iOS 27 Simulator, background and foreground alike, 2026-12-17), so in the foreground the app
+    /// starts its own beside it, and that one is kept even before its token comes.
+    @Test func withNoTokenTheAppsOwnActivityIsKeptOverOneStartedByPush() {
+        let pushed = Shown(id: "pushed", hasPushToken: false, checkedAt: F.t0, startedHere: false)
+        let own = Shown(id: "own", hasPushToken: false, checkedAt: F.t0, startedHere: true)
+        #expect(CpLiveAdoption.duplicates(showing: [pushed, own]) == ["pushed"])
+        #expect(CpLiveAdoption.duplicates(showing: [own, pushed]) == ["pushed"])
+        let updatable = Shown(id: "updatable", hasPushToken: true, checkedAt: F.t0)
+        #expect(CpLiveAdoption.duplicates(showing: [own, updatable]) == ["own"], "a token still wins")
+    }
+
+    @Test func onlyAPushStartedActivityWithNoTokenIsReplacedInTheForeground() {
+        #expect(CpLiveAdoption.replacesTokenless(hasPushToken: false, startedHere: false, canStart: true, brainMode: true))
+        #expect(!CpLiveAdoption.replacesTokenless(hasPushToken: true, startedHere: false, canStart: true, brainMode: true))
+        #expect(!CpLiveAdoption.replacesTokenless(hasPushToken: false, startedHere: true, canStart: true, brainMode: true),
+                "the app's own activity is never replaced (no push entitlement: it never gets a token)")
+        #expect(!CpLiveAdoption.replacesTokenless(hasPushToken: false, startedHere: false, canStart: false, brainMode: true),
+                "the background cannot start one")
+        #expect(!CpLiveAdoption.replacesTokenless(hasPushToken: false, startedHere: false, canStart: true, brainMode: false))
+    }
+
     // MARK: - An old cache never marks a newer pushed activity stale (review I-1)
 
     @Test func aPushedActivityNewerThanTheCacheIsNotMarkedStale() {
