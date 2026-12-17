@@ -161,7 +161,10 @@ enum DailyHealth {
                 // A DataDome block (also a 403) is its own P1 (`dataDomeBlocks`), never counted twice.
                 if line.http == 403, line.outcome != "dataDome" { m.http403 += 1 }
                 if line.outcome == "unreachable" { m.unreachable += 1 }
-                if (line.ms ?? 0) > DailyHealthBudget.slowCallMs { m.slowCalls += 1 }
+                // A call that answered slowly; one with no reply is `unreachable`, never also slow.
+                if ["ok", "http"].contains(line.outcome ?? ""), (line.ms ?? 0) > DailyHealthBudget.slowCallMs {
+                    m.slowCalls += 1
+                }
                 if line.outcome == "dataDome" { m.dataDomeBlocks += 1 }
                 if line.outcome == "held" { m.gateHeld += 1 }
             case .signIn:
@@ -292,7 +295,11 @@ enum DailyHealth {
                 p.intents += 1
                 if line.outcome == "failed" { p.intentsFailed += 1 }
                 if line.outcome == "timedOut" { p.intentsTimedOut += 1 }
-                if line.outcome == "timedOut" || (line.ms ?? 0) > DailyHealthBudget.phoneIntentMs { p.intentsSlow += 1 }
+                // A cancelled run (the owner, or the system, stopped it) is never slow.
+                if line.outcome == "timedOut"
+                    || (line.outcome != "cancelled" && (line.ms ?? 0) > DailyHealthBudget.phoneIntentMs) {
+                    p.intentsSlow += 1
+                }
                 if let ms = line.ms { times.append(ms) }
             case "read":
                 if (line.http ?? 200) >= 400 || line.code != nil { p.readsFailed += 1 }

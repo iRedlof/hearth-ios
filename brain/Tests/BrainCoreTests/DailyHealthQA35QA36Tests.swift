@@ -82,6 +82,13 @@ import Testing
         #expect(report.status == "ok")
     }
 
+    @Test func aCallWithNoReplyIsNeverAlsoSlow() {
+        let report = Self.report((0...DailyHealthBudget.slowCallsPerDay).map {
+            Self.call(at: Double($0), outcome: "unreachable", http: nil, ms: 10_000)
+        })
+        #expect(report.metrics.slowCalls == 0 && report.metrics.unreachable == DailyHealthBudget.slowCallsPerDay + 1)
+    }
+
     @Test func slowCallsOverTheBudgetAreAP2() {
         let few = Self.report((0..<DailyHealthBudget.slowCallsPerDay).map { Self.call(at: Double($0), ms: 4271) })
         #expect(few.metrics.slowCalls == DailyHealthBudget.slowCallsPerDay && few.status == "ok")

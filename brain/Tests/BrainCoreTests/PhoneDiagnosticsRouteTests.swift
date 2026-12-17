@@ -164,6 +164,54 @@ import Testing
         #expect(try await Self.post(h, Self.installA, [Self.entry("app", "launch", at: h.clock.now())]).0 == 429)
     }
 
+    /// The same batch twice (its answer was lost, or a lease ran out): its lines are written once,
+    /// also by a brain that restarted in between (the seen ids are read back from the journal).
+    @Test func theSameBatchTwiceIsWrittenOnce() async throws {
+        let h = try await PhoneRoutesTests.twoLinked()
+        defer { h.cleanup() }
+        let batch = (1...3).map { Self.entry("intent", "join", at: h.clock.now(), ["outcome": "timedOut", "ms": 15_000,
+                                                                                  "seq": $0]) }
+        let (_, first) = try await Self.post(h, Self.installA, batch)
+        #expect(first["accepted"] as? Int == 3 && first["duplicate"] as? Int == 0)
+        let (code, again) = try await Self.post(h, Self.installA, batch + [batch[0]])
+        #expect(code == 200 && again["accepted"] as? Int == 0 && again["duplicate"] as? Int == 4)
+        #expect(await Self.phoneLines(h, Self.a).count == 3)
+
+        // A fresh API (a restart) reads what the journal already has.
+        let restarted = BrainAPI(host: h.host, secret: apiSecret, log: BrainLog(secrets: h.secrets, clock: h.clock,
+                                                                                 sink: { _ in }), timeZone: losAngeles)
+        let body = ByteBuffer(bytes: try JSONSerialization.data(withJSONObject: ["entries": batch + [
+            Self.entry("app", "foreground", at: h.clock.now(), ["seq": 4]),
+        ]]))
+        let text = try await Application(responder: restarted.responder()).test(.router) { client in
+            try await client.execute(uri: "/v1/phone/diagnostics", method: .post, headers: phone(Self.installA),
+                                     body: body) { $0.text }
+        }
+        let reply = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+        #expect(reply?["accepted"] as? Int == 1 && reply?["duplicate"] as? Int == 3)
+        let lines = await Self.phoneLines(h, Self.a)
+        #expect(lines.count == 4)
+        #expect(lines.allSatisfy { $0.device == h.host.phoneIds.id(Self.installA) }, "the phone's opaque id")
+        let report = try #require(await h.accounts[Self.a]?.runtime.dailyHealth(of: h.clock.now()))
+        #expect(report.metrics.phone?.intentsSlow == 3, "self-check counts are not inflated by the resend")
+    }
+
+    /// The limit is the account's: a phone linked again (a new install id) does not start over.
+    @Test func linkingAgainDoesNotResetTheLimit() async throws {
+        let h = try await PhoneRoutesTests.twoLinked()
+        defer { h.cleanup() }
+        for _ in 0..<PhoneDiagnosticsLimits.requestsPerWindow {
+            #expect(try await Self.post(h, Self.installA, [Self.entry("app", "launch", at: h.clock.now())]).0 == 200)
+        }
+        #expect(try await Self.post(h, Self.installA, [Self.entry("app", "launch", at: h.clock.now())]).0 == 429)
+        try await h.host.unbind(Self.a, install: Self.installA)
+        let relinked = UUID()
+        _ = try await h.host.link(relinked, PhoneLinkRequest(choice: .pick(Self.a), deviceModel: "iPhone17,1",
+                                                             appVersion: "1.4.0"),
+                                  haUserId: "0123456789abcdef0123456789abcdef")
+        #expect(try await Self.post(h, relinked, [Self.entry("app", "launch", at: h.clock.now())]).0 == 429)
+    }
+
     @Test func anUnboundPhoneIsRefused() async throws {
         let h = try await PhoneRoutesTests.twoLinked()
         defer { h.cleanup() }

@@ -6,6 +6,7 @@
       "name" : "join",
       "outcome" : "done",
       "ringAt" : 1796749200.2,
+      "seq" : 1,
       "surface" : "widget",
       "t" : 1796749202.9,
       "tapAt" : 1796749200
@@ -14,6 +15,7 @@
       "kind" : "reload",
       "name" : "chargePoint",
       "reason" : "intent",
+      "seq" : 2,
       "state" : "inLine #3",
       "surface" : "widget",
       "t" : 1796749203.1
@@ -22,6 +24,7 @@
       "hasToken" : true,
       "kind" : "liveActivity",
       "name" : "tokenChanged",
+      "seq" : 3,
       "surface" : "app",
       "t" : 1796749204
     },
@@ -30,12 +33,14 @@
       "kind" : "read",
       "ms" : 340,
       "name" : "snapshot",
+      "seq" : 4,
       "surface" : "widget",
       "t" : 1796749205
     },
     {
       "kind" : "app",
       "name" : "foreground",
+      "seq" : 5,
       "surface" : "app",
       "t" : 1796749206,
       "version" : "1.4.2 (123)"
@@ -45,6 +50,7 @@
       "kind" : "error",
       "message" : "Hearth Brain is not reachable",
       "name" : "snapshot",
+      "seq" : 6,
       "surface" : "widget",
       "t" : 1796749207
     }

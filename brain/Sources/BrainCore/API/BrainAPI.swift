@@ -101,6 +101,8 @@ public struct BrainAPI: Sendable {
     let timeZone: TimeZone
     /// Each phone's diagnostics uploads (`POST /v1/phone/diagnostics`), shared by every copy.
     let diagnosticsLimiter = PhoneDiagnosticsLimiter()
+    /// The diagnostics entries each account's journal already has today (a re-sent batch).
+    let diagnosticsSeen = PhoneDiagnosticsSeen()
 
     /// `log` must use the brain's `SecretRegistry` (carry-forward item 2).
     public init(host: AccountHost, secret: String, log: BrainLog, timeZone: TimeZone) {

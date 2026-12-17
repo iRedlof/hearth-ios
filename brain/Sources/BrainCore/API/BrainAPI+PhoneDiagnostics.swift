@@ -9,23 +9,29 @@ import Hummingbird
 // `maxBytesPerRequest` bytes (else 400 / 413). Each entry is decoded on its own: unknown fields are
 // dropped, and one that is not an entry (a wrong type, an unknown kind, a time out of range, no
 // name) is dropped and counted. Every text field is scrubbed again (`CpPhoneDiagnosticText`, then
-// the journal's `Redactor`). Each phone is held to `PhoneDiagnosticsLimits` (else 429, which the
-// phone retries later; a refused body counts too). It answers 200 `{"accepted", "dropped"}`; it makes no ChargePoint call.
+// the journal's `Redactor`). Each account is held to `PhoneDiagnosticsLimits` (else 429, which
+// the phone retries later; a refused body counts too): by account, so linking the phone again
+// never resets it. An entry this phone already sent that day (its `seq`) is not written again
+// (`duplicate`), so a batch sent twice is one set of lines. The journal itself caps the phone's
+// lines a day (`JournalLimits`). It answers 200 `{"accepted", "dropped", "duplicate"}`; it makes no
+// ChargePoint call.
 
-/// How much one phone may upload.
+/// How much one account's phones may upload.
 public enum PhoneDiagnosticsLimits {
-    /// Uploads per window per phone.
+    /// Uploads per window per account.
     public static let requestsPerWindow = 12
     public static let window: TimeInterval = 600
-    /// Bytes per day per phone: a little over the phone's own 1 MB.
+    /// Bytes per day per account: a little over a phone's own 1 MB.
     public static let bytesPerDay = CpPhoneDiagnosticPolicy.maxBytesPerDay * 3 / 2
-    /// Phones followed at once; the longest quiet is forgotten past this.
-    static let phones = 64
+    /// Accounts followed at once; the longest quiet is forgotten past this.
+    static let accounts = 64
+    /// Entry ids remembered per account and day (past it, the oldest day's set starts over).
+    static let seenPerDay = 20_000
     static let tooMany = "Too many diagnostics uploads; try again later"
 }
 
-/// Per phone: its uploads in the current window and its bytes in the current day. In memory only
-/// (a restart forgets it: at worst one more window's worth).
+/// Per account: its uploads in the current window and its bytes in the current day. In memory only
+/// (a restart forgets it: at worst one more window's worth; the journal's own cap still holds).
 actor PhoneDiagnosticsLimiter {
     private struct Use {
         var windowStart: Date
@@ -34,31 +40,31 @@ actor PhoneDiagnosticsLimiter {
         var bytes: Int
     }
 
-    private var uses: [UUID: Use] = [:]
+    private var uses: [AccountId: Use] = [:]
 
-    /// Whether `install` may upload now, counted before its body is read (so a refused body, too
+    /// Whether `account` may take an upload now, counted before its body is read (so a refused body, too
     /// large or malformed, still counts); and when it may, counts the request.
-    func admit(_ install: UUID, at now: Date) -> Bool {
-        var use = current(install, at: now)
+    func admit(_ account: AccountId, at now: Date) -> Bool {
+        var use = current(account, at: now)
         let allowed = use.requests < PhoneDiagnosticsLimits.requestsPerWindow
             && use.bytes < PhoneDiagnosticsLimits.bytesPerDay
         if allowed { use.requests += 1 }
-        keep(use, for: install)
+        keep(use, for: account)
         return allowed
     }
 
-    /// Whether the day still has room for `bytes` more from `install` (and counts them when it has).
-    func spend(_ install: UUID, bytes: Int, at now: Date) -> Bool {
-        var use = current(install, at: now)
+    /// Whether the day still has room for `bytes` more for `account` (and counts them when it has).
+    func spend(_ account: AccountId, bytes: Int, at now: Date) -> Bool {
+        var use = current(account, at: now)
         let allowed = use.bytes + bytes <= PhoneDiagnosticsLimits.bytesPerDay
         if allowed { use.bytes += bytes }
-        keep(use, for: install)
+        keep(use, for: account)
         return allowed
     }
 
     /// The phone's use, with a window or a day that has passed (or a clock stepped back) started over.
-    private func current(_ install: UUID, at now: Date) -> Use {
-        var use = uses[install] ?? Use(windowStart: now, requests: 0, dayStart: now, bytes: 0)
+    private func current(_ account: AccountId, at now: Date) -> Use {
+        var use = uses[account] ?? Use(windowStart: now, requests: 0, dayStart: now, bytes: 0)
         if now >= use.windowStart + PhoneDiagnosticsLimits.window || now < use.windowStart {
             use.windowStart = now
             use.requests = 0
@@ -70,18 +76,49 @@ actor PhoneDiagnosticsLimiter {
         return use
     }
 
-    private func keep(_ use: Use, for install: UUID) {
-        uses[install] = use
-        if uses.count > PhoneDiagnosticsLimits.phones,
+    private func keep(_ use: Use, for account: AccountId) {
+        uses[account] = use
+        if uses.count > PhoneDiagnosticsLimits.accounts,
            let quiet = uses.min(by: { $0.value.windowStart < $1.value.windowStart })?.key {
             uses[quiet] = nil
         }
     }
 }
 
+/// The entries each account's journal already has this local day, by `<phone id>:<seq>`: a batch
+/// sent again (its answer was lost, or a lease ran out) is written once. Seeded from the day's
+/// journal the first time a day is seen, so a restart forgets nothing.
+actor PhoneDiagnosticsSeen {
+    private var seen: [AccountId: (day: String, keys: Set<String>)] = [:]
+
+    static func key(phone: String, seq: Int) -> String { "\(phone):\(seq)" }
+
+    /// The keys of `keys` not seen yet that day (each counted once, also within `keys`), now seen.
+    func fresh(_ keys: [String], account: AccountId, day: String,
+               seed: @Sendable () async -> Set<String>) async -> Set<String> {
+        if seen[account]?.day != day {
+            let seeded = await seed()
+            seen[account] = (day, seeded)
+        }
+        var known = seen[account]?.keys ?? []
+        var new: Set<String> = []
+        for key in keys where !known.contains(key) {
+            known.insert(key)
+            new.insert(key)
+        }
+        if known.count > PhoneDiagnosticsLimits.seenPerDay { known = new }
+        seen[account] = (day, known)
+        if seen.count > PhoneDiagnosticsLimits.accounts, let other = seen.keys.first(where: { $0 != account }) {
+            seen[other] = nil
+        }
+        return new
+    }
+}
+
 struct PhoneDiagnosticsReplyJSON: Encodable {
     let accepted: Int
     let dropped: Int
+    let duplicate: Int
 }
 
 extension BrainAPI {
@@ -90,7 +127,7 @@ extension BrainAPI {
             return await refusal(.badRequest, PhoneHeaders.installRule)
         }
         let now = unit.runtime.clock.now()
-        guard await diagnosticsLimiter.admit(install, at: now) else {
+        guard await diagnosticsLimiter.admit(unit.id, at: now) else {
             await log.info("Refused phone diagnostics on \(unit.id.rawValue): the phone is over its limit")
             return await refusal(.tooManyRequests, PhoneDiagnosticsLimits.tooMany)
         }
@@ -103,7 +140,7 @@ extension BrainAPI {
         } catch {
             return await refusal(.badRequest, "The request body could not be read")
         }
-        guard await diagnosticsLimiter.spend(install, bytes: body.count, at: now) else {
+        guard await diagnosticsLimiter.spend(unit.id, bytes: body.count, at: now) else {
             await log.info("Refused phone diagnostics on \(unit.id.rawValue): the phone is over its day's bytes")
             return await refusal(.tooManyRequests, PhoneDiagnosticsLimits.tooMany)
         }
@@ -115,16 +152,44 @@ extension BrainAPI {
             return await refusal(.badRequest, "At most \(CpPhoneDiagnosticPolicy.maxEntriesPerRequest) entries")
         }
         let kept = decoded.compactMap { $0?.validated(now: now) }
-        for entry in kept { unit.runtime.journal.log(JournalEntry.phone(entry, receivedAt: now)) }
-        return await json(.ok, PhoneDiagnosticsReplyJSON(accepted: kept.count, dropped: decoded.count - kept.count))
+        let phone = host.phoneIds.id(install)
+        let fresh = await freshEntries(kept, phone: phone, unit: unit, at: now)
+        for entry in fresh { unit.runtime.journal.log(JournalEntry.phone(entry, receivedAt: now, phone: phone)) }
+        return await json(.ok, PhoneDiagnosticsReplyJSON(accepted: fresh.count, dropped: decoded.count - kept.count,
+                                                         duplicate: kept.count - fresh.count))
+    }
+
+    /// `entries` less the ones this account's journal already has from this phone today (by
+    /// `seq`; an entry with none is always new), in order.
+    private func freshEntries(_ entries: [CpPhoneDiagnostic], phone: String, unit: AccountUnit,
+                              at now: Date) async -> [CpPhoneDiagnostic] {
+        let keys = entries.compactMap { $0.seq.map { PhoneDiagnosticsSeen.key(phone: phone, seq: $0) } }
+        guard !keys.isEmpty else { return entries }
+        let journal = unit.runtime.journal
+        let fresh = await diagnosticsSeen.fresh(keys, account: unit.id, day: LocalDays(timeZone: timeZone).key(for: now)) {
+            let lines = await journal.entries(onDayOf: now)
+            return Set(lines.compactMap { line in
+                guard line.kind == .phone, let device = line.device, let seq = line.phoneSeq else { return nil }
+                return PhoneDiagnosticsSeen.key(phone: device, seq: seq)
+            })
+        }
+        var written: Set<String> = []
+        return entries.filter { entry in
+            guard let seq = entry.seq else { return true }
+            let key = PhoneDiagnosticsSeen.key(phone: phone, seq: seq)
+            return fresh.contains(key) && written.insert(key).inserted
+        }
     }
 }
 
 extension JournalEntry {
     /// A phone entry's journal line: received `receivedAt`, the phone's own times kept.
-    static func phone(_ entry: CpPhoneDiagnostic, receivedAt t: Date) -> JournalEntry {
+    /// `phone` is the phone's opaque id (`PhoneIds`), never its install id.
+    static func phone(_ entry: CpPhoneDiagnostic, receivedAt t: Date, phone: String? = nil) -> JournalEntry {
         JournalEntry(t: t, kind: .phone).with {
             $0.source = PhoneDiagnosticsSource.phone
+            $0.device = phone
+            $0.phoneSeq = entry.seq
             $0.phoneEvent = entry.kind.rawValue
             $0.name = entry.name
             $0.surface = entry.surface

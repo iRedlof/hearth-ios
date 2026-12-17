@@ -25,11 +25,12 @@ import Testing
             Self.intent("timedOut", ms: 15_000, at: 30),
             Self.intent("failed", ms: 900, at: 40),
             Self.intent("cancelled", ms: nil, at: 50),
+            Self.intent("cancelled", ms: 30_000, at: 60),
         ]
         let report = DailyHealth.report(day: DailyHealthTests.day, lines: phone, after: [], partial: false, at: t0 + 86_400,
                                         phone: phone)
         let metrics = try? #require(report.metrics.phone)
-        #expect(metrics?.intents == 5 && metrics?.intentsSlow == 2 && metrics?.intentsTimedOut == 1)
+        #expect(metrics?.intents == 6 && metrics?.intentsSlow == 2 && metrics?.intentsTimedOut == 1)
         #expect(metrics?.intentsFailed == 1)
         #expect(report.findings.map(\.check) == ["phoneIntentsSlow", "phoneIntentsFailed"])
         #expect(report.findings.map(\.severity) == ["p1", "p2"])
