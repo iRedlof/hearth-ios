@@ -17,3 +17,21 @@ public func cpOfferYoursAlert(charger: String, by: String, snoozesLeft: Int?, se
     return CpAlertContent(title: "You're up at \(charger)", body: "Accept by \(by)\(snoozes)",
                           id: second ? "cp.second" : "cp.offer")
 }
+
+/// An offer that ran out unanswered with Auto off, and ChargePoint took you out of the line
+/// (QA-10). Always sent, as Auto's own "Offer missed": losing the place is never silent. `site`:
+/// the saved location's name.
+public func cpOfferRanOutAlert(site: String?) -> CpAlertContent {
+    let place = site.map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
+    return CpAlertContent(title: "Offer ran out",
+                          body: place.map { "You're out of the line at \($0)." } ?? "You're out of the line.",
+                          id: "cp.offerRanOut")
+}
+
+/// The session finished charging (QA-07): once per session, when the move alerts are on
+/// (`CpAlertPrefs.move`). `moveBy`: the clock to move by ("6:40 PM"), when one is known.
+public func cpChargingDoneAlert(moveBy: String?) -> CpAlertContent {
+    CpAlertContent(title: "Charging done",
+                   body: moveBy.map { "Move your car by \($0)" } ?? "Move your car to free the charger.",
+                   id: "cp.doneCharging")
+}

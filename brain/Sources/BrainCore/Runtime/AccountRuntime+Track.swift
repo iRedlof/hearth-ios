@@ -44,8 +44,10 @@ extension AccountRuntime {
         case .confirmOut:
             // One empty reply isn't proof: read again shortly, and that read decides.
             await log.warning("Auto: out of line after \(tracked.track.phase): confirming")
-            // Never while the map host backs off (ruling R15), as `planRunReads`.
-            if tracked.run.armed, freshSessionRefusals == 0, let schedule {
+            // Never while the map host backs off (ruling R15), as `planRunReads`. With Auto off too
+            // after an offer (QA-10): the owner is told at once that the offer took the place.
+            if tracked.run.armed || tracked.track.phase == "ACCEPT_PENDING", freshSessionRefusals == 0,
+               let schedule {
                 let soon = now + TimeInterval(CP_AUTO_OUT_CONFIRM_MS) / 1000
                 self.schedule = schedule.withNextMap(min(schedule.nextMap, soon))
             }
@@ -58,6 +60,11 @@ extension AccountRuntime {
             await log.warning("Auto: run ended: out of line (\(cpRunEndName(cause))) alert=\(alert)")
             if alert { await lineAlert(.ended(cause), untilMs: untilMs) }
             await finishRun("out of line (\(cpRunEndName(cause)))")
+            return false
+        case .ranOutWithAutoOff:
+            await log.warning("Auto off: run ended: out of line (offer ran out, unanswered)")
+            await tellRanOutWithAutoOff()
+            await finishRun("out of line (\(cpRunEndName(.offerRanOut)))")
             return false
         case .missed(let kind, let untilMs):
             await log.warning("Auto: \(Self.missedName(kind)): deadline passed unanswered, now \(live ?? "-")")
