@@ -46,8 +46,8 @@ public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> Alar
             dates.append(ended.addingTimeInterval(unlockRetryWindow + 0.5))
         }
         // A Safety retry holds the card at most so long: redraw when it lets go (N1).
-        if alarmRetryActive(lock, now: now), let began = lock.retryStartedAt {
-            dates.append(began.addingTimeInterval(widgetSafetyRetryStaleAfter))
+        if alarmRetryActive(lock, now: now), let alive = lock.retryAliveAt {
+            dates.append(alive.addingTimeInterval(widgetSafetyRetryStaleAfter))
         }
     }
     let redraws = Array(Set(dates.filter { $0 > now })).sorted()

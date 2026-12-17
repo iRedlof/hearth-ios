@@ -442,15 +442,16 @@ public final class WidgetDispatchClock: @unchecked Sendable {
 
 private let widgetDispatchLogger = Logger(subsystem: "com.rohit.hearth", category: "StepDispatch")
 
-/// Safety alerts' Lock retry (F-59) holds the card ("Still locking") at most this long: a retry
-/// iOS killed mid-run must not leave the lock without controls (#222 re-review N1). Its longest
-/// run: two attempts of a read, a send and a check, 5 s apart.
-public let widgetSafetyRetryStaleAfter: TimeInterval = 20
+/// Safety alerts' Lock retry (F-59) holds the card ("Still locking") until it writes its own end,
+/// or at most this long after its last sign of life (its start, each attempt, each claimed send),
+/// so a retry iOS killed mid-run never leaves the lock without controls (N1). Above the worst
+/// gap between signs: a read and a send, each up to its 10 s timeout, plus margin (R1).
+public let widgetSafetyRetryStaleAfter: TimeInterval = 25
 
 /// Whether `operation`'s Safety retry still holds the card at `now`.
 public func alarmRetryActive(_ operation: AlarmOperation?, now: Date) -> Bool {
-    guard let operation, operation.retrying == true, let started = operation.retryStartedAt else { return false }
-    let age = now.timeIntervalSince(started)
+    guard let operation, operation.retrying == true, let alive = operation.retryAliveAt else { return false }
+    let age = now.timeIntervalSince(alive)
     return age >= -widgetDispatchSkewTolerance && age < widgetSafetyRetryStaleAfter
 }
 

@@ -34,9 +34,10 @@ public struct DoorOperation: Codable, Sendable, Equatable {
     /// whichever path takes it first (`takeGarageCloseAlert`).
     public var closeAlertDue: Bool?
     public var closeAlertDone: Bool?
-    /// The operation this one replaced still owed its "Garage didn't close": carried over, so a
-    /// tap just after it ended cannot drop the alert (#222 re-review N4).
-    public var carriedCloseAlert: Bool?
+    /// The id of the operation this one replaced, when it still owed its "Garage didn't close":
+    /// carried over, so a tap just after it ended cannot drop the alert (N4), and the owing Close's
+    /// own scheduled notice is the one cancelled with it, never this one's (R2).
+    public var carriedCloseAlertFrom: String?
     public var pending: Bool { endedAt == nil }
 
     public init(id: String = UUID().uuidString, entityID: String, action: String, startedAt: Date,

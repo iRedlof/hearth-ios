@@ -31,7 +31,7 @@ struct StepReReviewTests {
 
     // MARK: N1
 
-    @Test("N1: a Safety retry iOS killed stops holding the card: usable again after 20 s, its sends refused")
+    @Test("N1/R1: a Safety retry iOS killed stops holding the card 25 s after its last sign of life; its sends refused")
     func killedRetryExpires() throws {
         let store = try store()
         let operation = try #require(try beginLock(store))
@@ -40,19 +40,41 @@ struct StepReReviewTests {
                                      now: Self.tap.addingTimeInterval(30))
         let began = Self.tap.addingTimeInterval(30)
         #expect(try store.beginLockSafetyRetry(expectedScope: "scope", operationID: operation.id, now: began))
-        // While it runs: "Still locking", taps refused, its sends claimed.
+        // While it runs: "Still locking", taps refused, its sends claimed (each claim a sign of life).
         #expect(alarmStoredSnapshot(try store.snapshot(), now: began.addingTimeInterval(5)).lockHeld?.key == .busy)
         #expect(try beginLock(store, "armAway", at: began.addingTimeInterval(5)) == nil)
-        #expect(try store.claimLockSafetyRetrySend(expectedScope: "scope", operationID: operation.id, now: began.addingTimeInterval(5)))
-        // The extension was killed mid-retry; nothing ended it. 20 s on, the card is usable again.
-        let later = began.addingTimeInterval(widgetSafetyRetryStaleAfter + 0.5)
+        let sent = began.addingTimeInterval(5)
+        #expect(try store.claimLockSafetyRetrySend(expectedScope: "scope", operationID: operation.id, now: sent))
+        // The extension was killed mid-retry; nothing ended it. 25 s after its last sign, the card is usable again.
+        let later = sent.addingTimeInterval(widgetSafetyRetryStaleAfter + 0.5)
         let card = alarmStoredSnapshot(try store.snapshot(), now: later)
         #expect(card.lockHeld?.key == .tryAgain)
         #expect(try store.claimLockSafetyRetrySend(expectedScope: "scope", operationID: operation.id, now: later) == false)
         let expired = try store.expireAlarmOperation(now: later)
         #expect(expired.alarmOperation?.retrying != true)
         #expect(try beginLock(store, "armAway", at: later) != nil)
-        #expect(widgetSafetyRetryStaleAfter == 20)
+        #expect(widgetSafetyRetryStaleAfter == 25)
+    }
+
+    @Test("R1: a Try again while the retry's Lock call is in flight is refused; the retry's own end lets it go at once")
+    func tryAgainDuringTheRetrysCall() throws {
+        let store = try store()
+        let operation = try #require(try beginLock(store))
+        _ = try store.claimLockStepDispatch(expectedScope: "scope", operationID: operation.id, now: Self.tap)
+        _ = try store.finishLockStep(expectedScope: "scope", operationID: operation.id, outcome: .wrongEnd, heldSince: nil,
+                                     now: Self.tap.addingTimeInterval(30))
+        let began = Self.tap.addingTimeInterval(30)
+        #expect(try store.beginLockSafetyRetry(expectedScope: "scope", operationID: operation.id, now: began))
+        // The second attempt starts at +18 and claims its send: its call (up to 10 s) is in flight.
+        try store.touchLockSafetyRetry(expectedScope: "scope", operationID: operation.id, now: began.addingTimeInterval(18))
+        #expect(try store.claimLockSafetyRetrySend(expectedScope: "scope", operationID: operation.id,
+                                                   now: began.addingTimeInterval(19)))
+        // 12 s into that call (31 s after the retry began): still the retry's; a Try again is refused.
+        #expect(try beginLock(store, at: began.addingTimeInterval(31)) == nil)
+        #expect(alarmStoredSnapshot(try store.snapshot(), now: began.addingTimeInterval(31)).lockHeld?.key == .busy)
+        // The retry gives up and writes its end: the card is the user's again at once.
+        try store.endLockSafetyRetry(expectedScope: "scope", operationID: operation.id, locked: false)
+        #expect(try beginLock(store, at: began.addingTimeInterval(32)) != nil)
     }
 
     @Test("N1: the card's timeline redraws when a running retry would go stale")
@@ -61,7 +83,7 @@ struct StepReReviewTests {
         operation.outcome = .wrongEnd
         operation.endedAt = Self.tap.addingTimeInterval(30)
         operation.retrying = true
-        operation.retryStartedAt = Self.tap.addingTimeInterval(30)
+        operation.retryAliveAt = Self.tap.addingTimeInterval(30)
         let context = HaStoreSnapshot(config: config, scope: "scope", alarmOperation: operation)
         #expect(alarmProgressTimeline(context, now: Self.tap.addingTimeInterval(31)).redraws
                 .contains(Self.tap.addingTimeInterval(30 + widgetSafetyRetryStaleAfter)))
@@ -147,8 +169,30 @@ struct StepReReviewTests {
         let after = try store.snapshot()
         _ = try #require(try store.beginDoorOperation(expectedScope: "scope", expectedRevision: after.doorActionRevision,
             entityID: "cover.garage", action: "close", now: Self.tap.addingTimeInterval(61)))
-        #expect(try store.takeGarageCloseAlert(expectedScope: "scope"))
-        #expect(try store.takeGarageCloseAlert(expectedScope: "scope") == false)
+        // The alert is the replaced Close's: its id is what the caller cancels (R2).
+        #expect(try store.takeGarageCloseAlert(expectedScope: "scope") == close.id)
+        #expect(try store.takeGarageCloseAlert(expectedScope: "scope") == nil)
+    }
+
+    @Test("R2: a carried alert names the Close that owed it, so the new Close's own 2-min notice survives")
+    func carriedAlertKeepsTheNewNotice() throws {
+        let store = try store()
+        let first = try store.snapshot()
+        let old = try #require(try store.beginDoorOperation(expectedScope: "scope", expectedRevision: first.doorActionRevision,
+            entityID: "cover.garage", action: "close", now: Self.tap)?.doorOperation)
+        // Expired as Garage didn't close (open after its send), owing the alert.
+        _ = try store.claimGarageStepDispatch(expectedScope: "scope", operationID: old.id, now: Self.tap.addingTimeInterval(0.5))
+        _ = try store.observeDoorOperation(expectedScope: "scope", operationID: old.id, reading: HaStateReading(entityID: "cover.garage",
+            json: #"{"entity_id":"cover.garage","state":"open","attributes":{"device_class":"garage","supported_features":11}}"#,
+            checkedAt: Self.tap.addingTimeInterval(40)))
+        _ = try store.expireDoorOperation(now: Self.tap.addingTimeInterval(62))
+        // A new Close is tapped; its own "Can't confirm" is scheduled under its own id.
+        let next = try store.snapshot()
+        let new = try #require(try store.beginDoorOperation(expectedScope: "scope", expectedRevision: next.doorActionRevision,
+            entityID: "cover.garage", action: "close", now: Self.tap.addingTimeInterval(63))?.doorOperation)
+        let owing = try store.takeGarageCloseAlert(expectedScope: "scope")
+        #expect(owing == old.id)
+        #expect(owing != new.id)   // cancelling `owing` leaves the new Close's notice alone
     }
 }
 

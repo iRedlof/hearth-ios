@@ -305,13 +305,14 @@ enum GarageCloseSafety {
     /// Posts a Close's owed "Garage didn't close" once (`takeGarageCloseAlert`), from whichever
     /// path ended it: the step's own wait, the widget's read, the store's expiry, the follow-up.
     static func postOwedAlert(store: HaStateStore, scope: String) {
-        let took: Bool
-        do { took = try store.takeGarageCloseAlert(expectedScope: scope) } catch {
+        let owing: String?
+        do { owing = try store.takeGarageCloseAlert(expectedScope: scope) } catch {
             logger.error("garage close alert store write failed: \(error.localizedDescription, privacy: .public)")
             return
         }
-        guard took else { return }
-        if let id = snapshot(store)?.doorOperation?.id { cancelUnconfirmed(id) }
+        guard let owing else { return }
+        // Only the owing Close's scheduled "Can't confirm", never a newer Close's (R2).
+        cancelUnconfirmed(owing)
         guard HouseFeaturesStore.safetyEnabled else { return }
         HouseNotify.postImmediate(id: GarageSafetyText.didntCloseID, title: GarageSafetyText.didntClose,
                                   body: GarageSafetyText.didntCloseBody)

@@ -210,7 +210,11 @@ enum LockStepRuntime {
         let ran = await lockSafetyRetry(action: action, outcome: outcome, enabled: HouseFeaturesStore.safetyEnabled,
             execute: {
                 guard !unknown.value else { return }
-                // Each attempt has its own dispatch window (N5), as automations do per step.
+                // Each attempt is a sign of life (the card stays the retry's, R1) and has its own
+                // dispatch window (N5), as automations do per step.
+                do { try store.touchLockSafetyRetry(expectedScope: scope, operationID: id) } catch {
+                    logger.error("lock safety retry store write failed: \(error.localizedDescription, privacy: .public)")
+                }
                 let attempt = WidgetDispatchClock()
                 _ = try await executeAlarmAction(entityID: entityID, action: action, isCurrent: stillOurs, read: read,
                     send: { command in

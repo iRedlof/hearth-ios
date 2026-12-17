@@ -27,8 +27,9 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
     /// Safety alerts' background Lock retry (F-59) is running for this held step: the card reads
     /// "Still locking" and refuses taps until it ends.
     public var retrying: Bool?
-    /// When the Safety retry began: it holds the card at most `widgetSafetyRetryStaleAfter`.
-    public var retryStartedAt: Date?
+    /// The Safety retry's last sign of life (its start, each attempt, each claimed send): it holds
+    /// the card at most `widgetSafetyRetryStaleAfter` after it, unless it ends itself first.
+    public var retryAliveAt: Date?
     /// Its dispatch deadline stopped it before it was sent (F-62): "Arm wasn't sent · Check again".
     public var notSent: Bool?
     /// A Lock whose send's delivery was unknown and that no read after it answered: its "Can't

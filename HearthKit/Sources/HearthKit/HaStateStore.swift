@@ -560,11 +560,12 @@ public struct HaStateStore: Sendable {
             }
             stored.doorActionRevision = UUID().uuidString
             // A Close's owed "Garage didn't close" survives a tap that replaces it (N4).
-            let owed = stored.doorOperation.map { ($0.closeAlertDue == true && $0.closeAlertDone != true)
-                                                  || $0.carriedCloseAlert == true } ?? false
+            let owing: String? = stored.doorOperation.flatMap { previous in
+                previous.closeAlertDue == true && previous.closeAlertDone != true ? previous.id : previous.carriedCloseAlertFrom
+            }
             var next = DoorOperation(entityID: entityID, action: action.rawValue, startedAt: now,
                 actionRevision: stored.doorActionRevision)
-            if owed { next.carriedCloseAlert = true }
+            next.carriedCloseAlertFrom = owing
             stored.doorOperation = next
             stored.collectionReads.removeValue(forKey: "doors")
             try write(stored)

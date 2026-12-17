@@ -226,8 +226,8 @@ struct StepSafetyReviewTests {
             checkedAt: Self.tap.addingTimeInterval(50)))
         let expired = try store.expireDoorOperation(now: Self.tap.addingTimeInterval(62))
         #expect(expired.doorOperation?.outcome == .wrongEnd)
-        #expect(try store.takeGarageCloseAlert(expectedScope: "scope"))
-        #expect(try store.takeGarageCloseAlert(expectedScope: "scope") == false)
+        #expect(try store.takeGarageCloseAlert(expectedScope: "scope") == operation.id)
+        #expect(try store.takeGarageCloseAlert(expectedScope: "scope") == nil)
     }
 
     @Test("I2: a 4xx-refused Close owes the alert; a no answer defers it instead")
@@ -236,12 +236,12 @@ struct StepSafetyReviewTests {
         let refused = try beginGarage(store, "close")
         _ = try store.finishGarageStep(expectedScope: "scope", operationID: refused.id, outcome: .refused, heldSince: nil,
                                        now: Self.tap.addingTimeInterval(1))
-        #expect(try store.takeGarageCloseAlert(expectedScope: "scope"))
+        #expect(try store.takeGarageCloseAlert(expectedScope: "scope") == refused.id)
         let unanswered = try beginGarage(store, "close", at: Self.tap.addingTimeInterval(10))
         let ended = try store.finishGarageStep(expectedScope: "scope", operationID: unanswered.id, outcome: .noAnswer,
                                                heldSince: nil, now: Self.tap.addingTimeInterval(70))
         #expect(ended?.doorOperation?.followUpUntil != nil)
-        #expect(try store.takeGarageCloseAlert(expectedScope: "scope") == false)
+        #expect(try store.takeGarageCloseAlert(expectedScope: "scope") == nil)
     }
 
     // MARK: I3 — the Safety retry's mark

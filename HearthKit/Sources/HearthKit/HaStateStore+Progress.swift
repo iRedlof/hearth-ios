@@ -83,19 +83,21 @@ extension HaStateStore {
 
     /// Takes a Close's owed notification, once: whichever path ended it (the step's own wait, the
     /// widget's read, the store's expiry, the deferred follow-up) and whichever asks first posts it.
-    public func takeGarageCloseAlert(expectedScope: String) throws -> Bool {
-        try transactCommands { state -> (changed: Bool, value: Bool) in
-            guard state.scope == expectedScope, var operation = state.doorOperation else { return (false, false) }
-            if operation.carriedCloseAlert == true {
+    /// Returns the id of the Close that owed it (the caller cancels that one's scheduled notice
+    /// only, R2); nil: nothing owed.
+    public func takeGarageCloseAlert(expectedScope: String) throws -> String? {
+        try transactCommands { state -> (changed: Bool, value: String?) in
+            guard state.scope == expectedScope, var operation = state.doorOperation else { return (false, nil) }
+            if let owing = operation.carriedCloseAlertFrom {
                 // The replaced operation's owed alert (N4).
-                operation.carriedCloseAlert = false
+                operation.carriedCloseAlertFrom = nil
                 state.doorOperation = operation
-                return (true, true)
+                return (true, owing)
             }
-            guard operation.closeAlertDue == true, operation.closeAlertDone != true else { return (false, false) }
+            guard operation.closeAlertDue == true, operation.closeAlertDone != true else { return (false, nil) }
             operation.closeAlertDone = true
             state.doorOperation = operation
-            return (true, true)
+            return (true, operation.id)
         }.value
     }
 
@@ -263,7 +265,7 @@ extension HaStateStore {
                   operation.sendUncertain != true,
                   [.refused, .wrongEnd, .jammed].contains(operation.outcome) else { return (false, false) }
             operation.retrying = true
-            operation.retryStartedAt = now
+            operation.retryAliveAt = now
             state.alarmOperation = operation
             state.alarmRevision = UUID().uuidString
             return (true, true)
@@ -273,10 +275,23 @@ extension HaStateStore {
     /// Each of the retry's sends, claimed under the store's lock: still this step's retry.
     public func claimLockSafetyRetrySend(expectedScope: String, operationID: String, now: Date = .now) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in
-            let ok = state.scope == expectedScope && state.alarmOperation?.id == operationID
-                && alarmRetryActive(state.alarmOperation, now: now)
-            return (false, ok)
+            guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
+                  alarmRetryActive(operation, now: now) else { return (false, false) }
+            operation.retryAliveAt = now   // a sign of life: its call is about to be in flight
+            state.alarmOperation = operation
+            return (true, true)
         }.value
+    }
+
+    /// A Safety retry attempt starts: a sign of life, so the card stays the retry's while it runs.
+    public func touchLockSafetyRetry(expectedScope: String, operationID: String, now: Date = .now) throws {
+        _ = try transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
+                  alarmRetryActive(operation, now: now) else { return (false, false) }
+            operation.retryAliveAt = now
+            state.alarmOperation = operation
+            return (true, true)
+        }
     }
 
     /// An Alarm action its dispatch deadline stopped before it was sent (F-62): held as "Arm
