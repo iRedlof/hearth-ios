@@ -102,6 +102,9 @@ enum CpTrackEvent: Sendable, Equatable {
     /// Out of line twice in a row after an offer ran out unanswered, with Auto off (QA-10): the run
     /// is over, and the owner, who was to answer it, is told they lost the place.
     case ranOutWithAutoOff(untilMs: Int64?)
+    /// With Auto off, an offer ran out unanswered and ChargePoint kept you in line on its pass
+    /// (2026-12-17): told once, in the shared words. A missed hold with Auto off stays silent.
+    case missedWithAutoOff(untilMs: Int64?)
 }
 
 struct CpTrack: Sendable, Equatable {
@@ -139,9 +142,12 @@ func cpTrackPhase(_ run: CpRun, _ track: RunTrack, live: String?, liveUntil: Int
     // an offer missed between reads has no deadline of its own: its pass's start (when it ran out) keys and dates it
     let missedAt = track.phaseUntil ?? liveStart.flatMap { $0 > 0 ? $0 : nil }
     let key = "missed:\(track.phase):\(missedAt ?? 0)"
-    guard run.armed, let missed, track.notice != key else { return CpTrack(run: next, track: nextTrack, event: .none) }
+    guard let missed, track.notice != key, run.armed || missed == .missedOffer else {
+        return CpTrack(run: next, track: nextTrack, event: .none)
+    }
     nextTrack.notice = key
-    return CpTrack(run: next, track: nextTrack, event: .missed(missed, untilMs: missedAt))
+    let event: CpTrackEvent = run.armed ? .missed(missed, untilMs: missedAt) : .missedWithAutoOff(untilMs: missedAt)
+    return CpTrack(run: next, track: nextTrack, event: event)
 }
 
 /// A read showing no queue. A hold whose plug-in deadline is ahead waits: the car may be plugged in before ChargePoint

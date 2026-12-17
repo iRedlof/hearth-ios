@@ -36,9 +36,13 @@ struct PushTrack: Sendable, Equatable {
     var lastPhase: String?
     /// "Charging done" was told for this run (once a session, whichever way it ended, QA-07).
     var doneChargingTold = false
-    /// A reading showed the car unplugged (`DIB_PLUG_OUT`) since it last charged: no car to move,
-    /// so no "Charging done". Charging again clears it.
-    var unplugged = false
+    /// What the readings say of the plug since the car last charged (`tellChargingDone`'s words).
+    var plug = PlugState.unknown
+
+    /// Unknown while charging (a session that then vanishes may have been unplugged); plugged in
+    /// while ChargePoint waits for the car to leave (`PENDING_PLUG_OUT`, `OVER_STAYED`); unplugged
+    /// at its "still here?" after an unplug (`DIB_PLUG_OUT`).
+    enum PlugState: Sendable, Equatable { case unknown, plugged, unplugged }
     /// An offer alert routed to the Live Activity, for the next update to carry.
     var offerAlert: CpAlertContent?
     /// The Live Activity push last queued (update or start); a result for an older one is stale.
@@ -62,11 +66,12 @@ extension AccountRuntime {
         trackRun(record)
         let previous = pushTrack.lastPhase
         pushTrack.lastPhase = identity.phase
-        // Unplugged ("still here?" after an unplug), until a reading shows the car on charge again.
         if identity.phase == "DIB_PLUG_OUT" {
-            pushTrack.unplugged = true
+            pushTrack.plug = .unplugged
+        } else if Self.waitsForCarToLeave.contains(identity.phase) {
+            pushTrack.plug = .plugged
         } else if Self.charging(identity) {
-            pushTrack.unplugged = false
+            pushTrack.plug = .unknown
         }
         guard cpDoneChargingReached(previousPhase: previous, phase: identity.phase) else { return }
         await tellChargingDone(identity)
@@ -228,6 +233,9 @@ extension AccountRuntime {
     }
 
     // MARK: - Helpers
+
+    /// ChargePoint's phases while it waits for a charged car to leave (HearthCore's move states).
+    static let waitsForCarToLeave: Set<String> = [CP_DONE_CHARGING_PHASE, "OVER_STAYED"]
 
     static let runMoved = CpAlertContent(title: "ChargePoint run moved",
                                          body: "Another iPhone took over this run.", id: "cp.runMoved")

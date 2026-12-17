@@ -228,6 +228,8 @@ public actor AccountRuntime {
     /// The move-by time of the session that just ended (its power track is cleared at the reading
     /// that shows it gone, before the run's end tells "Charging done", QA-07).
     var endedSessionMoveBy: Date?
+    /// The ended session's charger (short name), for "Charging finished at …".
+    var endedSessionCharger: String?
     /// The site's longest charge (`PortQueueConfigMaxChargingTime`, seconds), as an offer's detail
     /// last named it; nil until one has.
     var siteMaxCharging: Int?

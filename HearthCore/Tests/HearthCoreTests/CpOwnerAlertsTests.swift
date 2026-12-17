@@ -66,4 +66,37 @@ final class CpOwnerAlertsTests: XCTestCase {
     func testChargingDoneWithNoMoveByAsksToFreeTheCharger() {
         XCTAssertEqual(cpChargingDoneAlert(moveBy: nil).body, "Move your car to free the charger.")
     }
+
+    // MARK: - Drive now, one alert in place (2026-12-17)
+
+    func testDriveNowNamesTheChargerAndThePlugInTime() {
+        let alert = cpDriveNowAlert(charger: "MG-29", by: "11:04 AM", noSnoozesLeft: false)
+        XCTAssertEqual(alert.title, "Drive now · MG-29")
+        XCTAssertEqual(alert.body, "Spot held · plug in by 11:04 AM")
+        XCTAssertEqual(alert.id, "cp.accepted", "in place of the accept's alert")
+    }
+
+    func testDriveNowSaysNoSnoozesLeftOnlyWhenThatIsWhy() {
+        XCTAssertEqual(cpDriveNowAlert(charger: "MG-29", by: "11:04 AM", noSnoozesLeft: true).body,
+                       "Spot held · plug in by 11:04 AM · no snoozes left")
+    }
+
+    // MARK: - An offer missed with Auto off, still in line (2026-12-17)
+
+    func testAnOfferMissedInLineSaysThePlaceIsKept() {
+        let alert = cpOfferMissedAlert(site: "Work garage")
+        XCTAssertEqual(alert.title, "Offer missed")
+        XCTAssertEqual(alert.body, "You're still in line at Work garage.")
+        XCTAssertEqual(alert.id, "cp.missedOffer")
+        XCTAssertEqual(cpOfferMissedAlert(site: nil).body, "You're still in line.")
+    }
+
+    // MARK: - Charging finished, plug state unknown (2026-12-17)
+
+    func testChargingFinishedNamesTheChargerWithNoMoveLine() {
+        let alert = cpChargingFinishedAlert(charger: "MG-29")
+        XCTAssertEqual(alert.title, "Charging done")
+        XCTAssertEqual(alert.body, "Charging finished at MG-29.")
+        XCTAssertEqual(alert.id, "cp.doneCharging")
+    }
 }

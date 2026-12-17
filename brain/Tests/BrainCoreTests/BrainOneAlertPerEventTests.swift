@@ -59,9 +59,10 @@ import Testing
 
         #expect(h.stub.count(.accept) == 1)
         let alerts = await h.pushesSent().filter { $0.pushType == "alert" }
-        #expect(alerts.compactMap(BrainAutoOffOfferTests.title) == ["🚗 Drive now"], "one alert for the accept and its hold")
+        #expect(alerts.compactMap(BrainAutoOffOfferTests.title) == ["Drive now · MG-29"], "one alert for the accept and its hold")
         #expect(alerts.first.flatMap(BrainAutoOffOfferTests.body)
-            == "Spot held — plug in by \(ActionAlerts.clockTime(holdEnds, in: losAngeles)). No snooze left.")
+            == "Spot held · plug in by \(ActionAlerts.clockTime(holdEnds, in: losAngeles)) · no snoozes left")
+        #expect(alerts.first?.headers["apns-collapse-id"] == "cp.accepted")
         #expect(await h.runtime.runRecord?.run.drivePushed == true, "the engine's own Drive now is spent")
     }
 
@@ -73,7 +74,7 @@ import Testing
         await h.runFor(15 * 60)
         #expect(h.stub.count(.accept) == 1)
         let titles = await Self.titles(h)
-        #expect(titles == ["Your turn again", "🚗 Drive now"], "\(titles)")
+        #expect(titles == ["Your turn again", "Drive now · MG-29"], "\(titles)")
     }
 
     @Test func anAcceptWithASnoozeLeftStillSaysAccepted() async throws {
@@ -106,5 +107,62 @@ import Testing
         #expect(lines.first?.contains("Run started from dashboard; Auto on") == true, "\(lines)")
         #expect(lines.last?.hasSuffix(": joined; Auto is on") == true, "\(lines)")
         #expect(!h.logs.lines.contains { $0.contains("Auto Auto") || $0.contains("Auto off") }, "\(lines)")
+    }
+}
+
+/// The follow-up's shared copy (2026-12-17, Android matches): Drive now in place of the accept's
+/// alert, and an Auto-off offer that became ChargePoint's pass.
+@Suite struct BrainDriveNowAndMissedOfferTests {
+    static func pushes(_ h: RuntimeHarness, _ prefix: String) async -> [SentPush] {
+        await h.pushesSent().filter { $0.pushType == "alert" && BrainAutoOffOfferTests.title($0)?.hasPrefix(prefix) == true }
+    }
+
+    @Test func driveNowAfterARefusedSnoozeHasNoNoSnoozesLine() async throws {
+        let h = try await BrainOneAlertPerEventTests.autoRun(.rightAway, passSpent: false)
+        defer { h.cleanup() }
+        h.stub.setDefault(.snooze, .http(200, body: StubActionBodies.declined))
+        let holdEnds = BrainOneAlertPerEventTests.offerThenHold(h, offerSeconds: 900, holdSeconds: 300)
+        await h.runFor(6 * 60)
+        #expect(h.stub.count(.snooze) == 1, "Auto tried the hold's snooze")
+        let drive = await Self.pushes(h, "Drive now")
+        #expect(drive.count == 1)
+        #expect(drive.first.flatMap(BrainAutoOffOfferTests.body)
+            == "Spot held · plug in by \(ActionAlerts.clockTime(holdEnds, in: losAngeles))", "the snooze failed: not 'no snoozes left'")
+        #expect(drive.first?.headers["apns-collapse-id"] == "cp.accepted", "in place of the accept's alert")
+    }
+
+    /// Auto off: the first offer goes unanswered, ChargePoint keeps you in line on its 30-min pass.
+    @Test func autoOffOfferThatBecomesAPassIsToldOnce() async throws {
+        let h = try await BrainRunPushTests.phoneRun([PushFixtures.device()])
+        defer { h.cleanup() }
+        await h.runFor(31)
+        let offered = h.clock.now()
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: offered, secondsLeft: 120)))
+        await h.runFor(200)
+        // The deadline passed a minute ago: ChargePoint's own 30-min pass, starting then.
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.snoozed(now: h.clock.now(), secondsLeft: 1740)))
+        await h.runFor(10 * 60)
+
+        let missed = await Self.pushes(h, "Offer missed")
+        #expect(missed.count == 1)
+        #expect(missed.first.flatMap(BrainAutoOffOfferTests.body) == "You're still in line at \(BrainActionsTests.location.title).")
+        #expect(missed.first?.aps["interruption-level"] as? String == "time-sensitive")
+        #expect(await h.runtime.runRecord != nil, "still in line: the run goes on")
+        #expect(h.stub.count(.accept) == 0 && h.stub.count(.snooze) == 0)
+    }
+
+    @Test func autoOnOfferThatBecomesAPassKeepsAndroidsNote() async throws {
+        let h = try await BrainRunPushTests.phoneRun([PushFixtures.device()], acceptMode: .lastTwoMinutes, auto: true)
+        defer { h.cleanup() }
+        h.stub.setDefault(.accept, .http(200, body: StubActionBodies.declined))
+        await h.runFor(31)
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 150)))
+        await h.runFor(230)
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.snoozed(now: h.clock.now(), secondsLeft: 1740)))
+        await h.runFor(5 * 60)
+        let missed = await Self.pushes(h, "Offer missed")
+        #expect(missed.count == 1)
+        #expect(missed.first.flatMap(BrainAutoOffOfferTests.body)?.hasPrefix("The offer ran out at ") == true,
+                "Auto on: Android's own words")
     }
 }
