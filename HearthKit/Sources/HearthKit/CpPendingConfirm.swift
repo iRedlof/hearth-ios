@@ -9,9 +9,11 @@ import Foundation
 /// How long a confirm step stays on a surface before it reverts by itself.
 public let CP_PENDING_CONFIRM_SECONDS: TimeInterval = 10
 
-/// An answer this soon after its step opened is the first tap's own double tap (the step's button
-/// drawn under the finger), never a choice: it is refused and the step stays open.
-public let CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS: TimeInterval = 0.7
+/// An answer this soon after its step opened, or after a tap refused as too soon, is the first
+/// tap's own double or triple tap (the step's button drawn under the finger), never a choice: it is
+/// refused and the step stays open. Each refused tap starts the guard again (QA-04: a triple tap
+/// 0.45 s apart answered Leave at +0.91 s under the 0.7 s guard), so only a pause makes a choice.
+public let CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS: TimeInterval = 1.0
 
 /// Where a step was opened, and the only place it is drawn and answered.
 public enum CpConfirmSurface: String, Codable, Sendable, CaseIterable {
@@ -34,6 +36,14 @@ public struct CpPendingConfirm: Codable, Equatable, Sendable {
     /// The command a choice started, while the step shows it running or failed (`CpConfirmSending`);
     /// nil while the step still asks (and in records written before it existed).
     public var sending: CpConfirmSending? = nil
+    /// The last choice refused as too soon: the double-tap guard runs again from it (QA-04). nil
+    /// while none was (and in records written before it existed).
+    public var earlyTapAt: Date? = nil
+
+    /// When a choice is first taken: the guard after the opening, or after the last early tap.
+    public var answersFrom: Date {
+        max(openedAt, earlyTapAt ?? openedAt).addingTimeInterval(CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS)
+    }
 
     /// When the step goes by itself: 10 s after it opened while it asks; once a choice is running,
     /// after its failure (or the timeout) has been shown for its time.
@@ -199,9 +209,7 @@ public func cpPendingConfirmAnswer(_ record: CpPendingConfirm?, surface: CpConfi
             return phase == .noAnswer ? .retry(step, origin: record.origin) : .send(step, origin: record.origin)
         }
     }
-    if case .choose = answer, now.timeIntervalSince(record.openedAt) < CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS {
-        return .tooSoon
-    }
+    if case .choose = answer, now < record.answersFrom { return .tooSoon }
     if let shownOrigin, shownOrigin != record.origin { return .cardChanged }
     switch answer {
     case .cancel: return .cancelled
@@ -288,6 +296,10 @@ public struct CpPendingConfirmBook: Sendable {
             do { try save(record.sending(sent.step, runId: runId, requestIds: requestIds, now: now)) } catch { clear(surface) }
         } else if outcome.retries != nil, var record, let sending = record.sending {
             record.sending = sending.retried(runId: runId, now: now)
+            do { try save(record) } catch { clear(surface) }
+        } else if outcome == .tooSoon, var record {
+            // The guard starts again from this tap, so a burst of taps never answers.
+            record.earlyTapAt = now
             do { try save(record) } catch { clear(surface) }
         } else if outcome.spendsRecord {
             clear(surface)

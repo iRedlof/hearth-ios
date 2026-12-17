@@ -234,16 +234,63 @@ struct CpPendingConfirmTests {
 
     // MARK: Double tap (review of #150)
 
-    @Test func anAnswerWithinPointSevenSecondsIsTheFirstTapsDoubleTapAndKeepsTheStep() throws {
+    @Test func anAnswerWithinASecondIsTheFirstTapsDoubleTapAndKeepsTheStep() throws {
         let record = try Self.open(.accept)
-        for age in [0.0, 0.3, 0.69] {
+        for age in [0.0, 0.3, 0.69, 0.91, 0.99] {
             let outcome = Self.answer(record, .choose(.perform("accept")), after: age)
             #expect(outcome == .tooSoon, "\(age)")
             #expect(!outcome.spendsRecord, "the step stays open")
             #expect(outcome.sends == nil)
         }
-        #expect(Self.answer(record, .choose(.perform("accept")), after: 0.7) == .send(.perform("accept"), origin: Self.origin))
-        #expect(CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS == 0.7)
+        #expect(Self.answer(record, .choose(.perform("accept")), after: 1.0) == .send(.perform("accept"), origin: Self.origin))
+        #expect(CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS == 1.0)
+    }
+
+    /// QA-04: Leave tapped three times about 0.45 s apart. The third tap landed on the step's Leave,
+    /// drawn where the key was, 0.91 s after the first, and left the line. Each tap too soon starts
+    /// the guard again, so a burst of taps never answers; a choice needs a pause first.
+    @Test func aTripleTapOnLeaveNeverLeaves() throws {
+        let box = Box()
+        let book = Self.book(box)
+        try book.save(try Self.open(.leave))
+        let leave = CpConfirmAnswer.choose(.perform("leave"))
+        for age in [0.45, 0.91, 1.36, 1.8] {
+            #expect(book.answer(.widget, token: Self.token, answer: leave, now: Self.opened.addingTimeInterval(age)) == .tooSoon,
+                    "tap at +\(age) s")
+        }
+        #expect(box.records[.widget] != nil, "the step stays open")
+        #expect(box.records[.widget]?.sending == nil, "nothing was sent")
+        #expect(book.answer(.widget, token: Self.token, answer: leave, now: Self.opened.addingTimeInterval(2.79)) == .tooSoon)
+        #expect(book.answer(.widget, token: Self.token, answer: leave, now: Self.opened.addingTimeInterval(3.8))
+                == .send(.perform("leave"), origin: Self.origin), "a deliberate tap after a pause")
+    }
+
+    /// The double-tap UX stays: a deliberate second tap a second or more after the first sends.
+    @Test func aDeliberateSecondTapStillSends() throws {
+        let box = Box()
+        let book = Self.book(box)
+        try book.save(try Self.open(.leave))
+        #expect(book.answer(.widget, token: Self.token, answer: .choose(.perform("leave")),
+                            now: Self.opened.addingTimeInterval(1.2)) == .send(.perform("leave"), origin: Self.origin))
+    }
+
+    /// The restarted guard is kept with the step (the App Group record), so each intent run sees it,
+    /// and a record from before it decodes as never tapped early.
+    @Test func theEarlyTapIsKeptOnTheRecord() throws {
+        let box = Box()
+        let book = Self.book(box)
+        try book.save(try Self.open(.snooze, surface: .liveActivity))
+        let now = Self.opened.addingTimeInterval(0.5)
+        #expect(book.answer(.liveActivity, token: Self.token, answer: .choose(.perform("snooze", snoozeMinutes: 10)),
+                            now: now) == .tooSoon)
+        let kept = try #require(box.records[.liveActivity])
+        #expect(kept.earlyTapAt == now)
+        #expect(try JSONDecoder().decode(CpPendingConfirm.self, from: JSONEncoder().encode(kept)) == kept)
+        let old = try JSONEncoder().encode(try Self.open(.snooze))
+        var object = try #require(try JSONSerialization.jsonObject(with: old) as? [String: Any])
+        object["earlyTapAt"] = nil
+        let decoded = try JSONDecoder().decode(CpPendingConfirm.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(decoded.earlyTapAt == nil)
     }
 
     @Test func cancelIsNeverHeldBackByTheDoubleTapGuard() throws {
