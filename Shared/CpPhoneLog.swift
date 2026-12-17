@@ -7,13 +7,13 @@ import HearthKit
 /// beside the other CPBrain records) and uploaded to Hearth Brain (`CpPhoneDiagnosticsUploader`)
 /// on a foreground, a background refresh and after the widget's own brain read.
 ///
-/// Recording is cheap and never fails its caller: one small locked file write, moved to a utility
-/// queue when the call is on the main thread; a write that fails is dropped. Every entry is fixed
+/// Recording is cheap and never fails its caller: one small locked append, made at once (a process
+/// suspended right after an intent never loses it); intents make it after their redraw. A write
+/// that fails is dropped. Every entry is fixed
 /// words (`CpPhoneDiagnosticWords`): never an email, a token, a host, a site, a charger or a name.
 enum CpPhoneLog {
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpPhoneDiagnostics")
     private static let folder = "Library/Application Support/CPBrain"
-    private static let queue = DispatchQueue(label: "com.rohit.hearth.phoneDiagnostics", qos: .utility)
     /// Who last asked for a ChargePoint reload (`CpWidgetReloadHint`), and the last timeline's own
     /// reload time, in App Group defaults.
     private static let hintKey = "cp.diag.reloadHint"
@@ -44,10 +44,11 @@ enum CpPhoneLog {
 
     // MARK: - Recording
 
-    /// Keeps `entry` for the signed-in account. Off the main thread it writes at once; on it, the
-    /// write goes to a utility queue so a tap never waits on the file.
+    /// Keeps `entry` for the signed-in account: one small append to the ring's pending file
+    /// (`CpPhoneDiagnosticsStore.record`), done at once so a suspended process never loses it.
+    /// Intents call it after their redraw (`CpPhoneDiagnosticsIntentEnd`).
     static func record(_ entry: CpPhoneDiagnostic) {
-        if Thread.isMainThread { queue.async { write(entry) } } else { write(entry) }
+        write(entry)
     }
 
     private static func write(_ entry: CpPhoneDiagnostic) {
@@ -60,17 +61,15 @@ enum CpPhoneLog {
     /// An intent run that ended with a command result (`CpWidgetOperation`).
     static func intent(_ name: String, surface: Surface, tapAt: Date, ringAt: Date?, result: CpBrainCommandResult?,
                        cancelled: Bool = Task.isCancelled) {
-        // Written at once: an intent may wake the app in the background, and the system may
-        // suspend it as soon as `perform` returns, before a queued write would run.
-        write(CpPhoneDiagnosticWords.intent(name, surface: surface, tapAt: tapAt, ringAt: ringAt, now: Date(),
-                                            result: result, cancelled: cancelled))
+        record(CpPhoneDiagnosticWords.intent(name, surface: surface, tapAt: tapAt, ringAt: ringAt, now: Date(),
+                                             result: result, cancelled: cancelled))
     }
 
     /// An intent with no command result of its own (a refresh, a confirm step, a thermostat key):
     /// `outcome` done unless `code` says why it did not run.
     static func intent(_ name: String, surface: Surface, tapAt: Date, outcome: String = "done", code: String? = nil) {
-        write(CpPhoneDiagnostic(t: Date(), kind: .intent, name: name, surface: surface.rawValue, outcome: outcome,
-                                code: code, ms: CpPhoneDiagnosticWords.ms(from: tapAt, to: Date()), tapAt: tapAt))
+        record(CpPhoneDiagnostic(t: Date(), kind: .intent, name: name, surface: surface.rawValue, outcome: outcome,
+                                 code: code, ms: CpPhoneDiagnosticWords.ms(from: tapAt, to: Date()), tapAt: tapAt))
     }
 
     /// Runs `body` and records it as an intent run: done, failed (the error's type) or cancelled.
@@ -166,10 +165,5 @@ enum CpPhoneLog {
             try await client.brainUploadDiagnostics(body, instance: .bundled, install: install)
         }
         logger.info("diagnostics upload (\(trigger.rawValue, privacy: .public)): \(String(describing: result), privacy: .public)")
-    }
-
-    /// `upload` at utility priority, never waited on.
-    static func startUpload(_ trigger: CpPhoneDiagnosticsTrigger) {
-        Task.detached(priority: .utility) { await upload(trigger) }
     }
 }

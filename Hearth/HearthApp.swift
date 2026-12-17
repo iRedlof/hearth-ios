@@ -289,7 +289,7 @@ struct ContentView: View {
             CpWidgetOperation.reload(.foreground)
             // The phone's diagnostics: this foreground, then the ring uploaded (brain mode only).
             CpPhoneLog.app("foreground")
-            CpPhoneLog.startUpload(.foreground)
+            CpDiagnosticsForegroundUpload.start()
             // First: the Live Activity from the freshest stored state, so opening Hearth fixes a
             // stale one at once (the widget extension may have read since the app last ran).
             Task { await CpLiveActivityController.syncFromStore() }

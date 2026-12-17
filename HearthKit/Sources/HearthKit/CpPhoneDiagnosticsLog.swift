@@ -201,3 +201,13 @@ public struct CpWidgetReloadHint: Codable, Sendable, Equatable {
         return try? decoder.decode(CpWidgetReloadHint.self, from: data)
     }
 }
+
+/// The order an intent ends in: its redraw (the widget's reload, the activity's step) first, then
+/// its diagnostics entry, so the tap's answer never waits on the write.
+public enum CpPhoneDiagnosticsIntentEnd {
+    @MainActor
+    public static func redrawThenRecord(_ redraw: () async -> Void, _ record: () -> Void) async {
+        await redraw()
+        record()
+    }
+}

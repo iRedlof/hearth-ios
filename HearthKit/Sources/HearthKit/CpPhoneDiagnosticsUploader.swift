@@ -29,8 +29,10 @@ public enum CpPhoneDiagnosticsUploadResult: Sendable, Equatable {
 ///   refused body waits a day, an outage (429, 503, no network) `retryLater`. One try per run:
 ///   never a loop.
 /// - At most `CpPhoneDiagnosticPolicy.maxBytesPerDay` a day, counted on each attempt.
-/// - The app and the widget extension never send the same entries: a run holds a lease in the
-///   shared record while its batch is in flight.
+/// - The app and the widget extension never send the same entries while a batch is in flight: a
+///   run holds a lease (with its own token) in the shared record. A lease that ran out (a process
+///   killed mid-send) may be taken again; the entries then carry their `seq`, so the brain writes
+///   each once, and the late settle frees only its own lease.
 public struct CpPhoneDiagnosticsUploader: Sendable {
     public static let widgetInterval: TimeInterval = 15 * 60
     public static let retryLater: TimeInterval = 15 * 60
@@ -75,6 +77,8 @@ public struct CpPhoneDiagnosticsUploader: Sendable {
     struct Claim {
         let body: Data
         let seqs: Set<Int>
+        /// The lease this claim holds: its settle frees the lease only while it is still this one.
+        let token: UUID
     }
 
     enum Step {
@@ -104,28 +108,39 @@ public struct CpPhoneDiagnosticsUploader: Sendable {
             }
             let room = min(CpPhoneDiagnosticPolicy.maxBytesPerRequest,
                            CpPhoneDiagnosticPolicy.maxBytesPerDay - upload.bytesToday)
-            let batch = CpPhoneDiagnosticBatch.first(of: mine.map(\.entry), limit: room)
+            // Each entry carries its `seq`: the brain writes an entry it already has once.
+            let batch = CpPhoneDiagnosticBatch.first(of: mine.map { kept in
+                var entry = kept.entry
+                entry.seq = kept.seq
+                return entry
+            }, limit: room)
             guard !batch.isEmpty, let body = try? CpPhoneDiagnosticBatch.encode(batch) else {
                 record.upload = upload
                 return .stop(.waiting)
             }
+            let token = UUID()
             upload.leaseUntil = now + Self.lease
+            upload.leaseToken = token
             upload.bytesToday += body.count
             if trigger == .widget { upload.lastWidgetAttempt = now }
             record.upload = upload
-            return .ready(Claim(body: body, seqs: Set(mine.prefix(batch.count).map(\.seq))))
+            return .ready(Claim(body: body, seqs: Set(mine.prefix(batch.count).map(\.seq)), token: token))
         }
         // A record that cannot be written is not uploaded from (the lease could not be held).
         return step ?? .stop(.busy)
     }
 
-    /// Under the lock: the lease freed; after a 2xx the sent entries deleted, else the wait set.
+    /// Under the lock: after a 2xx the sent entries deleted (whichever claim holds the lease now);
+    /// then, only while the lease is still this claim's (it may have run out and been taken by
+    /// another run), the lease freed and the wait set.
     func settle(_ claim: Claim, _ reply: HaBrainDiagnosticsReply, at now: Date) {
         _ = try? store.change { record in
+            if case .accepted = reply { record.entries.removeAll { claim.seqs.contains($0.seq) } }
+            guard record.upload.leaseToken == claim.token else { return }
             record.upload.leaseUntil = nil
+            record.upload.leaseToken = nil
             switch reply {
             case .accepted:
-                record.entries.removeAll { claim.seqs.contains($0.seq) }
                 record.upload.notBefore = nil
             case .tooOld, .refused:
                 record.upload.notBefore = now + Self.retryNextDay

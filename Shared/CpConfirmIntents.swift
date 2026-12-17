@@ -32,14 +32,18 @@ struct CpConfirmOpenIntent: AppIntent {
 
     @MainActor func perform() async throws -> some IntentResult {
         let tapAt = Date()
-        defer { CpPendingConfirmStore.reloadWidget() }
+        // The step drawn first (as Cancel does); the diagnostics entry after it.
         guard let request = cpConfirmIntentRequest(kind: kind, origin: origin, autoMode: autoMode) else {
-            CpPhoneLog.intent("confirmOpen", surface: .widget, tapAt: tapAt, outcome: "failed", code: "unknownKey")
+            await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({ CpPendingConfirmStore.reloadWidget() }) {
+                CpPhoneLog.intent("confirmOpen", surface: .widget, tapAt: tapAt, outcome: "failed", code: "unknownKey")
+            }
             return .result()
         }
         let opened = CpPendingConfirmStore.open(request, on: .widget)
-        CpPhoneLog.intent("confirmOpen", surface: .widget, tapAt: tapAt, outcome: opened == nil ? "failed" : "done",
-                          code: opened == nil ? "notOpened" : nil)
+        await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({ CpPendingConfirmStore.reloadWidget() }) {
+            CpPhoneLog.intent("confirmOpen", surface: .widget, tapAt: tapAt, outcome: opened == nil ? "failed" : "done",
+                              code: opened == nil ? "notOpened" : nil)
+        }
         return .result()
     }
 }
@@ -58,8 +62,9 @@ struct CpConfirmCancelIntent: AppIntent {
     @MainActor func perform() async throws -> some IntentResult {
         let tapAt = Date()
         _ = CpPendingConfirmStore.answer(.widget, token: token, answer: .cancel)
-        CpPendingConfirmStore.reloadWidget()
-        CpPhoneLog.intent("confirmCancel", surface: .widget, tapAt: tapAt)
+        await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({ CpPendingConfirmStore.reloadWidget() }) {
+            CpPhoneLog.intent("confirmCancel", surface: .widget, tapAt: tapAt)
+        }
         return .result()
     }
 }
@@ -86,8 +91,9 @@ struct CpLiveConfirmOpenIntent: LiveActivityIntent {
         }
         // The step rides in the activity's content, stale at its expiry: it reverts by itself even
         // with this process suspended (`CpLiveContent.stepUntil`).
-        await CpLiveActivityController.drawStep(record)
-        CpPhoneLog.intent("confirmOpen", surface: .liveActivity, tapAt: tapAt)
+        await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({ await CpLiveActivityController.drawStep(record) }) {
+            CpPhoneLog.intent("confirmOpen", surface: .liveActivity, tapAt: tapAt)
+        }
         return .result()
     }
 }
@@ -105,8 +111,9 @@ struct CpLiveConfirmCancelIntent: LiveActivityIntent {
     @MainActor func perform() async throws -> some IntentResult {
         let tapAt = Date()
         _ = CpPendingConfirmStore.answer(.liveActivity, token: token, answer: .cancel)
-        await CpLiveActivityController.drawStep(nil, closing: token)
-        CpPhoneLog.intent("confirmCancel", surface: .liveActivity, tapAt: tapAt)
+        await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({ await CpLiveActivityController.drawStep(nil, closing: token) }) {
+            CpPhoneLog.intent("confirmCancel", surface: .liveActivity, tapAt: tapAt)
+        }
         return .result()
     }
 }
@@ -194,10 +201,13 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
     // A tap while the choice runs (`busy`) leaves the step as drawn. A double tap (`tooSoon`)
     // leaves it open, its choices reading "Tap again", so the tap is seen to have been taken.
     if outcome == .tooSoon {
-        CpPhoneLog.intent("confirmAnswer", surface: logSurface, tapAt: tapAt, outcome: "cancelled", code: "tooSoon")
-        switch surface {
-        case .widget: CpPendingConfirmStore.reloadWidget()
-        case .liveActivity: await CpLiveActivityController.drawEarlyTap(token: token)
+        await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({
+            switch surface {
+            case .widget: CpPendingConfirmStore.reloadWidget()
+            case .liveActivity: await CpLiveActivityController.drawEarlyTap(token: token)
+            }
+        }) {
+            CpPhoneLog.intent("confirmAnswer", surface: logSurface, tapAt: tapAt, outcome: "cancelled", code: "tooSoon")
         }
         return
     }
@@ -213,8 +223,9 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
         case .cancelled: "cancel"
         default: "notCurrent"
         }
-        CpPhoneLog.intent("confirmAnswer", surface: logSurface, tapAt: tapAt, outcome: "cancelled", code: why)
-        await cpConfirmRedraw(surface, token: token, wire: nil)
+        await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({ await cpConfirmRedraw(surface, token: token, wire: nil) }) {
+            CpPhoneLog.intent("confirmAnswer", surface: logSurface, tapAt: tapAt, outcome: "cancelled", code: why)
+        }
         return
     }
     guard brainMode else {

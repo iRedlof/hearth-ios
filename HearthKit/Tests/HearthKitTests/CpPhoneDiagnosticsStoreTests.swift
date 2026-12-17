@@ -185,6 +185,82 @@ import Testing
         #expect(sent > CpPhoneDiagnosticPolicy.maxBytesPerDay - CpPhoneDiagnosticPolicy.maxBytesPerRequest)
     }
 
+    // MARK: - Review round (0.3.26)
+
+    /// Recording is one append to the pending file: the ring itself is not rewritten per entry.
+    @Test func recordingIsAnAppendNotARewrite() throws {
+        let (store, dir) = try Self.store()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        store.record(Self.entry("first"), scope: Self.scope, now: Self.t0)
+        _ = store.kept() // folds it into the ring
+        let ring = dir.appendingPathComponent(CpPhoneDiagnosticsStore.name + ".json")
+        let before = try Data(contentsOf: ring)
+        let pending = dir.appendingPathComponent(CpPhoneDiagnosticsStore.name + "-pending.jsonl")
+        for index in 0..<10 { store.record(Self.entry("n\(index)"), scope: Self.scope, now: Self.t0) }
+        #expect(try Data(contentsOf: ring) == before, "the ring is untouched by a record")
+        let lines = try String(contentsOf: pending, encoding: .utf8).split(separator: "\n")
+        #expect(lines.count == 10)
+        #expect(store.kept().map(\.entry.name) == ["first"] + (0..<10).map { "n\($0)" })
+        #expect(try Data(contentsOf: pending).isEmpty, "folded into the ring")
+    }
+
+    @MainActor
+    @Test func anIntentRedrawsBeforeItRecords() async {
+        var order: [String] = []
+        await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({ order.append("redraw") }, { order.append("record") })
+        #expect(order == ["redraw", "record"])
+    }
+
+    /// Each sent entry carries its seq (the brain's duplicate check).
+    @Test func sentEntriesCarryTheirSeq() async throws {
+        let (store, dir) = try Self.store()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for index in 0..<3 { store.record(Self.entry("n\(index)"), scope: Self.scope, now: Self.t0) }
+        let brain = Brain([.accepted(dropped: 0)])
+        _ = await Self.run(store, brain)
+        #expect(brain.sentEntries.map(\.seq) == [1, 2, 3])
+    }
+
+    /// A lease that ran out was taken by another run: the first run's late settle deletes what was
+    /// accepted but never frees (or overrides) the other run's lease.
+    @Test func aLateSettleFreesOnlyItsOwnLease() async throws {
+        let (store, dir) = try Self.store()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for index in 0..<3 { store.record(Self.entry("n\(index)"), scope: Self.scope, now: Self.t0) }
+        let uploader = CpPhoneDiagnosticsUploader(store: store)
+        guard case .ready(let first) = uploader.claimBatch(trigger: .foreground, scope: Self.scope, at: Self.t0) else {
+            Issue.record("no claim"); return
+        }
+        let later = Self.t0 + CpPhoneDiagnosticsUploader.lease + 1
+        guard case .ready(let second) = uploader.claimBatch(trigger: .foreground, scope: Self.scope, at: later) else {
+            Issue.record("the run-out lease was not taken"); return
+        }
+        uploader.settle(first, .accepted(dropped: 0), at: later + 1)
+        #expect(store.kept().isEmpty, "what the brain took is deleted")
+        // The second run still holds its lease: another claim is busy.
+        #expect(uploader.claimBatch(trigger: .foreground, scope: Self.scope, at: later + 2).isBusy)
+        uploader.settle(second, .accepted(dropped: 0), at: later + 3)
+        store.record(Self.entry("next"), scope: Self.scope, now: later + 4)
+        #expect(!uploader.claimBatch(trigger: .foreground, scope: Self.scope, at: later + 4).isBusy)
+    }
+
+    /// A claim with nothing to send changes nothing on disk.
+    @Test func aClaimWithNothingToSendWritesNothing() async throws {
+        let (store, dir) = try Self.store()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        store.record(Self.entry(), scope: "scope-other|acc_FAKE0002", now: Self.t0)
+        let uploader = CpPhoneDiagnosticsUploader(store: store)
+        // The day's first claim starts the day's byte count (a change); the next ones change nothing.
+        _ = uploader.claimBatch(trigger: .foreground, scope: Self.scope, at: Self.t0)
+        let ring = dir.appendingPathComponent(CpPhoneDiagnosticsStore.name + ".json")
+        let modified = try FileManager.default.attributesOfItem(atPath: ring.path)[.modificationDate] as? Date
+        try await Task.sleep(nanoseconds: 20_000_000)
+        _ = uploader.claimBatch(trigger: .foreground, scope: Self.scope, at: Self.t0 + 5)
+        _ = uploader.claimBatch(trigger: .foreground, scope: Self.scope, at: Self.t0 + 9)
+        let after = try FileManager.default.attributesOfItem(atPath: ring.path)[.modificationDate] as? Date
+        #expect(after == modified)
+    }
+
     @Test func twoUploadsAtOnceNeverSendTheSameEntriesTwice() async throws {
         let (store, dir) = try Self.store()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -203,6 +279,13 @@ import Testing
         #expect(await first.value == .uploaded(5))
         #expect(brain.calls == 1)
         #expect(store.kept().map(\.entry.name) == ["during"], "what was recorded meanwhile is kept")
+    }
+}
+
+extension CpPhoneDiagnosticsUploader.Step {
+    var isBusy: Bool {
+        if case .stop(.busy) = self { return true }
+        return false
     }
 }
 
