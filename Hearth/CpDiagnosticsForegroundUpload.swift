@@ -1,15 +1,16 @@
 import UIKit
+import HearthKit
 
 /// The foreground diagnostics upload (`CpPhoneLog.upload(.foreground)`), inside a background task:
 /// leaving the app mid-send neither kills the call nor holds the App Group file lock into
 /// suspension (0xdead10cc). The task ends when the upload does. If the system calls time first, the
-/// upload is cancelled, and the task is ended once the upload has returned (so a ring write in
-/// flight releases its App Group lock first), waiting at most `expiryWait`. App only (extensions have
-/// no `UIApplication`).
+/// upload is cancelled and the task ended at once, unless a ring write is under way: then it ends
+/// once the upload has returned (the write's App Group lock released), waiting at most `expiryWait`.
+/// App only (extensions have no `UIApplication`).
 @MainActor
 final class CpDiagnosticsForegroundUpload {
     /// How long an expiry waits for a cancelled upload to return before the task is ended anyway.
-    static let expiryWait: Duration = .seconds(1)
+    static let expiryWait: Duration = .milliseconds(500)
 
     private var id: UIBackgroundTaskIdentifier = .invalid
     private var upload: Task<Void, Never>?
@@ -25,11 +26,14 @@ final class CpDiagnosticsForegroundUpload {
         }
     }
 
-    /// Cancels the upload, then ends the task once it has returned (its file locks are held only
-    /// inside synchronous writes, which finish), or after `expiryWait`, whichever is first.
+    /// Cancels the upload and ends the task: at once when no ring write is under way, else once the
+    /// upload has returned (its file locks are held only inside synchronous writes, which finish) or
+    /// after `expiryWait`, whichever is first.
     private func expire() {
         guard let upload else { return end() }
         upload.cancel()
+        // No ring write under way: nothing holds the file locks, so the task ends now.
+        guard CpPhoneDiagnosticsStore.writeInProgress else { return end() }
         Task { @MainActor in
             await withTaskGroup(of: Void.self) { group in
                 group.addTask { await upload.value }

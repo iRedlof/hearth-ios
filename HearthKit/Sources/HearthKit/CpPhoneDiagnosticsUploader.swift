@@ -79,6 +79,8 @@ public struct CpPhoneDiagnosticsUploader: Sendable {
         let seqs: Set<Int>
         /// The lease this claim holds: its settle frees the lease only while it is still this one.
         let token: UUID
+        /// The ring its seqs count in: a ring that started over meanwhile loses nothing to it.
+        let epoch: UUID
     }
 
     enum Step {
@@ -126,18 +128,21 @@ public struct CpPhoneDiagnosticsUploader: Sendable {
             upload.bytesToday += body.count
             if trigger == .widget { upload.lastWidgetAttempt = now }
             record.upload = upload
-            return .ready(Claim(body: body, seqs: Set(mine.prefix(batch.count).map(\.seq)), token: token))
+            return .ready(Claim(body: body, seqs: Set(mine.prefix(batch.count).map(\.seq)), token: token, epoch: record.epoch))
         }
         // A record that cannot be written is not uploaded from (the lease could not be held).
         return step ?? .stop(.busy)
     }
 
-    /// Under the lock: after a 2xx the sent entries deleted (whichever claim holds the lease now);
+    /// Under the lock: after a 2xx the sent entries deleted (whichever claim holds the lease now,
+    /// and only while the ring is the one they were sent from: same epoch);
     /// then, only while the lease is still this claim's (it may have run out and been taken by
     /// another run), the lease freed and the wait set.
     func settle(_ claim: Claim, _ reply: HaBrainDiagnosticsReply, at now: Date) {
         _ = try? store.change { record in
-            if case .accepted = reply { record.entries.removeAll { claim.seqs.contains($0.seq) } }
+            if case .accepted = reply, record.epoch == claim.epoch {
+                record.entries.removeAll { claim.seqs.contains($0.seq) }
+            }
             guard record.upload.leaseToken == claim.token else { return }
             record.upload.leaseUntil = nil
             record.upload.leaseToken = nil

@@ -111,6 +111,11 @@ public struct CpPhoneDiagnosticsStore: Sendable {
     }
 
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpPhoneDiagnostics")
+    /// This process's ring writes under way (each holds the App Group file locks while it runs).
+    private static let writes = OSAllocatedUnfairLock(initialState: 0)
+
+    /// Whether this process is inside a ring write (the background task's expiry waits only then).
+    public static var writeInProgress: Bool { writes.withLock { $0 > 0 } }
 
     let storage: CpBrainModeFileStorage
     private let directory: URL
@@ -132,6 +137,8 @@ public struct CpPhoneDiagnosticsStore: Sendable {
         guard let valid = entry.validated(now: now),
               let line = try? Self.encoder.encode(Pending(scope: scope, entry: valid)) else { return false }
         do {
+            Self.writes.withLock { $0 += 1 }
+            defer { Self.writes.withLock { $0 -= 1 } }
             let size = try withPendingLock { () throws -> Int in
                 try Self.append(line + Data("\n".utf8), to: pendingFile)
             }
@@ -164,7 +171,9 @@ public struct CpPhoneDiagnosticsStore: Sendable {
     /// Runs `body` on the record (the pending lines folded in) under both locks, and writes it only
     /// when something changed; returns what `body` returns.
     func change<T>(_ body: (inout Record) -> T) throws -> T {
-        try withPendingLock {
+        Self.writes.withLock { $0 += 1 }
+        defer { Self.writes.withLock { $0 -= 1 } }
+        return try withPendingLock {
             let (data, file) = Self.readPending(pendingFile)
             var result: T?
             var folded = false

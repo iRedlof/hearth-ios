@@ -338,6 +338,33 @@ import Testing
         #expect(store.kept().map(\.entry.name).last == "new", "a new pending file is folded in whole")
     }
 
+    /// The ring started over while a batch was in flight: the batch's accepted settle deletes
+    /// nothing of the new ring (same seqs, another epoch).
+    @Test func aSettleNeverDeletesANewRingsEntries() throws {
+        let (store, dir) = try Self.store()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for index in 0..<3 { store.record(Self.entry("old\(index)"), scope: Self.scope, now: Self.t0) }
+        let uploader = CpPhoneDiagnosticsUploader(store: store)
+        guard case .ready(let claim) = uploader.claimBatch(trigger: .foreground, scope: Self.scope, at: Self.t0) else {
+            Issue.record("no claim"); return
+        }
+        try Data("not a ring".utf8).write(to: Self.ringFile(dir))
+        for index in 0..<3 { store.record(Self.entry("new\(index)"), scope: Self.scope, now: Self.t0 + 1) }
+        #expect(store.kept().map(\.seq) == [1, 2, 3], "the new ring reuses the seqs")
+        uploader.settle(claim, .accepted(dropped: 0), at: Self.t0 + 2)
+        #expect(store.kept().map(\.entry.name) == ["new0", "new1", "new2"], "the new ring's entries survive")
+    }
+
+    /// A process knows whether one of its ring writes is under way (the background task's expiry
+    /// ends at once when none is).
+    @Test func ringWritesAreSeenWhileTheyRun() throws {
+        let (store, dir) = try Self.store()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // (Other tests write in parallel, so only the inside is pinned.)
+        let seen = try store.change { _ in CpPhoneDiagnosticsStore.writeInProgress }
+        #expect(seen)
+    }
+
     @Test func twoUploadsAtOnceNeverSendTheSameEntriesTwice() async throws {
         let (store, dir) = try Self.store()
         defer { try? FileManager.default.removeItem(at: dir) }
