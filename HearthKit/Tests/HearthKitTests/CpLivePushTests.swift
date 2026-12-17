@@ -104,6 +104,201 @@ import Testing
         #expect(CpLiveAdoption.duplicates(showing: []).isEmpty)
     }
 
+    /// QA-03: iOS never handed Hearth the update token of an activity the brain started by push
+    /// (iOS 27 Simulator, background and foreground alike, 2026-12-17), so in the foreground the app
+    /// starts its own beside it, and that one is kept even before its token comes.
+    @Test func withNoTokenTheAppsOwnActivityIsKeptOverOneStartedByPush() {
+        let pushed = Shown(id: "pushed", hasPushToken: false, checkedAt: F.t0, startedHere: false)
+        let own = Shown(id: "own", hasPushToken: false, checkedAt: F.t0, startedHere: true)
+        #expect(CpLiveAdoption.duplicates(showing: [pushed, own]) == ["pushed"])
+        #expect(CpLiveAdoption.duplicates(showing: [own, pushed]) == ["pushed"])
+        let updatable = Shown(id: "updatable", hasPushToken: true, checkedAt: F.t0)
+        #expect(CpLiveAdoption.duplicates(showing: [own, updatable]) == ["own"], "a token still wins")
+    }
+
+    @Test func onlyAPushStartedActivityWithNoTokenIsReplacedInTheForeground() {
+        #expect(CpLiveAdoption.replacesTokenless(hasPushToken: false, startedHere: false, canStart: true, brainMode: true))
+        #expect(!CpLiveAdoption.replacesTokenless(hasPushToken: true, startedHere: false, canStart: true, brainMode: true))
+        #expect(!CpLiveAdoption.replacesTokenless(hasPushToken: false, startedHere: true, canStart: true, brainMode: true),
+                "the app's own activity is never replaced (no push entitlement: it never gets a token)")
+        #expect(!CpLiveAdoption.replacesTokenless(hasPushToken: false, startedHere: false, canStart: false, brainMode: true),
+                "the background cannot start one")
+        #expect(!CpLiveAdoption.replacesTokenless(hasPushToken: false, startedHere: false, canStart: true, brainMode: false))
+    }
+
+    // MARK: - Replacing the brain's tokenless activity on first open (QA-03 review)
+
+    /// What the app does with the brain's tokenless activity at its first foreground sync: the
+    /// same `cpLiveDecide` it runs for any showing activity, then `CpLiveAdoption.replacement`.
+    private static func firstOpen(_ state: CpState, shown: CpLiveContent, updatedAt: Date?) -> CpLiveAdoption.Replacement {
+        let action = cpLiveDecide(state, origin: "", current: shown, canStart: true, offerAlert: false,
+                                  checkedAt: F.t0, updatedAt: updatedAt)
+        return CpLiveAdoption.replacement(for: action, shown: shown)
+    }
+
+    /// The brain push-started it while the owner was in line, and the first open comes later.
+    private static let pushedInLine = CpLiveContent(phase: .inLine, word: "In line", place: 1, chargers: 43,
+                                                    site: "MG1", autoOn: false, origin: "",
+                                                    checkedAt: F.t0.addingTimeInterval(-600),
+                                                    updatedAt: F.t0.addingTimeInterval(-600))
+
+    private static let charging = CpCharging(sessionId: 9, powerKw: 7.2, energyKwh: 4.1, minutes: 40, canStop: true,
+                                             charger: "MG-29 P3")
+
+    @Test func aFirstOpenWhileChargingReplacesItWithTheChargingState() throws {
+        // Charging, in the line (ChargePoint's waitlist reads CHARGING) and out of it.
+        for waitlist in [CpWaitlist.inLine(place: nil, state: "CHARGING", stations: 0, offer: nil, auto: false), .notQueued] {
+            let replacement = Self.firstOpen(F.state(waitlist, charging: Self.charging), shown: Self.pushedInLine,
+                                             updatedAt: F.t0)
+            guard case .replace(let content) = replacement else {
+                Issue.record("\(waitlist): \(replacement), never left frozen on In line #1")
+                continue
+            }
+            #expect(content.phase == .charging)
+            #expect(content.kwh == 4.1)
+        }
+    }
+
+    @Test func aFirstOpenWhileHeldReplacesItWithTheHold() throws {
+        let held = CpWaitlist.inLine(place: nil, state: "PENDING_PLUG_IN", stations: 43, offer: F.offer(1200), auto: false)
+        guard case .replace(let content) = Self.firstOpen(F.state(held), shown: Self.pushedInLine, updatedAt: F.t0) else {
+            Issue.record("held: not replaced")
+            return
+        }
+        #expect(content.phase == .held)
+    }
+
+    @Test func aFirstOpenAfterLeaveEndsItAtOnce() {
+        #expect(Self.firstOpen(F.state(.notQueued), shown: Self.pushedInLine, updatedAt: F.t0) == .end(final: nil),
+                "never a tokenless activity left behind")
+        #expect(Self.firstOpen(F.state(.notQueued, signedOut: true), shown: Self.pushedInLine, updatedAt: F.t0)
+                == .end(final: nil))
+    }
+
+    /// Charged and done: the Complete card is left a while, as `cpLiveDecide` leaves it, and the
+    /// tokenless one is ended with it rather than replaced.
+    @Test func aFirstOpenWhenDoneEndsItWithTheCompleteCard() {
+        let done = CpWaitlist.inLine(place: nil, state: "PENDING_PLUG_OUT", stations: 0, offer: nil, auto: false)
+        guard case .end(let final?) = Self.firstOpen(F.state(done), shown: Self.pushedInLine, updatedAt: F.t0) else {
+            Issue.record("done: not ended with its final card")
+            return
+        }
+        #expect(final.phase == .done)
+    }
+
+    /// The cached brain view is older than what the brain pushed (by the brain's state time): the
+    /// replacement starts from the pushed content, never putting the older state back.
+    @Test func olderCachedContentNeverReplacesNewerPushedContent() throws {
+        let pushedOffer = CpLiveContent(phase: .offer, word: "You're up", deadline: F.t0.addingTimeInterval(900),
+                                        level: "P3", charger: "MG-29", site: "MG1", autoOn: false, origin: "",
+                                        checkedAt: F.t0, updatedAt: F.t0)
+        let olderInLine = F.state(.inLine(place: 2, state: "WAITING", stations: 43, offer: nil, auto: false))
+        #expect(Self.firstOpen(olderInLine, shown: pushedOffer, updatedAt: F.t0.addingTimeInterval(-60))
+                == .replace(pushedOffer))
+        // Newer cached content wins.
+        guard case .replace(let newer) = Self.firstOpen(olderInLine, shown: pushedOffer,
+                                                        updatedAt: F.t0.addingTimeInterval(60)) else {
+            Issue.record("newer cache: not replaced")
+            return
+        }
+        #expect(newer.phase == .inLine && newer.place == 2)
+    }
+
+    @Test func aFirstOpenWhileSnoozedReplacesItWithTheSnooze() throws {
+        let snoozed = CpWaitlist.inLine(place: 3, state: "PASS", stations: 43, offer: nil, auto: false)
+        guard case .replace(let content) = Self.firstOpen(F.state(snoozed, snoozesLeft: 0), shown: Self.pushedInLine,
+                                                          updatedAt: F.t0) else {
+            Issue.record("snoozed: not replaced")
+            return
+        }
+        #expect(content.phase == .snoozed)
+    }
+
+    /// Review: an offer alert rides on the replacement only as Hearth's notification (a start can't
+    /// carry it), and only when there is a replacement; a run that is over posts nothing.
+    @Test func thePendingOfferAlertIsPostedOnlyForAReplacement() {
+        #expect(CpLiveAdoption.Replacement.replace(Self.pushedInLine).postsPendingAlert)
+        #expect(!CpLiveAdoption.Replacement.end(final: nil).postsPendingAlert)
+        #expect(!CpLiveAdoption.Replacement.end(final: Self.pushedInLine).postsPendingAlert)
+    }
+
+    /// Review: the app's own start failed (Live Activities off, a refusal): the tokenless one ends,
+    /// so it neither stays frozen nor is retried at every foreground.
+    @Test func aFailedReplacementStartEndsTheTokenlessOne() {
+        #expect(!CpLiveAdoption.keepsTokenless(afterStart: .failed))
+        #expect(!CpLiveAdoption.keepsTokenless(afterStart: .activitiesOff))
+        #expect(CpLiveAdoption.keepsTokenless(afterStart: .started), "started: the duplicate check ends it")
+    }
+
+    // MARK: - Tokenless only after a grace (review of #204)
+
+    /// A fake clock that moves only when the wait sleeps.
+    private final class Clock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var time: Date
+        init(_ time: Date) { self.time = time }
+        var now: Date { lock.withLock { time } }
+        func advance(_ seconds: TimeInterval) { lock.withLock { time = time.addingTimeInterval(seconds) } }
+    }
+
+    /// A device's foreground push-start reaches the app before its token: not tokenless yet. The
+    /// token comes at 1 s, within the 3 s grace: kept, nothing restarted.
+    @Test func aTokenThatComesWithinTheGraceKeepsTheActivity() async {
+        let clock = Clock(F.t0)
+        let tokenless = await CpLiveAdoption.confirmsTokenless(firstSeen: F.t0, hasToken: { clock.now >= F.t0 + 1 },
+                                                               now: { clock.now }, sleep: { clock.advance($0) })
+        #expect(!tokenless)
+        #expect(clock.now < F.t0 + CpLiveAdoption.tokenlessGrace)
+    }
+
+    @Test func noTokenAfterTheGraceIsTokenless() async {
+        let clock = Clock(F.t0)
+        let tokenless = await CpLiveAdoption.confirmsTokenless(firstSeen: F.t0, hasToken: { false },
+                                                               now: { clock.now }, sleep: { clock.advance($0) })
+        #expect(tokenless)
+        #expect(clock.now >= F.t0 + CpLiveAdoption.tokenlessGrace)
+        #expect(CpLiveAdoption.tokenlessGrace == 3)
+    }
+
+    /// Re-review: a cancelled sync's `try? await Task.sleep` returns at once, so the wait must stop
+    /// rather than spin out the grace. Cancelled: not judged tokenless (nothing is replaced).
+    @Test func aCancelledWaitStopsAtOnceAndReplacesNothing() async {
+        let clock = Clock(F.t0)
+        let sleeps = Clock(F.t0)   // counts the sleeps, as a cancelled `Task.sleep` returns at once
+        let wait = Task {
+            await CpLiveAdoption.confirmsTokenless(firstSeen: F.t0, hasToken: { false }, now: { clock.now },
+                                                   sleep: { _ in sleeps.advance(1); clock.advance(0.001) })
+        }
+        wait.cancel()
+        let tokenless = await wait.value
+        #expect(!tokenless, "cancelled: never a replacement")
+        #expect(sleeps.now.timeIntervalSince(F.t0) <= 1, "no spinning through the grace")
+    }
+
+    /// Seen long ago (the background launch at its push-start): no wait at the first open.
+    @Test func anActivitySeenLongAgoIsTokenlessAtOnce() async {
+        let clock = Clock(F.t0)
+        let tokenless = await CpLiveAdoption.confirmsTokenless(firstSeen: F.t0 - 600, hasToken: { false },
+                                                               now: { clock.now }, sleep: { clock.advance($0) })
+        #expect(tokenless)
+        #expect(clock.now == F.t0, "no sleep")
+    }
+
+    /// Review ruling on the stale mark at app open: the old answer only marks the activity stale;
+    /// the brain read that every refresh runs before its sync (`CpLiveSnapshot.fetchReporting`)
+    /// stores a fresh answer, and the next sync then decides from it.
+    @Test func theReadAfterAStaleMarkDrivesTheNextSync() {
+        let state = F.state(.inLine(place: 1, state: "WAITING", stations: 43, offer: nil, auto: false))
+        let old = F.record(state, brainNow: F.t0 - 3600)
+        #expect(cpLiveBrainStep(old, now: F.t0) == .markStale)
+        let fresh = F.record(state, brainNow: F.t0)
+        guard case .follow(_, let followed) = cpLiveBrainStep(fresh, now: F.t0) else {
+            Issue.record("a fresh read does not drive the sync")
+            return
+        }
+        #expect(followed == state)
+    }
+
     // MARK: - An old cache never marks a newer pushed activity stale (review I-1)
 
     @Test func aPushedActivityNewerThanTheCacheIsNotMarkedStale() {

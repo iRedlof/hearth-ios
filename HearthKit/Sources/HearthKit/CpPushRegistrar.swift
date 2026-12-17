@@ -82,14 +82,18 @@ public struct CpPushContext: Sendable, Equatable {
     public let sendsActivityStart: Bool
     /// The brain's snapshot says it takes a widget push token (`capabilities.widgetPush`, 0.3.2).
     public let takesWidgetToken: Bool
+    /// This iPhone can be pushed to start a Live Activity (iOS 17.2, Live Activities on), so a
+    /// launch's first registration waits a little for that token (`CpPushRegistrar.pushToStartWait`).
+    public let awaitsPushToStart: Bool
 
     public init(brainMode: Bool, deviceId: String, environment: CpPushEnvironment, scope: String,
                 instance: HaBrainInstance = .production, account: String? = nil, sendsActivityStart: Bool = false,
-                takesWidgetToken: Bool = false) {
+                takesWidgetToken: Bool = false, awaitsPushToStart: Bool = false) {
         self.brainMode = brainMode; self.deviceId = deviceId; self.environment = environment; self.scope = scope
         destination = CpPushDestination(instance: instance, account: account)
         self.sendsActivityStart = sendsActivityStart
         self.takesWidgetToken = takesWidgetToken
+        self.awaitsPushToStart = awaitsPushToStart
     }
 }
 
@@ -164,16 +168,25 @@ public struct CpPushSentRecord: Codable, Sendable, Equatable {
 ///   phone. Otherwise nothing is ever sent.
 public actor CpPushRegistrar {
     public typealias Sleep = @Sendable (TimeInterval) async -> Void
+    /// Holds the process's background time (UIKit's background task) and returns its release.
+    public typealias HoldRuntime = @Sendable () async -> (@Sendable () async -> Void)
     public static let debounce: TimeInterval = 2
     /// The same body is sent again after this long.
     public static let refreshAfter: TimeInterval = 24 * 60 * 60
+    /// How long a launch's first registration waits for the push-to-start token (QA-02): the brain
+    /// replaces the phone's whole record, so a body sent without it loses the token there.
+    public static let pushToStartWait: TimeInterval = 5
 
     private let context: @Sendable () -> CpPushContext?
     private let send: @Sendable (CpPushRegistration) async -> CpPushSendOutcome
     private let rememberSent: @Sendable (CpPushSentRecord?) -> Void
     private let outcomeChanged: @Sendable (CpPushSendOutcome?) -> Void
+    /// ActivityKit's current push-to-start token (`Activity.pushToStartToken`), read at every send:
+    /// `pushToStartTokenUpdates` need not yield on a launch (QA-02), and this copy is kept by iOS.
+    private let systemPushToStartToken: @Sendable () -> String?
     private let now: @Sendable () -> Date
     private let sleep: Sleep
+    private let holdRuntime: HoldRuntime
 
     private var alertToken: String?
     private var pushToStartToken: String?
@@ -186,6 +199,8 @@ public actor CpPushRegistrar {
     /// The brain refused a body with the widget token (a 400): it goes without it until the
     /// link or the token changes, so a brain that says it takes one but doesn't never costs pushes.
     private var widgetRefused = false
+    /// This launch has already waited once for the push-to-start token.
+    private var waitedForPushToStart = false
     private var sent: CpPushSentRecord?
     private var generation = 0
     private var pending: Task<Void, Never>?
@@ -201,10 +216,14 @@ public actor CpPushRegistrar {
                 send: @escaping @Sendable (CpPushRegistration) async -> CpPushSendOutcome,
                 sent: CpPushSentRecord?, rememberSent: @escaping @Sendable (CpPushSentRecord?) -> Void,
                 outcomeChanged: @escaping @Sendable (CpPushSendOutcome?) -> Void = { _ in },
+                systemPushToStartToken: @escaping @Sendable () -> String? = { nil },
                 now: @escaping @Sendable () -> Date = Date.init,
-                sleep: @escaping Sleep = CpBrainCommandRun.realSleep) {
+                sleep: @escaping Sleep = CpBrainCommandRun.realSleep,
+                holdRuntime: @escaping HoldRuntime = { { } }) {
         self.context = context; self.send = send; self.sent = sent
-        self.rememberSent = rememberSent; self.outcomeChanged = outcomeChanged; self.now = now; self.sleep = sleep
+        self.rememberSent = rememberSent; self.outcomeChanged = outcomeChanged
+        self.systemPushToStartToken = systemPushToStartToken; self.now = now; self.sleep = sleep
+        self.holdRuntime = holdRuntime
     }
 
     public func setAlertToken(_ token: String?) {
@@ -263,19 +282,27 @@ public actor CpPushRegistrar {
 
     /// Waits for the registration a change scheduled (tests, and the Settings row's first read).
     public func idle() async {
-        while let task = pending {
-            await task.value
-            if pending == task { break }
-        }
+        repeat {
+            while let task = pending {
+                await task.value
+                if pending == task { break }
+            }
+            // A change made while a send waited is flushed by that send's own loop.
+            if flushing { await Task.yield() }
+        } while flushing
     }
 
     private func schedule() {
         generation += 1
         let turn = generation
-        let wait = sleep
+        let wait = sleep, hold = holdRuntime
         pending = Task { [weak self] in
+            // Held from the change, across the debounce and any token wait, until the send is done:
+            // a background wake is suspended within seconds (QA-03).
+            let release = await hold()
             await wait(Self.debounce)
             await self?.fire(turn)
+            await release()
         }
     }
 
@@ -294,7 +321,9 @@ public actor CpPushRegistrar {
     }
 
     private func flushOnce() async {
-        guard let context = context() else { return }
+        guard var context = context() else { return }
+        if context.brainMode { await awaitPushToStart(context) }
+        context = self.context() ?? context
         // Outside brain mode the only thing ever said is "forget this phone".
         let body = context.brainMode ? registration(context) : registration(context).forgetting()
         if body.forgetsDevice {
@@ -329,6 +358,16 @@ public actor CpPushRegistrar {
             return
         }
         rememberSent(sent)
+    }
+
+    /// Takes ActivityKit's own push-to-start token; when there is none yet, this launch's first
+    /// registration waits once, `pushToStartWait`, for the stream or ActivityKit to have it.
+    private func awaitPushToStart(_ context: CpPushContext) async {
+        pushToStartToken = systemPushToStartToken() ?? pushToStartToken
+        guard pushToStartToken == nil, context.awaitsPushToStart, !waitedForPushToStart else { return }
+        waitedForPushToStart = true
+        await sleep(Self.pushToStartWait)
+        pushToStartToken = systemPushToStartToken() ?? pushToStartToken
     }
 
     /// The whole push state; activity tokens in their activities' order, so one state is one body.

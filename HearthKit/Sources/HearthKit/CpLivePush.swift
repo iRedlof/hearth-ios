@@ -23,14 +23,18 @@ public enum CpLiveAdoption {
         public let hasPushToken: Bool
         /// The reading its content shows (`CpLiveContent.checkedAt`).
         public let checkedAt: Date?
+        /// This phone started it (`Activity.request`), not the brain's push.
+        public let startedHere: Bool
 
-        public init(id: String, hasPushToken: Bool, checkedAt: Date?) {
-            self.id = id; self.hasPushToken = hasPushToken; self.checkedAt = checkedAt
+        public init(id: String, hasPushToken: Bool, checkedAt: Date?, startedHere: Bool = false) {
+            self.id = id; self.hasPushToken = hasPushToken; self.checkedAt = checkedAt; self.startedHere = startedHere
         }
 
         /// One showing `content`, ordered by the brain's time for its state when it has one.
-        public static func order(id: String, hasPushToken: Bool, content: CpLiveContent) -> Shown {
-            Shown(id: id, hasPushToken: hasPushToken, checkedAt: content.updatedAt ?? content.checkedAt)
+        public static func order(id: String, hasPushToken: Bool, content: CpLiveContent,
+                                 startedHere: Bool = false) -> Shown {
+            Shown(id: id, hasPushToken: hasPushToken, checkedAt: content.updatedAt ?? content.checkedAt,
+                  startedHere: startedHere)
         }
     }
 
@@ -46,8 +50,76 @@ public enum CpLiveAdoption {
     static func keep(_ showing: [Shown]) -> String? {
         let updatable = showing.filter(\.hasPushToken)
         guard let newest = updatable.max(by: { ($0.checkedAt ?? .distantPast) < ($1.checkedAt ?? .distantPast) })
-        else { return showing.first?.id }
+        else {
+            // None the brain can update yet: the app's own, whose token is coming (QA-03), else the first.
+            return (showing.first(where: \.startedHere) ?? showing.first)?.id
+        }
         return newest.id
+    }
+
+    /// QA-03: iOS does not hand the app the update token of an activity the brain started by
+    /// push (seen on the iOS 27 Simulator in the background and the foreground alike), so the
+    /// brain can neither update nor end it. In brain mode, wherever the app may start one (the
+    /// foreground), it starts its own, with a token, and the duplicate check keeps that one.
+    public static func replacesTokenless(hasPushToken: Bool, startedHere: Bool, canStart: Bool,
+                                         brainMode: Bool) -> Bool {
+        brainMode && canStart && !hasPushToken && !startedHere
+    }
+
+    /// What becomes of the brain's tokenless activity (`replacesTokenless`) once the app has
+    /// decided its next step with it showing (`cpLiveDecide`, whose older-read guard orders the
+    /// pushed content against the cached answer by the brain's state time).
+    public enum Replacement: Equatable, Sendable {
+        /// The app's own activity, with a token, starts with this content, and the tokenless one ends.
+        case replace(CpLiveContent)
+        /// The run is over: the tokenless one ends (with the Complete card when done), and nothing starts.
+        case end(final: CpLiveContent?)
+
+        /// An offer alert behind this refresh is Hearth's notification only for a replacement (a
+        /// start can't carry it); a run that is over has nothing to announce.
+        public var postsPendingAlert: Bool {
+            if case .replace = self { return true }
+            return false
+        }
+    }
+
+    /// After the replacement's start: the tokenless one is left for the duplicate check only when
+    /// the app's own started; otherwise it ends now, never frozen nor retried at every foreground.
+    public static func keepsTokenless(afterStart outcome: CpLiveStartRecord.Outcome) -> Bool {
+        outcome == .started
+    }
+
+    /// How long an activity is given, from when this phone first saw it, for its update token before
+    /// it counts as tokenless: a device's foreground push-start reaches the app before its token.
+    public static let tokenlessGrace: TimeInterval = 3
+    static let tokenPoll: TimeInterval = 0.25
+
+    /// Whether the activity is tokenless: false as soon as its token is there (`hasToken`), true
+    /// once `tokenlessGrace` from `firstSeen` has passed without one. Waits at most the grace left.
+    public static func confirmsTokenless(firstSeen: Date, hasToken: () -> Bool, now: () -> Date,
+                                         sleep: (TimeInterval) async -> Void) async -> Bool {
+        let deadline = firstSeen.addingTimeInterval(tokenlessGrace)
+        while !hasToken() {
+            // Cancelled: `Task.sleep` would return at once and spin out the grace. Not judged.
+            guard !Task.isCancelled else { return false }
+            let left = deadline.timeIntervalSince(now())
+            guard left > 0 else { return true }
+            await sleep(min(tokenPoll, left))
+        }
+        return false
+    }
+
+    /// Never leaves a tokenless activity behind: any state still shown (in line, an offer, a hold,
+    /// snoozed, charging) is replaced, from the newer of the pushed content and the answer; out of
+    /// line or done, it ends.
+    public static func replacement(for action: CpLiveAction, shown: CpLiveContent) -> Replacement {
+        let content: CpLiveContent
+        switch action {
+        case .end(let final): return .end(final: final)
+        case .none: content = shown                     // the answer is older, or shows the same
+        case .update(let next, _), .start(let next): content = next
+        }
+        return content.phase == .done ? .end(final: content) : .replace(content)
     }
 
     /// Brain mode, with a cached answer that cannot drive the activity: what it shows is marked
