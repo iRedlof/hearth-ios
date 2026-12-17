@@ -4,8 +4,9 @@ import Foundation
 public enum JournalPolicy {
     /// Days of files kept: today and the 13 before it.
     public static let retentionDays = 14
-    /// A day's file stops growing past this (one "full" line is written, then lines are dropped
-    /// until the next day). A busy day is well under 1 MB.
+    /// A day's file stops taking the brain's lines past this (one "full" line is written, then they
+    /// are dropped until the next day); the phone's lines have their own quarter on top, so a file
+    /// can reach 20 MB (`JournalLimits`). A busy day is well under 1 MB.
     public static let maxBytesPerDay = 16 * 1024 * 1024
     /// `GET /v1/accounts/{id}/events?limit=`: the accepted range and the default.
     public static let viewLimit = 1...100
@@ -20,6 +21,23 @@ public enum JournalPolicy {
     public static let directoryName = "events"
     static let filePrefix = "events-"
     static let fileSuffix = ".jsonl"
+}
+
+/// A journal's byte caps per day file: the brain's own lines, and the phone's lines (kind `phone`,
+/// 0.3.26), each counted on their own. Past its cap the phone's lines are dropped; the brain's are
+/// held to `maxBytesPerDay` whatever the phone wrote, so a phone can never crowd them out. A day
+/// file can therefore reach `maxBytesPerDay + maxPhoneBytesPerDay` (16 + 4 MB = 20 MB).
+public struct JournalLimits: Sendable {
+    public let maxBytesPerDay: Int
+    public let maxPhoneBytesPerDay: Int
+
+    public init(maxBytesPerDay: Int, maxPhoneBytesPerDay: Int) {
+        self.maxBytesPerDay = maxBytesPerDay
+        self.maxPhoneBytesPerDay = maxPhoneBytesPerDay
+    }
+
+    public static let standard = JournalLimits(maxBytesPerDay: JournalPolicy.maxBytesPerDay,
+                                               maxPhoneBytesPerDay: JournalPolicy.maxBytesPerDay / 4)
 }
 
 /// What a journal read returns: the lines from `since` on, oldest first.
@@ -37,7 +55,7 @@ public struct JournalPage: Sendable, Equatable {
 ///
 /// - `log` never waits and never throws: callers anywhere (a `didSet`, the transport, another
 ///   actor) hand it a line, and the lines are written in the order they were logged.
-/// - Each line's text fields (note, label, why, the waitlist states, the host) are scrubbed by
+/// - Each line's text fields (note, label, why, the waitlist states, the host, a phone line's) are scrubbed by
 ///   `Redactor` with the brain's `SecretRegistry` before it is written, on top of `JournalEntry`
 ///   carrying no secret field.
 /// - The files and their directory are owner-only (0600 / 0700). A missing account directory is
@@ -49,11 +67,11 @@ public final class EventJournal: Sendable {
     private let files: JournalFiles
     private let inbox = JournalInbox()
 
-    public init(directory: URL, timeZone: TimeZone, secrets: SecretRegistry) {
+    public init(directory: URL, timeZone: TimeZone, secrets: SecretRegistry, limits: JournalLimits = .standard) {
         self.directory = directory
         let days = LocalDays(timeZone: timeZone)
         files = JournalFiles(directory: directory, days: days)
-        writer = JournalWriter(directory: directory, days: days, secrets: secrets)
+        writer = JournalWriter(directory: directory, days: days, secrets: secrets, limits: limits)
     }
 
     /// Queues `entry` (its `seq` is set here, in call order) and starts a write if none is running.
@@ -195,17 +213,31 @@ actor JournalWriter {
     private let directory: URL
     private let days: LocalDays
     private let secrets: SecretRegistry
+    private let limits: JournalLimits
     private var rules = RedactionRules(secrets: [])
     /// One drain at a time, in call order.
     private var order = FIFOGate()
-    /// The day file lines go to now, its size, and whether it reached `maxBytesPerDay`.
-    private var current: (day: String, bytes: Int, full: Bool)?
+    /// The day file lines go to now: its size, the part of it that is the phone's lines, and
+    /// whether the brain's lines or the phone's reached their caps (`limits`).
+    private var current: DayFile?
     private let encoder = JournalCoding.encoder()
 
-    init(directory: URL, days: LocalDays, secrets: SecretRegistry) {
+    struct DayFile {
+        let day: String
+        var bytes: Int
+        var phoneBytes: Int
+        var full: Bool
+        var phoneFull: Bool
+    }
+
+    /// How a phone line is told apart in a written file (keys are sorted, so this is exact).
+    static let phoneMarker = Data(#""kind":"phone""#.utf8)
+
+    init(directory: URL, days: LocalDays, secrets: SecretRegistry, limits: JournalLimits) {
         self.directory = directory
         self.days = days
         self.secrets = secrets
+        self.limits = limits
     }
 
     /// Writes whatever `inbox` holds until it is empty, one drain at a time (`order`), so lines
@@ -238,20 +270,40 @@ actor JournalWriter {
             write(&buffer)
             self.current = nil
         }
-        guard var file = currentFile(for: day, at: entry.t), !file.full else { return }
+        guard var file = currentFile(for: day, at: entry.t) else { return }
         var data = encoded + Data("\n".utf8)
-        if file.bytes + data.count > JournalPolicy.maxBytesPerDay {
-            file.full = true
-            let note = JournalEntry(t: entry.t, kind: .journal).with {
-                $0.seq = entry.seq
-                $0.id = entry.id
-                $0.note = "this day's journal is full; later lines are dropped"
+        if entry.kind == .phone {
+            // The phone's part of the day: past it, its lines are dropped (once noted), and they
+            // never count against the brain's own.
+            guard !file.phoneFull else { return }
+            if file.phoneBytes + data.count > limits.maxPhoneBytesPerDay {
+                file.phoneFull = true
+                current = file
+                append(Self.note(entry, "the phone's lines reached their part of this day; later ones are dropped"),
+                       to: &buffer)
+                return
             }
-            data = (try? encoder.encode(note)).map { $0 + Data("\n".utf8) } ?? Data()
+            file.phoneBytes += data.count
+        } else {
+            guard !file.full else { return }
+            if file.bytes - file.phoneBytes + data.count > limits.maxBytesPerDay {
+                file.full = true
+                data = (try? encoder.encode(Self.note(entry, "this day's journal is full; later lines are dropped")))
+                    .map { $0 + Data("\n".utf8) } ?? Data()
+            }
         }
         buffer.append(data)
         file.bytes += data.count
         current = file
+    }
+
+    /// The journal's own note in `entry`'s place (its time, seq and id).
+    private static func note(_ entry: JournalEntry, _ text: String) -> JournalEntry {
+        JournalEntry(t: entry.t, kind: .journal).with {
+            $0.seq = entry.seq
+            $0.id = entry.id
+            $0.note = text
+        }
     }
 
     /// `entry` with every text field scrubbed (`Redactor`). The other fields are fixed words,
@@ -266,17 +318,28 @@ actor JournalWriter {
             $0.from = scrub($0.from)
             $0.to = scrub($0.to)
             $0.host = scrub($0.host)
+            $0.outcome = scrub($0.outcome)
+            $0.name = scrub($0.name)
+            $0.surface = scrub($0.surface)
+            $0.code = scrub($0.code)
+            $0.drawn = scrub($0.drawn)
+            $0.app = scrub($0.app)
         }
     }
 
-    /// The current day file, or `day`'s when there is none (pruning old days as it starts).
-    private func currentFile(for day: String, at time: Date) -> (day: String, bytes: Int, full: Bool)? {
+    /// The current day file, or `day`'s when there is none (pruning old days as it starts). A file
+    /// already there (a restart) is read once for the phone's part of it.
+    private func currentFile(for day: String, at time: Date) -> DayFile? {
         if let current { return current }
         guard ensureDirectory() else { return nil }
-        let path = directory.appendingPathComponent(Self.fileName(day)).path
-        let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber
+        let url = directory.appendingPathComponent(Self.fileName(day))
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber
         let bytes = size?.intValue ?? 0
-        current = (day, bytes, bytes >= JournalPolicy.maxBytesPerDay)
+        let phoneBytes = bytes == 0 ? 0 : JournalFiles.lines(url)
+            .filter { $0.range(of: Self.phoneMarker) != nil }.reduce(0) { $0 + $1.count + 1 }
+        current = DayFile(day: day, bytes: bytes, phoneBytes: phoneBytes,
+                          full: bytes - phoneBytes >= limits.maxBytesPerDay,
+                          phoneFull: phoneBytes >= limits.maxPhoneBytesPerDay)
         pruneFiles(at: time)
         return current
     }

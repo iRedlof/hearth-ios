@@ -1,4 +1,5 @@
 import Foundation
+import HearthCore
 
 /// The daily self-check's budgets (owner, 2026-12-16: "check the logs every day for anything
 /// unexpected, even when I don't report a problem"). A day over a budget is a finding.
@@ -19,11 +20,20 @@ public enum DailyHealthBudget {
     public static let signInsPerDay = 10
     /// Two consecutive charging-detail reads further apart than this are of different sessions.
     static let chargingDetailSpanMs = 1_800_000
-    /// The commands whose result the owner waits on (a push is expected).
+    /// The commands whose result the owner waits on (a push is expected). Not `checkPlugs` (QA-35):
+    /// a plug check sends no push by design (the widget push leaves the plug counts out; the phone
+    /// reads the result from the request row), so it owes none. Its row must still close.
     static let actingCommands: Set<String> = ["join", "joinAuto", "leave", "accept", "snooze", "rejoin", "still",
-                                              "done", "stop", "autoOn", "autoOff", "checkPlugs"]
+                                              "done", "stop", "autoOn", "autoOff"]
+    /// ChargePoint calls with no reply (timeouts, connection errors) a day before a P2 (QA-36).
+    public static let unreachablePerDay = 5
+    /// A ChargePoint call slower than this is slow; more than `slowCallsPerDay` of them is a P2.
+    public static let slowCallMs = 3000
+    public static let slowCallsPerDay = 10
     /// The commands whose latency is followed.
     static let timedCommands = ["join", "leave", "accept", "snooze"]
+    /// A phone intent run (the phone's own record, 0.3.26) longer than this, or timed out, is a P1.
+    public static let phoneIntentMs = CpPhoneDiagnosticPolicy.slowIntentMs
 }
 
 /// One account's day, read from its event journal against `DailyHealthBudget`.
@@ -87,6 +97,12 @@ public struct DailyHealthMetrics: Codable, Sendable, Equatable {
     public var cpCalls = 0
     public var http401 = 0
     public var http504 = 0
+    /// HTTP 403 replies that were not a DataDome block (an early DataDome sign: any is a P1), and
+    /// calls with no reply (QA-36).
+    public var http403 = 0
+    public var unreachable = 0
+    /// Calls slower than `DailyHealthBudget.slowCallMs`.
+    public var slowCalls = 0
     public var signIns = 0
     public var signInFailures = 0
     public var dataDomeBlocks = 0
@@ -97,13 +113,29 @@ public struct DailyHealthMetrics: Codable, Sendable, Equatable {
     public var pushesSent = 0
     public var pushesFailed = 0
     public var errors = 0
+    /// What the phone's own record (0.3.26) says of the day; nil when the phone sent none.
+    public var phone: DailyPhoneMetrics?
+}
+
+/// The phone's side of a day (its `phone` journal lines whose phone time is in the day).
+public struct DailyPhoneMetrics: Codable, Sendable, Equatable {
+    public var entries = 0
+    public var intents = 0
+    public var intentsFailed = 0
+    public var intentsTimedOut = 0
+    /// Intent runs that timed out or took longer than `DailyHealthBudget.phoneIntentMs`.
+    public var intentsSlow = 0
+    public var intentMs = DailyHealthStat([])
+    public var readsFailed = 0
+    public var errors = 0
 }
 
 /// Computes a day's report. `lines` are the day's journal lines; `after` are the next day's, read
 /// only to see what followed a late event (a push just after midnight).
 enum DailyHealth {
+    /// `phone` are the phone's lines whose phone time is in the day (they may arrive the day after).
     static func report(day: String, lines: [JournalEntry], after: [JournalEntry], partial: Bool,
-                       at now: Date) -> DailyHealthReport {
+                       at now: Date, phone: [JournalEntry] = []) -> DailyHealthReport {
         let all = lines + after
         var m = DailyHealthMetrics()
         let sent = all.filter { $0.kind == .push && $0.outcome == "sent" }
@@ -112,6 +144,7 @@ enum DailyHealth {
         followOffers(lines, sent: sent, into: &m)
         followCharging(lines, into: &m)
         followRuns(lines, sent: sent, partial: partial, now: now, into: &m)
+        if !phone.isEmpty { m.phone = followPhone(phone) }
         let findings = Self.findings(m)
         let status = ["p0", "p1", "p2"].first { level in findings.contains { $0.severity == level } } ?? "ok"
         return DailyHealthReport(day: day, computedAt: now, partial: partial, status: status, findings: findings,
@@ -125,6 +158,13 @@ enum DailyHealth {
                 m.cpCalls += 1
                 if line.http == 401 { m.http401 += 1 }
                 if line.http == 504 { m.http504 += 1 }
+                // A DataDome block (also a 403) is its own P1 (`dataDomeBlocks`), never counted twice.
+                if line.http == 403, line.outcome != "dataDome" { m.http403 += 1 }
+                if line.outcome == "unreachable" { m.unreachable += 1 }
+                // A call that answered slowly; one with no reply is `unreachable`, never also slow.
+                if ["ok", "http"].contains(line.outcome ?? ""), (line.ms ?? 0) > DailyHealthBudget.slowCallMs {
+                    m.slowCalls += 1
+                }
                 if line.outcome == "dataDome" { m.dataDomeBlocks += 1 }
                 if line.outcome == "held" { m.gateHeld += 1 }
             case .signIn:
@@ -244,6 +284,35 @@ enum DailyHealth {
         }
     }
 
+    /// The phone's intent runs, reads and errors. Phone data alone is never a P0.
+    private static func followPhone(_ lines: [JournalEntry]) -> DailyPhoneMetrics {
+        var p = DailyPhoneMetrics()
+        var times: [Int] = []
+        for line in lines where line.kind == .phone {
+            p.entries += 1
+            switch line.phoneEvent {
+            case "intent":
+                p.intents += 1
+                if line.outcome == "failed" { p.intentsFailed += 1 }
+                if line.outcome == "timedOut" { p.intentsTimedOut += 1 }
+                // A cancelled run (the owner, or the system, stopped it) is never slow.
+                if line.outcome == "timedOut"
+                    || (line.outcome != "cancelled" && (line.ms ?? 0) > DailyHealthBudget.phoneIntentMs) {
+                    p.intentsSlow += 1
+                }
+                if let ms = line.ms { times.append(ms) }
+            case "read":
+                if (line.http ?? 200) >= 400 || line.code != nil { p.readsFailed += 1 }
+            case "error":
+                p.errors += 1
+            default:
+                break
+            }
+        }
+        p.intentMs = DailyHealthStat(times)
+        return p
+    }
+
     // MARK: - Findings
 
     static func findings(_ m: DailyHealthMetrics) -> [DailyHealthFinding] {
@@ -259,6 +328,12 @@ enum DailyHealth {
             "\(m.runsEndedSilently) runs ended without the phone being told")
         add("p1", "requestsNeverClosed", m.requestsNeverClosed, "\(m.requestsNeverClosed) requests never finished")
         add("p1", "dataDomeBlocks", m.dataDomeBlocks, "\(m.dataDomeBlocks) ChargePoint calls were blocked by DataDome")
+        // A 403 is the account-risk signal (DataDome's first sign): any is a P1 (QA-36).
+        add("p1", "http403", m.http403, "\(m.http403) ChargePoint calls were refused with 403")
+        add("p2", "unreachable", m.unreachable > DailyHealthBudget.unreachablePerDay ? m.unreachable : 0,
+            "\(m.unreachable) ChargePoint calls had no reply (budget \(DailyHealthBudget.unreachablePerDay))")
+        add("p2", "slowCalls", m.slowCalls > DailyHealthBudget.slowCallsPerDay ? m.slowCalls : 0,
+            "\(m.slowCalls) ChargePoint calls took over \(DailyHealthBudget.slowCallMs / 1000) s (budget \(DailyHealthBudget.slowCallsPerDay))")
         let slowDetects = m.plugInDetectMs.max.map { $0 > DailyHealthBudget.plugInDetectMs ? 1 : 0 } ?? 0
         add("p2", "plugInDetect", slowDetects,
             "a plug-in took up to \((m.plugInDetectMs.max ?? 0) / 1000) s to show (budget \(DailyHealthBudget.plugInDetectMs / 1000) s)")
@@ -272,6 +347,12 @@ enum DailyHealth {
         add("p2", "signIns", m.signIns > DailyHealthBudget.signInsPerDay ? m.signIns : 0,
             "\(m.signIns) password sign-ins (budget \(DailyHealthBudget.signInsPerDay))")
         add("p2", "pushesFailed", m.pushesFailed, "\(m.pushesFailed) pushes failed")
+        if let phone = m.phone {
+            add("p1", "phoneIntentsSlow", phone.intentsSlow,
+                "\(phone.intentsSlow) of \(phone.intents) phone intent runs timed out or took over \(DailyHealthBudget.phoneIntentMs / 1000) s")
+            add("p2", "phoneIntentsFailed", phone.intentsFailed,
+                "\(phone.intentsFailed) of \(phone.intents) phone intent runs failed")
+        }
         return out
     }
 }

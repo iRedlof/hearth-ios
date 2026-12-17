@@ -87,15 +87,15 @@ def is_allowed(user: User | None, entry: ConfigEntry) -> bool:
     return isinstance(allowed, list) and user.id in allowed
 
 
-async def read_body(request: web.Request) -> bytes:
-    """The caller's body, at most MAX_BODY_BYTES, read without buffering more."""
-    if request.content_length is not None and request.content_length > MAX_BODY_BYTES:
+async def read_body(request: web.Request, limit: int = MAX_BODY_BYTES) -> bytes:
+    """The caller's body, at most `limit` bytes, read without buffering more."""
+    if request.content_length is not None and request.content_length > limit:
         raise BodyTooLarge
     chunks: list[bytes] = []
     size = 0
     async for chunk in request.content.iter_chunked(1024):
         size += len(chunk)
-        if size > MAX_BODY_BYTES:
+        if size > limit:
             raise BodyTooLarge
         chunks.append(chunk)
     return b"".join(chunks)
@@ -195,6 +195,11 @@ class BrainView(HomeAssistantView):
     # self-check) is for a Home Assistant administrator on the allowlist, not any allowlisted
     # person.
     requires_ha_admin: ClassVar[bool] = False
+    # The largest body this route takes (the phone's diagnostics upload takes more).
+    max_body_bytes: ClassVar[int] = MAX_BODY_BYTES
+    # Whether an accepted change polls the entry's brain at once (a diagnostics upload changes no
+    # entity).
+    refreshes_after_change: ClassVar[bool] = True
 
     def target(self, request: web.Request) -> Target | web.Response:
         """The request's instance and entry, or the refusal (503 without one, 403, 400)."""
@@ -228,7 +233,7 @@ class BrainView(HomeAssistantView):
     async def body_of(self, request: web.Request) -> bytes | web.Response:
         """The caller's body, or the 413."""
         try:
-            return await read_body(request)
+            return await read_body(request, self.max_body_bytes)
         except BodyTooLarge:
             return json_response(self, TOO_LARGE, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
 
@@ -251,7 +256,7 @@ class BrainView(HomeAssistantView):
 
     def answer(self, target: Target, upstream: Upstream, reply: BrainReply) -> web.Response:
         """The relayed reply; an accepted change polls the entry's brain at once."""
-        if upstream.is_change and 200 <= reply.status < 300:
+        if self.refreshes_after_change and upstream.is_change and 200 <= reply.status < 300:
             refresh_after_change(target.hass, target.entry)
         return relay(self, reply, versioned=self.versioned)
 

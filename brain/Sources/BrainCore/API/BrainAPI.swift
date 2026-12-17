@@ -88,6 +88,8 @@ public enum BrainAPIPolicy {
 ///   the rule only.
 /// - `PUT /v1/push/key` `{keyId, teamId, key}` keeps the owner's APNs key and answers 200
 ///   `{"configured":true,"keyId","teamId"}`, never the key; `DELETE /v1/push/key` forgets it (204).
+/// - `POST /v1/phone/diagnostics` (0.3.26, phone scope only): the phone's own record into its
+///   account's event journal (`BrainAPI+PhoneDiagnostics.swift`).
 /// - `GET /v1/health`: `{"ok":true,"version":...}`.
 ///
 /// Reads go through the `EventStore` actor and the runtime; the API opens no database
@@ -97,6 +99,10 @@ public struct BrainAPI: Sendable {
     let auth: BearerAuth
     let log: BrainLog
     let timeZone: TimeZone
+    /// Each phone's diagnostics uploads (`POST /v1/phone/diagnostics`), shared by every copy.
+    let diagnosticsLimiter = PhoneDiagnosticsLimiter()
+    /// The diagnostics entries each account's journal already has today (a re-sent batch).
+    let diagnosticsSeen = PhoneDiagnosticsSeen()
 
     /// `log` must use the brain's `SecretRegistry` (carry-forward item 2).
     public init(host: AccountHost, secret: String, log: BrainLog, timeZone: TimeZone) {
@@ -125,6 +131,10 @@ public struct BrainAPI: Sendable {
         mountAccountRoutes(router, prefix: "/v1", scope: .legacy)
         mountAccountRoutes(router, prefix: "/v1/accounts/:id", scope: .account)
         mountAccountRoutes(router, prefix: "/v1/phone", scope: .phone)
+        // The phone's own diagnostics (0.3.26): on the phone's account only, never legacy or admin.
+        router.post("/v1/phone/diagnostics") { request, context in
+            await self.onAccount(.phone, request, context) { await self.phoneDiagnostics(request, $0) }
+        }
         mountAdminRoutes(router)
         mountPhoneLinkRoutes(router)
         router.put("/v1/push/key") { request, _ in await self.savePushKey(request) }

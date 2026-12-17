@@ -13,6 +13,8 @@ They act on the account the phone's install is bound to, which the brain resolve
 `link` reads (GET), makes (POST: create an account or pick an unbound one) and drops (DELETE)
 this install's binding. `location/stations` (GET, brain 0.3.6) reads the bound account's saved
 site's chargers from the brain's last map read; it takes no query, so no account can be named.
+`diagnostics` (POST, brain 0.3.26) uploads the phone's own record into the bound account's event
+journal: a body of at most 64 KB (the other routes take 4 KB), and no entity refresh after it.
 The install id and the user id are never logged.
 """
 
@@ -27,6 +29,7 @@ from aiohttp import web
 from homeassistant.auth.models import User
 
 from .const import (
+    DIAGNOSTICS_MAX_BODY_BYTES,
     INSTALL_HEADER,
     LOCATIONS_QUERY_KEYS,
     PHONE_PATH,
@@ -141,6 +144,16 @@ class PhonePushView(PhoneView):
         return await self.forward(request, "POST", f"{PHONE_PATH}/push/register", with_body=True)
 
 
+class PhoneDiagnosticsView(PhoneView):
+    url = f"{_ROOT}/diagnostics"
+    name = "api:hearth_brain:phone:diagnostics"
+    max_body_bytes = DIAGNOSTICS_MAX_BODY_BYTES
+    refreshes_after_change = False
+
+    async def post(self, request: web.Request, **match: str) -> web.Response:
+        return await self.forward(request, "POST", f"{PHONE_PATH}/diagnostics", with_body=True)
+
+
 class PhoneLinkView(PhoneView):
     url = f"{_ROOT}/link"
     name = "api:hearth_brain:phone:link"
@@ -164,5 +177,6 @@ PHONE_VIEWS: Final = (
     PhoneLocationStationsView,
     PhoneSettingsView,
     PhonePushView,
+    PhoneDiagnosticsView,
     PhoneLinkView,
 )

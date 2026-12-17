@@ -213,7 +213,9 @@ import Testing
             log: BrainLog(secrets: h.secrets, clock: h.clock, sink: { _ in }), timeZone: losAngeles,
             settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: nil, http: CpHTTPClient(),
             signal: signal)
-        let code = try await withTimeout(seconds: 10) { await server.run() }
+        // A hang, not a slow start, is what this catches: on a loaded 2-core CI runner, with the
+        // whole suite in parallel, starting and stopping the service group alone came near 10 s.
+        let code = try await withTimeout(seconds: 30) { await server.run() }
         #expect(code == 0)
         #expect(h.clock.sleeperCount == 0)
     }
