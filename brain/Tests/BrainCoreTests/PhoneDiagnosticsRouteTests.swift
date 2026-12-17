@@ -152,6 +152,18 @@ import Testing
         #expect(await Self.phoneLines(h, Self.a).isEmpty)
     }
 
+    /// A refused body (too large, or not a batch) counts toward the phone's limit too.
+    @Test func refusedBodiesCountTowardTheLimit() async throws {
+        let h = try await PhoneRoutesTests.twoLinked()
+        defer { h.cleanup() }
+        let huge = ByteBuffer(bytes: Data(repeating: UInt8(ascii: "a"), count: 70_000))
+        for _ in 0..<PhoneDiagnosticsLimits.requestsPerWindow {
+            #expect(try await Self.post(h, Self.installA, body: huge).0 == 413)
+        }
+        #expect(try await Self.post(h, Self.installA, body: huge).0 == 429)
+        #expect(try await Self.post(h, Self.installA, [Self.entry("app", "launch", at: h.clock.now())]).0 == 429)
+    }
+
     @Test func anUnboundPhoneIsRefused() async throws {
         let h = try await PhoneRoutesTests.twoLinked()
         defer { h.cleanup() }

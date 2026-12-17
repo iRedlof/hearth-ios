@@ -20,6 +20,9 @@ import Testing
         "could not reach 192.168.4.100:8123",
         "install 3f2b8c1a-9d4e-4b6f-8a1c-2e3d4f5a6b7c",
         "cookie coulomb_sess=abc123def456ghi789",
+        "could not reach [2001:db8::1]:8123",
+        "could not reach fe80::1c2b:3d4e",
+        "auth_token=xyz expired; session_id=abc; refresh_token: def",
     ]
 
     // MARK: - The scrub

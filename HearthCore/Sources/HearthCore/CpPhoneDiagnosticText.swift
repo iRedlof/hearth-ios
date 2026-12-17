@@ -35,7 +35,8 @@ public enum CpPhoneDiagnosticText {
             #/\b\d{1,3}(?:\.\d{1,3}){3}\b/#,
             #/(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/#,
             #/(?i)\b(?:[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?\.)+[a-z][a-z0-9\-]*[a-z0-9]\b/#,
-            #/(?i)(?:coulomb_sess|auth-session|datadome|password)\s*[=:]\s*(?!\[)\S+/#,
+            #/(?i)(?:coulomb_sess|auth-session|datadome|password|session_id|_token)\s*[=:]\s*(?!\[)\S+/#,
+            #/(?i)[0-9a-f]{1,4}::?[0-9a-f]{1,4}:[0-9a-f:]+/#,
         ]
         return checks.flatMap { check in text.matches(of: check).map { String($0.output) } }
     }
@@ -68,7 +69,7 @@ public enum CpPhoneDiagnosticText {
         Rule(pattern: #/[A-Za-z][A-Za-z0-9+.\-]*:\/\/\S*/#, replacement: urlMask),
         Rule(pattern: #/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/#, replacement: mask),
         Rule(pattern: #/(?i)\bbearer\s+\S+/#, replacement: "Bearer " + mask),
-        Rule(pattern: #/(?i)\b(?:coulomb_sess|auth-session|datadome|password|token|session[a-z]*)\s*[=:]\s*\S+/#,
+        Rule(pattern: #/(?i)\b(?:coulomb_sess|auth-session|datadome|password|[a-z_\-]*token|session[a-z_\-]*)\s*[=:]\s*\S+/#,
              replacement: mask),
         Rule(pattern: #/(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/#, replacement: idMask),
         Rule(pattern: #/eyJ[A-Za-z0-9_\-]*(?:\.[A-Za-z0-9_\-]*)*/#, replacement: mask),
@@ -76,7 +77,9 @@ public enum CpPhoneDiagnosticText {
         Rule(pattern: #/(?=[A-Za-z0-9_\-+\/=]*\d)[A-Za-z0-9_\-+\/=]{20,}/#, replacement: mask),
         Rule(pattern: #/(?i)[0-9a-f]{16,}/#, replacement: mask),
         Rule(pattern: #/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/#, replacement: hostMask),
+        Rule(pattern: #/(?i)\[[0-9a-f:.]+\](?::\d+)?/#, replacement: hostMask),
         Rule(pattern: #/(?i)\b(?:[0-9a-f]{1,4}:){3,}[0-9a-f:]*/#, replacement: hostMask),
+        Rule(pattern: #/(?i)::(?:[0-9a-f]{1,4}:?)+/#, replacement: hostMask),
         Rule(pattern: #/(?i)\b(?:[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?\.)+[a-z][a-z0-9\-]*[a-z0-9]\b(?::\d+)?/#,
              replacement: hostMask),
     ] }

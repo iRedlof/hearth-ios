@@ -10,7 +10,7 @@ import Hummingbird
 // dropped, and one that is not an entry (a wrong type, an unknown kind, a time out of range, no
 // name) is dropped and counted. Every text field is scrubbed again (`CpPhoneDiagnosticText`, then
 // the journal's `Redactor`). Each phone is held to `PhoneDiagnosticsLimits` (else 429, which the
-// phone retries later). It answers 200 `{"accepted", "dropped"}`; it makes no ChargePoint call.
+// phone retries later; a refused body counts too). It answers 200 `{"accepted", "dropped"}`; it makes no ChargePoint call.
 
 /// How much one phone may upload.
 public enum PhoneDiagnosticsLimits {
@@ -36,8 +36,28 @@ actor PhoneDiagnosticsLimiter {
 
     private var uses: [UUID: Use] = [:]
 
-    /// Whether `install` may upload `bytes` now (and counts it when it may).
-    func admit(_ install: UUID, bytes: Int, at now: Date) -> Bool {
+    /// Whether `install` may upload now, counted before its body is read (so a refused body, too
+    /// large or malformed, still counts); and when it may, counts the request.
+    func admit(_ install: UUID, at now: Date) -> Bool {
+        var use = current(install, at: now)
+        let allowed = use.requests < PhoneDiagnosticsLimits.requestsPerWindow
+            && use.bytes < PhoneDiagnosticsLimits.bytesPerDay
+        if allowed { use.requests += 1 }
+        keep(use, for: install)
+        return allowed
+    }
+
+    /// Whether the day still has room for `bytes` more from `install` (and counts them when it has).
+    func spend(_ install: UUID, bytes: Int, at now: Date) -> Bool {
+        var use = current(install, at: now)
+        let allowed = use.bytes + bytes <= PhoneDiagnosticsLimits.bytesPerDay
+        if allowed { use.bytes += bytes }
+        keep(use, for: install)
+        return allowed
+    }
+
+    /// The phone's use, with a window or a day that has passed (or a clock stepped back) started over.
+    private func current(_ install: UUID, at now: Date) -> Use {
         var use = uses[install] ?? Use(windowStart: now, requests: 0, dayStart: now, bytes: 0)
         if now >= use.windowStart + PhoneDiagnosticsLimits.window || now < use.windowStart {
             use.windowStart = now
@@ -47,18 +67,15 @@ actor PhoneDiagnosticsLimiter {
             use.dayStart = now
             use.bytes = 0
         }
-        let allowed = use.requests < PhoneDiagnosticsLimits.requestsPerWindow
-            && use.bytes + bytes <= PhoneDiagnosticsLimits.bytesPerDay
-        if allowed {
-            use.requests += 1
-            use.bytes += bytes
-        }
+        return use
+    }
+
+    private func keep(_ use: Use, for install: UUID) {
         uses[install] = use
         if uses.count > PhoneDiagnosticsLimits.phones,
            let quiet = uses.min(by: { $0.value.windowStart < $1.value.windowStart })?.key {
             uses[quiet] = nil
         }
-        return allowed
     }
 }
 
@@ -72,6 +89,11 @@ extension BrainAPI {
         guard let install = PhoneHeaders.install(request) else {
             return await refusal(.badRequest, PhoneHeaders.installRule)
         }
+        let now = unit.runtime.clock.now()
+        guard await diagnosticsLimiter.admit(install, at: now) else {
+            await log.info("Refused phone diagnostics on \(unit.id.rawValue): the phone is over its limit")
+            return await refusal(.tooManyRequests, PhoneDiagnosticsLimits.tooMany)
+        }
         let body: Data
         do {
             let buffer = try await request.body.collect(upTo: CpPhoneDiagnosticPolicy.maxBytesPerRequest)
@@ -81,9 +103,8 @@ extension BrainAPI {
         } catch {
             return await refusal(.badRequest, "The request body could not be read")
         }
-        let now = unit.runtime.clock.now()
-        guard await diagnosticsLimiter.admit(install, bytes: body.count, at: now) else {
-            await log.info("Refused phone diagnostics on \(unit.id.rawValue): the phone is over its limit")
+        guard await diagnosticsLimiter.spend(install, bytes: body.count, at: now) else {
+            await log.info("Refused phone diagnostics on \(unit.id.rawValue): the phone is over its day's bytes")
             return await refusal(.tooManyRequests, PhoneDiagnosticsLimits.tooMany)
         }
         // `try?`: the decoder's error text may quote the body, which is never echoed or logged.
