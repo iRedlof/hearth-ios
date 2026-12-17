@@ -60,14 +60,16 @@ import Testing
     @Test func inLineReadsThePlaceInLine() async throws {
         let stub = StubChargePoint()
         stub.setDefault(.userStatus, .http(200, body: StubBodies.acceptPending))
-        let h = try await RuntimeHarness.make(stub: stub)
+        let h = try await RuntimeHarness.make(stub: stub, runCadence: .production)
         defer { h.cleanup() }
 
         await h.runFor(10 * 60)
 
         // The offer's snoozes left are read for the phone view (ruling R22).
         #expect(h.stub.requests.map(\.kind).prefix(5) == [.login, .userStatus, .inlineStatus, .snoozeDetail, .profile])
-        #expect(h.stub.count(.inlineStatus) == h.stub.count(.userStatus))
+        // 0.3.23: in line, the map every 60 s and the place with the first reading, then every 5 min.
+        #expect(h.stub.count(.userStatus) == 10)
+        #expect(h.stub.count(.inlineStatus) == 2)
         #expect(try h.count("SELECT COUNT(*) FROM events WHERE kind = 'call' AND host = 'account'") == 3)
         #expect(await h.runtime.snapshot().spot?.position == 3)
     }
@@ -89,7 +91,7 @@ import Testing
         stub.script(.userStatus, [.http(200, body: StubBodies.idle)]) // the boot read: not in line yet
         stub.setDefault(.userStatus, .http(200, body: StubBodies.acceptPending))
         stub.script(.inlineStatus, [.http(401, body: "{}")])
-        let h = try await RuntimeHarness.make(stub: stub)
+        let h = try await RuntimeHarness.make(stub: stub, runCadence: .production)
         defer { h.cleanup() }
 
         await h.runFor(5 * 60 + 1) // the boot read, then +5 min in line: the session is 5 min old
@@ -98,9 +100,13 @@ import Testing
         #expect(try h.count("SELECT COUNT(*) FROM events WHERE kind = 'logout' AND host = 'account'") == 1)
 
         await h.runFor(5 * 60)
-        // The offer's snoozes left were read once, with the first reading of it (ruling R22).
-        #expect(h.stub.requests.map(\.kind).suffix(3) == [.userStatus, .login, .inlineStatus])
-        let inline = try #require(h.stub.requests(.inlineStatus).last)
+        // The offer's snoozes left were read once, with the first reading of it (ruling R22). The
+        // next place read (5 min on) signs in first.
+        let kinds = h.stub.requests.map(\.kind)
+        let next = try #require(kinds.indices.filter { kinds[$0] == .inlineStatus }.dropFirst().first)
+        #expect(Array(kinds[(next - 2)...next]) == [.userStatus, .login, .inlineStatus])
+        #expect(h.stub.count(.snoozeDetail) == 1)
+        let inline = h.stub.requests(.inlineStatus)[1]
         #expect(inline.cookie?.contains("coulomb_sess=\(StubChargePoint.coulomb(2))") == true)
     }
 
@@ -112,14 +118,14 @@ import Testing
         stub.setDefault(.userStatus, .http(200, body: StubBodies.acceptPending))
         stub.setDefault(.inlineStatus, .http(401, body: "{}"))
         stub.setDefault(.profile, .http(401, body: "{}"))
-        let h = try await RuntimeHarness.make(stub: stub)
+        let h = try await RuntimeHarness.make(stub: stub, runCadence: .production)
         defer { h.cleanup() }
 
         await h.runFor(3600)
 
-        // Boot, then the account reads at +10 and +30 min only.
+        // Boot, then the account reads at +10 and +30 min only (the map, in line: every 60 s, 0.3.23).
         #expect(h.stub.count(.login) == 3)
-        #expect(h.stub.count(.userStatus) == 12)
+        #expect(h.stub.count(.userStatus) == 60)
         let snapshot = await h.runtime.snapshot()
         #expect(snapshot.health == .signedIn, "never pushed into the hourly cap")
         #expect(try h.events(kind: "error").contains { $0.contains("account host") && $0.contains("refused a new session") })
@@ -133,13 +139,13 @@ import Testing
         let stub = StubChargePoint()
         stub.setDefault(.userStatus, .http(200, body: StubBodies.acceptPending))
         stub.script(.inlineStatus, [.http(401, body: "{}"), .http(401, body: "{}")])
-        let h = try await RuntimeHarness.make(stub: stub)
+        let h = try await RuntimeHarness.make(stub: stub, runCadence: .production)
         defer { h.cleanup() }
 
         await h.runFor(3600)
 
         // t0 refused (back off 10 min), +10 refused on a new session (20 min), +30 succeeds;
-        // from then on the place in line is read with every map read again.
+        // from then on the place in line is read every 5 min again.
         #expect(h.stub.count(.login) == 3)
         #expect(h.stub.count(.inlineStatus) == 2 + 6)
         #expect(await h.runtime.snapshot().spot?.position == 3)

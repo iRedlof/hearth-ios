@@ -85,6 +85,8 @@ struct RuntimeHarness {
     let pause: PauseSwitch
     let role: BrainRole
     let admission: any SignInAdmission
+    /// The run's cadence (`engineTests` unless a test pins production's).
+    let runCadence: RunCadence
 
     var dbPath: String { dir.appendingPathComponent("brain.sqlite").path }
     func file(_ name: String) -> URL { dir.appendingPathComponent(name) }
@@ -94,7 +96,8 @@ struct RuntimeHarness {
         stub: StubChargePoint = StubChargePoint(), directorySync: OwnerOnlyFile.DirectorySync? = nil,
         keptFiles: KeptFileOps? = nil, role: BrainRole = .production, id: AccountId = harnessAccount,
         admission: any SignInAdmission = OpenAdmission(), transport: CpClient.Transport? = nil,
-        clock: ManualClock? = nil, phoneSeenAt: Date? = nil, stationInfo: StationInfoBook? = nil
+        clock: ManualClock? = nil, phoneSeenAt: Date? = nil, stationInfo: StationInfoBook? = nil,
+        runCadence: RunCadence = .engineTests
     ) async throws -> RuntimeHarness {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("brain-runtime-\(UUID().uuidString)", isDirectory: true)
@@ -105,7 +108,7 @@ struct RuntimeHarness {
         return try await open(dir: dir, stub: stub, clock: clock ?? ManualClock(start), sync: ManualClockSync(synced),
                               secrets: secrets, credentials: credentials, directorySync: directorySync,
                               keptFiles: keptFiles, role: role, id: id, admission: admission, transport: transport,
-                              phoneSeenAt: phoneSeenAt, stationInfo: stationInfo)
+                              phoneSeenAt: phoneSeenAt, stationInfo: stationInfo, runCadence: runCadence)
     }
 
     /// One account of a `HostHarness`: in `dir`, on the host's shared registry and clock.
@@ -125,12 +128,14 @@ struct RuntimeHarness {
         secrets: SecretRegistry, credentials: CredentialStore, directorySync: OwnerOnlyFile.DirectorySync? = nil,
         keptFiles: KeptFileOps? = nil, role: BrainRole = .production, id: AccountId = harnessAccount,
         admission: any SignInAdmission = OpenAdmission(), transport: CpClient.Transport? = nil,
-        pause: PauseSwitch = PauseSwitch(), phoneSeenAt: Date? = nil, stationInfo: StationInfoBook? = nil
+        pause: PauseSwitch = PauseSwitch(), phoneSeenAt: Date? = nil, stationInfo: StationInfoBook? = nil,
+        runCadence: RunCadence = .engineTests
     ) async throws -> RuntimeHarness {
         let store = try await EventStore(path: dir.appendingPathComponent("brain.sqlite").path,
                                          timeZone: losAngeles, secrets: { await secrets.all() }, now: clock.now())
         let logs = LogCapture()
-        var config = BrainRuntimeConfig(timeZone: losAngeles, retentionDays: 90, clockSync: sync, logSink: logs.sink)
+        var config = BrainRuntimeConfig(timeZone: losAngeles, retentionDays: 90, clockSync: sync, logSink: logs.sink,
+                                        runCadence: runCadence)
         if let directorySync { config.directorySync = directorySync }
         if let keptFiles { config.keptFiles = keptFiles }
         let apns = StubAPNs()
@@ -146,7 +151,7 @@ struct RuntimeHarness {
         let runtime = AccountRuntime(context: context, config: config)
         return RuntimeHarness(dir: dir, stub: stub, clock: clock, sync: sync, secrets: secrets, store: store,
                               credentials: credentials, runtime: runtime, logs: logs, apns: apns, pause: pause,
-                              role: role, admission: admission)
+                              role: role, admission: admission, runCadence: runCadence)
     }
 
     /// The brain restarted: a new process (fresh registry, store, credential store and runtime)
@@ -156,7 +161,7 @@ struct RuntimeHarness {
         let credentials = CredentialStore(path: file("credentials.json"), secrets: secrets)
         return try await Self.open(dir: dir, stub: stub, clock: clock, sync: sync, secrets: secrets,
                                    credentials: credentials, directorySync: directorySync, role: role,
-                                   id: runtime.id, admission: admission, pause: pause)
+                                   id: runtime.id, admission: admission, pause: pause, runCadence: runCadence)
     }
 
     /// Drives the runtime the way `run()` does, from now until `seconds` later (exclusive):
@@ -182,4 +187,13 @@ struct RuntimeHarness {
     }
 
     func cleanup() { try? FileManager.default.removeItem(at: dir) }
+}
+
+extension RunCadence {
+    /// The engine's tests: the add-on defaults (30 s, 5 s) without the production floors, so Auto,
+    /// the run and the pushes are driven reading by reading. The cadence pins use `production`.
+    static let engineTests = RunCadence(floored: false)
+    /// Production's cadence from its shipped options (`active_read_seconds: 30`,
+    /// `deadline_read_seconds: 5`), floored as it runs.
+    static let production = RunCadence()
 }

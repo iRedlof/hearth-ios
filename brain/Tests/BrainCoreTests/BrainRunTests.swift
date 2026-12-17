@@ -159,7 +159,7 @@ import Testing
     // MARK: - Cadence
 
     @Test func cadenceTightensNearDeadline() async throws {
-        let h = try await RuntimeHarness.auto(auto: false)
+        let h = try await RuntimeHarness.auto(auto: false, runCadence: .production)
         defer { h.cleanup() }
         let times = CallTimes(h)
         let start = h.clock.now()
@@ -168,20 +168,24 @@ import Testing
         await h.runFor(700)
 
         let reads = times.times(.userStatus).map { Int($0.timeIntervalSince(start)) }
-        #expect(reads.filter { $0 < 420 } == Array(stride(from: 30, through: 390, by: 30)), "30 s in line")
-        #expect(reads.filter { $0 >= 420 && $0 < 600 } == Array(stride(from: 420, to: 600, by: 5)),
-                "5 s from 3 min before the deadline")
-        #expect(reads.filter { $0 >= 600 } == [600, 630, 660, 690], "30 s again once it passed")
+        // 0.3.23: the option's 30 s and 5 s are floored to 60 s in line and 10 s near the deadline,
+        // and the fast reads start 2 min before it.
+        #expect(reads.filter { $0 < 480 } == Array(stride(from: 60, through: 420, by: 60)), "60 s in line")
+        #expect(reads.filter { $0 >= 480 && $0 < 600 } == Array(stride(from: 480, to: 600, by: 10)),
+                "10 s from 2 min before the deadline")
+        #expect(reads.filter { $0 >= 600 } == [600, 660], "60 s again once it passed")
     }
 
-    @Test func noRunKeepsPhaseOneCadence() async throws {
-        let h = try await RuntimeHarness.auto(run: false)
+    /// 0.3.23: a queue with no run (seen, not owned) is read at the in-line period (60 s) once a
+    /// reading shows it, never at the near-deadline rate (nothing acts on it without a run).
+    @Test func noRunInLineReadsAtTheInLinePeriod() async throws {
+        let h = try await RuntimeHarness.auto(run: false, runCadence: .production)
         defer { h.cleanup() }
         let times = CallTimes(h)
         let start = h.clock.now()
         h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: start, secondsLeft: 600)))
         await h.runFor(700)
-        #expect(times.times(.userStatus).map { Int($0.timeIntervalSince(start)) } == [300, 600])
+        #expect(times.times(.userStatus).map { Int($0.timeIntervalSince(start)) } == Array(stride(from: 300, to: 700, by: 60)))
         #expect(h.stub.actionRequests.isEmpty, "seen, not owned")
     }
 
@@ -190,10 +194,21 @@ import Testing
         #expect(cadence.active == 30 && cadence.deadline == 5)
         let now = t0
         #expect(cadence.nextMapRead(after: now, tracking: false, deadline: now + 60) == now + ReadPolicy.mapEvery)
-        #expect(cadence.nextMapRead(after: now, tracking: true, deadline: nil) == now + 30)
-        #expect(cadence.nextMapRead(after: now, tracking: true, deadline: now + 190) == now + 10)
-        #expect(cadence.nextMapRead(after: now, tracking: true, deadline: now + 180) == now + 5)
-        #expect(cadence.nextMapRead(after: now, tracking: true, deadline: now) == now + 30)
+        // 0.3.23: waiting in line never under 60 s; at a charger (held, charging) the option's 30 s;
+        // near a deadline (its last 2 min) never under 10 s.
+        #expect(cadence.nextMapRead(after: now, tracking: true, deadline: nil) == now + 60)
+        #expect(cadence.nextMapRead(after: now, tracking: true, waiting: false, deadline: nil) == now + 30)
+        #expect(cadence.nextMapRead(after: now, tracking: true, deadline: now + 130) == now + 10)
+        #expect(cadence.nextMapRead(after: now, tracking: true, deadline: now + 120) == now + 10)
+        #expect(cadence.nextMapRead(after: now, tracking: true, waiting: false, deadline: now + 120) == now + 10)
+        #expect(cadence.nextMapRead(after: now, tracking: true, deadline: now) == now + 60)
+        #expect(RunCadence.deadlineLead == 120)
+        // An option can only slow the in-line and near-deadline reads, never speed them up.
+        #expect(RunCadence(activeSeconds: 20, deadlineSeconds: 3).inLine == 60)
+        #expect(RunCadence(activeSeconds: 20, deadlineSeconds: 3).nearDeadline(base: 60) == 10)
+        #expect(RunCadence(activeSeconds: 120, deadlineSeconds: 30).inLine == 120)
+        #expect(RunCadence(activeSeconds: 120, deadlineSeconds: 30).nearDeadline(base: 120) == 30)
+        #expect(SandboxRules.runCadence.inLine == 60 && SandboxRules.runCadence.nearDeadline(base: 60) == 10)
         // Clamped into the option bounds; the deadline rate is never the slower one.
         #expect(RunCadence(activeSeconds: 1, deadlineSeconds: 1) == RunCadence(activeSeconds: 5, deadlineSeconds: 2))
         #expect(RunCadence(activeSeconds: 999, deadlineSeconds: 999).active == 300)
@@ -217,6 +232,14 @@ import Testing
         let (bad, warnings) = try load(#"{"active_read_seconds":4,"deadline_read_seconds":"5"}"#)
         #expect(bad.runCadence == RunCadence())
         #expect(warnings.count == 2)
+        // 0.3.23: production's cadence, from its shipped options (30 s, 5 s), from none and from a
+        // faster one, is always floored: 60 s in line, 10 s near a deadline.
+        let (shipped, _) = try load(#"{"active_read_seconds":30,"deadline_read_seconds":5}"#)
+        let (fast, _) = try load(#"{"active_read_seconds":5,"deadline_read_seconds":2}"#)
+        for cadence in [shipped.runCadence, fast.runCadence, absent.runCadence,
+                        BrainOptions.defaults(environment: [:]).runCadence] {
+            #expect(cadence.floored && cadence.inLine == 60 && cadence.nearDeadline(base: cadence.inLine) == 10)
+        }
     }
 
     /// config.yaml offers the two rates with the brain's bounds and defaults.

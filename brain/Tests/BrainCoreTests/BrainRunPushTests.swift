@@ -16,9 +16,10 @@ import Testing
     /// Signed in, watch-only off, a location saved, pushes set up, and a run the phone joined
     /// (`deviceA`), with Auto on when `auto`.
     static func phoneRun(_ devices: [PushDevice] = [phone], acceptMode: CpAcceptMode = .lastTwoMinutes,
-                         auto: Bool = false, sourceLocation: SourceLocation = #_sourceLocation) async throws
+                         auto: Bool = false, runCadence: RunCadence = .engineTests,
+                         sourceLocation: SourceLocation = #_sourceLocation) async throws
         -> RuntimeHarness {
-        let h = try await RuntimeHarness.auto(acceptMode: acceptMode, run: false)
+        let h = try await RuntimeHarness.auto(acceptMode: acceptMode, run: false, runCadence: runCadence)
         try await h.setUpPushes(devices)
         h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
         #expect(try await h.phoneCommand(.join).outcome == "finished", sourceLocation: sourceLocation)

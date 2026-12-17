@@ -178,13 +178,14 @@ extension AccountRuntime {
     private func observeAndPlan(_ outcome: CpReadOutcome, readAt now: Date) async {
         await observe(outcome)
         planRunReads(after: outcome, readAt: now)
+        planQueueReads(after: outcome, readAt: now)
     }
 
     /// Updates the waitlist the map read shows, and hands the reading to Auto (`advanceRun`).
     /// With no run a place in line is only "seen, not owned": shown and logged, never acted on.
-    /// While in line, the account host's place in line is read too (ruling R13): once per map
-    /// read with no run, and during a run (whose reads are far more frequent) when the state
-    /// changes or at most every `ReadPolicy.mapEvery`.
+    /// While in line, the account host's place in line is read too (ruling R13): when the state
+    /// changes, and at most every `QueueReadPolicy.placeEvery` (0.3.23: run or not, since a queue
+    /// with no run is read every 60 s too).
     func observe(_ outcome: CpReadOutcome) async {
         guard case .ok(_, let body) = outcome else {
             phone = phone.markedStale()
@@ -232,7 +233,7 @@ extension AccountRuntime {
     }
 
     private func placeInLineDue(state: String, at now: Date) -> Bool {
-        guard runRecord != nil, let last = auto.placeInLineReadAt, now >= last else { return true }
-        return state != spot?.state || now.timeIntervalSince(last) >= ReadPolicy.mapEvery
+        guard let last = auto.placeInLineReadAt, now >= last else { return true }
+        return state != spot?.state || now.timeIntervalSince(last) >= QueueReadPolicy.placeEvery
     }
 }

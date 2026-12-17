@@ -115,37 +115,59 @@ struct ReadSchedule: Equatable, Sendable {
 }
 
 /// The map read's cadence while the brain has a run (spec §5.3, Global Constraints): every
-/// `active` seconds while in line (or charging), and every `deadline` seconds from
-/// `deadlineLead` before a known deadline until it passes. With no run, or a run with no
-/// waitlist, Phase 1's `ReadPolicy.mapEvery` applies. Both rates are add-on options
-/// (`active_read_seconds`, `deadline_read_seconds`).
+/// `active` seconds while held at a charger or charging, at least `inLineFloor` apart while waiting
+/// in line (0.3.23), and every `nearDeadline` seconds from `deadlineLead` before an offer's or hold's deadline
+/// until it passes. With no run, or a run with no waitlist, Phase 1's `ReadPolicy.mapEvery`
+/// applies. Both rates are add-on options (`active_read_seconds`, `deadline_read_seconds`); the
+/// floors are compiled in and on by default (`floored`), so an option can only ever make the
+/// in-line and near-deadline reads slower, never faster (every extra call is DataDome risk on the
+/// owner's real account). Only the engine's own tests turn them off, to drive Auto at 30 s / 5 s.
 public struct RunCadence: Sendable, Equatable {
     public static let activeRange: ClosedRange<Int> = 5...300
     public static let deadlineRange: ClosedRange<Int> = 2...60
     public static let defaultActiveSeconds = 30
     public static let defaultDeadlineSeconds = 5
-    /// The fast reads start this long before a known deadline.
-    public static let deadlineLead: TimeInterval = 180
+    /// The fast reads start this long before a known deadline (0.3.23: 2 min, was 3).
+    public static let deadlineLead: TimeInterval = 120
+    /// The in-line reads are never closer than this, whatever `active_read_seconds` says (0.3.23).
+    public static let inLineFloor: TimeInterval = 60
+    /// The near-deadline reads are never closer than this, whatever `deadline_read_seconds` says.
+    public static let deadlineFloor: TimeInterval = 10
 
     public let active: TimeInterval
     public let deadline: TimeInterval
+    /// Whether `inLineFloor` and `deadlineFloor` apply (0.3.23): always, except in the engine's
+    /// own tests.
+    public let floored: Bool
 
     /// Values outside the ranges are clamped into them; the deadline rate is never slower than
     /// the active one.
-    public init(activeSeconds: Int = defaultActiveSeconds, deadlineSeconds: Int = defaultDeadlineSeconds) {
+    public init(activeSeconds: Int = defaultActiveSeconds, deadlineSeconds: Int = defaultDeadlineSeconds,
+                floored: Bool = true) {
         let active = min(max(activeSeconds, Self.activeRange.lowerBound), Self.activeRange.upperBound)
         let deadline = min(max(deadlineSeconds, Self.deadlineRange.lowerBound), Self.deadlineRange.upperBound)
         self.active = TimeInterval(active)
         self.deadline = TimeInterval(min(deadline, active))
+        self.floored = floored
+    }
+
+    /// The period while waiting in line: `active`, but never under `inLineFloor`.
+    var inLine: TimeInterval { floored ? max(active, Self.inLineFloor) : active }
+
+    /// The period near a deadline: `deadline`, but never under `deadlineFloor` nor over `base`.
+    func nearDeadline(base: TimeInterval) -> TimeInterval {
+        min(floored ? max(deadline, Self.deadlineFloor) : deadline, base)
     }
 
     /// When the map read after one at `now` is due. `tracking`: a run is active and the account
-    /// is in line or charging; `deadline`: the offer's (or hold's) deadline, when one is known.
-    func nextMapRead(after now: Date, tracking: Bool, deadline due: Date?) -> Date {
+    /// is in line or charging; `waiting`: waiting in line (`inLine`), not held at a charger or
+    /// charging (`active`); `deadline`: the offer's (or hold's) deadline, when one is known.
+    func nextMapRead(after now: Date, tracking: Bool, waiting: Bool = true, deadline due: Date?) -> Date {
         guard tracking else { return now + ReadPolicy.mapEvery }
-        guard let due, now < due else { return now + active }
+        let base = waiting ? inLine : active
+        guard let due, now < due else { return now + base }
         let windowStart = due - Self.deadlineLead
-        if now >= windowStart { return now + deadline }
-        return min(now + active, windowStart)
+        if now >= windowStart { return now + nearDeadline(base: base) }
+        return min(now + base, windowStart)
     }
 }
