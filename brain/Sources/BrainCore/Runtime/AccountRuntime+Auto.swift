@@ -29,7 +29,11 @@ extension AccountRuntime {
         guard let record = runRecord else { return }
         let now = clock.now()
         await pushAfterReading(observation.identity)
-        if let why = runOver(record, observation.identity, at: now) { return await finishRun(why) }
+        if let why = runOver(record, observation.identity, at: now) {
+            // QA-07: a session that went straight out of line never showed `PENDING_PLUG_OUT`.
+            if why == Self.chargingFinished { await tellChargingDone(observation.identity) }
+            return await finishRun(why)
+        }
         // A restored run not yet borne out by a reading takes no step.
         guard auto.verifiedRun == record.startedAt else { return }
         guard await trackLine(observation, started: record.startedAt, at: now) else { return }

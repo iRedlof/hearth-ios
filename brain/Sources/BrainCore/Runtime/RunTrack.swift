@@ -99,6 +99,9 @@ enum CpTrackEvent: Sendable, Equatable {
     case ended(CpRunEnd, alert: Bool, untilMs: Int64?)
     /// An offer or hold ran out unanswered while you stay in line (ChargePoint's own pass, usually).
     case missed(BrainLineAlert, untilMs: Int64?)
+    /// Out of line twice in a row after an offer ran out unanswered, with Auto off (QA-10): the run
+    /// is over, and the owner, who was to answer it, is told they lost the place.
+    case ranOutWithAutoOff(untilMs: Int64?)
 }
 
 struct CpTrack: Sendable, Equatable {
@@ -158,6 +161,10 @@ private func cpTrackOut(_ run: CpRun, _ track: RunTrack, outOfQueue: Bool, now: 
         return CpTrack(run: run, track: nextTrack, event: .confirmOut)
     }
     let cause = cpRunEndCause(track, now: now)
+    // QA-10: with Auto off the offer was the owner's to answer; losing the place to it is never silent.
+    if !run.armed, !left, cause == .offerRanOut {
+        return CpTrack(run: CpRun(), track: RunTrack(), event: .ranOutWithAutoOff(untilMs: track.phaseUntil))
+    }
     // cpRunAfterEnd: none (the plug-aware "ran out" note is not ported)
     return CpTrack(run: CpRun(), track: RunTrack(),
                    event: .ended(cause, alert: run.armed && !left, untilMs: track.phaseUntil))

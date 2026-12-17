@@ -32,8 +32,10 @@ struct PushTrack: Sendable, Equatable {
     /// The run was given another phone (its own was gone): that phone's activity is pushed to
     /// start, as for a run started off the phone.
     var retied = false
-    /// The waitlist phase of the run's last reading (for "charging complete").
+    /// The waitlist phase of the run's last reading (for "Charging done").
     var lastPhase: String?
+    /// "Charging done" was told for this run (once a session, whichever way it ended, QA-07).
+    var doneChargingTold = false
     /// An offer alert routed to the Live Activity, for the next update to carry.
     var offerAlert: CpAlertContent?
     /// The Live Activity push last queued (update or start); a result for an older one is stale.
@@ -50,17 +52,15 @@ struct PushTrack: Sendable, Equatable {
 extension AccountRuntime {
     // MARK: - Hooks
 
-    /// A reading for the run (before its end rules): "charging complete" when the session just
-    /// reached it, as the iPhone says it on every charge.
+    /// A reading for the run (before its end rules): "Charging done" when the session just
+    /// reached `PENDING_PLUG_OUT`, as the iPhone says it on every charge.
     func pushAfterReading(_ identity: CpObservedIdentity) async {
         guard let record = runRecord else { return }
         trackRun(record)
         let previous = pushTrack.lastPhase
         pushTrack.lastPhase = identity.phase
-        guard cpDoneChargingReached(previousPhase: previous, phase: identity.phase),
-              cpAlertAllowed(.doneCharging, prefs: settings.alerts.cpPrefs) else { return }
-        let subjects = alertSubjects(identity)
-        await pushAlert(.doneCharging, cpAlertContent(.doneCharging, who: subjects.who, by: subjects.by))
+        guard cpDoneChargingReached(previousPhase: previous, phase: identity.phase) else { return }
+        await tellChargingDone(identity)
     }
 
     /// Brings the run's Live Activity in line with the phone view (after each reading and each

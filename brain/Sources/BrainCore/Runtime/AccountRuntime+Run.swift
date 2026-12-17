@@ -397,6 +397,9 @@ extension AccountRuntime {
 
     /// Why the run is over at this reading, or nil. A restored run must first be borne out: a
     /// waitlist at the saved location, or charging (until then Auto takes no step for it).
+    /// `runOver`'s reason once the session that was charging is gone.
+    static let chargingFinished = "charging finished"
+
     func runOver(_ record: RunRecord, _ identity: CpObservedIdentity, at now: Date) -> String? {
         let charging = Self.charging(identity)
         let waitlist = Self.hasWaitlist(identity)
@@ -413,7 +416,7 @@ extension AccountRuntime {
             auto.idleSince = nil
             return nil
         }
-        if auto.sawCharging { return "charging finished" }
+        if auto.sawCharging { return Self.chargingFinished }
         guard !waitlist else {
             auto.idleSince = nil
             return nil

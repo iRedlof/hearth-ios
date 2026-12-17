@@ -104,6 +104,7 @@ extension AccountRuntime {
     /// The session ended (a reading with no session): nothing of it is kept or woken for.
     func endPowerIfNoSession(_ identity: CpObservedIdentity) async {
         guard identity.sessionID == nil, power.sessionId != nil else { return }
+        endedSessionMoveBy = power.moveBy
         power = PowerTrack()
         await keepPowerIfChanged()
     }
