@@ -37,7 +37,7 @@ public struct JournalPage: Sendable, Equatable {
 ///
 /// - `log` never waits and never throws: callers anywhere (a `didSet`, the transport, another
 ///   actor) hand it a line, and the lines are written in the order they were logged.
-/// - Each line's text fields (note, label, why, the waitlist states, the host) are scrubbed by
+/// - Each line's text fields (note, label, why, the waitlist states, the host, a phone line's) are scrubbed by
 ///   `Redactor` with the brain's `SecretRegistry` before it is written, on top of `JournalEntry`
 ///   carrying no secret field.
 /// - The files and their directory are owner-only (0600 / 0700). A missing account directory is
@@ -266,6 +266,11 @@ actor JournalWriter {
             $0.from = scrub($0.from)
             $0.to = scrub($0.to)
             $0.host = scrub($0.host)
+            $0.name = scrub($0.name)
+            $0.surface = scrub($0.surface)
+            $0.code = scrub($0.code)
+            $0.drawn = scrub($0.drawn)
+            $0.app = scrub($0.app)
         }
     }
 

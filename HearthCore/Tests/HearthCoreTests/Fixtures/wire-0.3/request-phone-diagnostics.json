@@ -1,0 +1,52 @@
+{
+  "entries" : [
+    {
+      "kind" : "intent",
+      "ms" : 2900,
+      "name" : "join",
+      "outcome" : "done",
+      "ringAt" : 1796749200.2,
+      "surface" : "widget",
+      "t" : 1796749202.9,
+      "tapAt" : 1796749200
+    },
+    {
+      "kind" : "reload",
+      "name" : "chargePoint",
+      "reason" : "intent",
+      "state" : "inLine #3",
+      "surface" : "widget",
+      "t" : 1796749203.1
+    },
+    {
+      "hasToken" : true,
+      "kind" : "liveActivity",
+      "name" : "tokenChanged",
+      "surface" : "app",
+      "t" : 1796749204
+    },
+    {
+      "http" : 200,
+      "kind" : "read",
+      "ms" : 340,
+      "name" : "snapshot",
+      "surface" : "widget",
+      "t" : 1796749205
+    },
+    {
+      "kind" : "app",
+      "name" : "foreground",
+      "surface" : "app",
+      "t" : 1796749206,
+      "version" : "1.4.2 (123)"
+    },
+    {
+      "code" : "HaError",
+      "kind" : "error",
+      "message" : "Hearth Brain is not reachable",
+      "name" : "snapshot",
+      "surface" : "widget",
+      "t" : 1796749207
+    }
+  ]
+}

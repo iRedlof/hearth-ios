@@ -75,7 +75,10 @@ extension AccountRuntime {
         let lines = await journal.entries(onDayOf: day)
         guard !lines.isEmpty else { return nil }
         let after = key == today ? [] : await journal.entries(onDayOf: days.bounds(for: day).end)
-        let report = DailyHealth.report(day: key, lines: lines, after: after, partial: key == today, at: now)
+        // The phone's lines of the day by the phone's own time: an upload the next morning counts.
+        let phone = (lines + after).filter { $0.kind == .phone && days.key(for: $0.phoneAt ?? $0.t) == key }
+        let report = DailyHealth.report(day: key, lines: lines, after: after, partial: key == today, at: now,
+                                        phone: phone)
         if !report.partial { await keep(report) }
         return report
     }

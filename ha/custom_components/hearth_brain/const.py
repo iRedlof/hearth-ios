@@ -58,6 +58,9 @@ EVENTS_QUERY_KEYS: Final = ("limit", "before")
 HEALTH_DAILY_QUERY_KEYS: Final = ("date",)
 # The add-on refuses larger bodies with 413; the views refuse them before forwarding.
 MAX_BODY_BYTES: Final = 4096
+# The phone's diagnostics upload (brain 0.3.26, `POST /v1/phone/diagnostics`): at most 200 small
+# entries, 64 KB (HearthCore `CpPhoneDiagnosticPolicy.maxBytesPerRequest`).
+DIAGNOSTICS_MAX_BODY_BYTES: Final = 64 * 1024
 # Every call to the add-on; the credentials POST answers 204 at once (sign-in runs later).
 REQUEST_TIMEOUT_SECONDS: Final = 10.0
 

@@ -106,6 +106,8 @@ struct JournalView {
             return "Session ended · \(e.note.map { Self.words(camel: $0) } ?? "")"
         case .error, .journal, .selfCheck:
             return e.note ?? "Error"
+        case .phone:
+            return PhoneJournalText.text(e)
         }
     }
 
@@ -172,6 +174,7 @@ struct JournalView {
         if e.kind == .state, let value = e.from { detail["from"] = .text(value) }
         if let value = e.offerAlert { detail["offerAlert"] = .flag(value) }
         if let value = e.owned { detail["owned"] = .flag(value) }
+        if e.kind == .phone { detail.merge(PhoneJournalText.details(e)) { _, phone in phone } }
         return detail
     }
 
@@ -181,6 +184,8 @@ struct JournalView {
             return e.source.flatMap { BrainRequestSource(rawValue: $0) }?.rawValue
         case .auto:
             return nil
+        case .phone:
+            return PhoneDiagnosticsSource.phone
         default:
             return BrainRequestSource.brain.rawValue
         }
@@ -216,6 +221,8 @@ struct JournalView {
             }
         case .error:
             return "fail"
+        case .phone:
+            return PhoneJournalText.tone(e)
         case .request, .state, .run, .auto, .sessionEnded:
             return "plain"
         }

@@ -40,6 +40,12 @@ public struct JournalEntry: Codable, Sendable, Equatable {
         case journal
         /// The daily self-check's result (`outcome`: ok, p2, p1 or p0; `note`: its findings).
         case selfCheck
+        /// One entry of the phone's own record (0.3.26, `POST /v1/phone/diagnostics`; source
+        /// `phone`): `phoneEvent` (intent, reload, liveActivity, read, app, error), `name`, and as
+        /// it applies `surface`, `outcome`, `code`, `note` (its message), `ms`, `http`, `why` (a
+        /// reload's reason), `drawn` (the card's state kind), `app` (version), `hasToken`, and the
+        /// phone's times `phoneAt`, `tapAt`, `ringAt`. `t` is when the brain received it.
+        case phone
     }
 
     /// The line's own id (a lowercase UUID, set when it is logged): the admin view's cursor.
@@ -82,6 +88,18 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     /// On an offer's `state` line: whether the brain had a run with a phone to tell then
     /// (`runPushDevice`); only that phone is told.
     public var owned: Bool?
+    /// A `phone` line's fields (0.3.26): what the phone recorded, scrubbed on the phone and again
+    /// here. Never a token, email, host, URL, address or name.
+    public var phoneEvent: String?
+    public var name: String?
+    public var surface: String?
+    public var code: String?
+    public var drawn: String?
+    public var app: String?
+    public var hasToken: Bool?
+    public var phoneAt: Date?
+    public var tapAt: Date?
+    public var ringAt: Date?
 
     public init(t: Date, kind: Kind) {
         self.t = t

@@ -38,6 +38,7 @@ PHONE_ROUTES: list[tuple[str, str, str, Any]] = [
     ("get", "location/stations", "/v1/phone/location/stations", None),
     ("put", "settings", "/v1/phone/settings", wire("request-phone-settings")),
     ("post", "push", "/v1/phone/push/register", {"deviceId": INSTALL_ID}),
+    ("post", "diagnostics", "/v1/phone/diagnostics", wire("request-phone-diagnostics")),
     ("get", "link", "/v1/phone/link", None),
     ("post", "link", "/v1/phone/link", wire("request-phone-link-create")),
     ("delete", "link", "/v1/phone/link", None),
@@ -565,3 +566,77 @@ async def test_full_speed_unsupported_setting_passes_through(
 
     assert response.status == 400
     assert await response.json() == refusal
+
+
+async def test_diagnostics_take_up_to_64_kb_and_pass_through_untouched(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    """The diagnostics upload (brain 0.3.26) takes a 64 KB body, which no other route takes."""
+    both.post(f"{BASE}/v1/phone/diagnostics", json={"accepted": 6, "dropped": 0})
+    client = await hass_client()
+    entry = b'{"kind":"app","name":"foreground","t":1796749206,"message":"' + b"m" * 150 + b'"}'
+    body = b'{"entries":[' + b",".join([entry] * 200) + b"]}"
+    assert 4096 < len(body) <= 64 * 1024
+
+    response = await client.post(
+        "/api/hearth_brain/production/phone/diagnostics",
+        data=body,
+        headers={**PHONE, "Content-Type": "application/json"},
+    )
+    await hass.async_block_till_done()
+
+    assert response.status == 200
+    assert await response.json() == {"accepted": 6, "dropped": 0}
+    posts = [c for c in calls_to(both, HOST) if c[1].path == "/v1/phone/diagnostics"]
+    assert len(posts) == 1
+    assert posts[0][2] == body
+    # An upload changes no entity: the brain is not polled after it.
+    assert [c for c in calls_to(both, HOST) if c[1].path.endswith("/snapshot")] == []
+
+
+async def test_diagnostics_over_64_kb_never_reach_the_brain(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    client = await hass_client()
+    body = b'{"entries":[{"name":"' + b"a" * (64 * 1024) + b'"}]}'
+
+    response = await client.post(
+        "/api/hearth_brain/production/phone/diagnostics",
+        data=body,
+        headers={**PHONE, "Content-Type": "application/json"},
+    )
+
+    assert response.status == 413
+    assert both.mock_calls == []
+
+
+async def test_other_phone_routes_still_refuse_over_4_kb(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker
+) -> None:
+    client = await hass_client()
+
+    response = await client.post(
+        "/api/hearth_brain/production/phone/command",
+        data=b"x" * 5000,
+        headers={**PHONE, "Content-Type": "application/json"},
+    )
+
+    assert response.status == 413
+    assert both.mock_calls == []
+
+
+@pytest.mark.parametrize("status", [429, 400, 413])
+async def test_diagnostics_refusals_pass_through(
+    hass: HomeAssistant, hass_client: Any, both: AiohttpClientMocker, status: int
+) -> None:
+    both.post(f"{BASE}/v1/phone/diagnostics", status=status, json={"error": "nope"})
+    client = await hass_client()
+
+    response = await client.post(
+        "/api/hearth_brain/production/phone/diagnostics",
+        json=wire("request-phone-diagnostics"),
+        headers=PHONE,
+    )
+
+    assert response.status == status
+    assert await response.json() == {"error": "nope"}
