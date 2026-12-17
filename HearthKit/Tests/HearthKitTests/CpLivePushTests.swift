@@ -204,6 +204,86 @@ import Testing
         #expect(newer.phase == .inLine && newer.place == 2)
     }
 
+    @Test func aFirstOpenWhileSnoozedReplacesItWithTheSnooze() throws {
+        let snoozed = CpWaitlist.inLine(place: 3, state: "PASS", stations: 43, offer: nil, auto: false)
+        guard case .replace(let content) = Self.firstOpen(F.state(snoozed, snoozesLeft: 0), shown: Self.pushedInLine,
+                                                          updatedAt: F.t0) else {
+            Issue.record("snoozed: not replaced")
+            return
+        }
+        #expect(content.phase == .snoozed)
+    }
+
+    /// Review: an offer alert rides on the replacement only as Hearth's notification (a start can't
+    /// carry it), and only when there is a replacement; a run that is over posts nothing.
+    @Test func thePendingOfferAlertIsPostedOnlyForAReplacement() {
+        #expect(CpLiveAdoption.Replacement.replace(Self.pushedInLine).postsPendingAlert)
+        #expect(!CpLiveAdoption.Replacement.end(final: nil).postsPendingAlert)
+        #expect(!CpLiveAdoption.Replacement.end(final: Self.pushedInLine).postsPendingAlert)
+    }
+
+    /// Review: the app's own start failed (Live Activities off, a refusal): the tokenless one ends,
+    /// so it neither stays frozen nor is retried at every foreground.
+    @Test func aFailedReplacementStartEndsTheTokenlessOne() {
+        #expect(!CpLiveAdoption.keepsTokenless(afterStart: .failed))
+        #expect(!CpLiveAdoption.keepsTokenless(afterStart: .activitiesOff))
+        #expect(CpLiveAdoption.keepsTokenless(afterStart: .started), "started: the duplicate check ends it")
+    }
+
+    // MARK: - Tokenless only after a grace (review of #204)
+
+    /// A fake clock that moves only when the wait sleeps.
+    private final class Clock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var time: Date
+        init(_ time: Date) { self.time = time }
+        var now: Date { lock.withLock { time } }
+        func advance(_ seconds: TimeInterval) { lock.withLock { time = time.addingTimeInterval(seconds) } }
+    }
+
+    /// A device's foreground push-start reaches the app before its token: not tokenless yet. The
+    /// token comes at 1 s, within the 3 s grace: kept, nothing restarted.
+    @Test func aTokenThatComesWithinTheGraceKeepsTheActivity() async {
+        let clock = Clock(F.t0)
+        let tokenless = await CpLiveAdoption.confirmsTokenless(firstSeen: F.t0, hasToken: { clock.now >= F.t0 + 1 },
+                                                               now: { clock.now }, sleep: { clock.advance($0) })
+        #expect(!tokenless)
+        #expect(clock.now < F.t0 + CpLiveAdoption.tokenlessGrace)
+    }
+
+    @Test func noTokenAfterTheGraceIsTokenless() async {
+        let clock = Clock(F.t0)
+        let tokenless = await CpLiveAdoption.confirmsTokenless(firstSeen: F.t0, hasToken: { false },
+                                                               now: { clock.now }, sleep: { clock.advance($0) })
+        #expect(tokenless)
+        #expect(clock.now >= F.t0 + CpLiveAdoption.tokenlessGrace)
+        #expect(CpLiveAdoption.tokenlessGrace == 3)
+    }
+
+    /// Seen long ago (the background launch at its push-start): no wait at the first open.
+    @Test func anActivitySeenLongAgoIsTokenlessAtOnce() async {
+        let clock = Clock(F.t0)
+        let tokenless = await CpLiveAdoption.confirmsTokenless(firstSeen: F.t0 - 600, hasToken: { false },
+                                                               now: { clock.now }, sleep: { clock.advance($0) })
+        #expect(tokenless)
+        #expect(clock.now == F.t0, "no sleep")
+    }
+
+    /// Review ruling on the stale mark at app open: the old answer only marks the activity stale;
+    /// the brain read that every refresh runs before its sync (`CpLiveSnapshot.fetchReporting`)
+    /// stores a fresh answer, and the next sync then decides from it.
+    @Test func theReadAfterAStaleMarkDrivesTheNextSync() {
+        let state = F.state(.inLine(place: 1, state: "WAITING", stations: 43, offer: nil, auto: false))
+        let old = F.record(state, brainNow: F.t0 - 3600)
+        #expect(cpLiveBrainStep(old, now: F.t0) == .markStale)
+        let fresh = F.record(state, brainNow: F.t0)
+        guard case .follow(_, let followed) = cpLiveBrainStep(fresh, now: F.t0) else {
+            Issue.record("a fresh read does not drive the sync")
+            return
+        }
+        #expect(followed == state)
+    }
+
     // MARK: - An old cache never marks a newer pushed activity stale (review I-1)
 
     @Test func aPushedActivityNewerThanTheCacheIsNotMarkedStale() {

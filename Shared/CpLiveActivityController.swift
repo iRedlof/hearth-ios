@@ -365,7 +365,8 @@ enum CpLiveActivityController {
         if let current = live,
            CpLiveAdoption.replacesTokenless(hasPushToken: current.pushToken != nil,
                                             startedHere: CpLiveStartTimes.time(current.id) != nil,
-                                            canStart: canStart, brainMode: CpBrainModeCache.runsChargePoint) {
+                                            canStart: canStart, brainMode: CpBrainModeCache.runsChargePoint),
+           await confirmsTokenless(current) {
             await replaceTokenless(current, read: read, pending: pending)
             return
         }
@@ -400,17 +401,35 @@ enum CpLiveActivityController {
 
     /// The brain's tokenless activity at the app's first foreground sync: decided as any showing
     /// activity is, then replaced by the app's own (with a token) from the newer content, or ended.
+    /// Tokenless only after a grace from when this phone first saw it (`CpLiveFirstSeen`): a
+    /// device's foreground push-start reaches the app before its token, and is then kept.
+    private static func confirmsTokenless(_ activity: Activity<CpLiveActivityAttributes>) async -> Bool {
+        let firstSeen = CpLiveFirstSeen.note(activity.id)
+        return await CpLiveAdoption.confirmsTokenless(firstSeen: firstSeen, hasToken: { activity.pushToken != nil },
+                                                      now: { Date() },
+                                                      // `try?`: a cancelled wait just ends it early (the grace is re-judged next sync).
+                                                      sleep: { try? await Task.sleep(for: .seconds($0)) })
+    }
+
     private static func replaceTokenless(_ current: Activity<CpLiveActivityAttributes>, read: CpLiveRead,
                                          pending: CpAlertContent?) async {
         let action = cpLiveDecide(read.state, origin: read.origin, current: current.content.state, canStart: true,
                                   offerAlert: false, checkedAt: read.checkedAt, updatedAt: read.updatedAt,
                                   offerExcluded: read.offerExcluded, portNote: read.portNote)
+        let replacement = CpLiveAdoption.replacement(for: action, shown: current.content.state)
         // A start can't carry an alert: an offer alert behind this refresh is the notification.
-        if let pending { CpNotify.post(title: pending.title, body: pending.body, id: pending.id) }
-        switch CpLiveAdoption.replacement(for: action, shown: current.content.state) {
+        if let pending, replacement.postsPendingAlert { CpNotify.post(title: pending.title, body: pending.body, id: pending.id) }
+        switch replacement {
         case .replace(let content):
             log.notice("Live Activity: the brain's has no update token here; the app's own replaces it (\(content.phase.rawValue, privacy: .public))")
-            CpLiveDiagnostics.recordStart(start(content, accountName: read.accountName))
+            let started = start(content, accountName: read.accountName)
+            CpLiveDiagnostics.recordStart(started)
+            guard CpLiveAdoption.keepsTokenless(afterStart: started.outcome) else {
+                // The app's own did not start: the tokenless one ends rather than staying frozen.
+                log.notice("Live Activity: the app's own did not start; the brain's tokenless one ended")
+                await current.end(nil, dismissalPolicy: .immediate)
+                return
+            }
             await endDuplicates()
         case .end(let final):
             log.notice("Live Activity: the brain's has no update token here and the run is over; ended")
@@ -559,6 +578,25 @@ enum CpLiveActivityController {
         for activity in Activity<CpLiveActivityAttributes>.activities {
             await activity.end(nil, dismissalPolicy: .immediate)
         }
+    }
+}
+
+/// When this phone first saw each activity (an arrival, a launch that found it), in App Group
+/// defaults so a background launch at a push-start counts toward its token grace. Newest few kept.
+enum CpLiveFirstSeen {
+    private static let key = "cp.liveActivity.firstSeen"
+    private static let kept = 8
+    private static var defaults: UserDefaults { UserDefaults(suiteName: HaConfigStore.appGroup) ?? .standard }
+
+    /// When `id` was first seen, noting now if never.
+    @discardableResult
+    static func note(_ id: String, now: Date = Date()) -> Date {
+        var times = defaults.dictionary(forKey: key) as? [String: Double] ?? [:]
+        if let seen = times[id] { return Date(timeIntervalSince1970: seen) }
+        times[id] = now.timeIntervalSince1970
+        let newest = times.sorted { $0.value > $1.value }.prefix(kept)
+        defaults.set(Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) }), forKey: key)
+        return now
     }
 }
 

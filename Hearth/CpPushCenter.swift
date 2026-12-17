@@ -95,6 +95,7 @@ enum CpPushCenter {
         Task {
             for await activity in Activity<CpLiveActivityAttributes>.activityUpdates {
                 let id = activity.id
+                CpLiveFirstSeen.note(id)   // its token grace counts from here (a background launch too)
                 logger.notice("push: an activity started (by the app or by push)")
                 observe(id)
                 // One shows (a push start beside the app's own ends), and an old cached answer

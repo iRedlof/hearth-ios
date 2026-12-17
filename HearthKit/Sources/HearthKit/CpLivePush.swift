@@ -74,6 +74,37 @@ public enum CpLiveAdoption {
         case replace(CpLiveContent)
         /// The run is over: the tokenless one ends (with the Complete card when done), and nothing starts.
         case end(final: CpLiveContent?)
+
+        /// An offer alert behind this refresh is Hearth's notification only for a replacement (a
+        /// start can't carry it); a run that is over has nothing to announce.
+        public var postsPendingAlert: Bool {
+            if case .replace = self { return true }
+            return false
+        }
+    }
+
+    /// After the replacement's start: the tokenless one is left for the duplicate check only when
+    /// the app's own started; otherwise it ends now, never frozen nor retried at every foreground.
+    public static func keepsTokenless(afterStart outcome: CpLiveStartRecord.Outcome) -> Bool {
+        outcome == .started
+    }
+
+    /// How long an activity is given, from when this phone first saw it, for its update token before
+    /// it counts as tokenless: a device's foreground push-start reaches the app before its token.
+    public static let tokenlessGrace: TimeInterval = 3
+    static let tokenPoll: TimeInterval = 0.25
+
+    /// Whether the activity is tokenless: false as soon as its token is there (`hasToken`), true
+    /// once `tokenlessGrace` from `firstSeen` has passed without one. Waits at most the grace left.
+    public static func confirmsTokenless(firstSeen: Date, hasToken: () -> Bool, now: () -> Date,
+                                         sleep: (TimeInterval) async -> Void) async -> Bool {
+        let deadline = firstSeen.addingTimeInterval(tokenlessGrace)
+        while !hasToken() {
+            let left = deadline.timeIntervalSince(now())
+            guard left > 0 else { return true }
+            await sleep(min(tokenPoll, left))
+        }
+        return false
     }
 
     /// Never leaves a tokenless activity behind: any state still shown (in line, an offer, a hold,
