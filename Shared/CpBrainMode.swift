@@ -111,7 +111,7 @@ enum CpBrainModeCache {
         set {
             let defaults = UserDefaults(suiteName: HaConfigStore.appGroup)
             // The app and the widget both write: never lower what the other kept.
-            guard let merged = CpBrainModeProbeBackoff.merged(stored: probeBackoff, incoming: newValue) else {
+            guard let merged = CpBrainModeProbeBackoff.merged(stored: probeBackoff, incoming: newValue, now: Date()) else {
                 return defaults?.removeObject(forKey: backoffKey) ?? ()
             }
             do { defaults?.set(try JSONEncoder().encode(merged), forKey: backoffKey) } catch {
@@ -122,6 +122,23 @@ enum CpBrainModeCache {
 
     /// The probe backoff in force, for the widget's reload after an unread card.
     static var currentProbeBackoff: CpBrainModeProbeBackoff? { probeBackoff }
+
+    /// The signed-in account, for the widget's reload (`CpBrainModeResolve.reloadAfterFailure`).
+    static var signedInScope: String { HaConfigStore.context()?.scope ?? "" }
+
+    /// The ChargePoint page's quiet line while the phone's Auto waits for a verdict.
+    static var autoWaitsLine: String? {
+        guard canProbe else { return nil }   // the DEBUG harnesses' Auto is the phone's
+        return CpBrainModeResolve.autoWaitsLine(verdict: current(), haConfigured: HaConfigStore.context()?.config != nil)
+    }
+
+    /// One log line per hold of the phone's Auto (`CpAutoHoldLog`), in this process.
+    private static let holdLog = OSAllocatedUnfairLock(initialState: CpAutoHoldLog())
+
+    static func noteAutoHold(_ held: Bool) {
+        guard holdLog.withLock({ $0.note(held: held) }) else { return }
+        logger.notice("ChargePoint: the phone's Auto waits for Home Assistant (no brain-mode answer kept)")
+    }
 
     /// Whether the phone's own Auto may act now (`CpBrainModeResolve.phoneMayRunAuto`).
     static var phoneMayRunAuto: Bool {

@@ -25,7 +25,9 @@ enum CpLiveSnapshot {
         }, phone: {
             // The phone's Auto acts only on a kept verdict that says the phone runs ChargePoint:
             // never for an account the brain may own (no verdict yet, a probe backing off).
-            let (snapshot, storeFailed) = await read(now: nowParam, advanceAuto: advanceAuto && CpBrainModeCache.phoneMayRunAuto)
+            let mayRunAuto = CpBrainModeCache.phoneMayRunAuto
+            if advanceAuto { CpBrainModeCache.noteAutoHold(!mayRunAuto) }
+            let (snapshot, storeFailed) = await read(now: nowParam, advanceAuto: advanceAuto && mayRunAuto)
             return (snapshot: snapshot, storeFailed: storeFailed, brain: CpBrainReadResult?.none)
         }).value
         await CpLiveActivityController.syncFromStore()

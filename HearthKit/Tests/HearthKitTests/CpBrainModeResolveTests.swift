@@ -146,16 +146,16 @@ import Testing
     /// after 3 failed probes in a row, its usual pace (it does not keep waking for an absent brain).
     @Test func anUnreadCardIsReadAgainAtTheLaterOfAMinuteAndTheBackoff() {
         let paced = Self.now.addingTimeInterval(900)
-        #expect(CpBrainModeResolve.reloadAfterFailure(now: Self.now, backoff: nil, nextReload: paced)
+        #expect(CpBrainModeResolve.reloadAfterFailure(now: Self.now, scope: "s", backoff: nil, nextReload: paced)
                 == Self.now.addingTimeInterval(CpBrainModeResolve.failedCardRetry))
         let one = CpBrainModeProbeBackoff(scope: "s", failures: 1, retryAt: Self.now.addingTimeInterval(45))
-        #expect(CpBrainModeResolve.reloadAfterFailure(now: Self.now, backoff: one, nextReload: paced)
+        #expect(CpBrainModeResolve.reloadAfterFailure(now: Self.now, scope: "s", backoff: one, nextReload: paced)
                 == Self.now.addingTimeInterval(60))
         let two = CpBrainModeProbeBackoff(scope: "s", failures: 2, retryAt: Self.now.addingTimeInterval(120))
-        #expect(CpBrainModeResolve.reloadAfterFailure(now: Self.now, backoff: two, nextReload: paced)
+        #expect(CpBrainModeResolve.reloadAfterFailure(now: Self.now, scope: "s", backoff: two, nextReload: paced)
                 == Self.now.addingTimeInterval(120))
         let three = CpBrainModeProbeBackoff(scope: "s", failures: 3, retryAt: Self.now.addingTimeInterval(300))
-        #expect(CpBrainModeResolve.reloadAfterFailure(now: Self.now, backoff: three, nextReload: paced) == paced)
+        #expect(CpBrainModeResolve.reloadAfterFailure(now: Self.now, scope: "s", backoff: three, nextReload: paced) == paced)
         #expect(CpBrainModeResolve.failedCardRetry == 60)
     }
 
@@ -163,14 +163,55 @@ import Testing
     @Test func backoffWritesMergeMonotonically() {
         let higher = CpBrainModeProbeBackoff(scope: "s", failures: 3, retryAt: Self.now.addingTimeInterval(300))
         let lower = CpBrainModeProbeBackoff(scope: "s", failures: 1, retryAt: Self.now.addingTimeInterval(60))
-        #expect(CpBrainModeProbeBackoff.merged(stored: higher, incoming: lower) == higher)
-        #expect(CpBrainModeProbeBackoff.merged(stored: lower, incoming: higher) == higher)
+        #expect(CpBrainModeProbeBackoff.merged(stored: higher, incoming: lower, now: Self.now) == higher)
+        #expect(CpBrainModeProbeBackoff.merged(stored: lower, incoming: higher, now: Self.now) == higher)
         let mixed = CpBrainModeProbeBackoff(scope: "s", failures: 2, retryAt: Self.now.addingTimeInterval(400))
-        #expect(CpBrainModeProbeBackoff.merged(stored: higher, incoming: mixed)
+        #expect(CpBrainModeProbeBackoff.merged(stored: higher, incoming: mixed, now: Self.now)
                 == CpBrainModeProbeBackoff(scope: "s", failures: 3, retryAt: Self.now.addingTimeInterval(400)))
-        #expect(CpBrainModeProbeBackoff.merged(stored: higher, incoming: nil) == nil, "an answer clears it")
+        #expect(CpBrainModeProbeBackoff.merged(stored: higher, incoming: nil, now: Self.now) == nil, "an answer clears it")
         let other = CpBrainModeProbeBackoff(scope: "t", failures: 1, retryAt: Self.now)
-        #expect(CpBrainModeProbeBackoff.merged(stored: higher, incoming: other) == other, "another account starts over")
+        #expect(CpBrainModeProbeBackoff.merged(stored: higher, incoming: other, now: Self.now) == other, "another account starts over")
+    }
+
+    /// Re-review: a clock set back leaves a stored retryAt far ahead. The merge drops a stored one
+    /// more than 5 minutes after now, and the reload never waits past now + 5 minutes.
+    @Test func aRetryFarInTheFutureNeverHoldsLongerThanFiveMinutes() {
+        let future = CpBrainModeProbeBackoff(scope: "s", failures: 2, retryAt: Self.now.addingTimeInterval(86_400))
+        let fresh = CpBrainModeProbeBackoff(scope: "s", failures: 1, retryAt: Self.now.addingTimeInterval(60))
+        #expect(CpBrainModeProbeBackoff.merged(stored: future, incoming: fresh, now: Self.now) == fresh,
+                "the far-future one is dropped, not merged")
+        let paced = Self.now.addingTimeInterval(3_600)
+        #expect(CpBrainModeResolve.reloadAfterFailure(now: Self.now, scope: "s", backoff: future, nextReload: paced)
+                == Self.now.addingTimeInterval(300))
+    }
+
+    /// Re-review: the widget's reload uses only the signed-in account's backoff. A's three failures
+    /// never put B's widget on the idle pace, nor A's retry time on B.
+    @Test func anotherAccountsBackoffNeverPacesTheReload() {
+        let accountA = CpBrainModeProbeBackoff(scope: "scope-A", failures: 3, retryAt: Self.now.addingTimeInterval(300))
+        let paced = Self.now.addingTimeInterval(900)
+        #expect(CpBrainModeResolve.reloadAfterFailure(now: Self.now, scope: "scope-B", backoff: accountA, nextReload: paced)
+                == Self.now.addingTimeInterval(60))
+        #expect(CpBrainModeResolve.reloadAfterFailure(now: Self.now, scope: "scope-A", backoff: accountA, nextReload: paced)
+                == paced)
+    }
+
+    /// Transparency: the phone's Auto held for want of a verdict is said, once, on the ChargePoint
+    /// page ("Auto waits for Home Assistant"), and only in that state.
+    @Test func theAutoWaitsLineShowsOnlyWhileAutoIsHeldForAVerdict() {
+        #expect(CpBrainModeResolve.autoWaitsLine(verdict: nil, haConfigured: true) == cpAutoWaitsForHaLine)
+        #expect(cpAutoWaitsForHaLine == "Auto waits for Home Assistant")
+        for mode in [CpBrainMode.on, .off, .unreachable, .notAllowed] {
+            #expect(CpBrainModeResolve.autoWaitsLine(verdict: Self.verdict(mode), haConfigured: true) == nil, "\(mode)")
+        }
+        #expect(CpBrainModeResolve.autoWaitsLine(verdict: nil, haConfigured: false) == nil, "no HA: Auto runs")
+    }
+
+    /// The hold is logged once per hold: again only after Auto ran in between.
+    @Test func theAutoHoldIsLoggedOncePerHold() {
+        var log = CpAutoHoldLog()
+        let logged = [true, true, true, false, true].map { log.note(held: $0) }
+        #expect(logged == [true, false, false, false, true], "once per hold; a new hold after Auto ran")
     }
 
     /// Review (safety): with no kept verdict (a backoff holding, a new sign-in) the read falls to
