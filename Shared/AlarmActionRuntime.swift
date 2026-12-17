@@ -118,7 +118,8 @@ enum AlarmActionRuntime {
                 // Safety monitoring: retry in background if enabled, never after a send whose
                 // delivery is unknown (it may have gone through).
                 let uncertain = HaConfigStore.context()?.alarmOperation.map { $0.id == operation.id && $0.sendUncertain == true } ?? false
-                if alarmSafetyRetryApplies(outcome, sendUncertain: uncertain, enabled: HouseFeaturesStore.safetyEnabled) {
+                if alarmSafetyRetryApplies(outcome, action: action, sendUncertain: uncertain,
+                                           enabled: HouseFeaturesStore.safetyEnabled) {
                     Task {
                         await safetyRetry(config: config, entityID: entityID, action: action, scope: scope, isCurrent: isCurrent)
                     }
@@ -147,6 +148,8 @@ enum AlarmActionRuntime {
     ///   - isCurrent: Closure to check if the operation is still valid
     private static func safetyRetry(config: HaConfig, entityID: String, action: String,
                                    scope: String, isCurrent: @Sendable @escaping () -> Bool) async {
+        // F-63: never a disarm (nor an unlock) without the user's own authenticated tap.
+        guard AlarmAction(rawValue: action)?.isArm == true else { return }
         let client = HaClient(config)
         let executor = AlarmActionExecutor(
             config: config,

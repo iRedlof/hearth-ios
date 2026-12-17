@@ -338,8 +338,8 @@ struct StepSafetyReviewTests {
         #expect(ha.sends == ["alarm_arm_away"])
         #expect(marked.value == 1)
         // Safety monitoring's background retry never follows a send of unknown delivery.
-        #expect(alarmSafetyRetryApplies(.unconfirmed, sendUncertain: true, enabled: true) == false)
-        #expect(alarmSafetyRetryApplies(.unconfirmed, sendUncertain: false, enabled: true))
+        #expect(alarmSafetyRetryApplies(.unconfirmed, action: "armAway", sendUncertain: true, enabled: true) == false)
+        #expect(alarmSafetyRetryApplies(.unconfirmed, action: "armAway", sendUncertain: false, enabled: true))
         let refused = ProgressFakeHa(entityID: "alarm_control_panel.home", initial: "disarmed")
         refused.refuse = "Home Assistant replied 400"
         await #expect(throws: HaError.self) {
@@ -469,5 +469,26 @@ struct StepSafetyReviewTests {
         #expect(widgetHeldLine(.garageOpen, .notSent).key == .checkAgain)
         #expect(widgetHeldLine(.garageOpen, .noAnswer).forms.first == "No answer from the garage · Check again")
         #expect(widgetKeepPhrases("Lock wasn't sent · Check again").contains("wasn't\u{00A0}sent"))
+    }
+
+    // MARK: F-63 — Disarm is never auto-retried
+
+    @Test("F-63: Disarm never retries in the background after any failure; Arm may (F-59 rules)", arguments: [
+        AlarmActionResult.rejected, .unconfirmed, .obsolete, .confirmed,
+    ])
+    func disarmNeverRetries(_ result: AlarmActionResult) {
+        for uncertain in [false, true] {
+            #expect(alarmSafetyRetryApplies(result, action: "disarm", sendUncertain: uncertain, enabled: true) == false)
+            #expect(alarmSafetyRetryApplies(result, action: "unlock", sendUncertain: uncertain, enabled: true) == false)
+        }
+        let armRetries = result == .rejected || result == .unconfirmed
+        for arm in ["armHome", "armAway", "armNight"] {
+            #expect(alarmSafetyRetryApplies(result, action: arm, sendUncertain: false, enabled: true) == armRetries)
+            #expect(alarmSafetyRetryApplies(result, action: arm, sendUncertain: true, enabled: true) == false)
+        }
+        // Unlock is never auto-retried on the lock step either.
+        for outcome in WidgetHeldOutcome.allCases {
+            #expect(lockSafetyRetryApplies(action: "unlock", outcome: outcome, enabled: true) == false)
+        }
     }
 }
