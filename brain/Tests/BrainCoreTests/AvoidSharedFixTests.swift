@@ -155,7 +155,9 @@ import Testing
         #expect(wake.timeIntervalSince(h.clock.now()) > 1, "no 1 s stepping")
         let next = await h.runtime.tick()
         #expect(next > h.clock.now())
-        #expect(!h.logs.lines.contains { $0.contains("Move your car by") })
+        #expect(!h.logs.lines.contains { $0.contains("Charging alert: Move your car by") }, "no move-by alert")
+        // The session's end is told once instead (QA-07).
+        #expect(h.logs.lines.filter { $0.contains("Charging alert: Charging done") }.count == 1)
     }
 
     // MARK: - 5. A measurement stays with its account

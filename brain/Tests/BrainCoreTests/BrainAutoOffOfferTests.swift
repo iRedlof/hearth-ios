@@ -172,12 +172,30 @@ import Testing
         // No answer: ChargePoint keeps offering it until the deadline, then lets it go.
         await h.runFor(deadline.timeIntervalSince(h.clock.now()) + 1)
         h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
-        await h.runFor(10 * 60)
+        // The run reads at its cadence; the first empty reading is confirmed 20 s later (QA-10).
+        await h.runFor(TimeInterval(RunCadence.activeRange.upperBound) + 60)
 
         #expect(await Self.offerAlerts(h).count == 1, "told once for the whole offer")
         #expect(h.stub.count(.accept) == 0 && h.stub.count(.snooze) == 0)
         #expect(await h.runtime.runRecord == nil, "out of the line: the run is over")
         #expect(await h.pushesSent().contains { $0.event == "end" })
+        // QA-10: losing the place is never silent. One alert, as an alert push (the activity ends).
+        let lost = await h.pushesSent().filter { Self.title($0) == "Offer ran out" }
+        #expect(lost.count == 1)
+        #expect(lost.first?.pushType == "alert" && lost.first?.token == PushFixtures.alert)
+        #expect(lost.first.flatMap(Self.body) == "You're out of the line at \(BrainActionsTests.location.title).")
+        #expect(lost.first?.aps["interruption-level"] as? String == "time-sensitive")
+        let ended = try #require(h.logs.lines.first { $0.contains("Run ended: out of line (offer ran out)") })
+        let firstEmpty = try #require(h.logs.lines.first { $0.contains("out of line after ACCEPT_PENDING: confirming") })
+        #expect(Self.seconds(firstEmpty, ended) <= 30,
+                "the empty line is confirmed at once, not at the next 5-min read: \(firstEmpty) / \(ended)")
+    }
+
+    /// Seconds between two log lines' ISO times.
+    static func seconds(_ a: String, _ b: String) -> TimeInterval {
+        let f = ISO8601DateFormatter()
+        guard let x = f.date(from: String(a.prefix(20))), let y = f.date(from: String(b.prefix(20))) else { return .infinity }
+        return y.timeIntervalSince(x)
     }
 
     /// Auto on, the same offer: Auto announces it in its own words, its accept is refused, the

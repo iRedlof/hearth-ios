@@ -227,7 +227,8 @@ import Testing
 
         let sent = await h.pushesSent()
         let alerts = sent.filter { $0.pushType == "alert" }
-        #expect(alerts.compactMap { ($0.aps["alert"] as? [String: Any])?["title"] as? String } == ["Charging complete"])
+        #expect(alerts.compactMap { ($0.aps["alert"] as? [String: Any])?["title"] as? String } == ["Charging done"],
+               "said once: at PENDING_PLUG_OUT, not again when the run ends (QA-07)")
         let end = try #require(sent.last { $0.event == "end" })
         #expect(try end.contentState().phase == .done)
         #expect(end.aps["dismissal-date"] == nil, "the Complete card stays a while")

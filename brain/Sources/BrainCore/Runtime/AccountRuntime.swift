@@ -225,6 +225,9 @@ public actor AccountRuntime {
     var stationInfoSaveLogged: String?
     /// The live session's power track: move-by, the slowdown and the measurement (0.3.9).
     var power = PowerTrack()
+    /// The move-by time of the session that just ended (its power track is cleared at the reading
+    /// that shows it gone, before the run's end tells "Charging done", QA-07).
+    var endedSessionMoveBy: Date?
     /// The site's longest charge (`PortQueueConfigMaxChargingTime`, seconds), as an offer's detail
     /// last named it; nil until one has.
     var siteMaxCharging: Int?

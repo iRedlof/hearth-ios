@@ -39,4 +39,31 @@ final class CpOwnerAlertsTests: XCTestCase {
         XCTAssertEqual(cpAlertContent(.offer, who: "MG-29 P3", by: "2:15 PM"),
                        CpAlertContent(title: "Your turn", body: "I'll accept MG-29 P3 at the deadline.", id: "cp.offer"))
     }
+
+    // MARK: - An offer that ran out with Auto off (QA-10)
+
+    func testAnOfferThatRanOutSaysTheLineIsLost() {
+        let alert = cpOfferRanOutAlert(site: "Work garage")
+        XCTAssertEqual(alert.title, "Offer ran out")
+        XCTAssertEqual(alert.body, "You're out of the line at Work garage.")
+        XCTAssertEqual(alert.id, "cp.offerRanOut")
+    }
+
+    func testWithNoSiteItSaysTheLineOnly() {
+        XCTAssertEqual(cpOfferRanOutAlert(site: nil).body, "You're out of the line.")
+        XCTAssertEqual(cpOfferRanOutAlert(site: " ").body, "You're out of the line.")
+    }
+
+    // MARK: - Charging done (QA-07)
+
+    func testChargingDoneNamesTheMoveByTime() {
+        let alert = cpChargingDoneAlert(moveBy: "6:40 PM")
+        XCTAssertEqual(alert.title, "Charging done")
+        XCTAssertEqual(alert.body, "Move your car by 6:40 PM")
+        XCTAssertEqual(alert.id, "cp.doneCharging")
+    }
+
+    func testChargingDoneWithNoMoveByAsksToFreeTheCharger() {
+        XCTAssertEqual(cpChargingDoneAlert(moveBy: nil).body, "Move your car to free the charger.")
+    }
 }
