@@ -517,6 +517,12 @@ enum CpLiveActivityController {
     /// `-cpLiveFixtureTokenless`: an activity with no update token, not recorded as started here,
     /// for the brain's account: what a push-start leaves on the Simulator (QA-03).
     static func startTokenlessForTest(_ content: CpLiveContent) {
+        // Pushed long before the brain's latest answer (a run since left), as after a Leave.
+        var content = content
+        if ProcessInfo.processInfo.arguments.contains("-cpLiveFixtureOld") {
+            content.checkedAt = Date().addingTimeInterval(-86_400)
+            content.updatedAt = content.checkedAt
+        }
         let attributes = CpLiveActivityAttributes(accountName: CpBrainViewCache.current()?.display.accountName)
         do {
             _ = try Activity.request(attributes: attributes, content: ActivityContent(state: content, staleDate: nil),
