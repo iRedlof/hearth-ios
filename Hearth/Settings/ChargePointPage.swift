@@ -125,7 +125,7 @@ struct ChargePointPage: View {
             showFasterOffers = false
         }
         .sheet(isPresented: $showHelp) {
-            CpHelpSheet(diagnostics: cpDiagnosticsText(diagnosticsInput))
+            CpHelpSheet(diagnostics: cpDiagnosticsText(diagnosticsInput) + "\n\n" + CpConfirmTraceStore.text())
         }
         .sheet(isPresented: $showAccount) {
             CpAccountSheet(email: cp.session.email, status: signInSubtitle,
@@ -891,8 +891,13 @@ private struct CpHelpSheet: View {
                             .foregroundStyle(HearthColor.sub(scheme))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("Copy diagnostics") { UIPasteboard.general.string = diagnostics }
-                            .hearthInline()
+                        HStack(spacing: HearthMetrics.mediumPadding) {
+                            Button("Copy diagnostics") { UIPasteboard.general.string = diagnostics }
+                                .hearthInline()
+                            // The confirm log rides along (owner, 2026-12-16): a slow confirm's evidence.
+                            ShareLink("Share", item: diagnostics)
+                                .hearthInline()
+                        }
                     }
                     .padding(.horizontal, HearthMetrics.rowSidePadding)
                     .padding(.vertical, HearthMetrics.mediumPadding)

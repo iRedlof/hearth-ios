@@ -648,12 +648,17 @@ struct CpProvider: TimelineProvider {
         }
         guard let step = CpPendingConfirmStore.shown(.widget, now: now, shownOrigin: kept.map(CpCardSource.keyOrigin))
         else {
-            if loading != nil { cpTimelineLog.notice("confirm timeline: step closed, the card") }
+            if let loading {
+                cpTimelineLog.notice("confirm timeline: step closed, the card")
+                CpConfirmTraceStore.noteWidgetDraw(loading: loading, kept: CpPendingConfirmStore.load(.widget), shown: nil,
+                                                   phase: nil, now: now)
+            }
             return nil
         }
         let card: CpSnapshot
         if let kept { card = kept } else { card = await fetch() }
         let phase = CpPendingConfirmStore.phase(step, now: now)
+        if let loading { CpConfirmTraceStore.noteWidgetDraw(loading: loading, kept: step, shown: step, phase: phase, now: now) }
         guard phase != nil else {
             return Timeline(entries: [CpEntry(date: now, snap: card, confirm: step), CpEntry(date: step.expiresAt, snap: card)],
                             policy: .after(step.expiresAt))
@@ -664,6 +669,7 @@ struct CpProvider: TimelineProvider {
                 : CpEntry(date: date, snap: card, confirm: step, confirmPhase: CpPendingConfirmStore.phase(step, now: date))
         }
         let reload = cpConfirmSendReloadBy(step, phase: phase, now: now) ?? step.expiresAt
+        CpConfirmTraceStore.expectReload(at: reload)
         cpTimelineLog.notice("confirm timeline: step \(String(describing: phase), privacy: .public), reload in \(reload.timeIntervalSince(now), format: .fixed(precision: 1), privacy: .public) s")
         return Timeline(entries: [CpEntry(date: now, snap: card, confirm: step, confirmPhase: phase)] + later,
                         policy: .after(reload))
