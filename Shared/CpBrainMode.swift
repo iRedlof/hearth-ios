@@ -88,6 +88,23 @@ enum CpBrainModeCache {
     /// True only while a cached verdict says Hearth Brain owns ChargePoint for this home.
     static var runsChargePoint: Bool { current()?.runsChargePoint ?? false }
 
+    /// `runsChargePoint` for a ChargePoint read: with no verdict yet for the signed-in account,
+    /// Home Assistant is probed once first, in this process (QA-09: the widget, after an install or
+    /// a new sign-in, read before the app had probed and showed "Unavailable").
+    static func resolvedRunsChargePoint() async -> Bool {
+        await CpBrainModeResolve.runsChargePoint(cached: current(), canProbe: canProbe) { await refresh() }
+    }
+
+    /// A real Home Assistant is signed in; the DEBUG harnesses' made-up one is never asked.
+    private static var canProbe: Bool {
+        #if DEBUG
+        if CpSessionStore.fixtureActive || CpSessionStore.demoTransportProvider != nil || CpSessionStore.demoAccountsStored {
+            return false
+        }
+        #endif
+        return HaConfigStore.context()?.config != nil
+    }
+
     /// Settings' and Home's brain status from what the App Group keeps (no network): the verdict,
     /// this stint's last brain answer and the health read with it. Nil outside brain mode.
     static func status() -> CpBrainStatus? {

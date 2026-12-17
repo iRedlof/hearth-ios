@@ -15,7 +15,7 @@ enum CpLiveSnapshot {
     /// Morning commute arm. A silent brain says so on the card, never falling back to the phone.
     static func fetchReporting(now nowParam: Date? = nil, advanceAuto: Bool = false)
         async -> (snapshot: CpSnapshot, storeFailed: Bool, brain: CpBrainReadResult?) {
-        let result = await CpBrainFetch.run(brainMode: CpBrainModeCache.runsChargePoint, now: Date(),
+        let result = await CpBrainFetch.run(brainMode: await CpBrainModeCache.resolvedRunsChargePoint(), now: Date(),
                                             check: brainCheck(), brain: { () async -> (snapshot: CpSnapshot, storeFailed: Bool, brain: CpBrainReadResult?)? in
             guard let brain = await CpBrainViewCache.read() else { return nil }
             // Morning commute arms Hearth Brain (Join + Auto), never the phone's own Auto; only from

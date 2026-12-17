@@ -290,3 +290,23 @@ public enum CpBrainBackgroundCheck {
         return Task { await check() }
     }
 }
+
+/// Whether Hearth Brain runs ChargePoint, for a read about to choose its path (QA-09). A kept
+/// verdict decides. With none for the account in force (a new install or sign-in the app has not
+/// probed yet), Home Assistant is asked once, in whichever process reads (the widget too), so the
+/// widget never falls to the phone's own path, and its "Shared storage unavailable" card, only
+/// because the app has not run.
+public enum CpBrainModeResolve {
+    /// After a card that could not be read, the widget reads again this soon (not at the idle pace).
+    public static let failedCardRetry: TimeInterval = 60
+
+    /// `canProbe`: a real Home Assistant is signed in (never in the DEBUG harnesses).
+    public static func runsChargePoint(cached: CpBrainVerdict?, canProbe: Bool,
+                                       probe: () async -> CpBrainVerdict?) async -> Bool {
+        if let cached { return cached.runsChargePoint }
+        guard canProbe else { return false }
+        return await probe()?.runsChargePoint ?? false
+    }
+
+    public static func reloadAfterFailure(now: Date) -> Date { now.addingTimeInterval(failedCardRetry) }
+}
