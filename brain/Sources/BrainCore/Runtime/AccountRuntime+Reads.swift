@@ -21,23 +21,10 @@ extension AccountRuntime {
     func readMapIfDue() async {
         let now = clock.now()
         guard let schedule, schedule.mapDue(at: now, running: runRecord != nil), session.isLive else { return }
-        await readMapNow(at: now)
-    }
-
-    /// One map read now, as the loop makes it (an owner's refresh brings it forward,
-    /// `refreshRun`): the run's next read is planned from it.
-    /// `signsIn` false (an owner's refresh): a 401 starts no sign-in; the schedule is left as it
-    /// was, so the run's own read meets the 401 at its time and the loop's rules handle it.
-    func readMapNow(at now: Date, signsIn: Bool = true) async {
-        guard let schedule, session.isLive else { return }
         self.schedule = schedule.afterMap(at: now)
         lastMapReadAt = now
         let first = await read(.userStatus)
         guard first == .unauthorized else { return await observeAndPlan(first, readAt: now) }
-        guard signsIn else {
-            self.schedule = schedule
-            return
-        }
         guard await lapse(.map), !Task.isCancelled else { return }
         let retry = await read(.userStatus)
         guard retry == .unauthorized else { return await observeAndPlan(retry, readAt: now) }
@@ -56,7 +43,7 @@ extension AccountRuntime {
         let now = clock.now()
         guard let schedule, schedule.accountDue(at: now, running: runRecord != nil), session.isLive else { return }
         self.schedule = schedule.afterAccount(at: now)
-        _ = await accountRead(.profile, midCharge: chargingInRun)
+        _ = await accountRead(.profile)
     }
 
     /// Event detail older than `retentionDays` goes once a day at 03:00 local time
@@ -77,8 +64,8 @@ extension AccountRuntime {
 
     /// The place-in-line read, an account-host call like any other (`accountRead`). Returns the
     /// reply body, or nil when there is none.
-    private func readPlaceInLine(midCharge: Bool) async -> String? {
-        guard case .ok(_, let body) = await accountRead(.placeInLine, midCharge: midCharge) else { return nil }
+    private func readPlaceInLine() async -> String? {
+        guard case .ok(_, let body) = await accountRead(.placeInLine) else { return nil }
         return body
     }
 
@@ -90,10 +77,7 @@ extension AccountRuntime {
     /// `ReadPolicy.freshSession` means the host refuses even a new sign-in, so the account reads
     /// are skipped (no read, no sign-in) for 10, 20, 40, then 60 min, until one succeeds. Returns
     /// nil when no read was made.
-    /// `midCharge`: the reading shows the run's live session, whose numbers need a session the
-    /// account and driver hosts take: a 401 on a session that is not new signs in again at once
-    /// (`signInAgainMidCharge`), not at the next account read (5 min later, production 2026-12-16).
-    private func accountRead(_ read: CpRead, midCharge: Bool = false) async -> CpReadOutcome? {
+    private func accountRead(_ read: CpRead) async -> CpReadOutcome? {
         guard session.isLive, !Task.isCancelled else { return nil }
         if let until = accountBackoffUntil {
             // Pulled in to at most one back-off limit ahead, so a clock stepped back never stalls it.
@@ -101,17 +85,9 @@ extension AccountRuntime {
             accountBackoffUntil = min(until, now + ReadPolicy.mapBackoffLimit)
             if now < until { return nil }
         }
-        if signInState?.machine.accountLapsed == true {
-            // A refresh only uses the session the brain has; and mid-charge, past the hour's one
-            // account-lapse sign-in, a read on the refused session is not made either (it would
-            // only 401). Outside a charging run the new-session back-off above rules (R15).
-            guard !refreshingRun, !midCharge || accountLapseSignInAllowed(at: clock.now()) else { return nil }
-        }
-        if signInState?.holdUntil == nil, !refreshingRun {
+        if signInState?.holdUntil == nil {
             let now = clock.now()
-            let before = signInState?.machine.sessionStartedAt
             await perform(await drive(at: now) { $0.machine.accountCallDue(at: now) })
-            if midCharge, signInState?.machine.sessionStartedAt != before { await noteAccountLapseSignIn(at: now) }
         }
         guard session.isLive, !Task.isCancelled else { return nil }
         let outcome = await self.read(read)
@@ -122,13 +98,7 @@ extension AccountRuntime {
         case .unauthorized:
             let fresh = sessionIsFresh(at: clock.now())
             _ = await lapse(.account)
-            if fresh {
-                await markNewSessionRefused(after: read.name)
-            } else if midCharge, await signInAgainMidCharge(after: read) {
-                // Once more on the new session: a 401 there is the new session refused (the back-off
-                // above, and no further sign-in), found within this one read.
-                return await accountRead(read)
-            }
+            if fresh { await markNewSessionRefused(after: read.name) }
         case .blocked, .refused, .unreachable, .cancelled:
             break
         }
@@ -221,15 +191,11 @@ extension AccountRuntime {
         }
         freshSessionRefusals = 0
         let now = clock.now()
-        // `try?`: a reply the shared mapping refuses is no state to act on (Auto waits for the
-        // next reading); its reason is not needed and its text could quote the body.
-        let observation = try? cpOwnedObservation(statusJson: body)
-        let midCharge = runRecord != nil && observation.map { Self.charging($0.identity) } == true
         var inline: String?
         var placeSkipped = false
         if case .inLine(_, let state, _, _, _) = cpWaitlistFrom(body, nil) {
             if placeInLineDue(state: state, at: now) {
-                inline = await readPlaceInLine(midCharge: midCharge)
+                inline = await readPlaceInLine()
                 auto.placeInLineReadAt = now
             } else {
                 placeSkipped = true
@@ -242,6 +208,9 @@ extension AccountRuntime {
         }
         let held = spot?.offerCharger
         spot = next
+        // `try?`: a reply the shared mapping refuses is no state to act on (Auto waits for the
+        // next reading); its reason is not needed and its text could quote the body.
+        let observation = try? cpOwnedObservation(statusJson: body)
         if let identity = observation?.identity { await watchHold(identity, charger: next?.offerCharger, held: held) }
         auto.lastIdentity = observation?.identity
         auto.lastIdentityAt = now

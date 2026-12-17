@@ -62,42 +62,28 @@ extension AccountRuntime {
     /// attempt answers), during the public map's block back-off, or once the owner's hourly
     /// budget is spent (`PublicMapGuard`); then the last counts answer, with a plain note.
     ///
-    /// During a run it is the owner's refresh too (0.3.15): the run is read at once first
-    /// (`refreshRun`: the status, and the session's numbers while charging), then pushed.
+    /// During a run it is the owner's refresh too (0.3.15): the run's next read is pulled forward
+    /// to now (`pullRunReadForward`), and the loop, woken below, makes it and pushes it.
     public func runPlugCheck(_ command: BrainCommand) async {
-        // The owner's plug check is background work (lane 4), whoever asks for it; the run's read
-        // it brings forward is a run read (lane 3).
-        let (outcome, refreshed) = await CpLane.working(.background) {
+        // The owner's plug check is background work (lane 4), whoever asks for it.
+        let (outcome, pulled) = await CpLane.working(.background) {
             await exclusively { () -> (RequestOutcome, Bool) in
-                let refreshedAt = clock.now()
-                let refreshed = plugCheckRefreshes() ? await refreshRun(for: command) : false
-                return (await checkPlugs(refreshedAt: refreshed ? refreshedAt : nil), refreshed)
+                let pulled = pullRunReadForward(for: command)
+                return (await checkPlugs(), pulled)
             }
         }
         releasePlugCheck(command.requestId)
         await log.info("checkPlugs \(command.requestId.uuidString.lowercased()) from \(command.source.rawValue): "
-            + outcome.note + (refreshed ? " · the run read now" : ""))
+            + outcome.note + (pulled ? " · the run's next read pulled to now" : ""))
         await finishRequest(command.requestId, outcome)
         wakeEarly()
     }
 
-    /// A check that can make calls at all (a site, a live session) refreshes the run first.
-    private func plugCheckRefreshes() -> Bool {
-        settings.location != nil && !credentialsChanged && session.isLive
-    }
-
-    /// `refreshedAt`: when this check's refresh read the run (its plug read, if any, is this check's).
-    private func checkPlugs(refreshedAt: Date? = nil) async -> RequestOutcome {
+    private func checkPlugs() async -> RequestOutcome {
         guard let location = settings.location else { return .failed(ActionNotes.noLocation) }
         guard !credentialsChanged, session.isLive else { return .failed(ActionNotes.notSignedIn) }
         let now = clock.now()
-        if runIsReadingPlugs(location, at: now) {
-            // The refresh just read them with the run: they are this check's counts.
-            if let refreshedAt, let read = phone.runPlugRead, read.at >= refreshedAt {
-                return .finished(PlugCheckNotes.counts(plugCounts()))
-            }
-            return .finished(PlugCheckNotes.duringRun)
-        }
+        if runIsReadingPlugs(location, at: now) { return .finished(PlugCheckNotes.duringRun) }
         if phone.stations.attempted(within: PlugCheckPolicy.cooldown, of: now) {
             // The last attempt is this recent: its answer stands, good or not.
             return phone.stations.kept(location) != nil ? .finished(PlugCheckNotes.justNow) : .failed(PlugCheckNotes.failed)

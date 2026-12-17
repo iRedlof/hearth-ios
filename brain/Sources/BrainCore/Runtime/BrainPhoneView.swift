@@ -118,13 +118,16 @@ struct PacedRead<Key: Sendable & Equatable, Value: Sendable>: Sendable {
         return now.timeIntervalSince(attemptedAt) >= wait
     }
 
-    /// Whether a read for `key` may go at `now` ahead of its pace (the owner asked for it): never
-    /// during a block's back-off, nor within `gap` of the last attempt for the key.
-    func dueEarly(_ key: Key, at now: Date, gap: TimeInterval) -> Bool {
-        guard let attemptedAt else { return true }
-        if blocks > 0, now < attemptedAt || now.timeIntervalSince(attemptedAt) < wait { return false }
-        guard self.key == key, now >= attemptedAt else { return true }
-        return now.timeIntervalSince(attemptedAt) >= min(gap, wait)
+    /// The pace pulled forward so the read for `key` is due at `now` (an owner's refresh); nil when
+    /// it may not be: during a block's back-off, within `gap` of the last attempt, for another key,
+    /// or when it is due already (nothing to pull).
+    func pulledForward(_ key: Key, at now: Date, gap: TimeInterval) -> PacedRead? {
+        guard let attemptedAt, self.key == key, now >= attemptedAt, blocks == 0, !due(key, at: now) else { return nil }
+        let elapsed = now.timeIntervalSince(attemptedAt)
+        guard elapsed >= gap else { return nil }
+        var next = self
+        next.wait = elapsed
+        return next
     }
 
     /// The kept good reply for `key`, while its read is not due.

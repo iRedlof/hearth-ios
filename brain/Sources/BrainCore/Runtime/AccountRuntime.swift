@@ -109,19 +109,13 @@ public actor AccountRuntime {
     var stopAckLimit: TimeInterval = StopAck.limit
     /// When the brain last had a good ChargePoint reading (the map or account host answered).
     var lastReadAt: Date?
-    /// When the map was last read (the loop's, a re-read's or a refresh's attempt): an owner's
-    /// refresh this recent answers from it (`LiveReadPolicy.refreshGap`).
+    /// When the map was last read (the loop's or a command's re-read): an owner's refresh this
+    /// recent pulls nothing forward (`LiveReadPolicy.refreshGap`).
     var lastMapReadAt: Date?
-    /// An owner's refresh is reading the run: the session's numbers are read with it, ahead of
-    /// their pace (`PacedRead.dueEarly`).
-    var refreshingRun = false
-    /// A phone's refresh read the run: the loop's next step pushes its Live Activity with a new
-    /// brain time, and the widgets at once when their moment changed.
+    /// A phone's refresh pulled the run's next read forward: the loop's next step (which makes that
+    /// read) pushes its Live Activity with a new brain time, and the widgets at once on a change.
     var refreshPushOwed = false
-    /// When the last account-lapse sign-in went (the account or driver host refused the session):
-    /// one an hour at most (`AccountLapsePolicy`), kept in account-lapse-signins.json.
-    var accountLapseSignInAt: Date?
-    /// When each extra call an owner's refresh made went, in the last hour (`LiveReadPolicy`).
+    /// When each read an owner's refresh pulled forward was pulled, in the last hour (`LiveReadPolicy`).
     var refreshCalls: [Date] = []
     /// When each client last read the snapshot (`GET /v1/snapshot?client=`), in memory only.
     var clientReads: [SnapshotClient: Date] = [:]
