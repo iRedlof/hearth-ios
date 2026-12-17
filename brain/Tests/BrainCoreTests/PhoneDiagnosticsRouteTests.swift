@@ -171,18 +171,20 @@ import Testing
         #expect(try await Self.post(h, stranger, [Self.entry("app", "launch", at: h.clock.now())]).0 == 409)
     }
 
-    /// A 1000-entry burst, one entry per request: each phone is rate-limited, the other phone is not,
-    /// and the journal holds at most the limit's worth.
+    /// A 1000-entry burst (50 uploads of 20 at once): the phone is rate-limited, the other phone is
+    /// not, and the journal holds at most the limit's worth.
     @Test func aBurstOfAThousandIsBounded() async throws {
         let h = try await PhoneRoutesTests.twoLinked()
         defer { h.cleanup() }
         let now = h.clock.now()
+        let perUpload = 20
         let codes = try await h.test { client in
             var codes: [Int: Int] = [:]
-            for index in 0..<1000 {
-                let body = try JSONSerialization.data(withJSONObject: ["entries": [
-                    Self.entry("reload", "push", at: now, ["state": "inLine #\(index % 9)"]),
-                ]])
+            for upload in 0..<(1000 / perUpload) {
+                let entries = (0..<perUpload).map { index in
+                    Self.entry("reload", "push", at: now, ["state": "inLine #\((upload + index) % 9)"])
+                }
+                let body = try JSONSerialization.data(withJSONObject: ["entries": entries])
                 let code = try await client.execute(uri: "/v1/phone/diagnostics", method: .post,
                                                     headers: phone(Self.installA), body: ByteBuffer(bytes: body)) {
                     Int($0.status.code)
@@ -191,9 +193,10 @@ import Testing
             }
             return codes
         }
-        #expect(codes[200] == PhoneDiagnosticsLimits.requestsPerWindow)
-        #expect(codes[429] == 1000 - PhoneDiagnosticsLimits.requestsPerWindow)
-        #expect(await Self.phoneLines(h, Self.a).count == PhoneDiagnosticsLimits.requestsPerWindow)
+        let allowed = PhoneDiagnosticsLimits.requestsPerWindow
+        #expect(codes[200] == allowed)
+        #expect(codes[429] == 1000 / perUpload - allowed)
+        #expect(await Self.phoneLines(h, Self.a).count == allowed * perUpload, "at most the limit's worth")
         #expect(try await Self.post(h, Self.installB, [Self.entry("app", "launch", at: h.clock.now())]).0 == 200,
                 "another phone is not held back")
         // The window passes: the phone may upload again.
@@ -204,9 +207,11 @@ import Testing
     @Test func aPhoneIsHeldToItsDailyBytes() async throws {
         let h = try await PhoneRoutesTests.twoLinked()
         defer { h.cleanup() }
-        let message = String(repeating: "slow read ", count: 16)
-        let batch = (0..<CpPhoneDiagnosticPolicy.maxEntriesPerRequest).map { _ in
-            Self.entry("read", "snapshot", at: h.clock.now(), ["message": message, "http": 200])
+        // About 60 KB a body, mostly an unknown field (dropped, but its bytes count): few entries to
+        // validate, so the test stays light.
+        let padding = String(repeating: "x", count: 6000)
+        let batch = (0..<10).map { _ in
+            Self.entry("read", "snapshot", at: h.clock.now(), ["pad": padding, "http": 200])
         }
         var accepted = 0
         var refused = 0
