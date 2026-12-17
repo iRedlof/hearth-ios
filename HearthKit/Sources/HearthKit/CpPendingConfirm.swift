@@ -10,8 +10,18 @@ import Foundation
 public let CP_PENDING_CONFIRM_SECONDS: TimeInterval = 10
 
 /// An answer this soon after its step opened is the first tap's own double tap (the step's button
-/// drawn under the finger), never a choice: it is refused and the step stays open.
-public let CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS: TimeInterval = 0.7
+/// drawn under the finger), never a choice: it is refused and the step stays open (QA-04: a triple
+/// tap 0.45 s apart answered Leave at +0.91 s under the 0.7 s guard).
+public let CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS: TimeInterval = 1.0
+
+/// After a tap refused as too soon, the next choice is taken only this much later, so a burst of
+/// taps (each under this after the one before) never answers, while a bounce never eats the
+/// deliberate confirm that follows a second after the step opened.
+public let CP_PENDING_CONFIRM_EARLY_TAP_SECONDS: TimeInterval = 0.5
+
+/// The step's one-line caption once a tap came too soon: the tap was taken, and another is what it
+/// needs. Every choice keeps its own title (Join beside Join + Auto, the Snooze lengths).
+public let cpConfirmTapAgainTitle = "Tap again"
 
 /// Where a step was opened, and the only place it is drawn and answered.
 public enum CpConfirmSurface: String, Codable, Sendable, CaseIterable {
@@ -34,6 +44,16 @@ public struct CpPendingConfirm: Codable, Equatable, Sendable {
     /// The command a choice started, while the step shows it running or failed (`CpConfirmSending`);
     /// nil while the step still asks (and in records written before it existed).
     public var sending: CpConfirmSending? = nil
+    /// The last choice refused as too soon: the double-tap guard runs again from it (QA-04). nil
+    /// while none was (and in records written before it existed).
+    public var earlyTapAt: Date? = nil
+
+    /// When a choice is first taken: 1 s after the opening, and 0.5 s after the last early tap.
+    public var answersFrom: Date {
+        let opening = openedAt.addingTimeInterval(CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS)
+        guard let earlyTapAt else { return opening }
+        return max(opening, earlyTapAt.addingTimeInterval(CP_PENDING_CONFIRM_EARLY_TAP_SECONDS))
+    }
 
     /// When the step goes by itself: 10 s after it opened while it asks; once a choice is running,
     /// after its failure (or the timeout) has been shown for its time.
@@ -199,9 +219,7 @@ public func cpPendingConfirmAnswer(_ record: CpPendingConfirm?, surface: CpConfi
             return phase == .noAnswer ? .retry(step, origin: record.origin) : .send(step, origin: record.origin)
         }
     }
-    if case .choose = answer, now.timeIntervalSince(record.openedAt) < CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS {
-        return .tooSoon
-    }
+    if case .choose = answer, now < record.answersFrom { return .tooSoon }
     if let shownOrigin, shownOrigin != record.origin { return .cardChanged }
     switch answer {
     case .cancel: return .cancelled
@@ -228,6 +246,12 @@ public struct CpPendingConfirmButton: Equatable, Sendable {
     public var isPrimary: Bool { isChoice && !quiet && !destructive }
 }
 
+/// An asking step's caption: "Tap again" once a tap came too soon; nil otherwise, and while its
+/// choice runs (that has its own words).
+public func cpPendingConfirmCaption(_ record: CpPendingConfirm) -> String? {
+    record.earlyTapAt != nil && record.sending == nil ? cpConfirmTapAgainTitle : nil
+}
+
 /// The sheet's buttons in the sheet's order: Join's and Snooze's options then Cancel, else Cancel
 /// (Not yet) beside the confirming button.
 public func cpPendingConfirmButtons(_ content: CpConfirmContent) -> [CpPendingConfirmButton] {
@@ -242,6 +266,7 @@ public func cpPendingConfirmButtons(_ content: CpConfirmContent) -> [CpPendingCo
 
 /// The App Group record of one surface's step, read, checked and cleared in one place: what the
 /// intents and the widget timeline use (`CpPendingConfirmStore` gives it the App Group defaults).
+/// Invariant: one writer per surface's record at a time (its own intent runs, one tap after another), so load-then-save takes no lock.
 public struct CpPendingConfirmBook: Sendable {
     public let load: @Sendable (CpConfirmSurface) -> CpPendingConfirm?
     public let save: @Sendable (CpPendingConfirm) throws -> Void
@@ -288,6 +313,10 @@ public struct CpPendingConfirmBook: Sendable {
             do { try save(record.sending(sent.step, runId: runId, requestIds: requestIds, now: now)) } catch { clear(surface) }
         } else if outcome.retries != nil, var record, let sending = record.sending {
             record.sending = sending.retried(runId: runId, now: now)
+            do { try save(record) } catch { clear(surface) }
+        } else if outcome == .tooSoon, var record {
+            // The guard starts again from this tap, so a burst of taps never answers.
+            record.earlyTapAt = now
             do { try save(record) } catch { clear(surface) }
         } else if outcome.spendsRecord {
             clear(surface)
@@ -368,7 +397,7 @@ public func cpPendingConfirmSendingButtons(_ record: CpPendingConfirm, phase: Cp
 /// it carries none, or one the activity cannot ask (no origin, an unknown key). The words are the
 /// sheet's; only the buttons are drawn.
 public func cpLiveStepButtons(_ content: CpLiveContent) -> (token: String, buttons: [CpPendingConfirmButton])? {
-    guard let step = content.pendingStep, let kind = CpConfirmKind(rawValue: step.kind),
+    guard let step = content.pendingStep, let kind = CpConfirmKind(rawValue: cpLiveStepKind(step)),
           [.accept, .snooze, .leave].contains(kind),
           let request = CpConfirmRequest(kind: kind, origin: content.origin, autoMode: nil) else { return nil }
     let words = cpConfirmContent(request, context: CpConfirmContext(site: content.site, address: "", chargers: 0,

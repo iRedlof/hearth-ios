@@ -40,6 +40,7 @@ struct CpLiveActivityWidget: Widget {
         // still draws working (then no answer), never the live keys.
         let record = CpPendingConfirmStore.load(.liveActivity)
         let sending = record?.sending.map { (token: record?.token ?? "", answer: $0.answer) }
-        return cpLiveDrawn(context.state, stale: context.isStale, sending: sending)
+        let earlyTap = record?.earlyTapAt.map { (token: record?.token ?? "", at: $0) }
+        return cpLiveDrawn(context.state, stale: context.isStale, sending: sending, earlyTap: earlyTap)
     }
 }

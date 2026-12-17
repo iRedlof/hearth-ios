@@ -19,8 +19,9 @@ final class CpConfirmVerifyTests: XCTestCase {
     private static var sampleSeconds: TimeInterval {
         TimeInterval(setting("HEARTH_CP_SAMPLE_SECONDS", "25")) ?? 25
     }
-    /// Past `CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS` (0.7 s): an earlier answer is the first tap's double tap.
-    private static let answerDelay: TimeInterval = 1.0
+    /// Past `CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS` (1 s from the step's opening, which comes a
+    /// little after the tap): an earlier answer is the first tap's double tap.
+    private static let answerDelay: TimeInterval = 1.5
 
     /// `fake`: the loopback fake brain. `live`: the SANDBOX brain and its Test account, signed in
     /// on the QA simulator by the host (cp-confirm-live); the driver itself sends nothing.

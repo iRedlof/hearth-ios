@@ -294,3 +294,53 @@ private final class IdQueue: @unchecked Sendable {
     init(_ ids: [String]) { self.ids = ids }
     func pop() -> String { lock.withLock { ids.isEmpty ? UUID().uuidString.lowercased() : ids.removeFirst() } }
 }
+
+/// Review of #202 (critical): an early tap on the Live Activity's step gets the same feedback as
+/// the widget's: the step's choices keep their titles and the step carries "Tap again".
+@Suite struct CpLiveEarlyTapTests {
+    private static let t0 = CpBrainFixture.t0
+
+    private static func stepShown(revision: Int? = 0) -> CpLiveContent {
+        var content = CpLiveContent(phase: .offer, word: "You're up", deadline: t0.addingTimeInterval(165),
+                                    charger: "SEA41-29", site: "Work", snoozesLeft: 1, autoOn: false,
+                                    origin: "origin-a", checkedAt: t0, updatedAt: t0)
+            .showing(CpLiveStep(kind: "accept", token: "tok"), until: t0.addingTimeInterval(10))
+        content.stepRevision = revision
+        return content
+    }
+
+    @Test func cpLiveDrawnCarriesTheEarlyTapAsACaptionAndKeepsTheTitles() throws {
+        let shown = Self.stepShown()
+        let plain = try #require(cpLiveStepButtons(shown))
+        #expect(cpLiveStepCaption(shown) == nil)
+        let drawn = cpLiveDrawn(shown, stale: false, earlyTap: (token: "tok", at: Self.t0.addingTimeInterval(0.4)))
+        #expect(cpLiveStepCaption(drawn) == cpConfirmTapAgainTitle)
+        let buttons = try #require(cpLiveStepButtons(drawn))
+        #expect(buttons.buttons == plain.buttons, "titles unchanged: Not yet, Accept")
+        #expect(buttons.token == "tok")
+        // Another step's early tap draws nothing; a stale step draws the keys.
+        #expect(cpLiveStepCaption(cpLiveDrawn(shown, stale: false, earlyTap: (token: "other", at: Self.t0))) == nil)
+        #expect(cpLiveDrawn(shown, stale: true, earlyTap: (token: "tok", at: Self.t0)).pendingStep == nil)
+    }
+
+    /// The redraw is one local write of the same content in the step's band, and only while the
+    /// writes the step still needs (its working step, its failure, its close) keep their room.
+    @Test func theEarlyTapRedrawNeverTakesTheStepsOwnWrites() throws {
+        let shown = Self.stepShown(revision: 3)
+        let next = try #require(cpLiveEarlyTapContent(shown: shown, token: "tok"))
+        #expect(cpLiveStepCaption(next) == cpConfirmTapAgainTitle)
+        guard case .step(let written, _) = cpLiveLocalWrite(next, over: shown) else {
+            Issue.record("not a step write in the band")
+            return
+        }
+        #expect(written.stepRevision == 4)
+        #expect(4 + CP_LIVE_EARLY_TAP_RESERVE <= CP_LIVE_STEP_MAX_REVISION)
+        // Once per step: a second early tap writes nothing more.
+        #expect(cpLiveEarlyTapContent(shown: written, token: "tok") == nil)
+        // Near the band's end the redraw is skipped, so the answer and the close still fit.
+        let full = Self.stepShown(revision: CP_LIVE_STEP_MAX_REVISION - CP_LIVE_EARLY_TAP_RESERVE)
+        #expect(cpLiveEarlyTapContent(shown: full, token: "tok") == nil)
+        // Not this step's tap: nothing.
+        #expect(cpLiveEarlyTapContent(shown: shown, token: "other") == nil)
+    }
+}

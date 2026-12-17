@@ -107,7 +107,10 @@ struct CpConfirmStepView: View {
     }
 
     private var eyebrowText: String {
-        phase == .loading || phase == .finding ? cpConfirmWorkingEyebrow : step.content.eyebrow
+        if phase == .loading || phase == .finding { return cpConfirmWorkingEyebrow }
+        // An early tap: the step's one-line caption, every choice keeping its title.
+        if phase == nil, let caption = cpPendingConfirmCaption(step) { return caption }
+        return step.content.eyebrow
     }
 
     /// ChargePoint's mark and the sheet's small line ("ChargePoint · Amazon Day 1", "1 snooze left").

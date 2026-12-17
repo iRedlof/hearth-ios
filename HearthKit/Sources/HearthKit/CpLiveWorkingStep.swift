@@ -108,8 +108,15 @@ public func cpLiveFailedContent(shown: CpLiveContent, answer: String, token: Str
 /// answer wire), read from the App Group; a confirm step whose choice is running (its working step
 /// could not be written) draws as that working step, or, stale, no answer: never the live keys.
 public func cpLiveDrawn(_ content: CpLiveContent, stale: Bool,
-                        sending: (token: String, answer: String)? = nil) -> CpLiveContent {
+                        sending: (token: String, answer: String)? = nil,
+                        earlyTap: (token: String, at: Date)? = nil) -> CpLiveContent {
     var shown = content
+    // The step's own early tap (the App Group record's `earlyTapAt`): drawn with its caption even
+    // when its redraw could not be written.
+    if let earlyTap, let step = content.pendingStep, step.token == earlyTap.token, sending == nil,
+       CpConfirmKind(rawValue: step.kind) != nil {
+        shown.pendingStep = cpLiveEarlyStep(step)
+    }
     if let sending, let step = content.pendingStep, step.token == sending.token,
        !step.kind.hasPrefix(cpLiveWorkingKindPrefix), !step.kind.hasPrefix(cpLiveFailedKindPrefix),
        !step.kind.hasPrefix(cpLiveNoAnswerKindPrefix) {
@@ -121,6 +128,38 @@ public func cpLiveDrawn(_ content: CpLiveContent, stale: Bool,
     guard step.kind.hasPrefix(cpLiveWorkingKindPrefix) else { return shown.withoutStep }
     shown.pendingStep = cpLiveNoAnswerStep(step)
     return shown
+}
+
+/// A confirm step the owner tapped too soon: the same key and token, drawn with "Tap again".
+public let cpLiveEarlyKindPrefix = "again:"
+
+/// The writes a step still needs after an early tap's redraw: its working step, its failure and its
+/// close. The redraw goes out only while they all fit in the band (`CP_LIVE_STEP_MAX_REVISION`).
+public let CP_LIVE_EARLY_TAP_RESERVE = 3
+
+func cpLiveEarlyStep(_ step: CpLiveStep) -> CpLiveStep {
+    CpLiveStep(kind: cpLiveEarlyKindPrefix + step.kind, token: step.token)
+}
+
+/// The key a step asks for, with an early tap's mark taken off.
+public func cpLiveStepKind(_ step: CpLiveStep) -> String {
+    step.kind.hasPrefix(cpLiveEarlyKindPrefix) ? String(step.kind.dropFirst(cpLiveEarlyKindPrefix.count)) : step.kind
+}
+
+/// The step's one-line caption: "Tap again" after an early tap; nil otherwise.
+public func cpLiveStepCaption(_ content: CpLiveContent) -> String? {
+    content.pendingStep?.kind.hasPrefix(cpLiveEarlyKindPrefix) == true ? cpConfirmTapAgainTitle : nil
+}
+
+/// The redraw of an early tap on the step `token`: the same content with the step marked, once per
+/// step, and only while the step's own remaining writes (`CP_LIVE_EARLY_TAP_RESERVE`) keep their
+/// room in the band; nil when it is not to be written.
+public func cpLiveEarlyTapContent(shown: CpLiveContent, token: String) -> CpLiveContent? {
+    guard let step = shown.pendingStep, step.token == token, CpConfirmKind(rawValue: step.kind) != nil,
+          (shown.stepRevision ?? 0) + 1 + CP_LIVE_EARLY_TAP_RESERVE <= CP_LIVE_STEP_MAX_REVISION else { return nil }
+    var next = shown
+    next.pendingStep = cpLiveEarlyStep(step)
+    return next
 }
 
 /// A working step's no-answer step: the same choice and token.

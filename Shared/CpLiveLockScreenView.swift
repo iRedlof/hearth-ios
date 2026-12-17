@@ -242,11 +242,23 @@ struct CpLiveKeyRow: View {
     var style: CpLiveKeyStyle = .card
 
     private var step: (token: String, buttons: [CpPendingConfirmButton])? {
-        guard let kind = content.pendingStep?.kind, content.keys.contains(where: { $0.command == kind }) else { return nil }
+        guard let step = content.pendingStep, content.keys.contains(where: { $0.command == cpLiveStepKind(step) })
+        else { return nil }
         return cpLiveStepButtons(content)
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            // An early tap on the step: one caption line above its unchanged keys.
+            if step != nil, let caption = cpLiveStepCaption(content) {
+                Text(caption).font(.caption2.weight(.semibold)).lineLimit(1)
+                    .foregroundStyle(CpLiveIsland.orange)
+            }
+            keys
+        }
+    }
+
+    private var keys: some View {
         HStack(spacing: PanelMetrics.keySpacing) {
             if let working = cpLiveWorkingLabel(content) {
                 // A confirmed command running (`cpLiveWorkingContent`): its word, nothing to tap.

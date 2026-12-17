@@ -234,16 +234,75 @@ struct CpPendingConfirmTests {
 
     // MARK: Double tap (review of #150)
 
-    @Test func anAnswerWithinPointSevenSecondsIsTheFirstTapsDoubleTapAndKeepsTheStep() throws {
+    @Test func anAnswerWithinASecondIsTheFirstTapsDoubleTapAndKeepsTheStep() throws {
         let record = try Self.open(.accept)
-        for age in [0.0, 0.3, 0.69] {
+        for age in [0.0, 0.3, 0.69, 0.91, 0.99] {
             let outcome = Self.answer(record, .choose(.perform("accept")), after: age)
             #expect(outcome == .tooSoon, "\(age)")
             #expect(!outcome.spendsRecord, "the step stays open")
             #expect(outcome.sends == nil)
         }
-        #expect(Self.answer(record, .choose(.perform("accept")), after: 0.7) == .send(.perform("accept"), origin: Self.origin))
-        #expect(CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS == 0.7)
+        #expect(Self.answer(record, .choose(.perform("accept")), after: 1.0) == .send(.perform("accept"), origin: Self.origin))
+        #expect(CP_PENDING_CONFIRM_MIN_ANSWER_SECONDS == 1.0)
+    }
+
+    /// QA-04: Leave tapped three times about 0.45 s apart. The third tap landed on the step's Leave,
+    /// drawn where the key was, 0.91 s after the first, and left the line. A choice is taken from
+    /// 1 s after the step opened and 0.5 s after the last early tap, so a burst of taps (each under
+    /// 0.5 s after the one before) never answers, however long it goes on.
+    @Test func aTripleTapOnLeaveNeverLeaves() throws {
+        let box = Box()
+        let book = Self.book(box)
+        try book.save(try Self.open(.leave))
+        let leave = CpConfirmAnswer.choose(.perform("leave"))
+        for age in [0.45, 0.91, 1.36, 1.8, 2.25] {
+            #expect(book.answer(.widget, token: Self.token, answer: leave, now: Self.opened.addingTimeInterval(age)) == .tooSoon,
+                    "tap at +\(age) s")
+        }
+        #expect(box.records[.widget] != nil, "the step stays open")
+        #expect(box.records[.widget]?.sending == nil, "nothing was sent")
+        #expect(book.answer(.widget, token: Self.token, answer: leave, now: Self.opened.addingTimeInterval(2.9))
+                == .send(.perform("leave"), origin: Self.origin), "a deliberate tap after a pause")
+    }
+
+    /// Review: a bounce (the first tap's own second contact) must not eat the deliberate confirm
+    /// that follows it a second after the step opened.
+    @Test func aConfirmAfterABounceTapStillSends() throws {
+        let box = Box()
+        let book = Self.book(box)
+        try book.save(try Self.open(.leave))
+        let leave = CpConfirmAnswer.choose(.perform("leave"))
+        #expect(book.answer(.widget, token: Self.token, answer: leave, now: Self.opened.addingTimeInterval(0.2)) == .tooSoon)
+        #expect(book.answer(.widget, token: Self.token, answer: leave, now: Self.opened.addingTimeInterval(1.1))
+                == .send(.perform("leave"), origin: Self.origin))
+        #expect(CP_PENDING_CONFIRM_EARLY_TAP_SECONDS == 0.5)
+    }
+
+    /// Exactly 0.5 s after an early tap the next tap is a choice; a moment before, it is not.
+    @Test func theEarlyTapGuardEndsExactlyHalfASecondAfterIt() throws {
+        var record = try Self.open(.leave)
+        record.earlyTapAt = Self.opened.addingTimeInterval(0.8)
+        let leave = CpConfirmAnswer.choose(.perform("leave"))
+        #expect(record.answersFrom == Self.opened.addingTimeInterval(1.3))
+        #expect(Self.answer(record, leave, after: 1.299) == .tooSoon)
+        #expect(Self.answer(record, leave, after: 1.3) == .send(.perform("leave"), origin: Self.origin))
+    }
+
+    /// Review ruling: an early tap never renames a choice (Join beside Join + Auto, the Snooze
+    /// lengths): each keeps its own title, and the step carries one caption line, "Tap again".
+    @Test func anEarlyTapKeepsEveryTitleAndCaptionsTheStep() throws {
+        for kind in [CpConfirmKind.leave, .snooze, .join] {
+            var record = try Self.open(kind)
+            let before = cpPendingConfirmButtons(record.content)
+            #expect(cpPendingConfirmCaption(record) == nil)
+            record.earlyTapAt = Self.opened.addingTimeInterval(0.4)
+            #expect(cpPendingConfirmButtons(record.content) == before, "\(kind): titles unchanged")
+            #expect(cpPendingConfirmCaption(record) == cpConfirmTapAgainTitle)
+            // A running choice has its own words: no caption.
+            let sending = record.sending(.perform(kind.rawValue), runId: "r", requestIds: ["q"],
+                                         now: Self.opened.addingTimeInterval(2))
+            #expect(cpPendingConfirmCaption(sending) == nil)
+        }
     }
 
     @Test func cancelIsNeverHeldBackByTheDoubleTapGuard() throws {
