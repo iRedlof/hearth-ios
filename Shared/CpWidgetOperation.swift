@@ -15,6 +15,7 @@ import HearthKit
     static func perform(_ name: String, origin encoded: String, snoozeMinutes: Int? = nil,
                         via: HaBrainCommandVia, requestIds: [String]? = nil,
                         onSent: @escaping @Sendable () async -> Void = {}) async -> CpBrainCommandResult? {
+        let tapAt = Date()
         let box = CpResultBox()
         await CpCommandRoute.perform(name, origin: encoded, scope: CpBrainCommands.scope,
                                      brainMode: CpBrainModeCache.runsChargePoint, snoozeMinutes: snoozeMinutes,
@@ -29,7 +30,7 @@ import HearthKit
                                          await onSent()
                                      },
                                      phone: { await performOnPhone(name, origin: encoded, snoozeMinutes: snoozeMinutes) })
-        return await box.value
+        return await recorded(name, via: via, tapAt: tapAt, requestIds: requestIds, result: box.value)
     }
 
     /// `stillCurrent`: asked before each step after the first (`CpBrainCommands.send(steps:)`).
@@ -39,6 +40,7 @@ import HearthKit
                         requestIds: [String]? = nil, joinAuto: Bool? = nil,
                         stillCurrent: @escaping @Sendable () async -> Bool = { true },
                         onSent: @escaping @Sendable () async -> Void = {}) async -> CpBrainCommandResult? {
+        let tapAt = Date()
         let box = CpResultBox()
         await CpCommandRoute.setAuto(desired, origin: encoded, scope: CpBrainCommands.scope,
                                      brainMode: CpBrainModeCache.runsChargePoint,
@@ -55,7 +57,24 @@ import HearthKit
                                          await onSent()
                                      },
                                      phone: { await setAutoOnPhone(desired, origin: encoded) })
-        return await box.value
+        return await recorded("auto " + desired, via: via, tapAt: tapAt, requestIds: requestIds, result: box.value)
+    }
+
+    /// The run in the phone's diagnostics (`CpPhoneLog`): its command word, surface, outcome and
+    /// times. A confirm step's run was tapped, and its key drawn loading, when the step started
+    /// sending (`CpConfirmSending.startedAt`); any other's ring is the card's "running" feedback.
+    private static func recorded(_ name: String, via: HaBrainCommandVia, tapAt: Date, requestIds: [String]?,
+                                 result: CpBrainCommandResult?) -> CpBrainCommandResult? {
+        let surface = CpPhoneDiagnosticWords.surface(via)
+        let confirm: CpConfirmSurface? = surface == .widget ? .widget : surface == .liveActivity ? .liveActivity : nil
+        let sending = confirm.flatMap { CpPendingConfirmStore.load($0)?.sending }
+            .flatMap { requestIds != nil && $0.requestIds == requestIds ? $0 : nil }
+        let ringAt = sending?.startedAt ?? CpBrainCommands.latestFeedback()?.startedAt
+        CpPhoneLog.intent(name, surface: surface, tapAt: sending?.startedAt ?? tapAt, ringAt: ringAt, result: result)
+        if case .failed(let line)? = result {
+            CpPhoneLog.error("command", code: CpPhoneDiagnosticWords.failureCode(line), message: "command failed")
+        }
+        return result
     }
 
     private static func performOnPhone(_ name: String, origin encoded: String, snoozeMinutes: Int?) async {
@@ -82,8 +101,10 @@ import HearthKit
         reload()
     }
 
-    static func reload() {
+    /// `reason`: who asked, for the widget draw's diagnostics (`CpPhoneLog.noteReload`).
+    static func reload(_ reason: CpWidgetReloadHint.Reason = .intent) {
         if CpSessionStore.fixtureReloadHandled() { return }
+        CpPhoneLog.noteReload(reason)
         WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.chargepoint")
         RefreshSignal.shared.bump()
     }

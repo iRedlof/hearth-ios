@@ -123,5 +123,8 @@ enum CpPendingConfirmStore {
         }
     }
 
-    static func reloadWidget() { WidgetCenter.shared.reloadTimelines(ofKind: widgetKind) }
+    static func reloadWidget() {
+        CpPhoneLog.noteReload(.intent)
+        WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
+    }
 }

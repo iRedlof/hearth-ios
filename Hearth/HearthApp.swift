@@ -27,6 +27,7 @@ struct HearthApp: App {
         #endif
         // After the DEBUG harnesses are decided: they never collect a push token.
         CpPushCenter.install()
+        CpPhoneLog.app("launch")
     }
     var body: some Scene {
         WindowGroup {
@@ -285,7 +286,10 @@ struct ContentView: View {
             // The ChargePoint widget redraws whenever Hearth is opened: a reload from the app in
             // the foreground is not rationed, so a step a dropped push left loading closes at once
             // (owner bug, TestFlight 86).
-            CpWidgetOperation.reload()
+            CpWidgetOperation.reload(.foreground)
+            // The phone's diagnostics: this foreground, then the ring uploaded (brain mode only).
+            CpPhoneLog.app("foreground")
+            CpDiagnosticsForegroundUpload.start()
             // First: the Live Activity from the freshest stored state, so opening Hearth fixes a
             // stale one at once (the widget extension may have read since the app last ran).
             Task { await CpLiveActivityController.syncFromStore() }

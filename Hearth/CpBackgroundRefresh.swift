@@ -59,9 +59,13 @@ enum CpBackgroundRefresh {
     private static func handle(_ task: BGTask) {
         nonisolated(unsafe) let task = task
         let work = Task {
+            CpPhoneLog.app("backgroundRefresh")
             _ = await CpLiveSnapshot.fetch(advanceAuto: true)
+            CpPhoneLog.noteReload(.backgroundRefresh)
             WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
             schedule()
+            // Within the task's own time: its expiry cancels the upload too (kept for the next try).
+            await CpPhoneLog.upload(.backgroundRefresh)
             task.setTaskCompleted(success: !Task.isCancelled)
         }
         task.expirationHandler = { work.cancel() }

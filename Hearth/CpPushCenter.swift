@@ -87,7 +87,11 @@ enum CpPushCenter {
         Task { await askForNotifications() }
         if #available(iOS 17.2, *) {
             Task {
+                var first = true
                 for await token in Activity<CpLiveActivityAttributes>.pushToStartTokenUpdates {
+                    // That a token came, never the token.
+                    CpPhoneLog.liveActivity(first ? "tokenRegistered" : "tokenChanged", reason: "pushToStart", hasToken: true)
+                    first = false
                     await registrar.setPushToStartToken(cpPushTokenHex(token))
                 }
             }
@@ -113,6 +117,7 @@ enum CpPushCenter {
 
     static func didFailToRegister(_ error: Error) {
         logger.error("push: no alert token: \(error.localizedDescription, privacy: .public)")
+        CpPhoneLog.error("pushRegister", error, message: "no alert token")
     }
 
     /// Every activity showing is observed; any that has ended leaves the registration.
@@ -134,10 +139,14 @@ enum CpPushCenter {
             guard let activity = activity(id) else { return state.release(id) }
             // A token ActivityKit already holds (a relaunch while the activity shows) is taken at
             // once; the sequence then brings any change.
+            var known = activity.pushToken != nil
             if let token = activity.pushToken {
+                CpPhoneLog.liveActivity("tokenRegistered", reason: "activity", hasToken: true)
                 await registrar.setActivityToken(cpPushTokenHex(token), for: id, startedAt: CpLiveStartTimes.time(id))
             }
             for await token in activity.pushTokenUpdates {
+                CpPhoneLog.liveActivity(known ? "tokenChanged" : "tokenRegistered", reason: "activity", hasToken: true)
+                known = true
                 await registrar.setActivityToken(cpPushTokenHex(token), for: id, startedAt: CpLiveStartTimes.time(id))
             }
         }
@@ -201,6 +210,8 @@ enum CpPushCenter {
         case .registered: logger.notice("push registration (\(what, privacy: .public)): taken")
         case .failed, .notSupported:
             logger.error("push registration (\(what, privacy: .public)): \(outcome.line ?? "", privacy: .public)")
+            CpPhoneLog.error("pushRegister", code: outcome == .notSupported ? "notSupported"
+                                : CpPhoneDiagnosticWords.failureCode(outcome.line ?? ""), message: "registration not taken")
         }
         return outcome
     }

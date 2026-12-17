@@ -34,6 +34,7 @@ enum CpBrainPlugRefresh {
     static func widgetRefreshKey() async {
         #if DEBUG
         if CpSessionStore.fixtureActive || CpSessionStore.demoTransportProvider != nil || CpSessionStore.demoAccountsStored {
+            CpPhoneLog.noteReload(.intent)
             WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
             return
         }
@@ -45,7 +46,10 @@ enum CpBrainPlugRefresh {
             // Runs in the app's process (`CpWidgetRefreshIntent` is a LiveActivityIntent): the
             // widget extension cannot update the app's activity.
             syncLiveActivity: { await CpLiveActivityController.syncFromStore() },
-            reload: { WidgetCenter.shared.reloadTimelines(ofKind: widgetKind) })
+            reload: {
+                CpPhoneLog.noteReload(.intent)
+                WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
+            })
     }
 
     /// Coming to the foreground (`CpBrainForeground`, QA F13): in brain mode the plug counts when
@@ -64,6 +68,7 @@ enum CpBrainPlugRefresh {
                 read: { _ = await CpBrainViewCache.read() },
                 redraw: {
                     await CpLiveActivityController.syncFromStore()
+                    CpPhoneLog.noteReload(.foreground)
                     WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.chargepoint")
                     await MainActor.run { RefreshSignal.shared.bump() }
                 })
@@ -89,6 +94,7 @@ enum CpBrainPlugRefresh {
             },
             reread: { _ = await CpBrainViewCache.read() },
             reload: {
+                CpPhoneLog.noteReload(trigger == .foreground ? .foreground : trigger == .checkNow ? .intent : .app)
                 WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
                 if bumpApp { Task { @MainActor in RefreshSignal.shared.bump() } }
             })

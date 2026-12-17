@@ -158,6 +158,8 @@ enum CpLiveActivityController {
         log.notice("Live Activity marked stale: the brain answer has no view, is old or its last read failed")
         // The same state, so the same brain time: a newer push that lands meanwhile still wins.
         await write(live, live.content.state, staleDate: now, staleMark: true)
+        CpPhoneLog.liveActivity("stale", state: live.content.state.phase.rawValue,
+                                reason: cached == nil ? "leftBrainMode" : "oldAnswer", hasToken: live.pushToken != nil)
         if inExtension { CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .markedStale, at: now, activitiesSeen: seen)) }
     }
 
@@ -343,6 +345,8 @@ enum CpLiveActivityController {
         let content = final.map { ActivityContent(state: $0, staleDate: nil) }
         var ender = final ?? live.content.state
         ender.updatedAt = read.updatedAt
+        CpPhoneLog.liveActivity("end", state: ender.phase.rawValue, reason: final == nil ? "over" : "final",
+                                hasToken: live.pushToken != nil)
         switch stamp(live, ender, staleMark: false) {
         case .at(let time):
             if #available(iOS 17.2, *) { await live.end(content, dismissalPolicy: dismissalPolicy, timestamp: time) }
@@ -371,6 +375,7 @@ enum CpLiveActivityController {
         var live = showing
         // A different account is a different activity: the old one goes at once.
         if let current = live, current.attributes.accountName != read.accountName {
+            CpPhoneLog.liveActivity("end", reason: "account")
             await current.end(nil, dismissalPolicy: .immediate)
             live = nil
         }
@@ -439,6 +444,9 @@ enum CpLiveActivityController {
             log.notice("Live Activity: the brain's has no update token here; the app's own replaces it (\(content.phase.rawValue, privacy: .public))")
             let started = start(content, accountName: read.accountName)
             CpLiveDiagnostics.recordStart(started)
+            CpPhoneLog.liveActivity("replace", state: content.phase.rawValue, reason: "tokenless",
+                                    outcome: started.outcome == .started ? "done" : "failed",
+                                    code: started.outcome == .started ? nil : started.outcome.rawValue)
             guard CpLiveAdoption.keepsTokenless(afterStart: started.outcome) else {
                 // The app's own did not start: the tokenless one ends rather than staying frozen.
                 log.notice("Live Activity: the app's own did not start; the brain's tokenless one ended")
@@ -489,6 +497,7 @@ enum CpLiveActivityController {
         })
         guard !extra.isEmpty else { return }
         log.notice("Live Activity: \(extra.count, privacy: .public) duplicate ended, one kept")
+        CpPhoneLog.liveActivity("end", reason: "duplicate")
         for activity in shown where extra.contains(activity.id) {
             await activity.end(nil, dismissalPolicy: .immediate)
         }
@@ -503,17 +512,21 @@ enum CpLiveActivityController {
         let attempt = { (outcome: CpLiveStartRecord.Outcome, error: String?) in
             CpLiveStartRecord(outcome: outcome, at: Date(), phase: content.phase, autoOn: content.autoOn, error: error)
         }
+        let phase = content.phase.rawValue
         guard activitiesEnabled else {
             log.notice("Live Activities are off for Hearth; not starting")
+            CpPhoneLog.liveActivity("start", state: phase, outcome: "failed", code: "activitiesOff")
             return attempt(.activitiesOff, nil)
         }
         do {
-            try request(content, accountName: accountName,
-                        forPush: CpLiveAdoption.startsForPush(brainMode: CpBrainModeCache.runsChargePoint))
+            let forPush = CpLiveAdoption.startsForPush(brainMode: CpBrainModeCache.runsChargePoint)
+            try request(content, accountName: accountName, forPush: forPush)
             log.notice("Started the ChargePoint Live Activity (\(content.phase.rawValue, privacy: .public), Auto \(content.autoOn ? "on" : "off", privacy: .public))")
+            CpPhoneLog.liveActivity("start", state: phase, reason: forPush ? "forPush" : "local", outcome: "done")
             return attempt(.started, nil)
         } catch {
             log.error("Couldn't start the ChargePoint Live Activity: \(error.localizedDescription, privacy: .public)")
+            CpPhoneLog.liveActivity("start", state: phase, outcome: "failed", code: CpPhoneDiagnosticWords.error(error).code)
             return attempt(.failed, error.localizedDescription)
         }
     }
@@ -590,6 +603,7 @@ enum CpLiveActivityController {
 
     /// Ends every ChargePoint activity at once.
     static func endAll() async {
+        CpPhoneLog.liveActivity("end", reason: "all")
         for activity in Activity<CpLiveActivityAttributes>.activities {
             await activity.end(nil, dismissalPolicy: .immediate)
         }

@@ -157,6 +157,8 @@ enum HaBrainEndpoint: String, Sendable {
     case snapshot, command, push, link, credentials, settings, locations
     /// The saved site's chargers (brain 0.3.6).
     case stations = "location/stations"
+    /// The phone's own diagnostics upload (brain 0.3.26).
+    case diagnostics
 
     var phonePath: String {
         self == .snapshot ? "snapshot?client=\(HaBrainPath.source)" : rawValue
@@ -172,7 +174,7 @@ enum HaBrainEndpoint: String, Sendable {
         case .snapshot: HaBrainPath.snapshot
         case .command: HaBrainPath.command
         case .push: HaBrainPath.push
-        case .link, .credentials, .settings, .locations, .stations: nil
+        case .link, .credentials, .settings, .locations, .stations, .diagnostics: nil
         }
     }
 }

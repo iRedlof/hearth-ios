@@ -70,9 +70,11 @@ struct ClimateInlineChoiceIntent: AppIntent {
               thermostatInlinePickerOwned(record, by: HaConfigStore.context()) else { return .result() }
         // The in-app picker's path (`ClimateGate.choose`): the journal transaction re-checks scope,
         // thermostat, control revision and selection before the live read and the command.
-        try await ClimateActionRuntime.perform(scope: record.scope, entityID: record.entityID,
-            revision: record.revision, resumeID: "", action: record.kind, option: chosen,
-            selectionRevision: record.selectionRevision, expectedMode: record.expectedMode)
+        try await CpPhoneLog.timed("thermostat \(record.kind)", surface: CpPhoneLog.here) {
+            try await ClimateActionRuntime.perform(scope: record.scope, entityID: record.entityID,
+                revision: record.revision, resumeID: "", action: record.kind, option: chosen,
+                selectionRevision: record.selectionRevision, expectedMode: record.expectedMode)
+        }
         return .result()
     }
 }

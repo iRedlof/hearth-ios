@@ -24,6 +24,7 @@ enum CpBrainModeCache {
                               phoneStore: { try CpSessionStore.repository().store },
                               log: { logger.notice("\($0, privacy: .public)") },
                               reloadWidgets: {
+                                  CpPhoneLog.noteReload(.app)
                                   WidgetCenter.shared.reloadTimelines(ofKind: HomeWidgetKind.chargePoint.widgetKitKind)
                               },
                               // The app's Home reads again from the new path (the extension has none).
@@ -49,7 +50,13 @@ enum CpBrainModeCache {
         return CpBrainCalls(probe: { await client.brainProbe(.bundled, install: install) },
                      configJson: { try await client.configJson() },
                      snapshotJson: {
-                         let data = try await client.brainSnapshotJson(.bundled, install: install)
+                         let startedAt = Date()
+                         let data: Data
+                         do { data = try await client.brainSnapshotJson(.bundled, install: install) } catch {
+                             CpPhoneLog.readFailed("snapshot", startedAt: startedAt, error: error)
+                             throw error
+                         }
+                         CpPhoneLog.read("snapshot", startedAt: startedAt)
                          keepHealth(data)
                          CpWidgetPushStore.noteBrain(data)
                          CpBrainCommands.noteCapabilities(data)

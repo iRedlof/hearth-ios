@@ -25,9 +25,12 @@ struct ClimateSetpointIntent: AppIntent {
             selectionRevision: snapshot.intentSelectionRevision, expectedMode: snapshot.intentObservedMode)
     }
     func perform() async throws -> some IntentResult {
-        try await ClimateActionRuntime.perform(scope: scope, entityID: entityID, revision: revision,
-            resumeID: resumeID, action: action, selectionRevision: selectionRevision,
-            expectedMode: expectedMode.isEmpty ? nil : expectedMode)
+        // The key's action word ("heatUp", "resume"), never the thermostat's name.
+        try await CpPhoneLog.timed("thermostat \(action)", surface: CpPhoneLog.here) {
+            try await ClimateActionRuntime.perform(scope: scope, entityID: entityID, revision: revision,
+                resumeID: resumeID, action: action, selectionRevision: selectionRevision,
+                expectedMode: expectedMode.isEmpty ? nil : expectedMode)
+        }
         return .result()
     }
 }
@@ -53,9 +56,11 @@ struct ClimateModeIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         // Only the widget's keys (Heat · Cool · Auto · Off); HA's schedule `auto` never gets one.
         guard CLIMATE_MODES.contains(where: { $0.mode == hvacMode }) else { return .result() }
-        try await ClimateActionRuntime.perform(scope: scope, entityID: entityID, revision: revision,
-            resumeID: "", action: "mode", option: hvacMode, selectionRevision: selectionRevision,
-            expectedMode: expectedMode.isEmpty ? nil : expectedMode)
+        try await CpPhoneLog.timed("thermostat mode \(hvacMode)", surface: CpPhoneLog.here) {
+            try await ClimateActionRuntime.perform(scope: scope, entityID: entityID, revision: revision,
+                resumeID: "", action: "mode", option: hvacMode, selectionRevision: selectionRevision,
+                expectedMode: expectedMode.isEmpty ? nil : expectedMode)
+        }
         return .result()
     }
 }
