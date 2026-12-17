@@ -209,7 +209,10 @@ public struct AlarmBeaconView: View {
     /// A held lock line's key: Check again re-reads only; Try again re-sends the command that was
     /// sent, exactly once, Unlock through the device-authentication gate (its jammed retry too).
     @ViewBuilder private func heldDoorKey(_ held: WidgetHeldLine, size: DoorKeySize) -> some View {
-        if !hasOrigin {
+        if held.key == .busy {
+            // Safety alerts' Lock retry runs: the key says so and is not a control.
+            doorLabel(held.forms.first ?? WidgetProgressAction.lock.stillMovingTitle, size: size)
+        } else if !hasOrigin {
             // Fixtures: the same key, inert.
             doorLabel(held.key == .checkAgain ? checkAgainWord(size) : widgetTryAgain, size: size, tint: attention)
         } else if held.key == .checkAgain, let operation = snap.lockHeldOperation {
@@ -315,6 +318,10 @@ public struct AlarmBeaconView: View {
                     // While an action runs the other keys dim; the pressed one stays bright ("Working…").
                     let pressed = snap.alarmKeyTitle(for: action.rawValue) != nil
                     actionLabel(action).opacity(snap.commandPending && !pressed ? PanelMetrics.keyPendingOpacity : 1)
+                } else if snap.operation?.sendUncertain == true, snap.operation?.action == action.rawValue {
+                    // Its send's delivery is unknown: Check again re-reads only, never a second send.
+                    Button(intent: WidgetRefreshIntent(Self.kind)) { actionLabel(action) }
+                        .buttonStyle(.plain)
                 } else if action.needsConfirm {
                     Button(intent: AlarmGatedIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) { actionLabel(action) }
                         .buttonStyle(.plain)

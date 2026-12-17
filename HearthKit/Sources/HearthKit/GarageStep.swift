@@ -31,10 +31,11 @@ public enum GarageStepResult: Equatable, Sendable {
 public func runGarageStep(entityID: String, action: String, startedAt: Date,
                           ownedStopTakeover: Bool = false,
                           isCurrent: @Sendable () -> Bool,
-                          claimDispatch: @Sendable () throws -> Bool,
+                          claimDispatch: @Sendable () throws -> WidgetDispatchClaim,
                           read: @Sendable () async throws -> HaStateReading,
                           send: @Sendable (DoorCommand) async throws -> Void,
                           sent: @Sendable () async -> Void = {},
+                          deliveryUnknown: @Sendable () async -> Void = {},
                           observe: @Sendable (HaStateReading) async throws -> Void = { _ in },
                           sleep: @Sendable (TimeInterval) async throws -> Void,
                           now: @Sendable () -> Date = { .now }) async throws -> GarageStepResult {
@@ -56,20 +57,31 @@ public func runGarageStep(entityID: String, action: String, startedAt: Date,
     }
     guard let command = validatedDoorCommand(initial, entityID: entityID, action: action,
             now: now(), ownedStopTakeover: stopTakeover) else { return .rejected }
-    guard try claimDispatch() else { return .obsolete }
+    // The store's claim, at send time: past the dispatch deadline the command is never sent.
+    switch try claimDispatch() {
+    case .claimed: break
+    case .late: return .noAnswer
+    case .notCurrent: return .obsolete
+    }
     let dispatchedAt = now()
     try Task.checkCancellation()
-    guard isCurrent() else { return .obsolete }
+    var uncertain = false
     do {
         try await send(command)
+        await sent()
     } catch let error as CancellationError {
         throw error
     } catch {
         // A send cut off by the step's own cancellation (iOS took the time back) is not HA's refusal.
         if Task.isCancelled { throw CancellationError() }
-        return .refused(friendlyError(error))
+        switch widgetSendFailure(error) {
+        case .refused(let message): return .refused(message)
+        case .deliveryUnknown:
+            // It may have reached HA: keep reading, end as no answer, never Try again.
+            uncertain = true
+            await deliveryUnknown()
+        }
     }
-    await sent()
     let timing = WidgetProgressAction(garage: action)?.timing ?? WidgetProgressAction.garageOpen.timing
     let deadline = startedAt.addingTimeInterval(timing.deadline)
     let poll = WidgetProgressAction.garageOpen.pollInterval
@@ -82,7 +94,10 @@ public func runGarageStep(entityID: String, action: String, startedAt: Date,
         guard left > widgetStepClockSlack else {
             // Close at the window: open (stopped, unchanged) is a definite failure; closing or no
             // answer to the read is no answer, its safety follow-up deferred (`garageCloseFollowUp`).
-            return command.action == .close && finalState == "open" ? .didntClose : .noAnswer
+            // (M1: `opening` at the window is not closed either.) After a send of unknown
+            // delivery it is always no answer: a Try again could reverse a moving door.
+            let notClosed = ["open", "opening"].contains(finalState ?? "")
+            return command.action == .close && notClosed && !uncertain ? .didntClose : .noAnswer
         }
         // The last poll lands on the window's end, so a door that gets there late still counts.
         try await sleep(min(poll, left))
@@ -132,7 +147,16 @@ public func garageCloseFollowUp(_ operation: DoorOperation, reading: HaStateRead
 }
 
 /// The notification the safety follow-up posts, when Safety alerts is on.
+/// When a Close's "Can't confirm the garage closed" is due: the window + `garageCloseFollowUpFor`
+/// from the tap, scheduled with the system at the step's start (#222 review I4); nil for any other.
+public func garageCloseUnconfirmedAt(_ operation: DoorOperation) -> Date? {
+    guard operation.stepAction == .garageClose else { return nil }
+    return operation.startedAt.addingTimeInterval(WidgetProgressAction.garageClose.timing.deadline + garageCloseFollowUpFor)
+}
+
 public enum GarageSafetyText {
+    /// One identifier for the posted "Garage didn't close", so a later one replaces it.
+    public static let didntCloseID = "safety-garage-close"
     public static let didntClose = "Garage didn't close"
     public static let didntCloseBody = "Tap to check"
     public static let unconfirmed = "Can't confirm the garage closed"
@@ -141,9 +165,12 @@ public enum GarageSafetyText {
 
 /// The held ending a garage step reaches at its window's end from the newest reading kept for it
 /// (see `lockWindowOutcome`): a Close whose door reads open is Garage didn't close; else no answer.
+/// Only a reading taken after the send decides (#222 review I1); with none, or after a send of
+/// unknown delivery, it is no answer.
 public func garageWindowOutcome(_ step: WidgetProgressAction, reading: HaStateReading?, entityID: String,
-                                startedAt: Date) -> WidgetHeldOutcome {
-    guard step == .garageClose, let reading, reading.checkedAt >= startedAt,
-          let door = doorFromState(reading.json), door.id == entityID, door.state == "open" else { return .noAnswer }
+                                dispatchedAt: Date?, sendUncertain: Bool = false) -> WidgetHeldOutcome {
+    guard step == .garageClose, !sendUncertain, let dispatchedAt, let reading, reading.checkedAt > dispatchedAt,
+          let door = doorFromState(reading.json), door.id == entityID,
+          ["open", "opening"].contains(door.state) else { return .noAnswer }
     return .wrongEnd
 }

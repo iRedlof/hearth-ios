@@ -11,7 +11,7 @@ struct GarageStepTests {
         let start = ha.now
         return try await runGarageStep(entityID: ha.entityID, action: action, startedAt: start,
             isCurrent: { ha.current },
-            claimDispatch: { true },
+            claimDispatch: { .claimed },
             read: { try ha.reading() },
             send: { command in try ha.send(command.service) },
             sent: { ha.markSent() },
@@ -78,9 +78,9 @@ struct GarageStepTests {
     @Test("HA refuses: Didn't open, in place, after the one send")
     func refusal() async throws {
         let ha = ProgressFakeHa(entityID: "cover.refusing_garage", initial: "closed")
-        ha.refuse = "Server error 500"
+        ha.refuse = "Home Assistant replied 400"
         let result = try await run(ha)
-        #expect(result == .refused("Server error 500"))
+        #expect(result == .refused("Home Assistant replied 400"))
         #expect(ha.sends == ["open_cover"])
         #expect(ha.sent.isEmpty)
     }
@@ -130,7 +130,7 @@ struct GarageCloseWindowTests {
 
     private func run(_ ha: ProgressFakeHa, action: String = "close") async throws -> GarageStepResult {
         try await runGarageStep(entityID: ha.entityID, action: action, startedAt: ha.now,
-            isCurrent: { true }, claimDispatch: { true }, read: { try ha.reading() },
+            isCurrent: { true }, claimDispatch: { .claimed }, read: { try ha.reading() },
             send: { try ha.send($0.service) }, sleep: { ha.advance($0) }, now: { ha.now })
     }
 
@@ -170,8 +170,8 @@ struct GarageCloseWindowTests {
     @Test("4. HA refused or errored the Close: the same as 3")
     func refused() async throws {
         let ha = ProgressFakeHa(entityID: "cover.garage", initial: "open")
-        ha.refuse = "Server error 500"
-        #expect(try await run(ha) == .refused("Server error 500"))
+        ha.refuse = "Home Assistant replied 400"
+        #expect(try await run(ha) == .refused("Home Assistant replied 400"))
         #expect(widgetHeldLine(.garageClose, .refused).forms == ["Garage didn't close · Try again", "Garage didn't close", "Didn't close"])
     }
 

@@ -10,7 +10,8 @@ public enum LockStepResult: Equatable, Sendable {
     case rejected
     /// Held in place with why (`WidgetHeldOutcome`), and HA's own last_changed at the end, so the
     /// hold stands until HA reports the lock changed after it (HA clock against HA clock).
-    case held(WidgetHeldOutcome, baseline: Date?)
+    /// `uncertain`: the send's delivery was unknown, so no Safety retry may follow.
+    case held(WidgetHeldOutcome, baseline: Date?, uncertain: Bool)
 }
 
 /// The front door's step from a widget key (roadmap "Lock failure copy", Android `LockProgress`):
@@ -24,9 +25,11 @@ public enum LockStepResult: Equatable, Sendable {
 /// else differs.
 public func runLockStep(entityID: String, action: String, startedAt: Date, jammedRetry: Bool = false,
                         isCurrent: @Sendable () -> Bool,
+                        claimDispatch: @Sendable () throws -> WidgetDispatchClaim = { .claimed },
                         read: @Sendable () async throws -> HaStateReading,
                         send: @Sendable (AlarmCommand) async throws -> Void,
                         sent: @Sendable () async -> Void = {},
+                        deliveryUnknown: @Sendable () async -> Void = {},
                         observe: @Sendable (HaStateReading) async throws -> Void = { _ in },
                         sleep: @Sendable (TimeInterval) async throws -> Void,
                         now: @Sendable () -> Date = { .now }) async throws -> LockStepResult {
@@ -45,22 +48,39 @@ public func runLockStep(entityID: String, action: String, startedAt: Date, jamme
     guard allowed else { return .rejected }
     try Task.checkCancellation()
     guard isCurrent() else { return .obsolete }
+    // The store's claim, at send time: past the dispatch deadline (or a jammed Unlock's window) the
+    // command is never sent, and the step reads no answer.
+    switch try claimDispatch() {
+    case .claimed: break
+    case .late: return .held(.noAnswer, baseline: start.lastChanged, uncertain: false)
+    case .notCurrent: return .obsolete
+    }
+    var uncertain = false
     do {
         try await send(command)
+        await sent()
     } catch let error as CancellationError {
         throw error
     } catch {
         // A send cut off by the step's own cancellation (iOS took the time back) is not HA's refusal.
         if Task.isCancelled { throw CancellationError() }
-        // One re-read: a refusal (a timeout) that went through anyway is no failure.
-        let after = try? await read()
-        if let after, let state = alarmObservation(after, entityID: entityID), state.state == command.target {
-            try await observe(after)
-            return .confirmed
+        switch widgetSendFailure(error) {
+        case .refused:
+            // One re-read: a refusal that went through anyway is no failure.
+            let after: HaStateReading?
+            do { after = try await read() } catch { after = nil }
+            if let after, let state = alarmObservation(after, entityID: entityID), state.state == command.target {
+                try await observe(after)
+                return .confirmed
+            }
+            return .held(.refused, baseline: after.flatMap { alarmObservation($0, entityID: entityID)?.lastChanged },
+                         uncertain: false)
+        case .deliveryUnknown:
+            // It may have reached HA: keep reading, end on HA's own state or no answer.
+            uncertain = true
+            await deliveryUnknown()
         }
-        return .held(.refused, baseline: after.flatMap { alarmObservation($0, entityID: entityID)?.lastChanged })
     }
-    await sent()
     let deadline = startedAt.addingTimeInterval(step.timing.deadline)
     var last = start
     var moved = false
@@ -81,11 +101,11 @@ public func runLockStep(entityID: String, action: String, startedAt: Date, jamme
         if observed.state != start.state { moved = true }
         last = observed
     }
-    if last.state == "jammed" { return .held(.jammed, baseline: last.lastChanged) }
+    if last.state == "jammed" { return .held(.jammed, baseline: last.lastChanged, uncertain: uncertain) }
     if moved, lockActionFor(last.state) == lockAction {
-        return .held(.wrongEnd, baseline: last.lastChanged)
+        return .held(.wrongEnd, baseline: last.lastChanged, uncertain: uncertain)
     }
-    return .held(.noAnswer, baseline: last.lastChanged)
+    return .held(.noAnswer, baseline: last.lastChanged, uncertain: uncertain)
 }
 
 /// What a held lock line becomes once HA reports the lock changed after it (or a deliberate
@@ -116,12 +136,14 @@ public func lockHeldDecision(sent: WidgetProgressAction, state: String) -> LockH
 /// (the deadline entry, the store's expiry, a reload's check: the step's own wait may have ended
 /// with the extension): jammed is jammed; the wrong end, changed during the step, is Didn't lock;
 /// anything else, or no reading since the tap, is no answer.
+/// Only a reading taken after the send decides (#222 review I1): never sent, or nothing read
+/// since, is no answer.
 public func lockWindowOutcome(_ step: WidgetProgressAction, reading: HaStateReading?, entityID: String,
-                              startedAt: Date) -> WidgetHeldOutcome {
-    guard let reading, reading.checkedAt >= startedAt,
+                              dispatchedAt: Date?) -> WidgetHeldOutcome {
+    guard let dispatchedAt, let reading, reading.checkedAt > dispatchedAt,
           let observed = alarmObservation(reading, entityID: entityID) else { return .noAnswer }
     if observed.state == "jammed" { return .jammed }
     let wrongEnd = step == .lock ? ["unlocked", "open"] : ["locked"]
-    if wrongEnd.contains(observed.state), let changed = observed.lastChanged, changed > startedAt { return .wrongEnd }
+    if wrongEnd.contains(observed.state), let changed = observed.lastChanged, changed > dispatchedAt { return .wrongEnd }
     return .noAnswer
 }

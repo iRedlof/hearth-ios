@@ -103,6 +103,9 @@ private func garageCommandNotice(_ failure: GarageCommandFailure, readProblem: S
         advice = GarageText.signIn
     } else if errors.contains(where: beaconNeedsSettings) {
         advice = GarageText.checkSettings
+    } else if failure.error.hasPrefix("Couldn't confirm") || failure.error.hasPrefix("No answer") {
+        // Unconfirmed: it may have gone through, so the advice is a re-read, never a retry.
+        advice = GarageText.refresh
     } else {
         advice = canRetry ? GarageText.tryAgain : GarageText.refresh
     }
@@ -182,7 +185,7 @@ public func alarmApplyingDoorOperation(_ snapshot: AlarmSnapshot, _ operation: D
                     // Past its deadline with nothing settled yet: what the newest reading says
                     // (a Close still open: Garage didn't close), else no answer with Check again.
                     let outcome = garageWindowOutcome(step, reading: reading, entityID: operation.entityID,
-                                                      startedAt: operation.startedAt)
+                                                      dispatchedAt: operation.dispatchedAt, sendUncertain: operation.sendUncertain == true)
                     garage.held = widgetHeldLine(step, outcome)
                     garage.heldOperation = operation.id
                     // Try again re-sends the same command (the store ends this step at the tap).

@@ -44,13 +44,52 @@ extension HaStateStore {
             operation.error = outcome.flatMap { outcome in
                 operation.stepAction.map { widgetHeldLine($0, outcome).forms[0] }
             }
-            // A Close's no answer defers its safety follow-up, bounded (`garageCloseFollowUp`).
-            if operation.stepAction == .garageClose && outcome == .noAnswer {
-                operation.followUpUntil = now.addingTimeInterval(garageCloseFollowUpFor)
-            }
+            // A Close's no answer defers its safety follow-up, bounded (`garageCloseFollowUp`); one
+            // that definitely didn't close owes its notification (`takeGarageCloseAlert`).
+            garageCloseEnding(&operation, outcome: outcome, now: now)
             state.doorOperation = operation
             return (true, true)
         })
+    }
+
+    /// Lets the garage step send its one command, at send time (`widgetDispatchDeadline`): only
+    /// this card's own pending, not yet sent step, within 5 s of its start. Marks it dispatched.
+    public func claimGarageStepDispatch(expectedScope: String, operationID: String,
+                                        now: Date = .now) throws -> WidgetDispatchClaim {
+        try transactCommands { state -> (changed: Bool, value: WidgetDispatchClaim) in
+            guard state.scope == expectedScope, var operation = state.doorOperation, operation.id == operationID,
+                  operation.pending, !operation.delivered,
+                  operation.actionRevision == state.doorActionRevision else { return (false, .notCurrent) }
+            guard now >= operation.startedAt,
+                  now.timeIntervalSince(operation.startedAt) <= widgetDispatchDeadline else { return (false, .late) }
+            operation.delivered = true
+            operation.dispatchedAt = now
+            state.doorOperation = operation
+            return (true, .claimed)
+        }.value
+    }
+
+    /// The garage step's send may have reached HA (timeout, lost connection, 5xx): it ends as no answer.
+    public func markGarageSendUncertain(expectedScope: String, operationID: String) throws {
+        _ = try transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.scope == expectedScope, var operation = state.doorOperation, operation.id == operationID,
+                  operation.pending else { return (false, false) }
+            operation.sendUncertain = true
+            state.doorOperation = operation
+            return (true, true)
+        }
+    }
+
+    /// Takes a Close's owed notification, once: whichever path ended it (the step's own wait, the
+    /// widget's read, the store's expiry, the deferred follow-up) and whichever asks first posts it.
+    public func takeGarageCloseAlert(expectedScope: String) throws -> Bool {
+        try transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.scope == expectedScope, var operation = state.doorOperation,
+                  operation.closeAlertDue == true, operation.closeAlertDone != true else { return (false, false) }
+            operation.closeAlertDone = true
+            state.doorOperation = operation
+            return (true, true)
+        }.value
     }
 
     /// Applies a Close's deferred safety follow-up once (`garageCloseFollowUp`): "Garage didn't
@@ -65,6 +104,7 @@ extension HaStateStore {
                   garageCloseFollowUp(operation, reading: reading, now: now) == result else { return (false, false) }
             operation.followUpDone = true
             if result == .didntClose, let step = operation.stepAction {
+                operation.closeAlertDue = true
                 operation.outcome = .wrongEnd
                 operation.error = widgetHeldLine(step, .wrongEnd).forms[0]
                 operation.heldSince = reading.flatMap { doorFromState($0.json)?.since } ?? now
@@ -121,14 +161,12 @@ extension HaStateStore {
                 operation.endedAt = now
             } else if now >= operation.startedAt.addingTimeInterval(step.timing.deadline) {
                 let outcome = garageWindowOutcome(step, reading: reading, entityID: operation.entityID,
-                                                  startedAt: operation.startedAt)
+                                                  dispatchedAt: operation.dispatchedAt, sendUncertain: operation.sendUncertain == true)
                 operation.endedAt = now
                 operation.outcome = outcome
                 operation.heldSince = door.since
                 operation.error = widgetHeldLine(step, outcome).forms[0]
-                if step == .garageClose && outcome == .noAnswer {
-                    operation.followUpUntil = now.addingTimeInterval(garageCloseFollowUpFor)
-                }
+                garageCloseEnding(&operation, outcome: outcome, now: now)
             }
             state.doorOperation = operation
             return (true, true)
@@ -176,6 +214,72 @@ extension HaStateStore {
         })
     }
 
+    /// Lets the lock step send its one command, at send time: this card's own pending, not yet
+    /// sent step, within the dispatch deadline; a jammed Unlock retry only within its window (#222 M3).
+    public func claimLockStepDispatch(expectedScope: String, operationID: String,
+                                      now: Date = .now) throws -> WidgetDispatchClaim {
+        try transactCommands { state -> (changed: Bool, value: WidgetDispatchClaim) in
+            guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
+                  operation.pending, operation.dispatchedAt == nil else { return (false, .notCurrent) }
+            guard now >= operation.startedAt, now.timeIntervalSince(operation.startedAt) <= widgetDispatchDeadline,
+                  operation.jammedRetry != true || operation.jammedRetryUntil.map({ now <= $0 }) == true
+            else { return (false, .late) }
+            operation.dispatchedAt = now
+            state.alarmOperation = operation
+            return (true, .claimed)
+        }.value
+    }
+
+    /// The lock step's send may have reached HA: no Safety retry may follow it.
+    public func markLockSendUncertain(expectedScope: String, operationID: String) throws {
+        _ = try transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
+                  operation.pending else { return (false, false) }
+            operation.sendUncertain = true
+            state.alarmOperation = operation
+            return (true, true)
+        }
+    }
+
+    /// Safety alerts' Lock retry (F-59) begins on this held step: only a Lock held after a definite
+    /// failure of a send whose delivery was known, with no newer command. While it runs the card
+    /// reads "Still locking" and the store refuses taps.
+    public func beginLockSafetyRetry(expectedScope: String, operationID: String) throws -> Bool {
+        try transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
+                  !operation.pending, operation.stepAction == .lock, operation.retrying != true,
+                  operation.sendUncertain != true,
+                  [.refused, .wrongEnd, .jammed].contains(operation.outcome) else { return (false, false) }
+            operation.retrying = true
+            state.alarmOperation = operation
+            state.alarmRevision = UUID().uuidString
+            return (true, true)
+        }.value
+    }
+
+    /// Each of the retry's sends, claimed under the store's lock: still this step's retry.
+    public func claimLockSafetyRetrySend(expectedScope: String, operationID: String) throws -> Bool {
+        try transactCommands { state -> (changed: Bool, value: Bool) in
+            let ok = state.scope == expectedScope && state.alarmOperation?.id == operationID
+                && state.alarmOperation?.retrying == true
+            return (false, ok)
+        }.value
+    }
+
+    /// The retry ended: locked (the held line goes) or not (the held line stays, taps allowed again).
+    public func endLockSafetyRetry(expectedScope: String, operationID: String, locked: Bool) throws {
+        _ = try transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
+                  operation.retrying == true else { return (false, false) }
+            if locked { state.alarmOperation = nil } else {
+                operation.retrying = false
+                state.alarmOperation = operation
+            }
+            state.alarmRevision = UUID().uuidString
+            return (true, true)
+        }
+    }
+
     /// A widget reload's read-only check of a pending lock step (see `settleGarageStep`).
     public func settleLockStep(expectedScope: String, operationID: String, reading: HaStateReading,
                                now: Date = .now) throws -> HaStoreSnapshot? {
@@ -189,7 +293,7 @@ extension HaStateStore {
                 state.alarmRevision = UUID().uuidString
             } else if now >= operation.startedAt.addingTimeInterval(step.timing.deadline) {
                 let outcome = lockWindowOutcome(step, reading: reading, entityID: operation.entityID,
-                                                startedAt: operation.startedAt)
+                                                dispatchedAt: operation.dispatchedAt)
                 operation.outcome = outcome
                 operation.endedAt = now
                 operation.heldSince = observed.lastChanged
@@ -199,6 +303,17 @@ extension HaStateStore {
             }
             return (true, true)
         })
+    }
+}
+
+/// How a garage step's ending arms the Close's safety: a no answer defers the follow-up (bounded);
+/// a definite failure (the wrong end, a 4xx refusal) owes the notification at once.
+func garageCloseEnding(_ operation: inout DoorOperation, outcome: WidgetHeldOutcome?, now: Date) {
+    guard operation.stepAction == .garageClose, let outcome else { return }
+    switch outcome {
+    case .noAnswer: operation.followUpUntil = now.addingTimeInterval(garageCloseFollowUpFor)
+    case .wrongEnd, .refused: operation.closeAlertDue = true
+    case .jammed, .stillMoving: break
     }
 }
 

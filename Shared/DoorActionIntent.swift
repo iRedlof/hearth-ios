@@ -160,11 +160,18 @@ enum DoorActionRuntime {
             return age >= 0 && age <= 90
         }
         let seen = StepStateSeen()
+        let isClose = action == DoorAction.close.rawValue && WidgetProgressAction(garage: action) != nil
+        // A new garage command supersedes an earlier Close's pending alert. A Close's own bound
+        // ("Can't confirm the garage closed") is scheduled with the system now, so it comes even if
+        // this process does not live that long; a read that finds it closed cancels it.
+        await GarageCloseSafety.cancelAllUnconfirmed()
+        if isClose { GarageCloseSafety.scheduleUnconfirmed(operation) }
         let result: GarageStepResult
         do {
             result = try await runGarageStep(entityID: entityID, action: action, startedAt: operation.startedAt,
                 ownedStopTakeover: ownedStop, isCurrent: isCurrent,
-                claimDispatch: { try store.claimDoorDispatch(expectedScope: scope, operationID: id) != nil },
+                // The dispatch deadline is the store's, checked at send time (5 s from the tap).
+                claimDispatch: { try store.claimGarageStepDispatch(expectedScope: scope, operationID: id) },
                 read: {
                     // The executor validates identity/freshness; no cached fallback enters this path.
                     HaStateReading(entityID: entityID, json: try await client.stateJson(entityID), checkedAt: .now)
@@ -177,6 +184,10 @@ enum DoorActionRuntime {
                         serviceGate: store.doorServiceGate(entityID: command.entityID))
                 },
                 sent: { StepTiming.mark("ha.answered", id) },
+                deliveryUnknown: {
+                    StepTiming.mark("ha.unknown", id)
+                    record { try store.markGarageSendUncertain(expectedScope: scope, operationID: id); return nil }
+                },
                 observe: { reading in
                     _ = try store.observeDoorOperation(expectedScope: scope, operationID: id, reading: reading)
                     // A new state from HA redraws the step (its deadline entry is drawn from it).
@@ -188,31 +199,38 @@ enum DoorActionRuntime {
             // reload's check to settle; nothing claims it was interrupted.
             return
         } catch {
-            record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: friendlyError(error)) }
+            // After its one send, an error mid-wait is no answer (Check again), never a retry.
+            let sent = GarageCloseSafety.snapshot(store)?.doorOperation.map { $0.id == id && $0.dispatchedAt != nil } ?? true
+            if sent, WidgetProgressAction(garage: action) != nil {
+                record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .noAnswer, heldSince: nil) }
+            } else {
+                record { try store.finishDoorOperation(expectedScope: scope, operationID: id,
+                                                       error: sent ? "Couldn't confirm · Refresh to check" : friendlyError(error)) }
+            }
             await notify()
             return
         }
         // HA's own last_changed for the door now: the hold stands until HA reports a change after it.
-        let heldSince = (try? store.snapshot())?.readings[entityID].flatMap { doorFromState($0.json)?.since }
+        let heldSince = GarageCloseSafety.snapshot(store)?.readings[entityID].flatMap { doorFromState($0.json)?.since }
         let isStep = WidgetProgressAction(garage: action) != nil
         switch result {
         case .confirmed:
             record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: nil, heldSince: nil) }
+            if isClose { GarageCloseSafety.cancelUnconfirmed(id) }
         case .noAnswer where isStep:
             record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .noAnswer, heldSince: heldSince) }
-            if action == DoorAction.close.rawValue {
-                // Closing, or no answer to the final read: the safety follow-up is deferred, not dropped.
+            if isClose {
+                // Closing, unread, or delivery unknown: the safety follow-up is deferred, not dropped.
                 await notify()
                 await GarageCloseSafety.followUp(store: store, scope: scope, operationID: id, client: client,
                                                  entityID: entityID, isCurrent: { stillOurs(id, scope: scope) })
             }
         case .didntClose:
-            // Open, stopped or unchanged at the window: a definite failure, at once.
+            // Open, stopped or going up at the window: a definite failure; its alert is owed.
             record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .wrongEnd, heldSince: heldSince) }
-            GarageCloseSafety.notify(.didntClose)
         case .refused where isStep:
+            // HA's own 4xx: a definite refusal; a Close's alert is owed.
             record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .refused, heldSince: heldSince) }
-            if action == DoorAction.close.rawValue { GarageCloseSafety.notify(.didntClose) }
         case .refused(let message):
             record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: message) }
         case .noAnswer:
@@ -222,6 +240,7 @@ enum DoorActionRuntime {
         case .rejected:
             record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: "Action no longer available · Refresh to check") }
         }
+        GarageCloseSafety.postOwedAlert(store: store, scope: scope)
         await notify()
     }
 }
@@ -233,21 +252,53 @@ enum GarageCloseSafety {
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "GarageCloseSafety")
     /// How often the follow-up reads while the extension still runs (read-only).
     private static let readEvery: TimeInterval = 10
+    /// A failed read is tried once more this soon, then the next round waits `readEvery`.
+    private static let retryAfter: TimeInterval = 1
+    private static let unconfirmedPrefix = "safety-garage-close-unconfirmed-"
 
-    static func notify(_ result: GarageCloseFollowUp) {
-        guard HouseFeaturesStore.safetyEnabled else { return }
-        switch result {
-        case .didntClose:
-            HouseNotify.postImmediate(id: "safety-garage-close", title: GarageSafetyText.didntClose,
-                                      body: GarageSafetyText.didntCloseBody)
-        case .unconfirmed:
-            HouseNotify.postImmediate(id: "safety-garage-close", title: GarageSafetyText.unconfirmed,
-                                      body: GarageSafetyText.unconfirmedBody)
-        case .waiting, .closed: break
+    /// The store's record, or nil with the failure logged (callers have a fallback for nil).
+    static func snapshot(_ store: HaStateStore) -> HaStoreSnapshot? {
+        do { return try store.snapshot() } catch {
+            logger.error("garage store read failed: \(error.localizedDescription, privacy: .public)")
+            return nil
         }
     }
 
-    /// Applies `result` once (the store decides who applied it) and posts its notification.
+    /// Schedules "Can't confirm the garage closed · Check again" for this Close's bound (the
+    /// window + 2 min), with the system: it needs no process alive then (#222 review I4).
+    static func scheduleUnconfirmed(_ operation: DoorOperation) {
+        guard HouseFeaturesStore.safetyEnabled, let at = garageCloseUnconfirmedAt(operation) else { return }
+        let after = at.timeIntervalSinceNow
+        guard after > 0 else { return }
+        HouseNotify.schedule(id: unconfirmedPrefix + operation.id, title: GarageSafetyText.unconfirmed,
+                             body: GarageSafetyText.unconfirmedBody, after: after)
+    }
+
+    static func cancelAllUnconfirmed() async { await HouseNotify.cancelAll(prefix: unconfirmedPrefix) }
+
+    /// A read found the garage closed, or its definite failure was posted: the bound's alert goes.
+    static func cancelUnconfirmed(_ operationID: String) {
+        HouseNotify.cancel(ids: [unconfirmedPrefix + operationID])
+    }
+
+    /// Posts a Close's owed "Garage didn't close" once (`takeGarageCloseAlert`), from whichever
+    /// path ended it: the step's own wait, the widget's read, the store's expiry, the follow-up.
+    static func postOwedAlert(store: HaStateStore, scope: String) {
+        let took: Bool
+        do { took = try store.takeGarageCloseAlert(expectedScope: scope) } catch {
+            logger.error("garage close alert store write failed: \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        guard took else { return }
+        if let id = snapshot(store)?.doorOperation?.id { cancelUnconfirmed(id) }
+        guard HouseFeaturesStore.safetyEnabled else { return }
+        HouseNotify.postImmediate(id: GarageSafetyText.didntCloseID, title: GarageSafetyText.didntClose,
+                                  body: GarageSafetyText.didntCloseBody)
+    }
+
+    /// Applies a follow-up `result` once (the store decides who applied it), then its alert: a
+    /// later open read owes "Garage didn't close"; a closed one cancels the bound's alert. The
+    /// bound's own "Can't confirm" is the scheduled notification, never posted twice from here.
     @discardableResult
     static func apply(_ result: GarageCloseFollowUp, store: HaStateStore, scope: String, operationID: String,
                       reading: HaStateReading?, reload: Bool = true) -> Bool {
@@ -258,24 +309,39 @@ enum GarageCloseSafety {
             logger.error("garage close follow-up store write failed: \(error.localizedDescription, privacy: .public)")
             return false
         }
-        notify(result)
+        if result == .closed { cancelUnconfirmed(operationID) }
+        postOwedAlert(store: store, scope: scope)
         if reload { WidgetCenter.shared.reloadTimelines(ofKind: DoorActionRuntime.kind) }
         return true
     }
 
+    /// One read of the garage; a failure is logged and tried once more after a moment.
+    private static func read(_ client: HaClient, entityID: String) async -> HaStateReading? {
+        for attempt in 0..<2 {
+            do {
+                return HaStateReading(entityID: entityID, json: try await client.stateJson(entityID), checkedAt: .now)
+            } catch {
+                logger.notice("garage follow-up read failed (attempt \(attempt + 1, privacy: .public)): \(friendlyError(error), privacy: .public)")
+                if attempt == 0 { try? await Task.sleep(for: .seconds(retryAfter)) }   // a cancelled sleep ends the loop below
+            }
+        }
+        return nil
+    }
+
     /// Reads (never sends) until a known state or the bound, while this process runs. If iOS ends
-    /// it first, the widget's reads finish the follow-up (`AlarmLiveSnapshot`).
+    /// it first, the widget's reads finish the follow-up (`AlarmLiveSnapshot`) and the bound's
+    /// alert is already scheduled.
     static func followUp(store: HaStateStore, scope: String, operationID: String, client: HaClient, entityID: String,
                          isCurrent: @escaping @Sendable () -> Bool) async {
         while !Task.isCancelled, isCurrent() {
             guard let operation = HaConfigStore.context()?.doorOperation, operation.id == operationID else { return }
-            let reading = try? await HaStateReading(entityID: entityID, json: client.stateJson(entityID), checkedAt: .now)
+            let reading = await read(client, entityID: entityID)
             guard let result = garageCloseFollowUp(operation, reading: reading, now: .now) else { return }
             if result != .waiting {
                 apply(result, store: store, scope: scope, operationID: operationID, reading: reading)
                 return
             }
-            try? await Task.sleep(for: .seconds(readEvery))
+            do { try await Task.sleep(for: .seconds(readEvery)) } catch { return }   // cancelled: iOS took the time back
         }
     }
 }

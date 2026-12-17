@@ -63,6 +63,19 @@ enum HouseNotify {
         }
     }
 
+    /// Schedule one notification `seconds` from now with a time-interval trigger: it needs no
+    /// process of Hearth's alive when it fires (the garage Close's bound, #222 review I4).
+    static func schedule(id: String, title: String, body: String, after seconds: TimeInterval) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, seconds), repeats: false)
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger)) { error in
+            if let error { logger.error("Failed to schedule notification \(id, privacy: .public): \(error)") }
+        }
+    }
+
     /// Cancel notifications with the given ids
     ///
     /// - Parameter ids: Notification identifiers to cancel

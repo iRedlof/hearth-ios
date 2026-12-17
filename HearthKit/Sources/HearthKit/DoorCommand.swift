@@ -25,6 +25,15 @@ public struct DoorOperation: Codable, Sendable, Equatable {
     /// (`garageCloseFollowUp`), and is marked done once it has run.
     public var followUpUntil: Date?
     public var followUpDone: Bool?
+    /// When the store let the step send its one command (`claimGarageStepDispatch`); nil: never
+    /// sent. Only readings taken after it may decide how the step ends.
+    public var dispatchedAt: Date?
+    /// The send's delivery is unknown (a timeout, a lost connection, a 5xx): it ends as no answer.
+    public var sendUncertain: Bool?
+    /// A Close that definitely didn't close: Safety alerts' notification is owed, posted once by
+    /// whichever path takes it first (`takeGarageCloseAlert`).
+    public var closeAlertDue: Bool?
+    public var closeAlertDone: Bool?
     public var pending: Bool { endedAt == nil }
 
     public init(id: String = UUID().uuidString, entityID: String, action: String, startedAt: Date,

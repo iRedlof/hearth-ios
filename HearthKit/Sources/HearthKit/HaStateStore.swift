@@ -618,13 +618,12 @@ public struct HaStateStore: Sendable {
                 // A garage step past its deadline that nothing settled: no answer, held in place
                 // (its own wait ended with the extension), never "interrupted".
                 let outcome = garageWindowOutcome(step, reading: stored.readings[operation.entityID],
-                                                  entityID: operation.entityID, startedAt: operation.startedAt)
+                                                  entityID: operation.entityID, dispatchedAt: operation.dispatchedAt,
+                                                  sendUncertain: operation.sendUncertain == true)
                 operation.endedAt = now
                 operation.outcome = outcome
                 operation.error = widgetHeldLine(step, outcome).forms[0]
-                if step == .garageClose && outcome == .noAnswer {
-                    operation.followUpUntil = now.addingTimeInterval(garageCloseFollowUpFor)
-                }
+                garageCloseEnding(&operation, outcome: outcome, now: now)
                 stored.doorOperation = operation
                 stored.collectionReads.removeValue(forKey: "doors")
                 try write(stored)
@@ -732,6 +731,8 @@ public struct HaStateStore: Sendable {
             var stored = try read()
             guard stored.scope == expectedScope, stored.alarmRevision == expectedRevision,
                   let config = stored.config, config.isComplete, stored.alarmOperation?.pending != true,
+                  // Safety alerts' Lock retry runs: taps wait for it ("Still locking", F-59).
+                  stored.alarmOperation?.retrying != true,
                   (AlarmAction(rawValue: action) != nil && config.entityId == entityID)
                     || (LockAction(rawValue: action) != nil && config.hasLock && config.lockId == entityID) else { return nil }
             if jammedRetry {
@@ -747,7 +748,10 @@ public struct HaStateStore: Sendable {
                 stored.collectionReads.removeValue(forKey: "doors")
             }
             var operation = AlarmOperation(entityID: entityID, action: action, startedAt: now)
-            if jammedRetry { operation.jammedRetry = true }
+            if jammedRetry {
+                operation.jammedRetry = true
+                operation.jammedRetryUntil = stored.alarmOperation?.endedAt?.addingTimeInterval(unlockRetryWindow)
+            }
             stored.alarmOperation = operation
             stored.alarmRevision = UUID().uuidString
             try write(stored)
@@ -816,7 +820,7 @@ public struct HaStateStore: Sendable {
                 // A lock step past its deadline that nothing settled: what the newest reading says
                 // (jammed, the wrong end), else no answer; held in place.
                 let outcome = lockWindowOutcome(step, reading: stored.readings[operation.entityID],
-                                                entityID: operation.entityID, startedAt: operation.startedAt)
+                                                entityID: operation.entityID, dispatchedAt: operation.dispatchedAt)
                 operation.outcome = outcome
                 operation.endedAt = now
                 operation.error = widgetHeldLine(step, outcome).forms[0]

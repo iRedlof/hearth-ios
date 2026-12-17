@@ -14,7 +14,12 @@ final class ProgressFakeHa: @unchecked Sendable {
     private var sendTimes: [TimeInterval] = []
     let entityID: String
     let start: Date
+    /// HA's own refusal (a 4xx reply) with this message.
     var refuse: String?
+    /// A send that fails without HA's answer: a timeout, a lost connection, a 5xx (delivery unknown).
+    /// The send's effect still applies (it may have reached HA), unless `sendErrorAppliesNot`.
+    var sendError: Error?
+    var sendErrorAppliesNot = false
     /// A refusal that still went through (HA timed out after acting): the send's effect applies.
     var appliesWhenRefused = false
     var failReadsBetween: ClosedRange<TimeInterval>?
@@ -66,10 +71,13 @@ final class ProgressFakeHa: @unchecked Sendable {
             sendTimes.append(clock)
             return (clock, refuse)
         }
-        if refused == nil || appliesWhenRefused {
+        let failure: Error? = lock.withLock { sendError }
+        let applies = failure.map { _ in !sendErrorAppliesNot } ?? (refused == nil || appliesWhenRefused)
+        if applies {
             for (offset, state) in onSend?(time) ?? [] { at(time + offset, state) }
         }
-        if let refused { throw HaError(refused) }
+        if let failure { throw failure }
+        if let refused { throw HaError(refused, code: 400) }
     }
 
     func markSent() { lock.withLock { sentMarks.append(clock) } }

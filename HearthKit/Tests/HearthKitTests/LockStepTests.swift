@@ -41,7 +41,7 @@ struct LockStepTests {
     @Test("A lock that never changes ends as no answer at 30 s")
     func noAnswer() async throws {
         let ha = ProgressFakeHa(entityID: "lock.front_door", initial: "unlocked")
-        guard case .held(.noAnswer, _) = try await run(ha) else { Issue.record("not no answer"); return }
+        guard case .held(.noAnswer, _, _) = try await run(ha) else { Issue.record("not no answer"); return }
         #expect(ha.sends == ["lock"])
     }
 
@@ -49,14 +49,14 @@ struct LockStepTests {
     func stillLockingAtTheEnd() async throws {
         let ha = ProgressFakeHa(entityID: "lock.front_door", initial: "unlocked")
         ha.onSend = { _ in [(0.2, "locking")] }
-        guard case .held(.noAnswer, _) = try await run(ha) else { Issue.record("not no answer"); return }
+        guard case .held(.noAnswer, _, _) = try await run(ha) else { Issue.record("not no answer"); return }
     }
 
     @Test("A lock that goes back to unlocked reads Didn't lock, never no answer")
     func wrongEnd() async throws {
         let ha = ProgressFakeHa(entityID: "lock.front_door", initial: "unlocked")
         ha.onSend = { _ in [(0.2, "locking"), (3, "unlocked")] }
-        guard case .held(.wrongEnd, let baseline) = try await run(ha) else { Issue.record("not wrong end"); return }
+        guard case .held(.wrongEnd, let baseline, _) = try await run(ha) else { Issue.record("not wrong end"); return }
         #expect(baseline == ha.start.addingTimeInterval(3))
     }
 
@@ -64,7 +64,7 @@ struct LockStepTests {
     func jammed() async throws {
         let ha = ProgressFakeHa(entityID: "lock.poorly_installed_door", initial: "unlocked")
         ha.onSend = { _ in [(0.2, "locking"), (2, "jammed")] }
-        guard case .held(.jammed, _) = try await run(ha) else { Issue.record("not jammed"); return }
+        guard case .held(.jammed, _, _) = try await run(ha) else { Issue.record("not jammed"); return }
         #expect(ha.elapsed >= 30 - 0.01)
         // …and one that jams then locks in the window is confirmed.
         let recovers = ProgressFakeHa(entityID: "lock.front_door", initial: "unlocked")
@@ -75,12 +75,12 @@ struct LockStepTests {
     @Test("A refused Lock reads Didn't lock after one re-read; one already locked by then is confirmed")
     func refused() async throws {
         let ha = ProgressFakeHa(entityID: "lock.front_door", initial: "unlocked")
-        ha.refuse = "Server error 500"
-        guard case .held(.refused, _) = try await run(ha) else { Issue.record("not refused"); return }
+        ha.refuse = "Home Assistant replied 400"
+        guard case .held(.refused, _, _) = try await run(ha) else { Issue.record("not refused"); return }
         #expect(ha.sends == ["lock"])
         #expect(ha.reads.count == 2)   // the pre-send read and the one re-read
         let raced = ProgressFakeHa(entityID: "lock.front_door", initial: "unlocked")
-        raced.refuse = "Timed out"
+        raced.refuse = "Home Assistant replied 409"
         raced.appliesWhenRefused = true
         raced.onSend = { _ in [(0, "locked")] }
         // The refusal's re-read already shows the target: confirmed, no held words.
@@ -154,7 +154,7 @@ struct LockSafetyRetryTests {
     func lockFailsThenRetries() async throws {
         let ha = ProgressFakeHa(entityID: "lock.front_door", initial: "unlocked")
         ha.onSend = { _ in [(0.2, "locking"), (3, "unlocked")] }
-        guard case .held(let outcome, let baseline) = try await step(ha, "lock") else { Issue.record("not held"); return }
+        guard case .held(let outcome, let baseline, _) = try await step(ha, "lock") else { Issue.record("not held"); return }
         #expect(outcome == .wrongEnd)
         let stepEnded = ha.elapsed
         // The retry's own send goes through.
@@ -174,8 +174,8 @@ struct LockSafetyRetryTests {
     @Test("(b) Unlock never retries in the background, whatever its failure")
     func unlockNeverRetries() async throws {
         let ha = ProgressFakeHa(entityID: "lock.front_door", initial: "locked")
-        ha.refuse = "Server error 500"
-        guard case .held(let outcome, _) = try await step(ha, "unlock") else { Issue.record("not held"); return }
+        ha.refuse = "Home Assistant replied 400"
+        guard case .held(let outcome, _, _) = try await step(ha, "unlock") else { Issue.record("not held"); return }
         let alerts = SafetyAlertCount()
         #expect(!(await retry(ha, action: "unlock", outcome: outcome, alerts: alerts)))
         for outcome in WidgetHeldOutcome.allCases {

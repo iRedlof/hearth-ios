@@ -1,8 +1,11 @@
 import Foundation
+import os
 import WidgetKit
 import HearthKit
 
 enum AlarmActionRuntime {
+    static let logger = Logger(subsystem: "com.rohit.hearth", category: "AlarmAction")
+
     private static func notify() async {
         WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.alarm")
         await MainActor.run { RefreshSignal.shared.bump() }
@@ -57,8 +60,20 @@ enum AlarmActionRuntime {
                 send: { command in
                     // Final origin check before this sole service call; never resolves a new selection.
                     guard isCurrent() else { throw HaError("Configuration changed · Refresh to check") }
-                    try await client.callService(domain: command.domain, service: command.service,
-                        entityId: command.entityID, isAuthorized: isCurrent)
+                    // The dispatch deadline, at send time: a frozen extension never sends late.
+                    guard try store.claimLockStepDispatch(expectedScope: scope, operationID: operation.id) == .claimed else {
+                        throw HaError("Couldn't confirm · Refresh to check")
+                    }
+                    // A timeout, a lost connection or a 5xx is delivery unknown, not a refusal:
+                    // it keeps reading, and neither Try again nor Safety alerts' retry follow it.
+                    try await widgetSendClassifying({
+                        try await client.callService(domain: command.domain, service: command.service,
+                            entityId: command.entityID, isAuthorized: isCurrent)
+                    }, unknown: {
+                        do { try store.markLockSendUncertain(expectedScope: scope, operationID: operation.id) } catch {
+                            Self.logger.error("alarm send mark failed: \(error.localizedDescription, privacy: .public)")
+                        }
+                    })
                 },
                 observe: { reading in
                     guard let accepted = try store.observeAlarmOperation(expectedScope: scope,
@@ -93,22 +108,16 @@ enum AlarmActionRuntime {
                 _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id,
                     error: "Update interrupted · Refresh to check")
                 await notify()
-            case .rejected:
-                // Safety monitoring: retry in background if enabled
-                if HouseFeaturesStore.safetyEnabled {
+            case .rejected, .unconfirmed:
+                // Safety monitoring: retry in background if enabled, never after a send whose
+                // delivery is unknown (it may have gone through).
+                let uncertain = HaConfigStore.context()?.alarmOperation.map { $0.id == operation.id && $0.sendUncertain == true } ?? false
+                if alarmSafetyRetryApplies(outcome, sendUncertain: uncertain, enabled: HouseFeaturesStore.safetyEnabled) {
                     Task {
                         await safetyRetry(config: config, entityID: entityID, action: action, scope: scope, isCurrent: isCurrent)
                     }
                 }
-                throw HaError("Action no longer available · Refresh to check")
-            case .unconfirmed:
-                // Safety monitoring: retry in background if enabled
-                if HouseFeaturesStore.safetyEnabled {
-                    Task {
-                        await safetyRetry(config: config, entityID: entityID, action: action, scope: scope, isCurrent: isCurrent)
-                    }
-                }
-                throw HaError("Couldn't confirm · Refresh to check")
+                throw HaError(outcome == .rejected ? "Action no longer available · Refresh to check" : "Couldn't confirm · Refresh to check")
             }
         } catch {
             let message = error is CancellationError ? "Update interrupted · Refresh to check" : friendlyError(error)
@@ -188,10 +197,15 @@ private struct AlarmActionExecutor: ActionExecutor {
     let entityID: String
     let action: String
     let isCurrent: @Sendable () -> Bool
+    /// A retry send whose delivery is unknown (timeout, lost connection, 5xx) ends the retries:
+    /// it may have gone through, so no second send follows it.
+    let deliveryUnknown = LockedFlag()
 
     func execute() async throws {
+        guard !deliveryUnknown.value else { return }
         // Execute and verify are combined in executeAlarmAction, so we just call it
-        // with a short retry count (1 attempt) and discard the result here.
+        // with a short retry count (1 attempt) and discard the result here (`try?`: the outcome is
+        // judged by verify(), and monitorWithRetry treats a thrown execute as "verify anyway").
         // The actual verification happens in verify().
         _ = try? await executeAlarmAction(
             entityID: entityID,
@@ -200,8 +214,10 @@ private struct AlarmActionExecutor: ActionExecutor {
             read: { try await readState() },
             send: { command in
                 guard isCurrent() else { throw HaError("Configuration changed") }
-                try await client.callService(domain: command.domain, service: command.service,
-                                           entityId: command.entityID, isAuthorized: isCurrent)
+                try await widgetSendClassifying({
+                    try await client.callService(domain: command.domain, service: command.service,
+                                                 entityId: command.entityID, isAuthorized: isCurrent)
+                }, unknown: { deliveryUnknown.set() })
             },
             wait: { try await Task.sleep(for: .seconds(2)) },
             confirmationAttempts: 1

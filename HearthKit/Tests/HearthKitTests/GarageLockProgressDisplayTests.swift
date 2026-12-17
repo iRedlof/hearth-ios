@@ -251,6 +251,8 @@ struct GarageLockProgressDisplayTests {
     func windowFromNewestReading() throws {
         let store = try populated()
         let operation = try #require(try beginLock(store))
+        #expect(try store.claimLockStepDispatch(expectedScope: "scope", operationID: operation.id,
+                                                now: Self.tap.addingTimeInterval(0.5)) == .claimed)
         // The step's own wait saw the jam (its observation is kept), then iOS ended it.
         _ = try store.observeAlarmOperation(expectedScope: "scope", operationID: operation.id,
             reading: lock("jammed", at: Self.tap.addingTimeInterval(4), changed: Self.tap.addingTimeInterval(2.7)))
@@ -260,26 +262,28 @@ struct GarageLockProgressDisplayTests {
         #expect(expired.alarmOperation?.outcome == .jammed)
         // The wrong end needs a change during the step; an unchanged lock is no answer.
         #expect(lockWindowOutcome(.lock, reading: lock("unlocked", at: Self.tap.addingTimeInterval(20), changed: Self.tap.addingTimeInterval(3)),
-                                  entityID: "lock.front", startedAt: Self.tap) == .wrongEnd)
+                                  entityID: "lock.front", dispatchedAt: Self.tap) == .wrongEnd)
         #expect(lockWindowOutcome(.lock, reading: lock("unlocked", at: Self.tap.addingTimeInterval(20)),
-                                  entityID: "lock.front", startedAt: Self.tap) == .noAnswer)
+                                  entityID: "lock.front", dispatchedAt: Self.tap) == .noAnswer)
         #expect(lockWindowOutcome(.lock, reading: lock("jammed", at: Self.tap.addingTimeInterval(-1)),
-                                  entityID: "lock.front", startedAt: Self.tap) == .noAnswer)
+                                  entityID: "lock.front", dispatchedAt: Self.tap) == .noAnswer)
     }
 
     @Test("A Close past its deadline whose newest reading is open reads Garage didn't close; still closing is no answer")
     func closeWindowFromNewestReading() throws {
         let store = try populated(garageState: "open")
         let operation = try beginGarage(store, action: "close")
+        #expect(try store.claimGarageStepDispatch(expectedScope: "scope", operationID: operation.id,
+                                                  now: Self.tap.addingTimeInterval(0.5)) == .claimed)
         _ = try store.observeDoorOperation(expectedScope: "scope", operationID: operation.id,
             reading: garage("open", at: Self.tap.addingTimeInterval(40)))
         let held = try #require(try card(store, at: 60).garage)
         #expect(held.held?.forms.first == "Garage didn't close · Try again")
         #expect(held.action == .close)
         #expect(garageWindowOutcome(.garageClose, reading: garage("closing", at: Self.tap.addingTimeInterval(40)),
-                                    entityID: "cover.garage", startedAt: Self.tap) == .noAnswer)
+                                    entityID: "cover.garage", dispatchedAt: Self.tap) == .noAnswer)
         #expect(garageWindowOutcome(.garageOpen, reading: garage("closed", at: Self.tap.addingTimeInterval(40)),
-                                    entityID: "cover.garage", startedAt: Self.tap) == .noAnswer)
+                                    entityID: "cover.garage", dispatchedAt: Self.tap) == .noAnswer)
     }
 
     @Test("A pending lock step nothing settled is ended by the store as no answer after 30 s")

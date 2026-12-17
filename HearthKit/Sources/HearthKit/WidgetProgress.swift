@@ -254,6 +254,8 @@ public enum WidgetHeldKey: String, Codable, Equatable, Sendable {
     case tryAgain
     /// Nothing held on the key: the row's own action (a failed Unlock past its window).
     case rowAction
+    /// Not a control: Safety alerts' Lock retry runs ("Still locking"); taps wait for it (F-59).
+    case busy
 }
 
 /// A held failure or progress line: its forms, longest first, and its key.
@@ -307,3 +309,61 @@ public func widgetKeepPhrases(_ text: String) -> String {
     }
 }
 
+
+/// How a step's one service call failed (roadmap "Delivery-unknown is not a refusal", from the
+/// #222 safety review): only Home Assistant's own 4xx reply is a definite refusal ("Didn't … ·
+/// Try again"). A client timeout, a lost connection, a 5xx or anything else means delivery is
+/// unknown: the step keeps reading and ends as no answer (Check again, a re-read only), since on a
+/// toggle relay a re-send could reverse a door that is moving.
+public enum WidgetSendFailure: Equatable, Sendable {
+    case refused(String)
+    case deliveryUnknown
+}
+
+public func widgetSendFailure(_ error: Error) -> WidgetSendFailure {
+    if let ha = error as? HaError, (400..<500).contains(ha.code) { return .refused(ha.message) }
+    return .deliveryUnknown
+}
+
+/// A step's command is sent within this long of the step starting, or never (roadmap "Dispatch
+/// deadline"): an extension frozen after the tap must not wake and send late, after the card read
+/// no answer. The store's claim enforces it at send time.
+public let widgetDispatchDeadline: TimeInterval = 5
+
+/// The store's answer to a step asking to send its one command.
+public enum WidgetDispatchClaim: Equatable, Sendable {
+    /// Send now (the store has marked it dispatched).
+    case claimed
+    /// Past the dispatch deadline (or a jammed Unlock's window): never sent; the step reads no answer.
+    case late
+    /// The step is no longer this card's: nothing more.
+    case notCurrent
+}
+
+/// Runs one service call for a path that keeps reading after it (the Alarm card's arm and disarm,
+/// `executeAlarmAction`): HA's own 4xx is rethrown (a definite refusal); a send of unknown delivery
+/// (a timeout, a lost connection, a 5xx) is reported to `unknown` and swallowed, so the caller goes
+/// on reading HA instead of treating it as a refusal (roadmap "Delivery-unknown is not a refusal").
+public func widgetSendClassifying(_ send: () async throws -> Void, unknown: () async -> Void) async throws {
+    do {
+        try await send()
+    } catch let error as CancellationError {
+        throw error
+    } catch {
+        if Task.isCancelled { throw CancellationError() }
+        switch widgetSendFailure(error) {
+        case .refused: throw error
+        case .deliveryUnknown: await unknown()
+        }
+    }
+}
+
+/// Whether Safety alerts' existing background retry for an Alarm action may run: never after a
+/// send of unknown delivery (it may have gone through), as before otherwise.
+public func alarmSafetyRetryApplies(_ result: AlarmActionResult, sendUncertain: Bool, enabled: Bool) -> Bool {
+    enabled && !sendUncertain && (result == .rejected || result == .unconfirmed)
+}
+
+/// The rail's words for an Alarm action whose send's delivery is unknown and that HA never
+/// confirmed: no answer, with Check again (a re-read only), never Try again.
+public let alarmNoAnswer = "No answer from the alarm"

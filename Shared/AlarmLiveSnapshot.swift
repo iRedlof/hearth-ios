@@ -3,14 +3,18 @@ import HearthKit
 
 enum AlarmLiveSnapshot {
     static func fetch(now: Date = .now) async -> AlarmSnapshot {
+        // A step whose own wait may have ended with the extension: one read-only check first, so a
+        // fresh reading (taken after its send) settles it before the store's expiry could (#222
+        // review I1). Never on the tap's own completion reload, which must draw the ring at once.
+        if let raw = HaConfigStore.context(), raw.alarmOperation?.pending == true || garageCommandPending(raw) {
+            _ = await settleStep(raw, now: now)
+        }
         guard let context = try? HaConfigStore.alarmContext(now: now) else { return storageUnavailable(now: now) }
+        if let store = HaConfigStore.store { GarageCloseSafety.postOwedAlert(store: store, scope: context.scope) }
         // While one of the card's own commands is in flight, only that command's validated replies
         // update the card; an ordinary refresh waits for it (the Doors card did the same).
         if context.alarmOperation?.pending == true || garageCommandPending(context) {
-            // A step whose own wait may have ended with the extension: one read-only check
-            // (never on the tap's own completion reload, which must draw the ring at once).
-            let settled = await settleStep(context, now: now) ?? context
-            return alarmStoredSnapshot(settled, now: now)
+            return alarmStoredSnapshot(context, now: now)
         }
         let result = await fetchAlarmReadings(context.config, previous: context.readings, now: now)
         do {
@@ -56,8 +60,13 @@ enum AlarmLiveSnapshot {
             if let door = context.doorOperation, door.pending, door.stepAction != nil,
                now.timeIntervalSince(door.startedAt) >= settleAfter {
                 let json = try await client.stateJson(door.entityID)
-                return try store.settleGarageStep(expectedScope: context.scope, operationID: door.id,
+                let settled = try store.settleGarageStep(expectedScope: context.scope, operationID: door.id,
                     reading: HaStateReading(entityID: door.entityID, json: json, checkedAt: .now), now: now)
+                // A Close confirmed by this read: its bound's scheduled alert goes.
+                if let ended = settled?.doorOperation, ended.id == door.id, !ended.pending, ended.outcome == nil {
+                    GarageCloseSafety.cancelUnconfirmed(door.id)
+                }
+                return settled
             }
             if let lock = context.alarmOperation, lock.pending, lock.stepAction != nil,
                now.timeIntervalSince(lock.startedAt) >= settleAfter {

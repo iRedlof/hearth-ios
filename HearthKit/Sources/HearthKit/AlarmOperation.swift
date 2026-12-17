@@ -17,6 +17,16 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
     /// The store accepted this Unlock as the door's own gated retry of a failed Unlock that left
     /// it jammed, within `unlockRetryWindow`.
     public var jammedRetry: Bool?
+    /// The jammed Unlock retry may send until then (the failure's end + `unlockRetryWindow`),
+    /// checked again at send time by the dispatch claim.
+    public var jammedRetryUntil: Date?
+    /// When the store let the step send its one command; nil: never sent.
+    public var dispatchedAt: Date?
+    /// The send's delivery is unknown (a timeout, a lost connection, a 5xx): no Safety retry.
+    public var sendUncertain: Bool?
+    /// Safety alerts' background Lock retry (F-59) is running for this held step: the card reads
+    /// "Still locking" and refuses taps until it ends.
+    public var retrying: Bool?
     public var pending: Bool { error == nil }
     public init(entityID: String, action: String, startedAt: Date, id: String = UUID().uuidString,
                 error: String? = nil) {
@@ -57,6 +67,9 @@ public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: Alarm
         }
         result.actions = []
         result.doorAction = nil
+    } else if operation.sendUncertain == true {
+        // Its send's delivery is unknown: it may have gone through; Check again, never Try again.
+        result.commandFeedback = alarmNoAnswer
     } else {
         result.commandFeedback = alarmFailureWord(operation.action)
     }
@@ -83,9 +96,21 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
             return result
         }
     }
+    if operation.retrying == true {
+        // Safety alerts' Lock retry (F-59) runs: the card says so and refuses taps until it ends.
+        let line = WidgetHeldLine(forms: [WidgetProgressAction.lock.stillMovingTitle], key: .busy)
+        result.commandPending = false
+        result.commandError = line.forms[0]
+        result.commandFeedback = line.forms[0]
+        result.lockHeld = line
+        result.lockHeldOperation = operation.id
+        result.actions = []
+        result.doorAction = nil
+        return result
+    }
     let observed = reading.flatMap { alarmObservation($0, entityID: operation.entityID) }
     var outcome = operation.pending
-        ? lockWindowOutcome(step, reading: reading, entityID: operation.entityID, startedAt: operation.startedAt)
+        ? lockWindowOutcome(step, reading: reading, entityID: operation.entityID, dispatchedAt: operation.dispatchedAt)
         : operation.outcome ?? .noAnswer
     var title = step
     if !operation.pending, let reading, let observed, reading.checkedAt >= (operation.endedAt ?? .distantFuture),
@@ -159,8 +184,10 @@ extension AlarmSnapshot {
             case .checkAgain: return widgetCheckAgain
             case .tryAgain: return widgetTryAgain
             case .rowAction: return nil
+            case .busy: return lockHeld.forms.first
             }
         }
+        if !operation.pending, operation.sendUncertain == true { return AlarmKeyText.checkAgain }
         return operation.pending ? AlarmKeyText.working : AlarmKeyText.tryAgain
     }
 
@@ -194,8 +221,8 @@ extension AlarmSnapshot {
     }
 
     private var houseDetailLines: [String]? {
-        if operationFailed, let operation, AlarmAction(rawValue: operation.action)?.isArm == true,
-           let doors = house?.openDoorsLine {
+        if operationFailed, let operation, operation.sendUncertain != true,
+           AlarmAction(rawValue: operation.action)?.isArm == true, let doors = house?.openDoorsLine {
             return [alarmFailureWord(operation.action), doors]
         }
         return houseTriggerLine.map { [$0] }
