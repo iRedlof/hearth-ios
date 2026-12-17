@@ -60,15 +60,17 @@ enum CpPhoneLog {
     /// An intent run that ended with a command result (`CpWidgetOperation`).
     static func intent(_ name: String, surface: Surface, tapAt: Date, ringAt: Date?, result: CpBrainCommandResult?,
                        cancelled: Bool = Task.isCancelled) {
-        record(CpPhoneDiagnosticWords.intent(name, surface: surface, tapAt: tapAt, ringAt: ringAt, now: Date(),
-                                             result: result, cancelled: cancelled))
+        // Written at once: an intent may wake the app in the background, and the system may
+        // suspend it as soon as `perform` returns, before a queued write would run.
+        write(CpPhoneDiagnosticWords.intent(name, surface: surface, tapAt: tapAt, ringAt: ringAt, now: Date(),
+                                            result: result, cancelled: cancelled))
     }
 
     /// An intent with no command result of its own (a refresh, a confirm step, a thermostat key):
     /// `outcome` done unless `code` says why it did not run.
     static func intent(_ name: String, surface: Surface, tapAt: Date, outcome: String = "done", code: String? = nil) {
-        record(CpPhoneDiagnostic(t: Date(), kind: .intent, name: name, surface: surface.rawValue, outcome: outcome,
-                                 code: code, ms: CpPhoneDiagnosticWords.ms(from: tapAt, to: Date()), tapAt: tapAt))
+        write(CpPhoneDiagnostic(t: Date(), kind: .intent, name: name, surface: surface.rawValue, outcome: outcome,
+                                code: code, ms: CpPhoneDiagnosticWords.ms(from: tapAt, to: Date()), tapAt: tapAt))
     }
 
     /// Runs `body` and records it as an intent run: done, failed (the error's type) or cancelled.
