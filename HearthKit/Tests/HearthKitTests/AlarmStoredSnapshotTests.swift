@@ -25,7 +25,7 @@ final class AlarmStoredSnapshotTests: XCTestCase {
             expectedRevision: original.alarmRevision, entityID: config.lockId, action: "unlock", now: now))
         let pending = alarmStoredSnapshot(started, now: now)
         XCTAssertTrue(pending.commandPending)
-        XCTAssertEqual(pending.commandFeedback, "Unlocking door…")
+        XCTAssertEqual(pending.commandFeedback, "Unlocking entrance…")
         XCTAssertEqual(pending.stateWord, original.stateWord)
         XCTAssertEqual(pending.doorState, "Locked")
         XCTAssertEqual(pending.checkedAt, original.checkedAt)

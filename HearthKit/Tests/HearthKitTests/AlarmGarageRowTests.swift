@@ -245,7 +245,7 @@ struct AlarmGarageRowTests {
                       error: error, delivered: true)
     }
 
-    @Test("A failed command says why in the status line and keeps the button, until a newer reading")
+    @Test("A failed command says why in the status line until a newer reading; an unconfirmed one advises a re-read")
     func failedCommand() throws {
         let failed = Self.failedOperation()
         let garage = try #require(Self.stored(Self.context(operation: failed)).garage)
@@ -253,8 +253,9 @@ struct AlarmGarageRowTests {
         #expect(garage.action == .open)
         #expect(garage.actionRevision == "door-rev")
         #expect(garage.error == "Couldn't confirm · Refresh to check")
-        #expect(garage.commandNotice == "Didn't open · try again")
-        #expect(alarmGarageStatusLines(garage) == ["Didn't open · try again", "Didn't open"])
+        // Unconfirmed (it may have gone through): never "try again" (P1, #222 safety review C2).
+        #expect(garage.commandNotice == "Didn't open · refresh to check")
+        #expect(alarmGarageStatusLines(garage) == ["Didn't open · refresh to check", "Didn't open"])
 
         var context = Self.context(operation: failed)
         context = HaStoreSnapshot(config: context.config, scope: context.scope,
@@ -313,13 +314,14 @@ struct AlarmGarageRowTests {
         #expect(alarmGarageStatusLines(garage) == ["Didn't open · refresh to check", "Didn't open"])
     }
 
-    @Test("A retry in flight replaces the reason with the command's progress")
+    @Test("A retry in flight replaces the reason with the command's progress step")
     func retryInFlight() throws {
-        let retry = DoorOperation(entityID: Self.garageID, action: "open", startedAt: Self.commandEnded.addingTimeInterval(5))
+        // Progress transparency: a running Open names its step ("Opening garage…", then the short form).
+        let retry = DoorOperation(entityID: Self.garageID, action: "open", startedAt: Self.now.addingTimeInterval(-1))
         let garage = try #require(Self.stored(Self.context(operation: retry)).garage)
         #expect(garage.pending)
         #expect(garage.commandNotice == nil)
-        #expect(alarmGarageStatusLines(garage) == ["Opening…"])
+        #expect(alarmGarageStatusLines(garage) == ["Opening garage…", "Opening…"])
     }
 
     @Test("Another door's failed command leaves the garage row alone")

@@ -11,14 +11,45 @@ public struct DoorOperation: Codable, Sendable, Equatable {
     public var error: String?
     public var delivered: Bool
     public var actionRevision: String?
+    /// A widget step's held ending (progress transparency): "Didn't open" or no answer, kept in
+    /// place until HA reports the door changed after it (`heldSince`), a deliberate Check again
+    /// (`recheckAt`), or a new command. Nil: confirmed, or an older non-step ending (`error`).
+    public var outcome: WidgetHeldOutcome?
+    /// HA's own last_changed for the door when the step ended (HA clock against HA clock).
+    public var heldSince: Date?
+    /// Check again was tapped: the next reading after it ends the hold.
+    public var recheckAt: Date?
+    /// A second tap arrived while this command ran; it sent nothing ("Still moving · wait").
+    public var duplicateTapAt: Date?
+    /// A Close that ended as no answer: its safety follow-up waits for a known state until then
+    /// (`garageCloseFollowUp`), and is marked done once it has run.
+    public var followUpUntil: Date?
+    public var followUpDone: Bool?
+    /// When the store let the step send its one command (`claimGarageStepDispatch`); nil: never
+    /// sent. Only readings taken after it may decide how the step ends.
+    public var dispatchedAt: Date?
+    /// The send's delivery is unknown (a timeout, a lost connection, a 5xx): it ends as no answer.
+    public var sendUncertain: Bool?
+    /// A Close that definitely didn't close: Safety alerts' notification is owed, posted once by
+    /// whichever path takes it first (`takeGarageCloseAlert`).
+    public var closeAlertDue: Bool?
+    public var closeAlertDone: Bool?
+    /// The id of the operation this one replaced, when it still owed its "Garage didn't close":
+    /// carried over, so a tap just after it ended cannot drop the alert (N4), and the owing Close's
+    /// own scheduled notice is the one cancelled with it, never this one's (R2).
+    public var carriedCloseAlertFrom: String?
     public var pending: Bool { endedAt == nil }
 
     public init(id: String = UUID().uuidString, entityID: String, action: String, startedAt: Date,
-                endedAt: Date? = nil, error: String? = nil, delivered: Bool = false, actionRevision: String? = nil) {
+                endedAt: Date? = nil, error: String? = nil, delivered: Bool = false, actionRevision: String? = nil,
+                outcome: WidgetHeldOutcome? = nil, heldSince: Date? = nil) {
         self.id = id; self.entityID = entityID; self.action = action; self.startedAt = startedAt
         self.endedAt = endedAt; self.error = error; self.delivered = delivered
-        self.actionRevision = actionRevision
+        self.actionRevision = actionRevision; self.outcome = outcome; self.heldSince = heldSince
     }
+
+    /// The widget step this command draws (garage Open / Close); nil for Stop and the lock.
+    public var stepAction: WidgetProgressAction? { WidgetProgressAction(garage: action) }
 }
 
 public struct DoorCommand: Sendable, Equatable {
@@ -40,7 +71,7 @@ public func doorCommandObservation(_ reading: HaStateReading, entityID: String,
     validatedDoorObservation(reading, entityID: entityID, now: now, allowUnknownGarageState: false)
 }
 
-private func validatedDoorObservation(_ reading: HaStateReading, entityID: String, now: Date,
+func validatedDoorObservation(_ reading: HaStateReading, entityID: String, now: Date,
                                       allowUnknownGarageState: Bool) -> Door? {
     let age = now.timeIntervalSince(reading.checkedAt)
     guard age.isFinite, age >= 0, age <= 15 * 60,
@@ -52,7 +83,7 @@ private func validatedDoorObservation(_ reading: HaStateReading, entityID: Strin
     return door
 }
 
-private func doorTarget(entityID: String, action: String) -> DoorCommand? {
+func doorTarget(entityID: String, action: String) -> DoorCommand? {
     guard let action = DoorAction(rawValue: action), let kind = doorKindForID(entityID),
           (kind == .garage && action != .lock) || (kind == .lock && action == .lock) else { return nil }
     return DoorCommand(domain: action.service.domain, service: action.service.service,
@@ -64,7 +95,7 @@ public func doorCommand(_ reading: HaStateReading, entityID: String, action: Str
     validatedDoorCommand(reading, entityID: entityID, action: action, now: now, ownedStopTakeover: false)
 }
 
-private func validatedDoorCommand(_ reading: HaStateReading, entityID: String, action: String,
+func validatedDoorCommand(_ reading: HaStateReading, entityID: String, action: String,
                                   now: Date, ownedStopTakeover: Bool) -> DoorCommand? {
     guard let command = doorTarget(entityID: entityID, action: action),
           let door = validatedDoorObservation(reading, entityID: entityID, now: now,

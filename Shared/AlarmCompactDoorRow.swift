@@ -14,6 +14,10 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
     let fill: Color
     let layout: AlarmDoorRowsLayout
     let accessibilityText: String
+    /// A step's line in place of the status (progress transparency): its forms, fitted whole.
+    var stepLine: WidgetLineForms? = nil
+    /// The garage's travel bar along the row's bottom edge while its step runs.
+    var travel: ClosedRange<Date>? = nil
     @ViewBuilder let trailing: () -> Trailing
 
     private typealias Metrics = AlarmDoorRowsMetrics
@@ -38,12 +42,34 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
         .frame(maxWidth: .infinity)
         .frame(height: layout.rowHeight)
         .background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
+        .overlay(alignment: .bottom) {
+            // Flush on the row's bottom edge, under the status's descenders, clipped to its corners.
+            if let travel {
+                WidgetTravelBar(range: travel, tint: ink)
+                    .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityText)
     }
 
-    /// "Shut · since 9:50 AM" where it fits, else "Shut".
-    private var status: some View {
+    /// "Shut · since 9:50 AM" where it fits, else "Shut"; a step's line fitted whole.
+    @ViewBuilder private var status: some View {
+        if let stepLine {
+            // The status's own width, read in place: the line is fitted to it in code.
+            GeometryReader { geometry in
+                WidgetFormsText(forms: stepLine, width: geometry.size.width, pointSize: layout.statusSize)
+                    .foregroundStyle(statusColor)
+                    .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
+            }
+            .frame(height: layout.statusSize * AlarmDoorRowsMetrics.lineHeightFactor)
+        } else {
+            plainStatus
+        }
+    }
+
+    private var plainStatus: some View {
         ViewThatFits(in: .horizontal) {
             ForEach(statusLines, id: \.self) { line in
                 TightEllipsis.text(line, pointSize: layout.statusSize)
@@ -60,17 +86,30 @@ struct AlarmCompactDoorLabel: View {
     let ink: Color
     let fill: Color
     let layout: AlarmDoorRowsLayout
+    /// The key's command runs: its moving ring before the word ("Locking…", "Stop").
+    var ring: ClosedRange<Date>? = nil
 
     private typealias Metrics = AlarmDoorRowsMetrics
 
     var body: some View {
-        TightEllipsis.text(text, pointSize: layout.buttonTextSize)
-            .font(HearthFont.groupLabel.font(fixedSize: layout.buttonTextSize).weight(PanelMetrics.keyLabelWeight))
-            .lineLimit(1).foregroundStyle(ink)
+        HStack(spacing: Self.ringGap) {
+            if let ring { WidgetProgressRing(range: ring, ink: ink, size: layout.buttonTextSize) }
+            word(text)
+        }
+            .foregroundStyle(ink)
             .padding(.horizontal, Metrics.buttonHorizontalPadding)
             .frame(minWidth: layout.buttonMinimumWidth)
             .frame(height: layout.buttonHeight)
             .background(fill, in: RoundedRectangle(cornerRadius: Metrics.buttonCornerRadius))
             .fixedSize(horizontal: true, vertical: false)
     }
+
+    private func word(_ text: String) -> some View {
+        TightEllipsis.text(widgetKeepPhrases(text), pointSize: layout.buttonTextSize)
+            .font(HearthFont.groupLabel.font(fixedSize: layout.buttonTextSize).weight(PanelMetrics.keyLabelWeight))
+            .lineLimit(1)
+            .accessibilityLabel(text)
+    }
+
+    private static let ringGap: CGFloat = 5
 }

@@ -7,16 +7,60 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
     public var action: String
     public var startedAt: Date
     public var error: String?
+    /// A lock step's held ending (`WidgetHeldOutcome`), when, and HA's own last_changed for the
+    /// lock then: the held line stands until HA reports the lock changed after it, a deliberate
+    /// Check again (`recheckAt`), or a new command.
+    public var outcome: WidgetHeldOutcome?
+    public var endedAt: Date?
+    public var heldSince: Date?
+    public var recheckAt: Date?
+    /// The store accepted this Unlock as the door's own gated retry of a failed Unlock that left
+    /// it jammed, within `unlockRetryWindow`.
+    public var jammedRetry: Bool?
+    /// The jammed Unlock retry may send until then (the failure's end + `unlockRetryWindow`),
+    /// checked again at send time by the dispatch claim.
+    public var jammedRetryUntil: Date?
+    /// When the store let the step send its one command; nil: never sent.
+    public var dispatchedAt: Date?
+    /// The send's delivery is unknown (a timeout, a lost connection, a 5xx): no Safety retry.
+    public var sendUncertain: Bool?
+    /// Safety alerts' background Lock retry (F-59) is running for this held step: the card reads
+    /// "Still locking" and refuses taps until it ends.
+    public var retrying: Bool?
+    /// The Safety retry's last sign of life (its start, each attempt, each claimed send): it holds
+    /// the card at most `widgetSafetyRetryStaleAfter` after it, unless it ends itself first.
+    public var retryAliveAt: Date?
+    /// Its dispatch deadline stopped it before it was sent (F-62): "Arm wasn't sent · Check again".
+    public var notSent: Bool?
+    /// A Lock whose send's delivery was unknown and that no read after it answered: its "Can't
+    /// confirm" notice waits until then (`lockConfirmFollowUp`); done once a reading decided it.
+    public var confirmFollowUpUntil: Date?
+    public var confirmFollowUpDone: Bool?
     public var pending: Bool { error == nil }
     public init(entityID: String, action: String, startedAt: Date, id: String = UUID().uuidString,
                 error: String? = nil) {
         self.id = id; self.entityID = entityID; self.action = action
         self.startedAt = startedAt; self.error = error
     }
+
+    /// The widget step this command draws (the front door's Lock / Unlock); nil for the alarm's.
+    public var stepAction: WidgetProgressAction? { WidgetProgressAction(lock: action) }
+
+    /// A failed Unlock's Try again is still open at `now` (`unlockRetryWindow`).
+    public func unlockRetryOpen(now: Date) -> Bool {
+        guard stepAction == .unlock, let endedAt else { return false }
+        let age = now.timeIntervalSince(endedAt)
+        return age >= 0 && age <= unlockRetryWindow
+    }
 }
 
-public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: AlarmOperation?) -> AlarmSnapshot {
+public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: AlarmOperation?,
+                                   lockReading: HaStateReading? = nil, now: Date = .now) -> AlarmSnapshot {
     guard let operation, operation.entityID == snapshot.entityID || operation.entityID == snapshot.lockID else { return snapshot }
+    if let step = operation.stepAction, operation.entityID == snapshot.lockID,
+       operation.pending || operation.outcome != nil {
+        return alarmApplyingLockStep(snapshot, operation, step: step, reading: lockReading, now: now)
+    }
     var result = snapshot
     result.operation = operation
     result.commandPending = operation.pending
@@ -32,9 +76,91 @@ public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: Alarm
         }
         result.actions = []
         result.doorAction = nil
+    } else if operation.notSent == true {
+        // Never sent (its dispatch deadline): Check again, then the normal keys return.
+        result.commandFeedback = operation.error ?? alarmNotSentTitle(operation.action)
+    } else if operation.sendUncertain == true {
+        // Its send's delivery is unknown: it may have gone through; Check again, never Try again.
+        result.commandFeedback = alarmNoAnswer
     } else {
         result.commandFeedback = alarmFailureWord(operation.action)
     }
+    return result
+}
+
+/// The front door's Lock / Unlock step on the card: working (the ring and the line), or held in
+/// place (roadmap "Lock failure copy"). A held line stands until HA reports the lock changed after
+/// it, or a reading after a deliberate Check again; then HA's state decides (`lockHeldDecision`).
+private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: AlarmOperation,
+                                   step: WidgetProgressAction, reading: HaStateReading?, now: Date) -> AlarmSnapshot {
+    var result = snapshot
+    result.operation = operation
+    if operation.pending {
+        let progress = WidgetProgress(action: step, startedAt: operation.startedAt, name: snapshot.doorName)
+        if progress.phase(now: now) == .working {
+            let drawn = progress.drawnTime(now: now)
+            result.commandPending = true
+            result.commandFeedback = progress.line(now: drawn).text(now: drawn)
+            result.lockProgress = progress
+            result.lockProgressDrawnAt = drawn
+            result.actions = []
+            result.doorAction = nil
+            return result
+        }
+    }
+    if alarmRetryActive(operation, now: now) {
+        // Safety alerts' Lock retry (F-59) runs: the card says so and refuses taps until it ends.
+        let line = WidgetHeldLine(forms: [WidgetProgressAction.lock.stillMovingTitle], key: .busy)
+        result.commandPending = false
+        result.commandError = line.forms[0]
+        result.commandFeedback = line.forms[0]
+        result.lockHeld = line
+        result.lockHeldOperation = operation.id
+        result.actions = []
+        result.doorAction = nil
+        return result
+    }
+    let observed = reading.flatMap { alarmObservation($0, entityID: operation.entityID) }
+    var outcome = operation.pending
+        ? lockWindowOutcome(step, reading: reading, entityID: operation.entityID, dispatchedAt: operation.dispatchedAt)
+        : operation.outcome ?? .noAnswer
+    var title = step
+    if !operation.pending, let reading, let observed, reading.checkedAt >= (operation.endedAt ?? .distantFuture),
+       operation.recheckAt.map({ reading.checkedAt >= $0 }) == true
+        || observed.lastChanged.map({ $0 > (operation.heldSince ?? operation.endedAt ?? .distantFuture) }) == true {
+        // Never sent: after the re-read (or a change from HA) the card's normal keys come back.
+        if outcome == .notSent {
+            var cleared = snapshot
+            cleared.operation = nil
+            return cleared
+        }
+        switch lockHeldDecision(sent: step, state: observed.state) {
+        case .clear:
+            var cleared = snapshot
+            cleared.operation = nil
+            return cleared
+        case .keep: break
+        case .held(let decided, let named): outcome = decided; title = named
+        }
+    }
+    let retryOpen = step == .lock || operation.unlockRetryOpen(now: now)
+    var line = widgetHeldLine(title, outcome, retryOpen: retryOpen)
+    let state = observed?.state
+    let jammedUnlock = step == .unlock && state == "jammed"
+    if line.key == .tryAgain {
+        // Try again re-sends the command that was sent, only while the lock can take it: a key
+        // never says Try again while it would do something different.
+        let allowed = jammedUnlock ? lockJammedUnlockRetryAllowed(operation, entityID: operation.entityID, now: now)
+            : lockActionFor(state)?.rawValue == operation.action
+        if !allowed { line = WidgetHeldLine(forms: [line.forms.last ?? step.failedTitle], key: .rowAction) }
+    }
+    result.commandPending = false
+    result.commandError = line.forms[0]
+    result.commandFeedback = line.forms[0]
+    result.lockHeld = line
+    result.lockHeldOperation = operation.id
+    result.lockRetry = line.key == .tryAgain ? operation.action : nil
+    result.lockRetryJammed = line.key == .tryAgain && jammedUnlock
     return result
 }
 
@@ -70,6 +196,16 @@ extension AlarmSnapshot {
     /// on it after a failure; nil for every other key, which keeps its own label.
     public func alarmKeyTitle(for action: String) -> String? {
         guard let operation, operation.action == action else { return nil }
+        if let lockProgress, operation.pending { return lockProgress.action.keyWord }
+        if let lockHeld, !operation.pending {
+            switch lockHeld.key {
+            case .checkAgain: return widgetCheckAgain
+            case .tryAgain: return widgetTryAgain
+            case .rowAction: return nil
+            case .busy: return lockHeld.forms.first
+            }
+        }
+        if !operation.pending, operation.sendUncertain == true || operation.notSent == true { return AlarmKeyText.checkAgain }
         return operation.pending ? AlarmKeyText.working : AlarmKeyText.tryAgain
     }
 
@@ -103,8 +239,8 @@ extension AlarmSnapshot {
     }
 
     private var houseDetailLines: [String]? {
-        if operationFailed, let operation, AlarmAction(rawValue: operation.action)?.isArm == true,
-           let doors = house?.openDoorsLine {
+        if operationFailed, let operation, operation.sendUncertain != true,
+           AlarmAction(rawValue: operation.action)?.isArm == true, let doors = house?.openDoorsLine {
             return [alarmFailureWord(operation.action), doors]
         }
         return houseTriggerLine.map { [$0] }

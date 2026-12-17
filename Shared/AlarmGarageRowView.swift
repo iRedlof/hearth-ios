@@ -13,6 +13,8 @@ struct AlarmGarageRowView: View {
     let scope: String
     let look: BeaconLook
     let layout: AlarmDoorRowsLayout
+    /// The row's width, for fitting its key's word.
+    var rowWidth: CGFloat = 0
 
     private var ink: Color { Color(argb: look.ink) }
     private var needsSignIn: Bool { garage.error.map(beaconNeedsSignIn) == true }
@@ -24,9 +26,17 @@ struct AlarmGarageRowView: View {
         AlarmCompactDoorRow(icon: icon, name: garage.title,
             statusLines: alarmGarageStatusLines(garage),
             statusColor: statusColor, ink: ink, fill: Color(argb: look.chipFaint), layout: layout,
-            accessibilityText: "\(garage.name), \(garage.stale ? "last known " : "")\(garage.state). \(garage.error ?? "")") {
+            accessibilityText: "\(garage.name), \(garage.stale ? "last known " : "")\(garage.state). \(garage.error ?? "")",
+            stepLine: stepLine, travel: garage.progress?.travel) {
             control
         }
+    }
+
+    /// The step's own line while it runs or is held (progress transparency); nil: the status.
+    private var stepLine: WidgetLineForms? {
+        if garage.duplicateTap == true || garage.held != nil { return WidgetLineForms(held: alarmGarageStatusLines(garage)) }
+        guard let progress = garage.progress else { return nil }
+        return WidgetLineForms(progress: progress, drawnAt: garage.progressDrawnAt ?? progress.startedAt)
     }
 
     private var icon: String {
@@ -38,7 +48,7 @@ struct AlarmGarageRowView: View {
     /// The lock row's rule: green when shut, red when open, plain ink while moving, unknown or last known.
     /// A command that didn't go through reads in amber, like the "Try again" key: it's what someone walks away from.
     private var statusColor: Color {
-        if garage.commandNotice != nil { return Color(argb: look.heat) }
+        if garage.commandNotice != nil || garage.held != nil { return Color(argb: look.heat) }
         if garage.stale || garage.error != nil || garage.moving { return ink.opacity(PanelMetrics.secondaryOpacity) }
         switch garage.open {
         case .some(false): return Color(argb: look.secure)
@@ -48,22 +58,37 @@ struct AlarmGarageRowView: View {
     }
 
     @ViewBuilder private var control: some View {
-        if let action = garage.action {
+        if let held = garage.held, held.key == .checkAgain {
+            if hasOrigin, let operation = garage.heldOperation {
+                // No answer: Check again re-reads only (never a send).
+                Button(intent: DoorCheckAgainIntent(scope: scope, operation: operation)) {
+                    label(checkAgainWord)
+                }.buttonStyle(.plain)
+                    .accessibilityLabel(rowKeyAccessibilityLabel(widgetCheckAgain, on: garage.name))
+            } else {
+                label(checkAgainWord)
+            }
+        } else if let progress = garage.progress, garage.action == nil {
+            // Its own step runs on a garage without Stop: the running word with the ring, inert.
+            label(progress.action.keyWord, ring: progress.ring)
+        } else if let action = garage.action {
             if hasOrigin, !DoorActionPolicy.requiresAuthentication(action) {
                 // Close secures the house: it runs in place.
                 Button(intent: DoorCloseIntent(scope: scope, revision: garage.actionRevision, id: garage.entityID)) {
-                    label(action.label)
+                    label(keyWord(action))
                 }.buttonStyle(.plain)
-                    .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: garage.name))
+                    .accessibilityLabel(rowKeyAccessibilityLabel(keyWord(action) == action.label ? action.label
+                                                                 : "\(widgetTryAgain), \(action.label)", on: garage.name))
             } else if hasOrigin {
                 // Open and Stop ask for the iPhone's authentication first.
                 Button(intent: DoorActionIntent(scope: scope, revision: garage.actionRevision, id: garage.entityID,
                     action: action, replacingOperation: action == .stop ? garage.replacingOperation : "")) {
-                    label(action.label)
+                    label(keyWord(action), ring: action == .stop ? garage.progress?.ring : nil)
                 }.buttonStyle(.plain)
-                    .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: garage.name))
+                    .accessibilityLabel(rowKeyAccessibilityLabel(keyWord(action) == action.label ? action.label
+                                                                 : "\(widgetTryAgain), \(action.label)", on: garage.name))
             } else {
-                label(action.label)
+                label(keyWord(action), ring: action == .stop ? garage.progress?.ring : nil)
             }
         } else if needsSignIn || needsSettings {
             Button(intent: HaSetupIntent(reconnect: needsSignIn, kind: "com.rohit.hearth.alarm")) {
@@ -73,9 +98,21 @@ struct AlarmGarageRowView: View {
     }
 
     /// After a command that didn't go through, the retry key takes the same amber as the "Try again" key.
-    private func label(_ text: String) -> some View {
-        let retry = garage.commandNotice != nil && garage.action != nil
+    private func label(_ text: String, ring: ClosedRange<Date>? = nil) -> some View {
+        let retry = (garage.commandNotice != nil || garage.held != nil) && (garage.action != nil || garage.held?.key == .checkAgain)
         return AlarmCompactDoorLabel(text: text, ink: retry ? Color(argb: look.heat) : ink,
-                                     fill: Color(argb: look.chip), layout: layout)
+                                     fill: Color(argb: look.chip), layout: layout, ring: ring)
+    }
+
+    /// "Check again", or "Check" where the whole phrase would leave the row's shortest line no room.
+    private var checkAgainWord: String {
+        alarmDoorKeyWord(widgetCheckAgain, short: widgetCheckShort, rowWidth: rowWidth, layout: layout,
+                         shortestStatus: alarmGarageStatusLines(garage).last ?? "")
+    }
+
+    /// A held "Didn't open"'s key reads Try again: the same Open, exactly once (the row's action
+    /// still equals it, or the held line would have given the key back).
+    private func keyWord(_ action: DoorAction) -> String {
+        garage.held?.key == .tryAgain ? widgetTryAgain : action.label
     }
 }

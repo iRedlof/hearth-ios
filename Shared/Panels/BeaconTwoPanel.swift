@@ -28,6 +28,7 @@ struct BeaconTwoPanel<Rail: View, Surface: View>: View {
             let compact = geometry.size.height < PanelLayout.compactHeight
             HStack(alignment: .top, spacing: 0) {
                 rail(compact)
+                    .environment(\.widgetRailWidth, railWidth)
                     .frame(width: railWidth, height: geometry.size.height, alignment: .topLeading)
                 surface(compact)
                     .frame(width: geometry.size.width - railWidth, height: geometry.size.height, alignment: .topLeading)
@@ -36,5 +37,15 @@ struct BeaconTwoPanel<Rail: View, Surface: View>: View {
             .background(CardSurfaceView(beaconLook(cardStyle).body))
             .clipped()
         }
+    }
+}
+
+/// The rail's width, for a line fitted to it in code (a step's line, `WidgetFormsText`).
+private struct WidgetRailWidthKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+
+extension EnvironmentValues {
+    var widgetRailWidth: CGFloat {
+        get { self[WidgetRailWidthKey.self] }
+        set { self[WidgetRailWidthKey.self] = newValue }
     }
 }

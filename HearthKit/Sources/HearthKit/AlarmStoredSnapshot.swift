@@ -26,8 +26,11 @@ public func alarmStoredSnapshot(_ context: HaStoreSnapshot, now: Date = .now,
     snapshot.haConnected = context.config?.carReady == true
     snapshot.requestScope = context.scope
     snapshot.alarmRevision = context.alarmRevision
-    return alarmApplyingDoorOperation(alarmApplyingOperation(snapshot, context.alarmOperation),
-        context.doorOperation, actionRevision: context.doorActionRevision)
+    let lockReading = context.config.flatMap { $0.hasLock ? context.readings[$0.lockId] : nil }
+    let garageReading = context.config.flatMap(garageSelectedID).flatMap { context.readings[$0] }
+    return alarmApplyingDoorOperation(
+        alarmApplyingOperation(snapshot, context.alarmOperation, lockReading: lockReading, now: now),
+        context.doorOperation, actionRevision: context.doorActionRevision, reading: garageReading, now: now)
 }
 
 /// Readings can change without a command revision changing; always rebuild at the display sink.

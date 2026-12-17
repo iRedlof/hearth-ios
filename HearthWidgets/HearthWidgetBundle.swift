@@ -415,10 +415,24 @@ struct AlarmProvider: TimelineProvider {
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<AlarmEntry>) -> Void) {
         nonisolated(unsafe) let completion = completion
+        StepTiming.mark("provider.start")
         Task {
             let entry = await Self.fetch()
+            #if DEBUG
+            if ParityCatalog.activeWidgetID(prefix: "alarm") != nil {
+                completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(Self.refreshInterval))))
+                return
+            }
+            #endif
+            // A running or held step's look changes as entries of this one timeline (progress
+            // transparency); the next read comes just after a pending step's deadline.
+            let progress = AlarmLiveSnapshot.progressEntries(after: entry.snap, now: entry.date)
+            let entries = progress.entries.map { AlarmEntry(date: $0.0, snap: $0.1) }
             let interval = entry.snap.garage?.pending == true ? Self.pendingGarageRefreshInterval : Self.refreshInterval
-            completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(interval))))
+            let next = progress.reloadAt ?? Date().addingTimeInterval(interval)
+            StepTiming.mark(entry.snap.lockProgress != nil || entry.snap.garage?.progress != nil
+                            ? "provider.done.step" : "provider.done")
+            completion(Timeline(entries: entries, policy: .after(next)))
         }
     }
     private static func fetch() async -> AlarmEntry {

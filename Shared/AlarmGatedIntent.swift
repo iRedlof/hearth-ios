@@ -16,16 +16,20 @@ struct AlarmGatedIntent: AppIntent {
     @Parameter(title: "Account scope") var scope: String
     @Parameter(title: "Alarm revision") var revision: String
     @Parameter(title: "Entity") var entityID: String
+    /// Try again on "Lock jammed" after this door's own failed Unlock: the store accepts it only
+    /// within the retry window, checked at send time (`lockJammedUnlockRetryAllowed`).
+    @Parameter(title: "Jammed retry", default: false) var jammedRetry: Bool
 
     init() {}
-    init(_ action: String, snapshot: AlarmSnapshot, entityID: String) {
+    init(_ action: String, snapshot: AlarmSnapshot, entityID: String, jammedRetry: Bool = false) {
         self.action = action; self.scope = snapshot.requestScope
-        self.revision = snapshot.alarmRevision; self.entityID = entityID
+        self.revision = snapshot.alarmRevision; self.entityID = entityID; self.jammedRetry = jammedRetry
     }
 
     func perform() async throws -> some IntentResult {
         guard ["disarm", "unlock"].contains(action) else { return .result() }
-        try await AlarmActionRuntime.perform(scope: scope, revision: revision, entityID: entityID, action: action)
+        try await AlarmActionRuntime.perform(scope: scope, revision: revision, entityID: entityID, action: action,
+                                             jammedRetry: jammedRetry && action == "unlock")
         return .result()
     }
 }

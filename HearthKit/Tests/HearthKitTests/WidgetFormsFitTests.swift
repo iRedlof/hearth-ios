@@ -1,0 +1,135 @@
+import CoreText
+import Foundation
+import Testing
+@testable import HearthKit
+
+/// Held and progress lines never cut, never split a kept phrase, never blank (roadmap "Key phrases
+/// never break", "Held lines are never dropped"), measured with the card's own font (Roboto Flex,
+/// through CoreText) at every medium widget width, both card text sizes, and Dynamic Type from the
+/// default to the largest accessibility size.
+@Suite("Step lines fit whole at every size")
+struct WidgetFormsFitTests {
+    /// Medium widget widths across the iPhones Hearth supports (SE to Pro Max), in points.
+    static let mediumWidths: [CGFloat] = [292, 322, 329, 338, 348, 360, 364, 379]
+    /// The card's text sizes: normal and Larger (`CardTextSize.larger`).
+    static let textScales: [CGFloat] = [1, 1.12]
+    /// Footnote at Large (13 pt) against xxxLarge (19) and AX5 (44): the rail line's Dynamic Type.
+    static let dynamicType: [CGFloat] = [1, 19.0 / 13, 44.0 / 13]
+    private static let tap = Date(timeIntervalSince1970: 1_000)
+
+    private static let fonts = FontCache()
+
+    private static func width(_ text: String, size: CGFloat, weight: CGFloat) -> CGFloat {
+        let font = fonts.font(size: size, weight: weight)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text,
+            attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font]))
+        return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)).rounded(.up) + 1
+    }
+
+    /// Every PR-1 line set: the garage's and the lock's held lines, and their working forms
+    /// (measured with the widest elapsed time a step shows, "0:59").
+    private static var heldSets: [[String]] {
+        var sets: [[String]] = [[garageStillMoving, "Still moving"]]
+        for action in WidgetProgressAction.allCases {
+            for outcome in WidgetHeldOutcome.allCases {
+                sets.append(widgetHeldLine(action, outcome).forms)
+                sets.append(widgetHeldLine(action, outcome, retryOpen: false).forms)
+            }
+        }
+        return sets
+    }
+    private static var workingSets: [[String]] {
+        WidgetProgressAction.allCases.flatMap { action in
+            [0, 4, 59].map { age in
+                let progress = WidgetProgress(action: action, startedAt: tap, name: "Front Door")
+                return widgetProgressForms(progress, now: tap.addingTimeInterval(age)).map { $0.text(now: tap.addingTimeInterval(age)) }
+            }
+        }
+    }
+
+    @Test("Candidates: each form on one line, then on two, before the next shorter form; kept phrases never split")
+    func candidateOrder() {
+        let candidates = widgetFormCandidates(["No answer from the lock · Check again", "No answer from the lock", "No answer"], wrapLines: 2)
+        #expect(candidates.first?.lines == ["No\u{00A0}answer from the lock · Check\u{00A0}again"])
+        #expect(candidates[1].form == 0 && candidates[1].lines.count == 2 && candidates[1].scale == 1)
+        #expect(candidates[2].form == 1 && candidates[2].lines.count == 1)
+        // Every size is tried in full before the next smaller one.
+        #expect(zip(candidates, candidates.dropFirst()).allSatisfy { $0.scale >= $1.scale })
+        for candidate in candidates where candidate.lines.count == 2 {
+            for phrase in widgetKeptPhrases {
+                let words = phrase.split(separator: " ")
+                #expect(!(candidate.lines[0].hasSuffix(String(words[0])) && candidate.lines[1].hasPrefix(String(words[1]))))
+            }
+            #expect(!candidate.lines[1].hasPrefix("·"))
+        }
+        // "No answer" has only a no-break space: never two lines.
+        #expect(widgetBalancedSplit(widgetKeepPhrases("No answer")) == nil)
+        #expect(candidates.allSatisfy { !$0.lines.joined().isEmpty })
+    }
+
+    @Test("Garage and lock rows: some whole form fits the status at every width and text size, beside its key")
+    func doorRowsFit() {
+        for width in Self.mediumWidths {
+            let panel = beaconSplit(width: width).panel
+            for scale in Self.textScales {
+                let status = AlarmDoorRowsMetrics.statusSize * scale, key = AlarmDoorRowsMetrics.buttonTextSize * scale
+                for forms in Self.heldSets + Self.workingSets {
+                    let fits = [widgetCheckAgain, widgetCheckShort, widgetTryAgain, "Stop", "Locking…", "Unlocking…"].contains { word in
+                        let keyWidth = max(AlarmDoorRowsMetrics.buttonMinimumWidth * scale,
+                                           Self.width(word, size: key, weight: 0.23) + key + 5 + 2 * AlarmDoorRowsMetrics.buttonHorizontalPadding)
+                        let room = panel - 2 * AlarmDoorRowsMetrics.rowHorizontalPadding - AlarmDoorRowsMetrics.contentSpacing - keyWidth
+                        return widgetFirstFitting(widgetFormCandidates(forms, wrapLines: 1), width: room) {
+                            Self.width($0, size: status * $1, weight: 0.3)
+                        } != nil
+                    }
+                    #expect(fits, "\(forms.last ?? "") at \(width) pt, text \(scale)")
+                }
+            }
+        }
+    }
+
+    @Test("The rail's step line: whole on one or two lines; at accessibility sizes the shortest form shrinks whole")
+    func railFits() {
+        for width in Self.mediumWidths {
+            let room = beaconSplit(width: width).rail - 2 * 13
+            for scale in Self.textScales {
+                for dynamic in Self.dynamicType {
+                    let size = 12 * scale * dynamic
+                    for forms in Self.heldSets + Self.workingSets {
+                        let candidates = widgetFormCandidates(forms, wrapLines: 2)
+                        let measure: (String, Double) -> CGFloat = { Self.width($0, size: size * $1, weight: 0.3) }
+                        if dynamic == 1 {
+                            #expect(widgetFirstFitting(candidates, width: room, measure: measure) != nil,
+                                    "\(forms.first ?? "") at \(width) pt, text \(scale)")
+                        }
+                        // Never cut: the last whole form fits at the floor the view shrinks it to.
+                        let shortest = widgetKeepPhrases(forms.last ?? "")
+                        #expect(!shortest.isEmpty)
+                        #expect(measure(shortest, widgetFormScales.last! * 0.25) <= room,
+                                "\(shortest) at \(width) pt, text \(scale), dynamic \(dynamic)")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Roboto Flex at a size and weight, made once (a sweep measures thousands of lines in a few fonts).
+private final class FontCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fonts: [String: CTFont] = [:]
+
+    func font(size: CGFloat, weight: CGFloat) -> CTFont {
+        lock.withLock {
+            let key = "\(size)-\(weight)"
+            if let font = fonts[key] { return font }
+            HearthFontRegistration.registerIfNeeded()
+            let traits = [kCTFontWeightTrait: weight] as CFDictionary
+            let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: "Roboto Flex",
+                                                                   kCTFontTraitsAttribute: traits] as CFDictionary)
+            let font = CTFontCreateWithFontDescriptor(descriptor, size, nil)
+            fonts[key] = font
+            return font
+        }
+    }
+}

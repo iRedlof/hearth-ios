@@ -164,6 +164,10 @@ struct ParityWidgetSelection: Sendable {
     // MARK: Alarm
     private static func alarm() -> [(String, AnyView)] {
         AlarmParityInputs.states.map { ("alarm-" + $0, AnyView(AlarmBeaconView(AlarmParityInputs.snapshot($0)))) }
+            // The garage's and the front door's steps (progress transparency).
+            + ProgressParityInputs.states.map {
+                ("alarm-progress-" + $0, AnyView(AlarmBeaconView(ProgressParityInputs.snapshot($0))))
+            }
     }
 
     // MARK: Thermostat

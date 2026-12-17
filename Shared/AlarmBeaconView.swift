@@ -32,6 +32,10 @@ public struct AlarmBeaconView: View {
     }
 
     public var body: some View {
+        #if DEBUG
+        // Tap → ring timing (StepTiming): the moment the widget draws a running step.
+        let _ = (snap.lockProgress ?? snap.garage?.progress).map { StepTiming.mark("draw.step", "") ; return $0 }
+        #endif
         // Both halves pinned to the widget's height (`BeaconTwoPanel`), so a tall rail or body
         // gives way inside its own half instead of growing the card.
         BeaconTwoPanel { rail } surface: { surface }
@@ -53,8 +57,18 @@ public struct AlarmBeaconView: View {
                            detailEmphasized: snap.operationFailed,
                            detailTrailing: snap.railDetailTrailing, detailHighlight: snap.railDetailHighlight,
                            house: snap.house.flatMap { $0.rows.isEmpty ? nil : $0 },
-                           fillARGB: snap.tone.fillARGB, inkARGB: snap.tone.inkARGB)
+                           fillARGB: snap.tone.fillARGB, inkARGB: snap.tone.inkARGB,
+                           stepLine: lockStepLine)
         }
+    }
+
+    /// The front door's own step on the rail (progress transparency): its working line, or its
+    /// held line, fitted whole (never cut, never dropped).
+    private var lockStepLine: WidgetLineForms? {
+        if let progress = snap.lockProgress {
+            return WidgetLineForms(progress: progress, drawnAt: snap.lockProgressDrawnAt ?? progress.startedAt)
+        }
+        return snap.lockHeld.map { WidgetLineForms(held: $0.forms) }
     }
 
     /// A state longer than this ("Alarm triggered") is set in the smaller size.
@@ -118,9 +132,10 @@ public struct AlarmBeaconView: View {
                     statusLines: snap.doorCompactStatusLines,
                     statusColor: doorStatusColor, ink: surfaceInk, fill: Color(argb: look.chipFaint),
                     layout: layout, accessibilityText: doorAccessibilityText) {
-                    doorControl(.compact(layout))
+                    doorControl(.compact(layout, width: geometry.size.width))
                 }
-                AlarmGarageRowView(garage: garage, scope: snap.requestScope, look: look, layout: layout)
+                AlarmGarageRowView(garage: garage, scope: snap.requestScope, look: look, layout: layout,
+                                   rowWidth: geometry.size.width)
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
@@ -163,12 +178,17 @@ public struct AlarmBeaconView: View {
     /// The size of the front door's key: the single row's (narrow when it is short of width) or a compact row's.
     private enum DoorKeySize {
         case single(narrow: Bool)
-        case compact(AlarmDoorRowsLayout)
+        case compact(AlarmDoorRowsLayout, width: CGFloat)
     }
 
     /// The front door's trailing control, in the single row's size or a compact row's.
     @ViewBuilder private func doorControl(_ size: DoorKeySize) -> some View {
-        if let action = snap.doorAction, !snap.commandPending {
+        if let progress = snap.lockProgress {
+            // Its own step runs: the running word with the ring, not a control.
+            doorLabel(progress.action.keyWord, size: size, ring: progress.ring)
+        } else if let held = snap.lockHeld, held.key != .rowAction {
+            heldDoorKey(held, size: size)
+        } else if let action = snap.doorAction, !snap.commandPending {
             doorButton(action, size: size)
         } else if let sent = pendingDoorCommand, let title = snap.alarmKeyTitle(for: sent.rawValue) {
             doorLabel(title, size: size)          // the pressed key: "Working…", whatever the lock reports meanwhile
@@ -186,6 +206,44 @@ public struct AlarmBeaconView: View {
         }
     }
 
+    /// A held lock line's key: Check again re-reads only; Try again re-sends the command that was
+    /// sent, exactly once, Unlock through the device-authentication gate (its jammed retry too).
+    @ViewBuilder private func heldDoorKey(_ held: WidgetHeldLine, size: DoorKeySize) -> some View {
+        if held.key == .busy {
+            // Safety alerts' Lock retry runs: the key says so and is not a control.
+            doorLabel(held.forms.first ?? WidgetProgressAction.lock.stillMovingTitle, size: size)
+        } else if !hasOrigin {
+            // Fixtures: the same key, inert.
+            doorLabel(held.key == .checkAgain ? checkAgainWord(size) : widgetTryAgain, size: size, tint: attention)
+        } else if held.key == .checkAgain, let operation = snap.lockHeldOperation {
+            Button(intent: LockCheckAgainIntent(scope: snap.requestScope, operation: operation)) {
+                doorLabel(checkAgainWord(size), size: size, tint: attention)
+            }.buttonStyle(.plain)
+                .accessibilityLabel(rowKeyAccessibilityLabel(widgetCheckAgain, on: snap.doorName))
+        } else if snap.lockRetry == LockAction.unlock.rawValue {
+            Button(intent: AlarmGatedIntent(LockAction.unlock.rawValue, snapshot: snap, entityID: snap.lockID,
+                                            jammedRetry: snap.lockRetryJammed == true)) {
+                doorLabel(widgetTryAgain, size: size, tint: attention)
+            }.buttonStyle(.plain)
+                .accessibilityLabel(rowKeyAccessibilityLabel("\(widgetTryAgain), \(LockAction.unlock.label)", on: snap.doorName))
+        } else if snap.lockRetry == LockAction.lock.rawValue {
+            Button(intent: AlarmControlIntent(LockAction.lock.rawValue, snapshot: snap, entityID: snap.lockID)) {
+                doorLabel(widgetTryAgain, size: size, tint: attention)
+            }.buttonStyle(.plain)
+                .accessibilityLabel(rowKeyAccessibilityLabel("\(widgetTryAgain), \(LockAction.lock.label)", on: snap.doorName))
+        }
+    }
+
+    /// "Check again", or "Check" where the whole phrase can't fit beside the row's line.
+    private func checkAgainWord(_ size: DoorKeySize) -> String {
+        switch size {
+        case .single(let narrow): narrow ? widgetCheckShort : widgetCheckAgain
+        case .compact(let layout, let width):
+            alarmDoorKeyWord(widgetCheckAgain, short: widgetCheckShort, rowWidth: width, layout: layout,
+                             shortestStatus: snap.doorCompactStatusLines.last ?? "")
+        }
+    }
+
     /// The lock command actually sent, while it runs.
     private var pendingDoorCommand: LockAction? {
         guard snap.commandPending, let operation = snap.operation else { return nil }
@@ -196,18 +254,24 @@ public struct AlarmBeaconView: View {
         snap.doorError.map(beaconNeedsSignIn) == true && needsRecovery && snap.needsSignIn
     }
 
-    @ViewBuilder private func doorLabel(_ text: String, size: DoorKeySize, tint: Color? = nil) -> some View {
+    @ViewBuilder private func doorLabel(_ text: String, size: DoorKeySize, tint: Color? = nil,
+                                        ring: ClosedRange<Date>? = nil) -> some View {
         switch size {
-        case .compact(let layout):
-            AlarmCompactDoorLabel(text: text, ink: tint ?? surfaceInk, fill: Color(argb: look.chip), layout: layout)
+        case .compact(let layout, _):
+            AlarmCompactDoorLabel(text: text, ink: tint ?? surfaceInk, fill: Color(argb: look.chip), layout: layout,
+                                  ring: ring)
         case .single(let narrow):
             // As wide as "Unlock" at least, so the key keeps its size between Lock and Unlock. Short
             // of width it narrows (less padding, the label one size down) rather than cut its label.
             let labelScale = narrow ? textScale * AlarmDoorRowFitMetrics.narrowKeyLabelScale : textScale
             let padding = narrow ? AlarmDoorRowFitMetrics.narrowKeyPadding : AlarmDoorRowsMetrics.buttonHorizontalPadding
-            ZStack {
-                Text(LockAction.unlock.label).hidden()
-                TightEllipsis.text(text, pointSize: HearthFont.groupLabel.pointSize(scale: labelScale))
+            HStack(spacing: Self.ringGap) {
+                if let ring { WidgetProgressRing(range: ring, ink: tint ?? surfaceInk) }
+                ZStack {
+                    Text(LockAction.unlock.label).hidden()
+                    TightEllipsis.text(widgetKeepPhrases(text), pointSize: HearthFont.groupLabel.pointSize(scale: labelScale))
+                        .accessibilityLabel(text)
+                }
             }
             .font(HearthFont.groupLabel.font(scale: labelScale).weight(PanelMetrics.keyLabelWeight)).lineLimit(1)
                 .foregroundStyle(tint ?? surfaceInk).padding(.horizontal, padding)
@@ -254,6 +318,11 @@ public struct AlarmBeaconView: View {
                     // While an action runs the other keys dim; the pressed one stays bright ("Working…").
                     let pressed = snap.alarmKeyTitle(for: action.rawValue) != nil
                     actionLabel(action).opacity(snap.commandPending && !pressed ? PanelMetrics.keyPendingOpacity : 1)
+                } else if snap.operation?.sendUncertain == true || snap.operation?.notSent == true,
+                          snap.operation?.action == action.rawValue {
+                    // Its send's delivery is unknown: Check again re-reads only, never a second send.
+                    Button(intent: WidgetRefreshIntent(Self.kind)) { actionLabel(action) }
+                        .buttonStyle(.plain)
                 } else if action.needsConfirm {
                     Button(intent: AlarmGatedIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) { actionLabel(action) }
                         .buttonStyle(.plain)
@@ -280,6 +349,7 @@ public struct AlarmBeaconView: View {
     }
 
     private static let doorButtonHeight: CGFloat = 32
+    private static let ringGap: CGFloat = 5
 
     private func armIcon(_ action: AlarmAction) -> String {
         switch action {

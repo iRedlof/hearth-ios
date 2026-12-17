@@ -337,7 +337,10 @@ final class HearthAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification)
         async -> UNNotificationPresentationOptions {
-        Self.isBrainAlert(notification) ? [.banner, .list, .sound] : []
+        // Brain alerts, and Safety alerts (the garage's and the lock's "didn't" / "Can't confirm"),
+        // show with Hearth in the foreground too.
+        Self.isBrainAlert(notification) || houseSafetyAlertPresentsInForeground(notification.request.identifier)
+            ? [.banner, .list, .sound] : []
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,

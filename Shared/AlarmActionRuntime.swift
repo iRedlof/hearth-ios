@@ -1,8 +1,11 @@
 import Foundation
+import os
 import WidgetKit
 import HearthKit
 
 enum AlarmActionRuntime {
+    static let logger = Logger(subsystem: "com.rohit.hearth", category: "AlarmAction")
+
     private static func notify() async {
         WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.alarm")
         await MainActor.run { RefreshSignal.shared.bump() }
@@ -13,9 +16,17 @@ enum AlarmActionRuntime {
         revision: String,
         entityID: String,
         action: String,
+        jammedRetry: Bool = false,
         injectedRecord: (@Sendable (ActionHistoryRecord) -> Void)? = nil
     ) async throws {
+        let clock = WidgetDispatchClock()
         guard !scope.isEmpty, !revision.isEmpty, !entityID.isEmpty, let store = HaConfigStore.store else { return }
+        // The front door's Lock / Unlock is a progress step of its own (returns at the send).
+        if LockAction(rawValue: action) != nil {
+            try await LockStepRuntime.perform(scope: scope, revision: revision, entityID: entityID, action: action,
+                                              jammedRetry: jammedRetry)
+            return
+        }
         _ = try store.expireAlarmOperation()
         guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
                 entityID: entityID, action: action), let config = started.config,
@@ -50,8 +61,29 @@ enum AlarmActionRuntime {
                 send: { command in
                     // Final origin check before this sole service call; never resolves a new selection.
                     guard isCurrent() else { throw HaError("Configuration changed · Refresh to check") }
-                    try await client.callService(domain: command.domain, service: command.service,
-                        entityId: command.entityID, isAuthorized: isCurrent)
+                    // The dispatch deadline (F-61), before connecting and again at the request's
+                    // dispatch boundary: a frozen extension never sends late. Its preflight read
+                    // has just ended (this runs right after it).
+                    let preflight = Date()
+                    guard clock.claimed(try store.claimLockStepDispatch(expectedScope: scope, operationID: operation.id,
+                            preflightEnded: preflight, monotonicAge: clock.monotonicAge),
+                            preflight: preflight, id: operation.id) == .claimed else {
+                        throw WidgetNotSent()   // "Arm wasn't sent · Check again" (F-62, N3)
+                    }
+                    // A timeout, a lost connection or a 5xx is delivery unknown, not a refusal:
+                    // it keeps reading, and neither Try again nor Safety alerts' retry follow it.
+                    try await widgetSendClassifying({
+                        do {
+                            try await client.callService(domain: command.domain, service: command.service,
+                                entityId: command.entityID, isAuthorized: { isCurrent() && clock.inTime(id: operation.id) })
+                        } catch where clock.expiredAtBoundary {
+                            throw WidgetNotSent()
+                        }
+                    }, unknown: {
+                        do { try store.markLockSendUncertain(expectedScope: scope, operationID: operation.id) } catch {
+                            Self.logger.error("alarm send mark failed: \(error.localizedDescription, privacy: .public)")
+                        }
+                    })
                 },
                 observe: { reading in
                     guard let accepted = try store.observeAlarmOperation(expectedScope: scope,
@@ -86,23 +118,22 @@ enum AlarmActionRuntime {
                 _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id,
                     error: "Update interrupted · Refresh to check")
                 await notify()
-            case .rejected:
-                // Safety monitoring: retry in background if enabled
-                if HouseFeaturesStore.safetyEnabled {
+            case .rejected, .unconfirmed:
+                // Safety monitoring: retry in background if enabled, never after a send whose
+                // delivery is unknown (it may have gone through).
+                let uncertain = HaConfigStore.context()?.alarmOperation.map { $0.id == operation.id && $0.sendUncertain == true } ?? false
+                if alarmSafetyRetryApplies(outcome, action: action, sendUncertain: uncertain,
+                                           enabled: HouseFeaturesStore.safetyEnabled) {
                     Task {
                         await safetyRetry(config: config, entityID: entityID, action: action, scope: scope, isCurrent: isCurrent)
                     }
                 }
-                throw HaError("Action no longer available · Refresh to check")
-            case .unconfirmed:
-                // Safety monitoring: retry in background if enabled
-                if HouseFeaturesStore.safetyEnabled {
-                    Task {
-                        await safetyRetry(config: config, entityID: entityID, action: action, scope: scope, isCurrent: isCurrent)
-                    }
-                }
-                throw HaError("Couldn't confirm · Refresh to check")
+                throw HaError(outcome == .rejected ? "Action no longer available · Refresh to check" : "Couldn't confirm · Refresh to check")
             }
+        } catch is WidgetNotSent {
+            // Its dispatch deadline stopped it before it was sent: "Arm wasn't sent · Check again".
+            _ = try store.finishAlarmNotSent(expectedScope: scope, operationID: operation.id)
+            await notify()
         } catch {
             let message = error is CancellationError ? "Update interrupted · Refresh to check" : friendlyError(error)
             _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id, error: message)
@@ -125,6 +156,8 @@ enum AlarmActionRuntime {
     ///   - isCurrent: Closure to check if the operation is still valid
     private static func safetyRetry(config: HaConfig, entityID: String, action: String,
                                    scope: String, isCurrent: @Sendable @escaping () -> Bool) async {
+        // F-63: never a disarm (nor an unlock) without the user's own authenticated tap.
+        guard AlarmAction(rawValue: action)?.isArm == true else { return }
         let client = HaClient(config)
         let executor = AlarmActionExecutor(
             config: config,
@@ -181,10 +214,17 @@ private struct AlarmActionExecutor: ActionExecutor {
     let entityID: String
     let action: String
     let isCurrent: @Sendable () -> Bool
+    /// A retry send whose delivery is unknown (timeout, lost connection, 5xx) ends the retries:
+    /// it may have gone through, so no second send follows it.
+    let deliveryUnknown = LockedFlag()
 
     func execute() async throws {
+        guard !deliveryUnknown.value else { return }
+        // Each retry attempt has its own dispatch window (N5).
+        let attempt = WidgetDispatchClock()
         // Execute and verify are combined in executeAlarmAction, so we just call it
-        // with a short retry count (1 attempt) and discard the result here.
+        // with a short retry count (1 attempt) and discard the result here (`try?`: the outcome is
+        // judged by verify(), and monitorWithRetry treats a thrown execute as "verify anyway").
         // The actual verification happens in verify().
         _ = try? await executeAlarmAction(
             entityID: entityID,
@@ -192,9 +232,12 @@ private struct AlarmActionExecutor: ActionExecutor {
             isCurrent: isCurrent,
             read: { try await readState() },
             send: { command in
-                guard isCurrent() else { throw HaError("Configuration changed") }
-                try await client.callService(domain: command.domain, service: command.service,
-                                           entityId: command.entityID, isAuthorized: isCurrent)
+                attempt.preflight(ended: .now)
+                guard isCurrent(), attempt.inTime(id: entityID) else { throw WidgetNotSent() }
+                try await widgetSendClassifying({
+                    try await client.callService(domain: command.domain, service: command.service,
+                        entityId: command.entityID, isAuthorized: { isCurrent() && attempt.inTime(id: entityID) })
+                }, unknown: { deliveryUnknown.set() })
             },
             wait: { try await Task.sleep(for: .seconds(2)) },
             confirmationAttempts: 1
