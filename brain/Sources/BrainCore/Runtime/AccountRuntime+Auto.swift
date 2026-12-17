@@ -95,7 +95,12 @@ extension AccountRuntime {
             }
             await act(step, run: run, started: started, on: identity, speedNote: speed.note)
         case .alert(let alert, let updated):
-            if await keepRun(started: started, { _ in updated }) { await autoAlert(alert, identity) }
+            guard await keepRun(started: started, { _ in updated }) else { return }
+            if alert == .driveNow, let told = auto.driveToldFor, told == identity.deadlineMs {
+                // QA-20: told with the accept a moment ago; one alert for one event.
+                return await log.info("Auto: Drive now for this hold went with the accept; not told again")
+            }
+            await autoAlert(alert, identity)
         case .done:
             run.armed = false
             if await keepRun(started: started, { [run] _ in run }) { await autoAlert(.done, identity) }
@@ -459,9 +464,25 @@ extension AccountRuntime {
             guard cpAlertAllowed(alert, prefs: settings.alerts.cpPrefs) else { return }
             return await pushAlert(alert, speedNote)
         }
+        if kind == .accept, case .finished = outcome, let hold = holdWithNoSnoozeLeft() {
+            // QA-20: with the pass spent, the hold's next step is always Drive now (the engine, at
+            // the next reading, a second later in production). Told once, now, instead of
+            // "Accepted … I'll take the next step" followed by Drive now.
+            auto.driveToldFor = hold.deadlineMs
+            return await autoAlert(.driveNow, hold)
+        }
         guard cpAlertAllowed(alert, prefs: settings.alerts.cpPrefs) else { return }
         let subjects = alertSubjects(auto.lastIdentity ?? identity)
         await pushAlert(alert, cpAlertContent(alert, who: subjects.who, by: subjects.by))
+    }
+
+    /// The hold the accept's confirmation read shows, when Auto will not snooze it: the run's pass
+    /// is spent (`snoozeUsed`) and no Drive now has gone for it yet. Nil otherwise (a snooze may
+    /// still follow, or the hold is not read yet): "Accepted" is told as before.
+    private func holdWithNoSnoozeLeft() -> CpObservedIdentity? {
+        guard let run = runRecord?.run, run.armed, run.snoozeUsed, !run.drivePushed,
+              let hold = auto.lastIdentity, CP_HELD.contains(hold.phase), hold.deadlineMs != nil else { return nil }
+        return hold
     }
 
     /// The track after a snooze sent from its phase (Android `lastAct = CP_ACT_SNOOZE`).

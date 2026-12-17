@@ -115,12 +115,20 @@ extension AccountRuntime {
         // The run's start line says the Auto it ended up with (0.3.15: it said "Auto off" before Auto
         // went on, for every joinAuto).
         if started { await log.info(Self.runStartLine(command.source, autoOn: runRecord?.run.armed == true)) }
-        await log.info("joinAuto \(command.requestId.uuidString.lowercased()) from \(command.source.rawValue): "
-            + "joined, Auto \(armed.note)")
+        await log.info(Self.joinAutoLine(command.requestId, from: command.source, armed))
         switch armed {
         case .finished: return .finished(JoinAutoNotes.joinedAutoOn)
         case .failed(let note): return .failed(JoinAutoNotes.autoNotStarted(note))
         }
+    }
+
+    /// `joinAuto`'s line: each fact once (QA-22: it said "joined, Auto Auto is on").
+    static func joinAutoLine(_ id: UUID, from source: BrainRequestSource, _ armed: RequestOutcome) -> String {
+        let auto = switch armed {
+        case .finished(let note): "joined; \(note)"
+        case .failed(let note): "joined, but Auto didn't start: \(note)"
+        }
+        return "joinAuto \(id.uuidString.lowercased()) from \(source.rawValue): \(auto)"
     }
 
     func setAuto(_ command: BrainCommand) async -> RequestOutcome {

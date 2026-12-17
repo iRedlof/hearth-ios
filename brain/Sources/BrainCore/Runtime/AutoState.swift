@@ -124,6 +124,9 @@ struct AutoState: Sendable {
     /// The excluded offer Auto is letting lapse, until the next offer: its lapse into a pass is
     /// not also "Offer missed" (0.3.7, `trackLine`).
     var excludedLapsing: ExcludedOfferKey?
+    /// The hold (its deadline) whose Drive now went with Auto's accept (QA-20): the engine's own
+    /// Drive now for that hold is kept in the run but not told again.
+    var driveToldFor: Int64?
 
     /// The account changed (new credentials applied, or Forget): nothing read for the old one is
     /// kept, so Auto, autoOn and the cadence wait for the new account's first reading.
@@ -148,5 +151,6 @@ struct AutoState: Sendable {
         fullSpeedGaveUp = nil
         lastSkip = nil
         excludedLapsing = nil
+        driveToldFor = nil
     }
 }
