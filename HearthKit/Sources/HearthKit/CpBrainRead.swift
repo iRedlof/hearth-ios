@@ -300,13 +300,48 @@ public enum CpBrainModeResolve {
     /// After a card that could not be read, the widget reads again this soon (not at the idle pace).
     public static let failedCardRetry: TimeInterval = 60
 
-    /// `canProbe`: a real Home Assistant is signed in (never in the DEBUG harnesses).
-    public static func runsChargePoint(cached: CpBrainVerdict?, canProbe: Bool,
+    /// `canProbe`: a real Home Assistant is signed in (never in the DEBUG harnesses). `backoff`:
+    /// the account's last failed probe (`CpBrainModeProbeBackoff`), kept across processes; while it
+    /// holds nothing is asked. `keepBackoff` keeps the next one (nil: an answer came).
+    public static func runsChargePoint(cached: CpBrainVerdict?, canProbe: Bool, scope: String, now: Date,
+                                       backoff: CpBrainModeProbeBackoff?,
+                                       keepBackoff: (CpBrainModeProbeBackoff?) -> Void,
                                        probe: () async -> CpBrainVerdict?) async -> Bool {
         if let cached { return cached.runsChargePoint }
-        guard canProbe else { return false }
-        return await probe()?.runsChargePoint ?? false
+        guard canProbe, !(backoff?.holds(scope: scope, now: now) ?? false) else { return false }
+        guard let verdict = await probe() else {
+            keepBackoff(CpBrainModeProbeBackoff.after(backoff, scope: scope, now: now))
+            return false
+        }
+        if backoff != nil { keepBackoff(nil) }
+        return verdict.runsChargePoint
     }
 
     public static func reloadAfterFailure(now: Date) -> Date { now.addingTimeInterval(failedCardRetry) }
+}
+
+/// A probe for an account with no verdict that Home Assistant did not answer (review of QA-09):
+/// kept in the App Group, so no process asks again before `retryAt`: 1, 2, then every 5 minutes.
+public struct CpBrainModeProbeBackoff: Codable, Sendable, Equatable {
+    public static let steps: [TimeInterval] = [60, 120, 300]
+
+    public let scope: String
+    public let failures: Int
+    public let retryAt: Date
+
+    public init(scope: String, failures: Int, retryAt: Date) {
+        self.scope = scope; self.failures = failures; self.retryAt = retryAt
+    }
+
+    /// The backoff after one more failed probe for `scope` at `now`.
+    public static func after(_ previous: CpBrainModeProbeBackoff?, scope: String, now: Date) -> CpBrainModeProbeBackoff {
+        let failures = (previous?.scope == scope ? previous?.failures ?? 0 : 0) + 1
+        return CpBrainModeProbeBackoff(scope: scope, failures: failures,
+                                       retryAt: now.addingTimeInterval(steps[min(failures, steps.count) - 1]))
+    }
+
+    /// No probe for `scope` yet (a clock set far back asks again).
+    public func holds(scope: String, now: Date) -> Bool {
+        self.scope == scope && now < retryAt && retryAt.timeIntervalSince(now) <= Self.steps.last ?? 0
+    }
 }

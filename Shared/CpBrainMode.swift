@@ -92,7 +92,29 @@ enum CpBrainModeCache {
     /// Home Assistant is probed once first, in this process (QA-09: the widget, after an install or
     /// a new sign-in, read before the app had probed and showed "Unavailable").
     static func resolvedRunsChargePoint() async -> Bool {
-        await CpBrainModeResolve.runsChargePoint(cached: current(), canProbe: canProbe) { await refresh() }
+        guard let scope = HaConfigStore.context()?.scope else { return false }
+        return await CpBrainModeResolve.runsChargePoint(cached: current(), canProbe: canProbe, scope: scope, now: Date(),
+                                                        backoff: probeBackoff, keepBackoff: { probeBackoff = $0 },
+                                                        probe: { await refresh() })
+    }
+
+    /// The last unanswered probe (App Group defaults, shared by the app and the widget).
+    private static let backoffKey = "cp.brainMode.probeBackoff"
+    private static var probeBackoff: CpBrainModeProbeBackoff? {
+        get {
+            guard let data = UserDefaults(suiteName: HaConfigStore.appGroup)?.data(forKey: backoffKey) else { return nil }
+            do { return try JSONDecoder().decode(CpBrainModeProbeBackoff.self, from: data) } catch {
+                logger.error("brain probe backoff unreadable: \(error.localizedDescription, privacy: .public)")
+                return nil   // unreadable: as if none, so the probe goes out
+            }
+        }
+        set {
+            let defaults = UserDefaults(suiteName: HaConfigStore.appGroup)
+            guard let newValue else { return defaults?.removeObject(forKey: backoffKey) ?? () }
+            do { defaults?.set(try JSONEncoder().encode(newValue), forKey: backoffKey) } catch {
+                logger.error("brain probe backoff not kept: \(error.localizedDescription, privacy: .public)")
+            }
+        }
     }
 
     /// A real Home Assistant is signed in; the DEBUG harnesses' made-up one is never asked.
