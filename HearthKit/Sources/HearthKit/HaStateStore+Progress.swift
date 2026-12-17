@@ -54,14 +54,15 @@ extension HaStateStore {
 
     /// Lets the garage step send its one command, at send time (`widgetDispatchDeadline`): only
     /// this card's own pending, not yet sent step, within 5 s of its start. Marks it dispatched.
-    public func claimGarageStepDispatch(expectedScope: String, operationID: String,
-                                        now: Date = .now) throws -> WidgetDispatchClaim {
+    public func claimGarageStepDispatch(expectedScope: String, operationID: String, now: Date = .now,
+                                        preflightEnded: Date? = nil,
+                                        monotonicAge: TimeInterval? = nil) throws -> WidgetDispatchClaim {
         try transactCommands { state -> (changed: Bool, value: WidgetDispatchClaim) in
             guard state.scope == expectedScope, var operation = state.doorOperation, operation.id == operationID,
                   operation.pending, !operation.delivered,
                   operation.actionRevision == state.doorActionRevision else { return (false, .notCurrent) }
-            guard now >= operation.startedAt,
-                  now.timeIntervalSince(operation.startedAt) <= widgetDispatchDeadline else { return (false, .late) }
+            if let expiry = widgetDispatchExpiry(tap: operation.startedAt, preflightEnded: preflightEnded, now: now,
+                                                 monotonicAge: monotonicAge) { return (false, .late(expiry)) }
             operation.delivered = true
             operation.dispatchedAt = now
             state.doorOperation = operation
@@ -216,14 +217,17 @@ extension HaStateStore {
 
     /// Lets the lock step send its one command, at send time: this card's own pending, not yet
     /// sent step, within the dispatch deadline; a jammed Unlock retry only within its window (#222 M3).
-    public func claimLockStepDispatch(expectedScope: String, operationID: String,
-                                      now: Date = .now) throws -> WidgetDispatchClaim {
+    public func claimLockStepDispatch(expectedScope: String, operationID: String, now: Date = .now,
+                                      preflightEnded: Date? = nil,
+                                      monotonicAge: TimeInterval? = nil) throws -> WidgetDispatchClaim {
         try transactCommands { state -> (changed: Bool, value: WidgetDispatchClaim) in
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
                   operation.pending, operation.dispatchedAt == nil else { return (false, .notCurrent) }
-            guard now >= operation.startedAt, now.timeIntervalSince(operation.startedAt) <= widgetDispatchDeadline,
-                  operation.jammedRetry != true || operation.jammedRetryUntil.map({ now <= $0 }) == true
-            else { return (false, .late) }
+            if let expiry = widgetDispatchExpiry(tap: operation.startedAt, preflightEnded: preflightEnded, now: now,
+                                                 monotonicAge: monotonicAge) { return (false, .late(expiry)) }
+            // The jammed Unlock's 30 s window, stamped when it began after device auth, at send time.
+            guard operation.jammedRetry != true || operation.jammedRetryUntil.map({ now <= $0 }) == true
+            else { return (false, .late(nil)) }
             operation.dispatchedAt = now
             state.alarmOperation = operation
             return (true, .claimed)

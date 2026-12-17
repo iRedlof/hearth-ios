@@ -31,7 +31,7 @@ public enum GarageStepResult: Equatable, Sendable {
 public func runGarageStep(entityID: String, action: String, startedAt: Date,
                           ownedStopTakeover: Bool = false,
                           isCurrent: @Sendable () -> Bool,
-                          claimDispatch: @Sendable () throws -> WidgetDispatchClaim,
+                          claimDispatch: @Sendable (_ preflightEnded: Date) throws -> WidgetDispatchClaim,
                           read: @Sendable () async throws -> HaStateReading,
                           send: @Sendable (DoorCommand) async throws -> Void,
                           sent: @Sendable () async -> Void = {},
@@ -43,6 +43,7 @@ public func runGarageStep(entityID: String, action: String, startedAt: Date,
     guard isCurrent() else { return .obsolete }
     try Task.checkCancellation()
     let initial = try await read()
+    let preflightDone = now()
     guard isCurrent() else { return .obsolete }
     let stopTakeover = ownedStopTakeover && target.action == .stop
     guard validatedDoorObservation(initial, entityID: entityID, now: now(),
@@ -58,7 +59,7 @@ public func runGarageStep(entityID: String, action: String, startedAt: Date,
     guard let command = validatedDoorCommand(initial, entityID: entityID, action: action,
             now: now(), ownedStopTakeover: stopTakeover) else { return .rejected }
     // The store's claim, at send time: past the dispatch deadline the command is never sent.
-    switch try claimDispatch() {
+    switch try claimDispatch(preflightDone) {
     case .claimed: break
     case .late: return .noAnswer
     case .notCurrent: return .obsolete

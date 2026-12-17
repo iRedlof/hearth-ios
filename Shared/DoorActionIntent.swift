@@ -107,6 +107,7 @@ enum DoorActionRuntime {
     static func perform(scope: String, revision: String, entityID: String, action: String,
                         replacingOperation: String = "") async throws {
         StepTiming.mark("intent.start")
+        let clock = StepDispatchClock()
         guard !scope.isEmpty, !revision.isEmpty, !entityID.isEmpty,
               let store = HaConfigStore.store else { return }
         // The Alarm card's garage is the only door a widget shows a control for. The store's own
@@ -126,7 +127,8 @@ enum DoorActionRuntime {
             return (config, operation)
         }, step: { begun in
             await run(store: store, scope: scope, operation: begun.1, config: begun.0, entityID: entityID,
-                      action: action, ownedStop: action == DoorAction.stop.rawValue && !replacingOperation.isEmpty)
+                      action: action, ownedStop: action == DoorAction.stop.rawValue && !replacingOperation.isEmpty,
+                      clock: clock)
             awake.end()
         }, handedOff: { task in awake.onExpiry { task.cancel() } })
         guard let begun else {
@@ -148,7 +150,7 @@ enum DoorActionRuntime {
     }
 
     private static func run(store: HaStateStore, scope: String, operation: DoorOperation, config: HaConfig,
-                            entityID: String, action: String, ownedStop: Bool) async {
+                            entityID: String, action: String, ownedStop: Bool, clock: StepDispatchClock) async {
         let id = operation.id
         let client = HaClient(config)
         let isCurrent: @Sendable () -> Bool = {
@@ -170,8 +172,12 @@ enum DoorActionRuntime {
         do {
             result = try await runGarageStep(entityID: entityID, action: action, startedAt: operation.startedAt,
                 ownedStopTakeover: ownedStop, isCurrent: isCurrent,
-                // The dispatch deadline is the store's, checked at send time (5 s from the tap).
-                claimDispatch: { try store.claimGarageStepDispatch(expectedScope: scope, operationID: id) },
+                // The dispatch deadline (F-61): the store's claim before connecting, then again
+                // at the request's dispatch boundary (`isAuthorized` below).
+                claimDispatch: { preflight in
+                    clock.claimed(try store.claimGarageStepDispatch(expectedScope: scope, operationID: id,
+                        preflightEnded: preflight, monotonicAge: clock.monotonicAge), preflight: preflight, id: id)
+                },
                 read: {
                     // The executor validates identity/freshness; no cached fallback enters this path.
                     HaStateReading(entityID: entityID, json: try await client.stateJson(entityID), checkedAt: .now)
@@ -180,7 +186,7 @@ enum DoorActionRuntime {
                     guard isCurrent() else { throw HaError("Configuration changed · Refresh to check") }
                     StepTiming.mark("ha.call", id)
                     try await client.callService(domain: command.domain, service: command.service,
-                        entityId: command.entityID, isAuthorized: isCurrent,
+                        entityId: command.entityID, isAuthorized: { isCurrent() && clock.inTime(id: id) },
                         serviceGate: store.doorServiceGate(entityID: command.entityID))
                 },
                 sent: { StepTiming.mark("ha.answered", id) },

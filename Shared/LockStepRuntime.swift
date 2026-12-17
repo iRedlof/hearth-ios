@@ -49,6 +49,9 @@ enum LockStepRuntime {
     static func perform(scope: String, revision: String, entityID: String, action: String,
                         jammedRetry: Bool) async throws {
         StepTiming.mark("intent.start")
+        // After device auth (a gated Unlock reaches here only once iOS has authenticated): the
+        // dispatch clock and a jammed Unlock's window both start now.
+        let clock = StepDispatchClock()
         guard !scope.isEmpty, !revision.isEmpty, !entityID.isEmpty, let store = HaConfigStore.store,
               LockAction(rawValue: action) != nil else { return }
         _ = try store.expireAlarmOperation()
@@ -73,7 +76,7 @@ enum LockStepRuntime {
                 return true
             }
             await run(store: store, scope: scope, operation: operation, client: HaClient(config), config: config,
-                      isCurrent: isCurrent)
+                      isCurrent: isCurrent, clock: clock)
             awake.end()
         }, handedOff: { task in awake.onExpiry { task.cancel() } })
         guard let begun else { awake.end(); return }
@@ -81,7 +84,7 @@ enum LockStepRuntime {
     }
 
     private static func run(store: HaStateStore, scope: String, operation: AlarmOperation, client: HaClient,
-                            config: HaConfig, isCurrent: @escaping @Sendable () -> Bool) async {
+                            config: HaConfig, isCurrent: @escaping @Sendable () -> Bool, clock: StepDispatchClock) async {
         let id = operation.id, entityID = operation.entityID
         let seen = StepStateSeen()
         let result: LockStepResult
@@ -89,7 +92,10 @@ enum LockStepRuntime {
             result = try await runLockStep(entityID: entityID, action: operation.action, startedAt: operation.startedAt,
                 jammedRetry: operation.jammedRetry == true, isCurrent: isCurrent,
                 // The dispatch deadline and the jammed Unlock window: the store's, at send time.
-                claimDispatch: { try store.claimLockStepDispatch(expectedScope: scope, operationID: id) },
+                claimDispatch: { preflight in
+                    clock.claimed(try store.claimLockStepDispatch(expectedScope: scope, operationID: id,
+                        preflightEnded: preflight, monotonicAge: clock.monotonicAge), preflight: preflight, id: id)
+                },
                 read: {
                     let read = await fetchHaStateReadings(config, ids: [entityID]) { id in
                         let json = try await client.stateJson(id)
@@ -105,7 +111,7 @@ enum LockStepRuntime {
                     guard isCurrent() else { throw HaError("Configuration changed · Refresh to check") }
                     StepTiming.mark("ha.call", id)
                     try await client.callService(domain: command.domain, service: command.service,
-                        entityId: command.entityID, isAuthorized: isCurrent)
+                        entityId: command.entityID, isAuthorized: { isCurrent() && clock.inTime(id: id) })
                 },
                 sent: { StepTiming.mark("ha.answered", id) },
                 deliveryUnknown: {

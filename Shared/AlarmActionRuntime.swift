@@ -19,6 +19,7 @@ enum AlarmActionRuntime {
         jammedRetry: Bool = false,
         injectedRecord: (@Sendable (ActionHistoryRecord) -> Void)? = nil
     ) async throws {
+        let clock = StepDispatchClock()
         guard !scope.isEmpty, !revision.isEmpty, !entityID.isEmpty, let store = HaConfigStore.store else { return }
         // The front door's Lock / Unlock is a progress step of its own (returns at the send).
         if LockAction(rawValue: action) != nil {
@@ -60,15 +61,20 @@ enum AlarmActionRuntime {
                 send: { command in
                     // Final origin check before this sole service call; never resolves a new selection.
                     guard isCurrent() else { throw HaError("Configuration changed · Refresh to check") }
-                    // The dispatch deadline, at send time: a frozen extension never sends late.
-                    guard try store.claimLockStepDispatch(expectedScope: scope, operationID: operation.id) == .claimed else {
+                    // The dispatch deadline (F-61), before connecting and again at the request's
+                    // dispatch boundary: a frozen extension never sends late. Its preflight read
+                    // has just ended (this runs right after it).
+                    let preflight = Date()
+                    guard clock.claimed(try store.claimLockStepDispatch(expectedScope: scope, operationID: operation.id,
+                            preflightEnded: preflight, monotonicAge: clock.monotonicAge),
+                            preflight: preflight, id: operation.id) == .claimed else {
                         throw HaError("Couldn't confirm · Refresh to check")
                     }
                     // A timeout, a lost connection or a 5xx is delivery unknown, not a refusal:
                     // it keeps reading, and neither Try again nor Safety alerts' retry follow it.
                     try await widgetSendClassifying({
                         try await client.callService(domain: command.domain, service: command.service,
-                            entityId: command.entityID, isAuthorized: isCurrent)
+                            entityId: command.entityID, isAuthorized: { isCurrent() && clock.inTime(id: operation.id) })
                     }, unknown: {
                         do { try store.markLockSendUncertain(expectedScope: scope, operationID: operation.id) } catch {
                             Self.logger.error("alarm send mark failed: \(error.localizedDescription, privacy: .public)")

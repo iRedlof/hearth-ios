@@ -325,17 +325,47 @@ public func widgetSendFailure(_ error: Error) -> WidgetSendFailure {
     return .deliveryUnknown
 }
 
-/// A step's command is sent within this long of the step starting, or never (roadmap "Dispatch
-/// deadline"): an extension frozen after the tap must not wake and send late, after the card read
-/// no answer. The store's claim enforces it at send time.
-public let widgetDispatchDeadline: TimeInterval = 5
+/// When a step's command may still be sent (roadmap "Dispatch deadline", F-61): within 5 s after
+/// its preflight read ends, and never later than 15 s after the tap. Otherwise it is never sent and
+/// the step reads "No answer · Check again". An extension frozen after the tap must not wake and
+/// send late; a cold start plus a remote-access preflight still sends an ordinary tap.
+public let widgetDispatchAfterPreflight: TimeInterval = 5
+public let widgetDispatchHardCap: TimeInterval = 15
+/// On a wall clock (no monotonic one across processes), an age below this is a clock moved back.
+public let widgetDispatchSkewTolerance: TimeInterval = 1
+
+/// Why a send was refused, for its log line.
+public enum WidgetDispatchExpiry: String, Sendable, Equatable {
+    /// More than 5 s after the preflight read ended.
+    case afterPreflight
+    /// More than 15 s after the tap.
+    case hardCap
+    /// The wall clock says the tap is in the future (beyond the tolerance): not trusted.
+    case clockSkew
+}
+
+/// The deadline's verdict now; nil: it may be sent. `monotonicAge`: the time since the tap on a
+/// monotonic clock, where the tap and the send are in one process (it then decides the cap, and
+/// the wall clock's skew no longer matters); else the wall clock's `now − tap` does.
+public func widgetDispatchExpiry(tap: Date, preflightEnded: Date?, now: Date,
+                                 monotonicAge: TimeInterval? = nil) -> WidgetDispatchExpiry? {
+    if let monotonicAge {
+        if monotonicAge > widgetDispatchHardCap { return .hardCap }
+    } else {
+        let age = now.timeIntervalSince(tap)
+        if age < -widgetDispatchSkewTolerance { return .clockSkew }
+        if age > widgetDispatchHardCap { return .hardCap }
+    }
+    if let preflightEnded, now.timeIntervalSince(preflightEnded) > widgetDispatchAfterPreflight { return .afterPreflight }
+    return nil
+}
 
 /// The store's answer to a step asking to send its one command.
 public enum WidgetDispatchClaim: Equatable, Sendable {
     /// Send now (the store has marked it dispatched).
     case claimed
     /// Past the dispatch deadline (or a jammed Unlock's window): never sent; the step reads no answer.
-    case late
+    case late(WidgetDispatchExpiry?)
     /// The step is no longer this card's: nothing more.
     case notCurrent
 }

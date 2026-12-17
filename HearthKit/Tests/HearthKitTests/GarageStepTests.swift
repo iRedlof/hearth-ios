@@ -11,7 +11,7 @@ struct GarageStepTests {
         let start = ha.now
         return try await runGarageStep(entityID: ha.entityID, action: action, startedAt: start,
             isCurrent: { ha.current },
-            claimDispatch: { .claimed },
+            claimDispatch: { _ in .claimed },
             read: { try ha.reading() },
             send: { command in try ha.send(command.service) },
             sent: { ha.markSent() },
@@ -130,7 +130,7 @@ struct GarageCloseWindowTests {
 
     private func run(_ ha: ProgressFakeHa, action: String = "close") async throws -> GarageStepResult {
         try await runGarageStep(entityID: ha.entityID, action: action, startedAt: ha.now,
-            isCurrent: { true }, claimDispatch: { .claimed }, read: { try ha.reading() },
+            isCurrent: { true }, claimDispatch: { _ in .claimed }, read: { try ha.reading() },
             send: { try ha.send($0.service) }, sleep: { ha.advance($0) }, now: { ha.now })
     }
 

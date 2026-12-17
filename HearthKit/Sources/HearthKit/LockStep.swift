@@ -25,7 +25,7 @@ public enum LockStepResult: Equatable, Sendable {
 /// else differs.
 public func runLockStep(entityID: String, action: String, startedAt: Date, jammedRetry: Bool = false,
                         isCurrent: @Sendable () -> Bool,
-                        claimDispatch: @Sendable () throws -> WidgetDispatchClaim = { .claimed },
+                        claimDispatch: @Sendable (_ preflightEnded: Date) throws -> WidgetDispatchClaim = { _ in .claimed },
                         read: @Sendable () async throws -> HaStateReading,
                         send: @Sendable (AlarmCommand) async throws -> Void,
                         sent: @Sendable () async -> Void = {},
@@ -39,6 +39,7 @@ public func runLockStep(entityID: String, action: String, startedAt: Date, jamme
     guard isCurrent() else { return .obsolete }
     try Task.checkCancellation()
     let initial = try await read()
+    let preflightDone = now()
     guard isCurrent() else { return .obsolete }
     guard let start = alarmObservation(initial, entityID: entityID) else { throw HaError("Couldn't read the selected device") }
     try await observe(initial)
@@ -50,7 +51,7 @@ public func runLockStep(entityID: String, action: String, startedAt: Date, jamme
     guard isCurrent() else { return .obsolete }
     // The store's claim, at send time: past the dispatch deadline (or a jammed Unlock's window) the
     // command is never sent, and the step reads no answer.
-    switch try claimDispatch() {
+    switch try claimDispatch(preflightDone) {
     case .claimed: break
     case .late: return .held(.noAnswer, baseline: start.lastChanged, uncertain: false)
     case .notCurrent: return .obsolete

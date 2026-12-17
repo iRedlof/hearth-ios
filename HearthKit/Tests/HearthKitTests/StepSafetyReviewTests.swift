@@ -40,7 +40,8 @@ struct StepSafetyReviewTests {
         return try store.beginAlarmOperation(expectedScope: "scope", expectedRevision: context.alarmRevision,
             entityID: "lock.front", action: action, jammedRetry: jammedRetry, now: at)?.alarmOperation
     }
-    private func garageRun(_ ha: ProgressFakeHa, _ action: String, claim: @escaping @Sendable () throws -> WidgetDispatchClaim = { .claimed })
+    private func garageRun(_ ha: ProgressFakeHa, _ action: String,
+                           claim: @escaping @Sendable (Date) throws -> WidgetDispatchClaim = { _ in .claimed })
         async throws -> GarageStepResult {
         try await runGarageStep(entityID: ha.entityID, action: action, startedAt: ha.start, isCurrent: { true },
             claimDispatch: claim, read: { try ha.reading() }, send: { try ha.send($0.service) },
@@ -49,14 +50,57 @@ struct StepSafetyReviewTests {
 
     // MARK: C1 — dispatch deadline
 
+    // MARK: F-61 — within 5 s of the preflight, never later than 15 s after the tap
+
+    @Test("F-61: an 8 s preflight read (a cold start over remote access) still sends")
+    func slowPreflightStillSends() async throws {
+        let store = try store()
+        let operation = try beginGarage(store, "close")
+        let ha = ProgressFakeHa(entityID: "cover.garage", initial: "open", start: Self.tap)
+        ha.onSend = { _ in [(0.3, "closing"), (20, "closed")] }
+        let result = try await runGarageStep(entityID: ha.entityID, action: "close", startedAt: Self.tap, isCurrent: { true },
+            claimDispatch: { preflight in
+                try store.claimGarageStepDispatch(expectedScope: "scope", operationID: operation.id, now: ha.now,
+                                                  preflightEnded: preflight)
+            },
+            read: { ha.advance(8); return try ha.reading() },   // the preflight takes 8 s; later reads too
+            send: { try ha.send($0.service) }, sleep: { ha.advance($0) }, now: { ha.now })
+        #expect(ha.sends == ["close_cover"])
+        #expect(result == .confirmed)
+    }
+
+    @Test("F-61: a tap 16 s ago never sends; 5 s after the preflight is the other limit")
+    func hardCapAndPreflightLimit() {
+        let tap = Self.tap
+        #expect(widgetDispatchExpiry(tap: tap, preflightEnded: tap.addingTimeInterval(1), now: tap.addingTimeInterval(16)) == .hardCap)
+        #expect(widgetDispatchExpiry(tap: tap, preflightEnded: tap.addingTimeInterval(8), now: tap.addingTimeInterval(8.2)) == nil)
+        #expect(widgetDispatchExpiry(tap: tap, preflightEnded: tap.addingTimeInterval(2), now: tap.addingTimeInterval(7.5)) == .afterPreflight)
+        #expect(widgetDispatchExpiry(tap: tap, preflightEnded: tap.addingTimeInterval(14), now: tap.addingTimeInterval(14.9)) == nil)
+        #expect(widgetDispatchExpiry(tap: tap, preflightEnded: tap.addingTimeInterval(14), now: tap.addingTimeInterval(15.1)) == .hardCap)
+    }
+
+    @Test("F-61: clock skew: on a wall clock an age outside −1 s..15 s is expired; a monotonic age decides when there is one")
+    func clockSkew() {
+        let tap = Self.tap
+        #expect(widgetDispatchExpiry(tap: tap, preflightEnded: nil, now: tap.addingTimeInterval(-0.9)) == nil)
+        #expect(widgetDispatchExpiry(tap: tap, preflightEnded: nil, now: tap.addingTimeInterval(-1.5)) == .clockSkew)
+        #expect(widgetDispatchExpiry(tap: tap, preflightEnded: nil, now: tap.addingTimeInterval(14.9)) == nil)
+        #expect(widgetDispatchExpiry(tap: tap, preflightEnded: nil, now: tap.addingTimeInterval(15.1)) == .hardCap)
+        // The wall clock jumped (back 2 s, or ahead 30 s) but the monotonic age says 1 s: it sends.
+        #expect(widgetDispatchExpiry(tap: tap, preflightEnded: nil, now: tap.addingTimeInterval(-2), monotonicAge: 1) == nil)
+        #expect(widgetDispatchExpiry(tap: tap, preflightEnded: nil, now: tap.addingTimeInterval(30), monotonicAge: 1) == nil)
+        #expect(widgetDispatchExpiry(tap: tap, preflightEnded: nil, now: tap.addingTimeInterval(2), monotonicAge: 16) == .hardCap)
+    }
+
     @Test("C1: a garage send resumed at 45 s (a frozen extension woke) is refused by the store and sends nothing")
     func lateGarageSendNeverGoes() async throws {
         let store = try store()
         let operation = try beginGarage(store, "close")
         let ha = ProgressFakeHa(entityID: "cover.garage", initial: "open", start: Self.tap)
         ha.advance(45)   // the extension was frozen after the tap
-        let result = try await garageRun(ha, "close") {
-            try store.claimGarageStepDispatch(expectedScope: "scope", operationID: operation.id, now: ha.now)
+        let result = try await garageRun(ha, "close") { preflight in
+            try store.claimGarageStepDispatch(expectedScope: "scope", operationID: operation.id, now: ha.now,
+                                              preflightEnded: preflight)
         }
         #expect(result == .noAnswer)
         #expect(ha.sends.isEmpty)
@@ -75,7 +119,7 @@ struct StepSafetyReviewTests {
         let ha = ProgressFakeHa(entityID: "lock.front", initial: "locked", start: Self.tap)
         ha.advance(45)
         let result = try await runLockStep(entityID: "lock.front", action: "unlock", startedAt: Self.tap, isCurrent: { true },
-            claimDispatch: { try store.claimLockStepDispatch(expectedScope: "scope", operationID: operation.id, now: ha.now) },
+            claimDispatch: { _ in try store.claimLockStepDispatch(expectedScope: "scope", operationID: operation.id, now: ha.now) },
             read: { try ha.reading() }, send: { try ha.send($0.service) }, sleep: { ha.advance($0) }, now: { ha.now })
         guard case .held(.noAnswer, _, false) = result else { Issue.record("not no answer: \(result)"); return }
         #expect(ha.sends.isEmpty)
@@ -91,7 +135,7 @@ struct StepSafetyReviewTests {
         let retry = try #require(try beginLock(store, "unlock", jammedRetry: true, at: end.addingTimeInterval(28)))
         #expect(retry.jammedRetryUntil == end.addingTimeInterval(30))
         #expect(try store.claimLockStepDispatch(expectedScope: "scope", operationID: retry.id,
-                                                now: end.addingTimeInterval(31)) == .late)
+                                                now: end.addingTimeInterval(31)) == .late(nil))
     }
 
     // MARK: C2 — delivery unknown is not a refusal
