@@ -34,6 +34,9 @@ public struct JournalEntry: Codable, Sendable, Equatable {
         case signedOut
         /// The brain ended the session itself (`note`: why).
         case sessionEnded
+        /// The charging numbers' watch (QA-45, 0.3.29; `outcome`: empty, stale, held, signedIn,
+        /// notSignedIn, unavailable or back; `note`; `kwh` when back). Never a reply body.
+        case chargingNumbers
         /// Something went wrong (`note`).
         case error
         /// The journal's own notes (a day's file is full).

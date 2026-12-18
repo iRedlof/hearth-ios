@@ -104,6 +104,8 @@ struct JournalView {
             return "ChargePoint 401 · \(e.host ?? "a") host refused the session"
         case .sessionEnded:
             return "Session ended · \(e.note.map { Self.words(camel: $0) } ?? "")"
+        case .chargingNumbers:
+            return e.note ?? "Charging numbers"
         case .error, .journal, .selfCheck:
             return e.note ?? "Error"
         case .phone:
@@ -235,6 +237,12 @@ struct JournalView {
             return PhoneJournalText.tone(e)
         case .registration:
             return e.activityTokens == 0 && e.pushToStartTokens == 0 ? "warn" : "plain"
+        case .chargingNumbers:
+            switch e.outcome {
+            case "back", "signedIn": return "ok"
+            case "notSignedIn": return "fail"
+            default: return "warn"
+            }
         case .request, .state, .run, .auto, .sessionEnded:
             return "plain"
         }

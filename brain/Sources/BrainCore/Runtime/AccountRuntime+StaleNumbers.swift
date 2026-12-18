@@ -1,0 +1,200 @@
+import Foundation
+import HearthCore
+
+// QA-45: the charging numbers' watch. A stale session answers the detail with HTTP 200 and no
+// numbers. 3 such replies in a row, at least 7 min apart end to end, while charging in a run
+// (`StaleNumbersPolicy`), make ONE sign-in through the sign-in machine (`refreshSession`: its cap
+// and DataDome hold, never retried). It goes only when the damaged-file hold, the new-session
+// back-off, the pause and the brain-wide gate (asked read-only, `peekSignIn`) allow it, and never
+// inside an act. F-67: at most one such sign-in per account per 12 h, whatever the session ids do,
+// kept in stale-sign-in.json before the sign-in starts (an unreadable file counts as one just made).
+// Still empty after it: no more sign-ins, and the surfaces say so (`unavailableLine`).
+extension AccountRuntime {
+    /// After every fresh 200 charging-detail reply for `sessionId` (never a kept one).
+    func watchChargingNumbers(_ body: String, sessionId: Int64, identity: CpObservedIdentity) async {
+        guard StaleNumbersPolicy.charging(identity, runActive: runRecord != nil), identity.sessionID == sessionId else {
+            staleNumbers.reset()
+            return
+        }
+        switch staleNumbers.after(StaleNumbersPolicy.classify(body), sessionId: sessionId, at: clock.now()) {
+        case .none:
+            return
+        case .back:
+            journalNumbers("back", "Charging numbers back", kwh: cpChargingFrom(body)?.energyKwh)
+            await log.info("Charging numbers: back (\(Self.chargingNumbers(body)))")
+        case .stale:
+            let count = staleNumbers.emptyInARow
+            journalNumbers("empty", "Charging numbers empty ×\(count)")
+            await log.warning("Charging numbers: \(count) empty replies in a row; the session looks stale")
+            await decideStaleSession()
+        case .stillStale:
+            await decideStaleSession()
+        }
+    }
+
+    /// Not charging any more (no run, in line, held, finishing, no session): nothing counted or shown.
+    func resetChargingNumbersWatch(_ identity: CpObservedIdentity) {
+        guard !StaleNumbersPolicy.charging(identity, runActive: runRecord != nil) else { return }
+        staleNumbers.reset()
+    }
+
+    /// The session is stale: the account's one sign-in when it may go now, else the honest line.
+    private func decideStaleSession() async {
+        // Never inside an act (a confirming re-read): it would borrow the act's sign-in allowance
+        // in a DataDome hold. The next read of the loop decides.
+        guard GateAct.current == nil else { return }
+        let now = clock.now()
+        if staleSignInSpent(at: now) { return await tellNotAgain() }
+        if let held = await staleSignInHeld(at: now) { return await tellHeld(held) }
+        guard let previous = await spendStaleSignIn(at: now) else {
+            staleNumbers.unavailable = true
+            journalNumbers("held", "Session stale; not signing in (stale-sign-in.json could not be saved)")
+            await log.error("Charging numbers: not signing in; the account's mark could not be saved first")
+            return
+        }
+        journalNumbers("stale", "Session stale: signing in once")
+        await log.warning("Charging numbers: signing in once (at most one such sign-in in 12 h)")
+        let report = await GateAct.$current.withValue(nil) {
+            await CpLane.working(.runRead) {
+                let at = clock.now()
+                return await perform(await drive(at: at) { $0.machine.refreshSession(at: at) })
+            }
+        }
+        await tellStaleSignIn(report, previous: previous)
+    }
+
+    private func tellNotAgain() async {
+        staleNumbers.unavailable = true
+        guard !staleNumbers.unavailableTold else { return }
+        staleNumbers.unavailableTold = true
+        journalNumbers("unavailable", "Still empty; not signing in again")
+        await log.warning("Charging numbers: still empty after this account's stale sign-in; not signing in again")
+    }
+
+    private func tellHeld(_ held: (why: String, short: Bool)) async {
+        // A short wait keeps the usual line; the next empty reply asks again.
+        if !held.short { staleNumbers.unavailable = true }
+        guard !staleNumbers.heldTold else { return }
+        staleNumbers.heldTold = true
+        journalNumbers("held", "Session stale; not signing in now (\(held.why)); once when allowed")
+        await log.warning("Charging numbers: the session looks stale; not signing in now (\(held.why))")
+    }
+
+    private func tellStaleSignIn(_ report: SignInReport?, previous: StaleSignInMark?) async {
+        guard let report, report.sent else {
+            // Nothing left (the gate or the machine refused it first): the mark is given back.
+            await returnStaleSignIn(previous)
+            let why = report.map { Self.describe($0.result, adopted: false, ms: $0.ms) } ?? "no sign-in started"
+            return await tellHeld((why: why, short: false))
+        }
+        if report.adopted {
+            journalNumbers("signedIn", "Signed in; the next read uses the new session")
+            return
+        }
+        staleNumbers.unavailable = true
+        staleNumbers.unavailableTold = true
+        let why = Self.describe(report.result, adopted: false, ms: report.ms)
+        journalNumbers("notSignedIn", "No new session (\(why)); not signing in again")
+        await log.warning("Charging numbers: no new session (\(why)); not signing in again")
+    }
+
+    /// Why the sign-in may not start now, and whether that is a short wait; nil: it may.
+    /// Asked before the mark is spent; the gate only read-only (`peekSignIn`). The peek is advisory
+    /// (`admitSignIn` decides): if the gate changes in between, nothing is sent and the mark is
+    /// given back, so it may be spent and returned more than once, but no more than one sign-in
+    /// ever leaves per `StaleNumbersPolicy.signInEvery`.
+    private func staleSignInHeld(at now: Date) async -> (why: String, short: Bool)? {
+        guard let state = signInState, session.isLive else { return ("not signed in", false) }
+        if state.holdUntil != nil { return ("sign-ins held after a damaged sign-in file", false) }
+        if state.machine.heldUntil(at: now) != nil { return ("DataDome hold", false) }
+        if context.pause.isOn { return ("paused", false) }
+        if let until = accountBackoffUntil, now < until { return ("ChargePoint refused a new session", false) }
+        if freshSessionRefusals > 0 { return ("ChargePoint refused a new session", false) }
+        if sessionIsFresh(at: now) { return ("the session is new", true) }
+        if !state.machine.refreshAllowed(at: now) {
+            let busy = state.machine.health != .signedIn || state.machine.nextSignInAt != nil
+            return busy ? ("a sign-in is already under way", true) : ("the hourly sign-in cap", false)
+        }
+        let until = await GateAct.$current.withValue(nil) {
+            await CpLane.working(.runRead) { await signInRefusal(at: now, peek: true) }
+        }
+        guard let until else { return nil }
+        return ("sign-ins held until \(localTime(until))", until.timeIntervalSince(now) <= StaleNumbersPolicy.shortWait)
+    }
+
+    // MARK: - The account's mark (stale-sign-in.json)
+
+    /// Whether a stale-triggered sign-in was made within `signInEvery`, by the wall clock or by
+    /// the uptime (`StaleSignInMark.holds`). A mark ahead of the clock is taken as made now.
+    private func staleSignInSpent(at now: Date) -> Bool {
+        guard let mark = staleSignIn?.normalized(at: now, uptime: config.uptime()) else { return false }
+        staleSignIn = mark
+        return mark.holds(at: now, uptime: config.uptime())
+    }
+
+    /// Marks the sign-in as made at `now`, on disk first. Returns the mark it replaced (`.some(nil)`:
+    /// none), or nil when it could not be saved (then no sign-in goes, and the mark stays spent).
+    private func spendStaleSignIn(at now: Date) async -> StaleSignInMark?? {
+        let previous = staleSignIn
+        let mark = StaleSignInMark(at: now, uptime: config.uptime())
+        staleSignIn = mark
+        do {
+            await note(try OwnerOnlyFile.write(try JSONEncoder().encode(mark), to: paths.staleSignIn,
+                                               directorySync: config.directorySync))
+            return .some(previous)
+        } catch {
+            await log.error("stale-sign-in.json could not be saved (\(type(of: error)))")
+            return nil
+        }
+    }
+
+    /// Gives the mark back after a sign-in that never left. When that cannot be saved, it stays spent.
+    private func returnStaleSignIn(_ previous: StaleSignInMark?) async {
+        do {
+            if let previous {
+                await note(try OwnerOnlyFile.write(try JSONEncoder().encode(previous), to: paths.staleSignIn,
+                                                   directorySync: config.directorySync))
+            } else {
+                await note(try OwnerOnlyFile.remove(paths.staleSignIn, directorySync: config.directorySync))
+            }
+            staleSignIn = previous
+        } catch {
+            await log.warning("stale-sign-in.json could not be put back (\(type(of: error))); the mark stays spent")
+        }
+    }
+
+    /// At boot. No file: none made. A file that cannot be read or is not ours counts as a sign-in
+    /// made now (fail safe: no stale-triggered sign-in for the next 12 h). A mark ahead of the clock
+    /// is taken as made now.
+    func loadStaleSignInMark() async {
+        let now = clock.now()
+        let spentNow = StaleSignInMark(at: now, uptime: config.uptime())
+        let data: Data?
+        do {
+            data = try OwnerOnlyFile.read(paths.staleSignIn)
+        } catch {
+            await log.warning("stale-sign-in.json could not be read (\(type(of: error))); counted as spent")
+            staleSignIn = spentNow
+            return
+        }
+        guard let data else { return }
+        do {
+            let mark = try JSONDecoder().decode(StaleSignInMark.self, from: data)
+            guard mark.version == StaleSignInMark.currentVersion else { throw StaleMarkError.version }
+            staleSignIn = mark.normalized(at: now, uptime: config.uptime())
+        } catch {
+            await log.warning("stale-sign-in.json is not readable (\(type(of: error))); counted as spent")
+            staleSignIn = spentNow
+        }
+    }
+
+    private enum StaleMarkError: Error { case version }
+
+    private func journalNumbers(_ outcome: String, _ note: String, kwh: Double? = nil) {
+        journal.log(JournalEntry(t: clock.now(), kind: .chargingNumbers).with {
+            $0.outcome = outcome
+            $0.note = note
+            $0.kwh = kwh
+        })
+    }
+}

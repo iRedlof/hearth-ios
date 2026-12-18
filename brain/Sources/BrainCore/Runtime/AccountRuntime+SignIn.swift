@@ -12,6 +12,8 @@ struct SignInReport: Sendable {
     let ms: Int
     /// The new session was taken (the machine did not discard the result).
     let adopted: Bool
+    /// The login call left (false: refused before it was sent, so nothing was counted).
+    let sent: Bool
 }
 
 // Driving the sign-in machine, password sign-ins and the kept session.
@@ -85,7 +87,7 @@ extension AccountRuntime {
             let result = CpSignInResult.failed(reason: "no saved credentials")
             let now = clock.now()
             await perform(await drive(at: now) { $0.machine.result(result, attempt: attempt, at: now) })
-            return SignInReport(result: result, code: nil, ms: 0, adopted: false)
+            return SignInReport(result: result, code: nil, ms: 0, adopted: false, sent: false)
         }
         // Inside an act (not "Sign in now"), the sign-in is that act's own (`.signInForAct`, its id).
         let act = GateAct.current.map { $0.kind == .signInNow ? $0 : GateAct(kind: .signInForAct, id: $0.id) }
@@ -125,7 +127,8 @@ extension AccountRuntime {
         if adopted { clearSignInAlert() }
         await log.info(Self.describe(result, adopted: adopted, ms: ms))
         await perform(next)
-        return SignInReport(result: result, code: reply?.response.statusCode, ms: ms, adopted: adopted)
+        return SignInReport(result: result, code: reply?.response.statusCode, ms: ms, adopted: adopted,
+                            sent: tap.started)
     }
 
     /// Until when a password sign-in may not go now; nil: it may. Asked before every one:
@@ -133,7 +136,8 @@ extension AccountRuntime {
     /// - in the sandbox, never a background one outside a run (`SandboxRules`);
     /// - a dormant account's background one never (`DormancyPolicy`);
     /// - the brain-wide gate's rules (`SignInAdmission`: its cap, spacing and DataDome hold).
-    private func signInRefusal(at now: Date) async -> Date? {
+    /// `peek`: only ask (QA-45), reserving and counting nothing at the gate.
+    func signInRefusal(at now: Date, peek: Bool = false) async -> Date? {
         if context.pause.isOn { return now + ReadPolicy.mapEvery }
         let background = CpLane.background
         if background, isDormant(at: now) { return now + ReadPolicy.mapEvery }
@@ -144,7 +148,8 @@ extension AccountRuntime {
         let admission = context.admission
         let account = id
         return await GateLane.$current.withValue(CpLane.chosen ?? .background) {
-            await admission.admitSignIn(account: account, background: background)
+            peek ? await admission.peekSignIn(account: account, background: background)
+                : await admission.admitSignIn(account: account, background: background)
         }
     }
 
@@ -155,7 +160,7 @@ extension AccountRuntime {
         let result = CpSignInResult.failed(reason: "held until \(localTime(until)) (sign-ins are paced)")
         await log.info("Sign-in not sent: held until \(localTime(until))")
         await perform(await drive(at: now) { $0.machine.notAdmitted(attempt: attempt, until: until, at: now) })
-        return SignInReport(result: result, code: nil, ms: 0, adopted: false)
+        return SignInReport(result: result, code: nil, ms: 0, adopted: false, sent: false)
     }
 
     /// Takes a successful sign-in's session into the jar (carry-forward item 3: merged into the
@@ -169,6 +174,8 @@ extension AccountRuntime {
         let token = cookies[CpCookieJar.sessionCookie] ?? sessionId
         let jar = session.jar.merging(cookies).merging([CpCookieJar.sessionCookie: token])
         await adopt(SessionState(userId: userId, jar: jar, signInIds: ids))
+        // A new session, whatever asked for it (a 401 too): its numbers are counted afresh (QA-45).
+        if session.isLive { staleNumbers.restartCount() }
         return session.isLive
     }
 

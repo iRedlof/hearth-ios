@@ -152,6 +152,7 @@ actor StubGate: CallGate {
     }
 
     func recordSignIn(account: AccountId, at: Date) { signIns.append((account, at)) }
+    func peekSignIn(account: AccountId, background: Bool) -> Date? { refuseSignInsUntil }
     func applyRelayedHold(_ hold: IpHold) { relayed.append(hold) }
     private(set) var forgotten: [AccountId] = []
     func forget(account: AccountId) { forgotten.append(account) }

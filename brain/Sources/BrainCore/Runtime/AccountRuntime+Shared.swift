@@ -146,6 +146,7 @@ extension AccountRuntime {
                 await log.warning("power.json could not be read (\(type(of: error))); the session starts afresh")
             }
         }
+        await loadStaleSignInMark()
         await refreshSharedKnown()
     }
 

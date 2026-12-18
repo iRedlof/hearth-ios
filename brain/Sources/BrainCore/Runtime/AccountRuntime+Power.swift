@@ -151,10 +151,18 @@ extension AccountRuntime {
             let kw = charging.powerKw ?? (same ? power.kw : nil)
             let slowed = same && power.showsSlowed
             let moveBy = same ? power.moveBy.flatMap { $0 > now ? $0 : nil } : nil
-            let line = cpChargingPortNote(kw: kw, moveBy: moveBy.map { ActionAlerts.clockTime($0, in: config.timeZone) },
-                                          slowed: slowed, otherPortInUse: same && power.otherInUse == true)
+            let moveByText = moveBy.map { ActionAlerts.clockTime($0, in: config.timeZone) }
+            let otherInUse = same && power.otherInUse == true
+            // QA-45: numbers ChargePoint will not give are said so, never left blank, beside the
+            // move-by time and the other port's use the usual line would carry.
+            let unavailable = staleNumbers.unavailable(for: charging.sessionId) && kw == nil
+                && charging.energyKwh == nil && charging.minutes == nil
+            let line = unavailable
+                ? StaleNumbersPolicy.unavailableNote(moveBy: moveByText, otherPortInUse: otherInUse)
+                : cpChargingPortNote(kw: kw, moveBy: moveByText, slowed: slowed, otherPortInUse: otherInUse)
             return view.withPower(ChargingPower(kw: kw, moveBy: moveBy, slowed: slowed,
                                                 slowedKw: slowed ? power.slowed?.kw : nil), note: line)
+                .withNumbersUnavailable(unavailable)
         }
         guard case let .inLine(_, "ACCEPT_PENDING", _, offer?, _) = view.state.waitlist, !view.offerExcluded,
               let identity = phone.evidence?.reading.observation.identity, identity.deviceID == offer.deviceId else {

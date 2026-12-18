@@ -28,6 +28,9 @@ public struct BrainRuntimeConfig: Sendable {
     /// stub APNs and never wait).
     var apnsClients = ApnsClients.production
     var pushPause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    /// Seconds since the system booted: a clock wall-clock steps never move (QA-45's 12 h mark; a
+    /// seam for tests).
+    var uptime: @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
     public init(
         timeZone: TimeZone = .current,
@@ -249,6 +252,10 @@ public actor AccountRuntime {
     var fullSpeedEnabled = FullSpeedPolicy.fullSpeedEnabled
     /// What power.json holds now (it is written only when this changes).
     var powerKeptOnDisk: PowerKept?
+    /// The live session's empty charging-detail replies (QA-45, `StaleNumbersWatch`).
+    var staleNumbers = StaleNumbersWatch()
+    /// This account's last sign-in for stale charging numbers (stale-sign-in.json, F-67).
+    var staleSignIn: StaleSignInMark?
 
     private var gate = FIFOGate()
     /// Every settings.json / run.json change, one at a time in call order

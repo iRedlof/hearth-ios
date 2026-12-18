@@ -49,6 +49,15 @@ final class ManualClock: BrainClock, @unchecked Sendable {
     }
 }
 
+/// The system's uptime under the test's control: `runFor` moves it with the clock (time passing);
+/// setting the clock alone is a wall-clock step.
+final class ManualUptime: @unchecked Sendable {
+    private let lock = NSLock()
+    private var seconds: TimeInterval = 1000
+    func now() -> TimeInterval { lock.withLock { seconds } }
+    func advance(_ by: TimeInterval) { lock.withLock { seconds += max(0, by) } }
+}
+
 /// The NTP gate under the test's control.
 final class ManualClockSync: BrainClockSync, @unchecked Sendable {
     private let lock = NSLock()
@@ -87,6 +96,8 @@ struct RuntimeHarness {
     let admission: any SignInAdmission
     /// The run's cadence (`engineTests` unless a test pins production's).
     let runCadence: RunCadence
+    /// The system's uptime the runtime sees (shared by a restart: the same boot).
+    let uptime: ManualUptime
 
     var dbPath: String { dir.appendingPathComponent("brain.sqlite").path }
     func file(_ name: String) -> URL { dir.appendingPathComponent(name) }
@@ -129,7 +140,7 @@ struct RuntimeHarness {
         keptFiles: KeptFileOps? = nil, role: BrainRole = .production, id: AccountId = harnessAccount,
         admission: any SignInAdmission = OpenAdmission(), transport: CpClient.Transport? = nil,
         pause: PauseSwitch = PauseSwitch(), phoneSeenAt: Date? = nil, stationInfo: StationInfoBook? = nil,
-        runCadence: RunCadence = .engineTests
+        runCadence: RunCadence = .engineTests, uptime: ManualUptime = ManualUptime()
     ) async throws -> RuntimeHarness {
         let store = try await EventStore(path: dir.appendingPathComponent("brain.sqlite").path,
                                          timeZone: losAngeles, secrets: { await secrets.all() }, now: clock.now())
@@ -137,6 +148,7 @@ struct RuntimeHarness {
         var config = BrainRuntimeConfig(timeZone: losAngeles, retentionDays: 90, clockSync: sync, logSink: logs.sink,
                                         runCadence: runCadence)
         if let directorySync { config.directorySync = directorySync }
+        config.uptime = { uptime.now() }
         if let keptFiles { config.keptFiles = keptFiles }
         let apns = StubAPNs()
         config.apnsClients = apns.factory
@@ -151,7 +163,7 @@ struct RuntimeHarness {
         let runtime = AccountRuntime(context: context, config: config)
         return RuntimeHarness(dir: dir, stub: stub, clock: clock, sync: sync, secrets: secrets, store: store,
                               credentials: credentials, runtime: runtime, logs: logs, apns: apns, pause: pause,
-                              role: role, admission: admission, runCadence: runCadence)
+                              role: role, admission: admission, runCadence: runCadence, uptime: uptime)
     }
 
     /// The brain restarted: a new process (fresh registry, store, credential store and runtime)
@@ -161,7 +173,8 @@ struct RuntimeHarness {
         let credentials = CredentialStore(path: file("credentials.json"), secrets: secrets)
         return try await Self.open(dir: dir, stub: stub, clock: clock, sync: sync, secrets: secrets,
                                    credentials: credentials, directorySync: directorySync, role: role,
-                                   id: runtime.id, admission: admission, pause: pause, runCadence: runCadence)
+                                   id: runtime.id, admission: admission, pause: pause, runCadence: runCadence,
+                                   uptime: uptime)
     }
 
     /// Drives the runtime the way `run()` does, from now until `seconds` later (exclusive):
@@ -174,7 +187,12 @@ struct RuntimeHarness {
                 Issue.record("tick returned a wake time that is not in the future", sourceLocation: sourceLocation)
                 return
             }
-            guard wake < end else { clock.set(end); return }
+            guard wake < end else {
+                uptime.advance(end.timeIntervalSince(clock.now()))
+                clock.set(end)
+                return
+            }
+            uptime.advance(wake.timeIntervalSince(clock.now()))
             clock.set(wake)
         }
         Issue.record("runFor did not reach its end", sourceLocation: sourceLocation)
