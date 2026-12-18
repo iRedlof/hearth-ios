@@ -4,33 +4,42 @@ import CoreText
 /// Registers the bundled Roboto Flex font with CoreText.
 public enum HearthFontRegistration {
 
-    /// Registers the bundled Roboto Flex font if not already registered.
-    /// Idempotent: calling multiple times is safe and has no effect after the first successful registration.
-    public static func registerIfNeeded() {
-        // Guard: if Roboto Flex is already registered, no-op
-        let availableFamilies = CTFontManagerCopyAvailableFontFamilyNames() as? [String] ?? []
-        if availableFamilies.contains("Roboto Flex") {
-            return
-        }
+    /// The bundled font file's name in HearthKit's resource bundle.
+    static let resourceName = "RobotoFlex"
 
-        // Get the bundled font URL from Bundle.module
-        guard let fontURL = Bundle.module.url(forResource: "RobotoFlex", withExtension: "ttf") else {
+    /// CoreText's "already registered" error (`kCTFontManagerErrorAlreadyRegistered`): the font is
+    /// usable, so it counts as success.
+    static let alreadyRegisteredCode = 105
+
+    /// Registers the bundled Roboto Flex font once per process. Idempotent: later calls return the
+    /// first result without touching CoreText.
+    ///
+    /// It never lists the system's font families to find out whether Roboto Flex is there: that
+    /// list instantiates every system family (about 2 MB in the widget extension, whose limit is
+    /// about 30 MB). Registering a font that is already registered is harmless (error 105).
+    @discardableResult
+    public static func registerIfNeeded() -> Bool { registered }
+
+    /// Swift runs a static's initializer once, thread-safely, on first use.
+    private static let registered: Bool = {
+        guard let fontURL else {
             assertionFailure("RobotoFlex.ttf not found in HearthKit bundle")
-            return
+            return false
         }
+        return register(fontURL)
+    }()
 
-        // Register the font with CoreText
+    /// The bundled font file in HearthKit's resource bundle.
+    static var fontURL: URL? { Bundle.module.url(forResource: resourceName, withExtension: "ttf") }
+
+    /// Registers one font file for this process; true when it is usable afterwards.
+    static func register(_ fontURL: URL) -> Bool {
         var error: Unmanaged<CFError>?
-        let success = CTFontManagerRegisterFontsForURL(fontURL as CFURL, .process, &error)
-
-        if !success {
-            if let error = error?.takeRetainedValue() {
-                let cfError = error as Error as NSError
-                // Error code 105 means "already registered" - this is OK, treat as success
-                if cfError.code != 105 {
-                    assertionFailure("Failed to register Roboto Flex: \(error)")
-                }
-            }
-        }
+        if CTFontManagerRegisterFontsForURL(fontURL as CFURL, .process, &error) { return true }
+        guard let cfError = error?.takeRetainedValue() else { return false }
+        let code = CFErrorGetCode(cfError)
+        if code == alreadyRegisteredCode { return true }
+        assertionFailure("Failed to register Roboto Flex: \(cfError)")
+        return false
     }
 }

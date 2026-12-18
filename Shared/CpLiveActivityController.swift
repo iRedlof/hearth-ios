@@ -540,7 +540,16 @@ enum CpLiveActivityController {
 
     /// The widget extension's path, after its timeline read: update the app's activity to the same
     /// read the widget draws, never start or end one, and record what happened for Diagnostics.
+    /// The extension's last synced read, in its process only (`CpLiveReadMemo`).
+    private static let extensionReadMemo = CpLiveReadMemo<CpLiveRead>()
+
     private static func updateFromExtension(_ read: CpLiveRead, now: Date) async {
+        // The same read as this process's last sync: the activity was brought in line with it then,
+        // and one shown since came from the app or the brain, from this read or a newer one
+        // (ActivityKit orders updates by time). Skipping spares the extension ActivityKit's read
+        // (it is killed at about 30 MB). The Diagnostics record stays the last sync's.
+        guard !extensionReadMemo.isLast(read) else { return }
+        extensionReadMemo.remember(read)
         let all = Activity<CpLiveActivityAttributes>.activities
         guard let live = showing else {
             log.notice("Extension sees no active activity (\(all.count, privacy: .public) in all)")
@@ -778,7 +787,7 @@ private enum CpLiveSource {
 }
 
 /// One stored ChargePoint read, as the activity needs it.
-private struct CpLiveRead {
+private struct CpLiveRead: Equatable, Sendable {
     let state: CpState
     let origin: String
     let accountName: String?
