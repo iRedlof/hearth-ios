@@ -39,18 +39,19 @@ import Testing
     }
 
     /// The bound cancelling a read in flight still says running, not failed, once the brain showed it.
-    @Test func aReadInFlightAtTheBoundAfterARunningRowIsStillRunning() async {
+    @Test(.timeLimit(.minutes(1)))
+    func aReadInFlightAtTheBoundAfterARunningRowIsStillRunning() async {
         let reads = ReadCount()
+        let cut = Marks()
         let calls = CpBrainCommandCalls(send: { _, id, _, _ in .accepted(requestId: id) }, snapshotJson: {
             if await reads.next() == 1 { return CpBrainSlowCommandTests.rows("running", id: Self.joinId) }
-            try await Task.sleep(for: .seconds(60))
+            do { try await Task.sleep(for: .seconds(3600)) } catch { await cut.add("cancelled"); throw error }
             return Data()
         })
-        let started = Date()
         let result = await CpBrainCommandRun.run(.action("join")!, target: nil, requestId: Self.joinId,
                                                  calls: calls, window: 0.5, sleep: { _ in })
         #expect(result == .stillRunning)
-        #expect(Date().timeIntervalSince(started) < 5)
+        #expect(await cut.all.contains("cancelled"), "the bound ended the read in flight (ordering, no wall clock)")
     }
 
     @Test func theBoundCoversAReSignInAJoinAndItsReads() {

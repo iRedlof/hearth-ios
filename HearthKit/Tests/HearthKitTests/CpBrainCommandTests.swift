@@ -109,29 +109,33 @@ import Testing
     }
 
     /// I4: one deadline bounds the whole command, a slow POST included.
-    @Test func aSlowCommandCallStillEndsAtTheDeadline() async {
+    /// The POST never answers (an hour): the run ends at its 0.3 s deadline, the POST cancelled
+    /// (ordering, not wall-clock time).
+    @Test(.timeLimit(.minutes(1)))
+    func aSlowCommandCallStillEndsAtTheDeadline() async {
+        let cut = Lines()
         let calls = CpBrainCommandCalls(send: { _, _, _, _ in
-            try await Task.sleep(for: .seconds(60))
+            do { try await Task.sleep(for: .seconds(3600)) } catch { cut.add("cancelled"); throw error }
             return .accepted(requestId: Self.requestId)
         }, snapshotJson: { Data() })
-        let started = Date()
         let result = await CpBrainCommandRun.run(.action("join")!, target: nil, requestId: Self.requestId,
                                                  calls: calls, window: 0.3)
         #expect(result == .failed(CpBrainCommandText.timeout))
-        #expect(Date().timeIntervalSince(started) < 5)
+        #expect(cut.all == ["cancelled"], "the deadline ended the POST, not its answer")
     }
 
-    @Test func aSlowSnapshotReadStillEndsAtTheDeadline() async {
+    @Test(.timeLimit(.minutes(1)))
+    func aSlowSnapshotReadStillEndsAtTheDeadline() async {
+        let cut = Lines()
         let calls = CpBrainCommandCalls(send: { _, _, _, _ in .accepted(requestId: Self.requestId) },
                                         snapshotJson: {
-            try await Task.sleep(for: .seconds(60))
+            do { try await Task.sleep(for: .seconds(3600)) } catch { cut.add("cancelled"); throw error }
             return Data()
         })
-        let started = Date()
         let result = await CpBrainCommandRun.run(.action("join")!, target: nil, requestId: Self.requestId,
                                                  calls: calls, window: 0.5, sleep: { _ in })
         #expect(result == .failed(CpBrainCommandText.timeout))
-        #expect(Date().timeIntervalSince(started) < 5)
+        #expect(cut.all.contains("cancelled"), "the deadline ended the read, not its answer")
     }
 
     @Test func theDeadlineIsFifteenSeconds() {
@@ -147,10 +151,8 @@ import Testing
                                         sleep: { _ in await Task.yield() })
         }
         task.cancel()
-        let started = Date()
         _ = await task.value
-        #expect(Date().timeIntervalSince(started) < 5)
-        #expect(await calls.polls < 10_000)
+        #expect(await calls.polls < 10_000, "stopped polling, not run through every poll")
     }
 
     /// I5: a POST whose answer was lost may still have reached the brain: its row is looked for.
@@ -664,7 +666,6 @@ import Testing
         let attempts = Lines()
         let armed = Lines()
         let gate = Gate()
-        let started = Date()
         let begun = CpBrainCommuteRun.start(
             read: read, autojoinEnabled: true, chargeNow: true, today: 7, inWindow: true, now: Self.t0,
             lastArmDay: nil, lastAttempt: nil, recordAttempt: { attempts.add("\($0.timeIntervalSince1970)") },
@@ -674,7 +675,7 @@ import Testing
                 return steps.map(\.word) == ["join", "autoOn"] ? .done : .failed("wrong steps")
             })
         let task = try #require(begun)
-        #expect(Date().timeIntervalSince(started) < 1, "start returns at once")
+        // `send` holds on a gate opened only below, so returning here at all is returning at once.
         #expect(attempts.all.count == 1, "the attempt is stamped before anything is sent")
         #expect(armed.all.isEmpty)
         await gate.open()

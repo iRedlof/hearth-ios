@@ -161,14 +161,14 @@ struct LightsPendingTests {
         #expect(value == "read")
     }
 
-    @Test func timeLimitedReadGivesUpWhenSlow() async {
-        let started = Date.now
+    /// The read never answers (an hour), so only the 0.05 s limit can return it (ordering, no wall clock).
+    @Test(.timeLimit(.minutes(1)))
+    func timeLimitedReadGivesUpWhenSlow() async {
         let value: String? = await withinTimeLimit(0.05) {
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: .seconds(3600))
             return "late"
         }
         #expect(value == nil)
-        #expect(Date.now.timeIntervalSince(started) < 2)
     }
 
     @Test func timeLimitedReadWithNoTimeDoesNotRun() async {
