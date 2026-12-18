@@ -113,15 +113,16 @@ import Testing
         #expect(sent.all == ["checkPlugs - no target"])
     }
 
-    @Test func theWaitIsAtMostFiveSeconds() async {
+    @Test(.timeLimit(.minutes(1)))
+    func theWaitIsAtMostFiveSeconds() async {
         #expect(CpBrainPlugCheck.ackWindow == 5)
+        let cut = Marks()
         let calls = CpBrainCommandCalls(send: { _, _, _, _ in
-            try await Task.sleep(for: .seconds(60))
+            do { try await Task.sleep(for: .seconds(3600)) } catch { await cut.add("cancelled"); throw error }
             return .accepted(requestId: "x")
         }, snapshotJson: { Data() })
-        let started = Date()
         #expect(await CpBrainPlugCheck.send(calls: calls, window: 0.3) == .failed(CpBrainCommandText.timeout))
-        #expect(Date().timeIntervalSince(started) < 5)
+        #expect(await cut.all == ["cancelled"], "its window ended the POST, not its answer (ordering, no wall clock)")
     }
 
     // MARK: - The counts' time from the snapshot

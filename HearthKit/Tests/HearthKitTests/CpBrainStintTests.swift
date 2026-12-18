@@ -18,7 +18,6 @@ final class CpBrainStintTests: XCTestCase {
     func testAFetchOutsideBrainModeReturnsWithoutWaitingForHomeAssistant() async throws {
         let homeAssistant = Gate()
         var attempts: [Date] = []
-        let started = Date()
         var task: Task<Void, Never>?
         let shown: CpSnapshot = await CpReadRoute.run(brainMode: false, brain: { nil }, phone: { _ in
             task = CpBrainBackgroundCheck.startIfDue(inExtension: false, now: self.t0, lastAttempt: nil,
@@ -27,7 +26,8 @@ final class CpBrainStintTests: XCTestCase {
             return CpSnapshot.sample
         })
         XCTAssertEqual(shown, .sample)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 1, "the fetch did not wait for the check")
+        // The check holds on `homeAssistant`, opened only below: returning here at all is returning
+        // without waiting for it (ordering, no wall clock).
         XCTAssertNotNil(task, "the check runs")
         var spins = 0
         while !(await homeAssistant.waiting), spins < 10_000 { spins += 1; await Task.yield() }

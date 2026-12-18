@@ -40,13 +40,17 @@ import Testing
         await task.value
     }
 
-    @Test func aWaitingHandOffStillEndsAtItsBound() async {
-        let started = Date()
+    /// The command never ends (an hour), so only the 0.3 s bound returns it: a slow command falls
+    /// back to loading (ordering, no wall-clock upper bound).
+    @Test(.timeLimit(.minutes(1)))
+    func aWaitingHandOffStillEndsAtItsBound() async {
+        let marks = Marks()
         let task = await CpCommandHandoff.start(bound: 0.3, waitsForEnd: true) { onSent in
             await onSent()
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: .seconds(3600))
+            await marks.add("finished")
         }
-        #expect(Date().timeIntervalSince(started) < 1.5, "a slow command falls back to loading")
+        #expect(await marks.all.isEmpty, "a slow command falls back to loading at the bound")
         task.cancel()
     }
 

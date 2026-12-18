@@ -66,37 +66,48 @@ struct CpConfirmSpeedTests {
 
     // MARK: The hand-off returns early and the command runs on
 
-    @Test func theHandOffReturnsAtTheSentMarkAndTheCommandFinishesAfter() async {
+    /// Ordering, not wall-clock time (a loaded CI host made `< 1.5 s` flaky): the command holds on
+    /// a gate only the test opens, and the bound is an hour, so returning at all is returning at
+    /// the sent mark. The time limit only stops a hang.
+    @Test(.timeLimit(.minutes(1)))
+    func theHandOffReturnsAtTheSentMarkAndTheCommandFinishesAfter() async {
         let marks = Marks()
-        let started = Date()
-        let task = await CpCommandHandoff.start(bound: 5) { onSent in
+        let rest = HandOffGate()
+        let task = await CpCommandHandoff.start(bound: 3600) { onSent in
             await marks.add("posted")
             await onSent()
-            try? await Task.sleep(for: .seconds(2))
+            await rest.wait()
             await marks.add("finished")
         }
-        let returnedAfter = Date().timeIntervalSince(started)
-        // Well inside the command's own 2 s: the hand-off, not its end (loose for a loaded test host).
-        #expect(returnedAfter < 1.5, "returned at the hand-off, not after the command's wait")
-        #expect(await marks.all == ["posted"])
+        #expect(await marks.all == ["posted"], "returned at the hand-off, before the command's end")
+        await rest.open()
         await task.value
         #expect(await marks.all == ["posted", "finished"], "the command ran on to its end")
     }
 
-    @Test func theHandOffNeverWaitsPastItsBound() async {
-        let started = Date()
+    /// The command never says sent and never ends (an hour), so only the 0.2 s bound can return
+    /// it; it never returns before the bound (a lower bound cannot flake on a loaded host).
+    @Test(.timeLimit(.minutes(1)))
+    func theHandOffNeverWaitsPastItsBound() async {
+        let marks = Marks()
+        let started = ContinuousClock.now
         let task = await CpCommandHandoff.start(bound: 0.2) { _ in
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: .seconds(3600))
+            await marks.add("finished")
         }
-        let returnedAfter = Date().timeIntervalSince(started)
-        #expect(returnedAfter >= 0.2 && returnedAfter < 1.5)
+        #expect(ContinuousClock.now - started >= .milliseconds(200), "not before its bound")
+        #expect(await marks.all.isEmpty, "returned at the bound, the command still running")
         task.cancel()
     }
 
-    @Test func aCommandThatEndsWithoutSayingSentEndsTheHandOff() async {
-        let started = Date()
-        _ = await CpCommandHandoff.start(bound: 5) { _ in }
-        #expect(Date().timeIntervalSince(started) < 0.5)
+    /// The bound is an hour, so returning at all is returning at the command's own end: the
+    /// hand-off never waits for its timeout once the command is done (ordering, no wall clock).
+    @Test(.timeLimit(.minutes(1)))
+    func aCommandThatEndsWithoutSayingSentEndsTheHandOff() async {
+        let marks = Marks()
+        let task = await CpCommandHandoff.start(bound: 3600) { _ in await marks.add("ended") }
+        #expect(await marks.all == ["ended"], "returned once the command ended, not at its bound")
+        await task.value
     }
 
     @Test func theBoundIsAFewSeconds() {
@@ -342,5 +353,22 @@ private final class IdQueue: @unchecked Sendable {
         #expect(cpLiveEarlyTapContent(shown: full, token: "tok") == nil)
         // Not this step's tap: nothing.
         #expect(cpLiveEarlyTapContent(shown: shown, token: "other") == nil)
+    }
+}
+
+/// Opens once, from the test: a command held on it ends only when the test lets it.
+private actor HandOffGate {
+    private var opened = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        if opened { return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func open() {
+        opened = true
+        waiting.forEach { $0.resume() }
+        waiting = []
     }
 }
