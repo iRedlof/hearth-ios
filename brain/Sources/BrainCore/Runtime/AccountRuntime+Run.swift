@@ -267,6 +267,8 @@ extension AccountRuntime {
             return false
         }
         auto.resetRun(verified: now)
+        // A new run on the phone owed an end clears the debt: its activity token is the new run's.
+        if let phone = deviceId { await pushes.clearOwedEnd(for: phone, because: "a new run on this phone") }
         runStartVia = (now, via)
         await dropOwnerAnswer()
         if logsStart { await log.info(Self.runStartLine(source, autoOn: run.armed)) }
