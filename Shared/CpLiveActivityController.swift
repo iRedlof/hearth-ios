@@ -67,11 +67,13 @@ enum CpLiveActivityController {
 
     /// Reads the stored ChargePoint state and brings the activity in line with it. One sync at a
     /// time (`CpLiveSyncGate`): two at once each saw no activity and each started one (QA LA-2).
-    static func syncFromStore(now: Date = .now) async {
-        await CpLiveSyncGate.shared.run { await syncNow(now: now) }
+    /// `origin`: a wake (`CpLiveWake`) ends every owed card, never another account's, and never
+    /// replaces a tokenless one (`cpLiveSyncRules`).
+    static func syncFromStore(now: Date = .now, origin: CpLiveSyncOrigin = .app) async {
+        await CpLiveSyncGate.shared.run { await syncNow(now: now, origin: origin) }
     }
 
-    private static func syncNow(now: Date) async {
+    private static func syncNow(now: Date, origin: CpLiveSyncOrigin) async {
         guard enabledHere else {
             CpLiveOfferAlerts.flushAsNotification()
             return
@@ -89,7 +91,7 @@ enum CpLiveActivityController {
                 await updateFromExtension(read, now: now)
                 CpLiveOfferAlerts.flushAsNotification()
             } else {
-                await sync(read)
+                await sync(read, origin: origin)
                 afterAppSync?()
                 CpPushHooks.activitiesChanged?()
             }
@@ -373,21 +375,36 @@ enum CpLiveActivityController {
     }
 
     /// The app's path: start, update or end, with the offer alert when one rides on it.
-    private static func sync(_ read: CpLiveRead) async {
+    private static func sync(_ read: CpLiveRead, origin: CpLiveSyncOrigin) async {
         let pending = CpLiveOfferAlerts.take()
         let canStart = await appInForeground?() ?? true
         if !canStart { log.notice("Live Activity: the app is not in the foreground; no start") }
+        let rules = cpLiveSyncRules(origin: origin, inForeground: canStart)
+        // A wake: every showing card whose end is owed ends first (F-69), not only the first.
+        if origin == .wake { await endOwedCards(read) }
         if CpBrainModeCache.runsChargePoint { await endDuplicates() }
         var live = showing
-        // A different account is a different activity: the old one goes at once.
-        if let current = live, current.attributes.accountName != read.accountName {
-            CpPhoneLog.liveActivity("end", reason: "account")
-            await current.end(nil, dismissalPolicy: .immediate)
-            live = nil
+        if let current = live {
+            switch cpLiveCardHandling(sameAccount: current.attributes.accountName == read.accountName, rules: rules) {
+            case .decide:
+                break
+            case .endOtherAccount:
+                // A different account is a different activity: the old one goes at once (the
+                // foreground, where the person just switched: F-72).
+                CpPhoneLog.liveActivity("end", reason: "account")
+                await current.end(nil, dismissalPolicy: .immediate)
+                live = nil
+            case .leave:
+                // Another account's card away from the foreground: left exactly as it is (F-72).
+                log.notice("Live Activity: another account's card, left as it is away from the foreground")
+                if let pending { CpNotify.post(title: pending.title, body: pending.body, id: pending.id) }
+                return
+            }
         }
         // One the brain started by push whose update token iOS never gave the app (QA-03): it is
-        // never left behind (`CpLiveAdoption.replacement`).
-        if let current = live,
+        // never left behind (`CpLiveAdoption.replacement`). Never from a wake, which neither
+        // replaces it nor waits out its grace.
+        if rules.mayReplaceTokenless, let current = live,
            CpLiveAdoption.replacesTokenless(hasPushToken: current.pushToken != nil,
                                             startedHere: CpLiveStartTimes.time(current.id) != nil,
                                             canStart: canStart, brainMode: CpBrainModeCache.runsChargePoint),
@@ -432,11 +449,44 @@ enum CpLiveActivityController {
                                 live: Activity<CpLiveActivityAttributes>?) -> CpLiveAction {
         let owed = cpLiveOwedEnd(action, state: read.state, stateUpdatedAt: read.updatedAt, stateCheckedAt: read.checkedAt,
                                  shown: live?.content.state, startedHereAt: live.flatMap { CpLiveStartTimes.time($0.id) })
-        if case .end = action, owed == .none {
-            log.notice("Live Activity end not owed: it is from after that state, or the state is live (F-69)")
-            CpPhoneLog.liveActivity("end", reason: "notOwed", outcome: "cancelled", hasToken: live?.pushToken != nil)
-        }
+        if case .end = action, owed == .none, let live { noteEndNotOwed(live, verdict: verdict(read: read, live: live)) }
         return owed
+    }
+
+    private static func verdict(read: CpLiveRead, live: Activity<CpLiveActivityAttributes>) -> CpLiveEndVerdict {
+        cpLiveEndVerdict(state: read.state, stateUpdatedAt: read.updatedAt, stateCheckedAt: read.checkedAt,
+                         shown: live.content.state, startedHereAt: CpLiveStartTimes.time(live.id))
+    }
+
+    /// An end held back (F-69); a card kept for want of a comparable time is said once per card.
+    private static func noteEndNotOwed(_ live: Activity<CpLiveActivityAttributes>, verdict: CpLiveEndVerdict) {
+        if verdict == .timeUnknown {
+            guard CpLiveTimeUnknownLog.firstFor(live.id) else { return }
+            log.notice("Live Activity kept: its time can't be ordered against the read (an older brain or no state time)")
+        } else {
+            log.notice("Live Activity end not owed (F-69): \(verdict.rawValue, privacy: .public)")
+        }
+        CpPhoneLog.liveActivity("end", reason: "notOwed", outcome: "cancelled", code: verdict.rawValue,
+                                hasToken: live.pushToken != nil)
+    }
+
+    /// A wake's ends: every showing card of the read's account whose end is owed (`cpLiveWakeEnds`).
+    private static func endOwedCards(_ read: CpLiveRead) async {
+        let shown = Activity<CpLiveActivityAttributes>.activities.filter { [.active, .stale].contains($0.activityState) }
+        let plan = cpLiveWakeEnds(shown.map {
+            CpLiveCard(id: $0.id, accountName: $0.attributes.accountName, content: $0.content.state,
+                       startedHereAt: CpLiveStartTimes.time($0.id))
+        }, state: read.state, accountName: read.accountName, origin: read.origin, checkedAt: read.checkedAt,
+           updatedAt: read.updatedAt, offerExcluded: read.offerExcluded, portNote: read.portNote)
+        for id in plan.timeUnknown {
+            if let live = shown.first(where: { $0.id == id }) { noteEndNotOwed(live, verdict: .timeUnknown) }
+        }
+        for end in plan.ends {
+            guard let live = shown.first(where: { $0.id == end.id }) else { continue }
+            CpPhoneLog.liveActivity("end", reason: "wake", hasToken: live.pushToken != nil)
+            await finish(live, final: end.final, by: read,
+                         dismissalPolicy: .init(cpLiveEndDismissal(hasFinalContent: end.final != nil)))
+        }
     }
 
     /// The brain's tokenless activity at the app's first foreground sync: decided as any showing
@@ -457,10 +507,14 @@ enum CpLiveActivityController {
         let action = cpLiveDecide(read.state, origin: read.origin, current: current.content.state, canStart: true,
                                   offerAlert: false, checkedAt: read.checkedAt, updatedAt: read.updatedAt,
                                   offerExcluded: read.offerExcluded, portNote: read.portNote)
-        let replacement = CpLiveAdoption.replacement(for: action, shown: current.content.state)
         // F-69: a read that would end the tokenless one ends it only when that end is owed; else
         // it stays as it is (a done card it shows still ends: nothing is live).
-        if case .end = action, owedEnd(action, read: read, live: current) == .none { return }
+        guard let replacement = cpLiveTokenlessReplacement(action, state: read.state, stateUpdatedAt: read.updatedAt,
+                                                           stateCheckedAt: read.checkedAt, shown: current.content.state) else {
+            noteEndNotOwed(current, verdict: verdict(read: read, live: current))
+            if let pending { CpNotify.post(title: pending.title, body: pending.body, id: pending.id) }
+            return
+        }
         // A start can't carry an alert: an offer alert behind this refresh is the notification.
         if let pending, replacement.postsPendingAlert { CpNotify.post(title: pending.title, body: pending.body, id: pending.id) }
         switch replacement {
@@ -632,6 +686,14 @@ enum CpLiveActivityController {
             await activity.end(nil, dismissalPolicy: .immediate)
         }
     }
+}
+
+/// Which cards have had their "kept: no comparable time" line (F-69), so it is said once each.
+enum CpLiveTimeUnknownLog {
+    private static let seen = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+
+    /// True the first time for `id` in this process.
+    static func firstFor(_ id: String) -> Bool { seen.withLock { $0.insert(id).inserted } }
 }
 
 /// When this phone first saw each activity (an arrival, a launch that found it), in App Group

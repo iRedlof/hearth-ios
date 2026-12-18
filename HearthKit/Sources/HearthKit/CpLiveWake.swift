@@ -12,6 +12,8 @@ public enum CpLiveWakePath: String, CaseIterable, Sendable {
     case backgroundRefresh
     /// A `LiveActivityIntent` (a widget or Live Activity key, Shortcuts), run in the app's process.
     case intent
+    /// One of the three confirm-step intents (a Live Activity key's step, its Cancel, a choice).
+    case confirmIntent
     /// iOS handed the app an activity's update token (it does in the background).
     case activityToken
     /// iOS handed the app a new push-to-start token.
@@ -29,13 +31,19 @@ public enum CpLiveWakeStep: Equatable, Sendable {
 /// just synced from it, so a second read would only repeat it.
 public let CP_LIVE_WAKE_FRESH_SECONDS: TimeInterval = 5
 
-/// `lastReadAge`: seconds since this process last finished a brain read (nil: none).
+/// `lastReadAge`: seconds since this process last had a good brain answer (nil: none).
+/// `cacheDrives`: whether the shared cached answer may drive the Live Activity now
+/// (`CpBrainViewRecord.drivesLiveActivity`); the widget extension may have written a failed read
+/// over this process's good one, so a fresh read here alone is not enough (review item 2).
+/// `confirmStepOpen`: a confirm step is open; a confirm intent's wake then waits, so it never takes
+/// the sync gate ahead of the step's next draw (review item 4).
 /// Only the app's process, only in brain mode (the phone's own ChargePoint syncs on its own
 /// refreshes) and only while an activity shows (no read otherwise).
-public func cpLiveWakeStep(inApp: Bool, brainMode: Bool, activitiesShowing: Int,
-                           lastReadAge: TimeInterval?) -> CpLiveWakeStep {
+public func cpLiveWakeStep(_ path: CpLiveWakePath, inApp: Bool, brainMode: Bool, activitiesShowing: Int,
+                           lastReadAge: TimeInterval?, cacheDrives: Bool, confirmStepOpen: Bool = false) -> CpLiveWakeStep {
     guard inApp, brainMode, activitiesShowing > 0 else { return .nothing }
-    if let age = lastReadAge, age >= 0, age < CP_LIVE_WAKE_FRESH_SECONDS { return .syncCached }
+    if path == .confirmIntent, confirmStepOpen { return .nothing }
+    if cacheDrives, let age = lastReadAge, age >= 0, age < CP_LIVE_WAKE_FRESH_SECONDS { return .syncCached }
     return .readThenSync
 }
 
@@ -67,44 +75,3 @@ public func cpBackgroundRefreshWanted(brainMode: Bool, armed: Bool, activityShow
         : cpBackgroundRefreshWanted(armed: armed, activityShowing: activityShowing, watchingWaitlist: watchingWaitlist)
 }
 
-// MARK: - Owed end (F-69)
-
-/// Whether a state has a live run: in line (an offer, a hold and a snooze too) or charging. Done
-/// ("PENDING_PLUG_OUT", "OVER_STAYED"), not queued or signed out is not.
-public func cpLiveStateIsLive(_ state: CpState) -> Bool {
-    guard let content = cpLiveContent(state) else { return false }
-    return content.phase != .done
-}
-
-/// F-69 ("Owed Live Activity end"): a late end must never kill a new, wanted activity. An end is
-/// owed only when the state read has nothing live and the activity shown is from before that
-/// state: its content's state time, Hearth Brain's on both sides when both have one, else the
-/// readings' (the phone's own ChargePoint), is no later than the state's; and this phone did not
-/// start it after that state (`startedHereAt`). Brain content whose time can't be compared is kept.
-public func cpLiveEndIsOwed(stateLive: Bool, stateUpdatedAt: Date?, stateCheckedAt: Date?,
-                            shown: CpLiveContent, startedHereAt: Date?) -> Bool {
-    guard !stateLive else { return false }
-    let stateAt: Date?
-    if let state = stateUpdatedAt, let seen = shown.updatedAt {
-        guard seen <= state else { return false }
-        stateAt = state
-    } else if let state = stateCheckedAt, let seen = shown.checkedAt {
-        guard seen <= state else { return false }
-        stateAt = state
-    } else {
-        // Nothing to compare: the phone's own content keeps today's end; the brain's is kept.
-        guard shown.updatedAt == nil else { return false }
-        stateAt = stateUpdatedAt ?? stateCheckedAt
-    }
-    if let stateAt, let startedHereAt, startedHereAt > stateAt { return false }
-    return true
-}
-
-/// `action` with F-69 applied: an end that isn't owed (`cpLiveEndIsOwed`) is nothing.
-public func cpLiveOwedEnd(_ action: CpLiveAction, state: CpState, stateUpdatedAt: Date?, stateCheckedAt: Date?,
-                          shown: CpLiveContent?, startedHereAt: Date?) -> CpLiveAction {
-    guard case .end = action, let shown else { return action }
-    return cpLiveEndIsOwed(stateLive: cpLiveStateIsLive(state), stateUpdatedAt: stateUpdatedAt,
-                           stateCheckedAt: stateCheckedAt, shown: shown, startedHereAt: startedHereAt)
-        ? action : .none
-}

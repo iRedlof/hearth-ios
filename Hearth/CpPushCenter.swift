@@ -103,6 +103,9 @@ enum CpPushCenter {
                 // One shows (a push start beside the app's own ends), and an old cached answer
                 // never marks the brain's newer push stale.
                 await CpLiveActivityController.adoptArrival()
+                // A card the brain push-started with the app in the background: ask iOS for a
+                // background refresh now, so a wake can end it if the brain cannot (QA-49).
+                CpBackgroundRefresh.schedule()
             }
         }
         Task { await trackActivities() }
