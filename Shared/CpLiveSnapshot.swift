@@ -31,6 +31,7 @@ enum CpLiveSnapshot {
             return (snapshot: snapshot, storeFailed: storeFailed, brain: CpBrainReadResult?.none)
         }).value
         await CpLiveActivityController.syncFromStore()
+        CpLockScreenReload.afterRead()
         return result
     }
 
