@@ -7,6 +7,16 @@
 WATCH_ONLY_OFF=0
 JOINED=0
 JOIN_REQUEST_ID=""
+# The in-line watchdog (in_line_watch): when the join and the leave were sent (epoch seconds).
+JOIN_SENT_AT=""
+LEAVE_SENT_AT=""
+# The clean-up's leave (and the watch-only off it needs) goes even during a hold: a held public
+# charger outweighs one more ChargePoint call, and the brain's own gate still decides.
+URGENT_LEAVE=0
+# An offer in the snapshot: the place, the run or the target says ACCEPT_PENDING.
+readonly URGENT_WAIT_SECONDS=10
+readonly OFFER_SHOWN='((.spot.offer // null) != null) or ((.spot.state // "") == "ACCEPT_PENDING")
+    or ((.run.state // "") == "ACCEPT_PENDING") or ((.target // null) != null)'
 AUTO_ON=0
 ACCEPT_MODE_ORIGINAL=""
 HELD=0
@@ -68,7 +78,35 @@ snapshot() {
     if [ "$(snap '.health == "blocked" or (.signInHeldUntil != null)')" = true ]; then
         stop_for_hold "$(snap '.signInHeldUntil // empty')"
     fi
+    in_line_watch
     return 0
+}
+
+# in_line_watch: the hard rule's watchdog, run on every snapshot while a join may hold a place and
+# no leave has been sent. An offer showing, or LEAVE_BY_SECONDS since the join was sent, ends the
+# run at once: the exit trap (restore_account) then sends the leave without waiting for anything
+# but Auto off. Never in the clean-up itself.
+in_line_watch() {
+    [ "$CLEANING" = 0 ] && [ "$JOINED" = 1 ] && [ -n "$JOIN_SENT_AT" ] && [ -z "$LEAVE_SENT_AT" ] || return 0
+    local reason="" elapsed
+    elapsed=$(($(now_epoch) - JOIN_SENT_AT))
+    if [ "$(snap "$OFFER_SHOWN")" = true ]; then
+        reason="an offer is showing (ACCEPT_PENDING), ${elapsed}s after the join"
+    elif [ "$elapsed" -ge "$LEAVE_BY_SECONDS" ]; then
+        reason="in line ${elapsed}s after the join (the limit is ${LEAVE_BY_SECONDS}s)"
+    fi
+    [ -n "$reason" ] || return 0
+    warn "LEAVING NOW: $reason."
+    exit "$EXIT_CHECK_FAILED"
+}
+
+# poll_now: the pause between snapshot reads; shorter while a place may be held.
+poll_now() {
+    if [ "$JOINED" = 1 ] && [ -z "$LEAVE_SENT_AT" ]; then
+        awk -v p="$POLL_SECONDS" -v q="$IN_LINE_POLL_SECONDS" 'BEGIN { print (p < q ? p : q) }'
+    else
+        printf '%s\n' "$POLL_SECONDS"
+    fi
 }
 
 snap() { jq -r "$1" "$SNAPSHOT" 2>/dev/null || true; }
@@ -94,7 +132,7 @@ post_command() {
             COMMAND_PROBLEM="$word not sent: $PRODUCTION_PROBLEM"
             return 1
         fi
-        if [ "$HELD" = 1 ]; then
+        if [ "$HELD" = 1 ] && [ "$URGENT_LEAVE" != 1 ]; then
             COMMAND_PROBLEM="$word not sent: DataDome hold"
             return 1
         fi
@@ -103,8 +141,13 @@ post_command() {
     body="$(jq -cn --arg c "$word" --arg id "$REQUEST_ID" --argjson extra "$extra" \
         '{command: $c, source: "dashboard", requestId: $id} + $extra')"
     POSTED=1
-    # A join is remembered the moment it is sent, so the exit trap can settle it.
-    [ "$word" = join ] && JOIN_REQUEST_ID="$REQUEST_ID"
+    # A join is remembered the moment it is sent, so the exit trap can settle it, and the
+    # in-line watchdog times the stay from it.
+    if [ "$word" = join ]; then
+        JOIN_REQUEST_ID="$REQUEST_ID"
+        JOIN_SENT_AT="$(now_epoch)"
+    fi
+    [ "$word" = leave ] && LEAVE_SENT_AT="$(now_epoch)"
     sandbox_call POST "admin/accounts/$ACCOUNT_ID/command" "$body"
     if [ "$HTTP_STATUS" != 202 ] || [ "$(json_field '.requestId // empty')" != "$REQUEST_ID" ]; then
         COMMAND_PROBLEM="$word answered $HTTP_STATUS $(reply_error)"
@@ -129,7 +172,7 @@ wait_request() {
                 return 0
             fi
         fi
-        sleep "$POLL_SECONDS"
+        sleep "$(poll_now)"
     done
     return 0
 }
@@ -155,7 +198,7 @@ wait_snapshot() {
         if snapshot && [ "$(snap "$1")" = true ]; then
             return 0
         fi
-        sleep "$POLL_SECONDS"
+        sleep "$(poll_now)"
     done
     return 1
 }
@@ -172,51 +215,56 @@ wait_settled() {
         if snapshot && [ "$(snap '.readingAfter == null')" = true ]; then
             return 0
         fi
-        sleep "$POLL_SECONDS"
+        sleep "$(poll_now)"
     done
     return 1
 }
 
-# restore_line: after a join that may have taken a place. The leave is skipped only when the
-# join's own request ended failed or dropped. Otherwise the join gets WAIT_SECONDS to settle,
-# then a place the snapshot shows is left. No place seen is a problem (ATTENTION), never assumed
-# away. Sets LINE_PROBLEM (empty when the line is clear) and JOINED.
+# restore_line: after a join that may have taken a place: leave AT ONCE (the hard rule). Only a
+# join whose own request already ended failed or dropped is not left; one still running is not
+# waited for, since a leave sent now waits behind it in the brain's queue. The leave (and the
+# watch-only off it needs) goes even during a hold (URGENT_LEAVE), but never with Auto on.
+# Sets LINE_PROBLEM (empty when the line is clear) and JOINED.
 restore_line() {
-    local outcome
+    local outcome=""
     LINE_PROBLEM=""
     if [ -z "$JOIN_REQUEST_ID" ]; then
         JOINED=0 # the join was never sent (a guard or a hold stopped it first)
         return 0
     fi
-    wait_request "$JOIN_REQUEST_ID"
-    outcome="$WAIT_OUTCOME"
+    if snapshot; then
+        outcome="$(jq -r --arg id "$JOIN_REQUEST_ID" '[.requests[]? | select(.id == $id) | .outcome][0] // empty' "$SNAPSHOT" 2>/dev/null)"
+    fi
     case "$outcome" in
         failed | dropped)
             JOINED=0
             return 0
             ;;
     esac
-    wait_settled || true
-    if ! snapshot || [ "$(snap '.spot != null')" != true ]; then
-        LINE_PROBLEM=" join-$outcome-but-no-place-seen"
+    if [ "$AUTO_ON" = 1 ]; then
+        LINE_PROBLEM=" still-in-line(Auto would not turn off)"
         return 0
     fi
-    # The leave needs watch-only off, which is turned off only with Auto off and no hold.
-    if [ "$HELD" = 1 ] || [ "$AUTO_ON" = 1 ]; then
-        LINE_PROBLEM=" still-in-line"
-        return 0
-    fi
+    URGENT_LEAVE=1
     if [ "$(snap '.watchOnly')" != false ]; then
         WATCH_ONLY_OFF=1
         if ! post_command watchOnlyOff '{"confirmed":true}' || ! wait_snapshot '.watchOnly == false'; then
-            LINE_PROBLEM=" still-in-line"
+            URGENT_LEAVE=0
+            LINE_PROBLEM=" still-in-line(watch-only would not turn off)"
             return 0
         fi
     fi
-    if run_command leave; then
+    if ! post_command leave; then
+        URGENT_LEAVE=0
+        LINE_PROBLEM=" still-in-line(the leave was not sent: $COMMAND_PROBLEM)"
+        return 0
+    fi
+    URGENT_LEAVE=0
+    wait_request "$REQUEST_ID"
+    if [ "$WAIT_OUTCOME" = finished ] && wait_snapshot '.spot == null'; then
         JOINED=0
     else
-        LINE_PROBLEM=" still-in-line"
+        LINE_PROBLEM=" leave-sent-but-not-confirmed($WAIT_OUTCOME)"
     fi
     return 0
 }
@@ -229,11 +277,15 @@ restore_account() {
     local problems=""
     # Auto off first (no ChargePoint call): until it is, watch-only is never turned off.
     if [ "$AUTO_ON" = 1 ]; then
-        if run_command autoOff && wait_snapshot '.run.auto == false'; then
+        # With a place maybe held, Auto off (no ChargePoint call) gets at most URGENT_WAIT_SECONDS.
+        local wait_was="$WAIT_SECONDS"
+        [ "$JOINED" = 1 ] && [ "$WAIT_SECONDS" -gt "$URGENT_WAIT_SECONDS" ] && WAIT_SECONDS="$URGENT_WAIT_SECONDS"
+        if post_command autoOff && wait_snapshot '.run.auto == false'; then
             AUTO_ON=0
         else
             problems="$problems auto-may-be-on"
         fi
+        WAIT_SECONDS="$wait_was"
     fi
     if [ "$JOINED" = 1 ]; then
         restore_line

@@ -37,6 +37,14 @@ The Supervisor info is fixtures/supervisor-addon-info.json: the real reply's key
   reread-after     brain 0.3.12+: the join's row finishes at once, the snapshot names it in
                    `readingAfter`, and the spot appears REREAD_SECONDS later (the re-read)
   join-stuck       the join never finishes
+  offer-after-join the join is answered with an offer (ACCEPT_PENDING) at once
+  slow-auto        autoOn runs for SLOW_AUTO_SECONDS before it finishes
+  spot-late        the join is in, but the snapshot shows no place for SPOT_LATE_SECONDS (a slow read)
+  hold-in-line     the sandbox reports a DataDome hold once the join is in
+
+Like the real brain, join, leave, autoOn, autoOff and checkPlugs run one at a time, in order: one
+sent while another still runs waits behind it (a leave sent during a slow join leaves once the
+join is in). Watch-only on and off apply at once.
   leave-fails      every leave finishes "failed" (the place stays)
   autooff-fails    every autoOff finishes "failed" (Auto stays on)
   run-lingers      the run stays active after the leave
@@ -87,6 +95,9 @@ REGISTRY_TOKEN = "fake-registry-token"
 LOCATION_ID = "loc-sea41"
 # Longer than the tests' BRAIN_E2E_WAIT_SECONDS (5), shorter than two of them.
 JOIN_SLOW_SECONDS = 7
+SLOW_AUTO_SECONDS = 6
+SPOT_LATE_SECONDS = 8
+QUEUED = ("join", "leave", "autoOn", "autoOff", "checkPlugs")
 REREAD_SECONDS = 3  # the sandbox's re-read after a join: two paced reads
 
 
@@ -111,6 +122,7 @@ class Brain:
         self.watch_only = True
         self.auto = False
         self.run_active = False
+        self.offer = False
         self.violations = 0
         self.row_shape = fixture("brain-requests.json")["requests"][0]
         self.in_line = False
@@ -157,15 +169,19 @@ class Brain:
             self.in_line, self.reread, reread = True, None, None
         snap["readingAfter"] = reread[0] if reread else None
         spot = None
-        if self.in_line:  # QueueSpotJSON's keys
-            spot = {"position": 3, "building": "x", "chargers": 0, "joinedAt": snap["now"],
-                    "state": "WAITING", "offer": None}
+        offer = self.in_line and self.offer
+        late = self.scenario == "spot-late" and time.monotonic() < getattr(self, "joined_at", 0.0) + SPOT_LATE_SECONDS
+        if self.in_line and not late:  # QueueSpotJSON's keys
+            spot = {"position": 1 if offer else 3, "building": "x", "chargers": 0, "joinedAt": snap["now"],
+                    "state": "ACCEPT_PENDING" if offer else "WAITING",
+                    "offer": {"charger": "x", "offeredAt": snap["now"], "until": snap["now"]} if offer else None}
         snap.update({"health": self.health, "watchOnly": self.watch_only, "signInHeldUntil": None,
                      "spot": spot, "acceptMode": self.accept_mode})
         snap["run"] = {"active": self.run_active, "auto": self.auto, "deadline": None,
                        "source": "dashboard" if self.run_active else None,
                        "startedAt": snap["now"] if self.run_active else None,
-                       "state": "WAITING" if self.run_active else None}
+                       "state": ("ACCEPT_PENDING" if offer else "WAITING") if self.run_active else None}
+        snap["target"] = {"phase": "ACCEPT_PENDING", "stationIds": [1]} if offer else None
         snap["settings"].update({"acceptMode": self.accept_mode, "location": self.location,
                                  "watchOnly": self.watch_only})
         snap["requests"] = self.request_rows()
@@ -182,13 +198,53 @@ class Brain:
             running = seen == 0 or time.monotonic() < settle_at
             if not running and settle_at and not row.get("applied"):
                 row["applied"] = True
-                self.in_line = True
+                final, note = self.effect(row.get("effect", row["command"]), row["id"])
+                row["final"] = final
+                if note:
+                    row["note"] = note
             outcome = "running" if running else row["final"]
             rows.append({**self.row_shape, "id": row["id"], "command": row["command"], "outcome": outcome,
                          "source": "dashboard", "title": row["command"],
                          "note": None if running else row.get("note", NOTES.get(row["command"])),
                          "durationMs": None if running else 50})
         return list(reversed(rows))
+
+    def effect(self, word: str, request_id: str) -> tuple[str, str | None]:
+        """A queued command's outcome and state change: at once, or when its row settles."""
+        if word == "join":
+            if self.scenario == "join-fails":
+                return "failed", None
+            if self.scenario == "reread-after":
+                self.reread = (request_id, time.monotonic() + REREAD_SECONDS)
+                return "finished", None
+            self.in_line = True
+            self.joined_at = time.monotonic()
+            self.offer = self.scenario == "offer-after-join"
+            if self.scenario == "hold-in-line":
+                self.held = True
+        elif word == "leave":
+            if self.scenario == "leave-fails":
+                return "failed", None
+            self.in_line = False
+            self.offer = False
+            if self.scenario != "run-lingers":
+                self.run_active = False
+        elif word == "autoOn":
+            if self.scenario == "autoon-fails-then-prod-hold":
+                return "failed", "Auto couldn't be saved; nothing changed"
+            if not self.run_active and not self.in_line:
+                return "failed", NOT_IN_LINE
+            self.auto = True
+            self.run_active = True
+        elif word == "autoOff":
+            if self.scenario == "autoon-fails-then-prod-hold":
+                self.prod_health = "blocked"
+            if self.scenario == "autooff-fails":
+                return "failed", None
+            self.auto = False
+            if not self.in_line:
+                self.run_active = False
+        return "finished", None
 
     def brain(self, role: str | None) -> dict[str, Any]:
         reply: dict[str, Any] = {
@@ -218,7 +274,7 @@ class Brain:
         acting = word in ("join", "leave")
         if acting and self.watch_only:
             return 409, {"error": "watch-only"}
-        final = "finished"
+        final, note = "finished", None
         if word == "watchOnlyOff":
             if body.get("confirmed") is not True:
                 return 400, {"error": "confirm"}
@@ -227,55 +283,29 @@ class Brain:
             self.watch_only = False
         elif word == "watchOnlyOn":
             self.watch_only = True
-        elif word == "join":
-            if self.scenario == "join-fails":
-                final = "failed"
-            elif self.scenario in ("join-slow", "join-stuck"):
-                delay = JOIN_SLOW_SECONDS if self.scenario == "join-slow" else math.inf
-                self.requests.append({"id": request_id, "command": word, "final": final,
-                                      "settle_at": time.monotonic() + delay})
-                self.commands += 1
-                return 202, {"requestId": request_id}
-            elif self.scenario == "reread-after":
-                self.reread = (request_id, time.monotonic() + REREAD_SECONDS)
-            else:
-                self.in_line = True
-        elif word == "leave":
-            if self.scenario == "leave-fails":
-                final = "failed"
-            else:
-                self.in_line = False
-                if self.scenario != "run-lingers":
-                    self.run_active = False
-        elif word == "autoOn":
-            if self.watch_only is False:
-                self.violations += 1
-            if self.scenario == "autoon-fails-then-prod-hold":
-                self.requests.append({"id": request_id, "command": word, "final": "failed",
-                                      "note": "Auto couldn't be saved; nothing changed"})
-                self.commands += 1
-                return 202, {"requestId": request_id}
-            if not self.run_active and not self.in_line:
-                self.requests.append({"id": request_id, "command": word, "final": "failed",
-                                      "note": NOT_IN_LINE})
-                self.commands += 1
-                return 202, {"requestId": request_id}
-            self.auto = True
-            self.run_active = True
-        elif word == "autoOff":
-            if self.scenario == "autoon-fails-then-prod-hold":
-                self.prod_health = "blocked"
-            if self.scenario == "autooff-fails":
-                final = "failed"
-            else:
-                self.auto = False
-                if not self.in_line:
-                    self.run_active = False
         elif word == "signIn":
             self.health = "signedIn"
-        elif word != "checkPlugs":
+        elif word in QUEUED:
+            if word == "autoOn" and self.watch_only is False:
+                self.violations += 1
+            now = time.monotonic()
+            pending = [r["settle_at"] for r in self.requests
+                       if r.get("settle_at", 0.0) > now and not r.get("applied")]
+            delay = {("join", "join-slow"): JOIN_SLOW_SECONDS, ("join", "join-stuck"): math.inf,
+                     ("autoOn", "slow-auto"): SLOW_AUTO_SECONDS}.get((word, self.scenario))
+            if pending or delay is not None:
+                settle = max(pending) + 0.05 if pending else now + delay
+                self.requests.append({"id": request_id, "command": word, "final": "finished",
+                                      "settle_at": settle, "effect": word})
+                self.commands += 1
+                return 202, {"requestId": request_id}
+            final, note = self.effect(word, str(request_id))
+        else:
             return 400, {"error": "Unknown command"}
-        self.requests.append({"id": request_id, "command": word, "final": final})
+        row: dict[str, Any] = {"id": request_id, "command": word, "final": final}
+        if note:
+            row["note"] = note
+        self.requests.append(row)
         self.commands += 1
         if self.scenario == "datadome-midrun" and word == "watchOnlyOff":
             self.held = True
@@ -306,6 +336,7 @@ def build_app(scenario: str, request_log: Path, nonce: str | None) -> web.Applic
     @web.middleware
     async def record(request: web.Request, handler: Any) -> web.StreamResponse:
         entry = {
+            "t": time.time(),
             "method": request.method,
             "path": request.path,
             "query": request.query_string,
