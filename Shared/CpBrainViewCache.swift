@@ -30,6 +30,15 @@ enum CpBrainViewCache {
         return CpBrainCard.actionable(read, scope: scope, feedback: CpBrainCommands.feedback(), now: Date())
     }
 
+    /// When this process last had a good brain answer, for a wake (`CpLiveWake`): a failed read
+    /// never stands in for a fresh one.
+    private static let lastRead = OSAllocatedUnfairLock<Date?>(initialState: nil)
+
+    /// Seconds since this process last had a good brain answer; nil when it has had none.
+    static func lastReadAge(now: Date = Date()) -> TimeInterval? {
+        lastRead.withLock { $0 }.map { now.timeIntervalSince($0) }
+    }
+
     /// Reads ChargePoint from Hearth Brain and brings the verdict in line with the answer
     /// (`CpBrainSession.read`). Nil when that answer took Hearth out of brain mode, so the caller
     /// runs today's path. It never touches ChargePoint itself.
@@ -44,6 +53,7 @@ enum CpBrainViewCache {
             return data
         })
         let result = await session.read(scope: context.scope, calls: settling)
+        if let result, result.failure == nil { lastRead.withLock { $0 = Date() } }
         logger.info("brain read \(result.map { $0.failure ?? "ok" } ?? "left brain mode", privacy: .public)")
         return result
     }

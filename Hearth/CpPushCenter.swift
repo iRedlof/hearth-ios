@@ -103,6 +103,9 @@ enum CpPushCenter {
                 // One shows (a push start beside the app's own ends), and an old cached answer
                 // never marks the brain's newer push stale.
                 await CpLiveActivityController.adoptArrival()
+                // A card the brain push-started with the app in the background: ask iOS for a
+                // background refresh now, so a wake can end it if the brain cannot (QA-49).
+                CpBackgroundRefresh.schedule()
             }
         }
         Task { await trackActivities() }
@@ -119,6 +122,7 @@ enum CpPushCenter {
                 CpPhoneLog.liveActivity(first ? "tokenRegistered" : "tokenChanged", reason: "pushToStart", hasToken: true)
                 first = false
                 await registrar.setPushToStartToken(cpPushTokenHex(token))
+                await CpLiveWake.run(.pushToStartToken)
             }
         }
     }
@@ -161,6 +165,9 @@ enum CpPushCenter {
                 CpPhoneLog.liveActivity(known ? "tokenChanged" : "tokenRegistered", reason: "activity", hasToken: true)
                 known = true
                 await registrar.setActivityToken(cpPushTokenHex(token), for: id, startedAt: CpLiveStartTimes.time(id))
+                // iOS runs the app in the background to hand this over: an activity whose run is
+                // already over (a token too late for the brain to end it, QA-49) ends here.
+                await CpLiveWake.run(.activityToken)
             }
         }
         Task {
