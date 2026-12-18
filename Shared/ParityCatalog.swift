@@ -121,9 +121,9 @@ struct ParityWidgetSelection: Sendable {
                 payload: CarParityInputs.productionPayload("mixed_open",
                     destination: .ticket(UUID(uuidString: "11111111-1111-1111-1111-111111111111")!)))))
         ]
-        return alarm() + thermostat() + CompactThermostatSnapshotFixture.catalog() + car() + chargePoint() + lights() + quick() + favourites() + activity() + batteries() + readable + nativeReadable + productionCar + disclosureCar
+        return alarm() + thermostat() + CompactThermostatSnapshotFixture.catalog() + car() + chargePoint() + lights() + quick() + favourites() + activity() + batteries() + placeholders() + readable + nativeReadable + productionCar + disclosureCar
         #else
-        alarm() + thermostat() + car() + chargePoint() + lights() + quick() + favourites() + activity() + batteries()
+        alarm() + thermostat() + car() + chargePoint() + lights() + quick() + favourites() + activity() + batteries() + placeholders()
         #endif
     }
 
@@ -181,6 +181,14 @@ struct ParityWidgetSelection: Sendable {
                 ThermostatParityInputs.snapshot(ThermostatParityInputs.pickerBaseState),
                 inlineChoices: ThermostatParityInputs.inlineChoices($0))))
         } + CompactThermostatFixtures.catalog()
+    }
+
+    // MARK: Placeholders
+    /// WidgetKit's placeholders for ChargePoint and Thermostat (F-75, `BeaconPlaceholderSkeleton`).
+    private static func placeholders() -> [(String, AnyView)] {
+        [("placeholder-chargepoint", AnyView(BeaconPlaceholderSkeleton(tone: CpSnapshot.sample.tone))),
+         ("placeholder-thermostat", AnyView(BeaconPlaceholderSkeleton(tone: ThermostatSnapshot.sample.tone))),
+         ("placeholder-thermostat-small", AnyView(CompactPlaceholderSkeleton(slot: .systemSmall)))]
     }
 
     // MARK: Car

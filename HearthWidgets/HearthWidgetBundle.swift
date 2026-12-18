@@ -467,6 +467,8 @@ struct ThermostatEntry: TimelineEntry {
     let payload: ThermostatEntryPayload?
     /// The opened Mode/Fan choices, only while their record belongs to this entry and has not expired.
     let inlineChoices: ThermostatInlineChoices?
+    /// WidgetKit's placeholder: drawn as the skeleton (F-75).
+    var isPlaceholder = false
     init(date: Date, snap: ThermostatSnapshot) {
         self.date = date; self.snap = snap; payload = nil; inlineChoices = nil
     }
@@ -486,7 +488,9 @@ struct ThermostatProvider: TimelineProvider {
     /// whose intent died cannot leave every compact key inert until the next ordinary refresh.
     private static let pendingRefreshInterval: TimeInterval = 100
     func placeholder(in context: Context) -> ThermostatEntry {
-        ThermostatEntry(date: .now, snap: Self.sample(ThermostatWidgetSlot(context.family)))
+        var entry = ThermostatEntry(date: .now, snap: Self.sample(ThermostatWidgetSlot(context.family)))
+        entry.isPlaceholder = true
+        return entry
     }
     func getSnapshot(in context: Context, completion: @escaping (ThermostatEntry) -> Void) {
         let slot = ThermostatWidgetSlot(context.family)
@@ -550,7 +554,8 @@ private struct ThermostatWidgetEntryView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        if ThermostatWidgetSlot(family).drawsCompact { CompactThermostatEntryView(entry: entry) }
+        if entry.isPlaceholder { ThermostatPlaceholderView(tone: entry.snap.tone) }
+        else if ThermostatWidgetSlot(family).drawsCompact { CompactThermostatEntryView(entry: entry) }
         else { ThermostatBeaconEntryView(entry: entry) }
     }
 }
@@ -563,6 +568,23 @@ extension ThermostatWidgetSlot {
         case .accessoryRectangular: self = .lockRectangular
         case .accessoryCircular: self = .lockCircular
         default: self = .medium
+        }
+    }
+}
+
+/// The Thermostat's placeholder (F-75) in each slot, in the same container as its card.
+private struct ThermostatPlaceholderView: View {
+    let tone: BeaconTone
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        switch family {
+        case .accessoryRectangular, .accessoryCircular:
+            CompactPlaceholderSkeleton().containerBackground(for: .widget) { Color.clear }
+        case .systemSmall:
+            CardStyledContent(beacon: .thermostat) { CompactPlaceholderSkeleton() }
+        default:
+            CardStyledContent(beacon: .thermostat) { BeaconPlaceholderSkeleton(tone: tone) }
         }
     }
 }
@@ -616,10 +638,12 @@ struct CpEntry: TimelineEntry {
     var confirm: CpPendingConfirm? = nil
     /// Its choice's phase once sent (loading, failed); nil while it asks.
     var confirmPhase: CpConfirmSendPhase? = nil
+    /// WidgetKit's placeholder: drawn as the skeleton (`BeaconPlaceholderSkeleton`, F-75).
+    var isPlaceholder = false
 }
 
 struct CpProvider: TimelineProvider {
-    func placeholder(in context: Context) -> CpEntry { CpEntry(date: .now, snap: .sample) }
+    func placeholder(in context: Context) -> CpEntry { CpEntry(date: .now, snap: .sample, isPlaceholder: true) }
     func getSnapshot(in context: Context, completion: @escaping (CpEntry) -> Void) {
         if context.isPreview { completion(CpEntry(date: .now, snap: .sample)); return }
         nonisolated(unsafe) let completion = completion
@@ -780,7 +804,8 @@ struct ChargePointWidget: Widget {
         let configuration = StaticConfiguration(kind: HearthAppGroup.chargePointWidgetKind, provider: CpProvider()) { entry in
             CardStyledContent(beacon: .chargePoint) {
                 ParityWidgetContent(prefix: "chargepoint") {
-                    if let step = entry.confirm { CpConfirmStepView(step: step, phase: entry.confirmPhase, now: entry.date) }
+                    if entry.isPlaceholder { BeaconPlaceholderSkeleton(tone: entry.snap.tone) }
+                    else if let step = entry.confirm { CpConfirmStepView(step: step, phase: entry.confirmPhase, now: entry.date) }
                     else { CpBeaconView(entry.snap, drawnFor: entry.date) }
                 }
             }
