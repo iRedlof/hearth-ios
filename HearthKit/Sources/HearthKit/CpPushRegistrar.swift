@@ -187,6 +187,9 @@ public actor CpPushRegistrar {
     private let now: @Sendable () -> Date
     private let sleep: Sleep
     private let holdRuntime: HoldRuntime
+    /// iOS still had no push-to-start token when the wait ended (QA-47): the phone's diagnostics
+    /// record it (never a token), once per launch.
+    private let pushToStartMissing: @Sendable () -> Void
 
     private var alertToken: String?
     private var pushToStartToken: String?
@@ -219,11 +222,12 @@ public actor CpPushRegistrar {
                 systemPushToStartToken: @escaping @Sendable () -> String? = { nil },
                 now: @escaping @Sendable () -> Date = Date.init,
                 sleep: @escaping Sleep = CpBrainCommandRun.realSleep,
-                holdRuntime: @escaping HoldRuntime = { { } }) {
+                holdRuntime: @escaping HoldRuntime = { { } },
+                pushToStartMissing: @escaping @Sendable () -> Void = {}) {
         self.context = context; self.send = send; self.sent = sent
         self.rememberSent = rememberSent; self.outcomeChanged = outcomeChanged
         self.systemPushToStartToken = systemPushToStartToken; self.now = now; self.sleep = sleep
-        self.holdRuntime = holdRuntime
+        self.holdRuntime = holdRuntime; self.pushToStartMissing = pushToStartMissing
     }
 
     public func setAlertToken(_ token: String?) {
@@ -368,6 +372,7 @@ public actor CpPushRegistrar {
         waitedForPushToStart = true
         await sleep(Self.pushToStartWait)
         pushToStartToken = systemPushToStartToken() ?? pushToStartToken
+        if pushToStartToken == nil { pushToStartMissing() }
     }
 
     /// The whole push state; activity tokens in their activities' order, so one state is one body.
