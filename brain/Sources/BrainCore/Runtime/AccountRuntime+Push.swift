@@ -51,6 +51,9 @@ struct PushTrack: Sendable, Equatable {
     var endSent = false
     /// Something was queued for the run's phone during this run.
     var told = false
+    /// The Live Activity push last journaled as skipped for want of a token (its reason and phase):
+    /// one line per run state, never a line per reading.
+    var skipLogged: String?
 
     /// Whether anything was sent to the phone's activity for this run.
     var pushedActivity: Bool { shown != nil || startSent }
@@ -118,29 +121,40 @@ extension AccountRuntime {
         case .none:
             break
         case .start(let content):
+            let byPush = LivePushStartPolicy.startsByPush(source: record.source, retied: pushTrack.retied,
+                                                          via: runStartVia?.run == record.startedAt ? runStartVia?.via : nil,
+                                                          startedAt: record.startedAt, now: now)
             if !device.activityTokens.isEmpty {
                 await send(.liveUpdate(content, alert: nil, urgent: true), to: device, showing: content, at: now)
-            } else if LivePushStartPolicy.startsByPush(source: record.source, retied: pushTrack.retied,
-                                                       via: runStartVia?.run == record.startedAt ? runStartVia?.via : nil,
-                                                       startedAt: record.startedAt, now: now),
-                      device.pushToStartToken != nil, !pushTrack.startSent {
+            } else if byPush, device.pushToStartToken != nil, !pushTrack.startSent {
                 // The phone did not start this run, or cannot (a widget's Join, the app in the
                 // background), or its token has not come: its activity is started by push (once).
                 pushTrack.startSent = true
                 await send(.liveStart(content, accountName: view.display.accountName), to: device, showing: content, at: now)
+            } else if !pushTrack.startSent, byPush || now >= record.startedAt + LivePushStartPolicy.tokenGrace {
+                // Nothing can show the run (QA-42): said once per state, so a gap is never silent. A
+                // run the phone started gets its grace for the phone's own activity first.
+                journalLiveSkip(byPush ? "no push-to-start token" : "no activity token", push: byPush ? "liveStart" : "liveUpdate",
+                                content: content, device: device)
             }
         case .update(let content, let alert):
-            guard !device.activityTokens.isEmpty, alert || newToken || force || !onlyCheckedChanged(content, at: now)
-            else { break }
+            let wanted = alert || newToken || force || !onlyCheckedChanged(content, at: now)
+            if wanted, device.activityTokens.isEmpty {
+                journalLiveSkip("no activity token", push: "liveUpdate", content: content, device: device)
+            }
+            guard !device.activityTokens.isEmpty, wanted else { break }
             carried = alert
             // Priority 10 for anything the owner sees change (the place in line, Auto, a snooze
             // left, a phase); 5 when only the "Checked" time moved, or only a live session's
             // numbers (every 2.5 min while charging, 0.3.15), which can wait for the device and
             // leave the budget to the changes that matter (Apple: mix 5 and 10; Info.plist asks for
             // the frequent-updates budget).
-            let urgent = alert || newToken || force || !(onlyCheckedDiffers(content) || onlyNumbersDiffer(content))
+            let numbersOnly = onlyNumbersDiffer(content)
+            let urgent = alert || newToken || force || !(onlyCheckedDiffers(content) || numbersOnly)
+            // The journal's word for a priority-5 update: the session's numbers, or the "Checked" time.
+            let why = urgent ? nil : numbersOnly && !onlyCheckedDiffers(content) ? "charging numbers changed" : "checked time"
             await send(.liveUpdate(content, alert: alert ? pending : nil, urgent: urgent), to: device, showing: content,
-                 at: now)
+                       at: now, why: why)
         case .end(let final):
             if let shown = pushTrack.shown, !device.activityTokens.isEmpty {
                 await sendEnd(final ?? shown, dismissNow: final == nil, to: device.deviceId)
@@ -364,9 +378,27 @@ extension AccountRuntime {
     }
 
     /// Queues `message` for the run's phone.
-    private func tell(_ message: PushMessage, _ deviceId: String, ticket: PushTicket? = nil) async {
+    private func tell(_ message: PushMessage, _ deviceId: String, ticket: PushTicket? = nil, why: String? = nil) async {
         pushTrack.told = true
-        await pushes.enqueue(message, for: deviceId, ticket: ticket)
+        await pushes.enqueue(message, for: deviceId, ticket: ticket, why: why)
+    }
+
+    /// A Live Activity push the run wanted but the phone has no token for: one journal line per
+    /// reason and phase (`PushTrack.skipLogged`), so the gap shows in the timeline without a flood.
+    private func journalLiveSkip(_ reason: String, push: String, content: CpLiveContent, device: PushDevice) {
+        let key = "\(reason)|\(content.phase.rawValue)"
+        guard pushTrack.skipLogged != key else { return }
+        pushTrack.skipLogged = key
+        journal.log(JournalEntry(t: clock.now(), kind: .push).with {
+            $0.push = push
+            $0.outcome = "skipped"
+            $0.note = reason
+            $0.why = "the phone holds no token for it"
+            $0.device = PushDevice.shortId(device.deviceId)
+            $0.phase = content.phase.rawValue
+            $0.position = content.place
+            $0.priority = 10
+        })
     }
 
     /// The keys' origin, as the phone's own card gives them in brain mode
@@ -405,11 +437,13 @@ extension AccountRuntime {
 
     /// Queues a Live Activity update or start, with a ticket for its result
     /// (`applyPushOutcomes`). It counts as shown until a result says it did not reach the phone.
-    private func send(_ message: PushMessage, to device: PushDevice, showing content: CpLiveContent, at now: Date) async {
+    private func send(_ message: PushMessage, to device: PushDevice, showing content: CpLiveContent, at now: Date,
+                      why: String? = nil) async {
         pushTrack.generation += 1
         pushTrack.endSent = false
+        pushTrack.skipLogged = nil
         let ticket = pushTrack.run.map { PushTicket(run: $0, generation: pushTrack.generation) }
-        await tell(message, device.deviceId, ticket: ticket)
+        await tell(message, device.deviceId, ticket: ticket, why: why)
         pushTrack.shown = content
         pushTrack.shownAt = now
         pushTrack.shownTokens = device.activityTokens

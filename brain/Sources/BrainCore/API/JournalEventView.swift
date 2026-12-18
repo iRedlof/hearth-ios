@@ -108,6 +108,8 @@ struct JournalView {
             return e.note ?? "Error"
         case .phone:
             return PhoneJournalText.text(e)
+        case .registration:
+            return Self.registrationText(e)
         }
     }
 
@@ -150,7 +152,9 @@ struct JournalView {
         }
         var shows = e.phase.map { Self.words(camel: $0.replacingOccurrences(of: "_", with: " ")) } ?? ""
         if let position = e.position { shows += " #\(position)" }
-        return ["\(what) \(e.outcome ?? "queued")", shows.isEmpty ? nil : shows].compactMap { $0 }
+        // A Live Activity the brain could not send says why in the line itself.
+        let reason = e.outcome == "skipped" && e.push?.hasPrefix("live") == true ? e.note : nil
+        return ["\(what) \(e.outcome ?? "queued")", shows.isEmpty ? nil : shows, reason].compactMap { $0 }
             .joined(separator: " · ")
     }
 
@@ -174,6 +178,10 @@ struct JournalView {
         if e.kind == .state, let value = e.from { detail["from"] = .text(value) }
         if let value = e.offerAlert { detail["offerAlert"] = .flag(value) }
         if let value = e.owned { detail["owned"] = .flag(value) }
+        if let value = e.activityTokens { detail["activityTokens"] = .int(value) }
+        if let value = e.pushToStartTokens { detail["pushToStartTokens"] = .int(value) }
+        if let value = e.widgetTokens { detail["widgetTokens"] = .int(value) }
+        if let value = e.alertTokens { detail["alertTokens"] = .int(value) }
         if e.kind == .phone { detail.merge(PhoneJournalText.details(e)) { _, phone in phone } }
         return detail
     }
@@ -186,6 +194,8 @@ struct JournalView {
             return nil
         case .phone:
             return PhoneDiagnosticsSource.phone
+        case .registration:
+            return BrainRequestSource.iphone.rawValue
         default:
             return BrainRequestSource.brain.rawValue
         }
@@ -223,12 +233,22 @@ struct JournalView {
             return "fail"
         case .phone:
             return PhoneJournalText.tone(e)
+        case .registration:
+            return e.activityTokens == 0 && e.pushToStartTokens == 0 ? "warn" : "plain"
         case .request, .state, .run, .auto, .sessionEnded:
             return "plain"
         }
     }
 
     // MARK: - Words
+
+    /// "iPhone …2486 registered · 1 Live Activity · push-to-start · widget · alerts".
+    static func registrationText(_ e: JournalEntry) -> String {
+        let counts = [(e.activityTokens ?? 0) > 0 ? "\(e.activityTokens ?? 0) Live Activity" : "no Live Activity",
+                      (e.pushToStartTokens ?? 0) > 0 ? "push-to-start" : "no push-to-start",
+                      (e.widgetTokens ?? 0) > 0 ? "widget" : nil, (e.alertTokens ?? 0) > 0 ? "alerts" : nil]
+        return (["iPhone …\(e.device ?? "") registered"] + counts.compactMap { $0 }).joined(separator: " · ")
+    }
 
     private func clock(_ date: Date) -> String {
         var style = Date.FormatStyle(date: .omitted, time: .shortened)
