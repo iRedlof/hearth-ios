@@ -241,7 +241,7 @@ import Testing
         content.updatedAt = t0 - 40
         await h.center.enqueue(.liveUpdate(content, alert: nil, urgent: true), for: PushFixtures.deviceA)
         await h.center.drain()
-        await h.center.enqueue(.liveEnd(content, dismissNow: true), for: PushFixtures.deviceA)
+        await h.center.enqueue(.liveEnd(content, complete: false), for: PushFixtures.deviceA)
         await h.center.drain()
         let sent = h.apns.sent
         #expect(sent.count == 2)

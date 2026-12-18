@@ -13,7 +13,8 @@ import HearthCore
 //   phone's brain origin (`CpBrainKeyOrigin`). Its own activity is updated; a run the phone did
 //   not start is pushed to start once. A change of the "Checked" time alone waits
 //   `PushPolicy.refreshAfter`.
-// - The run's end sends one `end`: the Complete card stays, anything else goes at once.
+// - The run's end sends one `end`, which leaves the Lock Screen at once (F-68), the charging-
+//   complete card as its final frame when the run reached it.
 // - Alerts follow the owner's alert settings (`cpAlertAllowed`); an offer rides on the Live
 //   Activity when the phone has one (`cpOfferAlertRoute`), else it is an alert push.
 
@@ -159,7 +160,7 @@ extension AccountRuntime {
                        at: now, why: why)
         case .end(let final):
             if let shown = pushTrack.shown, !device.activityTokens.isEmpty {
-                await sendEnd(final ?? shown, dismissNow: final == nil, to: device.deviceId)
+                await sendEnd(final ?? shown, complete: final != nil, to: device.deviceId)
             }
             pushTrack.shown = nil
         }
@@ -205,8 +206,9 @@ extension AccountRuntime {
         return false
     }
 
-    /// The run is ending: one `end` for the activity this run pushed to. The Complete card stays a
-    /// while; anything else goes at once (`cpLiveDecide`'s rule). Called before the run is gone.
+    /// The run is ending: one `end` for the activity this run pushed to, gone from the Lock Screen at
+    /// once (F-68); its final frame is the Complete card when the run reached it. Called before the
+    /// run is gone.
     func pushRunEnded() async {
         guard let record = runRecord, let device = await runPushDevice(record) else { return }
         defer { pushTrack = PushTrack() }
@@ -217,7 +219,7 @@ extension AccountRuntime {
         }
         let final = [latest, pushTrack.shown].compactMap { $0 }.first { $0.phase == .done }
         guard let content = final ?? pushTrack.shown ?? latest else { return }
-        await sendEnd(content, dismissNow: final == nil, to: device.deviceId)
+        await sendEnd(content, complete: final != nil, to: device.deviceId)
     }
 
     /// Tells the run's phone `alert` (already allowed by the owner's settings): on its Live
@@ -247,7 +249,7 @@ extension AccountRuntime {
         // Only a phone the run actually pushed to is told, and only while the owner gets alerts.
         if let old, moved, pushTrack.told {
             if let shown = pushTrack.shown, !old.activityTokens.isEmpty {
-                await sendEnd(shown, dismissNow: true, to: old.deviceId)
+                await sendEnd(shown, complete: false, to: old.deviceId)
             }
             if settings.alerts.anyOn {
                 await pushes.enqueue(.alert(Self.runMoved, timeSensitive: false), for: old.deviceId)
@@ -350,10 +352,10 @@ extension AccountRuntime {
     }
 
     /// Queues an `end`, unless one was queued with nothing since.
-    private func sendEnd(_ content: CpLiveContent, dismissNow: Bool, to deviceId: String) async {
+    private func sendEnd(_ content: CpLiveContent, complete: Bool, to deviceId: String) async {
         guard !pushTrack.endSent else { return }
         pushTrack.endSent = true
-        await tell(.liveEnd(endingContent(content), dismissNow: dismissNow), deviceId)
+        await tell(.liveEnd(endingContent(content), complete: complete), deviceId)
     }
 
     /// The update or start for an activity this run has not pushed to, or one with an alert, with

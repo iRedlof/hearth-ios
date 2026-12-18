@@ -234,7 +234,7 @@ import Testing
                "said once: at PENDING_PLUG_OUT, not again when the run ends (QA-07)")
         let end = try #require(sent.last { $0.event == "end" })
         #expect(try end.contentState().phase == .done)
-        #expect(end.aps["dismissal-date"] == nil, "the Complete card stays a while")
+        #expect(end.aps["dismissal-date"] as? Int == 0, "F-68: the Complete card leaves the Lock Screen at once")
     }
 
     // MARK: - Whose run

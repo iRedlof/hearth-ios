@@ -91,7 +91,7 @@ import Testing
         let alert = CpAlertContent(title: "Your turn", body: "Accept it.", id: "cp.offer")
         for message: PushMessage in [.liveUpdate(content, alert: nil, urgent: true),
                                      .liveStart(content, accountName: nil), .alert(alert, timeSensitive: true),
-                                     .liveEnd(content, dismissNow: true)] {
+                                     .liveEnd(content, complete: false)] {
             await h.center.enqueue(message, for: PushFixtures.deviceA)
             await h.center.drain()
         }
