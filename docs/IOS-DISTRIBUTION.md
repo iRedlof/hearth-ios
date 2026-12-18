@@ -14,7 +14,6 @@ This guide describes the repository configuration and the remaining distribution
 | Embedded WidgetKit target | `HearthWidgets`, a dependency of `Hearth` |
 | App bundle identifier | `com.rohit.hearth` |
 | Widget bundle identifier | `com.rohit.hearth.widgets` |
-| Lock Screen widget bundle identifier | `com.rohit.hearth.lockwidgets` (its own extension, ruling F-74; App Group `group.com.rohit.hearth`) |
 | App Group for both targets | `group.com.rohit.hearth` |
 | Minimum iOS | 17.0 |
 | Marketing version / build | `0.1.0` / `1` |
@@ -104,7 +103,7 @@ The build job uses GitHub's documented `xcode-27` arm64 image and explicitly sel
 
 The first organization run, [41397277355](https://github.com/iRedlof/hearth-ios/actions/runs/41397277355), selected Xcode 26.3 successfully but failed archive compilation with 20 instances of “passing closure as a 'sending' parameter risks causing data races” in existing `HearthWidgetBundle.swift` snapshot/timeline callbacks. The build job had no signing secrets, and the signing job was skipped. The corrected build job selects the independently documented, already verified Xcode 27.0 toolchain; product Swift source, concurrency checking, versions and signing settings are unchanged. The next run must produce a successful archive and verified unsigned artifact before any build claim. If that attempt fails, stop on its precise new error and investigate before another dispatch. The separate certificate/profile preflight continues to use `macos-15`.
 
-The `ios-UNSIGNED-<run>-<attempt>` artifact contains the archive ZIP, actual bundle/version/build metadata, executable and ZIP SHA-256 hashes, selected source/workflow commits, and build log. The current accepted release configuration is `0.1.0 (1)` for `com.rohit.hearth`, `com.rohit.hearth.widgets` and `com.rohit.hearth.lockwidgets`; the metadata guard rejects other bundle IDs or versions. Artifacts are retained for 14 days. The archive is **unsigned**, and cannot be installed on an iPhone as delivered. The workflow performs no native installation or test run and claims no publication.
+The `ios-UNSIGNED-<run>-<attempt>` artifact contains the archive ZIP, actual bundle/version/build metadata, executable and ZIP SHA-256 hashes, selected source/workflow commits, and build log. The current accepted release configuration is `0.1.0 (1)` for both `com.rohit.hearth` and `com.rohit.hearth.widgets`; the metadata guard rejects other bundle IDs or versions. Artifacts are retained for 14 days. The archive is **unsigned**, and cannot be installed on an iPhone as delivered. The workflow performs no native installation or test run and claims no publication.
 
 A separate signing preflight runs after the unsigned artifact is retained. It does not check out or execute product source. It references the existing organization secret names `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PWD`, and `TEAM_ID`; it never retrieves secrets through the GitHub API. The certificate must be a Base64-encoded PKCS#12 containing an **Apple Distribution/iPhone Distribution certificate and its private key** for the intended team. The name `MACOS_CERTIFICATE` does not establish the certificate type. The inspected Glimpse/Poppy organization workflows use these names for macOS Developer ID signing and notarization, which is a different distribution path.
 

@@ -84,7 +84,7 @@ jobs:
           archive = root / "Hearth-unsigned.xcarchive"
           app = archive / "Products/Applications/Hearth.app"
           bundles = []
-          for path in (app, app / "PlugIns/HearthWidgets.appex", app / "PlugIns/HearthLockWidgets.appex"):
+          for path in (app, app / "PlugIns/HearthWidgets.appex"):
               info = plistlib.loads((path / "Info.plist").read_bytes())
               binary = path / info["CFBundleExecutable"]
               arch = subprocess.check_output(
@@ -108,8 +108,7 @@ jobs:
               })
           if [(b["bundleID"], b["version"], b["build"]) for b in bundles] != [
                   ("com.rohit.hearth", "0.1.0", "1"),
-                  ("com.rohit.hearth.widgets", "0.1.0", "1"),
-                  ("com.rohit.hearth.lockwidgets", "0.1.0", "1")]:
+                  ("com.rohit.hearth.widgets", "0.1.0", "1")]:
               raise SystemExit("Bundle IDs or versions differ from the reviewed release configuration.")
           package = root / "Hearth-0.1.0-1-UNSIGNED.xcarchive.zip"
           subprocess.run(["ditto", "-c", "-k", "--keepParent",
@@ -213,7 +212,7 @@ jobs:
                   report["distributionTeamMatches"] = bool(matching_certificates)
                   if not matching_certificates:
                       report["blockers"].append("IOS_DISTRIBUTION_IDENTITY_MISSING_OR_TEAM_MISMATCH")
-                  devices = {"com.rohit.hearth": [], "com.rohit.hearth.widgets": [], "com.rohit.hearth.lockwidgets": []}
+                  devices = {"com.rohit.hearth": [], "com.rohit.hearth.widgets": []}
                   directories = (
                       pathlib.Path.home() / "Library/MobileDevice/Provisioning Profiles",
                       pathlib.Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles",
@@ -248,14 +247,12 @@ jobs:
                                   devices[bundle].append(registered)
                   report["compatibleAppProfiles"] = len(devices["com.rohit.hearth"])
                   report["compatibleWidgetProfiles"] = len(devices["com.rohit.hearth.widgets"])
-                  report["compatibleLockWidgetProfiles"] = len(devices["com.rohit.hearth.lockwidgets"])
                   if not all(devices.values()):
                       report["blockers"].append("IOS_REGISTERED_DEVICE_PROFILES_MISSING_OR_INCOMPATIBLE")
                   else:
                       app_devices = set().union(*devices["com.rohit.hearth"])
                       widget_devices = set().union(*devices["com.rohit.hearth.widgets"])
-                      lock_devices = set().union(*devices["com.rohit.hearth.lockwidgets"])
-                      report["commonRegisteredDeviceCount"] = len(app_devices & widget_devices & lock_devices)
+                      report["commonRegisteredDeviceCount"] = len(app_devices & widget_devices)
                       if not report["commonRegisteredDeviceCount"]:
                           report["blockers"].append("IOS_PROFILES_HAVE_NO_COMMON_REGISTERED_DEVICE")
           except Exception:
