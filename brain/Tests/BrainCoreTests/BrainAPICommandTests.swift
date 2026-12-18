@@ -135,32 +135,32 @@ import Testing
 
     @Test func credentialsAnswerBeforeTheSignInTheyCause() async throws {
         let stub = StubChargePoint()
-        let release = DispatchSemaphore(value: 0)
-        let finished = Flag()
-        stub.onRequest { kind in
-            guard kind == .login else { return }
-            _ = release.wait(timeout: .now() + 5) // holds the stubbed sign-in until the test lets go
-            finished.set()
-        }
+        // The sign-in is held until the test lets go, so the order is the proof (QA-46: this was
+        // a wall-clock budget, and a blocking semaphore wait that starved a slow runner's pool).
+        let signIn = ReplyHold()
+        stub.hold(.login, with: signIn)
         let h = try await APIHarness.make(saved: nil, stub: stub)
         defer { h.cleanup() }
         let loop = Task { await h.runtime.runtime.run() }
         defer { loop.cancel() }
         #expect(await eventually { h.runtime.clock.sleeperCount == 1 }, "booted with no credentials, asleep")
 
-        let started = Date()
+        // A handler that waited for the sign-in would answer only after this bound's release,
+        // so it fails the `isReleased` check below instead of hanging the suite. Started here,
+        // just before the request, so a slow setup cannot use it up.
+        let bound = signIn.releaseAfter(ReplyHold.hangBound)
+        defer { bound.cancel() }
         try await h.test { client in
             try await client.execute(uri: "/v1/credentials", method: .post, headers: authorized(),
                                      body: jsonBody(["email": StubAccount.email, "password": StubAccount.password])) {
                 #expect($0.status == .noContent)
             }
         }
-        #expect(finished.isSet == false, "the 204 came back while the sign-in was still running")
-        // CI-safe budget: the ordering check above is the key assertion.
-        #expect(Date().timeIntervalSince(started) < 5, "credentials answer promptly, not waiting for sign-in")
-        // `wakeEarly` drove the sign-in without the clock moving.
-        #expect(await eventually { h.runtime.stub.count(.login) == 1 })
-        release.signal()
+        #expect(signIn.isReleased == false, "the 204 came back while the sign-in was still held")
+        // `wakeEarly` drove the sign-in without the clock moving; it is waiting in the hold.
+        #expect(await eventually { h.runtime.stub.count(.login) == 1 && signIn.waitingCount == 1 })
+        #expect(h.runtime.clock.now() == t0)
+        signIn.release()
         #expect(await eventually { await h.runtime.runtime.snapshot().health == .signedIn })
     }
 

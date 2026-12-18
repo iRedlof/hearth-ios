@@ -20,6 +20,9 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         var trickle: TimeInterval?
         /// When set, sent as the body instead of `body` (binary, e.g. gzip).
         var bytes: [UInt8]?
+        /// When true, nothing is ever sent: the request is held until the client hangs up (or the
+        /// server stops), so only the client's own cancel can end the call.
+        var holdUntilHangUp = false
     }
 
     let port: UInt16
@@ -148,6 +151,7 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         lock.lock(); seen.append(path); seenHeads.append(head); seenBodies.append(bodyText); lock.unlock()
 
         let reply = route(path, port)
+        if reply.holdUntilHangUp { waitForHangUp(connection); return }
         if reply.delay > 0 { Thread.sleep(forTimeInterval: reply.delay) }
         var text = "HTTP/1.1 \(reply.status) Test\r\n"
         for (name, value) in reply.headers { text += "\(name): \(value)\r\n" }
@@ -162,6 +166,16 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         for byte in reply.body {
             Thread.sleep(forTimeInterval: trickle)
             guard write(connection, String(byte)) else { return }
+        }
+    }
+
+    /// Returns once the client closed `connection` (EOF or an error) or the server is stopped.
+    private func waitForHangUp(_ connection: Int32) {
+        var byte: UInt8 = 0
+        while !isStopped {
+            var poller = pollfd(fd: connection, events: Int16(POLLIN), revents: 0)
+            guard poll(&poller, 1, 50) > 0 else { continue }
+            if read(connection, &byte, 1) <= 0 { return }
         }
     }
 
