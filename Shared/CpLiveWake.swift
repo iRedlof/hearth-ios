@@ -4,7 +4,7 @@ import HearthKit
 
 /// QA-49: on a wake of the app's process (`CpLiveWakePath`), the brain is read and any Hearth Live
 /// Activity whose run is over by its answer is ended, dismissed at once (F-68), through the one
-/// sync (`CpLiveActivityController.syncFromStore`). Decided by `cpLiveWakeStep` (HearthCore,
+/// sync (`CpLiveActivityController.syncFromStore`). Decided by `cpLiveWakeStep` (HearthKit,
 /// tested). In the widget extension, outside brain mode or with no activity showing it does nothing.
 enum CpLiveWake {
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "cp-live-activity")

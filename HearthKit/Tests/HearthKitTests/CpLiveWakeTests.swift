@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import HearthCore
+@testable import HearthKit
 
 /// QA-49: a Live Activity Hearth Brain push-started can outlive its run when its update token never
 /// reached the brain, which then cannot end it. Every wake of the app's process (the one process

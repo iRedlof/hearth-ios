@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import HearthCore
+@testable import HearthKit
 
 /// F-69 ("Owed Live Activity end"): a late end must never kill a new, wanted activity. An activity
 /// ends only when the state read has nothing live (not in line, not charging, or done), and only

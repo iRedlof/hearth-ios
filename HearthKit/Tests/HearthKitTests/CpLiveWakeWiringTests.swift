@@ -3,7 +3,7 @@ import Testing
 @testable import HearthKit
 
 /// QA-49: every wake of the app's process ends a Live Activity whose run is over by the brain's
-/// state (`cpLiveWakeStep`, tested in HearthCore). These pin that each wake path calls it.
+/// state (`cpLiveWakeStep`, tested in HearthKit). These pin that each wake path calls it.
 @Suite("Live Activity: every app wake ends an ended run")
 struct CpLiveWakeWiringTests {
     private static let root = URL(fileURLWithPath: #filePath)
