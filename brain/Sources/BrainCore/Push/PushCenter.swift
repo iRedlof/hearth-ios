@@ -139,11 +139,18 @@ public actor PushCenter {
 
     /// Keeps `device`'s tokens (replacing its earlier ones; none at all forgets it). The tokens are
     /// secrets before anything is written or logged.
-    public func register(_ device: PushDevice) async throws {
+    public func register(_ incoming: PushDevice) async throws {
+        try await register(incoming, merge: PushRegistrationMerge())
+    }
+
+    /// A registration, merged with the phone's kept tokens (`PushRegistrationMerge`): a token the
+    /// registration leaves out is kept, and journaled as kept.
+    func register(_ incoming: PushDevice, merge: PushRegistrationMerge) async throws {
         // Pruned after the registration counts: a phone registering again is not silent.
         await ensureLoaded()
+        let before = book.device(incoming.deviceId)
+        let (device, kept) = merge.merged(incoming, over: before)
         await secrets.add(credentials: device.tokens)
-        let before = book.device(device.deviceId)
         let reinstalled = book.reinstalls(of: device)
         let next = book.registering(device, keeping: runPhone.value)
         try writeBook(next)
@@ -154,7 +161,7 @@ public actor PushCenter {
             await log.info("\(old.label) is \(device.label) now: the same phone, reinstalled (its alert token)")
         }
         await logRegistration(device, before: before)
-        journal?.log(.registration(device, at: clock.now()))
+        journal?.log(.registration(device, kept: kept, at: clock.now()))
         await current()
     }
 

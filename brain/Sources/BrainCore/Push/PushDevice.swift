@@ -99,6 +99,47 @@ public struct PushDevice: Codable, Sendable, Equatable {
     }
 }
 
+/// A token field of a registration.
+enum PushTokenField: String, Sendable, Hashable, CaseIterable {
+    case alert, pushToStart, widget, activities
+}
+
+/// How a registration merges with the phone's kept tokens (QA-47, 2026-12-17: a registration with
+/// no push-to-start token erased the kept one, and the owner's widget Joins started no Live
+/// Activity for 3 days). A field the registration leaves out or sends as null keeps the kept token;
+/// only a field named in `clears` is cleared. The activity tokens are the phone's showing
+/// activities: a registration that sends the list replaces them (an empty list means none is
+/// showing, which the lost-activity restore reads), one that leaves the list out keeps them. A
+/// registration with no token at all, and nothing kept by name, still forgets the phone.
+struct PushRegistrationMerge: Sendable, Equatable {
+    var clears: Set<PushTokenField> = []
+    var activitiesGiven = true
+
+    /// The phone as kept: `incoming`'s tokens, with `before`'s for each field it leaves out.
+    func merged(_ incoming: PushDevice, over before: PushDevice?) -> (device: PushDevice, kept: [PushTokenField]) {
+        guard let before, !incoming.hasNoTokens else { return (incoming, []) }
+        var kept: [PushTokenField] = []
+        func pick(_ new: String?, _ old: String?, _ field: PushTokenField) -> String? {
+            if let new { return new }
+            guard let old, !clears.contains(field) else { return nil }
+            kept.append(field)
+            return old
+        }
+        let alert = pick(incoming.alertToken, before.alertToken, .alert)
+        let start = pick(incoming.pushToStartToken, before.pushToStartToken, .pushToStart)
+        let widget = pick(incoming.widgetToken, before.widgetToken, .widget)
+        let keepActivities = !activitiesGiven && !clears.contains(.activities) && !before.activityTokens.isEmpty
+        if keepActivities { kept.append(.activities) }
+        let device = PushDevice(deviceId: incoming.deviceId, environment: incoming.environment, scope: incoming.scope,
+                                alertToken: alert, pushToStartToken: start,
+                                activityTokens: keepActivities ? before.activityTokens : incoming.activityTokens,
+                                widgetToken: widget, registeredAt: incoming.registeredAt,
+                                lastRegisteredAt: incoming.lastRegisteredAt, lastCommandAt: incoming.lastCommandAt,
+                                activityStartedAt: keepActivities ? before.activityStartedAt : incoming.activityStartedAt)
+        return (device, kept)
+    }
+}
+
 /// The registered phones, oldest registration first. A value: each change returns a new book.
 struct PushBook: Sendable, Equatable {
     /// More than this many phones is not the owner's household; the one seen least recently goes
@@ -127,8 +168,8 @@ struct PushBook: Sendable, Equatable {
         self = PushBook(devices: kept).evicting(keeping: [keep].compactMap { $0 })
     }
 
-    /// `device` replaces that phone's tokens as a whole (a registration is the phone's whole push
-    /// state); one with no tokens at all forgets the phone.
+    /// `device` is that phone's tokens, already merged with the kept ones (`PushRegistrationMerge`);
+    /// one with no tokens at all forgets the phone.
     /// Another install holding `device`'s alert token is the same phone reinstalled (APNs keeps a
     /// phone's alert token across installs): it goes, and its last command carries over. Any
     /// other token now registered by `device` leaves the phone that held it, so no phone hears

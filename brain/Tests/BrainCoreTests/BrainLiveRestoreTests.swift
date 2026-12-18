@@ -31,9 +31,12 @@ import Testing
     }
 
     /// One registration from the phone, now, with `activities` (none: its activity is gone).
+    /// `start: nil` registers without the push-to-start token AND clears the kept one (since QA-47
+    /// a registration that only leaves it out keeps it).
     static func registers(_ h: RuntimeHarness, _ activities: [String] = [],
                           start: String? = PushFixtures.start) async throws {
-        try await h.runtime.pushes.register(PushFixtures.device(start: start, activities: activities, at: h.clock.now()))
+        try await h.runtime.pushes.register(PushFixtures.device(start: start, activities: activities, at: h.clock.now()),
+                                            merge: PushRegistrationMerge(clears: start == nil ? [.pushToStart] : []))
     }
 
     /// A genuine loss: two registrations with no activity token, 12 s apart.
