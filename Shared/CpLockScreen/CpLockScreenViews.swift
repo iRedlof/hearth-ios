@@ -6,7 +6,9 @@ import HearthKit
 /// The ChargePoint Lock Screen widgets (owner pick 2026-12-17, mock options A + D): the rectangle
 /// says the state in words, the circle is its one number, the inline line sits by the date. iOS
 /// draws them in vibrant monochrome over the wallpaper, so they use the primary and secondary
-/// styles only. No keys: the widget's `widgetURL` opens Hearth's ChargePoint page.
+/// styles only. No keys: the widget's `widgetURL` opens Hearth's ChargePoint page. They ship in
+/// their own small extension (`HearthLockWidgets`, ruling F-74); this file is all of the UI it
+/// compiles, so it depends on SwiftUI, WidgetKit and HearthKit only.
 struct CpLockScreenView: View {
     let copy: CpLockCopy
     let family: WidgetFamily
@@ -18,11 +20,6 @@ struct CpLockScreenView: View {
         default: CpLockRectangularView(copy: copy)
         }
     }
-}
-
-extension WidgetFamily {
-    /// The Lock Screen slots the ChargePoint widget offers.
-    var isCpLockScreen: Bool { WidgetPreviewKind.cpLockScreenFamilies.contains(self) }
 }
 
 /// accessoryRectangular: bolt + "CHARGEPOINT", "3 free", "of 22 · checked 9:40" (+ the bar to

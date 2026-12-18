@@ -37,6 +37,7 @@ targets:
     dependencies:
       - package: HearthKit
       - target: HearthWidgets
+      - target: HearthLockWidgets
     info:
       path: Hearth/Info.plist
       properties:
@@ -125,6 +126,43 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rohit.hearth.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: "YES"
+      configs:
+        Debug:
+          HEARTH_BRAIN_INSTANCE: sandbox
+        Release:
+          HEARTH_BRAIN_INSTANCE: production
+
+  # The Lock Screen widgets' own small extension (ruling F-74, QA-50): HearthWidgets already peaks
+  # near iOS's widget memory cap, so the ChargePoint Lock Screen widgets ship here. It compiles only
+  # its own files and the Lock Screen views, and links only HearthKit: never all of Shared/.
+  HearthLockWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - HearthLockWidgets
+      - path: Shared/CpLockScreen/CpLockScreenViews.swift
+    dependencies:
+      - package: HearthKit
+    info:
+      path: HearthLockWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Hearth
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        # Its one brain read (only with no Home Screen ChargePoint widget) goes to the app's instance.
+        HearthBrainInstance: "$(HEARTH_BRAIN_INSTANCE)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: HearthLockWidgets/HearthLockWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.rohit.hearth
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rohit.hearth.lockwidgets
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: "YES"
       configs:

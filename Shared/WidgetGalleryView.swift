@@ -250,23 +250,13 @@ extension WidgetPreviewFamily {
 extension WidgetPreviewKind {
     var widgetKitFamily: WidgetFamily { family.widgetKitFamily }
     /// For `.supportedFamilies(_:)`: the designed size, any size the widget once shipped in, and
-    /// the Lock Screen slots of Thermostat and ChargePoint (iOS only, so not in the shared catalog).
+    /// Thermostat's Lock Screen pair (iOS only, so not in the shared catalog).
     var widgetKitFamilies: [WidgetFamily] {
-        supportedFamilies.map(\.widgetKitFamily) + lockScreenWidgetKitFamilies
-    }
-
-    private var lockScreenWidgetKitFamilies: [WidgetFamily] {
-        switch self {
-        case .thermostat: Self.lockScreenFamilies
-        case .chargepoint: Self.cpLockScreenFamilies
-        default: []
-        }
+        supportedFamilies.map(\.widgetKitFamily) + (self == .thermostat ? Self.lockScreenFamilies : [])
     }
 
     /// The Lock Screen slots the compact Thermostat draws in (owner pick 2026-12-14).
     static let lockScreenFamilies: [WidgetFamily] = [.accessoryRectangular, .accessoryCircular]
-    /// ChargePoint's Lock Screen widgets: rectangle, circle and inline (owner pick 2026-12-17, A + D).
-    static let cpLockScreenFamilies: [WidgetFamily] = [.accessoryRectangular, .accessoryCircular, .accessoryInline]
 }
 
 #Preview { WidgetGalleryView() }

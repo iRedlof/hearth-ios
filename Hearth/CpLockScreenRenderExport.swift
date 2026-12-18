@@ -9,7 +9,8 @@ import HearthKit
 ///   once more in the smallest slots at the largest Dynamic Type, as three sheets in
 ///   Documents/cp-lock-render, then writes `status.txt` with every line drawn.
 /// - `-cpLockRender live`: reads ChargePoint the way the widget's timeline does (the same brain
-///   read; nothing new), then writes the Lock Screen words it gives to `live.txt` and one sheet.
+///   read; nothing new), then the Lock Screen extension's own App Group reader
+///   (`CpLockScreenStore`), and writes the words it gives to `live.txt` and one sheet.
 enum CpLockScreenRenderLaunch {
     enum Mode: String { case export, live }
 
@@ -101,8 +102,10 @@ enum CpLockScreenRenderer {
     static func live() async -> String {
         guard let dir = folder(create: false) ?? folder() else { return "cp-lock-live-failed no folder" }
         let started = Date()
-        let result = await CpLiveSnapshot.fetchReporting()
-        let input = CpLockScreenSource.input(display: result.snapshot, unread: result.storeFailed || result.brain?.failure != nil)
+        _ = await CpLiveSnapshot.fetchReporting()
+        // What the Lock Screen extension draws: the same App Group reader, after the app's read.
+        guard let read = CpLockScreenStore.shared?.read(now: Date()) else { return "cp-lock-live-failed no app group" }
+        let input = read.input
         let now = Date()
         let phase = cpLockPhase(input, now: now)
         let copy = cpLockCopy(phase, staleAge: cpLockStaleAge(input, phase: phase, now: now), now: now)

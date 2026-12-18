@@ -26,6 +26,8 @@ enum CpBrainModeCache {
                               reloadWidgets: {
                                   CpPhoneLog.noteReload(.app)
                                   WidgetCenter.shared.reloadTimelines(ofKind: HomeWidgetKind.chargePoint.widgetKitKind)
+                                  // The Lock Screen widgets' own extension (F-74): a move into or out of brain mode.
+                                  WidgetCenter.shared.reloadTimelines(ofKind: HearthAppGroup.cpLockWidgetKind)
                               },
                               // The app's Home reads again from the new path (the extension has none).
                               refreshApp: {
