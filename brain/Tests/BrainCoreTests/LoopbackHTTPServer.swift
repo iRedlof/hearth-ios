@@ -34,6 +34,7 @@ final class LoopbackHTTPServer: @unchecked Sendable {
     private var seenHeads: [String] = []
     private var seenBodies: [String] = []
     private var stopped = false
+    private var whole = 0
     private let finished = DispatchSemaphore(value: 0)
 
     init(concurrent: Bool = false, route: @escaping @Sendable (_ path: String, _ port: UInt16) -> Reply) throws {
@@ -75,6 +76,12 @@ final class LoopbackHTTPServer: @unchecked Sendable {
     var heads: [String] {
         lock.lock(); defer { lock.unlock() }
         return seenHeads
+    }
+
+    /// Replies whose every byte was sent so far (a trickle the client gave up on is not one).
+    var wholeReplies: Int {
+        lock.lock(); defer { lock.unlock() }
+        return whole
     }
 
     /// The body of every request received so far, in order.
@@ -157,16 +164,20 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         for (name, value) in reply.headers { text += "\(name): \(value)\r\n" }
         if let bytes = reply.bytes {
             text += "Content-Length: \(bytes.count)\r\nConnection: close\r\n\r\n"
-            if write(connection, text) { write(connection, bytes: bytes) }
+            if write(connection, text), write(connection, bytes: bytes) { countWhole() }
             return
         }
         text += "Content-Length: \(reply.body.utf8.count)\r\nConnection: close\r\n\r\n"
-        guard let trickle = reply.trickle else { write(connection, text + reply.body); return }
+        guard let trickle = reply.trickle else {
+            if write(connection, text + reply.body) { countWhole() }
+            return
+        }
         guard write(connection, text) else { return }
         for byte in reply.body {
             Thread.sleep(forTimeInterval: trickle)
             guard write(connection, String(byte)) else { return }
         }
+        countWhole()
     }
 
     /// Returns once the client closed `connection` (EOF or an error) or the server is stopped.
@@ -177,6 +188,10 @@ final class LoopbackHTTPServer: @unchecked Sendable {
             guard poll(&poller, 1, 50) > 0 else { continue }
             if read(connection, &byte, 1) <= 0 { return }
         }
+    }
+
+    private func countWhole() {
+        lock.lock(); whole += 1; lock.unlock()
     }
 
     /// Send all of `text`; false once the peer has gone (or a send timed out).

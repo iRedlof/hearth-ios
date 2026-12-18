@@ -140,16 +140,30 @@ import Testing
 
     @Test func sigtermStopsEveryAccountAtOnce() async throws {
         let ids = (1...3).map { AccountId(rawValue: "acc_ENDS000\($0)")! }
-        let h = try await HostHarness.make(ids: ids)
+        // Each account's boot read is held and cannot be interrupted, so no account can finish
+        // stopping until the test lets go. "At once" is then an order, not a stopwatch (QA-46:
+        // this was a 5 s wall-clock budget): every account is cancelled while all are still held.
+        // A host that stopped them one by one would wait on the first and never cancel the rest.
+        let reads = ids.map { _ in ReplyHold(honoursCancellation: false) }
+        var stubs: [AccountId: StubChargePoint] = [:]
+        for (id, read) in zip(ids, reads) {
+            let stub = StubChargePoint()
+            stub.hold(.userStatus, with: read)
+            stubs[id] = stub
+        }
+        let h = try await HostHarness.make(ids: ids, stubs: stubs)
         defer { h.cleanup() }
         for (index, _) in ids.enumerated() { _ = try await h.linked(UUID(), nickname: "Account \(index)") }
         let running = Task { await h.host.run() }
-        #expect(await eventually { h.clock.sleeperCount == 3 }, "each account's loop is asleep between ticks")
-        let started = ContinuousClock.now
+        #expect(await eventually { reads.allSatisfy { $0.waitingCount == 1 } }, "each account is inside its boot read")
+        // Bounds started just before the cancel: a one-by-one stop fails below, never hangs.
+        let bounds = reads.map { $0.releaseAfter(ReplyHold.hangBound) }
+        defer { bounds.forEach { $0.cancel() } }
         running.cancel()
-        try await withTimeout(seconds: 5) { await running.value }
-        // CI-safe budget: all accounts must stop together (not 3×3=9s sequentially).
-        #expect(ContinuousClock.now - started < .seconds(5), "all accounts stop together, well inside 9 s sequential")
+        #expect(await eventually { reads.allSatisfy { $0.cancelledCount == 1 } }, "every account was cancelled")
+        #expect(reads.allSatisfy { !$0.isReleased }, "all were cancelled while every one was still held")
+        reads.forEach { $0.release() }
+        try await withTimeout(seconds: 300) { await running.value } // a hang guard, not a budget
         #expect(h.clock.sleeperCount == 0, "no loop is left waiting")
         for account in h.accounts.all {
             #expect(account.logs.lines.contains { $0.contains("Hearth Brain loop stopped") })
