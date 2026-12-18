@@ -166,6 +166,32 @@ public struct CpPushSentRecord: Codable, Sendable, Equatable {
 ///   launches), or that was a day ago, so a brain that lost its file hears from the phone again;
 /// - outside brain mode only once, the empty registration, when the brain may still hold this
 ///   phone. Otherwise nothing is ever sent.
+/// Why a launch has no push-to-start token (QA-47, QA-53), for the phone's diagnostics.
+public enum CpPushToStartMissing: String, Equatable, Sendable {
+    /// Live Activities on, and still none after the launch's wait.
+    case afterWait
+    /// Live Activities off for Hearth (or before iOS 17.2): none can come, so there was no wait.
+    case activitiesOff
+}
+
+/// QA-53 (a): Live Activity authorization at a launch or foreground, as one phone diagnostic
+/// (`liveActivity authorization`): the two switches and whether a push-to-start token is held,
+/// never the token.
+public struct CpLiveAuthorizationNote: Equatable, Sendable {
+    public let name = "authorization"
+    /// `areActivitiesEnabled`: "on" / "off".
+    public let state: String
+    /// `frequentPushesEnabled`: "frequentOn" / "frequentOff".
+    public let reason: String
+    public let hasToken: Bool
+
+    public init(activitiesEnabled: Bool, frequentPushesEnabled: Bool, pushToStartPresent: Bool) {
+        state = activitiesEnabled ? "on" : "off"
+        reason = frequentPushesEnabled ? "frequentOn" : "frequentOff"
+        hasToken = pushToStartPresent
+    }
+}
+
 public actor CpPushRegistrar {
     public typealias Sleep = @Sendable (TimeInterval) async -> Void
     /// Holds the process's background time (UIKit's background task) and returns its release.
@@ -187,9 +213,9 @@ public actor CpPushRegistrar {
     private let now: @Sendable () -> Date
     private let sleep: Sleep
     private let holdRuntime: HoldRuntime
-    /// iOS still had no push-to-start token when the wait ended (QA-47): the phone's diagnostics
-    /// record it (never a token), once per launch.
-    private let pushToStartMissing: @Sendable () -> Void
+    /// iOS had no push-to-start token for this launch's first registration (QA-47), and why
+    /// (QA-53): the phone's diagnostics record it (never a token), once per launch.
+    private let pushToStartMissing: @Sendable (CpPushToStartMissing) -> Void
 
     private var alertToken: String?
     private var pushToStartToken: String?
@@ -204,6 +230,9 @@ public actor CpPushRegistrar {
     private var widgetRefused = false
     /// This launch has already waited once for the push-to-start token.
     private var waitedForPushToStart = false
+    /// QA-53: no push-to-start token this launch, so the next registration goes past the 24 h
+    /// dedup, once: a phone whose token-less body never changes still reaches the brain each launch.
+    private var sendsPastDedup = false
     private var sent: CpPushSentRecord?
     private var generation = 0
     private var pending: Task<Void, Never>?
@@ -223,7 +252,7 @@ public actor CpPushRegistrar {
                 now: @escaping @Sendable () -> Date = Date.init,
                 sleep: @escaping Sleep = CpBrainCommandRun.realSleep,
                 holdRuntime: @escaping HoldRuntime = { { } },
-                pushToStartMissing: @escaping @Sendable () -> Void = {}) {
+                pushToStartMissing: @escaping @Sendable (CpPushToStartMissing) -> Void = { _ in }) {
         self.context = context; self.send = send; self.sent = sent
         self.rememberSent = rememberSent; self.outcomeChanged = outcomeChanged
         self.systemPushToStartToken = systemPushToStartToken; self.now = now; self.sleep = sleep
@@ -332,11 +361,12 @@ public actor CpPushRegistrar {
         let body = context.brainMode ? registration(context) : registration(context).forgetting()
         if body.forgetsDevice {
             guard sent != nil else { return }   // the brain holds nothing of this phone
-        } else if sent?.covers(body, destination: context.destination, now: now()) == true {
+        } else if !sendsPastDedup, sent?.covers(body, destination: context.destination, now: now()) == true {
             // The brain took this very body (this launch or an earlier one): pushes are on.
             lastOutcome = .registered
             return
         }
+        if !body.forgetsDevice { sendsPastDedup = false }
         var outcome = await send(body)
         // A 400 for a body with the widget token: tried once more without it (a brain whose
         // snapshot said it takes one, but does not), and left out from now on.
@@ -365,14 +395,20 @@ public actor CpPushRegistrar {
     }
 
     /// Takes ActivityKit's own push-to-start token; when there is none yet, this launch's first
-    /// registration waits once, `pushToStartWait`, for the stream or ActivityKit to have it.
+    /// registration waits once, `pushToStartWait`, for the stream or ActivityKit to have it. With
+    /// Live Activities off (`awaitsPushToStart` false) none can come, so there is no wait. Either
+    /// way a launch still without one says so at once and registers once past the dedup (QA-53).
     private func awaitPushToStart(_ context: CpPushContext) async {
         pushToStartToken = systemPushToStartToken() ?? pushToStartToken
-        guard pushToStartToken == nil, context.awaitsPushToStart, !waitedForPushToStart else { return }
+        guard pushToStartToken == nil, !waitedForPushToStart else { return }
         waitedForPushToStart = true
-        await sleep(Self.pushToStartWait)
-        pushToStartToken = systemPushToStartToken() ?? pushToStartToken
-        if pushToStartToken == nil { pushToStartMissing() }
+        if context.awaitsPushToStart {
+            await sleep(Self.pushToStartWait)
+            pushToStartToken = systemPushToStartToken() ?? pushToStartToken
+            guard pushToStartToken == nil else { return }
+        }
+        pushToStartMissing(context.awaitsPushToStart ? .afterWait : .activitiesOff)
+        sendsPastDedup = true
     }
 
     /// The whole push state; activity tokens in their activities' order, so one state is one body.
