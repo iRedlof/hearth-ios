@@ -644,11 +644,11 @@ struct CpProvider: TimelineProvider {
                                                         nextReload: CpProvider.nextReload())
                 : CpProvider.nextReload()
             completion(Timeline(entries: entries, policy: .after(reload)))
-            // After the timeline is handed over, never before: the draw's diagnostics, then the
-            // ring's upload after this brain read (at most every 15 minutes, brain mode only).
+            // After the timeline is handed over, never before: the draw's diagnostics. The app
+            // uploads them (foreground, background refresh); the extension, killed at about
+            // 30 MB, never does.
             CpPhoneLog.drawn(state: CpPhoneDiagnosticWords.stateKind(CpProvider.drawnState(), unread: unread),
                              nextReload: reload)
-            await CpPhoneLog.upload(.widget)
         }
     }
 
