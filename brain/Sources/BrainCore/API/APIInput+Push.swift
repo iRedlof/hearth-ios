@@ -6,7 +6,13 @@ import Hummingbird
 extension APIInput {
     static let registrationKeys: Set<String> = ["deviceId", "environment", "scope", "alertToken",
                                                 "pushToStartToken", "activityTokens", "activityStartedAt",
-                                                "widgetToken"]
+                                                "widgetToken", "clearTokens"]
+    /// `clearTokens` (0.3.30): the token fields this registration clears on purpose. A field left
+    /// out or null keeps the stored token (QA-47); only a field named here is cleared.
+    /// The most names a `clearTokens` list may hold (duplicates included).
+    static let maxClearTokenNames = 16
+    static let clearableTokens: [String: PushTokenField] = ["alertToken": .alert, "pushToStartToken": .pushToStart,
+                                                            "widgetToken": .widget, "activityTokens": .activities]
     /// The longest scope taken (the phone's Home Assistant account scope is a UUID).
     static let scopeLength = 1...128
     /// An APNs token in hex: device tokens are 64 characters today, Live Activity tokens longer;
@@ -18,8 +24,10 @@ extension APIInput {
     /// too (`RunRecord.liveStampedAt`).
     static let activityStartLead: TimeInterval = 60
 
-    /// `POST /v1/push/register`: the phone's whole push state, at `now`.
-    static func pushRegistration(from request: Request, at now: Date) async -> Result<PushDevice, InputRefusal> {
+    /// `POST /v1/push/register`: the phone's push state, at `now`, and how it merges with what is
+    /// kept (`PushRegistrationMerge`).
+    static func pushRegistration(from request: Request, at now: Date)
+        async -> Result<(PushDevice, PushRegistrationMerge), InputRefusal> {
         let object: [String: Any]
         switch await jsonObject(request) {
         case .failure(let refused): return .failure(refused)
@@ -48,11 +56,22 @@ extension APIInput {
         guard let started = activityStartedAt(object["activityStartedAt"]) else {
             return .failure(.bad("activityStartedAt must be seconds since 1970 or null"))
         }
-        return .success(PushDevice(deviceId: deviceId, environment: environment, scope: scope, alertToken: alert.value,
+        guard let clears = clearTokens(object["clearTokens"]) else {
+            return .failure(.bad("clearTokens must be a list of token field names"))
+        }
+        // A field both sent and named to clear says two things: refused (naming a field twice is fine).
+        let sent: [(PushTokenField, Bool)] = [(.alert, alert.value != nil), (.pushToStart, start.value != nil),
+                                              (.widget, widget.value != nil), (.activities, !activities.isEmpty)]
+        if let both = sent.first(where: { $0.1 && clears.contains($0.0) }) {
+            return .failure(.bad("clearTokens names \(both.0.wireName), which this registration also sends"))
+        }
+        // `activityTokens` null is "sent, none" (as before 0.3.30); only a left-out key keeps the list.
+        let merge = PushRegistrationMerge(clears: clears, activitiesGiven: object["activityTokens"] != nil)
+        return .success((PushDevice(deviceId: deviceId, environment: environment, scope: scope, alertToken: alert.value,
                                    pushToStartToken: start.value, activityTokens: activities,
                                    widgetToken: widget.value, registeredAt: now,
                                    activityStartedAt: activities.isEmpty ? nil
-                                       : started.map { min($0, now + activityStartLead) }))
+                                       : started.map { min($0, now + activityStartLead) }), merge))
     }
 
     /// `PUT /v1/push/key`: `{keyId, teamId, key}`, the key being the .p8 file's text.
@@ -98,6 +117,14 @@ extension APIInput {
         guard !(raw is Bool), let seconds = (raw as? NSNumber)?.doubleValue, seconds.isFinite,
               (978_307_200...4_102_444_800).contains(seconds) else { return nil }
         return .some(Date(timeIntervalSince1970: seconds))
+    }
+
+    /// Left out or null: none; else a list of known field names.
+    private static func clearTokens(_ raw: Any?) -> Set<PushTokenField>? {
+        guard let raw, !(raw is NSNull) else { return [] }
+        guard let names = raw as? [String], names.count <= maxClearTokenNames else { return nil }
+        let fields = names.compactMap { clearableTokens[$0] }
+        return fields.count == names.count ? Set(fields) : nil
     }
 
     private static func activityTokens(_ raw: Any?) -> [String]? {

@@ -252,8 +252,12 @@ struct CapabilitiesJSON: Encodable, Equatable {
     /// Since 0.3.11: `joinAuto` joins and arms Auto as one command. A brain before it refuses the
     /// word ("Unknown command"), so a phone sends it only when this says so.
     let joinAuto: Bool
+    /// Since 0.3.30 (QA-47): a registration may carry `clearTokens` (the token fields it clears on
+    /// purpose; a field left out or null is kept). A brain before it refuses the key, so a phone
+    /// sends it only when this says so.
+    let clearTokens: Bool
 
-    static let current = CapabilitiesJSON(auto: true, stop: true, widgetPush: true, joinAuto: true)
+    static let current = CapabilitiesJSON(auto: true, stop: true, widgetPush: true, joinAuto: true, clearTokens: true)
 }
 
 /// The saved location: what the card calls it (the owner's label, else ChargePoint's name), its

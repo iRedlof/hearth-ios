@@ -473,9 +473,10 @@ public struct BrainAPI: Sendable {
 
     private func registerPush(_ request: Request, _ unit: AccountUnit, scope: RouteScope) async -> Response {
         let device: PushDevice
+        let merge: PushRegistrationMerge
         switch await APIInput.pushRegistration(from: request, at: unit.runtime.clock.now()) {
         case .failure(let refused): return await refusal(refused.status, refused.message)
-        case .success(let value): device = value
+        case .success(let value): (device, merge) = value
         }
         // A phone registers only itself: its deviceId must be its own install id.
         if scope == .phone, UUID(uuidString: device.deviceId) != PhoneHeaders.install(request) {
@@ -483,7 +484,7 @@ public struct BrainAPI: Sendable {
             return await refusal(.badRequest, APIInput.phoneDeviceRule)
         }
         do {
-            try await unit.runtime.pushes.register(device)
+            try await unit.runtime.pushes.register(device, merge: merge)
             return Response(status: .noContent)
         } catch {
             await log.error("The push tokens of \(device.label) could not be saved: \(error)")

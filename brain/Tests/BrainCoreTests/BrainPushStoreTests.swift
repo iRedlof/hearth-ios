@@ -7,16 +7,22 @@ import Testing
 @Suite struct BrainPushStoreTests {
     // MARK: - Tokens
 
-    @Test func registrationReplacesTheDevicesTokens() async throws {
+    /// QA-47 (0.3.30): a registration replaces what it sends (the showing activities) and keeps a
+    /// token it leaves out; it clears one only by name (`clearTokens`).
+    @Test func registrationReplacesWhatItSendsAndKeepsWhatItLeavesOut() async throws {
         let h = try await PushHarness.make()
         defer { h.cleanup() }
         try await h.center.register(PushFixtures.device(activities: [PushFixtures.activity]))
         try await h.center.register(PushFixtures.device(alert: nil, start: nil, activities: [PushFixtures.otherActivity]))
 
         let device = try #require(await h.center.device(PushFixtures.deviceA))
-        #expect(device.alertToken == nil)
-        #expect(device.pushToStartToken == nil)
+        #expect(device.alertToken == PushFixtures.alert, "kept: left out")
+        #expect(device.pushToStartToken == PushFixtures.start, "kept: left out")
         #expect(device.activityTokens == [PushFixtures.otherActivity])
+        try await h.center.register(PushFixtures.device(alert: nil, start: nil, activities: [PushFixtures.otherActivity]),
+                                    merge: PushRegistrationMerge(clears: [.alert, .pushToStart]))
+        let cleared = try #require(await h.center.device(PushFixtures.deviceA))
+        #expect(cleared.alertToken == nil && cleared.pushToStartToken == nil, "cleared by name")
         #expect(await h.center.status == PushStatus(configured: false, devices: 1,
                                                    target: PushTarget(deviceId: "4f2a", lastSeenAt: t0)))
     }

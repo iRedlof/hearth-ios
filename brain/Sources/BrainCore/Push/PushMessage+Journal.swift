@@ -28,14 +28,28 @@ extension JournalEntry {
 
 extension JournalEntry {
     /// A phone's push registration: how many tokens of each kind it holds now, never a token.
-    static func registration(_ device: PushDevice, at t: Date) -> JournalEntry {
+    static func registration(_ device: PushDevice, kept: [PushTokenField] = [], at t: Date) -> JournalEntry {
         JournalEntry(t: t, kind: .registration).with {
+            $0.note = kept.isEmpty ? nil : kept.map(Self.keptWords).joined(separator: "; ")
             $0.device = PushDevice.shortId(device.deviceId)
             $0.activityTokens = device.activityTokens.count
             $0.pushToStartTokens = device.pushToStartToken == nil ? 0 : 1
             $0.widgetTokens = device.widgetToken == nil ? 0 : 1
             $0.alertTokens = device.alertToken == nil ? 0 : 1
         }
+    }
+}
+
+extension JournalEntry {
+    /// "kept push-to-start token (not in this registration)".
+    static func keptWords(_ field: PushTokenField) -> String {
+        let name = switch field {
+        case .alert: "alert token"
+        case .pushToStart: "push-to-start token"
+        case .widget: "widget token"
+        case .activities: "Live Activity tokens"
+        }
+        return "kept \(name) (not in this registration)"
     }
 }
 

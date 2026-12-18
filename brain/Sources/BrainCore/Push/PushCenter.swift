@@ -25,6 +25,11 @@ public actor PushCenter {
     nonisolated let runPhone: RunPhone
     /// The account's event journal: every push queued, coalesced, sent, failed or skipped.
     let journal: EventJournal?
+    /// Test seam: awaited in `register` at its last suspension, right before the kept tokens are
+    /// read (where a forget or a claim can land).
+    var registrationHook: (@Sendable () async -> Void)?
+
+    func setRegistrationHook(_ hook: (@Sendable () async -> Void)?) { registrationHook = hook }
 
     private var loaded = false
     var book = PushBook()
@@ -139,22 +144,37 @@ public actor PushCenter {
 
     /// Keeps `device`'s tokens (replacing its earlier ones; none at all forgets it). The tokens are
     /// secrets before anything is written or logged.
-    public func register(_ device: PushDevice) async throws {
+    public func register(_ incoming: PushDevice) async throws {
+        try await register(incoming, merge: PushRegistrationMerge())
+    }
+
+    /// A registration, merged with the phone's kept tokens (`PushRegistrationMerge`): a token the
+    /// registration leaves out is kept, and journaled as kept.
+    func register(_ incoming: PushDevice, merge: PushRegistrationMerge) async throws {
         // Pruned after the registration counts: a phone registering again is not silent.
         await ensureLoaded()
-        await secrets.add(credentials: device.tokens)
-        let before = book.device(device.deviceId)
+        // The new tokens are secrets first. From here to the write there is no suspension: the
+        // kept tokens are read and merged on the book as it is now, so a forget (APNs' invalid
+        // token, an unlink) or another install's claim that ran meanwhile is never undone by a
+        // merge from an older book (a kept token is already a secret, from its own registration).
+        await secrets.add(credentials: incoming.tokens)
+        await registrationHook?()
+        let before = book.device(incoming.deviceId)
+        let (device, kept) = merge.merged(incoming, over: before)
         let reinstalled = book.reinstalls(of: device)
         let next = book.registering(device, keeping: runPhone.value)
         try writeBook(next)
         let id = device.deviceId.lowercased()
         activityLosses[id] = ActivityLoss.after(activityLosses[id], registering: device, at: clock.now())
         await adopt(next)
+        // Again, now the book is written: a forget that ran at the suspension above may have
+        // unregistered a token this registration sent and wrote back (adding is harmless).
+        await secrets.add(credentials: device.tokens)
         for old in reinstalled {
             await log.info("\(old.label) is \(device.label) now: the same phone, reinstalled (its alert token)")
         }
         await logRegistration(device, before: before)
-        journal?.log(.registration(device, at: clock.now()))
+        journal?.log(.registration(device, kept: kept, at: clock.now()))
         await current()
     }
 
