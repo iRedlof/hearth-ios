@@ -118,6 +118,44 @@ import Testing
         #expect(last.why == "charging numbers changed", "\(sent.map { $0.why ?? "" })")
     }
 
+    /// Review minor (1): a numbers-only update APNs refuses keeps its reason on the failed line;
+    /// the APNs reason is the note.
+    @Test func aFailedNumbersOnlyUpdateKeepsItsReason() async throws {
+        let h = try await BrainRunPushTests.phoneRun()
+        defer { h.cleanup() }
+        let detail = R.RisingDetail()
+        detail.install(on: h.stub)
+        h.stub.setDefault(.userStatus, .http(200, body: R.chargingInLine))
+        await h.runFor(31)
+        _ = await R.liveUpdates(h)
+        h.apns.reply(.status(400, reason: "BadRequest"))
+        await h.runFor(160)
+        _ = await R.liveUpdates(h)
+        let failed = await Self.pushLines(h).filter { $0.push == "liveUpdate" && $0.outcome == "failed" }
+        let line = try #require(failed.last)
+        #expect(line.why == "charging numbers changed", "\(failed.map { $0.why ?? "" })")
+        #expect(line.note?.hasPrefix("APNs 400") == true, "\(line.note ?? "")")
+    }
+
+    /// Review minor (2): the start branch journals its skip (a widget run, no push-to-start token),
+    /// and an activity started by push whose token never comes is the update's "no activity
+    /// token" (QA-03).
+    @Test func aPushStartedActivityWhoseTokenNeverComesSaysNoActivityToken() async throws {
+        let h = try await RuntimeHarness.auto(acceptMode: .lastTwoMinutes, run: false)
+        defer { h.cleanup() }
+        try await h.setUpPushes([PushFixtures.device(activities: [])]) // push-to-start, no activity
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        #expect(try await h.phoneCommand(.join, via: .widget).outcome == "finished")
+        await h.runFor(60)
+        #expect(await h.pushesSent().contains { $0.token == PushFixtures.start }, "started by push")
+        #expect(await Self.skips(h).isEmpty, "a start went: nothing skipped")
+        h.stub.setDefault(.userStatus, .http(200, body: StubAutoBodies.offer(now: h.clock.now(), secondsLeft: 900)))
+        await h.runFor(61)
+        let skips = await Self.skips(h)
+        #expect(skips.map(\.note) == ["no activity token"], "\(skips.map { $0.note ?? "" })")
+        #expect(skips.first?.push == "liveUpdate" && skips.first?.phase == "offer")
+    }
+
     @Test func flatNumbersRefreshSaysCheckedTime() async throws {
         let h = try await BrainRunPushTests.phoneRun()
         defer { h.cleanup() }

@@ -131,11 +131,13 @@ extension AccountRuntime {
                 // background), or its token has not come: its activity is started by push (once).
                 pushTrack.startSent = true
                 await send(.liveStart(content, accountName: view.display.accountName), to: device, showing: content, at: now)
-            } else if !pushTrack.startSent, byPush || now >= record.startedAt + LivePushStartPolicy.tokenGrace {
-                // Nothing can show the run (QA-42): said once per state, so a gap is never silent. A
-                // run the phone started gets its grace for the phone's own activity first.
-                journalLiveSkip(byPush ? "no push-to-start token" : "no activity token", push: byPush ? "liveStart" : "liveUpdate",
-                                content: content, device: device)
+            } else if byPush, !pushTrack.startSent {
+                // The brain would start it by push but the phone holds no push-to-start token
+                // (QA-02): said once per state, so the gap is never silent. Before `byPush` (a run
+                // the phone started, within `tokenGrace`) the phone's own activity may still come:
+                // nothing is said. An activity started by push whose token never comes is the
+                // update branch's "no activity token" (QA-03).
+                journalLiveSkip("no push-to-start token", push: "liveStart", content: content, device: device)
             }
         case .update(let content, let alert):
             let wanted = alert || newToken || force || !onlyCheckedChanged(content, at: now)

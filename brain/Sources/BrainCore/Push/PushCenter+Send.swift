@@ -58,17 +58,17 @@ extension PushCenter {
                 // An ended activity takes no more updates: its token is done with.
                 if case .liveEnd = message { await forget(token) }
                 return await finish(message, device, why: why, ok: true, note: "sent")
-            case .invalidToken(let why):
+            case .invalidToken(let apnsWhy):
                 await dropToken(token, of: device)
-                return await finish(message, device, why: why, ok: false, note: "\(why); token dropped")
-            case .refused(let why):
-                return await finish(message, device, why: why, ok: false, note: why)
-            case let .retry(why, tooMany):
+                return await finish(message, device, why: why, ok: false, note: "\(apnsWhy); token dropped")
+            case .refused(let apnsWhy):
+                return await finish(message, device, why: why, ok: false, note: apnsWhy)
+            case let .retry(apnsWhy, tooMany):
                 if tooMany { heldUntil[token] = now + PushPolicy.holdAfterTooMany }
                 guard attempt < PushPolicy.maxAttempts else {
-                    return await finish(message, device, why: why, ok: false, note: "\(why) after \(attempt) tries")
+                    return await finish(message, device, why: why, ok: false, note: "\(apnsWhy) after \(attempt) tries")
                 }
-                await log.info("Push to \(device.label): \(why); trying again")
+                await log.info("Push to \(device.label): \(apnsWhy); trying again")
                 // After a 429 the retry waits out the whole hold.
                 let wait = tooMany ? Duration.seconds(PushPolicy.holdAfterTooMany)
                     : PushPolicy.retryPauses[min(attempt - 1, PushPolicy.retryPauses.count - 1)]
