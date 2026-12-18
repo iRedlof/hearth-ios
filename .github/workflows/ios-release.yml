@@ -237,14 +237,6 @@ jobs:
           [ "$APPEX_APS" = "production" ] \
             || { echo "::error::HearthWidgets.appex has aps-environment '${APPEX_APS:-missing}', not production — widget pushes would go to the wrong APNs gateway."; exit 1; }
           echo "✓ aps-environment is production in HearthWidgets.appex"
-          # The Lock Screen widgets' own extension (F-74, com.rohit.hearth.lockwidgets) reads the
-          # same shared container; it takes no pushes, so it has no aps-environment.
-          LOCKEX="$APP/PlugIns/HearthLockWidgets.appex"
-          test -d "$LOCKEX" || { echo "::error::HearthLockWidgets.appex is missing from the exported IPA."; exit 1; }
-          codesign -d --entitlements :- "$LOCKEX" 2>/dev/null > "$WORK/lockex-ent.txt" || true
-          grep -q "group.com.rohit.hearth" "$WORK/lockex-ent.txt" \
-            || { echo "::error::HearthLockWidgets.appex is MISSING the group.com.rohit.hearth App Group entitlement — the Lock Screen widgets could not read shared storage."; exit 1; }
-          echo "✓ App Group entitlement present in HearthLockWidgets.appex"
 
       - name: Upload to TestFlight
         env:

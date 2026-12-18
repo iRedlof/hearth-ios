@@ -90,8 +90,7 @@ public enum CpBrainRead {
                               plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
                               acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt, excludedChargers: excludedChargers,
                               offerExcluded: offerExcluded, readingAfter: CpBrainViewDecoder.readingAfter(data),
-                              corrected: CpBrainViewDecoder.corrected(data),
-                              charging: CpBrainViewDecoder.charging(data))
+                              corrected: CpBrainViewDecoder.corrected(data))
         }
         let answer: CpBrainViewRecord
         switch CpBrainViewDecoder.decode(data) {

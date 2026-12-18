@@ -53,7 +53,6 @@ struct HearthApp: App {
                 else if let board = AvoidSharedBoard.launch() { AvoidSharedBoardScreen(board: board) }
                 else if CompactThermostatRenderLaunch.requested() { CompactThermostatRenderScreen() }
                 else if ThermostatMediumRenderLaunch.requested() { ThermostatMediumRenderScreen() }
-                else if let mode = CpLockScreenRenderLaunch.requested() { CpLockScreenRenderScreen(mode: mode) }
                 else if let budget = ParityBudgetScreen.launch() { ParityBudgetScreen(id: budget.id, slot: budget.slot) }
                 else if let id = Self.parityState() { ParityStateScreen(id: id) }
                 else { ContentView() }
