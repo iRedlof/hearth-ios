@@ -46,4 +46,22 @@ struct WidgetMemoryGuardTests {
     func noFontEnumeration(_ call: String) throws {
         #expect(try Self.files(containing: call) == [])
     }
+
+    /// The install-time placeholder pass drew the full ChargePoint card: the extension's peak
+    /// (F-75). Its placeholders draw the skeleton; the gallery's preview keeps the full card.
+    @Test("ChargePoint and Thermostat placeholders are the skeleton; their gallery previews are not",
+          arguments: ["CpProvider", "ThermostatProvider"])
+    func placeholdersAreSkeletons(_ provider: String) throws {
+        let text = try String(contentsOf: Self.root.appendingPathComponent("HearthWidgets/HearthWidgetBundle.swift"),
+                              encoding: .utf8)
+        let start = try #require(text.range(of: "struct \(provider): TimelineProvider"))
+        let rest = text[start.upperBound...]
+        let body = rest[..<(rest.range(of: "\nstruct ")?.lowerBound ?? rest.endIndex)]
+        let placeholder = try #require(body.range(of: "func placeholder(in context: Context)"))
+        let snapshot = try #require(body.range(of: "func getSnapshot(in context: Context"))
+        let placeholderBody = body[placeholder.upperBound..<snapshot.lowerBound]
+        #expect(placeholderBody.contains("isPlaceholder: true") || placeholderBody.contains("isPlaceholder = true"))
+        let previewLine = body[snapshot.upperBound...].split(separator: "\n").first { $0.contains("context.isPreview") }
+        #expect(previewLine.map { !$0.contains("isPlaceholder") } == true)
+    }
 }
