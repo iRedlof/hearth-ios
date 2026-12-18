@@ -32,7 +32,9 @@ enum CpPushCenter {
         holdRuntime: {
             let held = await CpPushBackgroundTask.begin()
             return { await CpPushBackgroundTask.end(held) }
-        })
+        },
+        // QA-47: that iOS had none, never a token.
+        pushToStartMissing: { CpPhoneLog.liveActivity("pushToStart", outcome: "missing", hasToken: false) })
 
     /// ActivityKit's own copy of the push-to-start token (QA-02): `pushToStartTokenUpdates` need
     /// not yield on a launch, so every registration reads this too.
@@ -59,6 +61,10 @@ enum CpPushCenter {
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
             CpPushCenter.refresh()
         }, CpWidgetPushStore.changed as CFString, nil, .deliverImmediately)
+        // QA-47: the push-to-start token is observed from launch, whatever the brain mode (the
+        // mode may not be known yet at launch, and the stream need not yield again later); every
+        // registration also reads ActivityKit's current copy (`systemPushToStartToken`).
+        observePushToStart()
         // A background launch too: iOS wakes the app to hand over the token of an activity the
         // brain started by push, and only an observer started at launch receives it.
         refresh()
@@ -70,6 +76,9 @@ enum CpPushCenter {
         guard CpLiveActivityController.enabledHere else { return }
         if CpBrainModeCache.runsChargePoint { begin() }
         Task {
+            // ActivityKit's current push-to-start token, at every launch and foreground (QA-47); a
+            // moment with none never clears the one held.
+            if let current = systemPushToStartToken() { await registrar.setPushToStartToken(current) }
             await registrar.setWidgetToken(await CpWidgetPushStore.registrableToken())
             await registrar.nudge()
         }
@@ -85,17 +94,6 @@ enum CpPushCenter {
         logger.notice("push: collecting tokens (brain mode)")
         Task { @MainActor in UIApplication.shared.registerForRemoteNotifications() }
         Task { await askForNotifications() }
-        if #available(iOS 17.2, *) {
-            Task {
-                var first = true
-                for await token in Activity<CpLiveActivityAttributes>.pushToStartTokenUpdates {
-                    // That a token came, never the token.
-                    CpPhoneLog.liveActivity(first ? "tokenRegistered" : "tokenChanged", reason: "pushToStart", hasToken: true)
-                    first = false
-                    await registrar.setPushToStartToken(cpPushTokenHex(token))
-                }
-            }
-        }
         Task {
             for await activity in Activity<CpLiveActivityAttributes>.activityUpdates {
                 let id = activity.id
@@ -108,6 +106,21 @@ enum CpPushCenter {
             }
         }
         Task { await trackActivities() }
+    }
+
+    /// The push-to-start token's stream, from launch and once (QA-47): a rotation re-registers at
+    /// once (the body changes, so it is never held back for a day).
+    private static func observePushToStart() {
+        guard #available(iOS 17.2, *), CpLiveActivityController.enabledHere, state.claimPushToStart() else { return }
+        Task {
+            var first = true
+            for await token in Activity<CpLiveActivityAttributes>.pushToStartTokenUpdates {
+                // That a token came, never the token.
+                CpPhoneLog.liveActivity(first ? "tokenRegistered" : "tokenChanged", reason: "pushToStart", hasToken: true)
+                first = false
+                await registrar.setPushToStartToken(cpPushTokenHex(token))
+            }
+        }
     }
 
     /// From the app delegate.
@@ -293,7 +306,17 @@ enum CpPushCenter {
 private final class CpPushCenterState: @unchecked Sendable {
     private let lock = NSLock()
     private var began = false
+    private var observingPushToStart = false
     private var observed: Set<String> = []
+
+    /// The push-to-start stream is observed once per launch.
+    func claimPushToStart() -> Bool {
+        lock.withLock {
+            guard !observingPushToStart else { return false }
+            observingPushToStart = true
+            return true
+        }
+    }
 
     var begun: Bool { lock.withLock { began } }
 

@@ -153,6 +153,58 @@ import Testing
         #expect(await harness.log.sent.map(\.pushToStartToken) == [Self.start, renewed])
     }
 
+    // MARK: - QA-47: the push-to-start token in every registration
+
+    /// QA-47: every registration carries ActivityKit's current token when it has one, which wins
+    /// over a stale one held from the stream; a moment with none never drops the held one.
+    @Test func everyRegistrationCarriesTheCurrentPushToStartToken() async throws {
+        let system = Box<String?>(nil)
+        let harness = Harness(Self.context(brainMode: true), systemPushToStart: { system.value })
+        await harness.registrar.setPushToStartToken(Self.start)    // the stream's, at launch
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.settle()
+        let rotated = String(repeating: "c1", count: 40)
+        system.set(rotated)                                         // ActivityKit's current one now differs
+        await harness.registrar.setAlertToken(Self.alert2)
+        await harness.settle()
+        system.set(nil)                                             // a moment iOS reports none
+        await harness.registrar.setActivityToken(Self.activity, for: "activity-1")
+        await harness.settle()
+        #expect(await harness.log.sent.map(\.pushToStartToken) == [Self.start, rotated, rotated])
+    }
+
+    /// QA-47: a rotation the stream brings re-registers at once: no nudge, no 24 h wait.
+    @Test func aRotatedPushToStartTokenReRegistersImmediately() async throws {
+        let harness = Harness(Self.context(brainMode: true))
+        await harness.registrar.setPushToStartToken(Self.start)
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.settle()
+        let rotated = String(repeating: "c2", count: 40)
+        await harness.registrar.setPushToStartToken(rotated)
+        await harness.settle()
+        let sent = await harness.log.sent
+        #expect(sent.map(\.pushToStartToken) == [Self.start, rotated])
+        #expect(sent.last?.alertToken == Self.alert)
+    }
+
+    /// QA-47: when iOS has no push-to-start token after the wait, the phone's diagnostics say so
+    /// (no token values), once per launch.
+    @Test func aMissingPushToStartTokenRecordsTheDiagnostic() async throws {
+        let harness = Harness(Self.context(brainMode: true, awaitsPushToStart: true))
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.pass()
+        await harness.settle()
+        #expect(harness.missing.value == 1)
+        await harness.registrar.setAlertToken(Self.alert2)
+        await harness.settle()
+        #expect(harness.missing.value == 1, "once per launch")
+        // With a token present, nothing is recorded.
+        let present = Harness(Self.context(brainMode: true, awaitsPushToStart: true), systemPushToStart: Self.start)
+        await present.registrar.setAlertToken(Self.alert)
+        await present.settle()
+        #expect(present.missing.value == 0)
+    }
+
     /// QA-03 review: a background wake is suspended within seconds, so the app's background time
     /// is held from the change itself, across the debounce and the push-to-start wait, until the
     /// send is done; never only around the send.
@@ -528,6 +580,8 @@ private struct Harness {
     var sleeps: [TimeInterval] { slept.value }
     /// The order of holds, sleeps, sends and releases.
     let events: Box<[String]>
+    /// How often the registrar reported no push-to-start token after its wait (QA-47).
+    let missing: Box<Int>
 
     init(_ context: CpPushContext, record: CpPushSentRecord? = nil, outcome: CpPushSendOutcome = .registered,
          now: Date = CpPushRegistrarTests.now, systemPushToStart: String? = nil) {
@@ -538,9 +592,9 @@ private struct Harness {
          now: Date = CpPushRegistrarTests.now, systemPushToStart: @escaping @Sendable () -> String?) {
         let box = Box<CpPushContext?>(context), recordBox = Box(record), log = SentLog(outcome)
         let sleeper = ManualSleep(), slept = Box<[TimeInterval]>([]), outcomes = Box<[CpPushSendOutcome?]>([])
-        let events = Box<[String]>([])
+        let events = Box<[String]>([]), missing = Box(0)
         self.context = box; self.record = recordBox; self.log = log; self.sleeper = sleeper; self.slept = slept
-        self.outcomes = outcomes; self.events = events
+        self.outcomes = outcomes; self.events = events; self.missing = missing
         registrar = CpPushRegistrar(context: { box.value }, send: {
                                         events.set(events.value + ["send"])
                                         return await log.record($0)
@@ -556,7 +610,8 @@ private struct Harness {
                                     holdRuntime: {
                                         events.set(events.value + ["hold"])
                                         return { events.set(events.value + ["release"]) }
-                                    })
+                                    },
+                                    pushToStartMissing: { missing.set(missing.value + 1) })
     }
 
     /// Lets every waiting sleep pass once at least `sleeps` have started (`release` false: only
