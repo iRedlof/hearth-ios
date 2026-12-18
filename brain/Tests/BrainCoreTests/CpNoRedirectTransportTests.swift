@@ -173,14 +173,15 @@ import Testing
         }
         defer { server.stop() }
         try await withCpHTTP { http in
-            let started = Date()
             do {
                 _ = try await cpNoRedirectTransport(http, deadline: 1)(Self.request(server.port))
                 Issue.record("a trickling reply should time out")
             } catch let error as URLError {
                 #expect(error.code == .timedOut)
             }
-            #expect(Date().timeIntervalSince(started) < 4)
+            // Ordering, not a stopwatch (QA-46): the call ended before the reply's last byte was
+            // sent, so the deadline cut it short; the old `< 4 s` check failed on slow runners.
+            #expect(server.wholeReplies == 0, "the call ended while the reply was still trickling")
         }
     }
 

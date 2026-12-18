@@ -55,6 +55,34 @@ import Testing
         func set(_ port: Int) { lock.withLock { kept = port } }
     }
 
+    /// The settings every server test runs with: loopback on a free port, and shutdown graces
+    /// sized for a loaded CI runner (QA-46). With production's 8 s + 1 s, a runner where each test
+    /// took ~80 s overran the graceful stop, and ServiceLifecycle's cancellation timeout then
+    /// `fatalError`ed and took the whole test process down. Production's own graces are pinned by
+    /// `shutdownFitsTheSupervisorsTenSeconds`.
+    static func loopback(idleTimeout: Duration = BrainServerSettings().idleTimeout) -> BrainServerSettings {
+        BrainServerSettings(host: "127.0.0.1", port: 0, shutdownGrace: .seconds(60),
+                            cancellationGrace: .seconds(60), idleTimeout: idleTimeout)
+    }
+
+    /// How long a test waits for a stop before failing as hung: above the test graces, so
+    /// ServiceLifecycle's own escalation always comes first. A hang guard, never a budget.
+    static let hangBound: Double = 150
+
+    /// Whether the peer closed `fd` (EOF) within `limit`, polled without blocking a thread.
+    static func closedByPeer(_ fd: Int32, before limit: Duration) async -> Bool {
+        let deadline = ContinuousClock.now + limit
+        while ContinuousClock.now < deadline {
+            var poller = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            if poll(&poller, 1, 0) == 1 {
+                var byte: UInt8 = 0
+                return read(fd, &byte, 1) == 0
+            }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return false
+    }
+
     private func send(_ method: String, _ path: String, port: Int, body: [String: Any]? = nil,
                       bearer: String? = apiSecret) async throws -> (Int, Data) {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)\(path)")!)
@@ -85,7 +113,7 @@ import Testing
         let port = Port()
         let server = BrainServer(
             host: try await h.singleHost(), secret: apiSecret, log: log, timeZone: losAngeles,
-            settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: discovery, http: http,
+            settings: Self.loopback(), discovery: discovery, http: http,
             signal: signal, onListening: { port.set($0) })
 
         let running = Task { await server.run() }
@@ -106,7 +134,7 @@ import Testing
         #expect(await eventually { h.clock.sleeperCount == 1 }, "the runtime loop is asleep between ticks")
 
         signal.fire()
-        let code = try await withTimeout(seconds: 10) { await running.value }
+        let code = try await withTimeout(seconds: Self.hangBound) { await running.value }
         #expect(code == 0)
         #expect(h.logs.lines.contains { $0.contains("Hearth Brain loop stopped") })
         #expect(h.clock.sleeperCount == 0, "no task is left waiting on the clock")
@@ -127,14 +155,14 @@ import Testing
         let server = BrainServer(
             host: try await h.singleHost(), secret: apiSecret,
             log: BrainLog(secrets: h.secrets, clock: h.clock, sink: h.logs.sink), timeZone: losAngeles,
-            settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: nil, http: http,
+            settings: Self.loopback(), discovery: nil, http: http,
             signal: signal, onListening: { port.set($0) })
         let running = Task { await server.run() }
         #expect(await eventually { port.value != nil })
         #expect(await eventually { h.clock.sleeperCount == 1 }, "the runtime loop is running")
 
         signal.fire()
-        #expect(try await withTimeout(seconds: 10) { await running.value } == 0)
+        #expect(try await withTimeout(seconds: Self.hangBound) { await running.value } == 0)
 
         let lines = h.logs.lines
         let loopStopped = try #require(lines.firstIndex { $0.contains("Hearth Brain loop stopped") })
@@ -158,7 +186,7 @@ import Testing
         let server = BrainServer(
             host: try await h.singleHost(), secret: apiSecret,
             log: BrainLog(secrets: h.secrets, clock: h.clock, sink: h.logs.sink), timeZone: losAngeles,
-            settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: nil, http: CpHTTPClient(),
+            settings: Self.loopback(), discovery: nil, http: CpHTTPClient(),
             signal: signal, onListening: { port.set($0) })
         let running = Task { await server.run() }
         #expect(await eventually { port.value != nil })
@@ -169,7 +197,7 @@ import Testing
         #expect(await eventually { apns.sent.count == 1 }, "the push service sends what is queued")
 
         signal.fire()
-        #expect(try await withTimeout(seconds: 10) { await running.value } == 0)
+        #expect(try await withTimeout(seconds: Self.hangBound) { await running.value } == 0)
         #expect(apns.shutdownCount == 1, "the APNs client is shut down at the stop")
     }
 
@@ -181,20 +209,18 @@ import Testing
         let server = BrainServer(
             host: try await h.singleHost(), secret: apiSecret,
             log: BrainLog(secrets: h.secrets, clock: h.clock, sink: { _ in }), timeZone: losAngeles,
-            settings: BrainServerSettings(host: "127.0.0.1", port: 0, idleTimeout: .seconds(1)), discovery: nil,
+            settings: Self.loopback(idleTimeout: .seconds(1)), discovery: nil,
             http: CpHTTPClient(), signal: signal, onListening: { port.set($0) })
         let running = Task { await server.run() }
         #expect(await eventually { port.value != nil })
         let fd = try LoopbackHTTPServer.connectIdle(port: UInt16(try #require(port.value)))
         defer { LoopbackHTTPServer.closeIdle(fd) }
-        let started = Date()
-        var poller = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-        let ready = poll(&poller, 1, 5_000) // the server's close makes the socket readable (EOF)
-        var byte: UInt8 = 0
-        #expect(ready == 1 && read(fd, &byte, 1) == 0, "the idle connection was closed by the server")
-        #expect(Date().timeIntervalSince(started) < 4)
+        // Closed while the server still runs (the stop below cannot be the cause), and before the
+        // 30 s production default could have fired, so it is the configured 1 s timer. QA-46: no
+        // longer a 4 s stopwatch, nor a blocking 5 s poll() on a cooperative-pool thread.
+        #expect(await Self.closedByPeer(fd, before: .seconds(25)), "the idle connection was closed by the server")
         signal.fire()
-        #expect(try await withTimeout(seconds: 10) { await running.value } == 0)
+        #expect(try await withTimeout(seconds: Self.hangBound) { await running.value } == 0)
     }
 
     @Test func shutdownFitsTheSupervisorsTenSeconds() {
@@ -211,11 +237,11 @@ import Testing
         let server = BrainServer(
             host: try await h.singleHost(), secret: apiSecret,
             log: BrainLog(secrets: h.secrets, clock: h.clock, sink: { _ in }), timeZone: losAngeles,
-            settings: BrainServerSettings(host: "127.0.0.1", port: 0), discovery: nil, http: CpHTTPClient(),
+            settings: Self.loopback(), discovery: nil, http: CpHTTPClient(),
             signal: signal)
-        // A hang, not a slow start, is what this catches: on a loaded 2-core CI runner, with the
-        // whole suite in parallel, starting and stopping the service group alone came near 10 s.
-        let code = try await withTimeout(seconds: 30) { await server.run() }
+        // A hang, not a slow start, is what this catches (`hangBound` is not a budget): on a loaded
+        // CI runner, with the whole suite in parallel, starting and stopping the group came near 10 s.
+        let code = try await withTimeout(seconds: Self.hangBound) { await server.run() }
         #expect(code == 0)
         #expect(h.clock.sleeperCount == 0)
     }

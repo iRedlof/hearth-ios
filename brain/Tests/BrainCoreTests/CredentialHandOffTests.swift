@@ -10,24 +10,24 @@ import Testing
 
     @Test func credentialsSavedDuringAReadAreUsedWithoutWaiting() async throws {
         let stub = StubChargePoint()
-        let release = DispatchSemaphore(value: 0)
-        let held = Flag()
-        stub.onRequest { kind in
-            // Holds the first map read (the boot tick's) until the test lets it go.
-            guard kind == .userStatus, !held.isSet else { return }
-            held.set()
-            _ = release.wait(timeout: .now() + 5)
-        }
+        // Holds the map read (the boot tick's) until the test lets it go, without blocking a
+        // thread (QA-46).
+        let read = ReplyHold()
+        stub.hold(.userStatus, with: read)
         let h = try await RuntimeHarness.make(stub: stub)
         defer { h.cleanup() }
         let loop = Task { await h.runtime.run() }
         defer { loop.cancel() }
-        #expect(await eventually { held.isSet }, "the boot tick is inside its map read")
+        #expect(await eventually { read.waitingCount == 1 }, "the boot tick is inside its map read")
         #expect(h.stub.count(.login) == 1)
 
-        // Saved while the tick runs: there is no nap to cut short yet.
+        // Saved while the tick runs: there is no nap to cut short yet. The bound turns a save
+        // that waited for the read into a failure below instead of a hang.
+        let bound = read.releaseAfter(ReplyHold.hangBound)
+        defer { bound.cancel() }
         try await h.runtime.saveCredentials(CpCredentials(email: StubAccount.email, password: Self.newPassword))
-        release.signal()
+        #expect(read.isReleased == false, "the save returned while the read was still held")
+        read.release()
 
         // The login with the new password follows without the clock moving.
         #expect(await eventually { h.stub.count(.login) == 2 })
