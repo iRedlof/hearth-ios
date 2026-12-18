@@ -14,6 +14,9 @@ import Testing
 @Suite struct BrainOwedLiveEndTests {
     static let owedFile = "owed-live-end.json"
     static let eightHours: TimeInterval = 8 * 3600
+    /// Past the brain's next not-queued read (every 300 s with no run): a token registered with no
+    /// `activityStartedAt` is paid only on a reading after it (F-73).
+    static let pastTheNextRead: TimeInterval = 310
 
     /// A phone with alerts and push-to-start, no activity token yet.
     static func startable(_ id: String = PushFixtures.deviceA) -> PushDevice {
@@ -57,15 +60,18 @@ import Testing
         FileManager.default.fileExists(atPath: h.file(owedFile).path)
     }
 
-    /// `device` registers an activity token (and its activity's start, when given), then the loop looks.
+    /// `device` registers an activity token (and its activity's start, when given), then the loop
+    /// looks; with `read`, the clock then passes the next ChargePoint read.
     static func registers(_ h: RuntimeHarness, _ tokens: [String] = [PushFixtures.activity],
-                          device: String = PushFixtures.deviceA, startedAt: Date? = nil) async throws {
+                          device: String = PushFixtures.deviceA, startedAt: Date? = nil,
+                          read: Bool = false) async throws {
         let base = startable(device)
         try await h.runtime.pushes.register(PushDevice(deviceId: device, environment: base.environment, scope: base.scope,
                                                        alertToken: base.alertToken, pushToStartToken: base.pushToStartToken,
                                                        activityTokens: tokens, registeredAt: h.clock.now(),
                                                        activityStartedAt: startedAt))
         await h.runtime.tick()
+        if read { await h.runFor(pastTheNextRead) }
     }
 
     static func lines(_ h: RuntimeHarness) async -> [JournalEntry] {
@@ -81,13 +87,13 @@ import Testing
         let skip = try #require(await Self.lines(h).last { $0.outcome == "skipped" })
         #expect(skip.note == "no activity token")
         #expect(Self.owedExists(h), "owed, on disk")
-        try await Self.registers(h)
+        try await Self.registers(h, read: true)
         let ends = await Self.ends(h)
         #expect(ends.count == 1)
         #expect(ends.first?.token == PushFixtures.activity)
         #expect(ends.first?.aps["dismissal-date"] as? Int == 0, "gone at once (F-68)")
         #expect(!Self.owedExists(h), "delivered: paid")
-        try await Self.registers(h)
+        try await Self.registers(h, read: true)
         #expect(await Self.ends(h).count == 1, "never twice")
     }
 
@@ -98,7 +104,7 @@ import Testing
         defer { h.cleanup() }
         let owedAt = Int(h.clock.now().timeIntervalSince1970)
         await h.runFor(1800)
-        try await Self.registers(h)
+        try await Self.registers(h, read: true)
         let end = try #require(await Self.ends(h).first)
         let stamp = try #require(end.aps["timestamp"] as? Int)
         #expect(stamp <= owedAt, "stamped when owed, not when sent")
@@ -152,7 +158,7 @@ import Testing
         let h = try await Self.pushStartedThenLeft(try await Self.make())
         defer { h.cleanup() }
         h.apns.reply(.status(410, reason: "Unregistered"))
-        try await Self.registers(h)
+        try await Self.registers(h, read: true)
         _ = await h.pushesSent()
         #expect(Self.owedExists(h), "not delivered: still owed")
         try await Self.registers(h, [PushFixtures.otherActivity])
@@ -170,7 +176,7 @@ import Testing
         #expect(await Self.ends(h).isEmpty)
         #expect(!Self.owedExists(h), "lapsed")
         #expect(await Self.lines(h).contains { $0.note == "owed end cleared · lapsed after 8 h" })
-        try await Self.registers(h)
+        try await Self.registers(h, read: true)
         #expect(await Self.ends(h).isEmpty, "a token after the lapse ends nothing")
     }
 
@@ -195,7 +201,7 @@ import Testing
         let h = try await Self.pushStartedThenLeft(try await Self.make(), restart: true)
         defer { h.cleanup() }
         #expect(Self.owedExists(h), "owed though the restart forgot what it pushed")
-        try await Self.registers(h)
+        try await Self.registers(h, read: true)
         #expect(await Self.ends(h).count == 1)
     }
 
@@ -207,7 +213,7 @@ import Testing
         await again.runtime.tick()
         try await Self.registers(again, [PushFixtures.otherActivity], device: PushFixtures.deviceB)
         #expect(await Self.ends(again).isEmpty, "never sent to another install")
-        try await Self.registers(again)
+        try await Self.registers(again, read: true)
         let ends = await Self.ends(again)
         #expect(ends.count == 1 && ends.first?.token == PushFixtures.activity)
     }
@@ -220,10 +226,10 @@ import Testing
         _ = try await Self.pushStartedThenLeft(h, phone: PushFixtures.deviceB)
         let owed = try String(decoding: Data(contentsOf: h.file(Self.owedFile)), as: UTF8.self)
         #expect(owed.contains(PushFixtures.deviceA) && owed.contains(PushFixtures.deviceB), "two debts")
-        try await Self.registers(h)
+        try await Self.registers(h, read: true)
         #expect(await Self.ends(h).count == 1)
         #expect(Self.owedExists(h), "the other phone's debt stays")
-        try await Self.registers(h, [PushFixtures.otherActivity], device: PushFixtures.deviceB)
+        try await Self.registers(h, [PushFixtures.otherActivity], device: PushFixtures.deviceB, read: true)
         #expect(await Self.ends(h).count == 2)
         #expect(!Self.owedExists(h))
     }
@@ -240,6 +246,7 @@ import Testing
         try await h.runtime.pushes.register(device)
         await h.runtime.tick()
         await h.runtime.tick()
+        await h.runFor(Self.pastTheNextRead)
         #expect(await Self.ends(h).count == 1)
     }
 
@@ -264,16 +271,17 @@ import Testing
     @Test func aRefusedEndIsTriedOnlyOnNewTokensAndGivenUpAfterThree() async throws {
         let h = try await Self.pushStartedThenLeft(try await Self.make())
         defer { h.cleanup() }
+        let oldStart = t0 - 60 // a known start before the debt: paid with no wait for a read (F-73)
         h.apns.reply(.status(400, reason: "BadRequest"), .status(400, reason: "BadRequest"),
                      .status(400, reason: "BadRequest"))
-        try await Self.registers(h)
+        try await Self.registers(h, startedAt: oldStart)
         await h.runFor(1800)
         #expect(await Self.ends(h).count == 1, "the same token list: never again")
         #expect(Self.owedExists(h), "still owed: only refused")
-        try await Self.registers(h, [PushFixtures.otherActivity])
+        try await Self.registers(h, [PushFixtures.otherActivity], startedAt: oldStart)
         await h.runFor(10)
         #expect(await Self.ends(h).count == 2, "a new token, past the 1 min backoff: one more try")
-        try await Self.registers(h, [PushFixtures.token("7", length: 160)])
+        try await Self.registers(h, [PushFixtures.token("7", length: 160)], startedAt: oldStart)
         await h.runFor(120)
         #expect(await Self.ends(h).count == 2, "within the 5 min backoff: not yet")
         await h.runFor(600) // past the backoff, at the loop's next step
@@ -282,7 +290,7 @@ import Testing
         let given = await Self.lines(h).filter { $0.outcome == "given up" }
         #expect(given.count == 1)
         #expect(given.first?.note == "owed end given up · 3 sends were not delivered")
-        try await Self.registers(h, [PushFixtures.token("8", length: 160)])
+        try await Self.registers(h, [PushFixtures.token("8", length: 160)], startedAt: oldStart)
         await h.runFor(600)
         #expect(await Self.ends(h).count == 3, "the cap holds")
         let journalLines = await h.runtime.journal.entries(since: t0 - 60, limit: 5000).entries.filter { $0.push == "liveEnd" }
@@ -302,4 +310,77 @@ import Testing
         #expect(await Self.lines(h).contains { $0.note == "owed end cleared · a run on another phone" })
     }
 
+    // MARK: - Never on a stale reading (F-73, regression gate 0.3.32)
+    // (Plain Int/Bool locals: a failing #expect reflects its sub-expressions, and reflecting a
+    // pushes array crashes the Linux test runner.)
+
+    static func endCount(_ h: RuntimeHarness) async -> Int { await ends(h).count }
+
+    static func hasLine(_ h: RuntimeHarness, _ note: String) async -> Bool {
+        await lines(h).contains { $0.note == note }
+    }
+
+    /// The gate's qa49-neg: the owner joins in ChargePoint's own app (no run), and within 5 min,
+    /// before the brain's next not-queued read, the phone registers the new activity's token with
+    /// no `activityStartedAt`. The latest reading (still "not in line") is older than the token, so
+    /// nothing is paid; the next reading shows the queue and the debt is dropped.
+    @Test func aTokenWithNoStartBeforeAFreshReadingWaitsAndAJoinSeenThenDropsIt() async throws {
+        let h = try await Self.pushStartedThenLeft(try await Self.make())
+        defer { h.cleanup() }
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting)) // joined in the app
+        await h.runFor(120)
+        try await Self.registers(h)
+        await h.runFor(5)
+        let early = await Self.endCount(h)
+        #expect(early == 0, "the reading is older than the token: wait")
+        let stillOwed = Self.owedExists(h)
+        #expect(stillOwed, "still owed, not paid")
+        await h.runFor(600)
+        let noRun = await h.runtime.runRecord == nil
+        #expect(noRun, "seen in line, not owned")
+        let later = await Self.endCount(h)
+        #expect(later == 0, "the in-line card is never dismissed")
+        let anyEnd = h.apns.sent.contains { $0.event == "end" }
+        #expect(!anyEnd)
+        let dropped = await Self.hasLine(h, "owed end cleared · a newer activity")
+        #expect(dropped)
+        let gone = !Self.owedExists(h)
+        #expect(gone)
+    }
+
+    /// No `activityStartedAt` and no join: the end waits for the first reading after the token,
+    /// which shows nothing live, and is then paid exactly once.
+    @Test func aTokenWithNoStartIsPaidOnceAtTheNextReadingShowingNothingLive() async throws {
+        let h = try await Self.pushStartedThenLeft(try await Self.make())
+        defer { h.cleanup() }
+        let reads = h.stub.count(.userStatus)
+        try await Self.registers(h)
+        await h.runFor(5)
+        let early = await Self.endCount(h)
+        #expect(early == 0, "no reading since the token yet")
+        await h.runFor(400)
+        let readsAfter = h.stub.count(.userStatus)
+        #expect(readsAfter > reads, "a not-queued read came")
+        let paid = await Self.endCount(h)
+        #expect(paid == 1)
+        let toToken = await Self.ends(h).first?.token == PushFixtures.activity
+        #expect(toToken)
+        let gone = !Self.owedExists(h)
+        #expect(gone, "delivered: paid")
+        await h.runFor(600)
+        let total = await Self.endCount(h)
+        #expect(total == 1, "never twice")
+    }
+
+    /// A known `activityStartedAt` from before the debt: the token is the old activity's; paid at
+    /// once, with no wait for a reading (as before F-73).
+    @Test func aKnownOlderStartIsPaidAtOnce() async throws {
+        let h = try await Self.pushStartedThenLeft(try await Self.make())
+        defer { h.cleanup() }
+        try await Self.registers(h, startedAt: t0 - 60)
+        let paid = await Self.endCount(h)
+        #expect(paid == 1, "paid at once")
+        let gone = !Self.owedExists(h)
+        #expect(gone)
+    }
 }

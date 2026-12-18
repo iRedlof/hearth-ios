@@ -8,10 +8,12 @@ import HearthCore
 extension AccountRuntime {
     /// Pays each owed end whose install now has its token, when ALL of these hold: no run is
     /// active; the brain's latest reading shows nothing live (not in line, not charging, or done);
-    /// the install holds exactly one activity token; and the phone's newest activity began before
-    /// the end became owed (`activityStartedAt`, when it says). With a token and any of them false,
-    /// the token is a newer activity's: the debt is dropped ("a newer activity"). With no token yet,
-    /// or no reading yet, it waits (and lapses after 8 h).
+    /// the install holds exactly one activity token; and the token is provably the old activity's
+    /// (ruling F-73): the phone says its newest activity began before the end became owed
+    /// (`activityStartedAt`), or, when it does not say, the brain has read ChargePoint since that
+    /// registration. With a token and any of the first three false, or a start after the debt, the
+    /// token is a newer activity's: the debt is dropped ("a newer activity"). With no token yet, no
+    /// reading yet, or no start and no reading since the token, it waits (and lapses after 8 h).
     func payOwedEndsIfDue() async {
         let owed = await pushes.owedEnds()
         guard !owed.isEmpty else { return }
@@ -20,14 +22,12 @@ extension AccountRuntime {
             guard let device = await pushes.device(debt.deviceId), !device.activityTokens.isEmpty,
                   await !pushes.owedEndInFlight(debt.deviceId),
                   await pushes.owedEndMayAttempt(debt.deviceId, tokens: device.activityTokens, at: now) else { continue }
-            let live: Bool
-            if let view = phoneView(at: now) {
-                let content = cpLiveContent(view.state, checkedAt: view.observedAt, updatedAt: view.updatedAt,
-                                            offerExcluded: view.offerExcluded, portNote: view.display.portNote)
-                live = content.map { $0.phase != .done } ?? false
-            } else {
+            guard let view = phoneView(at: now) else {
                 continue // no reading yet: nothing proves the token is the old activity's
             }
+            let live = cpLiveContent(view.state, checkedAt: view.observedAt, updatedAt: view.updatedAt,
+                                     offerExcluded: view.offerExcluded, portNote: view.display.portNote)
+                .map { $0.phase != .done } ?? false
             let newerStart = device.activityStartedAt.map { $0 >= debt.at } ?? false
             if let record = runRecord, record.deviceId != debt.deviceId {
                 // Its token may be for this other run's activity, which the run's phone pushes to.
@@ -38,9 +38,22 @@ extension AccountRuntime {
                 await pushes.clearOwedEnd(for: debt.deviceId, because: "a newer activity")
                 continue
             }
+            guard Self.tokenIsTheOldActivitys(device, readAt: view.observedAt) else {
+                continue // F-73: a stale reading cannot tell a ChargePoint-app join; wait for the next
+            }
             await pushes.sendOwedEnd(to: debt.deviceId, tokens: device.activityTokens)
             await log.info("Owed Live Activity end sent to \(device.label)")
         }
+    }
+
+    /// Whether the install's one token is the owed activity's (F-73), given no newer start: its
+    /// `activityStartedAt` is known (and so, checked by the caller, before the debt), or the brain's
+    /// latest reading was taken after the registration that brought the token. A registration
+    /// without a start carries nothing to tell an old activity from one the owner just started in
+    /// ChargePoint's app, and a reading from before it cannot show that join.
+    static func tokenIsTheOldActivitys(_ device: PushDevice, readAt observedAt: Date) -> Bool {
+        if device.activityStartedAt != nil { return true }
+        return observedAt > (device.lastRegisteredAt ?? device.registeredAt)
     }
 
     /// A phone registered: the loop looks at once (an owed end may be payable now).
