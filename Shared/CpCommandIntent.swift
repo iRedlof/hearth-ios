@@ -18,6 +18,8 @@ struct CpCommandIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        // QA-49: after this run's own work, the app's process ends an activity whose run is over.
+        defer { CpLiveWake.start(.intent) }
         // Drawn only on the widget's keys (`CpBeaconView`).
         await CpWidgetOperation.perform(command, origin: origin, via: .widget)
         return .result()

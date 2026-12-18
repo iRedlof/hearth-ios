@@ -25,6 +25,8 @@ struct CpCheckNowIntent: LiveActivityIntent {
     static var openAppWhenRun: Bool { false }
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        // QA-49: after this run's own work, the app's process ends an activity whose run is over.
+        defer { CpLiveWake.start(.intent) }
         let startedAt = Date()
         // Read locally even in brain mode (no ChargePoint call): if brain mode ends during this
         // run, the phone's own read follows and its Auto step must be told from an older one.

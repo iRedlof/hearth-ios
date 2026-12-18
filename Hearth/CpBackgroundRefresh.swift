@@ -30,11 +30,18 @@ enum CpBackgroundRefresh {
     /// signed in with a saved site (so a join made in ChargePoint's own app starts the activity
     /// without opening Hearth); cancels the request when none is. While an activity shows, the wake is asked for a minute from now
     /// (`cpBackgroundRefreshEarliest`), so iOS can run the app to update it as soon as it permits.
-    /// Submitting again replaces the pending request. In brain mode the request is cancelled.
+    /// Submitting again replaces the pending request. In brain mode only while an activity shows
+    /// (`cpBackgroundRefreshWanted(brainMode:…)`), so a wake can end one the brain cannot (QA-49).
     static func schedule(now: Date = .now) {
-        // Hearth Brain runs ChargePoint: nothing on this phone needs waking for it.
         if CpBrainModeCache.runsChargePoint {
-            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+            // Hearth Brain runs Auto and watches the waitlist; only a showing activity needs a wake.
+            let showing = CpLiveActivityController.isShowing
+            guard cpBackgroundRefreshWanted(brainMode: true, armed: false, activityShowing: showing,
+                                            watchingWaitlist: false) else {
+                BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+                return
+            }
+            submit(earliest: now.addingTimeInterval(CP_LIVE_BACKGROUND_REFRESH_SECONDS))
             return
         }
         let snapshot: CpStoreSnapshot
@@ -49,9 +56,13 @@ enum CpBackgroundRefresh {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
             return
         }
+        submit(earliest: cpBackgroundRefreshEarliest(nextReload: snapshot.nextReload(now: now),
+                                                     activityShowing: activityShowing, now: now))
+    }
+
+    private static func submit(earliest: Date) {
         let request = BGAppRefreshTaskRequest(identifier: identifier)
-        request.earliestBeginDate = cpBackgroundRefreshEarliest(nextReload: snapshot.nextReload(now: now),
-                                                                activityShowing: activityShowing, now: now)
+        request.earliestBeginDate = earliest
         do { try BGTaskScheduler.shared.submit(request) }
         catch { logger.error("Background refresh not scheduled: \(error.localizedDescription, privacy: .public)") }
     }
@@ -60,7 +71,14 @@ enum CpBackgroundRefresh {
         nonisolated(unsafe) let task = task
         let work = Task {
             CpPhoneLog.app("backgroundRefresh")
-            _ = await CpLiveSnapshot.fetch(advanceAuto: true)
+            if CpBrainModeCache.runsChargePoint {
+                // Brain mode: read the brain and end an activity whose run is over (QA-49). Nothing
+                // else: the brain runs Auto, and Morning commute is never armed from here (brain
+                // mode had no background refresh before).
+                await CpLiveWake.run(.backgroundRefresh)
+            } else {
+                _ = await CpLiveSnapshot.fetch(advanceAuto: true)
+            }
             CpPhoneLog.noteReload(.backgroundRefresh)
             WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
             schedule()

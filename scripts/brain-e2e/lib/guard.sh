@@ -90,6 +90,11 @@ readonly HTTPS_URL='^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$'
 # Below these, polling and waiting are only for the tests' fake HA.
 readonly MIN_POLL_SECONDS=1
 readonly MIN_WAIT_SECONDS=60
+# The hard rule (2026-12-18): the leave is sent within 30 s of the join, and at once on an offer.
+# The watchdog starts the leave at LEAVE_BY_SECONDS, leaving room to send it before 30 s.
+readonly LEAVE_BY_SECONDS_REAL=25
+# How often the snapshot is read while in line (GETs of the brain only, no ChargePoint call).
+readonly IN_LINE_POLL_SECONDS=2
 readonly FAKE_NONCE_SHAPE='^[0-9a-f]{32}$'
 
 # load_config: HA_BASE, HA_TOKEN, TEST_EMAIL, SEARCH_LAT/LON, STATE_DIR, RELEASES_DIR, REGISTRY_BASE,
@@ -117,7 +122,7 @@ load_config() {
     is_fake_ha && TEST_HARNESS=1
     if [ "$TEST_HARNESS" = 0 ]; then
         local name
-        for name in BRAIN_E2E_STATE_DIR BRAIN_E2E_RELEASES_DIR BRAIN_E2E_REGISTRY_URL; do
+        for name in BRAIN_E2E_STATE_DIR BRAIN_E2E_RELEASES_DIR BRAIN_E2E_REGISTRY_URL BRAIN_E2E_LEAVE_BY_SECONDS; do
             [ -z "$(printenv "$name" || true)" ] || refuse "$EXIT_CONFIG" "$name is only for the tests' fake HA"
         done
     fi
@@ -150,6 +155,11 @@ load_config() {
     WAIT_SECONDS="${BRAIN_E2E_WAIT_SECONDS:-240}"
     [[ "$POLL_SECONDS" =~ ^[0-9]+(\.[0-9]+)?$ && "$WAIT_SECONDS" =~ ^[0-9]+$ ]] ||
         refuse "$EXIT_CONFIG" "BRAIN_E2E_POLL_SECONDS and BRAIN_E2E_WAIT_SECONDS must be numbers"
+    LEAVE_BY_SECONDS="$LEAVE_BY_SECONDS_REAL"
+    if [ "$TEST_HARNESS" = 1 ] && [ -n "${BRAIN_E2E_LEAVE_BY_SECONDS:-}" ]; then
+        [[ "$BRAIN_E2E_LEAVE_BY_SECONDS" =~ ^[0-9]+$ ]] || refuse "$EXIT_CONFIG" "BRAIN_E2E_LEAVE_BY_SECONDS must be whole seconds"
+        LEAVE_BY_SECONDS="$BRAIN_E2E_LEAVE_BY_SECONDS"
+    fi
     if [ "$TEST_HARNESS" = 0 ]; then
         [ "${POLL_SECONDS%%.*}" -ge "$MIN_POLL_SECONDS" ] || POLL_SECONDS="$MIN_POLL_SECONDS"
         [ "$WAIT_SECONDS" -ge "$MIN_WAIT_SECONDS" ] || WAIT_SECONDS="$MIN_WAIT_SECONDS"

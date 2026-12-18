@@ -83,6 +83,9 @@ struct CpLiveConfirmOpenIntent: LiveActivityIntent {
     init(_ kind: CpConfirmKind, origin: String) { self.kind = kind.rawValue; self.origin = origin }
 
     @MainActor func perform() async throws -> some IntentResult {
+        // QA-49: after this run's own work, the app's process ends an activity whose run is over;
+        // held while a confirm step is open, so it never delays the step's next draw.
+        defer { CpLiveWake.start(.confirmIntent) }
         let tapAt = Date()
         guard let request = cpConfirmIntentRequest(kind: kind, origin: origin, autoMode: ""),
               let record = CpPendingConfirmStore.open(request, on: .liveActivity) else {
@@ -109,6 +112,9 @@ struct CpLiveConfirmCancelIntent: LiveActivityIntent {
     init(token: String) { self.token = token }
 
     @MainActor func perform() async throws -> some IntentResult {
+        // QA-49: after this run's own work, the app's process ends an activity whose run is over;
+        // held while a confirm step is open, so it never delays the step's next draw.
+        defer { CpLiveWake.start(.confirmIntent) }
         let tapAt = Date()
         _ = CpPendingConfirmStore.answer(.liveActivity, token: token, answer: .cancel)
         await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({ await CpLiveActivityController.drawStep(nil, closing: token) }) {
@@ -144,6 +150,9 @@ struct CpConfirmAnswerIntent: LiveActivityIntent {
     }
 
     @MainActor func perform() async throws -> some IntentResult {
+        // QA-49: after this run's own work, the app's process ends an activity whose run is over;
+        // held while a confirm step is open, so it never delays the step's next draw.
+        defer { CpLiveWake.start(.confirmIntent) }
         if let surface = CpConfirmSurface(rawValue: surface) { await cpConfirmAnswer(surface, token: token, answer: answer) }
         return .result()
     }
