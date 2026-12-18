@@ -154,6 +154,7 @@ public actor PushCenter {
             await log.info("\(old.label) is \(device.label) now: the same phone, reinstalled (its alert token)")
         }
         await logRegistration(device, before: before)
+        journal?.log(.registration(device, at: clock.now()))
         await current()
     }
 
@@ -252,21 +253,22 @@ public actor PushCenter {
     /// Queues `message` for `deviceId`. A Live Activity update still waiting for the same phone is
     /// replaced by this newer one, and a widget push by a newer widget push; an alert never is. A
     /// `ticket` asks for the result (`takeOutcomes`).
-    func enqueue(_ message: PushMessage, for deviceId: String, ticket: PushTicket? = nil, notBefore: Date? = nil) {
+    func enqueue(_ message: PushMessage, for deviceId: String, ticket: PushTicket? = nil, notBefore: Date? = nil,
+                 why: String? = nil) {
         let replaced = queue.filter { $0.deviceId == deviceId && message.supersedes($0.message) }
         let kept = queue.filter { !($0.deviceId == deviceId && message.supersedes($0.message)) }
         // A replacement is never later than what it replaces: at once (nil) wins, else the earlier.
         let times = replaced.map(\.notBefore) + [notBefore]
         let due: Date? = times.contains { $0 == nil } ? nil : times.compactMap { $0 }.min()
-        queue = kept + [PushJob(deviceId: deviceId, message: message, ticket: ticket, notBefore: due)]
+        queue = kept + [PushJob(deviceId: deviceId, message: message, ticket: ticket, notBefore: due, why: why)]
         if let journal {
             let now = clock.now()
             for job in replaced {
                 journal.log(.push(job.message, deviceId: deviceId, outcome: "coalesced",
-                                  note: "replaced by a newer \(message.kind)", at: now))
+                                  note: "replaced by a newer \(message.kind)", why: job.why, at: now))
             }
             journal.log(.push(message, deviceId: deviceId, outcome: "queued",
-                              note: due.map { "not before \($0.formatted(JournalTime.style))" }, at: now))
+                              note: due.map { "not before \($0.formatted(JournalTime.style))" }, why: why, at: now))
         }
         wake.yield()
     }

@@ -38,6 +38,9 @@ public struct JournalEntry: Codable, Sendable, Equatable {
         case error
         /// The journal's own notes (a day's file is full).
         case journal
+        /// A phone registered its push tokens (`device`, and how many of each: `activityTokens`,
+        /// `pushToStartTokens`, `widgetTokens`, `alertTokens`); never a token itself.
+        case registration
         /// The daily self-check's result (`outcome`: ok, p2, p1 or p0; `note`: its findings).
         case selfCheck
         /// One entry of the phone's own record (0.3.26, `POST /v1/phone/diagnostics`; source
@@ -82,6 +85,10 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     public var phase: String?
     public var kwh: Double?
     public var alert: String?
+    public var activityTokens: Int?
+    public var pushToStartTokens: Int?
+    public var widgetTokens: Int?
+    public var alertTokens: Int?
     /// On an offer's `state` line: whether the owner's alert for it (the offer alert, or the
     /// second-offer alert once the snooze is spent) was on. A setting only, never its content.
     public var offerAlert: Bool?

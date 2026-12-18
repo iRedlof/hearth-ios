@@ -36,46 +36,46 @@ extension PushCenter {
             return false
         }
         var sent = false
-        for token in tokens where await deliver(job.message, to: token, of: device) { sent = true }
+        for token in tokens where await deliver(job.message, to: token, of: device, why: job.why) { sent = true }
         return sent
     }
 
-    private func deliver(_ message: PushMessage, to token: String, of device: PushDevice) async -> Bool {
+    private func deliver(_ message: PushMessage, to token: String, of device: PushDevice, why: String?) async -> Bool {
         for attempt in 1...PushPolicy.maxAttempts {
             // Fetched on every attempt: a key saved during a retry is used at once.
-            guard let key else { return await finish(message, device, ok: false, note: "the APNs key was removed") }
+            guard let key else { return await finish(message, device, why: why, ok: false, note: "the APNs key was removed") }
             let client: any APNSClientProtocol
             do {
                 client = try self.client(device.environment, key: key)
             } catch {
-                return await finish(message, device, ok: false, note: "the APNs key could not be used")
+                return await finish(message, device, why: why, ok: false, note: "the APNs key could not be used")
             }
             let now = clock.now()
-            if let limit = limited(token, at: now) { return await finish(message, device, ok: false, note: limit) }
+            if let limit = limited(token, at: now) { return await finish(message, device, why: why, ok: false, note: limit) }
             sends[token, default: []].append(now)
             switch Self.classify(await attemptSend(message, client: client, token: token, at: now)) {
             case .sent:
                 // An ended activity takes no more updates: its token is done with.
                 if case .liveEnd = message { await forget(token) }
-                return await finish(message, device, ok: true, note: "sent")
-            case .invalidToken(let why):
+                return await finish(message, device, why: why, ok: true, note: "sent")
+            case .invalidToken(let apnsWhy):
                 await dropToken(token, of: device)
-                return await finish(message, device, ok: false, note: "\(why); token dropped")
-            case .refused(let why):
-                return await finish(message, device, ok: false, note: why)
-            case let .retry(why, tooMany):
+                return await finish(message, device, why: why, ok: false, note: "\(apnsWhy); token dropped")
+            case .refused(let apnsWhy):
+                return await finish(message, device, why: why, ok: false, note: apnsWhy)
+            case let .retry(apnsWhy, tooMany):
                 if tooMany { heldUntil[token] = now + PushPolicy.holdAfterTooMany }
                 guard attempt < PushPolicy.maxAttempts else {
-                    return await finish(message, device, ok: false, note: "\(why) after \(attempt) tries")
+                    return await finish(message, device, why: why, ok: false, note: "\(apnsWhy) after \(attempt) tries")
                 }
-                await log.info("Push to \(device.label): \(why); trying again")
+                await log.info("Push to \(device.label): \(apnsWhy); trying again")
                 // After a 429 the retry waits out the whole hold.
                 let wait = tooMany ? Duration.seconds(PushPolicy.holdAfterTooMany)
                     : PushPolicy.retryPauses[min(attempt - 1, PushPolicy.retryPauses.count - 1)]
                 do {
                     try await pause(wait)
                 } catch {
-                    return await finish(message, device, ok: false, note: "stopped before a retry")
+                    return await finish(message, device, why: why, ok: false, note: "stopped before a retry")
                 }
                 if tooMany { heldUntil[token] = nil }
             }
@@ -174,13 +174,14 @@ extension PushCenter {
     }
 
     @discardableResult
-    private func finish(_ message: PushMessage, _ device: PushDevice, ok: Bool, note: String) async -> Bool {
+    private func finish(_ message: PushMessage, _ device: PushDevice, why: String? = nil, ok: Bool,
+                        note: String) async -> Bool {
         lastSkip = nil
         // Every push is an info line, a Live Activity one with its phase: the add-on's log shows
         // each update the phone was sent (2026-12-11: updates at debug looked like none was sent).
         let line = "Push \(message.logName) to \(device.label): \(note)"
         journal?.log(.push(message, deviceId: device.deviceId, outcome: ok ? "sent" : "failed", note: note,
-                           at: clock.now()))
+                           why: why, at: clock.now()))
         if ok {
             await log.info(line)
         } else {
@@ -196,7 +197,8 @@ extension PushCenter {
 
     /// Nothing was sent: journaled each time, logged once until the reason changes.
     private func skip(_ why: String, _ job: PushJob) async {
-        journal?.log(.push(job.message, deviceId: job.deviceId, outcome: "skipped", note: why, at: clock.now()))
+        journal?.log(.push(job.message, deviceId: job.deviceId, outcome: "skipped", note: why, why: job.why,
+                           at: clock.now()))
         guard why != lastSkip else { return }
         lastSkip = why
         await log.info(why)

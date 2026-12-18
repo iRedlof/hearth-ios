@@ -169,4 +169,7 @@ struct PushJob: Sendable {
     var ticket: PushTicket? = nil
     /// Not sent before this (a widget change waiting out `PushPolicy.widgetGap`); nil: at once.
     var notBefore: Date? = nil
+    /// Why it was sent, when the sender knows better than the message (`journalWhy`): the
+    /// journal's word for a priority-5 update, "charging numbers changed" or "checked time".
+    var why: String? = nil
 }

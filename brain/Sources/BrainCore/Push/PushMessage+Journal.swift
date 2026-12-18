@@ -6,11 +6,11 @@ extension JournalEntry {
     /// phase, place, deadline and kWh; an alert's id), and what became of it. Never a token, a
     /// title or a body: the phone is named by the last four characters of its install id.
     static func push(_ message: PushMessage, deviceId: String, outcome: String, note: String?,
-                     at t: Date) -> JournalEntry {
+                     why: String? = nil, at t: Date) -> JournalEntry {
         JournalEntry(t: t, kind: .push).with {
             $0.push = message.kind
             $0.priority = message.journalPriority
-            $0.why = message.journalWhy
+            $0.why = why ?? message.journalWhy
             $0.device = PushDevice.shortId(deviceId)
             $0.outcome = outcome
             $0.note = note
@@ -22,6 +22,19 @@ extension JournalEntry {
                 $0.autoOn = content.autoOn
             }
             $0.alert = message.alertId
+        }
+    }
+}
+
+extension JournalEntry {
+    /// A phone's push registration: how many tokens of each kind it holds now, never a token.
+    static func registration(_ device: PushDevice, at t: Date) -> JournalEntry {
+        JournalEntry(t: t, kind: .registration).with {
+            $0.device = PushDevice.shortId(device.deviceId)
+            $0.activityTokens = device.activityTokens.count
+            $0.pushToStartTokens = device.pushToStartToken == nil ? 0 : 1
+            $0.widgetTokens = device.widgetToken == nil ? 0 : 1
+            $0.alertTokens = device.alertToken == nil ? 0 : 1
         }
     }
 }
