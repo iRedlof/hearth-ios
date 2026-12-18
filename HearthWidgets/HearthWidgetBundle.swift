@@ -614,12 +614,21 @@ struct CpEntry: TimelineEntry {
     var confirm: CpPendingConfirm? = nil
     /// Its choice's phase once sent (loading, failed); nil while it asks.
     var confirmPhase: CpConfirmSendPhase? = nil
+    /// The Lock Screen widgets' words at this moment (`CpLockCopy`); nil on the Home Screen.
+    var lock: CpLockCopy? = nil
 }
 
 struct CpProvider: TimelineProvider {
-    func placeholder(in context: Context) -> CpEntry { CpEntry(date: .now, snap: .sample) }
+    func placeholder(in context: Context) -> CpEntry {
+        CpEntry(date: .now, snap: .sample, lock: context.family.isCpLockScreen ? CpLockScreenSample.copy() : nil)
+    }
     func getSnapshot(in context: Context, completion: @escaping (CpEntry) -> Void) {
-        if context.isPreview { completion(CpEntry(date: .now, snap: .sample)); return }
+        if context.isPreview { completion(placeholder(in: context)); return }
+        if context.family.isCpLockScreen {
+            nonisolated(unsafe) let completion = completion
+            Task { completion(await CpProvider.lockTimeline().entries[0]) }
+            return
+        }
         nonisolated(unsafe) let completion = completion
         Task {
             completion(CpEntry(date: .now, snap: await CpProvider.fetch(advanceAuto: false)))
@@ -629,13 +638,18 @@ struct CpProvider: TimelineProvider {
         nonisolated(unsafe) let completion = completion
         cpTimelineLog.notice("timeline asked")
         CpWidgetPushStore.noteDrawn()
+        // The Lock Screen widgets: the same read, drawn read-only (no confirm step, no keys).
+        if context.family.isCpLockScreen {
+            Task { completion(await CpProvider.lockTimeline()) }
+            return
+        }
         Task {
             if let confirm = await CpProvider.confirmTimeline() {
                 completion(confirm.timeline)
                 CpPhoneLog.drawn(state: CpPhoneDiagnosticWords.stateKind(nil, confirm: true), nextReload: confirm.reload)
                 return
             }
-            let (snap, unread) = await CpProvider.fetchReporting()
+            let (snap, unread) = await CpWidgetReadGate.shared.read { await CpProvider.fetchReporting() }
             let entries = [CpEntry(date: .now, snap: snap)] + CpProvider.laterEntries()
             // A card that could not be read is read again soon, not at the idle pace (QA-09).
             let reload = unread
@@ -747,7 +761,7 @@ struct CpProvider: TimelineProvider {
 
     /// When to ask WidgetKit for the next refresh: auto-run's next action time when there is one,
     /// instead of a flat interval that can miss a two-minute window (`cpNextReload`).
-    private static func nextReload(now: Date = .now) -> Date {
+    static func nextReload(now: Date = .now) -> Date {
         if CpBrainModeCache.runsChargePoint {
             // From Hearth Brain's last answer: just past its deadline, else the in-line or idle pace;
             // sooner while a command runs, so its outcome is read even if the brain's push is late.
@@ -763,7 +777,7 @@ struct CpProvider: TimelineProvider {
     }
 
     /// The card, and whether it is the one drawn when nothing could be read.
-    private static func fetchReporting(advanceAuto: Bool = true) async -> (snap: CpSnapshot, unread: Bool) {
+    static func fetchReporting(advanceAuto: Bool = true) async -> (snap: CpSnapshot, unread: Bool) {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return (.sample, false) }
         #endif
@@ -776,14 +790,7 @@ struct CpProvider: TimelineProvider {
 struct ChargePointWidget: Widget {
     var body: some WidgetConfiguration {
         let configuration = StaticConfiguration(kind: HearthAppGroup.chargePointWidgetKind, provider: CpProvider()) { entry in
-            CardStyledContent(beacon: .chargePoint) {
-                ParityWidgetContent(prefix: "chargepoint") {
-                    if let step = entry.confirm { CpConfirmStepView(step: step, phase: entry.confirmPhase, now: entry.date) }
-                    else { CpBeaconView(entry.snap, drawnFor: entry.date) }
-                }
-            }
-            // The site, the account and the rail open the ChargePoint details sheet (Android).
-            .widgetURL(cpDetailsLink)
+            ChargePointEntryView(entry: entry)
         }
         .configurationDisplayName("ChargePoint")
         .description("Your ChargePoint site, waitlist, and charging at a glance.")

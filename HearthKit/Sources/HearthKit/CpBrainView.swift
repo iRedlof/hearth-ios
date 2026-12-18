@@ -245,6 +245,9 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
     public let readingAfter: String?
     /// The snapshot's `corrected` (brain 0.3.12): a confirmed request its re-read did not bear out.
     public let corrected: CpBrainCorrection?
+    /// The live session's power, move-by and "numbers unavailable" (`CpBrainCharging`), for the
+    /// Lock Screen widgets. nil when not charging, from an older brain, and in an older record.
+    public let charging: CpBrainCharging?
 
     /// The brain time the phone's own Live Activity update of this answer carries (its order, and
     /// ActivityKit's `timestamp`): the brain's time for the state (0.3.2), else, from an older
@@ -257,8 +260,10 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
                 requestedAt: Date, receivedAt: Date, failedAt: Date? = nil, target: HaBrainTarget? = nil,
                 plugsCheckedAt: Date? = nil, canStop: Bool? = nil, stopTarget: HaBrainStopTarget? = nil,
                 acceptMode: CpAcceptMode? = nil, liveUpdatedAt: Date? = nil, excludedChargers: [Int64]? = nil,
-                offerExcluded: Bool? = nil, readingAfter: String? = nil, corrected: CpBrainCorrection? = nil) {
+                offerExcluded: Bool? = nil, readingAfter: String? = nil, corrected: CpBrainCorrection? = nil,
+                charging: CpBrainCharging? = nil) {
         version = Self.currentVersion
+        self.charging = charging
         self.readingAfter = readingAfter
         self.corrected = corrected
         self.scope = scope; self.brainNow = brainNow; self.state = state; self.display = display
@@ -275,7 +280,7 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
                           requestedAt: requestedAt, receivedAt: receivedAt, failedAt: failedAt, target: target,
                           plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
                           acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt, excludedChargers: ids,
-                          offerExcluded: offerExcluded)
+                          offerExcluded: offerExcluded, charging: charging)
     }
 
     func failed(at date: Date) -> CpBrainViewRecord {
@@ -283,7 +288,7 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
                           requestedAt: requestedAt, receivedAt: receivedAt, failedAt: date, target: target,
                           plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
                           acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt, excludedChargers: excludedChargers,
-                          offerExcluded: offerExcluded)
+                          offerExcluded: offerExcluded, charging: charging)
     }
 
     /// When the widget should next ask: just past the view's deadline when one is coming, the
