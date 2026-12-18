@@ -117,8 +117,10 @@ import Testing
         await h.runFor(400)
         #expect(await h.runtime.runRecord == nil, "joined in ChargePoint's app: seen, not owned")
         try await Self.registers(h)
-        await h.runFor(120)
+        await h.runFor(600)
+        // Regression (the first-round fix, 96caae3, sent this end and dismissed the wanted card).
         #expect(await Self.ends(h).isEmpty, "the in-line card is never dismissed")
+        #expect(!h.apns.sent.contains { $0.event == "end" && $0.token == PushFixtures.activity })
         #expect(await Self.lines(h).contains { $0.note == "owed end cleared · a newer activity" })
         #expect(!Self.owedExists(h))
     }
@@ -128,7 +130,10 @@ import Testing
         defer { h.cleanup() }
         await h.runFor(120)
         try await Self.registers(h, startedAt: h.clock.now() - 10) // started by the app, after the debt
+        await h.runFor(600)
+        // Regression (the first-round fix, 96caae3, ended the app's new activity here).
         #expect(await Self.ends(h).isEmpty)
+        #expect(!h.apns.sent.contains { $0.event == "end" && $0.token == PushFixtures.activity })
         #expect(await Self.lines(h).contains { $0.note == "owed end cleared · a newer activity" })
     }
 
@@ -151,6 +156,7 @@ import Testing
         _ = await h.pushesSent()
         #expect(Self.owedExists(h), "not delivered: still owed")
         try await Self.registers(h, [PushFixtures.otherActivity])
+        await h.runFor(400) // the next try waits out the 1 min backoff (at the loop's next step)
         _ = await h.pushesSent()
         let delivered = await h.apns.sent.filter { $0.event == "end" && $0.token == PushFixtures.otherActivity }
         #expect(delivered.count == 1)
@@ -249,4 +255,51 @@ import Testing
         #expect(await Self.ends(h).count == 1)
         #expect(!Self.owedExists(h), "nothing owed")
     }
+
+    // MARK: - Scoped re-review: a failing owed end never repeats every step
+
+    /// APNs refuses the end (400, the token kept): the loop keeps running and nothing is sent again
+    /// to the same token list. A new token gets one more try after the backoff; after 3 failed sends
+    /// the debt is given up, said once.
+    @Test func aRefusedEndIsTriedOnlyOnNewTokensAndGivenUpAfterThree() async throws {
+        let h = try await Self.pushStartedThenLeft(try await Self.make())
+        defer { h.cleanup() }
+        h.apns.reply(.status(400, reason: "BadRequest"), .status(400, reason: "BadRequest"),
+                     .status(400, reason: "BadRequest"))
+        try await Self.registers(h)
+        await h.runFor(1800)
+        #expect(await Self.ends(h).count == 1, "the same token list: never again")
+        #expect(Self.owedExists(h), "still owed: only refused")
+        try await Self.registers(h, [PushFixtures.otherActivity])
+        await h.runFor(10)
+        #expect(await Self.ends(h).count == 2, "a new token, past the 1 min backoff: one more try")
+        try await Self.registers(h, [PushFixtures.token("7", length: 160)])
+        await h.runFor(120)
+        #expect(await Self.ends(h).count == 2, "within the 5 min backoff: not yet")
+        await h.runFor(600) // past the backoff, at the loop's next step
+        #expect(await Self.ends(h).count == 3, "the third and last try")
+        #expect(!Self.owedExists(h), "given up")
+        let given = await Self.lines(h).filter { $0.outcome == "given up" }
+        #expect(given.count == 1)
+        #expect(given.first?.note == "owed end given up · 3 sends were not delivered")
+        try await Self.registers(h, [PushFixtures.token("8", length: 160)])
+        await h.runFor(600)
+        #expect(await Self.ends(h).count == 3, "the cap holds")
+        let journalLines = await h.runtime.journal.entries(since: t0 - 60, limit: 5000).entries.filter { $0.push == "liveEnd" }
+        #expect(journalLines.count < 20, "the journal does not grow per step: \(journalLines.count)")
+    }
+
+    /// A run on another phone drops this phone's debt, said with its own reason.
+    @Test func aRunOnAnotherPhoneDropsTheDebtWithItsOwnReason() async throws {
+        let base = try await Self.make(phones: [Self.startable(), Self.startable(PushFixtures.deviceB)])
+        let h = try await Self.pushStartedThenLeft(base)
+        defer { h.cleanup() }
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        #expect(try await h.phoneCommand(.join, from: PushFixtures.deviceB).outcome == "finished")
+        try await Self.registers(h)
+        #expect(await Self.ends(h).isEmpty)
+        #expect(await Self.lines(h).contains { $0.note == "owed end cleared · a run on another phone" })
+    }
+
 }

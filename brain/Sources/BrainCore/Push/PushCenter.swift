@@ -19,6 +19,8 @@ public actor PushCenter {
     var owedEnd: [String: OwedLiveEnd] = [:]
     /// The installs whose owed end is queued or being sent.
     var owedEndSending: Set<String> = []
+    /// Each install's owed-end attempts: how many, the tokens the last went to, when the next may go.
+    var owedEndAttempts: [String: OwedEndAttempts] = [:]
     let keyFile: URL
     let secrets: SecretRegistry
     let store: EventStore

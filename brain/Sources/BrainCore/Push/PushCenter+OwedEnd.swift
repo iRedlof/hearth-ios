@@ -27,6 +27,19 @@ struct OwedLiveEnd: Codable, Sendable, Equatable {
     let at: Date
 
     func lapsed(at now: Date) -> Bool { now.timeIntervalSince(at) >= Self.lifetime || now < at - 60 }
+
+    /// At most this many sends per debt; then it is given up.
+    static let maxAttempts = 3
+    /// The wait after the first and the second failed send (a new token is also needed).
+    static let retryAfter: [TimeInterval] = [60, 300]
+}
+
+/// An owed end's sends so far (memory: a restart gives the debt its tries again).
+struct OwedEndAttempts: Sendable, Equatable {
+    var count = 0
+    /// The activity tokens the last send went to: another send goes only to a different list.
+    var tokens: [String] = []
+    var nextAt: Date = .distantPast
 }
 
 extension PushCenter {
@@ -43,6 +56,13 @@ extension PushCenter {
     /// Whether `deviceId`'s owed end is queued or being sent (not to be queued again).
     func owedEndInFlight(_ deviceId: String) -> Bool { owedEndSending.contains(deviceId) }
 
+    /// Whether a send of `deviceId`'s owed end may go to `tokens` now: the first one may; after a
+    /// failed one, only to a different token list (a new registration) and after the backoff.
+    func owedEndMayAttempt(_ deviceId: String, tokens: [String], at now: Date) -> Bool {
+        guard let tried = owedEndAttempts[deviceId] else { return true }
+        return tried.count < OwedLiveEnd.maxAttempts && tried.tokens != tokens && now >= tried.nextAt
+    }
+
     /// Keeps `owed` for its install, replacing that install's earlier debt.
     func oweEnd(_ owed: OwedLiveEnd) async {
         await ensureLoaded()
@@ -53,13 +73,14 @@ extension PushCenter {
 
     /// Clears `deviceId`'s debt and says why. The debt is gone at once, before anything suspends,
     /// so two calls close together never both act on it.
-    func clearOwedEnd(for deviceId: String, because why: String) async {
+    func clearOwedEnd(for deviceId: String, because why: String, givenUp: Bool = false) async {
         guard owedEnd.removeValue(forKey: deviceId) != nil else { return }
         owedEndSending.remove(deviceId)
+        owedEndAttempts[deviceId] = nil
         journal?.log(JournalEntry(t: clock.now(), kind: .push).with {
             $0.push = "liveEnd"
-            $0.outcome = "cleared"
-            $0.note = "owed end cleared · \(why)"
+            $0.outcome = givenUp ? "given up" : "cleared"
+            $0.note = givenUp ? "owed end given up · \(why)" : "owed end cleared · \(why)"
             $0.device = PushDevice.shortId(deviceId)
         })
         await saveOwedEnds()
@@ -67,20 +88,31 @@ extension PushCenter {
 
     /// Queues the owed end for `deviceId` (its install only), dismissed at once (F-68). The debt
     /// stays until the send is delivered (`settleOwedEnd`).
-    func sendOwedEnd(to deviceId: String) {
-        guard let owed = owedEnd[deviceId], !owedEndSending.contains(deviceId) else { return }
+    func sendOwedEnd(to deviceId: String, tokens: [String]) {
+        guard let owed = owedEnd[deviceId], !owedEndSending.contains(deviceId),
+              owedEndMayAttempt(deviceId, tokens: tokens, at: clock.now()) else { return }
         owedEndSending.insert(deviceId)
+        var tried = owedEndAttempts[deviceId] ?? OwedEndAttempts()
+        tried.count += 1
+        tried.tokens = tokens
+        tried.nextAt = clock.now() + OwedLiveEnd.retryAfter[min(tried.count - 1, OwedLiveEnd.retryAfter.count - 1)]
+        owedEndAttempts[deviceId] = tried
         enqueue(.liveEnd(owed.content, complete: owed.complete), for: deviceId,
                 ticket: PushTicket(run: owed.at, generation: OwedLiveEnd.ticketGeneration),
                 why: "owed end: the activity token came")
     }
 
-    /// The owed end's send finished: delivered clears the debt; anything else keeps it for the
-    /// next token (a 410 has already dropped the one it went to).
+    /// The owed end's send finished: delivered clears the debt; a failure keeps it for a different
+    /// token list (a 410 has already dropped the token it went to), until `maxAttempts` sends have
+    /// failed: then it is given up, said once.
     func settleOwedEnd(_ deviceId: String, ticket: PushTicket, delivered: Bool) async {
         guard let owed = owedEnd[deviceId], owed.at == ticket.run else { return }
         owedEndSending.remove(deviceId)
-        if delivered { await clearOwedEnd(for: deviceId, because: "delivered") }
+        if delivered { return await clearOwedEnd(for: deviceId, because: "delivered") }
+        let tries = owedEndAttempts[deviceId]?.count ?? 0
+        if tries >= OwedLiveEnd.maxAttempts {
+            await clearOwedEnd(for: deviceId, because: "\(tries) sends were not delivered", givenUp: true)
+        }
     }
 
     private func saveOwedEnds() async {

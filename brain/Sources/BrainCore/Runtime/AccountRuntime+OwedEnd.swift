@@ -18,7 +18,8 @@ extension AccountRuntime {
         let now = clock.now()
         for debt in owed {
             guard let device = await pushes.device(debt.deviceId), !device.activityTokens.isEmpty,
-                  await !pushes.owedEndInFlight(debt.deviceId) else { continue }
+                  await !pushes.owedEndInFlight(debt.deviceId),
+                  await pushes.owedEndMayAttempt(debt.deviceId, tokens: device.activityTokens, at: now) else { continue }
             let live: Bool
             if let view = phoneView(at: now) {
                 let content = cpLiveContent(view.state, checkedAt: view.observedAt, updatedAt: view.updatedAt,
@@ -28,11 +29,16 @@ extension AccountRuntime {
                 continue // no reading yet: nothing proves the token is the old activity's
             }
             let newerStart = device.activityStartedAt.map { $0 >= debt.at } ?? false
+            if let record = runRecord, record.deviceId != debt.deviceId {
+                // Its token may be for this other run's activity, which the run's phone pushes to.
+                await pushes.clearOwedEnd(for: debt.deviceId, because: "a run on another phone")
+                continue
+            }
             guard runRecord == nil, !live, device.activityTokens.count == 1, !newerStart else {
                 await pushes.clearOwedEnd(for: debt.deviceId, because: "a newer activity")
                 continue
             }
-            await pushes.sendOwedEnd(to: debt.deviceId)
+            await pushes.sendOwedEnd(to: debt.deviceId, tokens: device.activityTokens)
             await log.info("Owed Live Activity end sent to \(device.label)")
         }
     }
