@@ -12,6 +12,11 @@ final class ReplyHold: @unchecked Sendable {
     private var released = false
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
+    /// The release bound tests use (`releaseAfter`): far above anything a loaded runner needs
+    /// (tests there took ~80-190 s in all, mostly waiting for a thread), since reaching it fails
+    /// the test. It only bounds how long a regression takes to fail.
+    static let hangBound: Duration = .seconds(300)
+
     var isReleased: Bool { lock.withLock { released } }
     /// Requests waiting in the hold now.
     var waitingCount: Int { lock.withLock { waiters.count } }

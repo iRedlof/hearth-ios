@@ -139,16 +139,17 @@ import Testing
         // a wall-clock budget, and a blocking semaphore wait that starved a slow runner's pool).
         let signIn = ReplyHold()
         stub.hold(.login, with: signIn)
-        // A handler that waited for the sign-in would answer only after this bound's release,
-        // so it fails the `isReleased` check below instead of hanging the suite.
-        let bound = signIn.releaseAfter(.seconds(60))
-        defer { bound.cancel() }
         let h = try await APIHarness.make(saved: nil, stub: stub)
         defer { h.cleanup() }
         let loop = Task { await h.runtime.runtime.run() }
         defer { loop.cancel() }
         #expect(await eventually { h.runtime.clock.sleeperCount == 1 }, "booted with no credentials, asleep")
 
+        // A handler that waited for the sign-in would answer only after this bound's release,
+        // so it fails the `isReleased` check below instead of hanging the suite. Started here,
+        // just before the request, so a slow setup cannot use it up.
+        let bound = signIn.releaseAfter(ReplyHold.hangBound)
+        defer { bound.cancel() }
         try await h.test { client in
             try await client.execute(uri: "/v1/credentials", method: .post, headers: authorized(),
                                      body: jsonBody(["email": StubAccount.email, "password": StubAccount.password])) {
