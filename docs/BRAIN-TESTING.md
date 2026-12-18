@@ -25,7 +25,21 @@ All automated, Simulator and agent testing of the brain targets the **sandbox** 
    location. So the script turns Auto on only while in line and while watch-only is on, so Auto
    can't take a step, and turns it off before watch-only ever goes off. The script refuses either
    command otherwise, and the clean-up keeps the same order.
-6. **Leave it as you found it.** Every exit leaves the test account out of line, with Auto off,
+6. **Never hold a charger: in line at most 30 s, and out at once on an offer** (hard rule,
+   2026-12-18, after a live test join held a real public charger for ~3.5 min).
+   - A watchdog runs on every snapshot read while the join may hold a place. The snapshot is
+     read every 2 s while in line; these are brain GETs, not ChargePoint calls.
+   - The moment an offer shows (`ACCEPT_PENDING` in the place, the run or the target), or
+     **25 s** after the join was sent, the script prints `LEAVING NOW`, fails the run, and its
+     exit trap sends the leave at once. That leaves room to send it before 30 s.
+   - Auto is turned off first, if it was on; that waits at most 10 s and makes no ChargePoint
+     call. The trap doesn't wait for a running join: the leave waits behind the join in the
+     brain's queue.
+   - That leave, and the watch-only off it needs, goes **even during a DataDome hold**. A held
+     public charger outweighs one more ChargePoint call, and the brain's own gate still decides.
+   - The script can only see an offer the brain has read. The brain re-reads a run's line every
+     60 s in the sandbox, so the 25 s limit is the real protection.
+7. **Leave it as you found it.** Every exit leaves the test account out of line, with Auto off,
    watch-only on and its accept mode unchanged. A join that is still running when a step fails is
    given time to settle, and the place it took is then left. If that can't be done, or the line
    state can't be seen, the script says `ATTENTION` and you fix it on `/dashboard/brain-sandbox`.

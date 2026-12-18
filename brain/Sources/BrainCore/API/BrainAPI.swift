@@ -485,6 +485,7 @@ public struct BrainAPI: Sendable {
         }
         do {
             try await unit.runtime.pushes.register(device, merge: merge)
+            await unit.runtime.noteRegistration()
             return Response(status: .noContent)
         } catch {
             await log.error("The push tokens of \(device.label) could not be saved: \(error)")
