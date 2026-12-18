@@ -138,6 +138,9 @@ struct RuntimePaths: Sendable {
     let measuredChargers: URL
     /// The live session's told alerts (0.3.9, `PowerKept`), so a restart never repeats one.
     let power: URL
+    /// When this account last signed in because its charging numbers went stale (QA-45,
+    /// `StaleSignInMark`): at most one such sign-in per `StaleNumbersPolicy.signInEvery`.
+    let staleSignIn: URL
 
     init(directory: URL) {
         session = directory.appendingPathComponent("session.json")
@@ -154,6 +157,7 @@ struct RuntimePaths: Sendable {
         ownerAnswer = directory.appendingPathComponent("owner-answer.json")
         measuredChargers = directory.appendingPathComponent("measured-chargers.json")
         power = directory.appendingPathComponent("power.json")
+        staleSignIn = directory.appendingPathComponent("stale-sign-in.json")
     }
 }
 

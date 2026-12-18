@@ -149,6 +149,12 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     /// The hold after DataDome blocks in a row (nil: none since the last successful sign-in).
     /// Optional, so a state file written before it reads as no hold.
     private var blockHold: BlockHold?
+    /// The running sign-in is a session refresh (`refreshSession`): its failure is not retried.
+    /// Optional, so a state file written before it reads as none. Invariant: it names `running` or
+    /// nothing. It is cleared wherever `running` ends (`result`, `notAdmitted`, `resume` through
+    /// `takeRefresh`; `normalize` for a lost one), and attempt ids only grow, so a stale one never
+    /// matches a later sign-in.
+    private var refreshAttempt: SignInAttemptID?
 
     private struct Running: Sendable, Codable, Equatable {
         let id: SignInAttemptID
@@ -157,7 +163,7 @@ public struct SignInMachine: Sendable, Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case health, sessionStartedAt, nextSignInAt, running, attempts, failuresInARow, accountLapsed, lastAttemptID
-        case blockHold
+        case blockHold, refreshAttempt
     }
 
     public init(hasCredentials: Bool) {
@@ -231,9 +237,11 @@ public struct SignInMachine: Sendable, Codable, Equatable {
     /// a machine that is not signed in, with nothing running or waiting, signs in.
     public mutating func resume(at: Date) -> SignInAction {
         normalize(at: at, forgetLost: false)
-        if running != nil {
+        if let current = running {
             running = nil
             pending.append(.login(ok: false, reason: SignInPolicy.interruptedReason))
+            // An interrupted refresh ends there: the kept session still answers.
+            if takeRefresh(current.id) { return .none }
             return canSignIn ? scheduleRetry(at: at, health: .retrying) : .none
         }
         if nextSignInAt != nil { return scheduledSignInDue(at: at) }
@@ -248,6 +256,7 @@ public struct SignInMachine: Sendable, Codable, Equatable {
         normalize(at: at, forgetLost: false)
         guard let current = running, current.id == attempt else { return .discardResult }
         running = nil
+        if takeRefresh(current.id), let action = refreshResult(r, at: at) { return action }
         switch r {
         case .signedIn:
             pending.append(.login(ok: true, reason: nil))
@@ -281,9 +290,59 @@ public struct SignInMachine: Sendable, Codable, Equatable {
         running = nil
         // `begin` appended its stamp last, and no other sign-in can begin while one runs.
         if !attempts.isEmpty { attempts.removeLast() }
+        // A refresh that was not sent is not kept waiting: it simply did not happen.
+        if takeRefresh(current.id) { return .none }
         let due = max(until, at + SignInPolicy.retryDelays[0])
         wait(until: due, health: health)
         return .signInAt(due)
+    }
+
+    // MARK: - Session refresh (QA-45)
+
+    /// Whether `refreshSession(at:)` would start a sign-in at `at`: signed in, nothing running or
+    /// waiting, no DataDome hold, and the hourly cap allows one.
+    public func refreshAllowed(at: Date) -> Bool {
+        canSignIn && health == .signedIn && running == nil && nextSignInAt == nil
+            && activeHold(at: at) == nil && attempts.normalized(at: at).capRelease(at: at) == nil
+    }
+
+    /// The runtime wants ONE new session while the current one still answers (a stale session
+    /// that replies 200 with no charging numbers). Unlike `lapse` the session is kept and nothing
+    /// is logged out. It starts a sign-in only when `refreshAllowed(at:)`, and never waits for one
+    /// (no timer, no `.capped`). Its result is never retried: a failure keeps the old session, a
+    /// DataDome block holds sign-ins (no sign-in waits for the hold's end), a rejection is the
+    /// usual rejected password, and a restart mid-attempt ends it.
+    public mutating func refreshSession(at: Date) -> SignInAction {
+        normalize(at: at)
+        guard refreshAllowed(at: at) else { return .none }
+        let action = begin(at: at, health: .signedIn)
+        refreshAttempt = action.attempt
+        return action
+    }
+
+    /// Whether `attempt` is the refresh; clears the mark either way once asked for the running one.
+    private mutating func takeRefresh(_ attempt: SignInAttemptID) -> Bool {
+        defer { refreshAttempt = nil }
+        return refreshAttempt == attempt
+    }
+
+    /// A refresh's result, where it differs from a sign-in's: nil for the usual handling.
+    private mutating func refreshResult(_ r: CpSignInResult, at: Date) -> SignInAction? {
+        switch r {
+        case .signedIn, .rejected:
+            return nil
+        case .blocked:
+            pending.append(.login(ok: false, reason: SignInPolicy.blockedReason))
+            failuresInARow += 1
+            let hold = BlockHold.after(blockHold, blockedAt: at)
+            blockHold = hold
+            pending.append(.error(hold.note))
+            // Spelled out: a bare `.none` here would be the Optional's, the usual handling.
+            return SignInAction.none
+        case .failed(let reason):
+            pending.append(.login(ok: false, reason: reason))
+            return SignInAction.none
+        }
     }
 
     // MARK: - Owner entries
@@ -382,6 +441,7 @@ public struct SignInMachine: Sendable, Codable, Equatable {
            at >= current.startedAt + SignInPolicy.attemptTimeout
             || at < current.startedAt - SignInPolicy.clockStepTolerance {
             running = nil
+            refreshAttempt = nil
         }
         if let current = running, current.startedAt > at { running = Running(id: current.id, startedAt: at) }
         attempts = attempts.normalized(at: at)

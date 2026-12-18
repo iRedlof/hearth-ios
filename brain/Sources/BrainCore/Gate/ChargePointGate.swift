@@ -332,7 +332,7 @@ public actor ChargePointGate {
         }
         if let held = state.signInHold, now < held { return held }
         if let admitted = admissions[account], now >= admitted, now < admitted + GatePolicy.admissionLife { return nil }
-        if let free = capFreeAt(now) { return free }
+        if let free = capFreeAt(now, state.signIns) { return free }
         if GateLane.current != .offerWindow, let spaced = state.signIns.spacedUntil(spacing: policy.signInSpacing),
            now < spaced {
             return spaced
@@ -340,6 +340,22 @@ public actor ChargePointGate {
         state.signIns.add(account, at: now, now: now)
         admissions[account] = now
         persist()
+        return nil
+    }
+
+    /// What `admitSignIn` would answer now, without reserving or counting anything (QA-45: asked
+    /// before a stale session's one sign-in is spent). Any IP hold refuses it, whatever the act.
+    public func peekSignIn(account: AccountId, background: Bool) -> Date? {
+        let now = clock.now()
+        let current = Self.normalized(state, at: now, policy: policy)
+        if let hold = Self.activeHold(current, at: now, role: policy.role) { return hold.until }
+        if let held = current.signInHold, now < held { return held }
+        if let admitted = admissions[account], now >= admitted, now < admitted + GatePolicy.admissionLife { return nil }
+        if let free = capFreeAt(now, current.signIns) { return free }
+        if GateLane.current != .offerWindow, let spaced = current.signIns.spacedUntil(spacing: policy.signInSpacing),
+           now < spaced {
+            return spaced
+        }
         return nil
     }
 
@@ -353,10 +369,10 @@ public actor ChargePointGate {
         persist()
     }
 
-    private func capFreeAt(_ now: Date) -> Date? {
-        let hour = state.signIns.freeAt(at: now, window: GatePolicy.signInWindow, cap: policy.signInsPerHour)
+    private func capFreeAt(_ now: Date, _ signIns: GateSignIns) -> Date? {
+        let hour = signIns.freeAt(at: now, window: GatePolicy.signInWindow, cap: policy.signInsPerHour)
         let day = policy.sandboxSignInsPerDay.flatMap {
-            state.signIns.freeAt(at: now, window: GatePolicy.dayWindow, cap: $0)
+            signIns.freeAt(at: now, window: GatePolicy.dayWindow, cap: $0)
         }
         return [hour, day].compactMap { $0 }.max()
     }

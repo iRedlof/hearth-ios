@@ -192,6 +192,9 @@ public struct BrainPhoneView: Sendable, Equatable {
     public private(set) var chargingPower: ChargingPower?
     /// Every charger at the saved site is excluded (0.3.9, `withZeroIncluded`).
     public private(set) var zeroIncluded = false
+    /// Charging, and ChargePoint gives no numbers even after the session's one refresh, or while
+    /// it cannot be made (QA-45, 0.3.29): the card's and the Live Activity's line says so.
+    public private(set) var chargingNumbersUnavailable = false
 
     init(state: CpState, display: CpSnapshot, observedAt: Date, updatedAt: Date? = nil) {
         self.state = state; self.display = display; self.observedAt = observedAt; self.updatedAt = updatedAt
@@ -230,6 +233,13 @@ public struct BrainPhoneView: Sendable, Equatable {
         var copy = self
         copy.chargingPower = power
         copy.display.portNote = note
+        return copy
+    }
+
+    /// This view with "Charging numbers unavailable from ChargePoint" known (QA-45).
+    func withNumbersUnavailable(_ unavailable: Bool) -> BrainPhoneView {
+        var copy = self
+        copy.chargingNumbersUnavailable = unavailable
         return copy
     }
 

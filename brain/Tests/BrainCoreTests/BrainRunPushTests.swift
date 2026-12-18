@@ -17,9 +17,11 @@ import Testing
     /// (`deviceA`), with Auto on when `auto`.
     static func phoneRun(_ devices: [PushDevice] = [phone], acceptMode: CpAcceptMode = .lastTwoMinutes,
                          auto: Bool = false, runCadence: RunCadence = .engineTests,
+                         clock: ManualClock? = nil, admission: any SignInAdmission = OpenAdmission(),
                          sourceLocation: SourceLocation = #_sourceLocation) async throws
         -> RuntimeHarness {
-        let h = try await RuntimeHarness.auto(acceptMode: acceptMode, run: false, runCadence: runCadence)
+        let h = try await RuntimeHarness.auto(acceptMode: acceptMode, run: false, runCadence: runCadence,
+                                              clock: clock, admission: admission)
         try await h.setUpPushes(devices)
         h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
         #expect(try await h.phoneCommand(.join).outcome == "finished", sourceLocation: sourceLocation)

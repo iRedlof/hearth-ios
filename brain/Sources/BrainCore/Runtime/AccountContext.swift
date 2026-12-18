@@ -104,6 +104,9 @@ public protocol SignInAdmission: Sendable {
     func admitSignIn(account: AccountId, background: Bool) async -> Date?
     /// A password sign-in was sent at `at` (it counts toward the brain-wide cap).
     func recordSignIn(account: AccountId, at: Date) async
+    /// Read-only (QA-45): until when a sign-in asked now would be refused (nil: it would go). It
+    /// reserves and counts nothing; `admitSignIn` still decides when one is actually asked.
+    func peekSignIn(account: AccountId, background: Bool) async -> Date?
 }
 
 /// No brain-wide rule: every sign-in may go (one account alone, as before 0.3).
@@ -111,6 +114,7 @@ public struct OpenAdmission: SignInAdmission {
     public init() {}
     public func admitSignIn(account: AccountId, background: Bool) async -> Date? { nil }
     public func recordSignIn(account: AccountId, at: Date) async {}
+    public func peekSignIn(account: AccountId, background: Bool) async -> Date? { nil }
 }
 
 /// The brain-wide ChargePoint gate as the host uses it (Task 2's `ChargePointGate`).
