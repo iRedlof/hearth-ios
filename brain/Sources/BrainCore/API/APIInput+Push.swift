@@ -9,6 +9,8 @@ extension APIInput {
                                                 "widgetToken", "clearTokens"]
     /// `clearTokens` (0.3.30): the token fields this registration clears on purpose. A field left
     /// out or null keeps the stored token (QA-47); only a field named here is cleared.
+    /// The most names a `clearTokens` list may hold (duplicates included).
+    static let maxClearTokenNames = 16
     static let clearableTokens: [String: PushTokenField] = ["alertToken": .alert, "pushToStartToken": .pushToStart,
                                                             "widgetToken": .widget, "activityTokens": .activities]
     /// The longest scope taken (the phone's Home Assistant account scope is a UUID).
@@ -120,7 +122,7 @@ extension APIInput {
     /// Left out or null: none; else a list of known field names.
     private static func clearTokens(_ raw: Any?) -> Set<PushTokenField>? {
         guard let raw, !(raw is NSNull) else { return [] }
-        guard let names = raw as? [String], names.count <= 16 else { return nil }
+        guard let names = raw as? [String], names.count <= maxClearTokenNames else { return nil }
         let fields = names.compactMap { clearableTokens[$0] }
         return fields.count == names.count ? Set(fields) : nil
     }

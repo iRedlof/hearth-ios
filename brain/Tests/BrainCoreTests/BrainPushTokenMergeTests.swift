@@ -163,6 +163,22 @@ import Testing
         #expect(await h.center.device(PushFixtures.deviceA)?.alertToken == PushFixtures.alert)
     }
 
+    /// A forget of a token at the hook, by a registration that sends it again: the token written
+    /// back is a registered secret afterwards (the backup and log redaction keep covering it).
+    @Test func aTokenWrittenBackAfterAConcurrentForgetIsStillASecret() async throws {
+        let h = try await PushHarness.make()
+        defer { h.cleanup() }
+        try await h.center.register(PushFixtures.device(activities: []))
+        let center = h.center
+        await h.center.setRegistrationHook {
+            await center.setRegistrationHook(nil)
+            await center.forget(PushFixtures.start)
+        }
+        try await h.center.register(PushFixtures.device(activities: [])) // sends the token again
+        #expect(await h.center.device(PushFixtures.deviceA)?.pushToStartToken == PushFixtures.start)
+        #expect(await h.secrets.all().contains(PushFixtures.start), "the token kept is a secret")
+    }
+
     @Test func anUnlinkDuringARegistrationKeepsNothingFromBefore() async throws {
         let h = try await PushHarness.make()
         defer { h.cleanup() }

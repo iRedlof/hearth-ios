@@ -167,6 +167,9 @@ public actor PushCenter {
         let id = device.deviceId.lowercased()
         activityLosses[id] = ActivityLoss.after(activityLosses[id], registering: device, at: clock.now())
         await adopt(next)
+        // Again, now the book is written: a forget that ran at the suspension above may have
+        // unregistered a token this registration sent and wrote back (adding is harmless).
+        await secrets.add(credentials: device.tokens)
         for old in reinstalled {
             await log.info("\(old.label) is \(device.label) now: the same phone, reinstalled (its alert token)")
         }
