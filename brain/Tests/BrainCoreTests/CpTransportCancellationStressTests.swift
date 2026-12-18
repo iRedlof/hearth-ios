@@ -10,8 +10,11 @@ import Testing
 /// task that in not in the registry"). 200 calls against the loopback server, each cancelled at a
 /// seeded random point (before it starts, while it waits for a connection, while the server
 /// holds the head, or while the body trickles in). The process must not crash, every call must
-/// return, promptly after its cancel, with either its reply (it finished first) or
-/// `CancellationError`.
+/// return with either its reply (it finished first) or `CancellationError`, and a call the
+/// server never answers (`/held`) must end on its cancel: `CancellationError`, not the
+/// transport's 30 s deadline. That is the "promptly after its cancel" proof as an ordering (the
+/// cancel came before any reply existed), not a wall-clock budget (QA-46: the old 5 s budget on
+/// the slowest return failed on loaded runners).
 @Suite(.serialized, .timeLimit(.minutes(2))) struct CpTransportCancellationStressTests {
     static let calls = 200
     /// Calls in flight at once: above AsyncHTTPClient's 8 connections per host, so some are
@@ -20,11 +23,9 @@ import Testing
     static let seed: UInt64 = 0x4845_4152_5448_0001
     /// The latest a cancel may land, in microseconds after the call starts.
     static let latestCancelMicros: UInt64 = 40_000
-    /// How long a cancelled call may take to return (CI-safe margin for slow runners).
-    static let promptReturn: Duration = .seconds(5)
 
-    private static let paths = ["/fast", "/slow-head", "/trickle"]
-    /// The body length each path answers with.
+    private static let paths = ["/fast", "/slow-head", "/trickle", "/held"]
+    /// The body length each answered path replies with (`/held` never replies).
     private static let bodyLength = ["/fast": 2, "/slow-head": 2, "/trickle": 8]
 
     private struct Planned: Sendable {
@@ -33,7 +34,7 @@ import Testing
     }
 
     private enum Outcome: Sendable {
-        case replied(path: String, bytes: Int), cancelled, failed(String)
+        case replied(path: String, bytes: Int), cancelled(path: String), failed(String)
     }
 
     private static func plan() -> [Planned] {
@@ -67,7 +68,7 @@ import Testing
         let lag = ContinuousClock.now - cancelledAt
         switch result {
         case .success(let (data, _)): return (.replied(path: planned.path, bytes: data.count), lag)
-        case .failure(let error as CancellationError): _ = error; return (.cancelled, lag)
+        case .failure(let error as CancellationError): _ = error; return (.cancelled(path: planned.path), lag)
         case .failure(let error): return (.failed("\(type(of: error)): \(error)"), lag)
         }
     }
@@ -77,6 +78,7 @@ import Testing
             switch path {
             case "/slow-head": .init(status: 200, body: "{}", delay: 0.02)
             case "/trickle": .init(status: 200, body: String(repeating: "a", count: 8), trickle: 0.003)
+            case "/held": .init(status: 200, holdUntilHangUp: true)
             default: .init(status: 200, body: "{}")
             }
         }
@@ -104,17 +106,22 @@ import Testing
         }
 
         #expect(outcomes.count == Self.calls, "every call returned")
-        #expect(slowest < Self.promptReturn, "the slowest cancelled call took \(slowest) to return")
         let failures = outcomes.compactMap { if case .failed(let text) = $0 { text } else { nil } }
         #expect(failures.isEmpty, "a cancelled call ends with its reply or CancellationError: \(failures.prefix(3))")
-        let cancelled = outcomes.filter { if case .cancelled = $0 { true } else { false } }.count
+        let cancelledPaths = outcomes.compactMap { if case .cancelled(let path) = $0 { path } else { nil } }
         let replies = outcomes.compactMap { if case .replied(let path, let bytes) = $0 { (path, bytes) } else { nil } }
         let short = replies.filter { Self.bodyLength[$0.0] != $0.1 }
         #expect(short.isEmpty, "a call that replied has its whole body: \(short.prefix(3))")
-        // One line in the CI log, the evidence that the run covered both outcomes.
-        print("Cancellation stress: \(outcomes.count) returned, \(cancelled) cancelled, "
-            + "\(outcomes.count - cancelled - failures.count) replied, \(failures.count) failed; slowest return \(slowest)")
-        #expect(cancelled > Self.calls / 4, "the cancels land while calls are in flight (\(cancelled) cancelled)")
+        // The cancels land while calls are in flight: every call the server held ended on its
+        // cancel, the only way it could end (the seeded plan fixes how many there are).
+        let held = plan.filter { $0.path == "/held" }.count
+        #expect(held >= Self.calls / 8, "the plan holds enough calls (\(held))")
+        #expect(cancelledPaths.filter { $0 == "/held" }.count == held, "every held call ended on its cancel")
+        #expect(!replies.contains { $0.0 == "/held" })
+        // One line in the CI log, the evidence that the run covered both outcomes. The slowest
+        // return is reported, not judged: on a loaded runner it measures the runner.
+        print("Cancellation stress: \(outcomes.count) returned, \(cancelledPaths.count) cancelled "
+            + "(\(held) held), \(replies.count) replied, \(failures.count) failed; slowest return \(slowest)")
     }
 }
 
