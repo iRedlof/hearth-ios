@@ -33,14 +33,27 @@ enum CpPushCenter {
             let held = await CpPushBackgroundTask.begin()
             return { await CpPushBackgroundTask.end(held) }
         },
-        // QA-47: that iOS had none, never a token.
-        pushToStartMissing: { CpPhoneLog.liveActivity("pushToStart", outcome: "missing", hasToken: false) })
+        // QA-47: that iOS had none, never a token; QA-53: and why (after the wait, or Live Activities off).
+        pushToStartMissing: { reason in
+            CpPhoneLog.liveActivity("pushToStart", outcome: "missing", code: reason.rawValue, hasToken: false)
+        })
 
     /// ActivityKit's own copy of the push-to-start token (QA-02): `pushToStartTokenUpdates` need
     /// not yield on a launch, so every registration reads this too.
     private static func systemPushToStartToken() -> String? {
         guard #available(iOS 17.2, *) else { return nil }
         return Activity<CpLiveActivityAttributes>.pushToStartToken.map(cpPushTokenHex)
+    }
+
+    /// QA-53 (a): at every launch and foreground, Live Activity authorization as the phone's
+    /// diagnostics see it (`CpLiveAuthorizationNote`): whether Live Activities are on for Hearth,
+    /// whether frequent updates are, and whether iOS holds a push-to-start token (never its value).
+    static func recordLiveAuthorization() {
+        guard CpLiveActivityController.enabledHere else { return }
+        let note = CpLiveAuthorizationNote(activitiesEnabled: CpLiveActivityController.activitiesEnabled,
+                                           frequentPushesEnabled: ActivityAuthorizationInfo().frequentPushesEnabled,
+                                           pushToStartPresent: systemPushToStartToken() != nil)
+        CpPhoneLog.liveActivity(note.name, state: note.state, reason: note.reason, hasToken: note.hasToken)
     }
 
     /// Posted on the main thread when the registration's outcome changes (the Settings row).
@@ -54,6 +67,8 @@ enum CpPushCenter {
         assert(String(describing: CpLiveActivityAttributes.self) == CpLiveWire.attributesType,
                "the brain's push-to-start names this type")
         #endif
+        // The launch's Live Activity authorization (QA-53); every foreground records it too.
+        recordLiveAuthorization()
         CpPushHooks.brainModeChanged = { refresh() }
         CpPushHooks.activitiesChanged = { Task { await trackActivities() } }
         // The widget extension kept a new WidgetKit push token, or the brain began taking one:

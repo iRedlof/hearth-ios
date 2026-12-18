@@ -205,6 +205,77 @@ import Testing
         #expect(present.missing.value == 0)
     }
 
+    /// QA-53: the owner's iPhone sent nothing for days: no token, the same token-less body every
+    /// launch, so the 24 h dedup held each one back and nothing said why. A launch with no
+    /// push-to-start token says so at once, then registers once past the dedup.
+    @Test func aMissingPushToStartTokenSendsOneRegistrationPastTheDedup() async throws {
+        let first = Harness(Self.context(brainMode: true, awaitsPushToStart: true))
+        await first.registrar.setAlertToken(Self.alert)
+        await first.pass()
+        await first.settle()
+        let kept = try #require(first.record.value)
+        let relaunched = Harness(Self.context(brainMode: true, awaitsPushToStart: true), record: kept,
+                                 now: Self.now.addingTimeInterval(3600))
+        await relaunched.registrar.setAlertToken(Self.alert)
+        await relaunched.pass()
+        await relaunched.settle()
+        #expect(await relaunched.log.sent.count == 1, "one registration past the dedup")
+        #expect(relaunched.reasons.value == [.afterWait])
+        let events = relaunched.events.value
+        let noted = try #require(events.firstIndex(of: "missing afterWait"))
+        let sent = try #require(events.firstIndex(of: "send"))
+        #expect(noted < sent, "the note is recorded before the send")
+        // At most once per launch.
+        await relaunched.registrar.nudge()
+        await relaunched.settle()
+        #expect(await relaunched.log.sent.count == 1)
+        #expect(relaunched.missing.value == 1)
+    }
+
+    /// QA-53: Live Activities off (no wait: no token can come) still says the token is missing,
+    /// at once and why, and still registers once past the dedup.
+    @Test func withLiveActivitiesOffTheMissingNoteComesAtOnce() async throws {
+        let first = Harness(Self.context(brainMode: true))
+        await first.registrar.setAlertToken(Self.alert)
+        await first.settle()
+        let kept = try #require(first.record.value)
+        let relaunched = Harness(Self.context(brainMode: true), record: kept, now: Self.now.addingTimeInterval(3600))
+        await relaunched.registrar.setAlertToken(Self.alert)
+        await relaunched.settle()
+        #expect(relaunched.reasons.value == [.activitiesOff])
+        #expect(!relaunched.sleeps.contains(CpPushRegistrar.pushToStartWait), "no wait")
+        #expect(await relaunched.log.sent.count == 1)
+    }
+
+    /// QA-53: with the token present, the dedup still holds (nothing missing, nothing forced).
+    @Test func aPresentPushToStartTokenKeepsTheDedup() async throws {
+        let first = Harness(Self.context(brainMode: true, awaitsPushToStart: true), systemPushToStart: Self.start)
+        await first.registrar.setAlertToken(Self.alert)
+        await first.settle()
+        let kept = try #require(first.record.value)
+        let relaunched = Harness(Self.context(brainMode: true, awaitsPushToStart: true), record: kept,
+                                 now: Self.now.addingTimeInterval(3600), systemPushToStart: Self.start)
+        await relaunched.registrar.setAlertToken(Self.alert)
+        await relaunched.settle()
+        #expect(await relaunched.log.sent.isEmpty)
+        #expect(relaunched.missing.value == 0)
+    }
+
+    /// QA-53 (a): the launch and foreground diagnostic of Live Activity authorization: switches
+    /// and whether a push-to-start token is held, never a token.
+    @Test(arguments: [(true, true, true), (false, false, false), (true, false, false), (false, true, true)])
+    func theAuthorizationNoteSaysEachSwitch(_ enabled: Bool, _ frequent: Bool, _ present: Bool) {
+        let note = CpLiveAuthorizationNote(activitiesEnabled: enabled, frequentPushesEnabled: frequent,
+                                           pushToStartPresent: present)
+        #expect(note.name == "authorization")
+        #expect(note.state == (enabled ? "on" : "off"))
+        #expect(note.reason == (frequent ? "frequentOn" : "frequentOff"))
+        #expect(note.hasToken == present)
+        for word in [note.name, note.state, note.reason] {
+            #expect(word.count <= CpPhoneDiagnosticPolicy.maxWordLength)
+        }
+    }
+
     /// QA-03 review: a background wake is suspended within seconds, so the app's background time
     /// is held from the change itself, across the debounce and the push-to-start wait, until the
     /// send is done; never only around the send.
@@ -388,11 +459,12 @@ import Testing
 
     /// A relaunch with the same tokens sends nothing: the brain took this body already.
     @Test func noResendAfterARelaunchWhenUnchanged() async throws {
-        let first = Harness(Self.context(brainMode: true))
+        let first = Harness(Self.context(brainMode: true), systemPushToStart: Self.start)
         await first.registrar.setAlertToken(Self.alert)
         await first.settle()
         let kept = try #require(first.record.value)
-        let relaunched = Harness(Self.context(brainMode: true), record: kept, now: Self.now.addingTimeInterval(3600))
+        let relaunched = Harness(Self.context(brainMode: true), record: kept, now: Self.now.addingTimeInterval(3600),
+                                 systemPushToStart: Self.start)
         await relaunched.registrar.setAlertToken(Self.alert)
         await relaunched.settle()
         #expect(await relaunched.log.sent.isEmpty)
@@ -582,6 +654,7 @@ private struct Harness {
     let events: Box<[String]>
     /// How often the registrar reported no push-to-start token after its wait (QA-47).
     let missing: Box<Int>
+    let reasons: Box<[CpPushToStartMissing]>
 
     init(_ context: CpPushContext, record: CpPushSentRecord? = nil, outcome: CpPushSendOutcome = .registered,
          now: Date = CpPushRegistrarTests.now, systemPushToStart: String? = nil) {
@@ -592,9 +665,9 @@ private struct Harness {
          now: Date = CpPushRegistrarTests.now, systemPushToStart: @escaping @Sendable () -> String?) {
         let box = Box<CpPushContext?>(context), recordBox = Box(record), log = SentLog(outcome)
         let sleeper = ManualSleep(), slept = Box<[TimeInterval]>([]), outcomes = Box<[CpPushSendOutcome?]>([])
-        let events = Box<[String]>([]), missing = Box(0)
+        let events = Box<[String]>([]), missing = Box(0), reasons = Box<[CpPushToStartMissing]>([])
         self.context = box; self.record = recordBox; self.log = log; self.sleeper = sleeper; self.slept = slept
-        self.outcomes = outcomes; self.events = events; self.missing = missing
+        self.outcomes = outcomes; self.events = events; self.missing = missing; self.reasons = reasons
         registrar = CpPushRegistrar(context: { box.value }, send: {
                                         events.set(events.value + ["send"])
                                         return await log.record($0)
@@ -611,7 +684,11 @@ private struct Harness {
                                         events.set(events.value + ["hold"])
                                         return { events.set(events.value + ["release"]) }
                                     },
-                                    pushToStartMissing: { missing.set(missing.value + 1) })
+                                    pushToStartMissing: { reason in
+                                        missing.set(missing.value + 1)
+                                        reasons.set(reasons.value + [reason])
+                                        events.set(events.value + ["missing \(reason.rawValue)"])
+                                    })
     }
 
     /// Lets every waiting sleep pass once at least `sleeps` have started (`release` false: only
