@@ -181,7 +181,10 @@ class Brain:
                        "source": "dashboard" if self.run_active else None,
                        "startedAt": snap["now"] if self.run_active else None,
                        "state": ("ACCEPT_PENDING" if offer else "WAITING") if self.run_active else None}
-        snap["target"] = {"phase": "ACCEPT_PENDING", "stationIds": [1]} if offer else None
+        # As the real brain (BrainPhone.target): a target whenever the queue is actionable, plain
+        # WAITING included; its phase names the offer. Not a sign of an offer on its own.
+        snap["target"] = ({"phase": "ACCEPT_PENDING" if offer else "WAITING", "stationIds": [1]}
+                          if self.in_line and not late else None)
         snap["settings"].update({"acceptMode": self.accept_mode, "location": self.location,
                                  "watchOnly": self.watch_only})
         snap["requests"] = self.request_rows()

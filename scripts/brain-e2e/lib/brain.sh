@@ -13,10 +13,14 @@ LEAVE_SENT_AT=""
 # The clean-up's leave (and the watch-only off it needs) goes even during a hold: a held public
 # charger outweighs one more ChargePoint call, and the brain's own gate still decides.
 URGENT_LEAVE=0
-# An offer in the snapshot: the place, the run or the target says ACCEPT_PENDING.
 readonly URGENT_WAIT_SECONDS=10
+# An offer in the snapshot: the place, the run or the target's phase says ACCEPT_PENDING, or the
+# place carries an offer.
+# A target alone is no offer: the brain names one whenever the queue is actionable, plain WAITING
+# included (BrainPhone.target), so only its phase counts. A bare `.target != null` stopped every real
+# run at its first in-line read (0.3.32 sandbox, 2026-12-18 09:57Z).
 readonly OFFER_SHOWN='((.spot.offer // null) != null) or ((.spot.state // "") == "ACCEPT_PENDING")
-    or ((.run.state // "") == "ACCEPT_PENDING") or ((.target // null) != null)'
+    or ((.run.state // "") == "ACCEPT_PENDING") or ((.target.phase // "") == "ACCEPT_PENDING")'
 AUTO_ON=0
 ACCEPT_MODE_ORIGINAL=""
 HELD=0
