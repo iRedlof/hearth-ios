@@ -136,4 +136,101 @@ import Testing
             == [PushFixtures.activity])
         #expect(PushRegistrationMerge(activitiesGiven: true).merged(none, over: before).device.activityTokens.isEmpty)
     }
+
+    // MARK: - Review round (independent review of #232)
+
+    /// One registration from install A that leaves the push-to-start token out, with `during` run at
+    /// the registration's last suspension (where a forget or a claim can land).
+    static func staleRegistration(_ h: PushHarness, during: @escaping @Sendable () async -> Void) async throws {
+        let center = h.center
+        // Once only: a registration inside the hook (another install's claim) must not re-enter it.
+        await h.center.setRegistrationHook {
+            await center.setRegistrationHook(nil)
+            await during()
+        }
+        try await h.center.register(PushFixtures.device(start: nil, activities: []),
+                                    merge: PushRegistrationMerge(activitiesGiven: true))
+        await h.center.setRegistrationHook(nil)
+    }
+
+    @Test func aForgetDuringARegistrationIsNeverUndone() async throws {
+        let h = try await PushHarness.make()
+        defer { h.cleanup() }
+        try await h.center.register(PushFixtures.device(activities: []))
+        let center = h.center
+        try await Self.staleRegistration(h) { await center.forget(PushFixtures.start) } // APNs: 410
+        #expect(await h.center.device(PushFixtures.deviceA)?.pushToStartToken == nil)
+        #expect(await h.center.device(PushFixtures.deviceA)?.alertToken == PushFixtures.alert)
+    }
+
+    @Test func anUnlinkDuringARegistrationKeepsNothingFromBefore() async throws {
+        let h = try await PushHarness.make()
+        defer { h.cleanup() }
+        try await h.center.register(PushFixtures.device(activities: [], widget: PushFixtures.widget))
+        let center = h.center
+        try await Self.staleRegistration(h) { await center.forgetDevice(PushFixtures.deviceA, ending: nil) }
+        let device = await h.center.device(PushFixtures.deviceA)
+        #expect(device?.pushToStartToken == nil && device?.widgetToken == nil,
+                "the registration after the unlink is the phone's only state: no kept token comes back")
+    }
+
+    @Test func anotherInstallsClaimDuringAStaleRegistrationStands() async throws {
+        let h = try await PushHarness.make()
+        defer { h.cleanup() }
+        try await h.center.register(PushFixtures.device(activities: []))
+        let center = h.center
+        let claimant = PushFixtures.device(PushFixtures.deviceB, alert: PushFixtures.token("e"), activities: [])
+        try await Self.staleRegistration(h) { try? await center.register(claimant) }
+        #expect(await h.center.device(PushFixtures.deviceB)?.pushToStartToken == PushFixtures.start)
+        #expect(await h.center.device(PushFixtures.deviceA)?.pushToStartToken == nil, "the claim is not undone")
+    }
+
+    /// A Debug (sandbox) install replaced by TestFlight's (production) over the top: nothing kept.
+    @Test func nothingIsMergedAcrossEnvironmentsOrScopes() async throws {
+        let h = try await PushHarness.make()
+        defer { h.cleanup() }
+        try await h.center.register(PushFixtures.device(environment: .sandbox, activities: [], widget: PushFixtures.widget))
+        try await h.center.register(PushFixtures.device(environment: .production, start: nil, activities: []),
+                                    merge: PushRegistrationMerge(activitiesGiven: true))
+        let device = try #require(await h.center.device(PushFixtures.deviceA))
+        #expect(device.environment == .production)
+        #expect(device.pushToStartToken == nil && device.widgetToken == nil, "a sandbox token never goes to production")
+        let other = PushDevice(deviceId: PushFixtures.deviceA, environment: .production, scope: "scope-other",
+                               alertToken: PushFixtures.alert, pushToStartToken: nil, activityTokens: [],
+                               registeredAt: t0)
+        try await h.center.register(PushFixtures.device(environment: .production, activities: []))
+        try await h.center.register(other, merge: PushRegistrationMerge(activitiesGiven: true))
+        #expect(await h.center.device(PushFixtures.deviceA)?.pushToStartToken == nil, "another scope: replaced")
+    }
+
+    /// `activityTokens` left out keeps the list; null or [] replaces it with none.
+    @Test(arguments: [("omitted", true), ("null", false), ("empty", false)])
+    func activityTokensOmittedNullOrEmpty(_ form: String, keeps: Bool) async throws {
+        let api = try await APIHarness.make()
+        defer { api.cleanup() }
+        try await Self.register(api, [:])
+        var body = A.registration(["pushToStartToken": NSNull()])
+        switch form {
+        case "omitted": body.removeValue(forKey: "activityTokens")
+        case "null": body["activityTokens"] = NSNull()
+        default: body["activityTokens"] = [String]()
+        }
+        let (status, text) = try await A.send(api, "/v1/push/register", .post, body)
+        #expect(status == .noContent, "\(text)")
+        let tokens = await Self.device(api)?.activityTokens
+        #expect(tokens == (keeps ? [PushFixtures.activity] : []), "\(form)")
+    }
+
+    @Test func aFieldBothSentAndClearedIsRefused() async throws {
+        let api = try await APIHarness.make()
+        defer { api.cleanup() }
+        let (status, text) = try await A.send(api, "/v1/push/register", .post,
+                                              A.registration(["clearTokens": ["pushToStartToken"]]))
+        #expect(status == .badRequest)
+        #expect(text.contains("clearTokens names pushToStartToken, which this registration also sends"), "\(text)")
+        #expect(!text.contains(PushFixtures.start))
+        let twice = A.registration(["pushToStartToken": NSNull(), "clearTokens": ["pushToStartToken", "pushToStartToken"]])
+        #expect(try await A.send(api, "/v1/push/register", .post, twice).0 == .noContent, "a field named twice is fine")
+    }
+
 }

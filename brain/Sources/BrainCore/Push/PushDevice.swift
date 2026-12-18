@@ -102,22 +102,35 @@ public struct PushDevice: Codable, Sendable, Equatable {
 /// A token field of a registration.
 enum PushTokenField: String, Sendable, Hashable, CaseIterable {
     case alert, pushToStart, widget, activities
+
+    /// The registration's key for it.
+    var wireName: String {
+        switch self {
+        case .alert: "alertToken"
+        case .pushToStart: "pushToStartToken"
+        case .widget: "widgetToken"
+        case .activities: "activityTokens"
+        }
+    }
 }
 
 /// How a registration merges with the phone's kept tokens (QA-47, 2026-12-17: a registration with
 /// no push-to-start token erased the kept one, and the owner's widget Joins started no Live
-/// Activity for 3 days). A field the registration leaves out or sends as null keeps the kept token;
-/// only a field named in `clears` is cleared. The activity tokens are the phone's showing
-/// activities: a registration that sends the list replaces them (an empty list means none is
-/// showing, which the lost-activity restore reads), one that leaves the list out keeps them. A
-/// registration with no token at all, and nothing kept by name, still forgets the phone.
+/// Activity for 3 days). An alert, push-to-start or widget token the registration leaves out or
+/// sends as null keeps the kept token; only a field named in `clears` is cleared. The activity
+/// tokens are the phone's showing activities: a registration that sends the list, as a list or
+/// as null (both read as "these, or none"), replaces them (an empty list means none is showing,
+/// which the lost-activity restore reads); only one that leaves the key out keeps them. A
+/// registration with no token at all still forgets the phone, and nothing is merged into a record
+/// of another environment or scope (a Debug install replaced by TestFlight's over the top).
 struct PushRegistrationMerge: Sendable, Equatable {
     var clears: Set<PushTokenField> = []
     var activitiesGiven = true
 
     /// The phone as kept: `incoming`'s tokens, with `before`'s for each field it leaves out.
     func merged(_ incoming: PushDevice, over before: PushDevice?) -> (device: PushDevice, kept: [PushTokenField]) {
-        guard let before, !incoming.hasNoTokens else { return (incoming, []) }
+        guard let before, !incoming.hasNoTokens, before.environment == incoming.environment,
+              before.scope == incoming.scope else { return (incoming, []) }
         var kept: [PushTokenField] = []
         func pick(_ new: String?, _ old: String?, _ field: PushTokenField) -> String? {
             if let new { return new }

@@ -163,7 +163,7 @@ extension PushCenter {
     }
 
     /// Removes `token` from the book and the file.
-    private func forget(_ token: String) async {
+    func forget(_ token: String) async {
         let next = book.dropping(token).book
         do {
             try writeBook(next)

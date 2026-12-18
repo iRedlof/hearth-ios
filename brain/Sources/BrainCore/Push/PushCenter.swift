@@ -25,6 +25,11 @@ public actor PushCenter {
     nonisolated let runPhone: RunPhone
     /// The account's event journal: every push queued, coalesced, sent, failed or skipped.
     let journal: EventJournal?
+    /// Test seam: awaited in `register` at its last suspension, right before the kept tokens are
+    /// read (where a forget or a claim can land).
+    var registrationHook: (@Sendable () async -> Void)?
+
+    func setRegistrationHook(_ hook: (@Sendable () async -> Void)?) { registrationHook = hook }
 
     private var loaded = false
     var book = PushBook()
@@ -148,9 +153,14 @@ public actor PushCenter {
     func register(_ incoming: PushDevice, merge: PushRegistrationMerge) async throws {
         // Pruned after the registration counts: a phone registering again is not silent.
         await ensureLoaded()
+        // The new tokens are secrets first. From here to the write there is no suspension: the
+        // kept tokens are read and merged on the book as it is now, so a forget (APNs' invalid
+        // token, an unlink) or another install's claim that ran meanwhile is never undone by a
+        // merge from an older book (a kept token is already a secret, from its own registration).
+        await secrets.add(credentials: incoming.tokens)
+        await registrationHook?()
         let before = book.device(incoming.deviceId)
         let (device, kept) = merge.merged(incoming, over: before)
-        await secrets.add(credentials: device.tokens)
         let reinstalled = book.reinstalls(of: device)
         let next = book.registering(device, keeping: runPhone.value)
         try writeBook(next)

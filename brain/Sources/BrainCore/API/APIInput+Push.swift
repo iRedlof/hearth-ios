@@ -57,6 +57,13 @@ extension APIInput {
         guard let clears = clearTokens(object["clearTokens"]) else {
             return .failure(.bad("clearTokens must be a list of token field names"))
         }
+        // A field both sent and named to clear says two things: refused (naming a field twice is fine).
+        let sent: [(PushTokenField, Bool)] = [(.alert, alert.value != nil), (.pushToStart, start.value != nil),
+                                              (.widget, widget.value != nil), (.activities, !activities.isEmpty)]
+        if let both = sent.first(where: { $0.1 && clears.contains($0.0) }) {
+            return .failure(.bad("clearTokens names \(both.0.wireName), which this registration also sends"))
+        }
+        // `activityTokens` null is "sent, none" (as before 0.3.30); only a left-out key keeps the list.
         let merge = PushRegistrationMerge(clears: clears, activitiesGiven: object["activityTokens"] != nil)
         return .success((PushDevice(deviceId: deviceId, environment: environment, scope: scope, alertToken: alert.value,
                                    pushToStartToken: start.value, activityTokens: activities,
@@ -113,7 +120,7 @@ extension APIInput {
     /// Left out or null: none; else a list of known field names.
     private static func clearTokens(_ raw: Any?) -> Set<PushTokenField>? {
         guard let raw, !(raw is NSNull) else { return [] }
-        guard let names = raw as? [String], names.count <= clearableTokens.count else { return nil }
+        guard let names = raw as? [String], names.count <= 16 else { return nil }
         let fields = names.compactMap { clearableTokens[$0] }
         return fields.count == names.count ? Set(fields) : nil
     }
