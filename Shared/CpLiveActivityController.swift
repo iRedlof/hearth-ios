@@ -43,6 +43,12 @@ enum CpLiveActivityController {
 
     static var isShowing: Bool { enabledHere && showing != nil }
 
+    /// How many Hearth activities show (active or stale), for a wake's decision (`CpLiveWake`).
+    static var showingCount: Int {
+        guard enabledHere else { return 0 }
+        return Activity<CpLiveActivityAttributes>.activities.filter { [.active, .stale].contains($0.activityState) }.count
+    }
+
     /// True when an offer alert should ride on the activity's update instead of a notification.
     /// Only the app: the extension's update path is not proven on a device, so its offers stay
     /// Hearth's notification.
@@ -389,9 +395,10 @@ enum CpLiveActivityController {
             await replaceTokenless(current, read: read, pending: pending)
             return
         }
-        let action = cpLiveDecide(read.state, origin: read.origin, current: live?.content.state,
-                                  canStart: canStart, offerAlert: pending != nil, checkedAt: read.checkedAt,
-                                  updatedAt: read.updatedAt, offerExcluded: read.offerExcluded, portNote: read.portNote)
+        let decided = cpLiveDecide(read.state, origin: read.origin, current: live?.content.state,
+                                   canStart: canStart, offerAlert: pending != nil, checkedAt: read.checkedAt,
+                                   updatedAt: read.updatedAt, offerExcluded: read.offerExcluded, portNote: read.portNote)
+        let action = owedEnd(decided, read: read, live: live)
         if let showing = cpLiveAlreadyShowingRecord(read.state, current: live?.content.state, canStart: canStart, at: Date()) {
             CpLiveDiagnostics.recordStart(showing)
         }
@@ -419,6 +426,19 @@ enum CpLiveActivityController {
         }
     }
 
+    /// F-69: an end only when the read has nothing live and `live` is from before that state
+    /// (`cpLiveOwedEnd`); a late end never kills a new run's activity.
+    private static func owedEnd(_ action: CpLiveAction, read: CpLiveRead,
+                                live: Activity<CpLiveActivityAttributes>?) -> CpLiveAction {
+        let owed = cpLiveOwedEnd(action, state: read.state, stateUpdatedAt: read.updatedAt, stateCheckedAt: read.checkedAt,
+                                 shown: live?.content.state, startedHereAt: live.flatMap { CpLiveStartTimes.time($0.id) })
+        if case .end = action, owed == .none {
+            log.notice("Live Activity end not owed: it is from after that state, or the state is live (F-69)")
+            CpPhoneLog.liveActivity("end", reason: "notOwed", outcome: "cancelled", hasToken: live?.pushToken != nil)
+        }
+        return owed
+    }
+
     /// The brain's tokenless activity at the app's first foreground sync: decided as any showing
     /// activity is, then replaced by the app's own (with a token) from the newer content, or ended.
     /// Tokenless only after a grace from when this phone first saw it (`CpLiveFirstSeen`): a
@@ -438,6 +458,9 @@ enum CpLiveActivityController {
                                   offerAlert: false, checkedAt: read.checkedAt, updatedAt: read.updatedAt,
                                   offerExcluded: read.offerExcluded, portNote: read.portNote)
         let replacement = CpLiveAdoption.replacement(for: action, shown: current.content.state)
+        // F-69: a read that would end the tokenless one ends it only when that end is owed; else
+        // it stays as it is (a done card it shows still ends: nothing is live).
+        if case .end = action, owedEnd(action, read: read, live: current) == .none { return }
         // A start can't carry an alert: an offer alert behind this refresh is the notification.
         if let pending, replacement.postsPendingAlert { CpNotify.post(title: pending.title, body: pending.body, id: pending.id) }
         switch replacement {
