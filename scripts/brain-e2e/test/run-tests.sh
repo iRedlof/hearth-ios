@@ -166,6 +166,12 @@ not_in_line() { [ "$(fake_state | jq -r .inLine)" = "false" ]; }
 # No autoOn while watch-only is off, and no watchOnlyOff while Auto is on (the fake counts both).
 no_violations() { [ "$(fake_state | jq -r .violations)" = "0" ]; }
 run_ended() { [ "$(fake_state | jq -r .runActive)" = "false" ]; }
+# Seconds from the first join posted to the first leave posted (999 when either is missing).
+join_to_leave() {
+    jq -s '([.[] | select(.body.command == "join")][0].t) as $j | ([.[] | select(.body.command == "leave")][0].t) as $l
+        | if $j and $l then ($l - $j) else 999 end' "$REQUEST_LOG"
+}
+leave_within() { awk -v d="$(join_to_leave)" -v m="$1" 'BEGIN { exit !(d <= m) }'; }
 
 echo "brain-e2e.sh guard tests"
 
@@ -316,6 +322,7 @@ expect "the commands ran in the approved order" \
         '["checkPlugs","watchOnlyOff","join","watchOnlyOn","autoOn","autoOff","watchOnlyOff","leave","watchOnlyOn"]' ]
 expect "Auto was on only while watch-only was on" no_violations
 expect "the run ended" run_ended
+expect "the leave was sent within 25 s of the join" leave_within 25
 expect "the isolation probe used a random install" \
     [ "$(count_requests '.path == "/api/hearth_brain/sandbox/phone/snapshot" and (.install | test("^[0-9a-f-]{36}$"))')" -eq 1 ]
 expect "production is only read at admin/brain" production_read_only
@@ -468,7 +475,8 @@ start_fake join-stuck
 run_e2e
 expect "a join that never settles fails the run" rc_is 1
 expect "it raises ATTENTION" out_has "ATTENTION"
-expect "it sends no leave for a place it never saw" [ "$(count_requests '.body.command == "leave"')" -eq 0 ]
+expect "it still sends the leave at once (it waits behind the join)" \
+    [ "$(count_requests '.body.command == "leave"')" -eq 1 ]
 expect "watch-only is back on after a stuck join" watch_only_on
 
 echo "- Auto is on only while watch-only is on, and off before any watch-only off"
@@ -497,14 +505,16 @@ expect "it raises ATTENTION for the run" out_has "ATTENTION"
 expect "a lingering run: watch-only is on" watch_only_on
 expect "a lingering run: no record" no_record
 
-echo "- the clean-up's watch-only off runs every guard first"
+echo "- the clean-up's watch-only off runs every guard first, and a held place is still left"
 start_fake autoon-fails-then-prod-hold
 run_e2e --write-record
 expect "a hold seen only by the clean-up: the run fails" [ "$RC" -ne 0 ]
-expect "the clean-up sends no second watch-only off" \
-    [ "$(count_requests '.body.command == "watchOnlyOff"')" -eq 1 ]
-expect "the clean-up sends no leave" [ "$(count_requests '.body.command == "leave"')" -eq 0 ]
-expect "it raises ATTENTION" out_has "ATTENTION"
+# The hard rule (2026-12-18): a place that may be held is left even during a hold, once Auto is off.
+expect "the clean-up still turns watch-only off once, Auto being off" \
+    [ "$(count_requests '.body.command == "watchOnlyOff"')" -eq 2 ]
+expect "the clean-up still leaves the place (one leave)" [ "$(count_requests '.body.command == "leave"')" -eq 1 ]
+expect "the clean-up leaves the line" not_in_line
+expect "with the line left, nothing is left for ATTENTION" out_lacks "ATTENTION"
 expect "it says production is held" out_has "STOP: production reports"
 expect "it writes the hold marker" hold_marked
 expect "watch-only stays on" watch_only_on
@@ -538,6 +548,39 @@ expect "the clean-up still left the line" not_in_line
 expect "the clean-up still turned watch-only back on" watch_only_on
 expect "the last command was watchOnlyOn" \
     [ "$(jq -sr '[.[] | select(.path | endswith("/command")) | .body.command] | last' "$REQUEST_LOG")" = watchOnlyOn ]
+
+echo "- in line at most 30 s, and out at once on an offer (the hard rule)"
+start_fake offer-after-join
+run_e2e --write-record
+expect "an offer fails the run" rc_is 1
+expect "it says it is leaving for the offer" out_has "LEAVING NOW: an offer"
+expect "it leaves exactly once" [ "$(count_requests '.body.command == "leave"')" -eq 1 ]
+expect "it leaves within 3 s of the join" leave_within 3
+expect "it never turns Auto on with an offer showing" [ "$(count_requests '.body.command == "autoOn"')" -eq 0 ]
+expect "an offer: not in line afterwards" not_in_line
+expect "an offer: watch-only is back on" watch_only_on
+expect "an offer: no Auto/watch-only violation" no_violations
+expect "an offer: no record" no_record
+start_fake spot-late
+EXTRA_ENV="BRAIN_E2E_LEAVE_BY_SECONDS=2" run_e2e --write-record
+expect "a slow step past the leave-by time fails the run" rc_is 1
+expect "it says it is leaving at the time limit" out_has "LEAVING NOW: in line"
+expect "it leaves within 2 s (+1.5 s) of the join" leave_within 3.5
+expect "a slow step: not in line afterwards" not_in_line
+expect "a slow step: watch-only is back on" watch_only_on
+expect "a slow step: no record" no_record
+start_fake hold-in-line
+run_e2e --write-record
+expect "a hold while in line stops the run (69)" rc_is 69
+expect "it still leaves the held place (one leave)" [ "$(count_requests '.body.command == "leave"')" -eq 1 ]
+expect "it leaves within 3 s of the join" leave_within 3
+expect "a hold in line: not in line afterwards" not_in_line
+expect "a hold in line: watch-only is back on" watch_only_on
+expect "a hold in line: no Auto/watch-only violation" no_violations
+start_fake ok
+EXTRA_ENV="HEARTH_HA_URL=https://ha.example.invalid BRAIN_E2E_STATE_DIR= BRAIN_E2E_RELEASES_DIR= BRAIN_E2E_REGISTRY_URL= BRAIN_E2E_LEAVE_BY_SECONDS=2" run_e2e
+expect "the leave-by override is refused against a real HA (78)" rc_is 78
+expect "it names the override" out_has "BRAIN_E2E_LEAVE_BY_SECONDS is only for the tests"
 
 echo "- sign-in: one Sign in now only when signed out"
 start_fake health-retrying
