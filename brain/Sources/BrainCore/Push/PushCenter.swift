@@ -12,6 +12,11 @@ import Foundation
 /// before they are kept, so the redactor masks them everywhere.
 public actor PushCenter {
     let tokensFile: URL
+    /// `owed-live-end.json`: an end the run owes a push-started activity whose token had not come
+    /// (QA-49, `OwedLiveEnd`).
+    let owedEndFile: URL
+    /// That end, while owed (loaded with the tokens).
+    var owedEnd: OwedLiveEnd?
     let keyFile: URL
     let secrets: SecretRegistry
     let store: EventStore
@@ -66,6 +71,7 @@ public actor PushCenter {
                 directorySync: @escaping OwnerOnlyFile.DirectorySync = OwnerOnlyFile.systemDirectorySync,
                 runPhone: RunPhone = RunPhone(), journal: EventJournal? = nil) {
         tokensFile = directory.appendingPathComponent("push-tokens.json")
+        owedEndFile = directory.appendingPathComponent(OwedLiveEnd.fileName)
         keyFile = (keyDirectory ?? directory).appendingPathComponent(Self.keyFileName)
         self.secrets = secrets
         self.store = store
@@ -175,6 +181,7 @@ public actor PushCenter {
         }
         await logRegistration(device, before: before)
         journal?.log(.registration(device, kept: kept, at: clock.now()))
+        await payOwedEnd(to: device)
         await current()
     }
 
@@ -420,6 +427,7 @@ public actor PushCenter {
             await secrets.add(credentials: saved.secretForms)
             key = saved
         }
+        owedEnd = await loadFile(owedEndFile, what: OwedLiveEnd.fileName, fix: "an owed Live Activity end is not sent")
     }
 
     /// Loaded, with no time after now, and without the phones silent for `PushBook.staleAfter`

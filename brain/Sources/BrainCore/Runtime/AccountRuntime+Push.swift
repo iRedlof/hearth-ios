@@ -159,8 +159,12 @@ extension AccountRuntime {
             await send(.liveUpdate(content, alert: alert ? pending : nil, urgent: urgent), to: device, showing: content,
                        at: now, why: why)
         case .end(let final):
-            if let shown = pushTrack.shown, !device.activityTokens.isEmpty {
-                await sendEnd(final ?? shown, complete: final != nil, to: device.deviceId)
+            if let shown = pushTrack.shown {
+                if device.activityTokens.isEmpty {
+                    await oweEnd(final ?? shown, complete: final != nil, record: record, device: device)
+                } else {
+                    await sendEnd(final ?? shown, complete: final != nil, to: device.deviceId)
+                }
             }
             pushTrack.shown = nil
         }
@@ -212,14 +216,21 @@ extension AccountRuntime {
     func pushRunEnded() async {
         guard let record = runRecord, let device = await runPushDevice(record) else { return }
         defer { pushTrack = PushTrack() }
-        guard !device.activityTokens.isEmpty, !pushTrack.endSent else { return }
+        guard !pushTrack.endSent else { return }
+        // A phone with no activity token is owed the end only for an activity this run pushed to (a
+        // push-started one whose token has not come, QA-49); with none, there is nothing to end.
+        guard !device.activityTokens.isEmpty || pushTrack.pushedActivity else { return }
         let latest = phoneView(at: clock.now()).flatMap {
             cpLiveContent($0.state, checkedAt: $0.observedAt, updatedAt: $0.updatedAt, offerExcluded: $0.offerExcluded,
                           portNote: $0.display.portNote)
         }
         let final = [latest, pushTrack.shown].compactMap { $0 }.first { $0.phase == .done }
         guard let content = final ?? pushTrack.shown ?? latest else { return }
-        await sendEnd(content, complete: final != nil, to: device.deviceId)
+        if device.activityTokens.isEmpty {
+            await oweEnd(content, complete: final != nil, record: record, device: device)
+        } else {
+            await sendEnd(content, complete: final != nil, to: device.deviceId)
+        }
     }
 
     /// Tells the run's phone `alert` (already allowed by the owner's settings): on its Live
@@ -349,6 +360,18 @@ extension AccountRuntime {
             pushTrack.shownTokens = []
             if outcome.kind == PushMessage.startKind { pushTrack.startSent = false }
         }
+    }
+
+    /// An end due with no activity token to send it to (a push-started activity whose token has not
+    /// come, QA-49): said once, and owed to that install until it registers a token
+    /// (`PushCenter.payOwedEnd`), at most 8 h.
+    private func oweEnd(_ content: CpLiveContent, complete: Bool, record: RunRecord, device: PushDevice) async {
+        guard !pushTrack.endSent else { return }
+        pushTrack.endSent = true
+        journalLiveSkip("no activity token", push: "liveEnd", content: content, device: device)
+        await pushes.oweEnd(OwedLiveEnd(deviceId: device.deviceId, content: endingContent(content), complete: complete,
+                                        run: record.startedAt, at: clock.now()))
+        await log.info("Live Activity end owed to \(device.label): its activity token has not come")
     }
 
     /// Queues an `end`, unless one was queued with nothing since.

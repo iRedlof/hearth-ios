@@ -384,6 +384,7 @@ public actor AccountRuntime {
         refreshPushOwed = false
         if !Task.isCancelled { await pushRunState(force: refreshed) }
         if !Task.isCancelled { await pushWidgetsIfChanged(urgent: refreshed) }
+        if !Task.isCancelled { await pushes.dropLapsedOwedEnd() }
         await CpLane.working(loopLane(at: clock.now())) {
             if !Task.isCancelled { await readAccountIfDue() }
             if !Task.isCancelled { await reviveLostSession() }
