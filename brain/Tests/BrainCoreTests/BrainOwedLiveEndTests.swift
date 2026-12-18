@@ -4,28 +4,48 @@ import Testing
 @testable import BrainCore
 
 /// QA-49 (sandbox E2E 0.3.31): a Live Activity the brain started by push whose activity token had
-/// not come could not be ended: the end needs an activity token, so it was dropped with no line and
-/// no retry, and the activity stayed on the Lock Screen. Now the end is said once ("Live Activity
-/// end skipped · no activity token"), owed to that install (`owed-live-end.json`), and sent,
-/// dismissed at once, the moment that install registers an activity token; it lapses after 8 h,
-/// never goes to another install, and a new run on the phone clears it.
+/// not come could not be ended; the end was dropped with no line and no retry. Now the end is said
+/// once, owed per install, and paid by the loop (ruling F-69) only when nothing newer can be the
+/// activity it would end: no run, nothing live in the latest reading, exactly one token, and no
+/// activity started after the debt. It is cleared only once delivered, lapses after 8 h, never goes
+/// to another install, and a new run on the phone clears it.
+///
+/// These use only APIs that exist before the fix, so they run (and fail) on main too.
 @Suite struct BrainOwedLiveEndTests {
-    /// The phone: alerts and push-to-start, no activity token yet.
-    static let startable = PushFixtures.device(activities: [])
+    static let owedFile = "owed-live-end.json"
+    static let eightHours: TimeInterval = 8 * 3600
 
-    /// A widget Join started by push, then a Leave before the activity token came.
-    static func pushStartedThenLeft() async throws -> RuntimeHarness {
-        let h = try await RuntimeHarness.auto(acceptMode: .lastTwoMinutes, run: false)
-        try await h.setUpPushes([startable])
+    /// A phone with alerts and push-to-start, no activity token yet.
+    static func startable(_ id: String = PushFixtures.deviceA) -> PushDevice {
+        PushFixtures.device(id, alert: id == PushFixtures.deviceA ? PushFixtures.alert : PushFixtures.token("e"),
+                            start: id == PushFixtures.deviceA ? PushFixtures.start : PushFixtures.token("f", length: 160),
+                            activities: [])
+    }
+
+    /// A widget Join from `phone`, started by push; then, with `restart`, a brain restart; then a
+    /// Leave before the activity token came. The harness returned is the one now running.
+    static func pushStartedThenLeft(_ h: RuntimeHarness, phone: String = PushFixtures.deviceA,
+                                    restart: Bool = false) async throws -> RuntimeHarness {
         h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
-        #expect(try await h.phoneCommand(.join, via: .widget).outcome == "finished")
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        #expect(try await h.phoneCommand(.join, from: phone, via: .widget).outcome == "finished")
         await h.runFor(60)
-        #expect(await h.pushesSent().contains { $0.token == PushFixtures.start }, "started by push")
-        h.stub.script(.userStatus, [.http(200, body: StubActionBodies.waiting), .http(200, body: StubBodies.idle)])
-        h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
-        _ = try await h.phoneCommand(.leave)
-        await h.runFor(31)
-        #expect(await h.runtime.runRecord == nil, "the Leave ended the run")
+        let startToken = phone == PushFixtures.deviceA ? PushFixtures.start : PushFixtures.token("f", length: 160)
+        #expect(await h.pushesSent().contains { $0.token == startToken }, "started by push")
+        let now = restart ? try await h.restarted() : h
+        if restart { await now.runtime.tick() }
+        // The Leave's preflight still sees the place in line; its re-read, and every read after, none.
+        now.stub.script(.userStatus, [.http(200, body: StubActionBodies.waiting), .http(200, body: StubBodies.idle)])
+        now.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        _ = try await now.phoneCommand(.leave, from: phone)
+        await now.runFor(31)
+        #expect(await now.runtime.runRecord == nil, "the Leave ended the run")
+        return now
+    }
+
+    static func make(phones: [PushDevice] = [startable()]) async throws -> RuntimeHarness {
+        let h = try await RuntimeHarness.auto(acceptMode: .lastTwoMinutes, run: false)
+        try await h.setUpPushes(phones)
         return h
     }
 
@@ -33,73 +53,192 @@ import Testing
         await h.pushesSent().filter { $0.event == "end" }
     }
 
-    static func registersActivity(_ h: RuntimeHarness, _ token: String = PushFixtures.activity,
-                                  device: String = PushFixtures.deviceA) async throws {
-        try await h.runtime.pushes.register(PushFixtures.device(device, activities: [token], at: h.clock.now()))
+    static func owedExists(_ h: RuntimeHarness) -> Bool {
+        FileManager.default.fileExists(atPath: h.file(owedFile).path)
     }
 
-    @Test func aPushStartedActivityLeftBeforeItsTokenIsEndedWhenTheTokenComes() async throws {
-        let h = try await Self.pushStartedThenLeft()
+    /// `device` registers an activity token (and its activity's start, when given), then the loop looks.
+    static func registers(_ h: RuntimeHarness, _ tokens: [String] = [PushFixtures.activity],
+                          device: String = PushFixtures.deviceA, startedAt: Date? = nil) async throws {
+        let base = startable(device)
+        try await h.runtime.pushes.register(PushDevice(deviceId: device, environment: base.environment, scope: base.scope,
+                                                       alertToken: base.alertToken, pushToStartToken: base.pushToStartToken,
+                                                       activityTokens: tokens, registeredAt: h.clock.now(),
+                                                       activityStartedAt: startedAt))
+        await h.runtime.tick()
+    }
+
+    static func lines(_ h: RuntimeHarness) async -> [JournalEntry] {
+        await h.runtime.journal.entries(since: t0 - 60, limit: 5000).entries.filter { $0.push == "liveEnd" }
+    }
+
+    // MARK: - The happy path
+
+    @Test func aPushStartedActivityLeftBeforeItsTokenIsEndedOnceWhenTheTokenComes() async throws {
+        let h = try await Self.pushStartedThenLeft(try await Self.make())
         defer { h.cleanup() }
         #expect(await Self.ends(h).isEmpty, "nothing to end it with yet")
-        let lines = await h.runtime.journal.entries(since: t0 - 60, limit: 5000).entries
-        let skip = try #require(lines.last { $0.kind == .push && $0.push == "liveEnd" && $0.outcome == "skipped" })
+        let skip = try #require(await Self.lines(h).last { $0.outcome == "skipped" })
         #expect(skip.note == "no activity token")
-        #expect(JournalView(timeZone: losAngeles, secrets: []).event(skip).text.hasPrefix("Live Activity end skipped"))
-        #expect(FileManager.default.fileExists(atPath: h.file(OwedLiveEnd.fileName).path), "owed, on disk")
-
-        await h.runFor(600)
-        try await Self.registersActivity(h)
+        #expect(Self.owedExists(h), "owed, on disk")
+        try await Self.registers(h)
         let ends = await Self.ends(h)
         #expect(ends.count == 1)
         #expect(ends.first?.token == PushFixtures.activity)
         #expect(ends.first?.aps["dismissal-date"] as? Int == 0, "gone at once (F-68)")
-        #expect(!FileManager.default.fileExists(atPath: h.file(OwedLiveEnd.fileName).path), "paid")
-        try await Self.registersActivity(h)
+        #expect(!Self.owedExists(h), "delivered: paid")
+        try await Self.registers(h)
         #expect(await Self.ends(h).count == 1, "never twice")
     }
 
-    @Test func noTokenEverSendsNothingAndTheDebtLapsesAfterEightHours() async throws {
-        let h = try await Self.pushStartedThenLeft()
+    /// Review 3: the end keeps the brain time of when it became owed, so it can never overtake a
+    /// newer update the phone showed since (ActivityKit keeps the newer).
+    @Test func theEndKeepsTheTimeItBecameOwed() async throws {
+        let h = try await Self.pushStartedThenLeft(try await Self.make())
         defer { h.cleanup() }
-        await h.runFor(OwedLiveEnd.lifetime + 120)
+        let owedAt = Int(h.clock.now().timeIntervalSince1970)
+        await h.runFor(1800)
+        try await Self.registers(h)
+        let end = try #require(await Self.ends(h).first)
+        let stamp = try #require(end.aps["timestamp"] as? Int)
+        #expect(stamp <= owedAt, "stamped when owed, not when sent")
+        #expect(stamp < Int(h.clock.now().timeIntervalSince1970) - 1000)
+    }
+
+    // MARK: - Never a newer, wanted activity (F-69)
+
+    /// The ChargePoint app joins with no brain run: the app's activity token registers while the
+    /// reading shows the owner in line. No end; the debt is dropped as a newer activity's.
+    @Test func aChargePointAppJoinWithNoRunIsNeverEnded() async throws {
+        let h = try await Self.pushStartedThenLeft(try await Self.make())
+        defer { h.cleanup() }
+        #expect(Self.owedExists(h))
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        await h.runFor(400)
+        #expect(await h.runtime.runRecord == nil, "joined in ChargePoint's app: seen, not owned")
+        try await Self.registers(h)
+        await h.runFor(120)
+        #expect(await Self.ends(h).isEmpty, "the in-line card is never dismissed")
+        #expect(await Self.lines(h).contains { $0.note == "owed end cleared · a newer activity" })
+        #expect(!Self.owedExists(h))
+    }
+
+    @Test func anActivityStartedAfterTheDebtIsNeverEnded() async throws {
+        let h = try await Self.pushStartedThenLeft(try await Self.make())
+        defer { h.cleanup() }
+        await h.runFor(120)
+        try await Self.registers(h, startedAt: h.clock.now() - 10) // started by the app, after the debt
         #expect(await Self.ends(h).isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: h.file(OwedLiveEnd.fileName).path), "lapsed")
-        let lines = await h.runtime.journal.entries(since: t0 - 60, limit: 5000).entries
-        #expect(lines.contains { $0.push == "liveEnd" && $0.note == "owed end cleared · lapsed after 8 h" })
-        try await Self.registersActivity(h)
+        #expect(await Self.lines(h).contains { $0.note == "owed end cleared · a newer activity" })
+    }
+
+    @Test func aRegistrationHoldingAnOldAndANewTokenEndsNothing() async throws {
+        let h = try await Self.pushStartedThenLeft(try await Self.make())
+        defer { h.cleanup() }
+        try await Self.registers(h, [PushFixtures.activity, PushFixtures.otherActivity])
+        #expect(await Self.ends(h).isEmpty, "which token is the old activity's cannot be told")
+        #expect(!Self.owedExists(h))
+    }
+
+    // MARK: - Delivery, lapse, restart, phones
+
+    /// Review 2: a 410 before delivery keeps the debt (the token goes); the next token pays it.
+    @Test func aFailedEndKeepsTheDebtForTheNextToken() async throws {
+        let h = try await Self.pushStartedThenLeft(try await Self.make())
+        defer { h.cleanup() }
+        h.apns.reply(.status(410, reason: "Unregistered"))
+        try await Self.registers(h)
+        _ = await h.pushesSent()
+        #expect(Self.owedExists(h), "not delivered: still owed")
+        try await Self.registers(h, [PushFixtures.otherActivity])
+        _ = await h.pushesSent()
+        let delivered = await h.apns.sent.filter { $0.event == "end" && $0.token == PushFixtures.otherActivity }
+        #expect(delivered.count == 1)
+        #expect(!Self.owedExists(h))
+    }
+
+    @Test func noTokenEverSendsNothingAndTheDebtLapsesAfterEightHours() async throws {
+        let h = try await Self.pushStartedThenLeft(try await Self.make())
+        defer { h.cleanup() }
+        await h.runFor(Self.eightHours + 120)
+        #expect(await Self.ends(h).isEmpty)
+        #expect(!Self.owedExists(h), "lapsed")
+        #expect(await Self.lines(h).contains { $0.note == "owed end cleared · lapsed after 8 h" })
+        try await Self.registers(h)
         #expect(await Self.ends(h).isEmpty, "a token after the lapse ends nothing")
     }
 
     @Test func aNewRunOnThePhoneClearsTheDebtAndIsNotEnded() async throws {
-        let h = try await Self.pushStartedThenLeft()
+        let h = try await Self.pushStartedThenLeft(try await Self.make())
         defer { h.cleanup() }
+        #expect(Self.owedExists(h), "owed before the new run")
         h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
         h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
         #expect(try await h.phoneCommand(.join).outcome == "finished")
         #expect(await h.runtime.runRecord != nil)
-        #expect(!FileManager.default.fileExists(atPath: h.file(OwedLiveEnd.fileName).path), "cleared by the new run")
-        // The phone's own activity for the new run registers its token: it is updated, not ended.
-        try await Self.registersActivity(h, PushFixtures.otherActivity)
+        #expect(!Self.owedExists(h), "cleared by the new run")
+        try await Self.registers(h, [PushFixtures.otherActivity])
         await h.runFor(60)
         let sent = await h.pushesSent()
         #expect(!sent.contains { $0.event == "end" }, "the new run is not ended")
         #expect(sent.contains { $0.token == PushFixtures.otherActivity && $0.event == "update" })
     }
 
+    /// Review 5: a restart between the push-start and the end still owes it (`livePushed`).
+    @Test func aRestartBetweenThePushStartAndTheEndStillOwesIt() async throws {
+        let h = try await Self.pushStartedThenLeft(try await Self.make(), restart: true)
+        defer { h.cleanup() }
+        #expect(Self.owedExists(h), "owed though the restart forgot what it pushed")
+        try await Self.registers(h)
+        #expect(await Self.ends(h).count == 1)
+    }
+
     @Test func theDebtSurvivesARestartAndGoesOnlyToItsOwnInstall() async throws {
-        let h = try await Self.pushStartedThenLeft()
+        let h = try await Self.pushStartedThenLeft(try await Self.make(phones: [Self.startable(),
+                                                                                Self.startable(PushFixtures.deviceB)]))
         defer { h.cleanup() }
         let again = try await h.restarted()
         await again.runtime.tick()
-        // Another install registering an activity token is not owed anything.
-        try await Self.registersActivity(again, PushFixtures.otherActivity, device: PushFixtures.deviceB)
+        try await Self.registers(again, [PushFixtures.otherActivity], device: PushFixtures.deviceB)
         #expect(await Self.ends(again).isEmpty, "never sent to another install")
-        try await Self.registersActivity(again)
+        try await Self.registers(again)
         let ends = await Self.ends(again)
         #expect(ends.count == 1 && ends.first?.token == PushFixtures.activity)
     }
 
+    /// Review 4: one debt per install; paying one keeps the other.
+    @Test func twoPhonesEachKeepTheirOwnDebt() async throws {
+        let base = try await Self.make(phones: [Self.startable(), Self.startable(PushFixtures.deviceB)])
+        let h = try await Self.pushStartedThenLeft(base)
+        defer { h.cleanup() }
+        _ = try await Self.pushStartedThenLeft(h, phone: PushFixtures.deviceB)
+        let owed = try String(decoding: Data(contentsOf: h.file(Self.owedFile)), as: UTF8.self)
+        #expect(owed.contains(PushFixtures.deviceA) && owed.contains(PushFixtures.deviceB), "two debts")
+        try await Self.registers(h)
+        #expect(await Self.ends(h).count == 1)
+        #expect(Self.owedExists(h), "the other phone's debt stays")
+        try await Self.registers(h, [PushFixtures.otherActivity], device: PushFixtures.deviceB)
+        #expect(await Self.ends(h).count == 2)
+        #expect(!Self.owedExists(h))
+    }
+
+    /// Review 6: two registrations close together queue one end.
+    @Test func twoRegistrationsCloseTogetherQueueOneEnd() async throws {
+        let h = try await Self.pushStartedThenLeft(try await Self.make())
+        defer { h.cleanup() }
+        let base = Self.startable()
+        let device = PushDevice(deviceId: base.deviceId, environment: base.environment, scope: base.scope,
+                                alertToken: base.alertToken, pushToStartToken: base.pushToStartToken,
+                                activityTokens: [PushFixtures.activity], registeredAt: h.clock.now())
+        try await h.runtime.pushes.register(device)
+        try await h.runtime.pushes.register(device)
+        await h.runtime.tick()
+        await h.runtime.tick()
+        #expect(await Self.ends(h).count == 1)
+    }
+
+    /// Unchanged: a phone with its activity token is ended at once and owes nothing. A guard: it
+    /// passes on main too.
     @Test func aPhoneWithItsActivityTokenIsEndedAtOnceAsBefore() async throws {
         let h = try await BrainRunPushTests.phoneRun()
         defer { h.cleanup() }
@@ -108,6 +247,6 @@ import Testing
         _ = try await h.phoneCommand(.leave)
         await h.runFor(31)
         #expect(await Self.ends(h).count == 1)
-        #expect(!FileManager.default.fileExists(atPath: h.file(OwedLiveEnd.fileName).path), "nothing owed")
+        #expect(!Self.owedExists(h), "nothing owed")
     }
 }

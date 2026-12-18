@@ -219,7 +219,7 @@ extension AccountRuntime {
         guard !pushTrack.endSent else { return }
         // A phone with no activity token is owed the end only for an activity this run pushed to (a
         // push-started one whose token has not come, QA-49); with none, there is nothing to end.
-        guard !device.activityTokens.isEmpty || pushTrack.pushedActivity else { return }
+        guard !device.activityTokens.isEmpty || pushTrack.pushedActivity || record.livePushed else { return }
         let latest = phoneView(at: clock.now()).flatMap {
             cpLiveContent($0.state, checkedAt: $0.observedAt, updatedAt: $0.updatedAt, offerExcluded: $0.offerExcluded,
                           portNote: $0.display.portNote)
@@ -369,8 +369,9 @@ extension AccountRuntime {
         guard !pushTrack.endSent else { return }
         pushTrack.endSent = true
         journalLiveSkip("no activity token", push: "liveEnd", content: content, device: device)
+        // Stamped now (`endingContent`): the end keeps this brain time when it is paid later.
         await pushes.oweEnd(OwedLiveEnd(deviceId: device.deviceId, content: endingContent(content), complete: complete,
-                                        run: record.startedAt, at: clock.now()))
+                                        at: clock.now()))
         await log.info("Live Activity end owed to \(device.label): its activity token has not come")
     }
 
@@ -471,6 +472,10 @@ extension AccountRuntime {
         pushTrack.skipLogged = nil
         let ticket = pushTrack.run.map { PushTicket(run: $0, generation: pushTrack.generation) }
         await tell(message, device.deviceId, ticket: ticket, why: why)
+        // Kept in run.json: an end due after a restart is still owed (QA-49).
+        if let record = runRecord, !record.livePushed {
+            _ = await keepRecord(started: record.startedAt) { $0.pushingLive() }
+        }
         pushTrack.shown = content
         pushTrack.shownAt = now
         pushTrack.shownTokens = device.activityTokens

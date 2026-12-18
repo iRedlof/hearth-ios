@@ -15,8 +15,10 @@ public actor PushCenter {
     /// `owed-live-end.json`: an end the run owes a push-started activity whose token had not come
     /// (QA-49, `OwedLiveEnd`).
     let owedEndFile: URL
-    /// That end, while owed (loaded with the tokens).
-    var owedEnd: OwedLiveEnd?
+    /// Those ends, by install, while owed (loaded with the tokens).
+    var owedEnd: [String: OwedLiveEnd] = [:]
+    /// The installs whose owed end is queued or being sent.
+    var owedEndSending: Set<String> = []
     let keyFile: URL
     let secrets: SecretRegistry
     let store: EventStore
@@ -181,7 +183,6 @@ public actor PushCenter {
         }
         await logRegistration(device, before: before)
         journal?.log(.registration(device, kept: kept, at: clock.now()))
-        await payOwedEnd(to: device)
         await current()
     }
 
@@ -211,6 +212,7 @@ public actor PushCenter {
         }
         queue.removeAll { $0.deviceId == id }
         activityLosses[id] = nil
+        await clearOwedEnd(for: id, because: "the phone was unlinked")
         let next = PushBook(devices: book.devices.filter { $0.deviceId != id })
         let saved = Result { try writeBook(next) }
         await adopt(next)
@@ -367,7 +369,11 @@ public actor PushCenter {
             let job = queue.remove(at: index)
             if case .widgets = job.message { lastWidgetAt[job.deviceId] = clock.now() }
             let ok = await process(job)
-            if let ticket = job.ticket { outcomes.append(PushOutcome(ticket: ticket, kind: job.message.kind, ok: ok)) }
+            if let ticket = job.ticket, ticket.generation == OwedLiveEnd.ticketGeneration {
+                await settleOwedEnd(job.deviceId, ticket: ticket, delivered: ok)
+            } else if let ticket = job.ticket {
+                outcomes.append(PushOutcome(ticket: ticket, kind: job.message.kind, ok: ok))
+            }
             // An offer that could not ride on the activity is never lost: it goes as an alert.
             if !ok, case .liveUpdate(_, let alert?, _) = job.message {
                 let fallback = PushMessage.alert(alert, timeSensitive: true)
@@ -427,7 +433,9 @@ public actor PushCenter {
             await secrets.add(credentials: saved.secretForms)
             key = saved
         }
-        owedEnd = await loadFile(owedEndFile, what: OwedLiveEnd.fileName, fix: "an owed Live Activity end is not sent")
+        let owed: [OwedLiveEnd]? = await loadFile(owedEndFile, what: OwedLiveEnd.fileName,
+                                                  fix: "an owed Live Activity end is not sent")
+        owedEnd = Dictionary((owed ?? []).map { ($0.deviceId, $0) }, uniquingKeysWith: { _, newer in newer })
     }
 
     /// Loaded, with no time after now, and without the phones silent for `PushBook.staleAfter`
