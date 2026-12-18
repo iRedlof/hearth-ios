@@ -104,22 +104,31 @@ import Testing
         #expect(h.apns.sent.first?.aps["attributes"] as? [String: String] == [:])
     }
 
+    @Test func theJournalSaysEveryEndIsDismissedAtOnce() {
+        let complete = JournalEntry.push(.liveEnd(Self.inLine, complete: true), deviceId: PushFixtures.deviceA,
+                                         outcome: "sent", note: nil, at: t0)
+        let ended = JournalEntry.push(.liveEnd(Self.inLine, complete: false), deviceId: PushFixtures.deviceA,
+                                      outcome: "sent", note: nil, at: t0)
+        #expect(complete.why == "charging complete · dismissed at once")
+        #expect(ended.why == "run ended · dismissed at once")
+    }
+
     @Test(arguments: [true, false])
-    func endDismissesAtOnceUnlessDone(_ dismissNow: Bool) async throws {
+    func everyEndDismissesAtOnce(_ complete: Bool) async throws {
         let h = try await Self.ready(Self.phone)
         defer { h.cleanup() }
-        await h.center.enqueue(.liveEnd(Self.inLine, dismissNow: dismissNow), for: PushFixtures.deviceA)
+        await h.center.enqueue(.liveEnd(Self.inLine, complete: complete), for: PushFixtures.deviceA)
         await h.center.drain()
 
         let push = try #require(h.apns.sent.first)
         #expect(push.event == "end")
-        #expect((push.aps["dismissal-date"] as? Int) == (dismissNow ? 0 : nil))
+        #expect((push.aps["dismissal-date"] as? Int) == 0, "F-68: gone at once, the Complete card too")
     }
 
     @Test func anEndedActivitysTokenIsForgotten() async throws {
         let h = try await Self.ready(Self.phone)
         defer { h.cleanup() }
-        await h.center.enqueue(.liveEnd(Self.inLine, dismissNow: true), for: PushFixtures.deviceA)
+        await h.center.enqueue(.liveEnd(Self.inLine, complete: false), for: PushFixtures.deviceA)
         await h.center.drain()
         // The activity is over: a later run's activity is started by push, not "updated".
         #expect(await h.center.device(PushFixtures.deviceA)?.activityTokens == [])

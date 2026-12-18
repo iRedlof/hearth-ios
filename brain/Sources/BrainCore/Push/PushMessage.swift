@@ -10,8 +10,10 @@ enum PushMessage: Sendable, Equatable {
     case liveUpdate(CpLiveContent, alert: CpAlertContent?, urgent: Bool)
     /// Push-to-start, for a run the phone did not start.
     case liveStart(CpLiveContent, accountName: String?)
-    /// The run ended: the Complete card stays a while; anything else goes at once.
-    case liveEnd(CpLiveContent, dismissNow: Bool)
+    /// The run ended. Every end leaves the Lock Screen at once (ruling F-68, owner 2026-12-17: no
+    /// "Complete" card lingering up to 4 h); `complete` says the final frame is the charging-
+    /// complete card (the "Charging done" alert is the summary).
+    case liveEnd(CpLiveContent, complete: Bool)
     /// An alert push (`CpAlertContent`, the iPhone's own copy): its title and body, nothing else
     /// of the account (0.3.5).
     case alert(CpAlertContent, timeSensitive: Bool)
@@ -94,10 +96,10 @@ enum PushMessage: Sendable, Equatable {
                 alert: APNSAlertNotificationContent(title: .raw(content.word), body: .raw(content.site)),
                 inputPushMethod: .token)
             try await client.sendStartLiveActivityNotification(notification, pushToStartToken: token)
-        case let .liveEnd(content, dismissNow):
+        case let .liveEnd(content, _):
             let notification = APNSLiveActivityNotification(
                 expiration: liveExpiry, priority: .immediately, appID: PushPolicy.app, contentState: content,
-                event: .end, timestamp: Self.timestamp(content, at: now), dismissalDate: dismissNow ? .immediately : .none)
+                event: .end, timestamp: Self.timestamp(content, at: now), dismissalDate: .immediately)
             try await client.sendLiveActivityNotification(notification, deviceToken: token)
         case let .alert(content, timeSensitive):
             let notification = Self.alertNotification(content, timeSensitive: timeSensitive, at: seconds)

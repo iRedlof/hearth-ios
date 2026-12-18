@@ -73,7 +73,7 @@ extension LiveE2ERun {
         }
         let end = try #require(pushes.last)
         #expect(try end.push.contentState().phase == .done)
-        #expect(end.push.aps["dismissal-date"] == nil, "the Complete card stays a while")
+        #expect(end.push.aps["dismissal-date"] as? Int == 0, "F-68: the Complete card leaves at once")
 
         // Never older after newer: ActivityKit's timestamp strictly rises, and so does the reading.
         let stamps = pushes.map { $0.push.aps["timestamp"] as? Int ?? 0 }

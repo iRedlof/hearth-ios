@@ -68,7 +68,7 @@ extension PushMessage {
         switch self {
         case .liveUpdate(_, let alert, let urgent): alert != nil ? "offer alert" : urgent ? "visible change" : "checked time"
         case .liveStart: "run started off the phone"
-        case .liveEnd(_, let dismissNow): dismissNow ? "run ended" : "charging complete"
+        case .liveEnd(_, let complete): complete ? "charging complete · dismissed at once" : "run ended · dismissed at once"
         case .alert(let content, _): content.id
         case .widgets: "widget moment changed"
         }

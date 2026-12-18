@@ -200,7 +200,7 @@ public actor PushCenter {
         let id = deviceId.lowercased()
         guard let device = book.device(id) else { return }
         if let ending, !device.activityTokens.isEmpty {
-            _ = await process(PushJob(deviceId: id, message: .liveEnd(ending, dismissNow: true)))
+            _ = await process(PushJob(deviceId: id, message: .liveEnd(ending, complete: false)))
         }
         queue.removeAll { $0.deviceId == id }
         activityLosses[id] = nil
