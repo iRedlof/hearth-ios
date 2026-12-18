@@ -413,7 +413,8 @@ enum CpLiveActivityController {
             if let live { await update(live, with: content, alert: config) }
         case .end(let final):
             if let live {
-                await finish(live, final: final, by: read, dismissalPolicy: final == nil ? .immediate : .default)
+                // F-68: gone as soon as the run ends, its final content the last drawn.
+                await finish(live, final: final, by: read, dismissalPolicy: .init(cpLiveEndDismissal(hasFinalContent: final != nil)))
             }
         }
     }
@@ -456,7 +457,7 @@ enum CpLiveActivityController {
             await endDuplicates()
         case .end(let final):
             log.notice("Live Activity: the brain's has no update token here and the run is over; ended")
-            await finish(current, final: final, by: read, dismissalPolicy: final == nil ? .immediate : .default)
+            await finish(current, final: final, by: read, dismissalPolicy: .init(cpLiveEndDismissal(hasFinalContent: final != nil)))
         }
     }
 
@@ -741,5 +742,14 @@ enum CpLiveDiagnostics {
     private static func decode<T: Decodable>(forKey key: String) -> T? {
         guard let data = defaults.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(T.self, from: data)   // unreadable: none recorded
+    }
+}
+
+extension ActivityUIDismissalPolicy {
+    /// The app's mapping of HearthKit's end rule (`cpLiveEndDismissal`).
+    init(_ dismissal: CpLiveEndDismissal) {
+        switch dismissal {
+        case .immediate: self = .immediate
+        }
     }
 }
