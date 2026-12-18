@@ -9,6 +9,8 @@ private let cpTimelineLog = Logger(subsystem: "com.rohit.hearth", category: "CpT
 @main
 struct HearthWidgetBundle: WidgetBundle {
     init() {
+        // Before any request: Home Assistant's replies are never cached here (`WidgetURLCache`).
+        WidgetURLCache.disable()
         HearthFontRegistration.registerIfNeeded()
         #if DEBUG
         CpLiveActivityController.probeFromExtension()

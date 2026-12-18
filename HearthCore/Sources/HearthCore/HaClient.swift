@@ -92,7 +92,7 @@ public actor HaAuth {
         req.timeoutInterval = 10
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         req.httpBody = form.map { "\($0.key)=\($0.value.urlFormEncoded)" }.joined(separator: "&").data(using: .utf8)
-        let (data, resp) = try await HaHTTPSession.current.data(for: req)
+        let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
             throw HaError(code == 400 ? "Signed out: sign in again" : "Sign-in failed (\(code))", code: code)
@@ -121,7 +121,7 @@ public struct HaClient: Sendable {
         self.config = config
         self.tokenProvider = nil
         self.auth = .shared
-        self.transport = { try await HaHTTPSession.current.data(for: $0) }
+        self.transport = { try await URLSession.shared.data(for: $0) }
     }
     /// Internal transport seam verifies the actual service dispatch boundary without real accounts.
     init(_ config: HaConfig, tokenProvider: @escaping @Sendable () async throws -> String,
