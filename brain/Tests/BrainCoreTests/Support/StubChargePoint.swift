@@ -65,6 +65,7 @@ final class StubChargePoint: @unchecked Sendable {
     private var logins = 0
     private var hook: (@Sendable (Kind) -> Void)?
     private var hanging: Set<Kind> = []
+    private var holds: [Kind: ReplyHold] = [:]
 
     init() {
         defaults[.userStatus] = .http(200, body: StubBodies.idle)
@@ -108,12 +109,24 @@ final class StubChargePoint: @unchecked Sendable {
 
     var transport: CpClient.Transport {
         { [self] request in
-            if lock.withLock({ hanging.contains(Self.kind(of: request)) }) {
+            let kind = Self.kind(of: request)
+            if lock.withLock({ hanging.contains(kind) }) {
                 _ = try answer(request) // recorded as sent
                 try await Task.sleep(nanoseconds: 3_600_000_000_000) // until cancelled
             }
+            if let hold = lock.withLock({ holds[kind] }) {
+                let reply = Result { try answer(request) } // recorded as sent, then held
+                await hold.wait()
+                try Task.checkCancellation()
+                return try reply.get()
+            }
             return try answer(request)
         }
+    }
+
+    /// Requests of `kind` are recorded as sent, then wait in `hold` until the test releases it.
+    func hold(_ kind: Kind, with hold: ReplyHold) {
+        lock.withLock { holds[kind] = hold }
     }
 
     /// Requests of `kind` never answer (until their task is cancelled).
