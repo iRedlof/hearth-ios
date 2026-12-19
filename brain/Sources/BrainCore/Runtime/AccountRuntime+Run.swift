@@ -112,7 +112,7 @@ extension AccountRuntime {
         await followCommand(command, joined, location: location)
         let started = runRecord.map { $0.startedAt != kept } ?? false
         let armed = await autoOn(source: command.source, deviceId: Self.phoneId(command), via: command.via)
-        await leaseAfterArming()
+        if case .finished = armed { await leaseAfterArming() }
         // The run's start line says the Auto it ended up with (0.3.15: it said "Auto off" before Auto
         // went on, for every joinAuto).
         if started { await log.info(Self.runStartLine(command.source, autoOn: runRecord?.run.armed == true)) }
@@ -123,14 +123,20 @@ extension AccountRuntime {
         }
     }
 
-    /// QA-72 (F-90): on QA-68's settles path the join's own re-read came before the run was armed,
-    /// so its lease was refused ("Auto is off"). Now the run is armed and its reads planned on the
-    /// run's cadence, that same reading vouches again: candidate from the run's plan, then applied
-    /// on the usual rules. On the confirmed path the re-read is still owed (after the row), and it
-    /// applies the lease itself, so nothing is done here.
+    /// The lease once a joinAuto has armed its run:
+    /// - F-90a, a join ChargePoint's reply confirmed: its confirm re-read is still owed (after the
+    ///   row), so the owner is published now on a provisional lease (`startProvisionalAutoLease`),
+    ///   and that re-read then renews it or clears it.
+    /// - QA-72 (F-90), QA-68's settles path: the join's own re-read came before the run was armed,
+    ///   so its lease was refused ("Auto is off"). Now the run is armed and its reads planned on the
+    ///   run's cadence, that same reading vouches again: candidate from the run's plan, then applied
+    ///   on the usual rules.
     private func leaseAfterArming() async {
-        guard !reReadOwed else { return }
         let now = clock.now()
+        if reReadOwed {
+            if joinConfirmed { await startProvisionalAutoLease(at: now) }
+            return
+        }
         noteLeaseRead(auto.lastIdentity, at: now)
         await renewAutoLease(at: now)
     }
@@ -384,6 +390,9 @@ extension AccountRuntime {
         endedSessionMoveBy = nil
         endedSessionCharger = nil
         await log.info("Run ended: \(why)")
+        // F-90a: no run, no owner: the clear is announced now, not after a later re-read.
+        autoLeaseProvisional = false
+        await announceAutoLeaseIfChanged()
     }
 
     /// Saves `change` applied to the engine run in force at its turn in the write order (see

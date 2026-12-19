@@ -68,6 +68,7 @@ extension AccountRuntime {
             // The location a join is sent for: its run starts only while it is still the saved one.
             let location = settings.location
             stopAck = nil
+            joinConfirmed = false
             // 0.3.12: the re-read after ChargePoint's answer comes after the row (`deferReRead`).
             deferReRead = true
             var outcome = BrainCommandKind.auto.contains(command.kind) ? await setAuto(command) : await perform(command)
@@ -362,6 +363,7 @@ extension AccountRuntime {
             // F-87a: a settling read that failed or could not reach ChargePoint falls back to the
             // deferred read after the row, with its retry, so the view is never left stale.
             if settles, deferReRead, reRead != .read { reReadOwed = true }
+            joinConfirmed = action == .join && verdict == .confirmed
             switch verdict {
             case .confirmed: return .finished(ActionNotes.done(action, minutes: command.minutes))
             case .refused(let note): return .failed(note)

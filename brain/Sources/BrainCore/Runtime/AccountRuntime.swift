@@ -125,6 +125,12 @@ public actor AccountRuntime {
     var autoLeaseUntil: Date?
     /// The lease the latest usable map read vouches for: its next planned read + 60 s (F-83a).
     var autoLeaseCandidate: Date?
+    /// The lease standing is a joinAuto's provisional one, which no reading bears out yet (F-90a,
+    /// `startProvisionalAutoLease`); the next map read replaces it.
+    var autoLeaseProvisional = false
+    /// This act's join was confirmed by ChargePoint's reply itself (F-87: a 2xx that is neither a
+    /// challenge nor delivery unknown), not settled by a re-read.
+    var joinConfirmed = false
     /// The owner last announced to `leaseEvents` (F-90); a new process starts from "not the owner".
     var announcedAutoOwner = false
     let leaseEvents: (any AutoLeaseEvents)?

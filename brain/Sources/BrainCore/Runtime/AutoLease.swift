@@ -12,6 +12,9 @@ enum AutoLeasePolicy {
     /// How far past the brain's next planned read the lease runs (F-83a): a brain that stops
     /// reading is noticed within this long of the read it missed.
     static let grace: TimeInterval = 60
+    /// F-90a: the lease a joinAuto's confirmed join publishes before its confirm re-read (see
+    /// `startProvisionalAutoLease`).
+    static let provisional: TimeInterval = 30
     /// The salt of `accountKey` (versioned: Android computes the same).
     static let keyPrefix = "hearth-cp-account:v1:"
     static let keyHexDigits = 16
@@ -64,10 +67,36 @@ extension AccountRuntime {
     /// AND its latest reading is in line or charging. The last is the lease's alone (Auto's steps
     /// stay 0.3.34's, N1): a join whose re-read shows NOT_QUEUED (empty stations count as the saved
     /// location) never publishes an owner, not even until the "didn't take" correction ends its run.
+    /// F-90a: a joinAuto's provisional lease stands without that reading (the join's confirmed
+    /// reply stands in for it until the confirm re-read; `startProvisionalAutoLease`).
     func autoLeaseMayStand(at now: Date) async -> Bool {
-        guard let identity = auto.lastIdentity, identity.queued || Self.charging(identity) else { return false }
+        let onTheLine = auto.lastIdentity.map { $0.queued || Self.charging($0) } ?? false
+        guard onTheLine || autoLeaseProvisional else { return false }
         guard await autoWouldAct(at: now) else { return false }
         return !(await autoLeaseHeld(at: now))
+    }
+
+    /// F-90a: a joinAuto's join was confirmed by ChargePoint's own reply (an F-87 2xx: neither a
+    /// challenge nor delivery unknown) and its run is armed. The owner is published at once, on a
+    /// provisional lease of `AutoLeasePolicy.provisional` (30 s), and announced, instead of after
+    /// the confirm re-read and its place-in-line read (8 s later on the sandbox's pacing, past
+    /// Android's first look). That re-read then renews the lease as any map read does, or clears it
+    /// at once and announces, when it shows NOT_QUEUED or anything else `autoLeaseMayStand` refuses.
+    ///
+    /// Why it is safe: the owner only makes Android stand down. A provisional owner on a join that
+    /// didn't take makes Android yield on an account that has no place in line, so no offer to act
+    /// on, for 30 s at most; and every other rule still holds (Auto would act, no DataDome hold).
+    /// The dangerous direction, an owner while the brain would not act on an offer, cannot arise:
+    /// Auto's steps (`autoWouldActSkip`) are unchanged and need a reading at the saved site.
+    func startProvisionalAutoLease(at now: Date) async {
+        autoLeaseProvisional = true
+        if await autoLeaseMayStand(at: now) {
+            autoLeaseUntil = now + AutoLeasePolicy.provisional
+        } else {
+            autoLeaseProvisional = false
+            autoLeaseUntil = nil
+        }
+        await announceAutoLeaseIfChanged()
     }
 
     /// A DataDome hold now: the brain-wide gate's IP hold, or the sign-in's own. It only stops the
@@ -93,6 +122,7 @@ extension AccountRuntime {
     /// (`advanceRun`), where a restored run is first borne out (N3), and after a joinAuto arms its
     /// run (`leaseAfterArming`). Then any change of the owner is announced.
     func renewAutoLease(at now: Date) async {
+        autoLeaseProvisional = false // a read replaces a provisional lease (F-90a)
         if await autoLeaseMayStand(at: now) {
             autoLeaseUntil = autoLeaseCandidate
         } else {
@@ -122,6 +152,7 @@ extension AccountRuntime {
     func forgetAutoLease() {
         autoLeaseUntil = nil
         autoLeaseCandidate = nil
+        autoLeaseProvisional = false
     }
 
     /// The owner and the lease as published (F-83a I1, I2): the owner only while a lease may stand
