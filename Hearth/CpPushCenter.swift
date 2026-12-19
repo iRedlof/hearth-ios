@@ -135,6 +135,11 @@ enum CpPushCenter {
             registerForRemoteNotifications: { await MainActor.run { UIApplication.shared.registerForRemoteNotifications() } },
             pushToStartTokenNow: { systemPushToStartToken() },
             pushToStartTokens: { pushToStartTokens() },
+            // The token ActivityKit held at launch: straight to the registrar, no wake.
+            atLaunchToken: { token in
+                CpPhoneLog.liveActivity(seen.first() ? "tokenRegistered" : "tokenChanged", reason: "pushToStart", hasToken: true)
+                await registrar.setPushToStartToken(token)
+            },
             tokenArrived: { token in
                 // That a token came, never the token.
                 CpPhoneLog.liveActivity(seen.first() ? "tokenRegistered" : "tokenChanged", reason: "pushToStart", hasToken: true)
@@ -171,6 +176,9 @@ enum CpPushCenter {
 
     static func didFailToRegister(_ error: Error) {
         logger.error("push: no alert token: \(error.localizedDescription, privacy: .public)")
+        // The registration now runs at every launch: its failure is the brain's concern only in
+        // brain mode (outside it no token is ever sent).
+        guard CpBrainModeCache.runsChargePoint else { return }
         CpPhoneLog.error("pushRegister", error, message: "no alert token")
     }
 
@@ -394,7 +402,6 @@ enum CpPushCenter {
     }
 }
 
-/// Which activities are observed, and whether collecting has begun, across the center's tasks.
 /// Whether this launch's push-to-start token already came once (its diagnostics word).
 private final class CpPushTokenSeen: @unchecked Sendable {
     private let lock = NSLock()
@@ -404,6 +411,7 @@ private final class CpPushTokenSeen: @unchecked Sendable {
     func first() -> Bool { lock.withLock { defer { seen = true }; return !seen } }
 }
 
+/// Which activities are observed, and whether collecting has begun, across the center's tasks.
 private final class CpPushCenterState: @unchecked Sendable {
     private let lock = NSLock()
     private var began = false

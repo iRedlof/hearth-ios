@@ -276,6 +276,21 @@ import Testing
         }
     }
 
+    /// QA-53 review item 4: with no context (outside brain mode, nothing ever registered: the
+    /// registration iOS now gives at every launch) nothing is scheduled, so no background time is
+    /// held for a send that can't happen. A later change with a context still sends what is held.
+    @Test func withNoContextATokenChangeSchedulesNothing() async throws {
+        let harness = Harness(Self.context(brainMode: true))
+        harness.context.set(nil)
+        await harness.registrar.setAlertToken(Self.alert)
+        await harness.registrar.idle()
+        #expect(harness.events.value.isEmpty, "no hold, no debounce, no send")
+        harness.context.set(Self.context(brainMode: true))
+        await harness.registrar.nudge()
+        await harness.settle()
+        #expect(await harness.log.sent.map(\.alertToken) == [Self.alert])
+    }
+
     /// QA-03 review: a background wake is suspended within seconds, so the app's background time
     /// is held from the change itself, across the debounce and the push-to-start wait, until the
     /// send is done; never only around the send.
