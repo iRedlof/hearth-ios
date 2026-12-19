@@ -458,17 +458,17 @@ struct CpAvoidSharedTests {
         let note = try #require(cpOfferPortNote(shared: true, otherPort: .inUse, portKw: 6.6))
         let offer = try #require(cpLiveContent(CpBrainFixture.offered, portNote: note))
         #expect(offer.isTimed && offer.deadline != nil && !offer.keys.isEmpty)
-        #expect(!cpLiveIslandShowsPortNote(offer))
+        #expect(!cpLiveIslandShowsDetail(offer))
         let charging = CpBrainFixture.state(.inLine(place: nil, state: "CHARGING", stations: 4, offer: nil, auto: false),
                                             charging: CpCharging(sessionId: 9, powerKw: 6.6, energyKwh: 7.4, minutes: 65,
                                                                  canStop: true, miles: 24, vehicle: "Model Y",
                                                                  charger: "MG-29 P3"))
         let session = try #require(cpLiveContent(charging, portNote: CpPortNote("Charging · 6.6 kW", slowed: false)))
         #expect(!session.isTimed, "no time bar while charging")
-        #expect(cpLiveIslandShowsPortNote(session), "with room, the line shows")
+        #expect(cpLiveIslandShowsDetail(session), "with room, the line shows")
         var plain = offer
         plain.portNote = nil
-        #expect(!cpLiveIslandShowsPortNote(plain))
+        #expect(!cpLiveIslandShowsDetail(plain))
     }
 
     @Test func aBrainBeforeTheSpeedLineDrawsNone() async throws {

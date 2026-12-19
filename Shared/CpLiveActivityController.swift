@@ -121,10 +121,14 @@ enum CpLiveActivityController {
 
     private static func readStore(now: Date) throws -> CpLiveRead {
         let snapshot = try CpSessionStore.repository().store.snapshot(now: now)
-        return CpLiveRead(state: try snapshot.viewState,
-                          origin: CpSessionStore.encodedActionOrigin(snapshot.renderedOrigin),
-                          accountName: try snapshot.displaySnapshot(now: now).accountName,
-                          checkedAt: snapshot.reading?.observedAt, updatedAt: nil)
+        let state = try snapshot.viewState
+        var read = CpLiveRead(state: state, origin: CpSessionStore.encodedActionOrigin(snapshot.renderedOrigin),
+                              accountName: try snapshot.displaySnapshot(now: now).accountName,
+                              checkedAt: snapshot.reading?.observedAt, updatedAt: nil)
+        // The charging line the brain sends, from the phone's own reading: with the power known,
+        // "Charging · 6.6 kW"; with none, nothing, so the activity says "Reading pending" (QA-62).
+        read.portNote = state.charging.flatMap { cpChargingPortNote(kw: $0.powerKw, moveBy: nil, slowed: false, otherPortInUse: false) }
+        return read
     }
 
     /// Brain mode just ended: the phone's own store holds only what it read before brain mode, so

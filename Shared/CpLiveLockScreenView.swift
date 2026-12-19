@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import AppIntents
 import HearthKit
 
@@ -19,6 +20,7 @@ struct CpLiveLockScreenView: View {
     private var fill: Color { Color(argb: tone.fillARGB) }
     private var surfaceInk: Color { Color(argb: BeaconSurfaceColors.inkARGB) }
     private var amber: Color { Color(argb: beaconLook(.default).heat) }
+    @Environment(\.dynamicTypeSize) private var dynamicType
 
     var body: some View {
         BeaconTwoPanel { rail } surface: { surface }
@@ -53,7 +55,7 @@ struct CpLiveLockScreenView: View {
                 .font(.system(size: Self.wordSize, weight: .heavy))
                 .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(PanelMetrics.railWordShrink)
             hero
-            if let unit = content.unitLine { strong(unit) }
+            if let unit = cpLiveUnitLine(content) { strong(unit) }
             if let by = content.railByLine { strong(by) }
             if note, let line = content.noteLine {
                 BeaconRailDetailLine(line: line, wrapLines: 1, ink: ink)
@@ -83,7 +85,8 @@ struct CpLiveLockScreenView: View {
                 } else {
                     Text("0:00")
                 }
-            } else if let hero = content.hero {
+            } else if let hero = cpLiveHero(content) {
+                // The place, the energy, or charging's "—" before the energy is known (QA-62).
                 Text(hero)
             }
         }
@@ -114,32 +117,64 @@ struct CpLiveLockScreenView: View {
             middle
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .padding(.vertical, 2)
-            if !content.keys.isEmpty { CpLiveKeyRow(content: content) }
+            // The keys are always whole (QA-61): they take their height first, and the middle steps
+            // down in the room left (`middle`).
+            if !content.keys.isEmpty {
+                CpLiveKeyRow(content: content).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+            }
         }
         .padding(.horizontal, PanelMetrics.bodyHorizontalPadding)
         .padding(.top, PanelMetrics.bodyTopPadding).padding(.bottom, PanelMetrics.bodyBottomPadding + 4)
     }
 
-    @ViewBuilder private var middle: some View {
+    /// The label, the level, the charger and the detail line, in the first of `cpLiveMiddleSteps`
+    /// that fits the room above the keys. The level's size and the detail line's layout are
+    /// measured here, once (`CpLiveMiddleFit`); only the few steps go to one `ViewThatFits`, as
+    /// literal children (the widget memory guard: no candidate fan-out, TestFlight 80).
+    private var middle: some View {
+        GeometryReader { proxy in
+            let fit = CpLiveMiddleFit(content: content, width: proxy.size.width, dynamicType: dynamicType)
+            let steps = fit.steps
+            ViewThatFits(in: .vertical) {
+                middleColumn(steps[0], fit: fit)
+                if steps.count > 1 { middleColumn(steps[1], fit: fit) }
+                if steps.count > 2 { middleColumn(steps[2], fit: fit) }
+                if steps.count > 3 { middleColumn(steps[3], fit: fit) }
+                if steps.count > 4 { middleColumn(steps[4], fit: fit) }
+                if steps.count > 5 { middleColumn(steps[5], fit: fit) }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
+        }
+    }
+
+    private func middleColumn(_ step: CpLiveMiddleStep, fit: CpLiveMiddleFit) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            label
+            if step.label { label }
             if let hero = content.bodyHero {
-                // The level is the body's hero: as large as the room above the keys allows.
-                ViewThatFits(in: .vertical) {
-                    ForEach(Self.heroSizes, id: \.self) { size in
-                        CpBeaconView.clockLine(hero, size: size).foregroundStyle(fill)
-                            .lineLimit(1).fixedSize()
+                let size = CGFloat(step.heroCap)
+                Group {
+                    if fit.heroShrinks(at: size) {
+                        // The smallest size only, and only when even it is too wide (a long charger
+                        // name with no level): it shrinks to the body, never past it.
+                        CpBeaconView.clockLine(hero, size: size).lineLimit(1).minimumScaleFactor(0.5)
+                    } else {
+                        CpBeaconView.clockLine(hero, size: size).lineLimit(1).fixedSize()
                     }
                 }
+                .foregroundStyle(fill)
                 .frame(maxHeight: .infinity, alignment: .leading)
             }
-            if let detail = content.bodyDetail {
+            if step.detail, let detail = content.bodyDetail {
                 Text(detail).font(HearthFont.callout.font.weight(.bold)).foregroundStyle(surfaceInk)
                     .lineLimit(1).minimumScaleFactor(0.85)
             }
-            // What the other port means for this charger's speed (brain 0.3.9).
-            if let note = content.portNote {
-                CpPortNoteLine(note: note, look: beaconLook(.default), lines: content.keys.isEmpty ? 2 : 1)
+            // What the other port means for this charger's speed (brain 0.3.9), the brain's
+            // "numbers unavailable", or "Reading pending" (QA-62); never under "Tap again" (QA-61).
+            // One whole line at its size or a little smaller, else two (`CpLiveMiddleFit.noteLayout`).
+            if step.note, let note = cpLiveDetailNote(content) {
+                CpPortNoteLine(note: note, look: beaconLook(.default), lines: fit.noteLayout.lines,
+                               shrink: fit.noteLayout.shrink)
+                    .fixedSize(horizontal: fit.noteLayout.lines == 1, vertical: fit.noteLayout.lines > 1)
                     .padding(.top, 1)
             }
         }
@@ -161,7 +196,8 @@ struct CpLiveLockScreenView: View {
     /// The rail's word and clock at the widget's headline sizes (`CpBeaconView`).
     private static let wordSize = PanelRailFit.choices[3].wordSize
     private static let clockSize: CGFloat = 24
-    private static let heroSizes: [CGFloat] = [52, 46, 40, 34, 28]
+    /// The detail line's smaller size, as its old shrink factor.
+    static let noteShrink: CGFloat = 0.85
 }
 
 /// The widget's "Checked" stamp (`BeaconFreshness`): when ChargePoint was last read, in small
@@ -183,7 +219,8 @@ struct CpLiveCheckedStamp: View {
                 }
             }
         }
-        .font(HearthFont.caption.font)
+        // The island's one line at a fixed size, as every island word is (QA-63); the card's with the text size.
+        .font(oneLine ? .system(size: 12) : HearthFont.caption.font)
         .lineLimit(1)
         // The card keeps its stamp whole; the island's one line shrinks to its region instead of
         // overflowing it (a fixed width ran "Checked 12:46 PM" past the island's corner).
@@ -241,6 +278,22 @@ struct CpLiveKeyRow: View {
     let content: CpLiveContent
     var style: CpLiveKeyStyle = .card
 
+    /// How many keys the row draws.
+    private var keyCount: Int {
+        if cpLiveWorkingLabel(content) != nil { return 1 }
+        if let failed = cpLiveFailedButtons(content) { return failed.buttons.count + (failureOnItsOwnLine ? 0 : 1) }
+        return step?.buttons.count ?? content.keys.count
+    }
+
+    /// The card's key labels grow with the text size up to xxLarge, then stop: past it, two or
+    /// three keys no longer fit the card whole. Four ("10 min" … "Cancel") are already at their
+    /// shrink limit at the default size, so they stay there (QA-63: never cut, never tiny).
+    private var largestKeyText: DynamicTypeSize { keyCount >= 4 ? .large : .xxLarge }
+
+    /// QA-63: on the card a failure's words ("Couldn't accept", "No answer") take the caption line
+    /// above Try again and Cancel instead of a third key, where they wrapped ("No / answer").
+    private var failureOnItsOwnLine: Bool { style == .card && cpLiveFailedButtons(content) != nil }
+
     private var step: (token: String, buttons: [CpPendingConfirmButton])? {
         guard let step = content.pendingStep, content.keys.contains(where: { $0.command == cpLiveStepKind(step) })
         else { return nil }
@@ -249,13 +302,19 @@ struct CpLiveKeyRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            // An early tap on the step: one caption line above its unchanged keys.
-            if step != nil, let caption = cpLiveStepCaption(content) {
-                Text(caption).font(.caption2.weight(.semibold)).lineLimit(1)
-                    .foregroundStyle(CpLiveIsland.orange)
-            }
-            keys
+            // An early tap on the step, or a failure on the card: one caption line above the keys.
+            if step != nil, let caption = cpLiveStepCaption(content) { captionLine(caption) }
+            if failureOnItsOwnLine, let failed = cpLiveFailedButtons(content) { captionLine(failed.title) }
+            if style == .card { keys.dynamicTypeSize(...largestKeyText) } else { keys }
         }
+    }
+
+    /// One line above the keys, in ChargePoint's orange: the island's at its fixed size, the card's
+    /// with the text size.
+    private func captionLine(_ text: String) -> some View {
+        Text(text).font(style == .island ? .system(size: 12, weight: .semibold) : .caption2.weight(.semibold))
+            .lineLimit(1).minimumScaleFactor(0.85)
+            .foregroundStyle(CpLiveIsland.orange)
     }
 
     private var keys: some View {
@@ -265,7 +324,7 @@ struct CpLiveKeyRow: View {
                 workingFace(working)
             } else if let failed = cpLiveFailedButtons(content) {
                 // Its run failed (`cpLiveFailedContent`): what didn't work, Try again and Cancel.
-                workingFace(failed.title, wraps: true)
+                if !failureOnItsOwnLine { workingFace(failed.title, wraps: true) }
                 ForEach(failed.buttons, id: \.title) { stepButton($0, token: failed.token) }
             } else if let step {
                 ForEach(step.buttons, id: \.title) { stepButton($0, token: step.token) }
@@ -284,7 +343,9 @@ struct CpLiveKeyRow: View {
             let running = cpLiveWorkingLabel(content) != nil
             BeaconPanelKey(title: word, style: .plain, wraps: wraps, spinner: running,
                            ring: running ? content.stepUntil.map { cpConfirmLoadingRing(until: $0) } : nil)
-        case .island: CpLiveIslandKey(title: word, main: false)
+        case .island:
+            // A failure's words keep their width; Try again and Cancel share the rest (QA-63).
+            CpLiveIslandKey(title: word, main: false).fixedSize(horizontal: wraps, vertical: false)
         }
     }
 
@@ -328,5 +389,61 @@ struct CpLiveKeyRow: View {
         } else {
             Button(intent: CpLiveConfirmCancelIntent(token: token)) { stepFace(button) }.buttonStyle(.plain)
         }
+    }
+}
+
+/// The Lock Screen middle's sizes, measured once per layout rather than offered as candidates:
+/// the widest level that fits the body (`cpLiveWidestHero`), its steps (`cpLiveMiddleSteps`), and
+/// whether the detail line fits one line whole, a little smaller, or takes two.
+struct CpLiveMiddleFit {
+    let steps: [CpLiveMiddleStep]
+    let noteLayout: (lines: Int, shrink: CGFloat)
+    private let widestFits: Bool
+
+    init(content: CpLiveContent, width: CGFloat, dynamicType: DynamicTypeSize) {
+        let hero = content.bodyHero ?? ""
+        let fits = { (size: Double) in Self.heroWidth(hero, size: CGFloat(size)) <= width }
+        let widest = cpLiveWidestHero(fits: fits)
+        steps = cpLiveMiddleSteps(content, widest: widest)
+        widestFits = fits(widest)
+        noteLayout = Self.noteLayout(cpLiveDetailNote(content), width: width, dynamicType: dynamicType)
+    }
+
+    /// Only the smallest size shrinks, and only when it is too wide itself.
+    func heroShrinks(at size: CGFloat) -> Bool { !widestFits && Double(size) <= cpLiveWidestHero(fits: { _ in false }) }
+
+    /// `CpBeaconView.clockLine`'s width: heavy monospaced digits, a time's "AM" smaller.
+    static func heroWidth(_ value: String, size: CGFloat) -> CGFloat {
+        let font = UIFont.monospacedDigitSystemFont(ofSize: size, weight: .heavy)
+        for suffix in [" AM", " PM"] where value.hasSuffix(suffix) {
+            let digits = String(value.dropLast(suffix.count))
+            let small = UIFont.systemFont(ofSize: size * 0.42, weight: .heavy)
+            return width(digits, font) + width(" " + suffix.dropFirst(), small)
+        }
+        return width(value, font)
+    }
+
+    private static func width(_ text: String, _ font: UIFont) -> CGFloat {
+        (text as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + 1
+    }
+
+    /// The share of a line's width words fill when they wrap; and the most lines the detail line takes.
+    private static let wrapUse: CGFloat = 0.85
+    private static let mostNoteLines = 3
+
+    /// `CpPortNoteLine`'s bolt, its gap and its text, at the card's footnote size.
+    private static func noteLayout(_ note: CpPortNote?, width: CGFloat, dynamicType: DynamicTypeSize) -> (lines: Int, shrink: CGFloat) {
+        guard let note else { return (1, 1) }
+        let look = beaconLook(.default)
+        let measurer = PanelTextMeasurer(textScale: look.textScale, dynamicType: dynamicType)
+        let icon = HearthFont.caption.pointSize(scale: look.textScale) + 4
+        let text = measurer.width(note.text, token: .footnote, weight: .semibold)
+        if icon + text <= width { return (1, 1) }
+        let shrink = CpLiveLockScreenView.noteShrink
+        if icon * shrink + text * shrink <= width { return (1, shrink) }
+        // As many lines as its words take (a margin for where they break), up to three: the
+        // brain's "Charging numbers unavailable from ChargePoint · move by …" at the largest text.
+        let room = max(1, (width - icon * shrink) * Self.wrapUse)
+        return (min(Self.mostNoteLines, Int((text * shrink / room).rounded(.up))), shrink)
     }
 }
