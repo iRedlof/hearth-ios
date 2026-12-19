@@ -643,6 +643,8 @@ struct CpEntry: TimelineEntry {
     /// What ran out at `date`, from the state the card is drawn from (`cpElapsedKind`, F-89 item 9):
     /// the view's elapsed body, never chosen by the words on the card.
     var elapsed: CpElapsedKind? = nil
+    /// The command running at `date`, from its state (`cpRunningCommand`, QA-73): its key alone.
+    var running: String? = nil
 }
 
 struct CpProvider: TimelineProvider {
@@ -652,7 +654,8 @@ struct CpProvider: TimelineProvider {
         nonisolated(unsafe) let completion = completion
         Task {
             let snap = await CpProvider.fetch(advanceAuto: false)
-            completion(CpEntry(date: .now, snap: snap, elapsed: CpProvider.elapsedKind(at: .now)))
+            completion(CpEntry(date: .now, snap: snap, elapsed: CpProvider.elapsedKind(at: .now),
+                               running: CpProvider.runningCommand(at: .now)))
         }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<CpEntry>) -> Void) {
@@ -666,7 +669,8 @@ struct CpProvider: TimelineProvider {
                 return
             }
             let (snap, unread) = await CpProvider.fetchReporting()
-            let entries = [CpEntry(date: .now, snap: snap, elapsed: CpProvider.elapsedKind(at: .now))] + CpProvider.laterEntries()
+            let entries = [CpEntry(date: .now, snap: snap, elapsed: CpProvider.elapsedKind(at: .now),
+                                   running: CpProvider.runningCommand(at: .now))] + CpProvider.laterEntries()
             // A card that could not be read is read again soon, not at the idle pace (QA-09).
             let reload = unread
                 ? CpBrainModeResolve.reloadAfterFailure(now: .now, scope: CpBrainModeCache.signedInScope,
@@ -689,6 +693,14 @@ struct CpProvider: TimelineProvider {
         if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return nil }
         #endif
         return CpCardSource.elapsedKind(now: date)
+    }
+
+    /// The command running on the card at `date` (`cpRunningCommand`), from its state (QA-73).
+    static func runningCommand(at date: Date) -> String? {
+        #if DEBUG
+        if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return nil }
+        #endif
+        return CpCardSource.runningCommand(now: date)
     }
 
     /// The state the card was drawn from, for its diagnostics' state kind: the brain's last answer
@@ -731,12 +743,14 @@ struct CpProvider: TimelineProvider {
         let phase = CpPendingConfirmStore.phase(step, now: now)
         guard phase != nil else {
             return (Timeline(entries: [CpEntry(date: now, snap: card, confirm: step),
-                                       CpEntry(date: step.expiresAt, snap: card, elapsed: elapsedKind(at: step.expiresAt))],
+                                       CpEntry(date: step.expiresAt, snap: card, elapsed: elapsedKind(at: step.expiresAt),
+                                               running: runningCommand(at: step.expiresAt))],
                              policy: .after(step.expiresAt)), step.expiresAt)
         }
         // Loading, then (if nothing settles it) the timeout on the step, then the card.
         let later = cpConfirmSendRedrawDates(step, phase: phase, now: now).map { date in
-            date >= step.expiresAt ? CpEntry(date: date, snap: card, elapsed: elapsedKind(at: date))
+            date >= step.expiresAt ? CpEntry(date: date, snap: card, elapsed: elapsedKind(at: date),
+                                             running: runningCommand(at: date))
                 : CpEntry(date: date, snap: card, confirm: step, confirmPhase: CpPendingConfirmStore.phase(step, now: date))
         }
         let reload = cpConfirmSendReloadBy(step, phase: phase, now: now) ?? step.expiresAt
@@ -757,8 +771,10 @@ struct CpProvider: TimelineProvider {
         do {
             let stored = try CpSessionStore.repository().store.snapshot(now: now)
             let state = try? stored.viewState
+            let running = cpRunningCommand(stored.operation)
             return try laterDates(stored, after: now).map {
-                CpEntry(date: $0, snap: try stored.displaySnapshot(now: $0), elapsed: cpElapsedKind(state, now: $0))
+                CpEntry(date: $0, snap: try stored.displaySnapshot(now: $0), elapsed: cpElapsedKind(state, now: $0),
+                        running: running)
             }
         } catch {
             return []   // no stored state: the entry for now already says so
@@ -776,7 +792,7 @@ struct CpProvider: TimelineProvider {
         let dates = Set((feedback?.redrawDates(after: now) ?? []) + CpBrainCard.elapsedDates(record, after: now)).sorted()
         return dates.map {
             CpEntry(date: $0, snap: CpBrainCard.actionable(record, feedback: feedback, now: $0),
-                    elapsed: CpBrainCard.elapsedKind(record, now: $0))
+                    elapsed: CpBrainCard.elapsedKind(record, now: $0), running: feedback?.runningCommand(now: $0))
         }
     }
 
@@ -828,7 +844,7 @@ struct ChargePointWidget: Widget {
                 ParityWidgetContent(prefix: "chargepoint") {
                     if entry.isPlaceholder { BeaconPlaceholderSkeleton(tone: entry.snap.tone) }
                     else if let step = entry.confirm { CpConfirmStepView(step: step, phase: entry.confirmPhase, now: entry.date) }
-                    else { CpBeaconView(entry.snap, drawnFor: entry.date, elapsed: entry.elapsed) }
+                    else { CpBeaconView(entry.snap, drawnFor: entry.date, elapsed: entry.elapsed, runningCommand: entry.running) }
                 }
             }
             // The site, the account and the rail open the ChargePoint details sheet (Android).

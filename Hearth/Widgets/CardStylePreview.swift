@@ -108,7 +108,8 @@ struct CardStylePreviewCard: View {
         case .thermostat: thermostatWidget
         // The person's own card says what ran out, from its state, as the widget does.
         case .chargePoint: CpBeaconView(data?.chargePoint ?? .sample,
-                                        elapsed: data?.chargePoint == nil ? nil : CpCardSource.elapsedKind())
+                                        elapsed: data?.chargePoint == nil ? nil : CpCardSource.elapsedKind(),
+                                        runningCommand: data?.chargePoint == nil ? nil : CpCardSource.runningCommand())
         case .battery: BatteriesPanelView(data?.battery ?? .sample)
         case .activity: ActivityPanelView(data?.activity ?? .sample)
         case .lights: LightsPanelView(data?.lights ?? .sample, hidden: data?.hiddenLights ?? [])

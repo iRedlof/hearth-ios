@@ -231,7 +231,9 @@ struct ParityWidgetSelection: Sendable {
 
     // MARK: ChargePoint
     private static func chargePoint() -> [(String, AnyView)] {
-        chargePointCards(now: Date()).map { ("chargepoint-\($0.id)", AnyView(CpBeaconView($0.card, elapsed: $0.elapsed))) }
+        chargePointCards(now: Date()).map {
+            ("chargepoint-\($0.id)", AnyView(CpBeaconView($0.card, elapsed: $0.elapsed, runningCommand: $0.running)))
+        }
     }
 
     /// The ChargePoint widget's fixture cards, with what ran out on each (from its state, as the
@@ -285,7 +287,7 @@ struct ParityWidgetSelection: Sendable {
             let operation = id == "working_accept" ? CpOperation(command: "accept", startedAt: now)
                 : id == "failed_accept" ? CpOperation(command: "accept", startedAt: now, error: "Offer expired") : nil
             return CpParityCard(id: id, card: cpApplyingOperation(snapshot, operation, now: now),
-                                elapsed: cpElapsedKind(state, now: now))
+                                elapsed: cpElapsedKind(state, now: now), running: cpRunningCommand(operation, now: now))
         }
         // The live widget's overlays and brain-mode cards, drawn through the widget's own functions.
         return catalog + CpParityLiveStates.cards(now: now)
@@ -297,6 +299,8 @@ struct CpParityCard {
     let id: String
     let card: CpSnapshot
     let elapsed: CpElapsedKind?
+    /// The command running on it, from the state that draws it (`cpRunningCommand`).
+    var running: String? = nil
 }
 
 /// The ChargePoint fixture's data, the same as the Android app's debug fixtures

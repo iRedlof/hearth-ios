@@ -63,7 +63,11 @@ import HearthKit
             ("brain_no_location", brain(noLocation, now: now)),
             ("brain_unreachable", unreachable(offer, now: now)),
         ]
-        return cards.map { CpParityCard(id: $0.0, card: $0.1, elapsed: cpElapsedKind(expired[$0.0], now: now)) }
+        // The commands running on these cards, from the operations that draw them.
+        let running = ["live_working_accept": cpRunningCommand(action: .accept, stage: .admitted)]
+        return cards.map {
+            CpParityCard(id: $0.0, card: $0.1, elapsed: cpElapsedKind(expired[$0.0], now: now), running: running[$0.0] ?? nil)
+        }
     }
 
     private static func state(_ status: String?, snoozes: Int?, now: Date, until: TimeInterval = 1690,

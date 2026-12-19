@@ -244,13 +244,13 @@ struct CpBodyFit {
                          wrap: CpLineMeasure(width: room, measurer: measurer).wrap(.callout, weight: .bold))
     }
 
-    /// The keys the row draws: all of them, or while a command runs only its own key (the one
-    /// showing progress copy, as the view dims the rest), the Live Activity's way. All of them
-    /// when none shows progress.
-    static func rowKeys(_ snap: CpSnapshot) -> [CpKey] {
-        guard snap.working else { return snap.keys }
-        let running = snap.keys.filter { $0.label.hasSuffix("…") }
-        return running.isEmpty ? snap.keys : running
+    /// The keys the row draws: all of them, or while a command runs (`running`, from the state
+    /// that draws it) only its own key, the Live Activity's way (QA-73). All of them when the
+    /// running command has no key on the card.
+    static func rowKeys(_ snap: CpSnapshot, running: String?) -> [CpKey] {
+        guard let running else { return snap.keys }
+        let own = snap.keys.filter { $0.command == running }
+        return own.isEmpty ? snap.keys : own
     }
 
     /// A label's room in a row of `count` keys that fill the row equally.

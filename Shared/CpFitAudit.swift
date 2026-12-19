@@ -252,19 +252,23 @@ struct CpFitAuditScreen: View {
         func with(_ id: String, _ change: (inout CpSnapshot) -> Void) -> CpParityCard? {
             guard var card = cards[id] else { return nil }
             change(&card)
-            return CpParityCard(id: "audit-\(id)", card: card, elapsed: nil)
+            return CpParityCard(id: "audit-\(id)", card: card, elapsed: nil, running: nil)
         }
         let notes = [("offer", CpPortNote("Other port in use · about 3.3 kW", slowed: false)),
                      ("held", CpPortNote("Charging slowed to 3.3 kW · other port in use", slowed: true)),
                      ("charging", CpPortNote("Charging numbers unavailable from ChargePoint · move by 10:12 AM", slowed: false))]
         let noted = notes.compactMap { id, note in with(id) { $0.portNote = note } }
-        return noted + [with("available") { $0.floors = [] }].compactMap { $0 }
+        // Progress copy with nothing running: both keys stay (the row is chosen by state, never "…").
+        let copyOnly = with("offer") { card in
+            card.keys = card.keys.map { $0.command == "accept" ? CpKey(command: "accept", label: "Accept…") : $0 }
+        }.map { CpParityCard(id: "audit-copy-not-state", card: $0.card, elapsed: nil, running: nil) }
+        return noted + [with("available") { $0.floors = [] }, copyOnly].compactMap { $0 }
     }
 
     /// The keys a card's row measures: its own keys (while a command runs, its own key alone),
     /// else its primary key and, beside it, Join + Auto or "Open app".
-    static func measuredKeys(_ card: CpSnapshot) -> Int {
-        guard card.keys.isEmpty else { return CpBodyFit.rowKeys(card).count }
+    static func measuredKeys(_ card: CpSnapshot, running: String?) -> Int {
+        guard card.keys.isEmpty else { return CpBodyFit.rowKeys(card, running: running).count }
         return card.offersJoinWithAuto || card.showOpen ? 2 : 1
     }
 
@@ -277,13 +281,14 @@ struct CpFitAuditScreen: View {
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for fixture in fixtures {
-            keysPerGrid += measuredKeys(fixture.card)
+            keysPerGrid += measuredKeys(fixture.card, running: fixture.running)
             for size in sizes {
                 for textSize in CardTextSize.allCases {
                     for type in dynamicTypes {
                         let probe = CpLayoutProbe(context: "\(fixture.id) \(Int(size.width)) \(textSize.rawValue) \(type)")
                         let style = CardStyle(background: .status, textSize: textSize, smallPrint: true)
-                        let card = CpBeaconView(fixture.card, drawnFor: now, elapsed: fixture.elapsed)
+                        let card = CpBeaconView(fixture.card, drawnFor: now, elapsed: fixture.elapsed,
+                                                runningCommand: fixture.running)
                             .cardStyle(style)
                             .environment(\.panelSize, .medium)
                             .environment(\.dynamicTypeSize, type)
@@ -297,10 +302,10 @@ struct CpFitAuditScreen: View {
                         let drawn = probe.kindCounts()
                         kinds.merge(drawn, uniquingKeysWith: +)
                         // Every layout draws its header once and each of its measured keys once.
-                        if drawn["header"] != 1 || drawn["key"] != measuredKeys(fixture.card) {
+                        if drawn["header"] != 1 || drawn["key"] != measuredKeys(fixture.card, running: fixture.running) {
                             layoutMismatches += 1
                             flags.append(("structure", "\(probe.context) [structure] header \(drawn["header"] ?? 0) "
-                                          + "keys \(drawn["key"] ?? 0) of \(measuredKeys(fixture.card))"))
+                                          + "keys \(drawn["key"] ?? 0) of \(measuredKeys(fixture.card, running: fixture.running))"))
                         }
                         // The first few flagged layouts as pictures, for whoever reads the flags.
                         if !seen.flags.isEmpty, pictures < Self.mostPictures, let png = image?.pngData() {

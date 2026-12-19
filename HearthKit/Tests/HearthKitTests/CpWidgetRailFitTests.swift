@@ -355,3 +355,64 @@ final class CpWidgetRailFitTests: XCTestCase {
         XCTAssertEqual(CpBrainCard.elapsedKind(brainRecord(state("ACCEPT_PENDING", untilIn: 60)), now: until), .offer)
     }
 }
+
+/// QA-73 (#265): the working key is named by the state that draws it (the phone's operation, the
+/// brain command's phase), never by its "…" copy.
+final class CpRunningCommandTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private var card: CpSnapshot {
+        var card = CpSnapshot.sample
+        card.keys = [CpKey(command: "accept", label: "Accept"), CpKey(command: "snooze", label: "Snooze")]
+        return card
+    }
+
+    /// Whatever the state, a running command means the card is working and that key alone shows it.
+    private func assertAgrees(_ drawn: CpSnapshot, running: String?, _ message: String) {
+        XCTAssertEqual(drawn.working, running != nil, message)
+        if let running {
+            XCTAssertNotEqual(drawn.keys.first { $0.command == running }?.label,
+                              card.keys.first { $0.command == running }?.label, message)
+        }
+    }
+
+    func testThePhonesOperationNamesItsRunningKey() {
+        for (age, error) in [(10.0, nil), (130.0, nil), (10.0, "Offer expired")] as [(TimeInterval, String?)] {
+            let operation = CpOperation(command: "accept", startedAt: now, error: error)
+            let later = now.addingTimeInterval(age)
+            let running = cpRunningCommand(operation, now: later)
+            assertAgrees(cpApplyingOperation(card, operation, now: later), running: running, "age \(age) error \(error ?? "-")")
+        }
+        XCTAssertEqual(cpRunningCommand(CpOperation(command: "accept", startedAt: now), now: now.addingTimeInterval(10)), "accept")
+        XCTAssertNil(cpRunningCommand(nil as CpOperation?, now: now))
+    }
+
+    func testThePhonesOwnedOperationNamesItsRunningKey() {
+        for stage in [CpOperationStage.claimed, .preflighted, .admitted, .uncertain] {
+            let running = cpRunningCommand(action: .accept, stage: stage)
+            assertAgrees(cpOwnedOperationDisplay(card, action: .accept, stage: stage), running: running, "\(stage)")
+        }
+        XCTAssertEqual(cpRunningCommand(action: .snooze, stage: .admitted), "snooze")
+        XCTAssertNil(cpRunningCommand(action: .accept, stage: .uncertain))
+    }
+
+    func testTheBrainsCommandNamesItsRunningKey() {
+        let cases: [(endedAt: Date?, failure: String?, done: Bool, after: TimeInterval)] = [
+            (nil, nil, false, 1), (nil, nil, false, CpBrainCommandFeedback.pendingFor + 1),
+            (now, "Didn't", false, 1), (now, nil, true, 1),
+        ]
+        for item in cases {
+            let feedback = CpBrainCommandFeedback(scope: "scope", command: "accept", requestId: "r", startedAt: now,
+                                                  endedAt: item.endedAt, failure: item.failure, done: item.done)
+            let later = now.addingTimeInterval(item.after)
+            assertAgrees(feedback.applied(to: card, now: later), running: feedback.runningCommand(now: later),
+                         "after \(item.after) failure \(item.failure ?? "-") done \(item.done)")
+        }
+        let running = CpBrainCommandFeedback(scope: "scope", command: "accept", requestId: "r", startedAt: now,
+                                             endedAt: nil, failure: nil, done: false)
+        XCTAssertEqual(running.runningCommand(now: now.addingTimeInterval(1)), "accept")
+        var still = running
+        still.stillWorkingSince = now
+        XCTAssertEqual(still.runningCommand(now: now.addingTimeInterval(60)), "accept")
+        assertAgrees(still.applied(to: card, now: now.addingTimeInterval(60)), running: "accept", "still working")
+    }
+}

@@ -15,10 +15,14 @@ public struct CpBeaconView: View {
     /// What ran out, from ChargePoint's own state (`cpElapsedKind`, carried by the widget's
     /// timeline entry): the body says so and the rail keeps only the state word over "—" (F-89).
     private let elapsed: CpElapsedKind?
+    /// The command whose key is running (`cpRunningCommand`, from the phone's operation or the
+    /// brain command's phase, carried by the widget's timeline entry): its key alone takes the row
+    /// and the others never dim by their words (QA-73).
+    private let runningCommand: String?
     @Environment(\.cardStyle) private var cardStyle
     @Environment(\.dynamicTypeSize) private var dynamicType
-    public init(_ snap: CpSnapshot, drawnFor: Date? = nil, elapsed: CpElapsedKind? = nil) {
-        self.snap = snap; self.drawnFor = drawnFor; self.elapsed = elapsed
+    public init(_ snap: CpSnapshot, drawnFor: Date? = nil, elapsed: CpElapsedKind? = nil, runningCommand: String? = nil) {
+        self.snap = snap; self.drawnFor = drawnFor; self.elapsed = elapsed; self.runningCommand = runningCommand
     }
 
     /// The Card style paints the body; the rail keeps ChargePoint's orange and its own ink.
@@ -675,7 +679,7 @@ public struct CpBeaconView: View {
         HStack(spacing: PanelMetrics.keySpacing) {
             // While a command runs, its key alone takes the row (the Live Activity's way, QA-73), so
             // its progress copy ("Accepting…") has the whole row and is never drawn under its floor.
-            let keys = CpBodyFit.rowKeys(snap)
+            let keys = CpBodyFit.rowKeys(snap, running: runningCommand)
             ForEach(keys, id: \.command) { key in
                 let route = cpKeyRoute(key.command, in: snap, origin: hasKeyOrigin ? keyOrigin : "")
                 // One size down, then Android's short form ("Charge"); a working label stays whole
@@ -683,7 +687,8 @@ public struct CpBeaconView: View {
                 let label = fit.key(command: key.command, label: key.label, working: snap.working, of: keys.count)
                 routed(route) {
                     BeaconPanelKey(title: key.label, style: .tone(snap.tone), wraps: label.lines > 1, measured: label)
-                        .opacity(route == .off && !key.label.hasSuffix("…") ? PanelMetrics.keyPendingOpacity : 1)
+                        // The running key at full strength; a key that can't take a tap dims.
+                        .opacity(route == .off && key.command != runningCommand ? PanelMetrics.keyPendingOpacity : 1)
                 }
             }
         }

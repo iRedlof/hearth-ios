@@ -78,8 +78,9 @@ final class CpFitAuditTests: XCTestCase {
     private static let widths = 3
     private static let cardTextSizes = 3
     private static let dynamicTypeSizes = 4
-    /// The catalog only grows: 53 ChargePoint fixtures and the audit's own 4 cards (2026-12-19).
-    private static let leastFixtures = 57
+    /// The catalog only grows: 53 ChargePoint fixtures and the audit's own 5 cards (2026-12-19),
+    /// one of them progress copy with nothing running, whose keys must all stay (the structure check).
+    private static let leastFixtures = 58
 
     private static func field(_ report: String, _ key: String) -> String? {
         report.split(separator: " ").first { $0.hasPrefix(key + "=") }.map { String($0.dropFirst(key.count + 1)) }

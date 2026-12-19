@@ -15,7 +15,7 @@ struct CpOwnedNativeHost: View {
                     Text("ChargePoint owned intents").font(.title2.bold())
                     Text(model.caseName).font(.headline).accessibilityIdentifier("cp.native.case")
                     Text("In-process intents · 364 × 170 pt reference").font(.subheadline).foregroundStyle(.secondary)
-                    CpBeaconView(model.display, elapsed: model.elapsed)
+                    CpBeaconView(model.display, elapsed: model.elapsed, runningCommand: model.runningCommand)
                         .widgetContainer(size: CGSize(width: 364, height: 170))
                         .allowsHitTesting(false)
                         .frame(maxWidth: .infinity)
@@ -50,6 +50,8 @@ struct CpOwnedNativeHost: View {
     @Published var display = CpSessionStore.unavailableSnapshot
     /// What ran out on the card, from its state (`cpElapsedKind`), as the widget's entry carries it.
     @Published var elapsed: CpElapsedKind?
+    /// The command running on the card, from the store's operation (`cpRunningCommand`).
+    @Published var runningCommand: String?
     @Published var summary = "Ready"
     @Published var running = false
     @Published var finished = false
@@ -213,6 +215,7 @@ struct CpOwnedNativeHost: View {
             let after = try store.snapshot(); snapshot("after", after)
             display = try after.displaySnapshot()
             elapsed = cpElapsedKind(try after.viewState, now: Date())
+            runningCommand = cpRunningCommand(after.operation)
             check("Store remains a private temporary UUID directory", directory.deletingLastPathComponent().resolvingSymlinksInPath() == FileManager.default.temporaryDirectory.resolvingSymlinksInPath())
             passed = checks.allSatisfy { $0["passed"] as? Bool == true }
             summary = "\(checks.filter { $0["passed"] as? Bool == true }.count)/\(checks.count) checks · \(ledger.mutations) mutations · \(ledger.count("permission")) permission requests"
