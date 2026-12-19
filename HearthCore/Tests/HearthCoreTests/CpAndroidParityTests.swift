@@ -78,6 +78,35 @@ final class CpAndroidParityTests: XCTestCase {
         }
     }
 
+    /// QA-65 (stage 28): Android clears the body only for the TIMED queue states (`timedQueue`:
+    /// ACCEPT_PENDING, held, PASS; ChargePointBeaconModel.kt:53-54). Every other state with a time
+    /// keeps its body when the time passes: an overdue card keeps "Move your car", its charger and
+    /// "Move by …". Each phase, before and after its time.
+    func testOnlyTheTimedQueueStatesClearWhenTheirTimePasses() {
+        let timed: Set = ["ACCEPT_PENDING", "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN", "PASS"]
+        for phase in ["ACCEPT_PENDING", "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN", "PASS",
+                      "CHARGING_FAULT", "DIB_PLUG_OUT", "PENDING_PLUG_OUT", "OVER_STAYED"] {
+            for untilFromNow in [300.0, -60.0] {
+                let state = offerState(phase, untilFromNow: untilFromNow)
+                let drawn = cpSnapshot(state, email: "driver@example.invalid", checkedAt: "9:41 AM", now: now)
+                let display = overlays(state)
+                let label = "\(phase) \(untilFromNow > 0 ? "before" : "after") its time"
+                if timed.contains(phase), untilFromNow < 0 {
+                    XCTAssertEqual(display.bigAnswer, "—", label)
+                    XCTAssertEqual(display.sub, cpTimeElapsedLine, label)
+                } else {
+                    XCTAssertEqual(display.bigAnswer, drawn.bigAnswer, label)
+                    XCTAssertEqual(display.unit, drawn.unit, label)
+                    XCTAssertEqual(display.sub, drawn.sub, label)
+                    XCTAssertEqual(display.deadline, drawn.deadline, label)
+                    XCTAssertEqual(display.keys, drawn.keys, label)
+                    XCTAssertEqual(display.railHeadline, drawn.railHeadline, label)
+                    XCTAssertNotEqual(display.sub, cpTimeElapsedLine, label)
+                }
+            }
+        }
+    }
+
     // MARK: A1 — a failed check on a timed rail
 
     func testAFailedCheckOnAnOfferKeepsItsKeysAndWrapsItsReason() {

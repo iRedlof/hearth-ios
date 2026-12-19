@@ -77,10 +77,11 @@ public func cpApplyReadingOverlays(_ drawn: CpSnapshot, reading: CpStoredReading
         display.statusDescription = failure.presentation.statusDescription
     }
     if providerActionable != nil, reading?.provider.charging == nil,
-       case .inLine(_, let phase, _, let offer?, _) = reading?.provider.waitlist,
+       case .inLine(_, let phase, _, let offer?, _) = reading?.provider.waitlist, cpTimedQueue.contains(phase),
        offer.untilMs > 0, Double(offer.untilMs) <= now.timeIntervalSince1970 * 1_000 {
         // Android's elapsed card (`cpBeaconView`, unavailableTime): the body clears, and the way on
-        // is ChargePoint's app or leaving the line. Its Auto pill does not look at the clock.
+        // is ChargePoint's app or leaving the line. Its Auto pill does not look at the clock. Only
+        // the timed queue states (QA-65): an overdue card keeps its move body.
         display.deadline = nil; display.goTo = nil; display.keys = cpElapsedKeys
         display.bigAnswer = "—"; display.unit = ""
         display.railNotes = []; display.sub = cpTimeElapsedLine
@@ -93,6 +94,11 @@ public func cpApplyReadingOverlays(_ drawn: CpSnapshot, reading: CpStoredReading
     // records it (Android's "ChargePoint changed — refresh to check").
     return display
 }
+
+/// The timed queue states whose body clears once their time passes (Android's `timedQueue`,
+/// ChargePointBeaconModel.kt: ACCEPT_PENDING, held, PASS). Every other state keeps its body (QA-65:
+/// PENDING_PLUG_OUT and OVER_STAYED keep "Move by …"; CHARGING_FAULT and DIB_PLUG_OUT their question).
+let cpTimedQueue: Set<String> = CP_HELD.union(["ACCEPT_PENDING", "PASS"])
 
 /// The rail's line once an offer's, hold's or snooze's deadline has passed (Android).
 let cpTimeElapsedLine = "Time elapsed"
