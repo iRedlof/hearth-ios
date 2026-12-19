@@ -193,9 +193,8 @@ public enum CpBrainCard {
     /// nothing to act on. A failed read's last card keeps its keys: the brain refuses anything stale.
     public static func actionable(_ read: CpBrainReadResult, scope: String, feedback: CpBrainCommandFeedback?,
                                   now: Date) -> CpSnapshot {
-        guard let state = read.state, read.display.isBrainCard else { return read.display }
-        // An elapsed offer, hold or snooze says what ran out (F-86).
-        var display = cpApplyElapsedBody(read.display, state: state, now: now)
+        guard read.state != nil, read.display.isBrainCard else { return read.display }
+        var display = cpElapsedKeysApplied(read.display, kind: cpElapsedKind(read.state, now: now))
         display.brainOrigin = CpBrainKeyOrigin(scope: scope, target: read.target, canStop: read.canStop,
                                                stopTarget: read.stopTarget).encoded
         return feedback?.applied(to: display, now: now) ?? display
@@ -205,8 +204,8 @@ public enum CpBrainCard {
     /// widget entry drawn without reading the brain again (the card a confirm step reverts to).
     public static func actionable(_ record: CpBrainViewRecord, feedback: CpBrainCommandFeedback?,
                                   now: Date) -> CpSnapshot {
-        guard let state = record.state, record.display.isBrainCard else { return record.display }
-        var display = cpApplyElapsedBody(record.display, state: state, now: now)
+        guard record.state != nil, record.display.isBrainCard else { return record.display }
+        var display = cpElapsedKeysApplied(record.display, kind: elapsedKind(record, now: now))
         display.brainOrigin = CpBrainKeyOrigin(scope: record.scope, target: record.target,
                                                canStop: record.canStop ?? false,
                                                stopTarget: record.stopTarget).encoded

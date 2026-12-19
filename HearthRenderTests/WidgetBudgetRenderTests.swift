@@ -15,11 +15,20 @@ final class WidgetBudgetRenderTests: XCTestCase {
     /// limit sits above that noise; the candidate fan-out this guards against cost ~100 MB.
     private static func peakDeltaLimitMB(_ id: String) -> Double {
         if id.hasPrefix("cp-live") { return 15 }
-        // The ChargePoint medium widget: on main and with QA-65 alike 6.4–16.1 MB run to run
-        // (2026-12-19, five runs each, same fixtures); the fan-out this guards against cost ~100 MB.
-        if id.hasPrefix("chargepoint") { return 20 }
+        if let main = mainMedianMB[id] { return main * mainMargin }
         return id.hasPrefix("activity") ? 7 : 10
     }
+
+    /// The ChargePoint medium widget (F-89 item 7): judged by the median of `medianRuns` runs, not
+    /// one, against main's own median (five runs, same fixtures, Simulator, Debug) × `mainMargin`.
+    /// One run alone spreads 2–16 MB on main and on this branch alike. Main 540aa2b, 2026-12-19,
+    /// six runs each: failed Accept 6.6–10.6 MB, expired 9.5–12.3 MB.
+    private static let mainMedianMB: [String: Double] = [
+        "chargepoint-failed_accept": 10.0,
+        "chargepoint-expired": 10.1,
+    ]
+    private static let mainMargin = 1.3
+    private static let medianRuns = 3
 
     private static let cases: [(String, String)] = [
         ("lights-many41", "medium"), ("lights-many41", "large"),
@@ -47,26 +56,42 @@ final class WidgetBudgetRenderTests: XCTestCase {
 
     func testWidgetLayoutsStayUnderTheirMemoryBudget() throws {
         var report: [String] = []
-        for (id, size) in Self.cases {
-            let app = XCUIApplication()
-            app.launchArguments = ["-parityBudget", id, size]
-            app.launch()
-            let label = app.staticTexts["parity-budget"]
-            XCTAssertTrue(label.waitForExistence(timeout: 20), "\(id) \(size): no budget report")
-            let done = NSPredicate(format: "label BEGINSWITH 'id='")
-            let reported = expectation(for: done, evaluatedWith: label)
-            wait(for: [reported], timeout: 20)
-            let text = label.label
-            report.append("\(size) \(text)")
-            let delta = Self.value(text, key: "peakDeltaMB") ?? .infinity
-            XCTAssertLessThan(delta, Self.peakDeltaLimitMB(id), "\(id) \(size): \(text)")
-            app.terminate()
+        // `TEST_RUNNER_BUDGET_ONLY=<prefix>`: only those fixtures (a median run of one widget).
+        let only = ProcessInfo.processInfo.environment["BUDGET_ONLY"]
+        for (id, size) in Self.cases where only.map({ id.hasPrefix($0) }) ?? true {
+            let runs = Self.mainMedianMB[id] == nil ? 1 : Self.medianRuns
+            var deltas: [Double] = []
+            for _ in 0..<runs {
+                let text = measure(id, size: size)
+                report.append("\(size) \(text)")
+                NSLog("[WidgetBudget] %@ %@", size, text)
+                deltas.append(Self.value(text, key: "peakDeltaMB") ?? .infinity)
+            }
+            let median = deltas.sorted()[deltas.count / 2]
+            if runs > 1 {
+                report.append("\(size) id=\(id) medianMB=\(median) limitMB=\(Self.peakDeltaLimitMB(id))")
+                NSLog("[WidgetBudget] %@ id=%@ medianMB=%.1f limitMB=%.1f", size, id, median, Self.peakDeltaLimitMB(id))
+            }
+            XCTAssertLessThan(median, Self.peakDeltaLimitMB(id), "\(id) \(size): runs \(deltas)")
         }
         let attachment = XCTAttachment(string: report.joined(separator: "\n"))
         attachment.name = "widget-budget"
         attachment.lifetime = .keepAlways
         add(attachment)
         NSLog("[WidgetBudget]\n%@", report.joined(separator: "\n"))
+    }
+
+    /// One launch's report for `id` at `size` (`peakDeltaMB=… layoutMs=…`).
+    private func measure(_ id: String, size: String) -> String {
+        let app = XCUIApplication()
+        app.launchArguments = ["-parityBudget", id, size]
+        app.launch()
+        defer { app.terminate() }
+        let label = app.staticTexts["parity-budget"]
+        XCTAssertTrue(label.waitForExistence(timeout: 20), "\(id) \(size): no budget report")
+        let done = NSPredicate(format: "label BEGINSWITH 'id='")
+        wait(for: [expectation(for: done, evaluatedWith: label)], timeout: 20)
+        return label.label
     }
 
     private static func value(_ text: String, key: String) -> Double? {

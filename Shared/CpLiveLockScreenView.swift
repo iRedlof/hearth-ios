@@ -196,8 +196,6 @@ struct CpLiveLockScreenView: View {
     /// The rail's word and clock at the widget's headline sizes (`CpBeaconView`).
     private static let wordSize = PanelRailFit.choices[3].wordSize
     private static let clockSize: CGFloat = 24
-    /// The detail line's smaller size, as its old shrink factor.
-    static let noteShrink: CGFloat = 0.85
 }
 
 /// The widget's "Checked" stamp (`BeaconFreshness`): when ChargePoint was last read, in small
@@ -427,23 +425,13 @@ struct CpLiveMiddleFit {
         (text as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + 1
     }
 
-    /// The share of a line's width words fill when they wrap; and the most lines the detail line takes.
-    private static let wrapUse: CGFloat = 0.85
-    private static let mostNoteLines = 3
-
-    /// `CpPortNoteLine`'s bolt, its gap and its text, at the card's footnote size.
+    /// `CpPortNoteLine`'s lines and size at the card's footnote size, measured on the lines it is
+    /// drawn on: the widget body's own layout (`cpBodyNoteLayout`, F-89 item 8), up to three lines
+    /// (the brain's "Charging numbers unavailable from ChargePoint · move by …" at the largest text).
     private static func noteLayout(_ note: CpPortNote?, width: CGFloat, dynamicType: DynamicTypeSize) -> (lines: Int, shrink: CGFloat) {
         guard let note else { return (1, 1) }
         let look = beaconLook(.default)
-        let measurer = PanelTextMeasurer(textScale: look.textScale, dynamicType: dynamicType)
-        let icon = HearthFont.caption.pointSize(scale: look.textScale) + 4
-        let text = measurer.width(note.text, token: .footnote, weight: .semibold)
-        if icon + text <= width { return (1, 1) }
-        let shrink = CpLiveLockScreenView.noteShrink
-        if icon * shrink + text * shrink <= width { return (1, shrink) }
-        // As many lines as its words take (a margin for where they break), up to three: the
-        // brain's "Charging numbers unavailable from ChargePoint · move by …" at the largest text.
-        let room = max(1, (width - icon * shrink) * Self.wrapUse)
-        return (min(Self.mostNoteLines, Int((text * shrink / room).rounded(.up))), shrink)
+        return CpBodyFit.noteLayout(note, width: width, measurer: PanelTextMeasurer(textScale: look.textScale, dynamicType: dynamicType),
+                                    textScale: look.textScale)
     }
 }

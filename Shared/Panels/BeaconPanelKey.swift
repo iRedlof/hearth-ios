@@ -32,8 +32,12 @@ struct BeaconPanelKey: View {
     /// The spinner as a ring filling over this wait instead. WidgetKit draws a plain spinner still;
     /// a timer-driven ring is animated by the system in widgets and Live Activities alike.
     var ring: ClosedRange<Date>? = nil
+    /// The label as its card measured it (`cpKeyFit`): drawn at this scale on these lines, as
+    /// measured, instead of trying its natural width first (ChargePoint, QA-65 / F-88).
+    var measured: CpFittedLine? = nil
     @Environment(\.cardStyle) private var cardStyle
     @Environment(\.cardTextScale) private var textScale
+    @Environment(\.dynamicTypeSize) private var dynamicType
 
     private var look: BeaconLook { beaconLook(cardStyle) }
 
@@ -54,10 +58,12 @@ struct BeaconPanelKey: View {
         }
     }
 
+    private var labelScale: CGFloat { textScale * CGFloat(measured?.scale ?? 1) }
+
     private var label: Text {
-        TightEllipsis.text(title, pointSize: HearthFont.groupLabel.pointSize(scale: textScale))
+        TightEllipsis.text(measured?.text ?? title, pointSize: HearthFont.groupLabel.pointSize(scale: labelScale))
             // Medium: the weight Android's widgets can draw too (they have no semibold).
-            .font(HearthFont.groupLabel.font(scale: textScale).weight(PanelMetrics.keyLabelWeight))
+            .font(HearthFont.groupLabel.font(scale: labelScale).weight(PanelMetrics.keyLabelWeight))
     }
 
     var body: some View {
@@ -71,7 +77,19 @@ struct BeaconPanelKey: View {
 
     /// The first two of each test their natural width: a truncating Text would always "fit".
     @ViewBuilder private var fitted: some View {
-        if spinner {
+        if let measured, !spinner, icon == nil {
+            // Measured already: its lines as broken; the shrink is a last guard only.
+            label.multilineTextAlignment(.center).lineLimit(measured.lines)
+                .minimumScaleFactor(PanelMetrics.keyLabelShrink)
+                .accessibilityLabel(title)
+                .cpProbeLine(measured.text, spoken: title) { [textScale, dynamicType] in
+                    let measurer = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
+                    return measured.text.split(separator: "\n").map {
+                        measurer.width(String($0), token: .groupLabel, weight: PanelMetrics.keyLabelWeight,
+                                       scale: CGFloat(measured.scale))
+                    }.max() ?? 0
+                }
+        } else if spinner {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: PanelMetrics.keyIconGap) {
                     working

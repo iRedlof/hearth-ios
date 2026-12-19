@@ -231,7 +231,12 @@ struct ParityWidgetSelection: Sendable {
 
     // MARK: ChargePoint
     private static func chargePoint() -> [(String, AnyView)] {
-        let now = Date()
+        chargePointCards(now: Date()).map { ("chargepoint-\($0.id)", AnyView(CpBeaconView($0.card, elapsed: $0.elapsed))) }
+    }
+
+    /// The ChargePoint widget's fixture cards, with what ran out on each (from its state, as the
+    /// widget's timeline entry carries it): drawn above, and measured by `CpFitAuditScreen`.
+    static func chargePointCards(now: Date) -> [CpParityCard] {
         let rows: [(String, String?, Int?, Bool)] = [
             ("available", nil, nil, false), ("waiting", "WAITING", nil, false),
             ("offer", "ACCEPT_PENDING", 1, false), ("offer_last", "ACCEPT_PENDING", 0, false),
@@ -247,7 +252,7 @@ struct ParityWidgetSelection: Sendable {
             ("working_accept", "ACCEPT_PENDING", 1, true), ("failed_accept", "ACCEPT_PENDING", 1, true),
             ("auto_waiting", "WAITING", nil, true), ("auto_snoozed", "PASS", nil, true)
         ]
-        let catalog: [(String, AnyView)] = rows.map { id, status, allowance, auto in
+        let catalog: [CpParityCard] = rows.map { id, status, allowance, auto in
             let location = ["signed_out", "no_location"].contains(id) ? nil :
                 CpLocation(name: CpParityData.site, address: "", deviceIds: Array(1...43).map(Int64.init),
                            bounds: cpBounds(lat: 0, lon: 0))
@@ -279,11 +284,19 @@ struct ParityWidgetSelection: Sendable {
             snapshot.origin = CpParityData.origin
             let operation = id == "working_accept" ? CpOperation(command: "accept", startedAt: now)
                 : id == "failed_accept" ? CpOperation(command: "accept", startedAt: now, error: "Offer expired") : nil
-            return ("chargepoint-\(id)", AnyView(CpBeaconView(cpApplyingOperation(snapshot, operation, now: now))))
+            return CpParityCard(id: id, card: cpApplyingOperation(snapshot, operation, now: now),
+                                elapsed: cpElapsedKind(state, now: now))
         }
         // The live widget's overlays and brain-mode cards, drawn through the widget's own functions.
-        return catalog + CpParityLiveStates.extras(now: now)
+        return catalog + CpParityLiveStates.cards(now: now)
     }
+}
+
+/// A ChargePoint fixture: its id (after "chargepoint-"), its card, and what ran out on it.
+struct CpParityCard {
+    let id: String
+    let card: CpSnapshot
+    let elapsed: CpElapsedKind?
 }
 
 /// The ChargePoint fixture's data, the same as the Android app's debug fixtures

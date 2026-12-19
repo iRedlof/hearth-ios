@@ -1,11 +1,20 @@
+import CoreGraphics
 import Foundation
 import XCTest
 @testable import HearthKit
 
-/// QA-65 (F-86): the ChargePoint medium widget never cuts a line with "…", and an elapsed offer,
-/// hold or snooze says so in its body instead of leaving it empty.
+/// QA-65 (F-86, F-88, F-89): the ChargePoint medium widget never cuts a line with "…", never
+/// leaves a fragment that ends on a function word, and an elapsed offer, hold, snooze or prompt
+/// says so in its body (from ChargePoint's own state, never the words drawn).
 final class CpWidgetRailFitTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    /// A stand-in measure: one point per character at full size, scaled.
+    private func wrap(width: CGFloat) -> (String, Double, Int) -> [String]? {
+        { text, scale, lines in
+            panelWrappedLines(text, width: width, lines: lines) { CGFloat(Double($0.count) * scale) }
+        }
+    }
 
     // MARK: Short whole forms (QA-34 / F-82 pattern)
 
@@ -25,101 +34,221 @@ final class CpWidgetRailFitTests: XCTestCase {
         XCTAssertEqual(cpRailLineForms("1 snooze left"), ["1 snooze left"])
     }
 
-    func testTheFirstFormThatFitsIsDrawn() {
-        let fits = { (form: String) in form.count <= 16 }
-        XCTAssertEqual(cpRailLineFit(cpExcludedOfferLine, fits: fits), "Excluded charger")
-        XCTAssertEqual(cpRailLineFit("1 snooze left", fits: fits), "1 snooze left")
-        XCTAssertEqual(cpRailLineFit(cpExcludedOfferLine, fits: { _ in true }), cpExcludedOfferLine)
+    // MARK: Leading whole words (F-89 item 6)
+
+    func testALeadingWordCutNeverEndsOnAFunctionWord() {
+        XCTAssertEqual(cpLeadingWordCuts("Check the ChargePoint app"), ["Check the ChargePoint", "Check"])
+        XCTAssertEqual(cpLeadingWordCuts("Sign in to ChargePoint"), ["Sign in", "Sign"])
+        XCTAssertEqual(cpLeadingWordCuts("Harbor Garage"), ["Harbor"])
+        XCTAssertEqual(cpLeadingWordCuts("Back in line at 5:01 PM"), ["Back in line at 5:01", "Back in line", "Back in", "Back"])
+        // A separator is no place to end either.
+        XCTAssertEqual(cpLeadingWordCuts("Time elapsed · Refresh"), ["Time elapsed", "Time"])
+        XCTAssertEqual(cpLeadingWordCuts("Unbelievably"), [])
+        // A kept phrase (no-break spaces) is one word.
+        XCTAssertEqual(cpLeadingWordCuts("Refresh to\u{00A0}check now"), ["Refresh to\u{00A0}check", "Refresh"])
+        for cut in cpLeadingWordCuts("Hearth Brain couldn’t do that — check the ChargePoint app") {
+            let last = cut.split(separator: " ").last.map(String.init)?.lowercased() ?? ""
+            XCTAssertFalse(cpFragmentEndWords.contains(last), cut)
+        }
     }
 
-    func testWhenNoFormFitsTheLeadingWholeWordsShowNeverAnEllipsis() {
-        let fits = { (form: String) in form.count <= 12 }
-        // "Check the ChargePoint app" doesn't fit: its leading whole words do.
-        XCTAssertEqual(cpRailLineFit(CpBrainCommandText.notDone, fits: fits), "Check the")
-        // The first word always shows.
-        XCTAssertEqual(cpRailLineFit("Unbelievably long", fits: { _ in false }), "Unbelievably")
-        XCTAssertFalse(cpRailLineFit(CpBrainCommandText.timeout, fits: fits).contains("…"))
+    // MARK: Fitting a line (F-89 items 2, 4, 6)
+
+    func testALineIsItsFirstWholeFormThatFitsOneLine() {
+        let rule = CpLineRule(scales: [1, 0.5], wrapLines: 1)
+        // "Excluded charger · letting it lapse" is 35: at half size it fits 20 points.
+        XCTAssertEqual(cpFitLine(cpExcludedOfferLine, rule: rule, wrap: wrap(width: 20)),
+                       CpFittedLine(lines: [cpExcludedOfferLine], scale: 0.5))
+        XCTAssertEqual(cpFitLine(cpExcludedOfferLine, rule: CpLineRule(scales: [1], wrapLines: 1), wrap: wrap(width: 16)),
+                       CpFittedLine(lines: ["Excluded charger"], scale: 1))
     }
 
-    // MARK: The elapsed body (stage 18)
+    func testTheShortestFormWrapsWholeBeforeItIsCut() {
+        let rule = CpLineRule(scales: [1], wrapLines: 2)
+        // "Check the ChargePoint app" (25) doesn't fit 16 on one line; on two it does.
+        XCTAssertEqual(cpFitLine(CpBrainCommandText.notDone, rule: rule, wrap: wrap(width: 16)),
+                       CpFittedLine(lines: ["Check the", "ChargePoint app"], scale: 1))
+    }
 
-    private func state(_ status: String, untilIn: TimeInterval) -> CpState {
+    func testACutKeepsWholeWordsAndNeverEndsOnAFunctionWord() {
+        let rule = CpLineRule(scales: [1], wrapLines: 1)
+        // 21 fits "Check the ChargePoint", never "Check the" (F-89 item 6).
+        XCTAssertEqual(cpFitLine(CpBrainCommandText.notDone, rule: rule, wrap: wrap(width: 21))?.text, "Check the ChargePoint")
+        XCTAssertEqual(cpFitLine(CpBrainCommandText.notDone, rule: rule, wrap: wrap(width: 12))?.text, "Check")
+    }
+
+    func testALineWithNoFitIsDroppedWholeUnlessItMustShow() {
+        let rule = CpLineRule(scales: [1], wrapLines: 1, cuts: false)
+        XCTAssertNil(cpFitLine("Go to level", rule: rule, wrap: wrap(width: 5)))
+    }
+
+    func testALineThatMustShowShrinksToTheFloorThenBreaksItsWord() {
+        // F-82a: the first word at the floor, then broken by character; never "…".
+        let rule = CpLineRule(scales: [1, 0.5], wrapLines: 1, mustShow: true)
+        let fit = cpFitLine("Unbelievably", rule: rule, wrap: wrap(width: 4))
+        XCTAssertEqual(fit?.scale, 0.5)
+        XCTAssertEqual(fit?.lines, 2)
+        XCTAssertEqual(fit?.text, "Unbeliev\nably")
+        XCTAssertFalse(fit?.text.contains("…") ?? true)
+        // Nothing fits even broken: still the first word, never nil.
+        XCTAssertEqual(cpFitLine("Unbelievably long", rule: rule, wrap: { _, _, _ in nil })?.text, "Unbelievably")
+    }
+
+    func testATitleWrapsBeforeItShrinks() {
+        // The elapsed title takes its second line at full size before it steps down.
+        let rule = CpLineRule(scales: [1, 0.85], wrapLines: 2, wrapsFirst: true)
+        XCTAssertEqual(cpFitLine("Offer time ran\u{00A0}out", rule: rule, wrap: wrap(width: 12)),
+                       CpFittedLine(lines: ["Offer time", "ran\u{00A0}out"], scale: 1))
+    }
+
+    // MARK: Keys (F-88, F-89 items 1 and 6)
+
+    func testAKeysIdleLabelHasItsShortWholeForm() {
+        XCTAssertEqual(cpKeyLabelForms(command: "still", label: "Keep charging"), ["Keep charging", "Charge"])
+        XCTAssertEqual(cpKeyLabelForms(command: "accept", label: "Accept now"), ["Accept now", "Accept"])
+        XCTAssertEqual(cpKeyLabelForms(command: "signin", label: "Sign in to ChargePoint"), ["Sign in to ChargePoint", "Sign in"])
+        XCTAssertEqual(cpKeyLabelForms(command: "leave", label: "Leave"), ["Leave"])
+        XCTAssertEqual(cpKeyLabelForms(command: "accept", label: "Accept"), ["Accept"])
+    }
+
+    func testAWorkingLabelIsNeverReplacedByAnIdleLabel() {
+        // F-89 item 1: "Accepting…" is copy; it never steps down to "Accept".
+        XCTAssertEqual(cpKeyLabelForms(command: "accept", label: "Accepting…"), ["Accepting…"])
+        XCTAssertEqual(cpKeyLabelForms(command: "still", label: "Working…"), ["Working…"])
+        XCTAssertEqual(cpKeyLabelForms(command: "still", label: "Keep charging", working: true), ["Keep charging"])
+        // At the largest text nothing fits: the working label still draws, at the floor.
+        let fit = cpKeyFit(command: "accept", label: "Accepting…", working: true, scales: [1, 0.85], floor: 0.7,
+                           wrapLines: 1, wrap: { _, _, _ in nil })
+        XCTAssertEqual(fit.text, "Accepting…")
+        XCTAssertEqual(fit.scale, 0.7)
+    }
+
+    func testAKeyStepsDownASizeBeforeItsShortForm() {
+        // F-88: "Keep charging" (13) at 0.85 is 11.05; then "Charge", never "Keep on".
+        let fit = { (width: CGFloat) in
+            cpKeyFit(command: "still", label: "Keep charging", working: false, scales: [1, 0.85], floor: 0.7,
+                     wrapLines: 1, wrap: self.wrap(width: width))
+        }
+        XCTAssertEqual(fit(13), CpFittedLine(lines: ["Keep charging"], scale: 1))
+        XCTAssertEqual(fit(12), CpFittedLine(lines: ["Keep charging"], scale: 0.85))
+        XCTAssertEqual(fit(8), CpFittedLine(lines: ["Charge"], scale: 1))
+        // Nothing fits: the short form at the floor.
+        XCTAssertEqual(fit(1), CpFittedLine(lines: ["Charge"], scale: 0.7))
+    }
+
+    func testAKeyTooWideAtItsFloorStepsDownMeasuredToItsLeast() {
+        // "Accepting…" (10) in 6: 0.7 is 7, 0.6 is 6. Never cut, drawn as measured.
+        let fit = cpKeyFit(command: "accept", label: "Accepting…", working: true, scales: [1, 0.85], floor: 0.7,
+                           least: 0.5, wrapLines: 1, wrap: wrap(width: 6))
+        XCTAssertEqual(fit.text, "Accepting…")
+        XCTAssertEqual(fit.scale, 0.6, accuracy: 0.001)
+        // Nothing fits even then: the least.
+        let least = cpKeyFit(command: "accept", label: "Accepting…", working: true, scales: [1], floor: 0.7,
+                             least: 0.5, wrapLines: 1, wrap: { _, _, _ in nil })
+        XCTAssertEqual(least.scale, 0.5, accuracy: 0.001)
+    }
+
+    func testAKeyAllowedTwoLinesIsMeasuredOnTwo() {
+        // F-89 item 6: "Sign in to ChargePoint" may take two lines; measured on two, it stays whole.
+        let fit = cpKeyFit(command: "signin", label: "Sign in to ChargePoint", working: false, scales: [1, 0.85],
+                           floor: 0.7, wrapLines: 2, wrap: wrap(width: 12))
+        XCTAssertEqual(fit, CpFittedLine(lines: ["Sign in to", "ChargePoint"], scale: 1))
+    }
+
+    // MARK: The body's detail line (F-89 items 2 and 8)
+
+    func testTheBodysDetailLineIsMeasuredOnTheLinesItDraws() {
+        XCTAssertEqual(cpBodyNoteLayout { _, lines in lines == 1 }.lines, 1)
+        XCTAssertEqual(cpBodyNoteLayout { _, lines in lines == 1 }.shrink, 1)
+        let shrunk = cpBodyNoteLayout { scale, lines in lines == 1 && scale < 1 }
+        XCTAssertEqual(shrunk.lines, 1)
+        XCTAssertEqual(shrunk.shrink, CP_BODY_NOTE_SHRINK)
+        XCTAssertEqual(cpBodyNoteLayout { _, lines in lines >= 2 }.lines, 2)
+        XCTAssertEqual(cpBodyNoteLayout { _, lines in lines >= 3 }.lines, 3)
+        // Never more than three, even when three don't hold it.
+        XCTAssertEqual(cpBodyNoteLayout { _, _ in false }.lines, CP_BODY_NOTE_MOST_LINES)
+    }
+
+    // MARK: The elapsed body (stage 18, F-86c, F-89 item 9)
+
+    private func state(_ status: String, untilIn: TimeInterval, charging: Bool = false) -> CpState {
         let offer = CpOffer(deviceId: 1, port: 1, charger: "HBR7 - 14 P2",
                             untilMs: Int64(now.addingTimeInterval(untilIn).timeIntervalSince1970 * 1000))
+        let session = charging ? CpCharging(sessionId: 9, powerKw: 6.6, energyKwh: 7.4, minutes: 65, canStop: true,
+                                            miles: 24, vehicle: "Car", charger: "HBR7 - 14 P2") : nil
         return CpState(signedOut: false, account: cpAccount(hasSession: true, expired: false),
                        location: CpLocation(name: "Harbor Garage", address: "", deviceIds: [1],
                                             bounds: CpBounds(swLat: 0, swLon: 0, neLat: 0, neLon: 0)),
                        now: nil, waitlist: .inLine(place: 1, state: status, stations: 43, offer: offer, auto: true),
-                       charging: nil, autoOn: true, snoozesLeft: 1)
+                       charging: session, autoOn: true, snoozesLeft: 1)
     }
 
-    func testAnElapsedOfferHoldOrSnoozeSaysWhatRanOut() {
-        XCTAssertEqual(cpElapsedBodyTitle(state("ACCEPT_PENDING", untilIn: -30), now: now), "Offer time ran\u{00A0}out")
-        XCTAssertEqual(cpElapsedBodyTitle(state("PENDING_PLUG_IN", untilIn: -30), now: now), "Hold time ran\u{00A0}out")
-        XCTAssertEqual(cpElapsedBodyTitle(state("DIB_PENDING_PLUG_IN", untilIn: -30), now: now), "Hold time ran\u{00A0}out")
-        XCTAssertEqual(cpElapsedBodyTitle(state("PASS", untilIn: -30), now: now), "Snooze\u{00A0}ended")
+    func testAnElapsedTimedStateSaysWhatRanOut() {
+        XCTAssertEqual(cpElapsedKind(state("ACCEPT_PENDING", untilIn: -30), now: now), .offer)
+        XCTAssertEqual(cpElapsedKind(state("PENDING_PLUG_IN", untilIn: -30), now: now), .hold)
+        XCTAssertEqual(cpElapsedKind(state("DIB_PENDING_PLUG_IN", untilIn: -30), now: now), .hold)
+        XCTAssertEqual(cpElapsedKind(state("PASS", untilIn: -30), now: now), .snooze)
+        // F-86c: a fault or plug-out question past its time.
+        XCTAssertEqual(cpElapsedKind(state("CHARGING_FAULT", untilIn: -30), now: now), .prompt)
+        XCTAssertEqual(cpElapsedKind(state("DIB_PLUG_OUT", untilIn: -30), now: now), .prompt)
+        XCTAssertEqual(CpElapsedKind.offer.title, "Offer time ran\u{00A0}out")
+        XCTAssertEqual(CpElapsedKind.hold.title, "Hold time ran\u{00A0}out")
+        XCTAssertEqual(CpElapsedKind.snooze.title, "Snooze\u{00A0}ended")
+        XCTAssertEqual(CpElapsedKind.prompt.title, "Time ran\u{00A0}out")
         XCTAssertEqual(cpElapsedBodyLine, "Refresh to\u{00A0}check")
     }
 
-    func testOnlyAnElapsedTimedQueueStateGetsOne() {
-        XCTAssertNil(cpElapsedBodyTitle(state("ACCEPT_PENDING", untilIn: 600), now: now), "the clock still runs")
-        // Overdue and done keep their own body (F-86: the brain lane's 0.3.36).
-        XCTAssertNil(cpElapsedBodyTitle(state("OVER_STAYED", untilIn: -60), now: now))
-        XCTAssertNil(cpElapsedBodyTitle(state("PENDING_PLUG_OUT", untilIn: -60), now: now))
-        XCTAssertNil(cpElapsedBodyTitle(state("WAITING", untilIn: -30), now: now))
+    func testOnlyAnElapsedTimedStateWithNoSessionGetsOne() {
+        XCTAssertNil(cpElapsedKind(state("ACCEPT_PENDING", untilIn: 600), now: now), "the clock still runs")
+        // Overdue and done keep their move body (F-86b).
+        XCTAssertNil(cpElapsedKind(state("OVER_STAYED", untilIn: -60), now: now))
+        XCTAssertNil(cpElapsedKind(state("PENDING_PLUG_OUT", untilIn: -60), now: now))
+        XCTAssertNil(cpElapsedKind(state("WAITING", untilIn: -30), now: now))
+        // A session keeps its own card (Stop) and its rail.
+        XCTAssertNil(cpElapsedKind(state("CHARGING_FAULT", untilIn: -30, charging: true), now: now))
+        // A card that asks to sign in draws no queue.
+        var signedOut = state("ACCEPT_PENDING", untilIn: -30)
+        signedOut.signedOut = true
+        XCTAssertNil(cpElapsedKind(signedOut, now: now))
+        XCTAssertNil(cpElapsedKind(nil, now: now))
     }
 
-    func testTheTitleTakesTheEmptyBodyOnly() {
-        var empty = cpSnapshot(state("ACCEPT_PENDING", untilIn: -30), email: "a@b.c", checkedAt: "1:00 PM", now: now)
-        empty.goTo = nil
-        let titled = cpApplyElapsedBody(empty, state: state("ACCEPT_PENDING", untilIn: -30), now: now)
-        XCTAssertEqual(titled.goToLabel, "Offer time ran\u{00A0}out")
-        XCTAssertTrue(titled.goToLabelIsStatus)
-        // A body that still names where to go keeps it.
-        var named = empty
-        named.goTo = "HBR7 - 14 P2"
-        XCTAssertEqual(cpApplyElapsedBody(named, state: state("ACCEPT_PENDING", untilIn: -30), now: now), named)
+    func testTheElapsedKindNeverReadsTheWordsDrawn() {
+        // The same state with any display words gives the same kind: it is read from the state only.
+        let s = state("CHARGING_FAULT", untilIn: -30)
+        var drawn = cpSnapshot(s, email: "a@b.c", checkedAt: "1:00 PM", now: now)
+        drawn.goToLabel = "Offer time ran\u{00A0}out"; drawn.goToLabelIsStatus = true
+        let record = brainRecord(s, display: drawn)
+        XCTAssertEqual(CpBrainCard.elapsedKind(record, now: now), .prompt)
     }
 
-    // MARK: A line that needs two lines (stages 14, 15)
+    // MARK: Brain mode: the keys past the time, and an entry at the deadline (F-89 item 10)
 
-    func testTheActionTakesTwoLinesBeforeItIsCutToLeadingWords() {
-        // "Check the ChargePoint app" doesn't fit one line but fits two: drawn whole on two.
-        let layout = cpRailLineLayout(CpBrainCommandText.notDone, fitsOne: { $0.count <= 12 }, fitsTwo: { $0.count <= 26 })
-        XCTAssertEqual(layout.text, "Check the ChargePoint app")
-        XCTAssertEqual(layout.lines, 2)
-        // A form that fits one line stays on one.
-        let one = cpRailLineLayout(cpExcludedOfferLine, fitsOne: { $0.count <= 16 }, fitsTwo: { _ in true })
-        XCTAssertEqual(one.text, "Excluded charger")
-        XCTAssertEqual(one.lines, 1)
-        // Nothing fits two lines either: the leading whole words on one.
-        let none = cpRailLineLayout(CpBrainCommandText.notDone, fitsOne: { $0.count <= 12 }, fitsTwo: { _ in false })
-        XCTAssertEqual(none.text, "Check the")
-        XCTAssertEqual(none.lines, 1)
+    private func brainRecord(_ s: CpState, display: CpSnapshot? = nil) -> CpBrainViewRecord {
+        let shown = display ?? CpBrainNotice.card(for: CpBrainPhoneView(state: s, display: cpSnapshot(
+            s, email: "a@b.c", checkedAt: "1:00 PM", now: now.addingTimeInterval(-120)), observedAt: now), checkedAt: now)
+        return CpBrainViewRecord(scope: "s", brainNow: now, state: s, display: shown, requestedAt: now, receivedAt: now)
     }
 
-    // MARK: Keys' short whole forms (Android's `short`)
-
-    func testAKeyStepsDownToItsShortWholeForm() {
-        XCTAssertEqual(cpKeyLabelForms(command: "still", label: "Keep charging"), ["Keep charging", "Keep on"])
-        XCTAssertEqual(cpKeyLabelForms(command: "accept", label: "Accept now"), ["Accept now", "Accept"])
-        XCTAssertEqual(cpKeyLabelForms(command: "signin", label: "Sign in to ChargePoint"), ["Sign in to ChargePoint", "Sign in"])
-        XCTAssertEqual(cpKeyLabelForms(command: "leave", label: "Leave"), ["Leave"])
-        XCTAssertEqual(cpKeyLabel(command: "still", label: "Keep charging", fits: { $0.count <= 8 }), "Keep on")
-        XCTAssertEqual(cpKeyLabel(command: "still", label: "Keep charging", fits: { _ in true }), "Keep charging")
-        // Nothing fits: the shortest, which the key shrinks rather than cuts.
-        XCTAssertEqual(cpKeyLabel(command: "still", label: "Keep charging", fits: { _ in false }), "Keep on")
+    func testABrainCardPastItsTimeOffersWhatThePhonesOwnCardDoes() {
+        let offer = brainRecord(state("ACCEPT_PENDING", untilIn: 60))
+        XCTAssertEqual(CpBrainCard.actionable(offer, feedback: nil, now: now).keys.map(\.command), ["accept", "snooze"])
+        let past = now.addingTimeInterval(61)
+        XCTAssertEqual(CpBrainCard.actionable(offer, feedback: nil, now: past).keys, cpElapsedKeys)
+        let fault = brainRecord(state("CHARGING_FAULT", untilIn: 60))
+        XCTAssertEqual(CpBrainCard.actionable(fault, feedback: nil, now: past).keys, cpAskingElapsedKeys)
+        // A session keeps its own keys.
+        let session = brainRecord(state("CHARGING_FAULT", untilIn: 60, charging: true))
+        XCTAssertEqual(CpBrainCard.actionable(session, feedback: nil, now: past).keys,
+                       CpBrainCard.actionable(session, feedback: nil, now: now).keys)
     }
 
-    // MARK: The body's detail line (the speed line, "Charging numbers unavailable …")
-
-    func testTheBodysDetailLineTakesTheLinesItNeeds() {
-        XCTAssertEqual(cpBodyNoteLayout(textWidth: 150, iconWidth: 14, width: 200).lines, 1)
-        XCTAssertEqual(cpBodyNoteLayout(textWidth: 150, iconWidth: 14, width: 200).shrink, 1)
-        let shrunk = cpBodyNoteLayout(textWidth: 200, iconWidth: 14, width: 190)
-        XCTAssertEqual(shrunk.lines, 1)
-        XCTAssertEqual(shrunk.shrink, CP_BODY_NOTE_SHRINK)
-        XCTAssertEqual(cpBodyNoteLayout(textWidth: 300, iconWidth: 14, width: 190).lines, 2)
-        XCTAssertEqual(cpBodyNoteLayout(textWidth: 900, iconWidth: 14, width: 190).lines, CP_BODY_NOTE_MOST_LINES)
+    func testABrainCardIsRedrawnAtItsDeadline() {
+        let until = now.addingTimeInterval(60)
+        XCTAssertEqual(CpBrainCard.elapsedDates(brainRecord(state("ACCEPT_PENDING", untilIn: 60)), after: now), [until])
+        XCTAssertEqual(CpBrainCard.elapsedDates(brainRecord(state("DIB_PLUG_OUT", untilIn: 60)), after: now), [until])
+        XCTAssertEqual(CpBrainCard.elapsedDates(brainRecord(state("ACCEPT_PENDING", untilIn: -1)), after: now), [])
+        XCTAssertEqual(CpBrainCard.elapsedDates(brainRecord(state("OVER_STAYED", untilIn: 60)), after: now), [])
+        XCTAssertEqual(CpBrainCard.elapsedKind(brainRecord(state("ACCEPT_PENDING", untilIn: 60)), now: until), .offer)
     }
 }

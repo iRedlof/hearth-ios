@@ -640,6 +640,9 @@ struct CpEntry: TimelineEntry {
     var confirmPhase: CpConfirmSendPhase? = nil
     /// WidgetKit's placeholder: drawn as the skeleton (`BeaconPlaceholderSkeleton`, F-75).
     var isPlaceholder = false
+    /// What ran out at `date`, from the state the card is drawn from (`cpElapsedKind`, F-89 item 9):
+    /// the view's elapsed body, never chosen by the words on the card.
+    var elapsed: CpElapsedKind? = nil
 }
 
 struct CpProvider: TimelineProvider {
@@ -648,7 +651,8 @@ struct CpProvider: TimelineProvider {
         if context.isPreview { completion(CpEntry(date: .now, snap: .sample)); return }
         nonisolated(unsafe) let completion = completion
         Task {
-            completion(CpEntry(date: .now, snap: await CpProvider.fetch(advanceAuto: false)))
+            let snap = await CpProvider.fetch(advanceAuto: false)
+            completion(CpEntry(date: .now, snap: snap, elapsed: CpProvider.elapsedKind(at: .now)))
         }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<CpEntry>) -> Void) {
@@ -662,7 +666,7 @@ struct CpProvider: TimelineProvider {
                 return
             }
             let (snap, unread) = await CpProvider.fetchReporting()
-            let entries = [CpEntry(date: .now, snap: snap)] + CpProvider.laterEntries()
+            let entries = [CpEntry(date: .now, snap: snap, elapsed: CpProvider.elapsedKind(at: .now))] + CpProvider.laterEntries()
             // A card that could not be read is read again soon, not at the idle pace (QA-09).
             let reload = unread
                 ? CpBrainModeResolve.reloadAfterFailure(now: .now, scope: CpBrainModeCache.signedInScope,
@@ -676,6 +680,15 @@ struct CpProvider: TimelineProvider {
             CpPhoneLog.drawn(state: CpPhoneDiagnosticWords.stateKind(CpProvider.drawnState(), unread: unread),
                              nextReload: reload)
         }
+    }
+
+    /// What ran out on the card at `date` (`cpElapsedKind`): from the brain's last state in brain
+    /// mode, else the phone's stored reading; never from the card's words (F-89 item 9).
+    static func elapsedKind(at date: Date) -> CpElapsedKind? {
+        #if DEBUG
+        if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return nil }
+        #endif
+        return cpElapsedKind(drawnState(), now: date)
     }
 
     /// The state the card was drawn from, for its diagnostics' state kind: the brain's last answer
@@ -717,12 +730,13 @@ struct CpProvider: TimelineProvider {
         if let kept { card = kept } else { card = await fetch() }
         let phase = CpPendingConfirmStore.phase(step, now: now)
         guard phase != nil else {
-            return (Timeline(entries: [CpEntry(date: now, snap: card, confirm: step), CpEntry(date: step.expiresAt, snap: card)],
+            return (Timeline(entries: [CpEntry(date: now, snap: card, confirm: step),
+                                       CpEntry(date: step.expiresAt, snap: card, elapsed: elapsedKind(at: step.expiresAt))],
                              policy: .after(step.expiresAt)), step.expiresAt)
         }
         // Loading, then (if nothing settles it) the timeout on the step, then the card.
         let later = cpConfirmSendRedrawDates(step, phase: phase, now: now).map { date in
-            date >= step.expiresAt ? CpEntry(date: date, snap: card)
+            date >= step.expiresAt ? CpEntry(date: date, snap: card, elapsed: elapsedKind(at: date))
                 : CpEntry(date: date, snap: card, confirm: step, confirmPhase: CpPendingConfirmStore.phase(step, now: date))
         }
         let reload = cpConfirmSendReloadBy(step, phase: phase, now: now) ?? step.expiresAt
@@ -739,22 +753,30 @@ struct CpProvider: TimelineProvider {
         #endif
         // Hearth Brain's view is read fresh each refresh; its countdown ticks by itself. A command
         // running on the card is drawn at the moments its feedback changes by itself.
-        if CpBrainModeCache.runsChargePoint { return commandEntries(now: now) }
+        if CpBrainModeCache.runsChargePoint { return brainEntries(now: now) }
         do {
             let stored = try CpSessionStore.repository().store.snapshot(now: now)
-            return try laterDates(stored, after: now).map { CpEntry(date: $0, snap: try stored.displaySnapshot(now: $0)) }
+            let state = try? stored.viewState
+            return try laterDates(stored, after: now).map {
+                CpEntry(date: $0, snap: try stored.displaySnapshot(now: $0), elapsed: cpElapsedKind(state, now: $0))
+            }
         } catch {
             return []   // no stored state: the entry for now already says so
         }
     }
 
-    /// A brain command on the card ("Joining…"): its look at each moment it changes with no new
-    /// answer (`CpBrainCommandFeedback.redrawDates`), so a command nothing settles reads as the
-    /// timeout at the wait's end instead of "Joining…" until the next reload.
-    private static func commandEntries(now: Date) -> [CpEntry] {
-        guard let feedback = CpBrainCommands.feedback(), let record = CpBrainViewCache.current() else { return [] }
-        return feedback.redrawDates(after: now).map {
-            CpEntry(date: $0, snap: CpBrainCard.actionable(record, feedback: feedback, now: $0))
+    /// The brain's card at each moment it changes with no new answer: a command on it ("Joining…")
+    /// at each step of its feedback (`CpBrainCommandFeedback.redrawDates`), so a command nothing
+    /// settles reads as the timeout at the wait's end; and its offer's, hold's or question's
+    /// deadline (`CpBrainCard.elapsedDates`, F-89 item 10), so the card says what ran out then even
+    /// if iOS is late with the reload asked for just past it.
+    private static func brainEntries(now: Date) -> [CpEntry] {
+        guard let record = CpBrainViewCache.current() else { return [] }
+        let feedback = CpBrainCommands.feedback()
+        let dates = Set((feedback?.redrawDates(after: now) ?? []) + CpBrainCard.elapsedDates(record, after: now)).sorted()
+        return dates.map {
+            CpEntry(date: $0, snap: CpBrainCard.actionable(record, feedback: feedback, now: $0),
+                    elapsed: CpBrainCard.elapsedKind(record, now: $0))
         }
     }
 
@@ -806,7 +828,7 @@ struct ChargePointWidget: Widget {
                 ParityWidgetContent(prefix: "chargepoint") {
                     if entry.isPlaceholder { BeaconPlaceholderSkeleton(tone: entry.snap.tone) }
                     else if let step = entry.confirm { CpConfirmStepView(step: step, phase: entry.confirmPhase, now: entry.date) }
-                    else { CpBeaconView(entry.snap, drawnFor: entry.date) }
+                    else { CpBeaconView(entry.snap, drawnFor: entry.date, elapsed: entry.elapsed) }
                 }
             }
             // The site, the account and the rail open the ChargePoint details sheet (Android).
