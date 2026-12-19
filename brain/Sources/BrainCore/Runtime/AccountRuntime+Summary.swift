@@ -6,10 +6,13 @@ extension AccountRuntime {
     /// Its status now, and its request and sign-in counts today and over the last 7 days. A
     /// store that cannot be read counts as zero (logged), so the list still answers.
     func summaryParts() async -> (status: AccountStatus, counts: AccountCounts) {
+        let lease = await publishedAutoLease(at: clock.now())
         let status = AccountStatus(health: signInState?.machine.health, inLine: spot != nil,
                                    charging: auto.lastIdentity.map(Self.charging) ?? false,
                                    autoOn: runRecord?.run.armed ?? false, watchOnly: !actsAllowed,
-                                   dormant: isDormant(at: clock.now()))
+                                   dormant: isDormant(at: clock.now()), autoOwner: lease.owner,
+                                   autoLeaseUntil: lease.until,
+                                   cpAccountKey: AutoLeasePolicy.accountKey(userId: session.userId))
         do {
             return (status, try await counts(at: clock.now()))
         } catch {

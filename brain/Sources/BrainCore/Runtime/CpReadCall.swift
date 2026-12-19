@@ -180,11 +180,11 @@ enum CpReadOutcome: Equatable, Sendable {
         return .unreachable(reason: cpUnreachableReason(error))
     }
 
-    /// A read whose 2xx body names DataDome (`cpBodyNamesDataDome`) is blocked, as the public map's
-    /// is (`publicMapOutcome`); the rest as `classify` says.
+    /// A read whose 2xx body is DataDome's challenge (`cpBodyIsDataDomeChallenge`) is blocked, as
+    /// the public map's is (`publicMapOutcome`); the rest as `classify` says.
     static func twoHundredDataDome(_ outcome: CpReadOutcome, reply: (data: Data, response: HTTPURLResponse)?)
         -> CpReadOutcome {
-        guard case .ok = outcome, let (data, _) = reply, cpBodyNamesDataDome(data) else { return outcome }
+        guard case .ok = outcome, let (data, _) = reply, cpBodyIsDataDomeChallenge(data) else { return outcome }
         return .blocked
     }
 

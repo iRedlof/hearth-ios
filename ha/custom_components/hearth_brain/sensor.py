@@ -46,6 +46,8 @@ class HearthBrainSensorDescription(SensorEntityDescription):
 
     value: Callable[[Mapping[str, Any]], StateType]
     attributes: Callable[[Mapping[str, Any]], dict[str, StateType]] | None = None
+    # Attributes from the first-bound account's summary (0.3 only), beside the snapshot's.
+    account_attributes: Callable[[Mapping[str, Any]], dict[str, StateType]] | None = None
 
 
 def _counter(key: str, *path: str) -> HearthBrainSensorDescription:
@@ -68,6 +70,16 @@ def _run_attributes(snapshot: Mapping[str, Any]) -> dict[str, StateType]:
         "run_deadline": text_at(snapshot, "run", "deadline"),
         "run_source": text_at(snapshot, "run", "source"),
         "run_auto": flag_at(snapshot, "run", "auto"),
+    }
+
+
+def _auto_lease_attributes(summary: Mapping[str, Any]) -> dict[str, StateType]:
+    """F-83 (QA-32): whether the brain owns Auto on the account now, until when, and the account's
+    pseudonymous key, for Android to defer to. None from a brain before 0.3.35."""
+    return {
+        "auto_owner": flag_at(summary, "status", "autoOwner"),
+        "auto_lease_until": text_at(summary, "status", "autoLeaseUntil"),
+        "cp_account_key": text_at(summary, "status", "cpAccountKey"),
     }
 
 
@@ -102,6 +114,7 @@ SENSORS: tuple[HearthBrainSensorDescription, ...] = (
         translation_key="waitlist",
         value=waitlist_text,
         attributes=_waitlist_attributes,
+        account_attributes=_auto_lease_attributes,
     ),
     HearthBrainSensorDescription(
         key="session_age",
@@ -156,6 +169,7 @@ def _account_attributes(summary: Mapping[str, Any]) -> dict[str, StateType]:
         "failed_today": count_at(summary, "counts", "today", "failed"),
         "dropped_today": count_at(summary, "counts", "today", "dropped"),
         "sign_ins_today": count_at(summary, "counts", "today", "signIns"),
+        **_auto_lease_attributes(summary),
     }
 
 
@@ -219,8 +233,14 @@ class HearthBrainSensor(HearthBrainEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, StateType] | None:
-        attributes = self.entity_description.attributes
-        return None if attributes is None else attributes(self.snapshot)
+        description = self.entity_description
+        if description.attributes is None:
+            return None
+        attributes = description.attributes(self.snapshot)
+        summary = self.primary_summary
+        if description.account_attributes is not None and summary is not None:
+            attributes = {**attributes, **description.account_attributes(summary)}
+        return attributes
 
 
 class HearthBrainAccountSensor(HearthBrainAccountEntity, SensorEntity):

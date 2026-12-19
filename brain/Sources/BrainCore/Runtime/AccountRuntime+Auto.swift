@@ -131,20 +131,14 @@ extension AccountRuntime {
         }
     }
 
-    /// The gates in front of every step. Logs a skip once, when its reason changes.
+    /// The gates in front of every step: an owner command waiting, then the one predicate the
+    /// published Auto owner uses too (`autoWouldActSkip`, F-83a). Logs a skip once, when its
+    /// reason changes.
     private func autoMayStep(_ observation: CpObservation) async -> Bool {
-        let skip: String? = if !actsAllowed {
-            "watch-only is on"
-        } else if !auto.ownerPending.isEmpty {
+        let skip: String? = if actsAllowed, !auto.ownerPending.isEmpty {
             "an owner command is waiting"
-        } else if !session.isLive {
-            "not signed in"
-        } else if !Self.charging(observation.identity),
-                  !(settings.location.map { Self.withinLocation(observation.identity, $0) } ?? false) {
-            // Charging needs no location: the engine's only step then is `.done` (no call).
-            "the queue is not at the saved location"
         } else {
-            nil
+            await autoWouldActSkip(observation.identity, at: clock.now())
         }
         await noteSkip(skip)
         return skip == nil

@@ -201,7 +201,7 @@ extension AccountRuntime {
         -> CpReadOutcome {
         guard outcome != .blocked, let (data, response) = reply else { return outcome }
         if response.statusCode == 429 { return .blocked }
-        if (200..<300).contains(response.statusCode) { return cpBodyNamesDataDome(data) ? .blocked : outcome }
+        if (200..<300).contains(response.statusCode) { return cpBodyIsDataDomeChallenge(data) ? .blocked : outcome }
         return cpIsDataDomeBlock(data: data, response: response) ? .blocked : outcome
     }
 

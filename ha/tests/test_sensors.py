@@ -399,3 +399,16 @@ async def test_a_malformed_run_reads_unknown(
     assert state.attributes["run_active"] is None
     assert state.attributes["run_state"] is None
     assert state.attributes["run_auto"] is None
+
+
+async def test_a_single_account_brain_has_no_auto_lease_attributes(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A 0.2.x brain lists no accounts: the waitlist carries no F-83 attributes."""
+    await set_up(hass, hass_admin_user, aioclient_mock)
+
+    state = hass.states.get("sensor.hearth_brain_waitlist")
+    assert state is not None
+    assert not any(
+        key in state.attributes for key in ("auto_owner", "auto_lease_until", "cp_account_key")
+    )

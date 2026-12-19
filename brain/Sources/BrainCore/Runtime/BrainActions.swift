@@ -405,6 +405,8 @@ extension AccountRuntime {
         guard let session = first.identity.sessionID else { return .read(first) }
         let detail = await read(.chargingDetail(sessionId: session))
         if detail == .unauthorized { return .read(first) } // no detail: not stoppable, nothing sent
+        // DataDome's check on the detail (a 403, or its page sent with 200, QA-60): not sent, said so.
+        if detail == .blocked { return .failed(ActionNotes.checkFailed) }
         guard case .ok(_, let detailBody) = detail,
               let full = try? cpOwnedObservation(statusJson: statusJson, details: CpDetailEvidence(
                   chargingSessionID: session, chargingJson: detailBody)) else {
@@ -534,8 +536,9 @@ extension AccountRuntime {
             _ = await lapse(.map)
             return .failed
         }
-        await observe(outcome)
+        let identity = await observe(outcome)
         planRunReads(after: outcome, readAt: readAt)
+        noteLeaseRead(identity, at: clock.now()) // F-83a: a command's re-read is a map read too
         switch outcome {
         case .ok: return .read
         case .unreachable: return .unreachable

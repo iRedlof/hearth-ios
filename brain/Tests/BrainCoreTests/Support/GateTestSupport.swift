@@ -34,6 +34,8 @@ enum GateFixture {
 final class GateStub: @unchecked Sendable {
     enum Reply: Sendable {
         case ok
+        /// A 200 with this body (QA-60: DataDome's challenge sent with 200).
+        case okBody(String)
         /// A read 403 from DataDome's bot check.
         case dataDome
         /// A 403 that sets the `datadome` cookie but whose body does not name DataDome.
@@ -95,6 +97,7 @@ final class GateStub: @unchecked Sendable {
         let cookie = ["Set-Cookie": "datadome=stub-dd; Max-Age=31536000; Domain=.chargepoint.com"]
         switch reply {
         case .ok: return (Data("{}".utf8), response(url, 200))
+        case .okBody(let body): return (Data(body.utf8), response(url, 200))
         case .dataDome: return (Data(StubBodies.dataDomeBlock.utf8), response(url, 403))
         case .plain403WithDataDomeCookie: return (Data(#"{"error":"bad password"}"#.utf8), response(url, 403, cookie))
         case .okWithDataDomeCookie: return (Data("{}".utf8), response(url, 200, cookie))

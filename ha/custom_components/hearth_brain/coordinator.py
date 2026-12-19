@@ -57,6 +57,8 @@ class BrainData:
     snapshots: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     # What the "Hearth Brain" entities show: the first-bound account's (0.3), or the only one.
     primary: Mapping[str, Any] | None = None
+    # The first-bound account's summary (0.3 only): its Auto lease reaches the waitlist (F-83).
+    primary_summary: Mapping[str, Any] | None = None
 
     @property
     def multi_account(self) -> bool:
@@ -140,6 +142,7 @@ class HearthBrainCoordinator(DataUpdateCoordinator[BrainData]):
             accounts_complete=parsed.complete,
             snapshots=snapshots,
             primary=None if primary is None else snapshots.get(primary.id),
+            primary_summary=None if primary is None else primary.summary,
         )
 
     async def _account_snapshot(self, account_id: str) -> dict[str, Any] | None:

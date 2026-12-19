@@ -122,18 +122,50 @@ public struct AccountStatus: Codable, Sendable, Equatable {
     public let autoOn: Bool
     public let watchOnly: Bool
     public let dormant: Bool
+    /// F-83/F-83a (QA-32): the brain would act on this account's offers and holds now (the same
+    /// predicate as Auto's steps, `autoWouldActSkip`) AND its lease is set and in the future.
+    /// Android defers to it while true.
+    public let autoOwner: Bool
+    /// Until when the brain vouches for itself with no further read: its next planned map read +
+    /// 60 s, renewed on each usable read. Null at once whenever it would not act. On the wire in
+    /// UTC with a "Z" (`yyyy-MM-ddTHH:mm:ssZ`).
+    public let autoLeaseUntil: Date?
+    /// The first 16 hex of SHA-256("hearth-cp-account:v1:" + the ChargePoint userId): a pseudonym
+    /// to match the account on Android, NOT a privacy boundary (a numeric userId can be brute-forced
+    /// from it; only the owner's HA users can read it). Never the userId or the email. Null with no
+    /// session.
+    public let cpAccountKey: String?
 
     public init(health: SignInHealth?, inLine: Bool, charging: Bool, autoOn: Bool, watchOnly: Bool,
-                dormant: Bool) {
+                dormant: Bool, autoOwner: Bool = false, autoLeaseUntil: Date? = nil, cpAccountKey: String? = nil) {
         self.health = health
         self.inLine = inLine
         self.charging = charging
         self.autoOn = autoOn
         self.watchOnly = watchOnly
         self.dormant = dormant
+        self.autoOwner = autoOwner
+        self.autoLeaseUntil = autoLeaseUntil
+        self.cpAccountKey = cpAccountKey
     }
 
-    private enum CodingKeys: String, CodingKey { case health, inLine, charging, autoOn, watchOnly, dormant }
+    private enum CodingKeys: String, CodingKey {
+        case health, inLine, charging, autoOn, watchOnly, dormant, autoOwner, autoLeaseUntil, cpAccountKey
+    }
+
+    /// A status from before 0.3.35 has none of the F-83 fields: not the owner, no lease, no key.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        health = try c.decodeIfPresent(SignInHealth.self, forKey: .health)
+        inLine = try c.decode(Bool.self, forKey: .inLine)
+        charging = try c.decode(Bool.self, forKey: .charging)
+        autoOn = try c.decode(Bool.self, forKey: .autoOn)
+        watchOnly = try c.decode(Bool.self, forKey: .watchOnly)
+        dormant = try c.decode(Bool.self, forKey: .dormant)
+        autoOwner = try c.decodeIfPresent(Bool.self, forKey: .autoOwner) ?? false
+        autoLeaseUntil = try c.decodeIfPresent(String.self, forKey: .autoLeaseUntil).flatMap(AutoLeasePolicy.fromWire)
+        cpAccountKey = try c.decodeIfPresent(String.self, forKey: .cpAccountKey)
+    }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -143,6 +175,9 @@ public struct AccountStatus: Codable, Sendable, Equatable {
         try c.encode(autoOn, forKey: .autoOn)
         try c.encode(watchOnly, forKey: .watchOnly)
         try c.encode(dormant, forKey: .dormant)
+        try c.encode(autoOwner, forKey: .autoOwner)
+        try c.encodeExplicitly(autoLeaseUntil.map(AutoLeasePolicy.wireTime), forKey: .autoLeaseUntil)
+        try c.encodeExplicitly(cpAccountKey, forKey: .cpAccountKey)
     }
 }
 

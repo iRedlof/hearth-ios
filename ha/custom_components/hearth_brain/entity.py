@@ -52,6 +52,11 @@ class HearthBrainEntity(CoordinatorEntity[HearthBrainCoordinator]):
         """The first-bound account's snapshot (only read while available)."""
         return self.coordinator.data.primary or {}
 
+    @property
+    def primary_summary(self) -> Mapping[str, Any] | None:
+        """The first-bound account's summary; None from a 0.2.x brain, which lists none."""
+        return self.coordinator.data.primary_summary
+
 
 def account_device_id(entry_id: str, account_id: str) -> tuple[str, str]:
     return (DOMAIN, f"{entry_id}_{account_id}")
