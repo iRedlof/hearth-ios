@@ -9,6 +9,8 @@
 - Refuses a ChargePoint account already in the other instance (fingerprints.py, M2; kept by
   instance, so removing an entry keeps them for the one re-added) and relays the home IP's
   DataDome hold between the instances (relay.py, M3).
+- Refreshes an instance at once on its brain's `hearth_brain_lease_changed` event, so an Auto
+  owner set or cleared reaches the entities within a second (lease_events.py, QA-72).
 - Shows each account's alert as a persistent notification, and optionally sends it with the
   notify service chosen in the options (alerts.py, ruling P4).
 """
@@ -27,6 +29,7 @@ from .alerts import AlertNotifier
 from .const import DOMAIN
 from .coordinator import HearthBrainConfigEntry, HearthBrainCoordinator
 from .entity import AccountDevices
+from .lease_events import async_listen_lease_events
 from .views import async_register_views
 
 PLATFORMS: Final = [Platform.BINARY_SENSOR, Platform.SENSOR]
@@ -48,6 +51,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthBrainConfigEntry) 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     AlertNotifier(hass, entry, coordinator).async_start()
     AccountDevices(hass, entry).async_start()
+    async_listen_lease_events(hass, entry, coordinator)
     return True
 
 

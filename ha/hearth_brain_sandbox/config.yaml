@@ -19,6 +19,12 @@ startup: services
 discovery:
   - hearth_brain
 hassio_api: true
+# QA-72 (F-90): the brain fires `hearth_brain_lease_changed` through the Supervisor's Home
+# Assistant API proxy (`/core/api/events/...`) on each change of an account's Auto owner, so the
+# integration polls at once. Production needs the same key (a production config change, made
+# apart from the version promote); until then its brain's event is refused, logged, and the
+# integration's poll still sees the change.
+homeassistant_api: true
 # The role is fixed here, never by a user option: `options` has no role key, and `legacy` stays
 # off, so no option is ever passed to the container as an environment variable. A missing or
 # unknown role is sandbox anyway (the brain fails safe). The sandbox's limits (no reads without a

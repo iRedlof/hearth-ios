@@ -14,6 +14,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.auth.models import User
 from homeassistant.core import HomeAssistant
 
+from custom_components.hearth_brain.const import BACKOFF_UPDATE_INTERVAL
 from custom_components.hearth_brain.fingerprints import (
     InvalidCredentialsBody,
     async_get_registry,
@@ -317,10 +318,10 @@ async def test_a_0_2_brains_one_account_is_kept_then_dropped_when_it_becomes_0_3
     assert (await save(client, Instance.PRODUCTION, "legacy")).status == 204
     assert list(stored(hass_storage)["fingerprints"]["production"]) == ["legacy"]
 
-    # Promoted to 0.3: no account yet.
+    # Promoted to 0.3: no account yet. A 0.2 brain is polled at most the 60 s backoff apart.
     aioclient_mock.clear_requests()
     mock_multi_brain(aioclient_mock, accounts=NO_ACCOUNTS)
-    freezer.tick(15)
+    freezer.tick(BACKOFF_UPDATE_INTERVAL)
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
 

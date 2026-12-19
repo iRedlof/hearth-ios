@@ -65,12 +65,17 @@ DIAGNOSTICS_MAX_BODY_BYTES: Final = 64 * 1024
 REQUEST_TIMEOUT_SECONDS: Final = 10.0
 
 UPDATE_INTERVAL: Final = timedelta(seconds=15)
-# QA-72: while any account has a run, a place in line, Auto on or an Auto lease, and for
-# FAST_WINDOW after a command passed through the integration (how a join starts), the poll runs
-# every FAST_UPDATE_INTERVAL, so a lease set or cleared reaches HA within 3 s. A poll reads only
-# the brain's own state (no ChargePoint call).
+# QA-72 (F-90): while any account has Auto on, is the Auto owner or holds a lease still ahead,
+# and for FAST_WINDOW after a command passed through the integration (how a phone's join starts),
+# the poll runs every FAST_UPDATE_INTERVAL, so a lease set or cleared reaches HA within 3 s.
 FAST_UPDATE_INTERVAL: Final = timedelta(seconds=3)
 FAST_WINDOW: Final = timedelta(seconds=60)
+# A failed poll, or a brain before 0.3, steps back to UPDATE_INTERVAL, then this: never 3 s.
+BACKOFF_UPDATE_INTERVAL: Final = timedelta(seconds=60)
+# The brain fires this on each change of an account's Auto owner ({instance, account_id}): that
+# instance refreshes at once, at most once per LEASE_EVENT_COOLDOWN.
+EVENT_LEASE_CHANGED: Final = "hearth_brain_lease_changed"
+LEASE_EVENT_COOLDOWN: Final = timedelta(seconds=1)
 
 # M2: one fingerprint per (config entry, account) of the ChargePoint email, keyed by a random HMAC
 # key that never leaves this file (`.storage/hearth_brain.accounts`).

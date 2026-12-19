@@ -60,6 +60,16 @@ extension AccountRuntime {
         await autoWouldActSkip(auto.lastIdentity, at: now) == nil
     }
 
+    /// Whether a lease may stand now (F-83a, F-90): the brain would act, no DataDome hold stops it,
+    /// AND its latest reading is in line or charging. The last is the lease's alone (Auto's steps
+    /// stay 0.3.34's, N1): a join whose re-read shows NOT_QUEUED (empty stations count as the saved
+    /// location) never publishes an owner, not even until the "didn't take" correction ends its run.
+    func autoLeaseMayStand(at now: Date) async -> Bool {
+        guard let identity = auto.lastIdentity, identity.queued || Self.charging(identity) else { return false }
+        guard await autoWouldAct(at: now) else { return false }
+        return !(await autoLeaseHeld(at: now))
+    }
+
     /// A DataDome hold now: the brain-wide gate's IP hold, or the sign-in's own. It only stops the
     /// PUBLISHED owner (F-83a I1): reads are held, so the brain cannot vouch for itself.
     func autoLeaseHeld(at now: Date) async -> Bool {
@@ -78,12 +88,34 @@ extension AccountRuntime {
         autoLeaseCandidate = max(next, now) + AutoLeasePolicy.grace
     }
 
-    /// Applies the candidate while the brain would act and no DataDome hold stops it; otherwise
-    /// there is no lease. Called after each map read and again after Auto's step (`advanceRun`),
-    /// where a restored run is first borne out (N3).
+    /// Applies the candidate while a lease may stand (`autoLeaseMayStand`); otherwise there is no
+    /// lease. Called after each map read (a command's re-read included, QA-72), after Auto's step
+    /// (`advanceRun`), where a restored run is first borne out (N3), and after a joinAuto arms its
+    /// run (`leaseAfterArming`). Then any change of the owner is announced.
     func renewAutoLease(at now: Date) async {
-        guard await autoWouldAct(at: now), !(await autoLeaseHeld(at: now)) else { autoLeaseUntil = nil; return }
-        autoLeaseUntil = autoLeaseCandidate
+        if await autoLeaseMayStand(at: now) {
+            autoLeaseUntil = autoLeaseCandidate
+        } else {
+            autoLeaseUntil = nil
+        }
+        await announceAutoLeaseIfChanged()
+    }
+
+    /// QA-72 (F-90): Home Assistant hears each change of the published owner, set or cleared, at
+    /// once (`leaseEvents`), so it polls this instance then. A renewal is no change. Called where
+    /// the lease is applied (`renewAutoLease`) and at the end of each command and loop step; any
+    /// clear it misses (a hold from another account, say) HA's 3 s poll sees, since it polls fast
+    /// while the owner is published. The send never holds the act up (`AutoLeaseEvents`).
+    func announceAutoLeaseIfChanged() async {
+        let owner = await publishedAutoLease(at: clock.now()).owner
+        guard owner != announcedAutoOwner else { return }
+        announcedAutoOwner = owner
+        guard let leaseEvents else {
+            await log.info("Auto owner \(owner ? "published" : "cleared")")
+            return
+        }
+        await log.info("Auto owner \(owner ? "published" : "cleared"); telling Home Assistant")
+        leaseEvents.leaseChanged(account: id, owner: owner)
     }
 
     /// The account was reset (forgotten, new credentials): no lease until a new reading.
@@ -92,11 +124,11 @@ extension AccountRuntime {
         autoLeaseCandidate = nil
     }
 
-    /// The owner and the lease as published (F-83a I1, I2): the owner only while the brain would
-    /// act, no DataDome hold stops it, AND the lease is set and in the future, so the two fields
+    /// The owner and the lease as published (F-83a I1, I2): the owner only while a lease may stand
+    /// (`autoLeaseMayStand`) AND the lease is set and in the future, so the two fields
     /// never disagree. Otherwise the lease is cut at once (a lease from before never comes back).
     func publishedAutoLease(at now: Date) async -> (owner: Bool, until: Date?) {
-        guard await autoWouldAct(at: now), !(await autoLeaseHeld(at: now)) else {
+        guard await autoLeaseMayStand(at: now) else {
             autoLeaseUntil = nil
             return (false, nil)
         }

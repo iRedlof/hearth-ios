@@ -220,6 +220,8 @@ class HearthBrainSensor(HearthBrainEntity, SensorEntity):
     """One value of the snapshot."""
 
     entity_description: HearthBrainSensorDescription
+    # QA-72 (F-90): the lease time moves on every renewal; the recorder keeps none of it.
+    _unrecorded_attributes = frozenset({"auto_lease_until"})
 
     def __init__(
         self, coordinator: HearthBrainCoordinator, description: HearthBrainSensorDescription
@@ -247,6 +249,8 @@ class HearthBrainAccountSensor(HearthBrainAccountEntity, SensorEntity):
     """One value of one account's summary."""
 
     entity_description: HearthBrainAccountSensorDescription
+    # QA-72 (F-90): the lease time moves on every renewal; the recorder keeps none of it.
+    _unrecorded_attributes = frozenset({"auto_lease_until"})
 
     def __init__(
         self,

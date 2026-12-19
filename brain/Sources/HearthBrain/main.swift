@@ -88,8 +88,11 @@ do {
 }
 let gate = ChargePointGate(policy: .forRole(role), book: book, clock: clock, log: log)
 let accounts = prepared.accounts
-let config = BrainRuntimeConfig(timeZone: options.timeZone, retentionDays: options.retentionDays,
+var config = BrainRuntimeConfig(timeZone: options.timeZone, retentionDays: options.retentionDays,
                                 logLevel: options.logLevel, runCadence: options.runCadence)
+// QA-72 (F-90): each change of an account's Auto owner is fired as a Home Assistant event, so the
+// integration polls at once (needs the add-on's `homeassistant_api`). None outside the Supervisor.
+config.leaseEvents = SupervisorLeaseEvents.fromEnvironment(environment, instance: role, http: http, log: log)
 let host = AccountHost(role: role, registry: accounts, gate: gate, secrets: registry, log: log,
                        clock: clock, keyDirectory: dataDirectory, phoneIds: PhoneIds(key: Data(secret.value.utf8)),
                        factory: AccountHost.productionFactory(role: role, gate: gate, http: http, secrets: registry,

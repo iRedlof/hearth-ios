@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -16,6 +15,7 @@ from homeassistant.exceptions import HomeAssistantError
 from custom_components.hearth_brain.alerts import alert_text, chosen_notify_service
 from custom_components.hearth_brain.const import (
     ALERT_NOTIFICATION_ID,
+    BACKOFF_UPDATE_INTERVAL,
     CONF_NOTIFY_SERVICE,
 )
 from custom_components.hearth_brain.instances import Instance
@@ -41,7 +41,9 @@ from .helpers import (
 
 ALERT = "Sign-in failed 3 times; the brain waits before it tries again"
 OTHER_ALERT = "ChargePoint blocked the sign-in"
-POLL = timedelta(seconds=15)
+# The next poll of these 0.2.x brains (a 404 on `/v1/brain`): at most the 60 s backoff away
+# (QA-72, F-90), whether the last one chose 15 s or 60 s. One tick, one poll.
+POLL = BACKOFF_UPDATE_INTERVAL
 
 
 def notifications(hass: HomeAssistant) -> dict[str, Any]:

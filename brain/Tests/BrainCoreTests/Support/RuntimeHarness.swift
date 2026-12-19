@@ -75,6 +75,15 @@ final class LogCapture: @unchecked Sendable {
     var sink: BrainLog.Sink { { [self] line in lock.withLock { kept.append(line) } } }
 }
 
+/// Each change of the published Auto owner announced (F-90), in order: the owner it announced.
+final class LeaseEventRecorder: AutoLeaseEvents, @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: [(AccountId, Bool)] = []
+    var owners: [Bool] { lock.withLock { kept.map(\.1) } }
+    var accounts: [AccountId] { lock.withLock { kept.map(\.0) } }
+    func leaseChanged(account: AccountId, owner: Bool) { lock.withLock { kept.append((account, owner)) } }
+}
+
 /// The account every single-account harness is.
 let harnessAccount = AccountId(rawValue: "acc_TEST0001")!
 
@@ -98,6 +107,8 @@ struct RuntimeHarness {
     let runCadence: RunCadence
     /// The system's uptime the runtime sees (shared by a restart: the same boot).
     let uptime: ManualUptime
+    /// Every change of the published Auto owner the runtime announced (F-90), this process only.
+    let leaseEvents: LeaseEventRecorder
 
     var dbPath: String { dir.appendingPathComponent("brain.sqlite").path }
     func file(_ name: String) -> URL { dir.appendingPathComponent(name) }
@@ -153,6 +164,8 @@ struct RuntimeHarness {
         let apns = StubAPNs()
         config.apnsClients = apns.factory
         config.pushPause = { _ in }
+        let leaseEvents = LeaseEventRecorder()
+        config.leaseEvents = leaseEvents
         let context = AccountContext(id: id, role: role, directory: dir, store: store, credentials: credentials,
                                      transport: pause.guarding(transport ?? stub.transport), clock: clock,
                                      udid: StubAccount.udid, secrets: secrets, admission: admission, pause: pause,
@@ -163,7 +176,8 @@ struct RuntimeHarness {
         let runtime = AccountRuntime(context: context, config: config)
         return RuntimeHarness(dir: dir, stub: stub, clock: clock, sync: sync, secrets: secrets, store: store,
                               credentials: credentials, runtime: runtime, logs: logs, apns: apns, pause: pause,
-                              role: role, admission: admission, runCadence: runCadence, uptime: uptime)
+                              role: role, admission: admission, runCadence: runCadence, uptime: uptime,
+                              leaseEvents: leaseEvents)
     }
 
     /// The brain restarted: a new process (fresh registry, store, credential store and runtime)

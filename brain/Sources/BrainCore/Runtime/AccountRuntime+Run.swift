@@ -112,6 +112,7 @@ extension AccountRuntime {
         await followCommand(command, joined, location: location)
         let started = runRecord.map { $0.startedAt != kept } ?? false
         let armed = await autoOn(source: command.source, deviceId: Self.phoneId(command), via: command.via)
+        await leaseAfterArming()
         // The run's start line says the Auto it ended up with (0.3.15: it said "Auto off" before Auto
         // went on, for every joinAuto).
         if started { await log.info(Self.runStartLine(command.source, autoOn: runRecord?.run.armed == true)) }
@@ -120,6 +121,18 @@ extension AccountRuntime {
         case .finished: return .finished(JoinAutoNotes.joinedAutoOn)
         case .failed(let note): return .failed(JoinAutoNotes.autoNotStarted(note))
         }
+    }
+
+    /// QA-72 (F-90): on QA-68's settles path the join's own re-read came before the run was armed,
+    /// so its lease was refused ("Auto is off"). Now the run is armed and its reads planned on the
+    /// run's cadence, that same reading vouches again: candidate from the run's plan, then applied
+    /// on the usual rules. On the confirmed path the re-read is still owed (after the row), and it
+    /// applies the lease itself, so nothing is done here.
+    private func leaseAfterArming() async {
+        guard !reReadOwed else { return }
+        let now = clock.now()
+        noteLeaseRead(auto.lastIdentity, at: now)
+        await renewAutoLease(at: now)
     }
 
     /// `joinAuto`'s line: each fact once (QA-22: it said "joined, Auto Auto is on").

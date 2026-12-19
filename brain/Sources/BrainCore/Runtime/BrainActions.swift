@@ -109,6 +109,8 @@ extension AccountRuntime {
             // Its end reaches the phone's widget like any command's.
             if command.source == .iphone { await pushes.enqueueWidgets(urgent: true) }
         }
+        // F-90: an Auto off, a leave or a join that didn't take may have cleared the owner.
+        await announceAutoLeaseIfChanged()
         wakeEarly()
     }
 
