@@ -117,6 +117,8 @@ public struct CpBeaconView: View {
     private func accountFooter(_ name: String, fit: CpFittedLine) -> some View {
         HStack(spacing: PanelMetrics.noticeGap) {
             Image(systemName: "person.fill").font(HearthFont.caption.font)
+                .frame(width: CpRailLines.accountGlyphBox(PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType),
+                                                          textScale: textScale))
             CpFittedText(fit: fit, token: .footnote, textScale: textScale, spoken: name)
         }
         .foregroundStyle(ink)
@@ -170,7 +172,13 @@ public struct CpBeaconView: View {
             // The deadline is the time to act by: bold and full strength, like the line above.
             if !snap.sub.isEmpty {
                 let spoken = snap.statusDescription ?? snap.sub
-                if snap.subIsDeadline { name(snap.sub, spoken: spoken) } else { detail(snap.sub, lines: 2, spoken: spoken) }
+                if snap.subIsDeadline {
+                    // A deadline is whole or not shown, never cut (#265 re-review).
+                    if let fit = lines.deadline(snap.sub, lines: tight ? 1 : 2) { items.append(.name(fit, spoken: spoken)) }
+                    else { dropped.append(spoken) }
+                } else {
+                    detail(snap.sub, lines: 2, spoken: spoken)
+                }
             }
             if let status = snap.statusLine { name(status) }
             // While a command runs its state takes the place of these lines.
@@ -413,13 +421,19 @@ public struct CpBeaconView: View {
                 // No level: the charger's name is the body's hero.
                 VStack(alignment: .leading, spacing: 2) {
                     goToLabel("Go to charger")
+                    // Its sizes that fit the body's width (measured), the largest the height allows;
+                    // last, the name fitted on one line (never shrunk unmeasured, never cut).
                     ViewThatFits(in: .vertical) {
-                        ForEach(Self.chargerSizes, id: \.self) { size in
+                        ForEach(fit.chargerHeroSizes(cpChargerShort(goTo), sizes: Self.chargerSizes), id: \.self) { size in
                             Text(cpChargerShort(goTo)).font(.system(size: size * textScale, weight: .heavy))
                                 .foregroundStyle(surfaceInk).lineLimit(1).fixedSize()
+                                .cpProbeElement("charger", cpChargerShort(goTo)) {
+                                    Text(cpChargerShort(goTo)).font(.system(size: size * textScale, weight: .heavy))
+                                }
                         }
-                        Text(cpChargerShort(goTo)).font(HearthFont.cardHeading.font(scale: textScale).weight(.bold))
-                            .foregroundStyle(surfaceInk).lineLimit(2).minimumScaleFactor(0.85)
+                        CpFittedText(fit: fit.chargerHero(cpChargerShort(goTo)), token: .cardHeading, weight: .bold,
+                                     textScale: textScale, spoken: cpChargerShort(goTo))
+                            .foregroundStyle(surfaceInk)
                     }
                 }
             }
@@ -431,8 +445,10 @@ public struct CpBeaconView: View {
                     ForEach([3, 2, 1], id: \.self) { rows in
                         VStack(alignment: .leading, spacing: 4) {
                             statRows(Array(snap.stats.suffix(rows)))
-                            CpPortNoteLine(note: note, look: look, lines: max(2, fit.note.lines), shrink: fit.note.shrink)
+                            CpPortNoteLine(note: CpPortNote(fit.note.text, slowed: note.slowed), look: look,
+                                           lines: max(2, fit.note.lines), shrink: fit.note.shrink)
                                 .fixedSize(horizontal: false, vertical: true).padding(.top, 2)
+                                .accessibilityLabel(note.text)
                         }
                     }
                     // Last resort (the largest text, a short widget): the line alone, on ONE line
@@ -457,6 +473,7 @@ public struct CpBeaconView: View {
             HStack(spacing: 5) {
                 Image(systemName: "powerplug.fill").font(HearthFont.footnote.font).foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
                 Text(plugs).font(HearthFont.footnote.font(scale: textScale)).foregroundStyle(surfaceInk).lineLimit(1).minimumScaleFactor(0.8)
+                    .cpProbeElement("plugs", plugs) { Text(plugs).font(HearthFont.footnote.font(scale: textScale)) }
             }
         }
     }
@@ -524,6 +541,7 @@ public struct CpBeaconView: View {
                     .foregroundStyle(fill).lineLimit(1).fixedSize()
                 Text(cpChargerShort(charger)).font(HearthFont.callout.font(scale: textScale).weight(.bold))
                     .foregroundStyle(surfaceInk).lineLimit(1).minimumScaleFactor(0.85)
+                    .cpProbeElement("charger", cpChargerShort(charger)) { chargerCopy(charger) }
             }
             Spacer(minLength: 0)
             fit.noteLine(note)
@@ -544,6 +562,7 @@ public struct CpBeaconView: View {
             Spacer(minLength: 0)
             Text(cpChargerShort(charger)).font(HearthFont.callout.font(scale: textScale).weight(.bold))
                 .foregroundStyle(surfaceInk).lineLimit(1).minimumScaleFactor(0.85)
+                .cpProbeElement("charger", cpChargerShort(charger)) { chargerCopy(charger) }
             // What the other port means for this charger's speed (brain 0.3.9).
             if let note = snap.portNote { fit.noteLine(note).padding(.top, 1) }
         }
@@ -579,6 +598,20 @@ public struct CpBeaconView: View {
             Text("\(f.free)/\(f.total)").font(HearthFont.caption.font(scale: textScale)).foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
                 .lineLimit(1).fixedSize()
         }
+        // Its label and count at their own width, with the bar's two gaps.
+        .cpProbeElement("floor", "\(f.level) \(f.free)/\(f.total)") {
+            HStack(spacing: Self.floorGap) {
+                Text(f.level).font(HearthFont.caption.font(scale: textScale).weight(.bold))
+                Color.clear.frame(width: 0, height: 0)
+                Text("\(f.free)/\(f.total)").font(HearthFont.caption.font(scale: textScale))
+            }
+            .fixedSize()
+        }
+    }
+
+    /// A charger name as drawn beside or under its level, without its line limit (the audit's copy).
+    private func chargerCopy(_ charger: String) -> some View {
+        Text(cpChargerShort(charger)).font(HearthFont.callout.font(scale: textScale).weight(.bold))
     }
     private static let floorGap: CGFloat = 6
 

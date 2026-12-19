@@ -11,6 +11,7 @@ import HearthKit
 final class CpLayoutProbe: @unchecked Sendable {
     private let lock = NSLock()
     private var lineCount = 0
+    private var kinds: [String: Int] = [:]
     private var flagged: [String] = []
     private var contents: [String: CGFloat] = [:]
     private var rooms: [String: CGFloat] = [:]
@@ -23,6 +24,7 @@ final class CpLayoutProbe: @unchecked Sendable {
     func line(_ text: String, spoken: String, measured: CGFloat, natural: CGFloat, frame: CGFloat) {
         lock.lock(); defer { lock.unlock() }
         lineCount += 1
+        kinds["fitted", default: 0] += 1
         let shown = text.replacingOccurrences(of: "\n", with: "⏎")
         // Wider than its frame: SwiftUI breaks it again or shrinks it, not as measured.
         if natural > frame + Self.tolerance {
@@ -39,6 +41,23 @@ final class CpLayoutProbe: @unchecked Sendable {
             flagged.append("\(context) fragment \(shown)")
         }
     }
+
+    /// An element drawn without a fit of its own (the speed line, a charger name, a floor row, the
+    /// plugs line): `needed` is the size its unlimited copy takes at its frame's width (wrapping as
+    /// it must, its fixed parts at their natural width), `frame` the size it was given. Larger in
+    /// either: it was shrunk, cut or overflowed.
+    func element(_ kind: String, _ text: String, needed: CGSize, frame: CGSize) {
+        lock.lock(); defer { lock.unlock() }
+        lineCount += 1
+        kinds[kind, default: 0] += 1
+        if needed.width > frame.width + Self.tolerance || needed.height > frame.height + Self.tolerance {
+            flagged.append("\(context) \(kind) \(text) needs \(Self.points(needed.width))x\(Self.points(needed.height)) "
+                           + "has \(Self.points(frame.width))x\(Self.points(frame.height))")
+        }
+    }
+
+    /// The lines seen of each kind.
+    func kindCounts() -> [String: Int] { lock.lock(); defer { lock.unlock() }; return kinds }
 
     /// A box's content height, and the room it has (`room`), by name.
     func content(_ name: String, height: CGFloat) { lock.lock(); contents[name] = height; lock.unlock() }
@@ -95,6 +114,33 @@ struct CpProbeLine: ViewModifier {
     }
 }
 
+/// Reports an unfitted element against its unlimited copy (`CpLayoutProbe.element`, audit only).
+struct CpProbeElement<Copy: View>: ViewModifier {
+    let kind: String
+    let text: String
+    let copy: () -> Copy
+    @Environment(\.cpLayoutProbe) private var probe
+
+    func body(content: Content) -> some View {
+        if let probe {
+            // The copy's own size, offered the element's width (a text wraps; fixed parts don't).
+            content.background(GeometryReader { frame in
+                copy()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .hidden()
+                    // After `hidden()`: a reader inside a hidden view is never laid out.
+                    .background(GeometryReader { needed in
+                        let _ = probe.element(kind, text, needed: needed.size, frame: frame.size)
+                        Color.clear
+                    })
+                    .frame(width: frame.size.width, alignment: .leading)
+            })
+        } else {
+            content
+        }
+    }
+}
+
 /// Reports a box's content height (`isRoom` false) or its room (true), by name (audit only).
 struct CpProbeBox: ViewModifier {
     let name: String
@@ -118,6 +164,12 @@ extension View {
         modifier(CpProbeLine(text: text, spoken: spoken, needed: needed))
     }
 
+    /// `copy`: the element without its line limit or shrink (a text wraps at the frame's width),
+    /// or with its fixed parts at their natural width (a floor row).
+    func cpProbeElement<Copy: View>(_ kind: String, _ text: String, copy: @escaping () -> Copy) -> some View {
+        modifier(CpProbeElement(kind: kind, text: text, copy: copy))
+    }
+
     func cpProbeBox(_ name: String, room: Bool = false) -> some View {
         modifier(CpProbeBox(name: name, isRoom: room))
     }
@@ -138,6 +190,8 @@ struct CpFitAuditScreen: View {
     }
 
     static func requested() -> Bool { ProcessInfo.processInfo.arguments.contains("-cpFitAudit") }
+    /// `-cpFitAuditControl`: the negative controls only, each built to fail the audit.
+    static var controlRun: Bool { ProcessInfo.processInfo.arguments.contains("-cpFitAuditControl") }
 
     var body: some View {
         Text(result).font(.caption.monospaced()).accessibilityIdentifier("cp-fit-audit")
@@ -146,12 +200,58 @@ struct CpFitAuditScreen: View {
     }
 
     @MainActor static func run() -> String {
+        controlRun ? runControls() : runFixtures()
+    }
+
+    /// The negative controls: a line drawn wider than its frame, a body middle taller than its
+    /// room, and a real card whose charger name can't fit (no fit of its own). Each must be flagged.
+    @MainActor static func runControls() -> String {
+        let now = Date()
+        var flagged: [String] = []
+        let long = "A deliberately far too long line for this frame"
+        let wide = CpFittedText(fit: CpFittedLine(lines: [long], scale: 1), token: .footnote, textScale: 1, spoken: long)
+            .frame(width: 80)
+        let box = VStack { Color.clear.frame(height: 100) }.cpProbeBox("detail")
+            .frame(height: 40).cpProbeBox("detail", room: true)
+        var card = ParityCatalog.chargePointCards(now: now).first { $0.id == "offer" }?.card ?? .sample
+        card.goTo = "P3 SEA41-29-A-DELIBERATELY-LONG-CHARGER"
+        let controls: [(String, AnyView)] = [
+            ("control-wide", AnyView(wide)), ("control-box", AnyView(box)),
+            ("control-charger", AnyView(CpBeaconView(card, drawnFor: now).cardStyle(.default)
+                .environment(\.panelSize, .medium).widgetContainer(size: sizes[1]))),
+        ]
+        for (name, view) in controls {
+            let probe = CpLayoutProbe(context: name)
+            _ = ImageRenderer(content: view.environment(\.cpLayoutProbe, probe)).uiImage
+            if !probe.result().flags.isEmpty { flagged.append(name) }
+        }
+        return "checked=\(controls.count) controls=\(flagged.joined(separator: ","))"
+    }
+
+    /// Cards the parity fixtures lack, so every element is laid out: the speed line under a level
+    /// (normal, slowed, the long "numbers unavailable" one) and the plugs line on its own.
+    @MainActor static func auditCards(now: Date) -> [CpParityCard] {
+        let cards = Dictionary(ParityCatalog.chargePointCards(now: now).map { ($0.id, $0.card) }, uniquingKeysWith: { a, _ in a })
+        func with(_ id: String, _ change: (inout CpSnapshot) -> Void) -> CpParityCard? {
+            guard var card = cards[id] else { return nil }
+            change(&card)
+            return CpParityCard(id: "audit-\(id)", card: card, elapsed: nil)
+        }
+        let notes = [("offer", CpPortNote("Other port in use · about 3.3 kW", slowed: false)),
+                     ("held", CpPortNote("Charging slowed to 3.3 kW · other port in use", slowed: true)),
+                     ("charging", CpPortNote("Charging numbers unavailable from ChargePoint · move by 10:12 AM", slowed: false))]
+        let noted = notes.compactMap { id, note in with(id) { $0.portNote = note } }
+        return noted + [with("available") { $0.floors = [] }].compactMap { $0 }
+    }
+
+    @MainActor static func runFixtures() -> String {
         let now = Date()
         var checked = 0, lines = 0, pictures = 0
         var flags: [String] = []
+        var kinds: [String: Int] = [:]
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        for fixture in ParityCatalog.chargePointCards(now: now) {
+        for fixture in ParityCatalog.chargePointCards(now: now) + auditCards(now: now) {
             for size in sizes {
                 for textSize in CardTextSize.allCases {
                     for type in dynamicTypes {
@@ -168,6 +268,7 @@ struct CpFitAuditScreen: View {
                         let image = renderer.uiImage
                         let seen = probe.result()
                         checked += 1; lines += seen.lines; flags += seen.flags
+                        kinds.merge(probe.kindCounts(), uniquingKeysWith: +)
                         // The first few flagged layouts as pictures, for whoever reads the flags.
                         if !seen.flags.isEmpty, pictures < Self.mostPictures, let png = image?.pngData() {
                             pictures += 1
@@ -187,7 +288,8 @@ struct CpFitAuditScreen: View {
         // body are counted, against main's own counts (`CpFitAuditTests`).
         let count = { (box: String) in flags.filter { $0.contains(" overflow \(box) ") }.count }
         let lineFlags = flags.filter { !$0.contains(" overflow ") }
-        return "checked=\(checked) lines=\(lines) lineFlags=\(lineFlags.count) detail=\(count("detail")) "
+        let perKind = kinds.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ",")
+        return "checked=\(checked) lines=\(lines) kinds=\(perKind) lineFlags=\(lineFlags.count) detail=\(count("detail")) "
             + "rail=\(count("rail")) body=\(count("body")) first=\(lineFlags.first ?? flags.first ?? "none")"
     }
 }

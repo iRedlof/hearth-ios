@@ -34,6 +34,12 @@ struct PanelTextMeasurer {
         return (text as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
     }
 
+    /// A token's point size as drawn: the card's text scale × `scale`, at the Dynamic Type size.
+    /// A glyph beside a fitted line is drawn in a box this wide (`glyphBox`), so it is measured exactly.
+    func pointSize(_ token: HearthFont, scale: CGFloat = 1) -> CGFloat {
+        uiFont(token, weight: .regular, scale: scale).pointSize.rounded(.up)
+    }
+
     /// One line's height of a token as drawn (ascender + descender + leading), at `scale`.
     func lineHeight(token: HearthFont, weight: Font.Weight, scale: CGFloat = 1) -> CGFloat {
         uiFont(token, weight: weight, scale: scale).lineHeight.rounded(.up)

@@ -688,7 +688,7 @@ struct CpProvider: TimelineProvider {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return nil }
         #endif
-        return cpElapsedKind(drawnState(), now: date)
+        return CpCardSource.elapsedKind(now: date)
     }
 
     /// The state the card was drawn from, for its diagnostics' state kind: the brain's last answer

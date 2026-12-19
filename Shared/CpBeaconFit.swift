@@ -51,9 +51,10 @@ struct CpRailLines {
     private static let wordRules = [
         CpLineRule(scales: [1, 0.9, 0.8], wrapLines: 2, wrapScale: 0.8, cuts: false),
         CpLineRule(scales: [0.7], wrapLines: 2, wrapScale: 0.7, cuts: false),
-        CpLineRule(scales: [Double(PanelMetrics.railWordShrink)], wrapLines: 2,
-                   wrapScale: Double(PanelMetrics.railWordShrink), cuts: false, mustShow: true),
     ]
+    private static let lastWordRule = CpLineRule(scales: [Double(PanelMetrics.railWordShrink)], wrapLines: 2,
+                                                 wrapScale: Double(PanelMetrics.railWordShrink), cuts: false,
+                                                 mustShow: true)
     private static let compactWordRule = CpLineRule(scales: wordScales, wrapLines: 2,
                                                     wrapScale: Double(PanelMetrics.railWordShrink), cuts: false,
                                                     mustShow: true)
@@ -67,6 +68,14 @@ struct CpRailLines {
         cpFitLine(text, rule: Self.nameRule(lines), wrap: measure.wrap(.footnote, weight: .bold))
     }
 
+    /// A deadline line ("Plug in by 4:32 PM", bold): whole on one line or two (`lines`), else
+    /// dropped whole; never cut, so its time never shows without its AM/PM (#265 re-review).
+    func deadline(_ text: String, lines: Int = 2) -> CpFittedLine? {
+        let rule = CpLineRule.deadline(scales: [1, Double(PanelMetrics.promptMessageShrink)])
+        return cpFitLine(text, rule: lines > 1 ? rule : CpLineRule(scales: rule.scales, wrapLines: 1, shortens: false),
+                         wrap: measure.wrap(.footnote, weight: .bold))
+    }
+
     func detail(_ text: String, lines: Int) -> CpFittedLine? {
         cpFitLine(text, rule: Self.detailRule(lines), wrap: measure.wrap(.footnote, weight: .regular))
     }
@@ -74,39 +83,45 @@ struct CpRailLines {
     /// A word in the rail's heavy system type at `size` (before the card's text scale).
     func word(_ text: String, size: CGFloat, compact: Bool) -> CpFittedLine {
         let wrap = measure.wrapSystem(size: size * textScale, weight: .heavy, tracking: PanelMetrics.railWordTracking)
-        for rule in compact ? [Self.compactWordRule] : Self.wordRules {
+        for rule in compact ? [] : Self.wordRules {
             if let fit = cpFitLine(text, rule: rule, wrap: wrap) { return fit }
         }
-        return CpFittedLine(lines: [text], scale: Double(PanelMetrics.railWordShrink))
+        return cpFitShown(text, rule: compact ? Self.compactWordRule : Self.lastWordRule, wrap: wrap)
     }
 
     /// The account at the rail's foot: whole, a little smaller, else not shown.
     func account(_ name: String) -> CpFittedLine? {
         cpFitLine(name, rule: CpLineRule(scales: [1, Double(PanelMetrics.promptMessageShrink)], wrapLines: 1, cuts: false),
-                  wrap: CpLineMeasure(width: measure.width - Self.accountGlyph(textScale), measurer: measure.measurer)
+                  wrap: CpLineMeasure(width: measure.width - accountGlyph, measurer: measure.measurer)
                     .wrap(.footnote, weight: .regular))
     }
 
-    /// The person glyph and its gap before the account's name.
-    private static func accountGlyph(_ textScale: CGFloat) -> CGFloat {
-        HearthFont.caption.pointSize(scale: 1) * 1.2 + PanelMetrics.noticeGap
+    /// The person glyph's box (`CpRailLines.accountGlyphBox`) and its gap before the name.
+    private var accountGlyph: CGFloat {
+        Self.accountGlyphBox(measure.measurer, textScale: textScale) + PanelMetrics.noticeGap
     }
+
+    /// The person glyph is drawn in a box its caption point size wide (`HearthFont.caption.font`:
+    /// Dynamic Type, not the card's text scale), so the name beside it is measured exactly.
+    static func accountGlyphBox(_ measurer: PanelTextMeasurer, textScale: CGFloat) -> CGFloat {
+        (measurer.pointSize(.caption, scale: 1 / textScale) * accountGlyphAspect).rounded(.up)
+    }
+    /// The person glyph is a little wider than its point size; the bolt is narrower than its own.
+    private static let accountGlyphAspect: CGFloat = 1.2
 }
 
 /// The body's text fitted to its width (QA-65, F-88, F-89): its detail line's lines, the elapsed
 /// title, the status label, and each key's label.
 struct CpBodyFit {
     let width: CGFloat
-    let note: (lines: Int, shrink: CGFloat)
+    let note: CpNoteLayout
     private let measure: CpLineMeasure
     private let measurer: PanelTextMeasurer
     private let look: BeaconLook
     private let textScale: CGFloat
 
-    /// The key's sizes before its short form (F-88: one step down, then "Charge"), and the least a
-    /// label too wide at the key's own floor steps down to (the smallest widget, the largest text).
+    /// The key's sizes before its short form (F-88: one step down, then "Charge").
     private static let keyScales: [Double] = [1, CP_BODY_NOTE_SHRINK]
-    private static let keyLeast = 0.5
     /// The elapsed title steps as every held line does (`widgetFormScales`): two lines at a size
     /// before the next size down; or, where the body is short, one line.
     private static func titleRule(_ lines: Int) -> CpLineRule {
@@ -121,36 +136,43 @@ struct CpBodyFit {
         let measurer = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
         self.measurer = measurer
         measure = CpLineMeasure(width: width, measurer: measurer)
-        note = snap.portNote.map { Self.noteLayout($0, width: width, measurer: measurer, textScale: textScale) } ?? (1, 1)
+        note = snap.portNote.map { Self.noteLayout($0, width: width, measurer: measurer) }
+            ?? CpNoteLayout(lines: 1, shrink: 1, text: "")
     }
 
-    /// `CpPortNoteLine`'s bolt and its gap, at a scale of the card's caption size.
-    static func noteIcon(textScale: CGFloat, scale: CGFloat) -> CGFloat {
-        HearthFont.caption.pointSize(scale: textScale * scale) + 4
+    /// `CpPortNoteLine`'s bolt (caption, bold, at the card's text scale × `scale` and the Dynamic
+    /// Type size) and its gap, measured as drawn.
+    static func noteIcon(measurer: PanelTextMeasurer, scale: CGFloat) -> CGFloat {
+        CpPortNoteLine.iconBox(measurer, shrink: scale) + CpPortNoteLine.iconGap
     }
 
-    /// The detail line's lines and size, measured on the lines it is drawn on (F-89 items 2, 8).
-    static func noteLayout(_ note: CpPortNote, width: CGFloat, measurer: PanelTextMeasurer,
-                           textScale: CGFloat) -> (lines: Int, shrink: CGFloat) {
-        let layout = cpBodyNoteLayout { scale, lines in
-            panelWrappedLines(note.text, width: width - noteIcon(textScale: textScale, scale: CGFloat(scale)), lines: lines) {
+    /// The detail line's lines and size, measured on the lines it is drawn on, and its text broken
+    /// where it was measured (F-89 items 2, 8): drawn with those breaks, SwiftUI's own line
+    /// breaking (which moves words down to avoid a short last line) can't differ from the fit.
+    static func noteLayout(_ note: CpPortNote, width: CGFloat, measurer: PanelTextMeasurer) -> CpNoteLayout {
+        let text = cpKeepTimes(note.text)
+        let broken = { (scale: Double, lines: Int) -> [String]? in
+            panelWrappedLines(text, width: width - noteIcon(measurer: measurer, scale: CGFloat(scale)), lines: lines) {
                 measurer.width($0, token: .footnote, weight: .semibold, scale: CGFloat(scale))
-            } != nil
+            }.flatMap { cpBreaksBetweenWords($0, of: text) ? $0 : nil }
         }
-        return (layout.lines, CGFloat(layout.shrink))
+        let layout = cpBodyNoteLayout { broken($0, $1) != nil }
+        let drawn = broken(layout.shrink, layout.lines)?.joined(separator: "\n") ?? text
+        return CpNoteLayout(lines: layout.lines, shrink: CGFloat(layout.shrink), text: drawn)
     }
 
-    /// The detail line, whole: on its measured lines and size.
+    /// The detail line, whole: on its measured lines and size. VoiceOver reads it as one line.
     func noteLine(_ portNote: CpPortNote) -> some View {
-        CpPortNoteLine(note: portNote, look: look, lines: note.lines, shrink: note.shrink)
+        CpPortNoteLine(note: CpPortNote(note.text, slowed: portNote.slowed), look: look, lines: note.lines, shrink: note.shrink)
             .fixedSize(horizontal: false, vertical: note.lines > 1)
+            .accessibilityLabel(portNote.text)
     }
 
     /// The last resort (the largest text, a short widget): the detail line on ONE line, its first
     /// whole form that fits, else its leading whole words; else nothing (F-89 item 3). VoiceOver
     /// reads it whole either way.
     func noteOneLine(_ portNote: CpPortNote) -> CpFittedLine? {
-        let room = CpLineMeasure(width: width - Self.noteIcon(textScale: textScale, scale: CGFloat(CP_BODY_NOTE_SHRINK)),
+        let room = CpLineMeasure(width: width - Self.noteIcon(measurer: measurer, scale: CGFloat(CP_BODY_NOTE_SHRINK)),
                                  measurer: measurer)
         return cpFitLine(portNote.text, rule: CpLineRule(scales: [1, CP_BODY_NOTE_SHRINK], wrapLines: 1),
                          wrap: room.wrap(.footnote, weight: .semibold))
@@ -158,8 +180,7 @@ struct CpBodyFit {
 
     /// What ran out, in the status style (F-86): two lines at full size before it steps down.
     func elapsedTitle(_ kind: CpElapsedKind, lines: Int) -> CpFittedLine {
-        cpFitLine(kind.title, rule: Self.titleRule(lines), wrap: measure.wrap(.cardHeading, weight: .heavy))
-            ?? CpFittedLine(lines: [kind.title], scale: widgetFormScales.last ?? 1)
+        cpFitShown(kind.title, rule: Self.titleRule(lines), wrap: measure.wrap(.cardHeading, weight: .heavy))
     }
 
     /// "Refresh to check": whole, or not shown (VoiceOver still reads it).
@@ -189,8 +210,20 @@ struct CpBodyFit {
         let steps = PanelMetrics.titleShrinkSteps.map(Double.init)
         let wrap = CpLineMeasure(width: max(1, room), measurer: measurer)
             .wrapSystem(size: PanelMetrics.titleSize * textScale, weight: .bold, tracking: 0)
-        return cpFitLine(snap.site, rule: CpLineRule(scales: steps, wrapLines: 1, mustShow: true), wrap: wrap)
-            ?? CpFittedLine(lines: [snap.site], scale: steps.last ?? 1)
+        return cpFitShown(snap.site, rule: CpLineRule(scales: steps, wrapLines: 1, mustShow: true), wrap: wrap)
+    }
+
+    /// The sizes of a charger name with no level (the body's hero, heavy system type) whose one
+    /// line fits the body's width, largest first.
+    func chargerHeroSizes(_ name: String, sizes: [CGFloat]) -> [CGFloat] {
+        sizes.filter { measurer.systemWidth(name, size: $0 * textScale, weight: .heavy) <= width }
+    }
+
+    /// That name when none of those sizes fits the height: on one line, a step or two smaller,
+    /// measured down to its last resort (a charger ID never wraps at its hyphen, nor is it cut).
+    func chargerHero(_ name: String) -> CpFittedLine {
+        cpFitShown(name, rule: CpLineRule(scales: [1, CP_BODY_NOTE_SHRINK, 0.7], wrapLines: 1, cuts: false),
+                   wrap: measure.wrap(.cardHeading, weight: .bold))
     }
 
     /// The gap between the level and its charger on one line.
@@ -213,8 +246,7 @@ struct CpBodyFit {
         let wrapLines = label.count > cpSharedRowKeyLabelLimit ? PanelMetrics.keyWrapLines : 1
         let measurer = measurer
         return cpKeyFit(command: command, label: label, working: working, scales: Self.keyScales,
-                        floor: Double(PanelMetrics.keyLabelShrink), least: Self.keyLeast,
-                        wrapLines: wrapLines) { text, scale, lines in
+                        floor: Double(PanelMetrics.keyLabelShrink), wrapLines: wrapLines) { text, scale, lines in
             guard let broken = panelWrappedLines(text, width: share, lines: lines, measure: {
                 measurer.width($0, token: .groupLabel, weight: PanelMetrics.keyLabelWeight, scale: CGFloat(scale))
             }) else { return nil }
@@ -223,6 +255,13 @@ struct CpBodyFit {
             return broken.count == 1 || CGFloat(broken.count) * height <= PanelMetrics.keyHeight ? broken : nil
         }
     }
+}
+
+/// The body's detail line as measured: its lines, its size, and its text broken into those lines.
+struct CpNoteLayout {
+    let lines: Int
+    let shrink: CGFloat
+    let text: String
 }
 
 /// A fitted line drawn as measured: its lines as broken, at its scale. VoiceOver reads `spoken`

@@ -16,10 +16,21 @@ struct CpPortNoteLine: View {
     private var accent: Color { Color(argb: note.slowed ? look.heat : look.secure) }
     private var ink: Color { note.slowed ? accent : Color(argb: look.ink).opacity(PanelMetrics.secondaryOpacity) }
 
+    /// The gap between the bolt and the line (measured with it, `CpBodyFit.noteIcon`).
+    static let iconGap: CGFloat = 4
+    @Environment(\.dynamicTypeSize) private var dynamicType
+
+    /// The bolt's box: its caption point size as drawn (Dynamic Type included), so the line beside
+    /// it is measured with exactly this width (`CpBodyFit.noteIcon`).
+    static func iconBox(_ measurer: PanelTextMeasurer, shrink: CGFloat) -> CGFloat {
+        measurer.pointSize(.caption, scale: shrink)
+    }
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
+        HStack(alignment: .firstTextBaseline, spacing: Self.iconGap) {
             Image(systemName: "bolt.fill")
                 .font(HearthFont.caption.font(scale: look.textScale * shrink).weight(.bold))
+                .frame(width: Self.iconBox(PanelTextMeasurer(textScale: look.textScale, dynamicType: dynamicType), shrink: shrink))
                 .foregroundStyle(accent)
                 .accessibilityHidden(true)
             Text(note.text)
@@ -28,6 +39,9 @@ struct CpPortNoteLine: View {
                 .lineLimit(lines)
                 .minimumScaleFactor(0.85)
                 .fixedSize(horizontal: false, vertical: lines > 1)
+                .cpProbeElement("note", note.text) {
+                    Text(note.text).font(HearthFont.footnote.font(scale: look.textScale * shrink).weight(.semibold))
+                }
         }
         .accessibilityElement(children: .combine)
     }
