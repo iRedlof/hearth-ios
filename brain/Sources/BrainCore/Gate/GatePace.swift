@@ -45,6 +45,8 @@ struct GateQueue<Ticket: Sendable>: Sendable {
         let act: GateAct?
         /// A stop acknowledgement poll (its own allowance inside the act).
         let ackPoll: Bool
+        /// A user_status read: the one a join's or leave's challenged act may still make (F-87b).
+        var settleRead = false
         let ticket: Ticket
     }
 

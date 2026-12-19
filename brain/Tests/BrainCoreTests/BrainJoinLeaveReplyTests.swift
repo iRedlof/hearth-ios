@@ -99,9 +99,10 @@ import Testing
         #expect(await h2.runtime.runRecord == nil)
     }
 
-    /// F-87a on a REAL gate: an account-host challenge on a joinAuto holds the gate for every
-    /// account, and nothing is re-sent into it (the join once; Auto sends nothing).
-    @Test func anAccountHostChallengeHoldsTheGateAndNothingIsReSent() async throws {
+    /// A runtime through a REAL production gate; the clock moves in 50 ms steps while the gate
+    /// paces. `settle` answers the join's settling user_status read.
+    static func gated(settle: StubChargePoint.Reply)
+        async throws -> (RuntimeHarness, ChargePointGate, Task<Void, Never>, () -> Int) {
         let clock = ManualClock(t0)
         let gate = ChargePointGate(policy: .forRole(.production), book: GateBook(), clock: clock)
         let driver = Task {
@@ -110,29 +111,54 @@ import Testing
                 try? await Task.sleep(nanoseconds: 1_000_000)
             }
         }
-        defer { driver.cancel() }
         let stub = StubChargePoint()
         let h = try await RuntimeHarness.auto(run: false, stub: stub,
                                               transport: gate.transport(stub.transport, account: harnessAccount),
                                               clock: clock, admission: gate)
-        defer { h.cleanup() }
         h.stub.setDefault(.join, .http(200, body: StubBodies.dataDomeBlock))
-        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle), settle])
         h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
-        let row = try await h.command(.joinAuto)
-        #expect(row.outcome != "failed" || row.note == ActionNotes.uncertain, "unknown, never not sent: \(row.note)")
-        let held = await gate.ipHold != nil
-        #expect(held, "the account host's 2xx challenge holds the gate")
-        let other = await admit(gate, GateFixture.b, background: true)
-        #expect(other != nil, "another account's sign-in is held too")
-        #expect(try h.events(kind: "callBlocked").contains { $0.contains("join") })
-        let actions = h.stub.actionRequests.count
-        await h.runFor(600)
-        #expect(h.stub.count(.join) == 1, "the join is never re-sent")
-        #expect(h.stub.actionRequests.count == actions, "Auto sends nothing into the challenge")
+        let base = h.stub.requests.count
+        return (h, gate, driver, { h.stub.requests.count - base })
     }
 
-    /// Delivery unknown is not a refusal: the re-read settles it. In line: the join landed.
+    /// F-87b on a REAL gate: an account-host challenge on a join holds the gate, and that SAME act
+    /// keeps exactly ONE more call, its settling user_status read, during the hold. In line: the
+    /// join is confirmed. Nothing else goes out for the rest of the hold.
+    @Test func anAccountHostChallengeKeepsOneSettlingReadThatConfirmsTheJoin() async throws {
+        let (h, gate, driver, sent) = try await Self.gated(settle: .http(200, body: StubActionBodies.waiting))
+        defer { driver.cancel(); h.cleanup() }
+        let statusBefore = h.stub.count(.userStatus)
+        let row = try await h.command(.joinAuto)
+        let held = await gate.ipHold != nil
+        #expect(held, "the account host's 2xx challenge holds the gate")
+        #expect(h.stub.count(.userStatus) - statusBefore == 2, "the preflight, then exactly ONE settling read")
+        #expect(row.outcome == "finished", "in line: confirmed: \(row.note)")
+        #expect(try h.events(kind: "callBlocked").contains { $0.contains("join") })
+        let other = await admit(gate, GateFixture.b, background: true)
+        #expect(other != nil, "another account's sign-in is held too")
+        let calls = sent()
+        await h.runFor(540) // the rest of the 10 min hold
+        #expect(sent() == calls, "nothing more goes out in the hold: \(sent() - calls)")
+        #expect(h.stub.count(.join) == 1, "the join is never re-sent")
+    }
+
+    /// F-87b: the settling read is challenged too: stop. "ChargePoint didn't confirm", and 0
+    /// further calls for the rest of the hold (not the deferred fallback, not Auto).
+    @Test func aChallengedSettlingReadStopsWithDidNotConfirm() async throws {
+        let (h, gate, driver, sent) = try await Self.gated(settle: .http(200, body: StubBodies.dataDomeBlock))
+        defer { driver.cancel(); h.cleanup() }
+        let statusBefore = h.stub.count(.userStatus)
+        let row = try await h.command(.joinAuto)
+        let held = await gate.ipHold != nil
+        #expect(held)
+        #expect(h.stub.count(.userStatus) - statusBefore == 2, "the preflight, then exactly ONE settling read")
+        #expect(row.outcome == "failed" && row.note == ActionNotes.uncertain, "didn't confirm: \(row.note)")
+        let calls = sent()
+        await h.runFor(540)
+        #expect(sent() == calls, "0 further calls for the rest of the hold: \(sent() - calls)")
+    }
+
     /// F-87a: the inline settling read could not reach ChargePoint: the existing deferred read
     /// with its retry takes over, so the view is never left stale.
     @Test func anUnreachableSettlingReadFallsBackToTheDeferredRetry() async throws {

@@ -88,6 +88,10 @@ struct HoldTries: Codable, Sendable, Equatable {
         /// Acknowledgement polls let through so far, and when the last one went.
         var ackPolls: Int?
         var lastAckPollAt: Date?
+        /// F-87b: the act's join or leave was answered by DataDome's 2xx challenge, which is no
+        /// proof it was not applied: the act keeps ONE settling user_status read. true: still owed;
+        /// false: used; nil: none (every other spent act).
+        var settleGrant: Bool?
     }
 
     private(set) var tries: [Try] = []
@@ -96,10 +100,12 @@ struct HoldTries: Codable, Sendable, Equatable {
 
     /// Whether a call of `account` inside `act` (an acknowledgement poll when `ackPoll`) may go at
     /// `at`, in the hold that started at `holdStart`. No act: never. Pacing is `ackPollReadyAt`.
-    func allows(_ account: AccountId, act: GateAct?, ackPoll: Bool = false, holdStart: Date, at: Date,
-                limits: Limits) -> Bool {
+    func allows(_ account: AccountId, act: GateAct?, ackPoll: Bool = false, settleRead: Bool = false,
+                holdStart: Date, at: Date, limits: Limits) -> Bool {
         guard let act else { return false }
         guard let current = current(account, holdStart: holdStart) else { return true }
+        // A spent act keeps only its owed settling read (F-87b), and nothing else.
+        if current.act == act, current.spent { return settleRead && current.settleGrant == true }
         guard current.act == act, !current.spent, at < current.openedAt + limits.window else { return false }
         return ackPoll ? (current.ackPolls ?? 0) < limits.ackPolls : current.calls < limits.calls
     }
@@ -114,24 +120,31 @@ struct HoldTries: Codable, Sendable, Equatable {
     }
 
     /// One call of `account` inside `act` goes in the hold: opens the act, or counts the call.
-    mutating func use(_ account: AccountId, act: GateAct, ackPoll: Bool = false, holdStart: Date, at: Date) {
+    mutating func use(_ account: AccountId, act: GateAct, ackPoll: Bool = false, settleRead: Bool = false,
+                      holdStart: Date, at: Date) {
         let opened = current(account, holdStart: holdStart)
             ?? Try(account: account, act: act, openedAt: at, calls: 0, spent: false)
+        // The owed settling read goes: it is used, whatever it answers (F-87b).
+        let settled = opened.spent && settleRead && opened.settleGrant == true
         let next = Try(account: account, act: opened.act, openedAt: opened.openedAt,
                        calls: opened.calls + (ackPoll ? 0 : 1), spent: opened.spent,
                        ackPolls: (opened.ackPolls ?? 0) + (ackPoll ? 1 : 0),
-                       lastAckPollAt: ackPoll ? at : opened.lastAckPollAt)
+                       lastAckPollAt: ackPoll ? at : opened.lastAckPollAt,
+                       settleGrant: settled ? false : opened.settleGrant)
         tries = tries.filter { $0.account != account } + [next]
     }
 
     /// `account`'s act is over for this step at `at`: it was answered by DataDome, or it was on
     /// the wire when a block landed. Recorded as opened at `at`, so it counts in the hold that
     /// block started.
-    mutating func spend(_ account: AccountId, act: GateAct, at: Date) {
+    /// `settleGrant`: the block answered this act's own join or leave with a 2xx challenge (F-87b):
+    /// it keeps one settling user_status read. A second block (that read's) leaves none.
+    mutating func spend(_ account: AccountId, act: GateAct, at: Date, settleGrant: Bool = false) {
         let previous = tries.first { $0.account == account }
         tries = tries.filter { $0.account != account }
             + [Try(account: account, act: act, openedAt: at, calls: previous?.calls ?? 1, spent: true,
-                   ackPolls: previous?.ackPolls, lastAckPollAt: previous?.lastAckPollAt)]
+                   ackPolls: previous?.ackPolls, lastAckPollAt: previous?.lastAckPollAt,
+                   settleGrant: settleGrant ? true : nil)]
     }
 
     /// Drops `account`'s act (the account was removed).
@@ -152,6 +165,19 @@ struct HoldTries: Codable, Sendable, Equatable {
 
 /// Calls the gate tells apart by their request.
 enum GateCallKind {
+    /// The map host's user_status read (`CpClient.userStatus`: a POST naming `user_status`).
+    static func isUserStatus(_ request: URLRequest) -> Bool {
+        guard request.httpMethod == "POST", request.url?.path.hasSuffix("/map-prod/v2") == true,
+              let body = request.httpBody else { return false }
+        return String(decoding: body, as: UTF8.self).contains("\"user_status\"")
+    }
+
+    /// A waitlist join or leave (the account host's `waitlist/join` / `waitlist/leave`).
+    static func isJoinOrLeave(_ request: URLRequest) -> Bool {
+        guard let path = request.url?.path else { return false }
+        return path.hasSuffix("/waitlist/join") || path.hasSuffix("/waitlist/leave")
+    }
+
     /// Stop's acknowledgement poll (`StopAck.ackRequest`).
     static func isStopAck(_ request: URLRequest) -> Bool {
         request.url?.path.hasSuffix("/v1/driver/station/session/ack") ?? false
