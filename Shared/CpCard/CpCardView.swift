@@ -101,8 +101,8 @@ struct CpCardView: View {
     private func surface(_ fit: CpCardFit) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             header(fit)
-            // The tracker in the main panel: the milestone as the headline, its steps under it.
-            CpCardTracker(state: card.tracker, fit: fit.tracker, ink: surfaceInk, accent: fill)
+            // The icon tracker in the main panel, under the header (no text: the rail says the state).
+            CpCardTracker(state: card.tracker, fit: fit.tracker, ink: surfaceInk, accent: fill, onAccent: ink)
                 .padding(.top, CpCardFit.trackerGap)
             middle(fit)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -253,72 +253,6 @@ extension EnvironmentValues {
     var cpCardStaticSpinner: Bool {
         get { self[CpCardStaticSpinnerKey.self] }
         set { self[CpCardStaticSpinnerKey.self] = newValue }
-    }
-}
-
-/// The tracker: In line → Your turn → Plug in → Charging → Done. Done steps filled, the current one
-/// orange and larger with its marker, the rest hollow. At the largest text, the current label only.
-struct CpTrackerStrip: View {
-    let state: CpTrackerState
-    let allLabels: Bool
-    let font: CGFloat
-    let ink: Color
-    let accent: Color
-
-    private var red: Color { Color(argb: 0xFFFF5A4E) }
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(CpTrackerMilestone.allCases, id: \.rawValue) { milestone in
-                if milestone != .inLine {
-                    Capsule().fill(ink.opacity(milestone.rawValue <= state.current.rawValue ? 0.62 : 0.22))
-                        .frame(height: 1.5).frame(minWidth: 6).padding(.horizontal, 4)
-                }
-                stop(milestone)
-            }
-        }
-        .padding(.horizontal, PanelMetrics.railHorizontalPadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(state.spoken)
-    }
-
-    @ViewBuilder private func stop(_ milestone: CpTrackerMilestone) -> some View {
-        let current = milestone == state.current
-        let done = milestone.rawValue < state.current.rawValue
-        let dot = max(5, font * 0.55)
-        HStack(spacing: 3) {
-            if current {
-                Circle().fill(state.marker == .overdue ? red : accent)
-                    .frame(width: dot + 2, height: dot + 2)
-                    .overlay(Circle().stroke((state.marker == .overdue ? red : accent).opacity(0.3), lineWidth: 1.5))
-            } else if done {
-                Circle().fill(ink.opacity(0.72)).frame(width: dot, height: dot)
-            } else {
-                Circle().strokeBorder(ink.opacity(0.38), lineWidth: 1.2).frame(width: dot, height: dot)
-            }
-            if allLabels || current {
-                HStack(spacing: 2) {
-                    Text(milestone.title)
-                        .font(.system(size: font, weight: current ? .heavy : .semibold))
-                        .foregroundStyle(current ? (state.marker == .overdue ? red : accent) : ink.opacity(done ? 0.62 : 0.38))
-                    if current, let symbol = Self.symbol(state.marker) {
-                        Image(systemName: symbol).font(.system(size: font * 0.85, weight: .heavy))
-                            .foregroundStyle(state.marker == .attention ? Color(argb: 0xFFF2B04A) : accent)
-                    }
-                }
-                .lineLimit(1).fixedSize()
-            }
-        }
-    }
-
-    static func symbol(_ marker: CpTrackerMarker?) -> String? {
-        switch marker {
-        case .snoozed?: "clock"
-        case .expired?: "hourglass"
-        case .attention?: "exclamationmark"
-        case .overdue?, nil: nil
-        }
     }
 }
 

@@ -22,6 +22,9 @@ final class CpProtoShotsTests: XCTestCase {
             Thread.sleep(forTimeInterval: 1.5)
             XCUIDevice.shared.press(.home)
             Thread.sleep(forTimeInterval: 3)
+            // iOS asks once whether Hearth may show Live Activities, under the card: allow it.
+            let allow = springboard.buttons["Allow"].firstMatch
+            if allow.waitForExistence(timeout: 2) { allow.tap(); Thread.sleep(forTimeInterval: 2) }
             shot("lock-\(id)")
             springboard.swipeUp()
             Thread.sleep(forTimeInterval: 2)

@@ -264,9 +264,12 @@ struct CpLiveExpandedBottom: View {
             // QA-73 prototype (F-92a): the tracker only where it fits under 160 pt, in line and
             // charging; with a clock and keys the time bar is the progress.
             if content.phase == .inLine || (content.phase == .charging && Self.noteFitsOneLine(content)) {
-                CpTrackerStrip(state: cpTracker(phase: content.phase, hold: content.hold, elapsed: false, overdue: false),
-                               allLabels: true, font: 9, ink: CpLiveIsland.ink, accent: CpLiveIsland.orange)
-                    .frame(height: 12)
+                GeometryReader { proxy in
+                    CpCardTracker(state: cpTracker(phase: content.phase, hold: content.hold, elapsed: false, overdue: false),
+                                  fit: CpTrackerFit(width: proxy.size.width, scale: 0.62),
+                                  ink: CpLiveIsland.ink, accent: CpLiveIsland.orange, onAccent: CpLiveIsland.orangeInk)
+                }
+                .frame(height: CpTrackerFit(width: 0, scale: 0.62).height)
             }
         }
         .frame(maxWidth: .infinity)

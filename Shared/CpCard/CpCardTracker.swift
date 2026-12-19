@@ -1,112 +1,137 @@
 import SwiftUI
-import UIKit
 import HearthKit
 
-/// The tracker's measured layout (owner's pick B, 2026-12-19: "it has to be in the main area"):
-/// the current milestone is the main panel's headline, the five steps right under it.
-struct CpTrackerFit {
-    let width: CGFloat
-    let headlineSize: CGFloat
-    let stepSize: CGFloat
-    let height: CGFloat
-    let dot: CGFloat
+// The card's 5-milestone tracker in the main panel, under the header (owner, 2026-12-19: "a little
+// thicker … an icon at each of the dots", no text: the rail already says the state). VoiceOver
+// still hears the milestone ("Step 2 of 5, Your turn").
 
-    static let rowGap: CGFloat = 2
-
-    init(width: CGFloat, dynamicType: DynamicTypeSize, state: CpTrackerState) {
-        self.width = width
-        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicType))
-        dot = 7
-        // The headline grows with the text size, to xxLarge (the card's 160 pt holds no more).
-        let capped = min(dynamicType, .xxLarge)
-        headlineSize = UIFontMetrics(forTextStyle: .headline)
-            .scaledValue(for: 17, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(capped)))
-        _ = traits
-        stepSize = (headlineSize * 0.62).rounded()
-        height = Self.lineHeight(headlineSize, weight: .heavy) + Self.rowGap + dot + 2
-    }
-
-    static func textWidth(_ text: String, size: CGFloat, weight: UIFont.Weight) -> CGFloat {
-        (text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: weight)]).width.rounded(.up) + 1
-    }
-
-    static func lineHeight(_ size: CGFloat, weight: UIFont.Weight) -> CGFloat {
-        UIFont.systemFont(ofSize: size, weight: weight).lineHeight.rounded(.up)
+extension CpTrackerMilestone {
+    /// The milestone's SF Symbol: in line a queue, your turn a bell, plug in a plug, charging a
+    /// bolt, done a checkmark.
+    var symbol: String {
+        switch self {
+        case .inLine: "person.2.fill"
+        case .yourTurn: "bell.fill"
+        case .plugIn: "powerplug.fill"
+        case .charging: "bolt.fill"
+        case .done: "checkmark"
+        }
     }
 }
 
-/// The tracker in the main panel: the current milestone's name as the headline ("Your turn", with
-/// its marker), over five stops joined by lines: done filled, the current one orange and larger,
-/// the rest hollow.
+extension CpTrackerMarker {
+    /// The small badge on the current node.
+    var badgeSymbol: String {
+        switch self {
+        case .snoozed: "clock.fill"
+        case .attention: "exclamationmark.triangle.fill"
+        case .expired: "hourglass"
+        case .overdue: "exclamationmark"
+        }
+    }
+}
+
+/// The tracker's fixed geometry (graphics, not text: the same at every text size).
+struct CpTrackerFit {
+    let width: CGFloat
+    let node: CGFloat
+    let current: CGFloat
+    let track: CGFloat
+    let height: CGFloat
+
+    init(width: CGFloat, scale: CGFloat = 1) {
+        self.width = width
+        node = 22 * scale
+        current = 26 * scale
+        track = 4.5 * scale
+        // Room for the current node and its badge's overhang.
+        height = current + 3 * scale
+    }
+}
+
+/// Five icon nodes on a thick track: done nodes filled and muted, the current one orange, filled
+/// and larger with its side-state badge, future ones outlined and dim; the track fills up to the
+/// current node.
 struct CpCardTracker: View {
     let state: CpTrackerState
     let fit: CpTrackerFit
+    /// The panel's ink, the run's orange, and what a filled node's glyph is drawn in.
     let ink: Color
     let accent: Color
+    let onAccent: Color
+    var monochrome = false
 
     private var red: Color { Color(argb: 0xFFFF5A4E) }
-    private var amber: Color { Color(argb: 0xFFF2B04A) }
-    private var currentColor: Color { state.marker == .overdue ? red : accent }
     private var count: Int { CpTrackerMilestone.allCases.count }
+    private var currentFill: Color { monochrome ? .primary : state.marker == .overdue ? red : accent }
+
+    private func x(_ i: Int) -> CGFloat {
+        let inset = fit.current / 2
+        return inset + (fit.width - 2 * inset) * CGFloat(i) / CGFloat(count - 1)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: CpTrackerFit.rowGap) {
-            headline
-            stops
+        let y = fit.height - fit.current / 2 - 1
+        ZStack(alignment: .topLeading) {
+            // The track: dim end to end, filled up to the current node.
+            Capsule().fill(monochrome ? Color.primary.opacity(0.25) : ink.opacity(0.16))
+                .frame(width: x(count - 1) - x(0), height: fit.track)
+                .position(x: (x(0) + x(count - 1)) / 2, y: y)
+            if state.current.rawValue > 0 {
+                Capsule().fill(monochrome ? Color.primary.opacity(0.8) : accent.opacity(0.85))
+                    .frame(width: x(state.current.rawValue) - x(0), height: fit.track)
+                    .position(x: (x(0) + x(state.current.rawValue)) / 2, y: y)
+            }
+            ForEach(CpTrackerMilestone.allCases, id: \.rawValue) { milestone in
+                node(milestone).position(x: x(milestone.rawValue), y: y)
+            }
         }
-        .frame(width: fit.width, height: fit.height, alignment: .topLeading)
+        .frame(width: fit.width, height: fit.height)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(state.spoken)
     }
 
-    /// The headline: the current milestone's name, large, with its marker.
-    private var headline: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(state.current.title).font(.system(size: fit.headlineSize, weight: .heavy)).foregroundStyle(currentColor)
-            if let symbol = CpTrackerStrip.symbol(state.marker) {
-                Image(systemName: symbol).font(.system(size: fit.headlineSize * 0.7, weight: .heavy))
-                    .foregroundStyle(state.marker == .attention ? amber : accent)
-            }
-            Spacer(minLength: 4)
-            // Where it is in the run, in small print (whole or not at all).
-            Text("\(state.current.rawValue + 1) of \(count)").font(.system(size: fit.stepSize, weight: .semibold))
-                .foregroundStyle(ink.opacity(0.6))
-        }
-        .lineLimit(1)
-        .frame(width: fit.width)
-    }
-
-    /// x of stop `i`, spread edge to edge.
-    private func x(_ i: Int) -> CGFloat {
-        let inset = fit.dot / 2 + 1
-        return inset + (fit.width - 2 * inset) * CGFloat(i) / CGFloat(count - 1)
-    }
-
-    private var stops: some View {
-        let y = fit.dot / 2 + 1
-        return ZStack(alignment: .topLeading) {
-            ForEach(1..<count, id: \.self) { i in
-                let from = x(i - 1) + fit.dot / 2 + 2
-                let to = x(i) - fit.dot / 2 - 2
-                Capsule().fill(ink.opacity(i <= state.current.rawValue ? 0.62 : 0.22))
-                    .frame(width: max(2, to - from), height: 1.5)
-                    .position(x: (from + to) / 2, y: y)
-            }
-            ForEach(CpTrackerMilestone.allCases, id: \.rawValue) { milestone in
-                stop(milestone).position(x: x(milestone.rawValue), y: y)
-            }
-        }
-        .frame(width: fit.width, height: fit.dot + 2)
-    }
-
-    @ViewBuilder private func stop(_ milestone: CpTrackerMilestone) -> some View {
+    @ViewBuilder private func node(_ milestone: CpTrackerMilestone) -> some View {
         if milestone == state.current {
-            Circle().fill(currentColor).frame(width: fit.dot + 1, height: fit.dot + 1)
-                .overlay(Circle().stroke(currentColor.opacity(0.35), lineWidth: 2))
+            ZStack {
+                Circle().fill(currentFill)
+                Image(systemName: milestone.symbol).font(Self.glyph(fit.current))
+                    .foregroundStyle(monochrome ? AnyShapeStyle(.background) : AnyShapeStyle(Color.white))
+            }
+            .frame(width: fit.current, height: fit.current)
+            .overlay(alignment: .topTrailing) { badge }
         } else if milestone.rawValue < state.current.rawValue {
-            Circle().fill(ink.opacity(0.72)).frame(width: fit.dot - 1, height: fit.dot - 1)
+            ZStack {
+                Circle().fill(monochrome ? Color.primary.opacity(0.75) : Color(argb: 0xFF6B706B))
+                Image(systemName: milestone.symbol).font(Self.glyph(fit.node))
+                    .foregroundStyle(monochrome ? AnyShapeStyle(.background) : AnyShapeStyle(Color.white))
+            }
+            .frame(width: fit.node, height: fit.node)
         } else {
-            Circle().strokeBorder(ink.opacity(0.4), lineWidth: 1.3).frame(width: fit.dot - 1, height: fit.dot - 1)
+            ZStack {
+                Circle().fill(monochrome ? Color.clear : Color(argb: 0xFF272B27))
+                Circle().strokeBorder(monochrome ? Color.primary.opacity(0.45) : ink.opacity(0.4), lineWidth: 1.5)
+                Image(systemName: milestone.symbol).font(Self.glyph(fit.node))
+                    .foregroundStyle(monochrome ? Color.primary.opacity(0.5) : ink.opacity(0.45))
+            }
+            .frame(width: fit.node, height: fit.node)
+        }
+    }
+
+    /// One weight and scale for every glyph: half its circle, bold.
+    static func glyph(_ circle: CGFloat) -> Font { .system(size: circle * 0.48, weight: .bold) }
+
+    @ViewBuilder private var badge: some View {
+        if let marker = state.marker {
+            let size = fit.current * 0.5
+            ZStack {
+                Circle().fill(monochrome ? AnyShapeStyle(.background) : AnyShapeStyle(marker == .overdue ? Color.white : Color(argb: 0xFF1E221E)))
+                Image(systemName: marker.badgeSymbol).font(.system(size: size * 0.6, weight: .heavy))
+                    .foregroundStyle(monochrome ? AnyShapeStyle(.primary)
+                                     : AnyShapeStyle(marker == .attention ? Color(argb: 0xFFF2B04A) : marker == .overdue ? red : accent))
+            }
+            .frame(width: size, height: size)
+            .offset(x: size * 0.35, y: -size * 0.3)
         }
     }
 }

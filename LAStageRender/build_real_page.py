@@ -39,11 +39,11 @@ def img(folder, sid, surface, tag, label):
 
 def pair(sid, surface, title):
     cells = [img("today", sid, surface, "dark__default", "Today · dark"),
-             img("proposed", sid, surface, "dark__default", "Proposed (B) · dark"),
-             img("proposed", sid, surface, "light__default", "Proposed (B) · light"),
+             img("proposed", sid, surface, "dark__default", "Proposed · dark"),
+             img("proposed", sid, surface, "light__default", "Proposed · light"),
              img("today", sid, surface, "dark__xxxl", "Today · xxxLarge"),
-             img("proposed", sid, surface, "dark__xxxl", "Proposed (B) · xxxLarge"),
-             img("proposed", sid, surface, "light__xxxl", "Proposed (B) · light xxxLarge")]
+             img("proposed", sid, surface, "dark__xxxl", "Proposed · xxxLarge"),
+             img("proposed", sid, surface, "light__xxxl", "Proposed · light xxxLarge")]
     return f'<h4>{E(title)}</h4><div class="grid">{"".join(cells)}</div>'
 
 
@@ -60,11 +60,11 @@ def accessories(sid):
 
 def island(sid):
     cells = [img("today", sid, "expanded", "dark__default", "Today · expanded"),
-             img("proposed", sid, "expanded", "dark__default", "Proposed (B) · expanded"),
-             img("proposed", sid, "expanded", "dark__xxxl", "Proposed (B) · expanded xxxLarge"),
+             img("proposed", sid, "expanded", "dark__default", "Proposed · expanded"),
+             img("proposed", sid, "expanded", "dark__xxxl", "Proposed · expanded xxxLarge"),
              img("today", sid, "compact", "dark__default", "Today · compact"),
-             img("proposed", sid, "compact", "dark__default", "Proposed (B) · compact (unchanged)"),
-             img("proposed", sid, "minimal", "dark__default", "Proposed (B) · minimal (unchanged)")]
+             img("proposed", sid, "compact", "dark__default", "Proposed · compact (unchanged)"),
+             img("proposed", sid, "minimal", "dark__default", "Proposed · minimal (unchanged)")]
     return f'<h4>Dynamic Island</h4><div class="grid">{"".join(cells)}</div>'
 
 
@@ -119,9 +119,10 @@ page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <p>Every picture here is drawn by the app's real SwiftUI views; nothing is drawn in HTML. <b>Today</b>: the current
 Lock Screen card, widget and island (the F-89 render set, dark, default text and xxxLarge). <b>Proposed</b>: the
 prototype branch <code>proto/qa73-unified-card</code>: one view (<code>CpCardView</code>) and one model
-(<code>CpCardModel</code>) for the Live Activity and the widget. <b>Option B</b> (owner's pick): the current
-milestone is the main panel's headline (“Your turn”), the 5-step tracker right under it, then the hero and the keys;
-the orange rail keeps the countdown and its facts. Plus #243's Lock Screen widgets with their own tracker.</p>
+(<code>CpCardModel</code>) for the Live Activity and the widget. The 5-milestone tracker sits in the main panel
+under the header: a thick track with an icon at each step (queue, bell, plug, bolt, check): done filled and muted,
+the current one orange and larger with its side-state badge, future ones outlined. No tracker text (the rail says the
+state; VoiceOver hears “Step 2 of 5, Your turn”). Plus #243's Lock Screen widgets with their own tracker.</p>
 <p>Stages: {toc}</p></div>
 {shots()}
 {"".join(section(i + 1, s) for i, s in enumerate(manifest))}

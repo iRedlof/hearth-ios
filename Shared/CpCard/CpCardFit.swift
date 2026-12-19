@@ -82,7 +82,7 @@ struct CpCardFit {
 
         // Body.
         let width = size.width - railWidth - 2 * PanelMetrics.bodyHorizontalPadding
-        tracker = CpTrackerFit(width: width, dynamicType: dynamicType, state: card.tracker)
+        tracker = CpTrackerFit(width: width)
         let measure = CpLineMeasure(width: width - Self.stampWidth(card, measurer) - PanelMetrics.headerSpacing
                                         - (card.surface == .widget ? Self.refreshSize + PanelMetrics.headerSpacing : 0),
                                     measurer: measurer)

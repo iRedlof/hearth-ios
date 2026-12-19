@@ -70,15 +70,15 @@ struct CpLockRectView: View {
                     }
                     .foregroundStyle(.secondary)
                     .widgetAccentable()
-                    CpLockMeasuredLine(copy.body, base: 17 * s, weight: .bold, width: room)
+                    CpLockMeasuredLine(copy.body, base: 15.5 * s, weight: .bold, width: room)
                         .foregroundStyle(.primary)
                     if !copy.sub.isEmpty {
-                        CpLockMeasuredLine(copy.sub, base: CpLockMetrics.subSize * s, weight: .regular, width: room)
+                        CpLockMeasuredLine(copy.sub, base: 11 * s, weight: .regular, width: room)
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    CpLockTrackerDots(state: copy.tracker, scale: s)
-                        .frame(width: room, height: 7 * s)
+                    CpCardTracker(state: copy.tracker, fit: CpTrackerFit(width: room, scale: 0.6 * s),
+                                  ink: .primary, accent: .primary, onAccent: .black, monochrome: true)
                 }
                 .padding(.horizontal, CpLockMetrics.rectHorizontalPadding * s)
                 .padding(.vertical, CpLockMetrics.rectVerticalPadding * s)
@@ -87,35 +87,6 @@ struct CpLockRectView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(copy.spoken)
-    }
-}
-
-/// The tracker in monochrome: done dots filled, the current one larger (a ring when it carries a
-/// marker), the rest hollow.
-struct CpLockTrackerDots: View {
-    let state: CpTrackerState
-    let scale: CGFloat
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(CpTrackerMilestone.allCases, id: \.rawValue) { milestone in
-                if milestone != .inLine {
-                    Capsule().fill(.primary.opacity(milestone.rawValue <= state.current.rawValue ? 0.75 : 0.25))
-                        .frame(height: 1.5 * scale).padding(.horizontal, 3 * scale)
-                }
-                let current = milestone == state.current
-                if current, state.marker != nil {
-                    Circle().strokeBorder(.primary, lineWidth: 2 * scale).frame(width: 7 * scale, height: 7 * scale)
-                } else if current {
-                    Circle().fill(.primary).frame(width: 7 * scale, height: 7 * scale)
-                } else if milestone.rawValue < state.current.rawValue {
-                    Circle().fill(.primary.opacity(0.75)).frame(width: 5 * scale, height: 5 * scale)
-                } else {
-                    Circle().strokeBorder(.primary.opacity(0.4), lineWidth: 1.2 * scale).frame(width: 5 * scale, height: 5 * scale)
-                }
-            }
-        }
-        .accessibilityHidden(true)
     }
 }
 
@@ -132,13 +103,17 @@ struct CpLockCircleView: View {
             ZStack {
                 CpLockPlate(circle: true)
                 ring(side: side, s: s)
+                // The current milestone's icon in the centre (its marker as a badge), the number under it.
                 VStack(spacing: 1 * s) {
-                    if copy.centreIsSymbol {
-                        Image(systemName: copy.centre).font(.system(size: CpLockMetrics.glyphSize * s, weight: .bold))
-                    } else {
-                        CpLockMeasuredLine([copy.centre], base: CpLockMetrics.valueSize * s, weight: .bold, width: room)
-                    }
-                    CpLockMeasuredLine([copy.unit], base: 9.5 * s, weight: .semibold, width: room)
+                    Image(systemName: copy.tracker.current.symbol).font(.system(size: 17 * s, weight: .bold))
+                        .overlay(alignment: .topTrailing) {
+                            if let marker = copy.tracker.marker {
+                                Image(systemName: marker.badgeSymbol).font(.system(size: 8 * s, weight: .heavy))
+                                    .offset(x: 8 * s, y: -4 * s)
+                            }
+                        }
+                    CpLockMeasuredLine([copy.centreIsSymbol ? copy.unit : "\(copy.centre) \(copy.unit)"],
+                                       base: 10 * s, weight: .semibold, width: room)
                         .foregroundStyle(.secondary)
                 }
                 .foregroundStyle(.primary)
