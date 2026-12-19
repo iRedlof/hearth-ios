@@ -30,6 +30,13 @@ import HearthKit
             ("live_expired_offer", overlaid(state("ACCEPT_PENDING", snoozes: 1, now: now, until: -60), now: now)),
             ("live_expired_held", overlaid(state("PENDING_PLUG_IN", snoozes: 1, now: now, until: -60), now: now)),
             ("live_expired_snoozed", overlaid(state("PASS", snoozes: nil, now: now, until: -60), now: now)),
+            // QA-65 / F-86a / F-86b: the move and question states past their time, as drawn.
+            ("live_expired_overstayed", overlaid(state("OVER_STAYED", snoozes: nil, now: now, until: -60), now: now)),
+            ("live_expired_done", overlaid(state("PENDING_PLUG_OUT", snoozes: nil, now: now, until: -60), now: now)),
+            ("live_expired_fault", overlaid(state("CHARGING_FAULT", snoozes: nil, now: now, until: -60), now: now)),
+            ("live_expired_fault_session", overlaid(state("CHARGING_FAULT", snoozes: nil, now: now, until: -60,
+                                                          charging: true), now: now)),
+            ("live_expired_unplugged", overlaid(state("DIB_PLUG_OUT", snoozes: nil, now: now, until: -60), now: now)),
             ("live_unactionable_offer", overlaid(offer, now: now, actionable: false)),
             ("live_before_reading", overlaid(unread, now: now, read: false)),
             ("live_auto_offer", overlaid(autoOffer, now: now)),

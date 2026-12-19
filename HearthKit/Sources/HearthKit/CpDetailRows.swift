@@ -11,8 +11,8 @@ public struct CpDetailRow: Equatable, Sendable, Identifiable {
 
 /// The ChargePoint details sheet the card's tap opens, in Android's order (`cpDiscoveryRows`): the
 /// building, account and Auto, what the card shows, the plug counts, and when it was checked.
-/// `state` is the state the card was drawn from (nil when unknown).
-public func cpDetailRows(_ display: CpSnapshot, state: CpState?) -> [CpDetailRow] {
+/// `state` is the state the card was drawn from (nil when unknown); `now`, when the sheet is read.
+public func cpDetailRows(_ display: CpSnapshot, state: CpState?, now: Date = Date()) -> [CpDetailRow] {
     var rows: [CpDetailRow] = []
     func add(_ name: String, _ value: String?) {
         guard let value, !value.isEmpty else { return }
@@ -24,7 +24,11 @@ public func cpDetailRows(_ display: CpSnapshot, state: CpState?) -> [CpDetailRow
     add("Auto", display.autoOn ? "On" : "Off")
     add("Charger", display.goTo ?? state?.charging?.charger)
     add("State", display.railHeadline ?? display.bigAnswer)
-    add("Deadline", display.deadline.map { HearthTimeFormatter.shortTime($0) })
+    // No Deadline row for an overdue card (OVER_STAYED keeps its deadline only so "Now" is drawn,
+    // F-86b), nor for a deadline already past: a past time reads as one still to meet.
+    var overstayed = false
+    if case .inLine(_, "OVER_STAYED", _, _, _) = state?.waitlist { overstayed = true }
+    add("Deadline", display.deadline.flatMap { overstayed || $0 <= now ? nil : HearthTimeFormatter.shortTime($0) })
     if case .inLine(_, "PENDING", _, let offer?, _) = state?.waitlist, offer.startMs > 0 {
         add("Waitlist opens", HearthTimeFormatter.shortTime(Date(timeIntervalSince1970: Double(offer.startMs) / 1000)))
     }
