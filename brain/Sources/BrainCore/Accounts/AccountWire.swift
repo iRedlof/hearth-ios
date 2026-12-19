@@ -122,14 +122,18 @@ public struct AccountStatus: Codable, Sendable, Equatable {
     public let autoOn: Bool
     public let watchOnly: Bool
     public let dormant: Bool
-    /// F-83 (QA-32): the brain will act on this account's offers and holds now (Auto armed, acts
-    /// allowed, signed in, not paused or dormant). Android defers to it while the lease holds.
+    /// F-83/F-83a (QA-32): the brain would act on this account's offers and holds now (the same
+    /// predicate as Auto's steps, `autoWouldActSkip`) AND its lease is set and in the future.
+    /// Android defers to it while true.
     public let autoOwner: Bool
-    /// Until when `autoOwner` holds with no further read: the last active-run read + 180 s. Null
-    /// whenever the brain does not own Auto.
+    /// Until when the brain vouches for itself with no further read: its next planned map read +
+    /// 60 s, renewed on each usable read. Null at once whenever it would not act. On the wire in
+    /// UTC with a "Z" (`yyyy-MM-ddTHH:mm:ssZ`).
     public let autoLeaseUntil: Date?
-    /// The first 16 hex of SHA-256("hearth-cp-account:v1:" + the ChargePoint userId): matches the
-    /// account on Android, never the userId or the email. Null with no session.
+    /// The first 16 hex of SHA-256("hearth-cp-account:v1:" + the ChargePoint userId): a pseudonym
+    /// to match the account on Android, NOT a privacy boundary (a numeric userId can be brute-forced
+    /// from it; only the owner's HA users can read it). Never the userId or the email. Null with no
+    /// session.
     public let cpAccountKey: String?
 
     public init(health: SignInHealth?, inLine: Bool, charging: Bool, autoOn: Bool, watchOnly: Bool,
@@ -159,7 +163,7 @@ public struct AccountStatus: Codable, Sendable, Equatable {
         watchOnly = try c.decode(Bool.self, forKey: .watchOnly)
         dormant = try c.decode(Bool.self, forKey: .dormant)
         autoOwner = try c.decodeIfPresent(Bool.self, forKey: .autoOwner) ?? false
-        autoLeaseUntil = try c.decodeIfPresent(Date.self, forKey: .autoLeaseUntil)
+        autoLeaseUntil = try c.decodeIfPresent(String.self, forKey: .autoLeaseUntil).flatMap(AutoLeasePolicy.fromWire)
         cpAccountKey = try c.decodeIfPresent(String.self, forKey: .cpAccountKey)
     }
 
@@ -172,7 +176,7 @@ public struct AccountStatus: Codable, Sendable, Equatable {
         try c.encode(watchOnly, forKey: .watchOnly)
         try c.encode(dormant, forKey: .dormant)
         try c.encode(autoOwner, forKey: .autoOwner)
-        try c.encodeExplicitly(autoLeaseUntil, forKey: .autoLeaseUntil)
+        try c.encodeExplicitly(autoLeaseUntil.map(AutoLeasePolicy.wireTime), forKey: .autoLeaseUntil)
         try c.encodeExplicitly(cpAccountKey, forKey: .cpAccountKey)
     }
 }

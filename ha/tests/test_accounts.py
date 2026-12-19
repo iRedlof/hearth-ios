@@ -400,7 +400,7 @@ def test_the_phone_ids_are_opaque() -> None:
 
 # F-83 (QA-32): the brain's Auto lease, for Android to defer to.
 
-LEASE = "2026-12-08T09:03:00-08:00"
+LEASE = "2026-12-08T17:03:00Z"  # the brain's exact format: UTC with a Z (F-83a M1)
 AUTO_KEYS = ("auto_owner", "auto_lease_until", "cp_account_key")
 
 

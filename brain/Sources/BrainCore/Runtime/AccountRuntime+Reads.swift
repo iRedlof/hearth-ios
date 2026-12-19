@@ -178,9 +178,10 @@ extension AccountRuntime {
 
     private func observeAndPlan(_ outcome: CpReadOutcome, readAt now: Date) async {
         await observe(outcome)
-        renewAutoLease(after: outcome, readAt: now)
         planRunReads(after: outcome, readAt: now)
         planQueueReads(after: outcome, readAt: now)
+        // After planning: the lease runs to the next planned read + 60 s (F-83a).
+        await renewAutoLease(after: outcome, readAt: now)
     }
 
     /// Updates the waitlist the map read shows, and hands the reading to Auto (`advanceRun`).
