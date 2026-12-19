@@ -5,30 +5,34 @@ import Testing
 
 /// QA-68: a join or leave 2xx was `.confirmed` whatever its body said (`cpClassifyActionReply`
 /// takes any 2xx for actions other than accept/snooze/unsnooze), so DataDome's challenge sent with
-/// 200, an error body or an HTML page read as "Joined". Ruling:
-/// - confirmed only on the success shape (`{"success": true}`, cp-fake's model; no real body has
-///   been captured, so each reply's shape is now logged: keys and types, never a value);
-/// - a challenge body (`cpBodyIsDataDomeChallenge`) is not sent;
-/// - anything else is delivery unknown, NOT a refusal: the action's own re-read settles it.
+/// 200, an explicit failure or an HTML page read as "Joined". Ruling F-87, a deny-list (no real
+/// body has been captured; each reply's shape is now logged, keys and types, never a value):
+/// - a challenge body (`cpBodyIsDataDomeChallenge`) is NOT SENT;
+/// - an explicit failure (`success: false`, an `error`/`error_message` key, top level or one
+///   down) or a non-JSON body is delivery unknown, NOT a refusal: the action's re-read settles it;
+/// - anything else, `{}` and `{"success": true}` included, is confirmed, as before.
 @Suite struct BrainJoinLeaveReplyTests {
     static let success = #"{"success":true}"#
     static let challengeHtml = #"<html><script src="https://ct.captcha-delivery.com/c.js"></script></html>"#
-    static let errorJSON = #"{"errorId":133,"errorMessage":"Already on a waitlist"}"#
+    static let errorJSON = #"{"error":"Already on a waitlist"}"#
     static let html = "<html><body>Service temporarily unavailable</body></html>"
 
     // MARK: - The rule
 
-    @Test func onlyTheSuccessShapeConfirms() {
+    @Test func onlyAChallengeOrAnExplicitFailureIsNotConfirmed() {
         func reply(_ body: String?) -> CpActionReply { CpJoinLeaveReply.verdict(body.map { Data($0.utf8) }) }
-        #expect(reply(Self.success) == .confirmed)
-        #expect(reply(#"{"success":true,"extra":{"a":1}}"#) == .confirmed, "other keys beside it are fine")
+        for confirmed in ["{}", Self.success, #"{"success":true,"extra":{"a":1}}"#, "", "[]", #"{"queueId":"q1"}"#,
+                          #"{"success":"false"}"#, #"{"success":0}"#] {
+            #expect(reply(confirmed) == .confirmed, "\(confirmed): confirmed, as before")
+        }
+        #expect(reply(nil) == .confirmed)
         #expect(reply(StubBodies.dataDomeBlock) == .refused(CP_ACTION_NOT_SENT), "the JSON challenge: not sent")
         #expect(reply(Self.challengeHtml) == .refused(CP_ACTION_NOT_SENT), "the page: not sent")
-        for unexpected in ["{}", Self.errorJSON, Self.html, "", #"{"success":false}"#, #"{"success":"true"}"#,
-                           #"{"success":true,"error":"x"}"#, "[]"] {
-            #expect(reply(unexpected) == .uncertain(CP_ACTION_UNCERTAIN), "\(unexpected): delivery unknown")
+        for unknown in [#"{"success":false}"#, Self.errorJSON, #"{"error_message":"x"}"#,
+                        #"{"success":true,"error":"x"}"#, #"{"response":{"error":"x"}}"#,
+                        #"{"result":{"error_message":"x"}}"#, Self.html, "not json"] {
+            #expect(reply(unknown) == .uncertain(CP_ACTION_UNCERTAIN), "\(unknown): delivery unknown")
         }
-        #expect(reply(nil) == .uncertain(CP_ACTION_UNCERTAIN))
     }
 
     @Test func theShapeIsLoggedWithNoValue() {
@@ -50,11 +54,12 @@ import Testing
         return (h, row)
     }
 
-    @Test func aJoinWithTheSuccessShapeFinishes() async throws {
-        let (h, row) = try await Self.join(Self.success, after: StubActionBodies.waiting)
+    @Test(arguments: ["{}", #"{"success":true}"#]) func anOrdinaryJoinReplyFinishesAsBefore(_ body: String) async throws {
+        // Even when the re-read shows no place yet: confirmed by the reply, as before (no settle).
+        let (h, row) = try await Self.join(body, after: StubBodies.idle)
         defer { h.cleanup() }
         #expect(row.outcome == "finished", "\(row.note)")
-        #expect(await h.runtime.runRecord != nil)
+        #expect(!h.logs.lines.contains { $0.contains("settled by the re-read") })
     }
 
     @Test(arguments: ["json", "html"]) func aChallengedJoinIsNotSent(_ form: String) async throws {
@@ -67,8 +72,8 @@ import Testing
     }
 
     /// Delivery unknown is not a refusal: the re-read settles it. In line: the join landed.
-    @Test(arguments: ["{}", "error", "html"]) func anUnexpectedJoinReplyIsSettledByTheReRead(_ which: String) async throws {
-        let body = which == "{}" ? "{}" : which == "error" ? Self.errorJSON : Self.html
+    @Test(arguments: ["successFalse", "error", "html"]) func aFailedJoinReplyIsSettledByTheReRead(_ which: String) async throws {
+        let body = which == "successFalse" ? #"{"success":false}"# : which == "error" ? Self.errorJSON : Self.html
         let (h, row) = try await Self.join(body, after: StubActionBodies.waiting)
         defer { h.cleanup() }
         #expect(row.outcome == "finished", "the re-read shows the place in line: \(row.note)")
@@ -99,8 +104,8 @@ import Testing
         return (h, row)
     }
 
-    @Test func aLeaveWithTheSuccessShapeFinishes() async throws {
-        let (h, row) = try await Self.leave(Self.success, after: StubBodies.idle)
+    @Test func anOrdinaryLeaveReplyFinishesAsBefore() async throws {
+        let (h, row) = try await Self.leave("{}", after: StubActionBodies.waiting)
         defer { h.cleanup() }
         #expect(row.outcome == "finished", "\(row.note)")
     }
@@ -113,8 +118,8 @@ import Testing
         #expect(await h.runtime.runRecord != nil, "still in line: the run goes on")
     }
 
-    @Test(arguments: ["{}", "error", "html"]) func anUnexpectedLeaveReplyIsSettledByTheReRead(_ which: String) async throws {
-        let body = which == "{}" ? "{}" : which == "error" ? Self.errorJSON : Self.html
+    @Test(arguments: ["successFalse", "error", "html"]) func aFailedLeaveReplyIsSettledByTheReRead(_ which: String) async throws {
+        let body = which == "successFalse" ? #"{"success":false}"# : which == "error" ? Self.errorJSON : Self.html
         let (h, row) = try await Self.leave(body, after: StubBodies.idle)
         defer { h.cleanup() }
         #expect(row.outcome == "finished", "out of line: the leave landed: \(row.note)")

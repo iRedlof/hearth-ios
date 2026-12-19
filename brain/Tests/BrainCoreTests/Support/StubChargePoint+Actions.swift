@@ -36,8 +36,6 @@ enum StubActionBodies {
     }
 
     /// acceptV2 / snoozeV2 / unsnoozeTheDriver confirming.
-    /// A join's or leave's success reply (QA-68; cp-fake's model, no real body captured yet).
-    static let joinLeaveSuccess = #"{"success":true}"#
     static let acknowledged = #"{"result":true,"response":{"success":true}}"#
     /// The same, refusing.
     static let declined = #"{"result":false,"response":{"success":false,"errorMessage":"Offer expired"}}"#
@@ -66,9 +64,8 @@ enum StubActionBodies {
 extension StubChargePoint {
     /// Every action endpoint answers as ChargePoint does when it confirms.
     func confirmActions() {
-        // QA-68: the success shape (cp-fake's model); `{}` is delivery unknown, settled by the re-read.
-        setDefault(.join, .http(200, body: StubActionBodies.joinLeaveSuccess))
-        setDefault(.leave, .http(200, body: StubActionBodies.joinLeaveSuccess))
+        setDefault(.join, .http(200, body: "{}"))
+        setDefault(.leave, .http(200, body: "{}"))
         setDefault(.accept, .http(200, body: StubActionBodies.acknowledged))
         setDefault(.snooze, .http(200, body: StubActionBodies.acknowledged))
         setDefault(.unsnooze, .http(200, body: StubActionBodies.acknowledged))
