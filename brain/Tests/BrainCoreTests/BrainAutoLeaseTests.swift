@@ -124,6 +124,39 @@ import Testing
         #expect(inconsistent == 0, "never an owner with a null or expired lease")
     }
 
+    // MARK: - QA-72: the lease starts at the join
+
+    /// The joinAuto's own settling read (the join's confirm re-read) starts the lease: by the end
+    /// of the joinAuto act the owner is published, not at the run's first loop read ~15 s later.
+    @Test func aJoinAutoPublishesTheLeaseByTheEndOfItsAct() async throws {
+        let h = try await RuntimeHarness.auto(run: false, runCadence: .production)
+        defer { h.cleanup() }
+        Self.ticking(h)
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        let reads = h.stub.count(.userStatus)
+        let row = try await h.command(.joinAuto) // no tick after it
+        #expect(row.outcome == "finished", "\(row.note)")
+        #expect(h.stub.count(.userStatus) == reads + 2, "the preflight and the join's own re-read, nothing more")
+        let s = await Self.status(h)
+        let owned = Self.owned(s, at: h.clock.now())
+        #expect(owned, "the owner is published at the join")
+        let next = try #require(await h.runtime.schedule?.nextMap)
+        let lease = try #require(s.autoLeaseUntil)
+        #expect(abs(lease.timeIntervalSince(next + Self.grace)) < 1, "the next planned read + 60 s, as always")
+    }
+
+    /// A plain join (Auto off) publishes no owner; a joinAuto in watch-only publishes none either.
+    @Test func aJoinWithoutAutoOrInWatchOnlyPublishesNoLease() async throws {
+        let h = try await RuntimeHarness.auto(run: false, runCadence: .production)
+        defer { h.cleanup() }
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        _ = try await h.command(.join)
+        let s = await Self.status(h)
+        #expect(!s.autoOwner && s.autoLeaseUntil == nil)
+    }
+
     // MARK: - Never an owner while Auto would not act (C1, I1)
 
     /// In line at another site: Auto takes no step, and no owner is published.

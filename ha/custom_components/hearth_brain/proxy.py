@@ -143,6 +143,9 @@ def refresh_after_change(hass: HomeAssistant, entry: ConfigEntry) -> None:
         coordinator, HearthBrainCoordinator
     ):
         return
+    # QA-72: a command (a join among them) opens a 60 s window of 3 s polls, so the lease it
+    # sets reaches the entities within 3 s.
+    coordinator.poll_fast_for()
     entry.async_create_task(
         hass, coordinator.async_request_refresh(), "hearth_brain refresh after a change"
     )

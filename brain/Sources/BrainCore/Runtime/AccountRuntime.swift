@@ -31,6 +31,9 @@ public struct BrainRuntimeConfig: Sendable {
     /// Seconds since the system booted: a clock wall-clock steps never move (QA-45's 12 h mark; a
     /// seam for tests).
     var uptime: @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    /// Where each change of the published Auto owner is announced (QA-72, F-90: Home Assistant's
+    /// `hearth_brain_lease_changed`); nil: nowhere (outside the Supervisor).
+    public var leaseEvents: (any AutoLeaseEvents)?
 
     public init(
         timeZone: TimeZone = .current,
@@ -122,6 +125,9 @@ public actor AccountRuntime {
     var autoLeaseUntil: Date?
     /// The lease the latest usable map read vouches for: its next planned read + 60 s (F-83a).
     var autoLeaseCandidate: Date?
+    /// The owner last announced to `leaseEvents` (F-90); a new process starts from "not the owner".
+    var announcedAutoOwner = false
+    let leaseEvents: (any AutoLeaseEvents)?
     /// A phone's refresh pulled the run's next read forward: the loop's next step (which makes that
     /// read) pushes its Live Activity with a new brain time, and the widgets at once on a change.
     var refreshPushOwed = false
@@ -291,6 +297,7 @@ public actor AccountRuntime {
     /// (carry-forward items 10 and 13). Every file it keeps is in `context.directory`.
     init(context: AccountContext, config: BrainRuntimeConfig = BrainRuntimeConfig()) {
         self.context = context
+        leaseEvents = config.leaseEvents
         id = context.id
         role = context.role
         store = context.store
@@ -354,6 +361,7 @@ public actor AccountRuntime {
         guard !context.pause.isOn, !isDormant(at: now) else {
             await pruneIfDue()
             await selfCheckIfDue()
+            await announceAutoLeaseIfChanged() // a pause or dormancy clears the owner (F-90)
             return nextWake()
         }
         // ChargePoint's shared flags from the saved cache, before anything decides (Auto, a join).
@@ -398,6 +406,7 @@ public actor AccountRuntime {
         if !Task.isCancelled { await readStationInfoIfDue() }
         if !Task.isCancelled { await pruneIfDue() }
         if !Task.isCancelled { await selfCheckIfDue() }
+        await announceAutoLeaseIfChanged()
         return nextWake()
     }
 

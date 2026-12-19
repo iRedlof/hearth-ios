@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -15,7 +14,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
-from custom_components.hearth_brain.const import DOMAIN, HEALTH_STATES, ISSUE_SECRET_MISMATCH
+from custom_components.hearth_brain.const import (
+    BACKOFF_UPDATE_INTERVAL,
+    DOMAIN,
+    HEALTH_STATES,
+    ISSUE_SECRET_MISMATCH,
+)
 
 from .helpers import (
     BRAIN_URL,
@@ -58,7 +62,9 @@ VIEWS = [
     ("get", "/api/hearth_brain/locations"),
     ("put", "/api/hearth_brain/settings"),
 ]
-POLL = timedelta(seconds=15)
+# The next poll of these 0.2.x brains (a 404 on `/v1/brain`): at most the 60 s backoff away
+# (QA-72, F-90), whether the last one chose 15 s or 60 s. One tick, one poll.
+POLL = BACKOFF_UPDATE_INTERVAL
 
 
 async def set_up(

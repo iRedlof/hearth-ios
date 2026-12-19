@@ -445,6 +445,24 @@ async def test_the_waitlist_carries_the_primary_accounts_auto_lease(
     }
 
 
+async def test_the_lease_time_is_never_recorded(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """QA-72 (F-90): the lease time changes on every renewal; the recorder keeps none of it, on
+    either sensor (the owner and the key are still recorded)."""
+    entry = await set_up(hass, hass_admin_user, aioclient_mock, accounts=leased_accounts())
+
+    main = entity_of(hass, entry, MAIN_ID, "account_status")
+    waitlist = hass.states.get("sensor.hearth_brain_waitlist")
+    assert waitlist is not None
+    for state in (main, waitlist):
+        assert state.state_info is not None
+        unrecorded = state.state_info["unrecorded_attributes"]
+        assert "auto_lease_until" in unrecorded, state.entity_id
+        assert "auto_owner" not in unrecorded
+        assert "cp_account_key" not in unrecorded
+
+
 async def test_a_brain_before_the_lease_reads_not_the_owner(
     hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
 ) -> None:

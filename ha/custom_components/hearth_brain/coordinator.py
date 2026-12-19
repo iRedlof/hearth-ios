@@ -1,4 +1,11 @@
-"""Polls one instance's add-on every 15 s for the entities, the alerts and the IP-hold relay.
+"""Polls one instance's add-on for the entities, the alerts and the IP-hold relay.
+
+- Every 15 s; every 3 s while any account has Auto on, is the Auto owner or holds a lease still
+  ahead, and for 60 s after a command passed through the integration (QA-72, F-90). A failed poll,
+  or a brain before 0.3, steps back to 15 s, then 60 s (30 s while the last good poll showed an
+  Auto owner). The brain's `hearth_brain_lease_changed` event refreshes at once unless backed
+  off, through the same debouncer as a command's refresh: at most one a second, never alongside
+  the timer's poll (lease_events.py).
 
 - A 0.3 brain answers `GET /v1/brain`: then `GET /v1/accounts` and each account's
   `GET /v1/accounts/{id}/snapshot`. The "Hearth Brain" entities follow the account bound first
@@ -21,27 +28,36 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .accounts import Account, first_bound, parse_accounts
 from .api import BrainBadReply, BrainClient, BrainConnection, BrainUnreachable
 from .const import (
     ACCOUNTS_PATH,
+    BACKOFF_UPDATE_INTERVAL,
     BRAIN_PATH,
     DOMAIN,
+    FAST_UPDATE_INTERVAL,
+    FAST_WINDOW,
     ISSUE_WRONG_ROLE,
     LOGGER,
+    OWNER_BACKOFF_UPDATE_INTERVAL,
+    REQUEST_REFRESH_COOLDOWN,
     SNAPSHOT_PATH,
     UPDATE_INTERVAL,
 )
 from .fingerprints import async_get_registry
 from .instances import Instance, instance_of_entry
-from .relay import relay_ip_hold
+from .relay import hold_to_relay, relay_ip_hold
+from .snapshot import flag_at, time_at
 
 type HearthBrainConfigEntry = ConfigEntry[HearthBrainCoordinator]
 
@@ -68,6 +84,24 @@ class BrainData:
         return next((a for a in self.accounts if a.id == account_id), None)
 
 
+def _live(data: BrainData, now: datetime) -> bool:
+    """Whether any account has Auto on, is the Auto owner or holds a lease after `now` (F-90).
+
+    A place in line or a charge alone is not: the lease only follows Auto. An expired or
+    unreadable lease is not either.
+    """
+    for account in data.accounts:
+        summary = account.summary
+        if flag_at(summary, "status", "autoOn") is True:
+            return True
+        if flag_at(summary, "status", "autoOwner") is True:
+            return True
+        until = time_at(summary, "status", "autoLeaseUntil")
+        if until is not None and until > now:
+            return True
+    return False
+
+
 class HearthBrainCoordinator(DataUpdateCoordinator[BrainData]):
     """The latest poll of one instance (module docstring)."""
 
@@ -81,34 +115,104 @@ class HearthBrainCoordinator(DataUpdateCoordinator[BrainData]):
             config_entry=entry,
             name=self.instance.scoped(DOMAIN),
             update_interval=UPDATE_INTERVAL,
+            # One path for every requested refresh, a command's or a lease event's (F-90).
+            request_refresh_debouncer=Debouncer(
+                hass, LOGGER, cooldown=REQUEST_REFRESH_COOLDOWN.total_seconds(), immediate=True
+            ),
         )
         self.client = BrainClient(
             hass, BrainConnection.from_data(entry.data), instance=self.instance
         )
+        # Until when the poll stays fast after a command (QA-72); None: no window open.
+        self._fast_until: datetime | None = None
+        # Polls in a row that failed or found a brain before 0.3 (F-90 backoff).
+        self._misses = 0
+        # Whether the last good poll showed an Auto owner: the backoff then stops at 30 s.
+        self._owner_seen = False
+        # When the IP-hold relay last sent: it keeps the 15 s cadence whatever the interval.
+        self._relayed_at: datetime | None = None
+
+    @callback
+    def poll_fast_for(self, window: timedelta = FAST_WINDOW) -> None:
+        """A command passed through the integration: poll every 3 s for `window` (QA-72).
+
+        Never while the brain is failing or before 0.3: the backoff stands.
+        """
+        self._fast_until = dt_util.utcnow() + window
+        if self._misses == 0:
+            self.update_interval = FAST_UPDATE_INTERVAL
+
+    @callback
+    def lease_changed(self) -> None:
+        """The brain said an account's Auto owner changed: refresh now, through the one
+        requested-refresh debouncer; while backed off, nothing (the next poll stays planned)."""
+        if self._misses > 0:
+            LOGGER.debug("A lease event while the %s poll is backed off: no extra poll", self.name)
+            return
+        self.config_entry.async_create_task(
+            self.hass, self.async_request_refresh(), f"{DOMAIN} lease event refresh"
+        )
+
+    def _choose_interval(self, data: BrainData | None) -> None:
+        """After every poll (F-90): a failed one (`data` None) or a brain before 0.3 steps back
+        to 15 s, then 60 s (30 s while the last good poll showed an owner); otherwise 3 s while
+        anything the lease follows is live or a command's window is open, else 15 s."""
+        if data is None or data.brain is None:
+            self._misses += 1
+            if data is not None:
+                self._owner_seen = False  # a brain before 0.3 publishes no owner
+            backoff = OWNER_BACKOFF_UPDATE_INTERVAL if self._owner_seen else BACKOFF_UPDATE_INTERVAL
+            self.update_interval = UPDATE_INTERVAL if self._misses == 1 else backoff
+            return
+        self._misses = 0
+        self._owner_seen = any(
+            flag_at(account.summary, "status", "autoOwner") is True for account in data.accounts
+        )
+        now = dt_util.utcnow()
+        window = self._fast_until is not None and now < self._fast_until
+        fast = window or _live(data, now)
+        self.update_interval = FAST_UPDATE_INTERVAL if fast else UPDATE_INTERVAL
+
+    def _relay_due(self) -> bool:
+        """Whether the IP-hold relay may send now: at most once per 15 s (F-90)."""
+        now = dt_util.utcnow()
+        if self._relayed_at is not None and now - self._relayed_at < UPDATE_INTERVAL:
+            return False
+        self._relayed_at = now
+        return True
 
     async def _async_update_data(self) -> BrainData:
+        data: BrainData | None = None
         try:
-            reply = await self.client.request("GET", BRAIN_PATH)
-            if reply.status == 404:
-                if not self.instance.is_production:
-                    # The sandbox fails safe: only a 0.3 brain (role sandbox) runs as it.
-                    raise UpdateFailed("The sandbox brain is older than 0.3")
-                return BrainData(brain=None, primary=await self._get(SNAPSHOT_PATH))
-            if reply.status != 200:
-                raise UpdateFailed(f"The brain answered {reply.status}")
-            brain = reply.json_object()
-            role_matches = check_role(self.hass, self.instance, brain)
-            if role_matches:
-                # Before the accounts, so a failing `/v1/accounts` never skips it; in the
-                # background, so the other instance being slow never holds up this poll.
-                self.config_entry.async_create_background_task(
-                    self.hass,
-                    relay_ip_hold(self.hass, brain, self.instance),
-                    f"{DOMAIN} IP hold relay",
-                )
-            return await self._poll_accounts(brain, prune=role_matches)
+            data = await self._poll()
         except (BrainUnreachable, BrainBadReply) as err:
             raise UpdateFailed(str(err)) from err
+        else:
+            return data
+        finally:
+            self._choose_interval(data)
+
+    async def _poll(self) -> BrainData:
+        """One poll: `/v1/brain`, then the accounts (module docstring)."""
+        reply = await self.client.request("GET", BRAIN_PATH)
+        if reply.status == 404:
+            if not self.instance.is_production:
+                # The sandbox fails safe: only a 0.3 brain (role sandbox) runs as it.
+                raise UpdateFailed("The sandbox brain is older than 0.3")
+            return BrainData(brain=None, primary=await self._get(SNAPSHOT_PATH))
+        if reply.status != 200:
+            raise UpdateFailed(f"The brain answered {reply.status}")
+        brain = reply.json_object()
+        role_matches = check_role(self.hass, self.instance, brain)
+        if role_matches and hold_to_relay(brain, self.instance) is not None and self._relay_due():
+            # Before the accounts, so a failing `/v1/accounts` never skips it; in the
+            # background, so the other instance being slow never holds up this poll.
+            self.config_entry.async_create_background_task(
+                self.hass,
+                relay_ip_hold(self.hass, brain, self.instance),
+                f"{DOMAIN} IP hold relay",
+            )
+        return await self._poll_accounts(brain, prune=role_matches)
 
     async def _get(self, path: str) -> dict[str, Any]:
         reply = await self.client.request("GET", path)

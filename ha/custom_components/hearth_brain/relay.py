@@ -1,13 +1,15 @@
-"""M3: the home IP's DataDome hold, relayed between the two instances on every poll.
+"""M3: the home IP's DataDome hold, relayed between the two instances by the poll.
 
 Both brains call ChargePoint from the same home IP, but neither can see the other. Each
-coordinator polls its brain's `GET /v1/brain` every 15 s; when that reports `ipHold.held` and
-the hold's `source` is the polled instance itself, the hold is sent to the other instance's
-brain as `PUT /v1/ip-hold {until, source}` (wire-0.3/request-ip-hold.json).
+coordinator polls its brain's `GET /v1/brain` (every 15 s, or 3 s while Auto is live); when that
+reports `ipHold.held` and the hold's `source` is the polled instance itself, the hold is sent to
+the other instance's brain as `PUT /v1/ip-hold {until, source}` (wire-0.3/request-ip-hold.json).
 
 - A hold the brain only received from the other instance has the other's `source`, so it is
   never sent back (no ping-pong).
-- It is sent on every poll while held: a brain that restarted gets it again within 15 s.
+- It is sent while held at most once every 15 s, whatever the poll interval (the coordinator
+  polls every 3 s while Auto is live, QA-72): a brain that restarted gets it again within 15 s
+  of the next poll.
 - No other instance (no entry, disabled) logs at debug level. A brain that did not answer or
   refused the hold (0.2.x answers 404) logs a warning, at most one per instance an hour (the
   rest at debug level). The poll itself never fails for it.

@@ -109,6 +109,8 @@ extension AccountRuntime {
             // Its end reaches the phone's widget like any command's.
             if command.source == .iphone { await pushes.enqueueWidgets(urgent: true) }
         }
+        // F-90: an Auto off, a leave or a join that didn't take may have cleared the owner.
+        await announceAutoLeaseIfChanged()
         wakeEarly()
     }
 
@@ -576,6 +578,9 @@ extension AccountRuntime {
         let identity = await observe(outcome)
         planRunReads(after: outcome, readAt: readAt)
         noteLeaseRead(identity, at: clock.now()) // F-83a: a command's re-read is a map read too
+        // QA-72: and it applies the lease at once, so a joinAuto's own confirm read publishes the
+        // owner by the end of its act (same rules: only while Auto would act, no DataDome hold).
+        await renewAutoLease(at: clock.now())
         switch outcome {
         case .ok: return .read
         case .unreachable: return .unreachable
