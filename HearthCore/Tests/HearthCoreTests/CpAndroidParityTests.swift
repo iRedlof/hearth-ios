@@ -78,6 +78,203 @@ final class CpAndroidParityTests: XCTestCase {
         }
     }
 
+    /// QA-65 (stage 28) and ruling F-86a, on the DRAWN snapshot (after the overlays), for each of
+    /// the 8 phases with a time, before it, at it (`untilMs == now`) and after it:
+    /// - the elapsed treatment (body "—", "Time elapsed", no clock, Open app + Leave) is for the
+    ///   timed states only: ACCEPT_PENDING, held, PASS, and the fault / plug-out prompts with a
+    ///   deadline, whose Keep charging / I'm done the rules refuse once `deadlineMs <= now`;
+    /// - F-86b (no capture says what `untilMs` means for the move states): OVER_STAYED reads
+    ///   "Overdue / Now / Past move-by" before and after `untilMs`, never a time; PENDING_PLUG_OUT
+    ///   reads its "By <untilMs>" before it, and after it keeps the move body (charger) with
+    ///   "Past move-by", no time and no clock.
+    private static let elapsing: Set = ["ACCEPT_PENDING", "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN", "PASS",
+                                        "CHARGING_FAULT", "DIB_PLUG_OUT"]
+    private static let moving: Set = ["PENDING_PLUG_OUT", "OVER_STAYED"]
+    /// The drawn keys once past the time, with no session (F-86c): the fault / plug-out prompts
+    /// offer Open app ONLY (nothing says ChargePoint takes a leave there); the timed queue states
+    /// Open app + Leave.
+    private static func expiredKeys(_ phase: String) -> [CpKey] {
+        ["CHARGING_FAULT", "DIB_PLUG_OUT"].contains(phase) ? [CpKey(command: "open", label: cpOpenAppKeyLabel)] : cpElapsedKeys
+    }
+    private static let timedPhases = ["ACCEPT_PENDING", "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN", "PASS",
+                                      "CHARGING_FAULT", "DIB_PLUG_OUT", "PENDING_PLUG_OUT", "OVER_STAYED"]
+
+    private func drawn(_ state: CpState, providerActionable: Bool?, failure: CpStateFailure? = nil) -> CpSnapshot {
+        cpApplyReadingOverlays(cpSnapshot(state, email: "driver@example.invalid", checkedAt: "9:41 AM", now: now),
+                               reading: reading(state), failure: failure, providerActionable: providerActionable,
+                               operationPending: false, autoArmed: state.autoOn, signedIn: true, now: now)
+    }
+
+    func testEachTimedPhaseBeforeAtAndAfterItsTime() {
+        for phase in Self.timedPhases {
+            for untilFromNow in [300.0, 0, -60] {
+                let state = offerState(phase, untilFromNow: untilFromNow)
+                let until = now.addingTimeInterval(untilFromNow)
+                let past = untilFromNow <= 0 // `untilMs == now` is past: the rules refuse at it too
+                let label = "\(phase) \(untilFromNow > 0 ? "before" : untilFromNow == 0 ? "at" : "after") its time"
+                let display = drawn(state, providerActionable: true)
+                if phase == "OVER_STAYED" {
+                    // Before and after `untilMs` alike: no switch at it, no time shown.
+                    XCTAssertEqual(display.railHeadline, "Overdue", label)
+                    XCTAssertEqual(display.clockText, "Now", label)
+                    XCTAssertEqual(display.sub, "Past move-by", label)
+                    XCTAssertEqual(display.bigAnswer, "Move your car", label)
+                    XCTAssertEqual(display.keys.map(\.command), ["open"], label)
+                    XCTAssertFalse(display.sub.contains(cpClockString(until)), label)
+                } else if !past {
+                    XCTAssertEqual(display.deadline, until, label)
+                    XCTAssertNotEqual(display.sub, cpTimeElapsedLine, label)
+                    XCTAssertNotEqual(display.bigAnswer, "—", label)
+                    if phase == "PENDING_PLUG_OUT" { XCTAssertTrue(display.sub.hasSuffix(cpClockString(until)), label) }
+                } else if Self.elapsing.contains(phase) {
+                    XCTAssertEqual(display.bigAnswer, "—", label)
+                    XCTAssertEqual(display.sub, cpTimeElapsedLine, label)
+                    XCTAssertNil(display.deadline, "no clock: \(label)")
+                    XCTAssertEqual(display.keys, Self.expiredKeys(phase), label)
+                } else {
+                    // PENDING_PLUG_OUT past `untilMs`: the move body, no time, no clock.
+                    XCTAssertEqual(display.sub, "Past move-by", label)
+                    XCTAssertEqual(display.railHeadline, "Complete", label)
+                    XCTAssertEqual(display.bigAnswer, "Done charging", label)
+                    XCTAssertEqual(display.goTo, "SEA41-29 P3", "the charger stays: \(label)")
+                    XCTAssertNil(display.deadline, "no clock: \(label)")
+                    XCTAssertNil(display.clockText, label)
+                    XCTAssertFalse(display.sub.contains(cpClockString(until)), label)
+                    XCTAssertEqual(display.keys.map(\.command), ["open"], label)
+                }
+                // Never a key the rules will refuse once the time is past.
+                if past, ["CHARGING_FAULT", "DIB_PLUG_OUT"].contains(phase) {
+                    XCTAssertFalse(display.keys.contains { ["still", "done"].contains($0.command) }, label)
+                }
+            }
+        }
+    }
+
+    /// With no provider answer (`providerActionable: nil`) the overlay does not run: the snapshot
+    /// itself still never offers refused keys past the time, and keeps the move body.
+    func testWithNoProviderAnswerTheSnapshotItselfFollowsTheRule() {
+        for phase in Self.timedPhases {
+            let state = offerState(phase, untilFromNow: -60)
+            let display = drawn(state, providerActionable: nil)
+            // OVER_STAYED keeps its deadline so "Now" is still drawn (F-86b); the rest drop it.
+            if phase == "OVER_STAYED" { XCTAssertNotNil(display.deadline, phase) } else { XCTAssertNil(display.deadline, phase) }
+            if ["CHARGING_FAULT", "DIB_PLUG_OUT", "ACCEPT_PENDING"].contains(phase) {
+                XCTAssertEqual(display.keys, Self.expiredKeys(phase), phase)
+            }
+            if Self.moving.contains(phase) {
+                XCTAssertEqual(display.sub, "Past move-by", phase)
+                XCTAssertEqual(display.railHeadline, phase == "OVER_STAYED" ? "Overdue" : "Complete", phase)
+            } else {
+                XCTAssertEqual(display.sub, "Time elapsed · Refresh to check", phase)
+            }
+        }
+    }
+
+    /// F-86b, as DRAWN: `CpBeaconView` draws `clockText` only while `deadline` is set, so OVER_STAYED
+    /// keeps both past `untilMs`: every field that decides what is drawn is the same before and after.
+    func testOverstayedIsDrawnTheSameBeforeAndAfterItsTime() {
+        for actionable in [true, nil] as [Bool?] {
+            let before = drawn(offerState("OVER_STAYED", untilFromNow: 300), providerActionable: actionable)
+            // (CpStoreFixture.now is ~940 s after the epoch: -600 keeps `untilMs` above 0.)
+            for untilFromNow in [0.0, -60, -600] {
+                let after = drawn(offerState("OVER_STAYED", untilFromNow: untilFromNow), providerActionable: actionable)
+                let label = "OVER_STAYED \(untilFromNow) s, actionable=\(String(describing: actionable))"
+                XCTAssertNotNil(before.deadline, label)
+                XCTAssertNotNil(after.deadline, "the view draws clockText only with a deadline: \(label)")
+                XCTAssertEqual(after.clockText, "Now", label)
+                XCTAssertEqual(after.clockText, before.clockText, label)
+                XCTAssertEqual(after.railHeadline, before.railHeadline, label)
+                XCTAssertEqual(after.bigAnswer, before.bigAnswer, label)
+                XCTAssertEqual(after.unit, before.unit, label)
+                XCTAssertEqual(after.sub, before.sub, label)
+                XCTAssertEqual(after.subIsDeadline, before.subIsDeadline, label)
+                XCTAssertEqual(after.keys, before.keys, label)
+                XCTAssertEqual(after.goTo, before.goTo, label)
+                XCTAssertEqual(after.railNotes, before.railNotes, label)
+                XCTAssertEqual(after.stale, before.stale, label)
+            }
+        }
+    }
+
+    /// An offer with a charging SESSION open, past its time: the session's own key stays (Leave
+    /// needs no session, so it would be refused).
+    func testAnExpiredOfferWithASessionKeepsTheSessionsKey() {
+        for canStop in [true, false] {
+            let charging = CpCharging(sessionId: 7, powerKw: 6.6, energyKwh: 3, minutes: 30, canStop: canStop,
+                                      miles: nil, seconds: 1800, vehicle: nil, charger: "SEA41-29 P3")
+            let base = offerState("ACCEPT_PENDING", untilFromNow: -60)
+            let state = CpState(signedOut: false, account: base.account, location: base.location, now: nil,
+                                waitlist: base.waitlist, charging: charging, autoOn: false, snoozesLeft: 1)
+            for actionable in [true, nil] as [Bool?] {
+                let display = drawn(state, providerActionable: actionable)
+                let label = "canStop=\(canStop) actionable=\(String(describing: actionable))"
+                XCTAssertEqual(display.keys.map(\.command), [canStop ? "stop" : "open"], label)
+            }
+        }
+    }
+
+    /// An offer whose deadline can't be read offers "Check again". With a charging session open its
+    /// second key is the session's (Stop, or Open app), never a refused Leave.
+    func testAnUnknownDeadlineOfferWithASessionKeepsTheSessionsKey() {
+        let base = offerState("ACCEPT_PENDING", untilFromNow: 300)
+        let unknown: CpWaitlist = .inLine(place: nil, state: "ACCEPT_PENDING", stations: 3,
+                                          offer: CpOffer(deviceId: 1, port: 1, charger: "SEA41-29 P3", untilMs: 0), auto: false)
+        for canStop in [true, false] as [Bool?] {
+            let charging = canStop.map {
+                CpCharging(sessionId: 7, powerKw: 6.6, energyKwh: 3, minutes: 30, canStop: $0, miles: nil, seconds: 1800,
+                           vehicle: nil, charger: "SEA41-29 P3")
+            }
+            let state = CpState(signedOut: false, account: base.account, location: base.location, now: nil,
+                                waitlist: unknown, charging: charging, autoOn: false, snoozesLeft: 1)
+            let keys = cpSnapshot(state, email: nil, checkedAt: "9:41 AM", now: now).keys.map(\.command)
+            XCTAssertEqual(keys, [cpCheckAgainCommand, canStop == true ? "stop" : "open"], "canStop=\(String(describing: canStop))")
+        }
+        let none = CpState(signedOut: false, account: base.account, location: base.location, now: nil,
+                           waitlist: unknown, charging: nil, autoOn: false, snoozesLeft: 1)
+        XCTAssertEqual(cpSnapshot(none, email: nil, checkedAt: "9:41 AM", now: now).keys.map(\.command),
+                       [cpCheckAgainCommand, "leave"], "no session: Check again + Leave, as before")
+    }
+
+    /// A fault or plug-out question with a charging SESSION open, past its time: the session's own
+    /// key (Stop, or Open app) stays. Leave needs no session (`cpPermits`), so it would be refused.
+    func testAFaultWithASessionPastItsTimeKeepsTheSessionsKeys() {
+        for canStop in [true, false] {
+            for phase in ["CHARGING_FAULT", "DIB_PLUG_OUT"] {
+                let charging = CpCharging(sessionId: 7, powerKw: 0, energyKwh: 3, minutes: 30, canStop: canStop,
+                                          miles: nil, seconds: 1800, vehicle: nil, charger: "SEA41-29 P3")
+                let base = offerState(phase, untilFromNow: -60)
+                let state = CpState(signedOut: false, account: base.account, location: base.location, now: nil,
+                                    waitlist: base.waitlist, charging: charging, autoOn: false, snoozesLeft: 1)
+                for actionable in [true, nil] as [Bool?] {
+                    let display = drawn(state, providerActionable: actionable)
+                    let label = "\(phase) session canStop=\(canStop) actionable=\(String(describing: actionable))"
+                    XCTAssertEqual(display.keys.map(\.command), [canStop ? "stop" : "open"], label)
+                    XCTAssertFalse(display.keys.contains { $0.command == "leave" }, label)
+                }
+            }
+        }
+    }
+
+    /// A failed check on an expired reading: the timed states still read as elapsed; the move
+    /// states show the reason in place of "Move by …" (it is not drawn as a deadline).
+    func testAFailureCombinedWithExpiry() {
+        let failure = CpStateFailure(message: "No connection", attemptedAt: now, kind: .network)
+        for phase in Self.timedPhases {
+            let display = drawn(offerState(phase, untilFromNow: -60), providerActionable: true, failure: failure)
+            XCTAssertTrue(display.stale, phase)
+            // OVER_STAYED keeps its deadline so it is drawn the same as before its time (F-86b).
+            if phase == "OVER_STAYED" { XCTAssertNotNil(display.deadline, phase) } else { XCTAssertNil(display.deadline, phase) }
+            XCTAssertFalse(display.subIsDeadline, phase)
+            if Self.elapsing.contains(phase) {
+                XCTAssertEqual(display.sub, cpTimeElapsedLine, phase)
+                XCTAssertEqual(display.keys, Self.expiredKeys(phase), phase)
+            } else {
+                XCTAssertEqual(display.sub, failure.presentation.line, phase)
+                XCTAssertEqual(display.keys.map(\.command), ["open"], phase)
+            }
+        }
+    }
+
     // MARK: A1 — a failed check on a timed rail
 
     func testAFailedCheckOnAnOfferKeepsItsKeysAndWrapsItsReason() {

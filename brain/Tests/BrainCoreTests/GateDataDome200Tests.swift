@@ -6,8 +6,8 @@ import HearthCore
 import Testing
 @testable import BrainCore
 
-/// QA-60: DataDome's challenge sent with HTTP 200 on the driver host (the charging detail) is a
-/// block for the whole brain, exactly like a 403: the real gate's breaker trips, the IP hold holds
+/// QA-60: DataDome's challenge sent with HTTP 200 (on the driver host first, every host since
+/// F-87a) is a block for the whole brain, exactly like a 403: the real gate's breaker trips, the IP hold holds
 /// every account's background calls and sign-ins, and an owner's act still goes. Before, only a
 /// 403 tripped it (`GateDataDome.isBlock`), so a 200 challenge held one account's side read
 /// (0.3.34) while every other account kept calling and signing in.
@@ -38,15 +38,18 @@ import Testing
         #expect(try await gateCall(gate, stub, F.b, lane: .offerWindow, act: GateAct(kind: .accept)) == 200)
     }
 
-    /// The same 200 body on another host is the host's business (the map read has its own rule):
-    /// only the driver host's 2xx is taken as the gate's block.
-    @Test func a200NamingDataDomeElsewhereIsNotTheGatesBlock() async throws {
-        let clock = ManualClock(F.start)
-        let stub = GateStub()
-        let gate = F.gate(clock: clock)
-        stub.answer(.okBody(StubBodies.dataDomeBlock), for: F.a)
-        try await gateCall(gate, stub, F.a, lane: .runRead)
-        #expect(await gate.ipHold == nil)
+    /// F-87a: DataDome's challenge sent with 200 holds the gate on ANY host (the map host here,
+    /// the account host for a join or leave), with the same strict matcher.
+    @Test func a200ChallengeOnAnyHostIsTheGatesBlock() async throws {
+        for url in [F.readURL, URL(string: CpClient.ACCOUNT + "v1/driver/station/waitlist/join")!] {
+            let clock = ManualClock(F.start)
+            let stub = GateStub()
+            let gate = F.gate(clock: clock)
+            stub.answer(.okBody(StubBodies.dataDomeBlock), for: F.a)
+            try await gateCall(gate, stub, F.a, lane: .runRead, url: url)
+            let held = await gate.ipHold != nil
+            #expect(held, "\(url.host ?? "")")
+        }
     }
 
     /// A driver-host 200 with numbers, or with an error but no DataDome, holds nothing.
@@ -62,15 +65,17 @@ import Testing
         #expect(await gate.ipHold == nil)
     }
 
-    @Test func theRuleNamesTheDriverHostOnly() {
+    @Test func theRuleIsTheChallengeOnAnyHost() {
         let ok = HTTPURLResponse(url: Self.driverURL, statusCode: 200, httpVersion: nil, headerFields: [:])!
         let body = Data(StubBodies.dataDomeBlock.utf8)
         #expect(GateDataDome.isBlock(request: URLRequest(url: Self.driverURL), data: body, response: ok))
-        #expect(!GateDataDome.isBlock(request: URLRequest(url: F.readURL), data: body, response: ok))
+        #expect(GateDataDome.isBlock(request: URLRequest(url: F.readURL), data: body, response: ok), "F-87a: any host")
         #expect(!GateDataDome.isBlock(request: URLRequest(url: Self.driverURL), data: Data("{}".utf8), response: ok))
+        #expect(!GateDataDome.isBlock(request: URLRequest(url: F.readURL), data: Data(Self.namedDetail.utf8), response: ok),
+                "merely naming DataDome never is")
         // The call journal says so: "dataDome", not "ok".
         #expect(CpCallJournal.outcome(request: URLRequest(url: Self.driverURL), data: body, response: ok) == "dataDome")
-        #expect(CpCallJournal.outcome(request: URLRequest(url: F.readURL), data: body, response: ok) == "ok")
+        #expect(CpCallJournal.outcome(request: URLRequest(url: F.readURL), data: body, response: ok) == "dataDome")
     }
 
     // MARK: - Review round 1: one strict matcher (cpBodyIsDataDomeChallenge)

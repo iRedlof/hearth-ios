@@ -12,6 +12,27 @@ public enum CpLivePhase: String, Codable, Sendable, CaseIterable {
     case inLine = "in_line", offer, held, snoozed, charging, done
 }
 
+/// Which hold a `.held` activity shows (F-85): the same state that picks the widget's words.
+public enum CpLiveHoldKind: String, Codable, Sendable, CaseIterable {
+    /// PENDING_PLUG_IN or DIB_PENDING_PLUG_IN: "Held for you" / "Held again".
+    case held
+    /// CHARGING_FAULT: "Not charging".
+    case notCharging
+    /// DIB_PLUG_OUT: "Unplugged".
+    case unplugged
+
+    /// The kind for a waitlist `status` (nil for every state that is not a hold).
+    public static func of(status: String) -> CpLiveHoldKind? { cpLiveHoldStatuses[status] }
+}
+
+/// The ONE table of the waitlist states an activity shows as `.held`, and which hold each is: both
+/// `cpLivePhase` and `CpLiveHoldKind.of` read it, so the two can't drift.
+public let cpLiveHoldStatuses: [String: CpLiveHoldKind] = [
+    "PENDING_PLUG_IN": .held, "DIB_PENDING_PLUG_IN": .held,
+    "CHARGING_FAULT": .notCharging,
+    "DIB_PLUG_OUT": .unplugged,
+]
+
 /// One key on the activity. The command is the existing ChargePoint command name.
 public struct CpLiveKey: Sendable, Equatable, Hashable {
     public let command: String
@@ -67,6 +88,14 @@ public struct CpLiveContent: Codable, Sendable, Hashable {
     /// The other port's line under the charger (brain 0.3.9, `CpPortNote`): the offer's speed or
     /// the live session's. nil: none (and content sent before this field).
     public var portNote: CpPortNote?
+    /// Which hold a `.held` activity shows (F-85, brain 0.3.36): `CpLiveHoldKind`'s raw value,
+    /// "held" | "notCharging" | "unplugged". Absent (not null) in every other phase, and in content
+    /// sent before this field. Kept a string so a value a phone does not know never fails the
+    /// whole ContentState; read it through `hold`.
+    public var holdKind: String?
+
+    /// `holdKind` as this build knows it; nil when absent or not a kind it knows.
+    public var hold: CpLiveHoldKind? { holdKind.flatMap(CpLiveHoldKind.init(rawValue:)) }
 
     public init(phase: CpLivePhase, word: String, place: Int? = nil, chargers: Int? = nil, deadline: Date? = nil,
                 level: String? = nil, charger: String? = nil, site: String, snoozesLeft: Int? = nil,
@@ -338,6 +367,7 @@ public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date
         content.word = CP_LIVE_EXCLUDED_WORD
     }
     if content.offerExcluded != true, [.offer, .charging].contains(phase) { content.portNote = portNote }
+    if phase == .held { content.holdKind = CpLiveHoldKind.of(status: status)?.rawValue }
     if content.encodedSize > CpLiveContent.payloadBudgetBytes { content.origin = "" }
     return content
 }
@@ -352,7 +382,7 @@ func cpLivePhase(status: String, charging: Bool) -> CpLivePhase {
     if charging || status == "CHARGING" { return .charging }
     switch status {
     case "ACCEPT_PENDING": return .offer
-    case "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN", "CHARGING_FAULT", "DIB_PLUG_OUT": return .held
+    case _ where cpLiveHoldStatuses[status] != nil: return .held
     case "PASS": return .snoozed
     case "PENDING_PLUG_OUT", "OVER_STAYED": return .done
     default: return .inLine

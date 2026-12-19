@@ -514,6 +514,23 @@ struct CpDetailRowsTests {
         #expect(!cpDetailSummary(display).isEmpty)
     }
 
+    /// F-86b: no Deadline row for an overdue card (OVER_STAYED keeps its deadline only so "Now" is
+    /// drawn), nor for any deadline already past; a future one is still listed.
+    @Test func noDeadlineRowWhenOverdueOrAlreadyPast() {
+        let overdue = F.state(.inLine(place: nil, state: "OVER_STAYED", stations: 20, offer: F.offer(600), auto: false))
+        for at in [F.t0, F.t0 + 1200] {
+            let rows = cpDetailRows(F.iPhoneDisplay(overdue, now: at), state: overdue, now: at)
+            #expect(!rows.contains { $0.name == "Deadline" }, "OVER_STAYED: no Deadline row")
+        }
+        let held = F.state(.inLine(place: nil, state: "PENDING_PLUG_IN", stations: 20, offer: F.offer(600), auto: false),
+                           snoozesLeft: 1)
+        let before = cpDetailRows(F.iPhoneDisplay(held, now: F.t0), state: held, now: F.t0)
+        #expect(before.contains { $0.name == "Deadline" }, "a future deadline is listed")
+        // A card drawn before the deadline, read after it (the sheet open past its time).
+        let late = cpDetailRows(F.iPhoneDisplay(held, now: F.t0), state: held, now: F.t0 + 1200)
+        #expect(!late.contains { $0.name == "Deadline" }, "a deadline already past is not")
+    }
+
     @Test func signedOutSaysSoAndAnUnknownAllowanceIsUnknown() {
         let state = F.state(.notQueued, signedOut: true)
         let rows = cpDetailRows(F.iPhoneDisplay(state), state: state)

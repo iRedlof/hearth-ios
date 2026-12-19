@@ -351,12 +351,39 @@ extension AccountRuntime {
                     return .failed(ActionNotes.signInFailed)
                 }
             }
-            if deferReRead { reReadOwed = true } else { await reReadAfterAction() }
+            var reRead: ReReadResult?
+            // QA-68: a join's or leave's unexpected 2xx is settled by its re-read, so that one is
+            // read before the row ends; every other re-read still comes after it (0.3.12).
+            let settles: Bool = if case .uncertain = verdict, [.join, .leave].contains(action), let code,
+                                   (200..<300).contains(code) { true } else { false }
+            if deferReRead, !settles { reReadOwed = true } else { reRead = await reReadAfterAction() }
+            // F-87a: a settling read that failed or could not reach ChargePoint falls back to the
+            // deferred read after the row, with its retry, so the view is never left stale.
+            if settles, deferReRead, reRead != .read { reReadOwed = true }
             switch verdict {
             case .confirmed: return .finished(ActionNotes.done(action, minutes: command.minutes))
             case .refused(let note): return .failed(note)
-            case .uncertain: return .failed(ActionNotes.uncertain)
+            case .uncertain:
+                // QA-68: a join's or leave's unexpected 2xx is delivery unknown, never a refusal:
+                // its re-read settles it (in line after a join, out of line after a leave).
+                if let code, (200..<300).contains(code), reRead == .read, landed(action) {
+                    await log.info("\(call.host.rawValue) host · \(call.name): settled by the re-read")
+                    return .finished(ActionNotes.done(action, minutes: command.minutes))
+                }
+                return .failed(ActionNotes.uncertain)
             }
+        }
+    }
+
+    /// QA-68: whether the latest reading (the action's own re-read) shows a join or a leave done. A
+    /// leave needs a known NOT_QUEUED with no session, not merely "not queued": an UNKNOWN phase is
+    /// `!queued` too, and says nothing about whether the leave landed.
+    private func landed(_ action: CpOwnedAction) -> Bool {
+        guard let identity = auto.lastIdentity else { return false }
+        switch action {
+        case .join: return identity.queued || identity.sessionID != nil
+        case .leave: return identity.phase == "NOT_QUEUED" && identity.sessionID == nil
+        default: return false
         }
     }
 
@@ -498,6 +525,12 @@ extension AccountRuntime {
         }
         var verdict = cpClassifyActionReply(call.action, status: code, body: reply?.data,
                                             delivery: tap.started ? .mayHaveReached : .neverLeft)
+        // QA-68 / F-87, F-87a: a join's or leave's 2xx is delivery unknown on DataDome's challenge or
+        // an explicit failure, settled by the re-read; otherwise confirmed. Its shape is logged.
+        if [.join, .leave].contains(call.action), let reply, (200..<300).contains(reply.response.statusCode) {
+            await log.info("\(call.host.rawValue) host · \(call.name) reply shape: \(CpJoinLeaveReply.shape(reply.data))")
+            verdict = CpJoinLeaveReply.verdict(reply.data)
+        }
         // A stop ChargePoint took names the acknowledgement to poll for (outside the gate); one
         // with no such id cannot be confirmed: uncertain at once (the iPhone's rule).
         if call.action == .stop, case .confirmed = verdict {
@@ -505,7 +538,11 @@ extension AccountRuntime {
                 verdict = .uncertain(CP_ACTION_UNCERTAIN)
             }
         }
-        let blocked = reply.map { $0.response.statusCode == 403 && cpIsDataDomeBlock(data: $0.data, response: $0.response) }
+        // A DataDome block: a 403, or (F-87a) a 2xx whose body is the challenge, on any host.
+        let blocked = reply.map {
+            $0.response.statusCode == 403 ? cpIsDataDomeBlock(data: $0.data, response: $0.response)
+                : (200..<300).contains($0.response.statusCode) && cpBodyIsDataDomeChallenge($0.data)
+        }
         await record(blocked == true ? .callBlocked(host: call.host, name: call.name, ms: ms)
             : .call(host: call.host, name: call.name, code: code, ms: ms), at: clock.now())
         await recordCallStep(host: call.host, name: call.name, code: code, ms: ms)

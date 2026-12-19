@@ -36,7 +36,9 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
         if CP_HELD.contains(status) { unit = status == "DIB_PENDING_PLUG_IN" ? "to plug in again" : "to plug in" }
     }
     // Under ChargePoint's state word the lines follow Android's rail: what the clock is for, then by when.
-    let worded = configured && deadline != nil && !expired && cpRailHeadline(status) != nil
+    // The move states keep their word past their time (QA-65 / F-86a: "Overdue", "Complete").
+    let worded = configured && deadline != nil && (!expired || CP_MOVE_STATES.contains(status))
+        && cpRailHeadline(status) != nil
     if worded && status == "PASS" { unit = "snooze left" }
     if worded && CP_MOVE_STATES.contains(status) { unit = "to move" }
     if let deadline {
@@ -45,11 +47,16 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
             sub = worded ? "By \(cpClockString(deadline))" : "Plug in by \(cpClockString(deadline))"
         }
         if status == "PASS" { sub = worded ? "Back at \(cpClockString(deadline))" : "Back in line at \(cpClockString(deadline))" }
-        if CP_MOVE_STATES.contains(status) { sub = worded ? "By \(cpClockString(deadline))" : "Move by \(cpClockString(deadline))" }
+        // A move state past `untilMs` (F-86b): no capture says `untilMs` is its move-by time, so
+        // no time is shown, only "Past move-by" (never "Time elapsed").
+        if CP_MOVE_STATES.contains(status) {
+            sub = expired ? cpPastMoveByLine
+                : worded ? "By \(cpClockString(deadline))" : "Move by \(cpClockString(deadline))"
+        }
     } else if configured && (status == "ACCEPT_PENDING" || CP_HELD.contains(status)) {
         sub = "Deadline unknown"
     }
-    if expired { sub = "Time elapsed · Refresh to check" }
+    if expired && !CP_MOVE_STATES.contains(status) { sub = "Time elapsed · Refresh to check" }
     let freeDetail = showPlugs ? state.now.map {
         ["of \($0.total) plugs", "\($0.inUse) in use", "\($0.offline) offline"]
     } ?? [] : []
@@ -70,14 +77,26 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
     if worded && status == "PASS" { notes = [ans.sub] }
     // Overstayed: the move-by time has passed, so no clock runs under "Overdue".
     let overdue = worded && status == "OVER_STAYED"
+    // OVER_STAYED reads "Overdue / Now / Past move-by" before and after `untilMs` alike (F-86b).
     if overdue { sub = cpPastMoveByLine }
     let stats = needsSignIn ? [] : state.charging.map(cpChargingStats) ?? []
     let unknownOffer = configured && status == "ACCEPT_PENDING" && deadline == nil
     var keys = cpManualKeys(state)
     // An offer whose deadline can't be read offers a fresh check, not an Accept that may be stale.
-    if unknownOffer { keys = [CpKey(command: cpCheckAgainCommand, label: "Check again"), CpKey(command: "leave", label: "Leave")] }
+    // With a charging session open the second key is the session's own (Stop, or Open app):
+    // Leave needs no session, so it would be refused (F-86b review).
+    if unknownOffer {
+        keys = [CpKey(command: cpCheckAgainCommand, label: "Check again")]
+            + (charging ? cpManualKeys(state) : [CpKey(command: "leave", label: "Leave")])
+    }
     // An offer whose deadline has passed can't be accepted here; ChargePoint's app is the way on (Android parity).
-    if configured && status == "ACCEPT_PENDING" && expired { keys = cpElapsedKeys }
+    // With a charging session open its own key stays: Leave needs no session (F-86b review).
+    if configured && status == "ACCEPT_PENDING" && expired && !charging { keys = cpElapsedKeys }
+    // Past its time a fault / plug-out prompt can't be answered here: the rules refuse Keep
+    // charging / I'm done once `deadlineMs <= now` (F-86a), so it never offers them, nor a Leave
+    // ChargePoint isn't known to take in those phases (F-86c): Open app only. With a charging
+    // session open its own key (Stop, or Open app) stays.
+    if configured && CP_ASKING_STATES.contains(status) && expired && !charging { keys = cpAskingElapsedKeys }
     // While Auto runs, Accept takes the offer now rather than at Auto's time (Android "Accept now").
     if configured && !charging && state.autoOn {
         keys = keys.map { $0.command == "accept" ? CpKey(command: "accept", label: "Accept now") : $0 }
@@ -92,7 +111,9 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
         autoOn: state.autoOn && configured && !charging,
         actionLabel: ans.action,
         keys: cpManualKeys(state),
-        deadline: expired ? nil : deadline,
+        // OVER_STAYED keeps its deadline past `untilMs`: the view draws `clockText` ("Now") only
+        // while one is set, so it is drawn the same before and after (F-86b).
+        deadline: expired && status != "OVER_STAYED" ? nil : deadline,
         goTo: goTo,
         floors: configured && !charging && !assigned ? state.floors : [],
         checkedAt: checkedAt,
@@ -105,8 +126,8 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
             : configured ? cpUntimedHeadline(status: status, place: cpPlace(state), charging: charging,
                                              idle: showPlugs && state.now != nil) : nil)
     snapshot.keys = keys
-    snapshot.subIsDeadline = deadline != nil && !expired && (sub.hasPrefix("By ") || sub.hasPrefix("Back at ")
-        || sub.hasPrefix("Plug in by ") || sub.hasPrefix("Move by ") || overdue)
+    snapshot.subIsDeadline = overdue || deadline != nil && !expired && (sub.hasPrefix("By ")
+        || sub.hasPrefix("Back at ") || sub.hasPrefix("Plug in by ") || sub.hasPrefix("Move by "))
     if overdue { snapshot.clockText = cpOverdueClock }
     if unknownOffer { snapshot.goToLabel = cpAssignedLevelLabel }
     if configured && status == "PENDING_PLUG_OUT" {
@@ -150,6 +171,8 @@ func cpUntimedHeadline(status: String, place: Int?, charging: Bool, idle: Bool) 
 /// ChargePoint's own state words (its app's "You're Up!", "On Hold", "Not Charging", "Charging Complete"),
 /// as Hearth Android's rail names them.
 let CP_MOVE_STATES: Set<String> = ["PENDING_PLUG_OUT", "OVER_STAYED"]
+/// ChargePoint's questions with a deadline: answered by Keep charging / I'm done (`.still`/`.done`).
+let CP_ASKING_STATES: Set<String> = ["CHARGING_FAULT", "DIB_PLUG_OUT"]
 
 func cpRailHeadline(_ status: String) -> String? {
     switch status {
