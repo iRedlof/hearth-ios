@@ -158,23 +158,19 @@ enum GateCallKind {
     }
 }
 
-/// Which replies the gate counts as a DataDome block: a 403, and (QA-60) a driver-host 2xx whose
-/// body IS DataDome's challenge (`cpBodyIsDataDomeChallenge`, strict). A login 403 is a block only when its body names DataDome
+/// Which replies the gate counts as a DataDome block: a 403, and a 2xx whose body IS DataDome's
+/// challenge (`cpBodyIsDataDomeChallenge`, strict) on any host (QA-60 for the driver host, F-87a
+/// for every host: a join's or leave's 2xx challenge holds the gate too). A login 403 is a block only when its body names DataDome
 /// (`cpBodyNamesDataDome`), since a wrong-password 403 also carries the `datadome` cookie; any
 /// other 403 uses the read rule (`cpIsDataDomeBlock`). The driver host (the charging detail) has
-/// been seen sending DataDome's challenge with 200; there, only the body counts (an ordinary 200
-/// also sets the `datadome` cookie), and only the challenge's own shape: a body that merely names
-/// DataDome would hold every account for 10 min or more.
+/// been seen sending DataDome's challenge with 200. For a 2xx only the body counts (an ordinary
+/// 200 also sets the `datadome` cookie), and only the challenge's own shape: a body that merely
+/// names DataDome would hold every account for 10 min or more.
 enum GateDataDome {
     static func isBlock(request: URLRequest, data: Data, response: HTTPURLResponse) -> Bool {
-        if (200..<300).contains(response.statusCode) { return isDriver(request) && cpBodyIsDataDomeChallenge(data) }
+        if (200..<300).contains(response.statusCode) { return cpBodyIsDataDomeChallenge(data) }
         guard response.statusCode == 403 else { return false }
         return isLogin(request) ? cpBodyNamesDataDome(data) : cpIsDataDomeBlock(data: data, response: response)
-    }
-
-    /// A driver-host call (`CpClient.DRIVER`, matched by path, as the login is).
-    static func isDriver(_ request: URLRequest) -> Bool {
-        request.url?.path.contains("/driver-bff/") ?? false
     }
 
     /// The password sign-in call (matched by path, so a test's loopback login URL counts too).

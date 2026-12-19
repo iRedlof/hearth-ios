@@ -6,39 +6,58 @@ import HearthCore
 // HTML page read as success. The brain applies this rule on top (the iPhone's own path is
 // unchanged until the real success body is confirmed).
 enum CpJoinLeaveReply {
-    /// The reply to one join or leave that answered 2xx (ruling F-87, a deny-list: no real
+    /// The reply to one join or leave that answered 2xx (rulings F-87, F-87a; a deny-list: no real
     /// ChargePoint body has been captured, so nothing that might be its success is turned away):
-    /// - DataDome's challenge (`cpBodyIsDataDomeChallenge`) was not acted on: NOT SENT;
-    /// - an explicit failure (`success` a JSON false, or an `error` / `error_message` key at the
-    ///   top level or one level down) is delivery unknown, settled by the action's re-read;
+    /// - DataDome's challenge (`cpBodyIsDataDomeChallenge`) is no proof the action wasn't applied:
+    ///   delivery unknown, settled by the re-read (the caller records the block and the gate holds);
+    /// - an explicit failure is delivery unknown: `success` a JSON false, or a meaningful `error` /
+    ///   `error_message` (`meaningful`), in the top-level object or any object one level down.
+    ///   Where `success` is a JSON true, that object's error keys are ignored entirely. Arrays are
+    ///   ignored at every level (no shape ChargePoint is known to send nests a verdict in one);
     /// - a body that is not JSON (and not the challenge: HTML and the like) is delivery unknown;
-    /// - anything else, `{}` and `{"success": true}` included, or no body at all, is CONFIRMED,
-    ///   as before. Each reply's `shape` is logged, so the first real ones can tighten this.
+    /// - anything else, `{}` and `{"success": true}` included, or no body at all, is CONFIRMED.
     static func verdict(_ body: Data?) -> CpActionReply {
         guard let body, !body.isEmpty else { return .confirmed }
-        if cpBodyIsDataDomeChallenge(body) { return .refused(CP_ACTION_NOT_SENT) }
+        if cpBodyIsDataDomeChallenge(body) { return .uncertain(CP_ACTION_UNCERTAIN) }
         // `try?`: a body that is not JSON is delivery unknown.
         guard let parsed = try? JSONSerialization.jsonObject(with: body, options: [.fragmentsAllowed]) else {
             return .uncertain(CP_ACTION_UNCERTAIN)
         }
-        guard let object = parsed as? [String: Any] else { return .confirmed }
-        let failed = explicitFalse(object["success"]) || hasError(object)
-            || object.values.contains { ($0 as? [String: Any]).map(hasError) ?? false }
+        guard let root = parsed as? [String: Any] else { return .confirmed }
+        if jsonBool(root["success"]) == true { return .confirmed }
+        let failed = failure(root) || root.values.contains { ($0 as? [String: Any]).map(failure) ?? false }
         return failed ? .uncertain(CP_ACTION_UNCERTAIN) : .confirmed
     }
 
-    private static func hasError(_ object: [String: Any]) -> Bool {
-        object["error"] != nil || object["error_message"] != nil
+    /// One object says it failed: `success` false, or a meaningful error key, unless `success` is true.
+    private static func failure(_ object: [String: Any]) -> Bool {
+        switch jsonBool(object["success"]) {
+        case true?: return false
+        case false?: return true
+        case nil: return meaningful(object["error"]) || meaningful(object["error_message"])
+        }
     }
 
-    /// A JSON `false` (never a number 0 or a string).
-    private static func explicitFalse(_ value: Any?) -> Bool {
-        guard let number = value as? NSNumber, isBoolean(number) else { return false }
-        return !number.boolValue
+    /// An error value that says something (F-87a): a non-empty string, a non-empty object, true, or
+    /// a non-zero number. null, "", false, 0, {} and arrays say nothing.
+    private static func meaningful(_ value: Any?) -> Bool {
+        switch value {
+        case let text as String: return !text.isEmpty
+        case let object as [String: Any]: return !object.isEmpty
+        case let number as NSNumber: return isBoolean(number) ? number.boolValue : number.doubleValue != 0
+        default: return false
+        }
     }
 
-    /// A reply's shape for the log: its keys (one level down too) and their JSON types, never a
-    /// value; a key that is not a short name is written `<key>`.
+    /// A JSON `true`/`false` (never a number or a string); nil for anything else.
+    private static func jsonBool(_ value: Any?) -> Bool? {
+        guard let number = value as? NSNumber, isBoolean(number) else { return nil }
+        return number.boolValue
+    }
+
+    /// A reply's shape for the log: the known key names only (`loggedKeys`, one level down too)
+    /// and their JSON types, never a value; every other key is counted as `other×N`, so no ID-like
+    /// key name can reach the log. At most `shapeEntries` entries.
     static func shape(_ body: Data) -> String {
         // `try?`: a body that is not JSON is said so.
         guard let parsed = try? JSONSerialization.jsonObject(with: body, options: [.fragmentsAllowed]) else {
@@ -46,18 +65,25 @@ enum CpJoinLeaveReply {
         }
         guard let root = parsed as? [String: Any] else { return "JSON \(typeName(parsed)), not an object" }
         var paths: [String] = []
+        var others = 0
         for key in root.keys.sorted() {
-            paths.append("\(safe(key)):\(typeName(root[key]))")
-            if let child = root[key] as? [String: Any] {
-                for inner in child.keys.sorted() { paths.append("\(safe(key)).\(safe(inner)):\(typeName(child[inner]))") }
+            guard loggedKeys.contains(key) else { others += 1; continue }
+            paths.append("\(key):\(typeName(root[key]))")
+            guard let child = root[key] as? [String: Any] else { continue }
+            for inner in child.keys.sorted() {
+                if loggedKeys.contains(inner) { paths.append("\(key).\(inner):\(typeName(child[inner]))") } else { others += 1 }
             }
         }
-        return "keys: " + (paths.isEmpty ? "none" : paths.prefix(20).joined(separator: " "))
+        others += max(0, paths.count - shapeEntries)
+        let listed = paths.prefix(shapeEntries).joined(separator: " ")
+        let rest = others > 0 ? " other×\(others)" : ""
+        return "keys: " + (listed.isEmpty ? "none" : listed) + rest
     }
 
-    private static func safe(_ key: String) -> String {
-        key.range(of: #"^[A-Za-z_][A-Za-z0-9_-]{0,30}$"#, options: .regularExpression) != nil ? key : "<key>"
-    }
+    /// The key names a shape may name: the verdict's own and the usual envelope words.
+    static let loggedKeys: Set<String> = ["success", "error", "error_message", "errorId", "errorMessage",
+                                          "message", "status", "result", "response", "data", "code", "ok"]
+    static let shapeEntries = 20
 
     /// A JSON `true`/`false` rather than a number (as HearthCore's `isJSONBoolean`).
     private static func isBoolean(_ number: NSNumber) -> Bool {
