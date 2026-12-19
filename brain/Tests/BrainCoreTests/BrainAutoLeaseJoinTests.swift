@@ -26,24 +26,181 @@ import Testing
         return h
     }
 
-    // MARK: - F-83a: never an owner off the line
+    // MARK: - F-90a: a provisional owner the moment the join is confirmed
 
-    /// A 2xx join whose own re-read shows NOT_QUEUED: no owner at any instant, so none announced.
-    @Test func aJoinWhoseReReadShowsNotQueuedNeverPublishesAnOwner() async throws {
+    /// What the row's end saw (`setAfterFinishHook`: the row is done, the confirm re-read not yet
+    /// made): the status, the user_status reads made and the announcements so far.
+    final class AtRowEnd: @unchecked Sendable {
+        private let lock = NSLock()
+        private var kept: (AccountStatus, Date, Int, [Bool])?
+        var seen: (status: AccountStatus, at: Date, reads: Int, owners: [Bool])? { lock.withLock { kept } }
+        func keep(_ s: AccountStatus, _ at: Date, _ reads: Int, _ owners: [Bool]) { lock.withLock { kept = (s, at, reads, owners) } }
+    }
+
+    static func watchRowEnd(_ h: RuntimeHarness) async -> AtRowEnd {
+        let seen = AtRowEnd()
+        let runtime = h.runtime, clock = h.clock, stub = h.stub, events = h.leaseEvents
+        await h.runtime.setAfterFinishHook { _ in
+            seen.keep(await runtime.summaryParts().status, clock.now(), stub.count(.userStatus), events.owners)
+        }
+        return seen
+    }
+
+    /// A joinAuto whose join is confirmed (an empty 200, as ChargePoint answers) publishes the owner
+    /// at once, with a provisional lease of 30 s, and announces it, before the act's first re-read.
+    /// The confirm re-read in line then renews it normally (the next planned read + 60 s).
+    @Test func aConfirmedJoinAutoPublishesAProvisionalOwnerBeforeItsReRead() async throws {
         let h = try await Self.idle()
         defer { h.cleanup() }
+        h.stub.setDefault(.join, .http(200, body: ""))
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        let before = h.stub.count(.userStatus)
+        let rowEnd = await Self.watchRowEnd(h)
+        let row = try await h.command(.joinAuto)
+        #expect(row.outcome == "finished", "\(row.note)")
+        let seen = try #require(rowEnd.seen)
+        #expect(seen.reads == before + 1, "only the preflight read: the re-read has not been made")
+        #expect(BrainAutoLeaseTests.owned(seen.status, at: seen.at), "the owner, before the re-read")
+        let provisional = try #require(seen.status.autoLeaseUntil)
+        #expect(abs(provisional.timeIntervalSince(seen.at) - AutoLeasePolicy.provisional) < 2,
+                "a provisional lease of 30 s: \(provisional.timeIntervalSince(seen.at))")
+        #expect(seen.owners == [true], "and announced at once")
+        // After the act: renewed from the re-read, as always.
+        let next = try #require(await h.runtime.schedule?.nextMap)
+        let lease = try #require(await Self.status(h).autoLeaseUntil)
+        #expect(abs(lease.timeIntervalSince(next + BrainAutoLeaseTests.grace)) < 1, "the next planned read + 60 s")
+        #expect(h.leaseEvents.owners == [true], "a renewal is no change")
+    }
+
+    /// The confirm re-read shows NOT_QUEUED: the provisional owner is cleared within the same act,
+    /// and the clear announced; no lease stands.
+    @Test func aNotQueuedReReadClearsTheProvisionalOwnerWithinTheAct() async throws {
+        let h = try await Self.idle()
+        defer { h.cleanup() }
+        h.stub.setDefault(.join, .http(200, body: ""))
         h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
-        let samples = OwnerSamples()
-        let runtime = h.runtime, clock = h.clock
+        let rowEnd = await Self.watchRowEnd(h)
+        _ = try await h.command(.joinAuto)
+        let seen = try #require(rowEnd.seen)
+        #expect(BrainAutoLeaseTests.owned(seen.status, at: seen.at), "provisional at the row's end")
+        let s = await Self.status(h)
+        #expect(!s.autoOwner && s.autoLeaseUntil == nil, "cleared by the act's end")
+        #expect(await h.runtime.autoLeaseUntil == nil)
+        #expect(h.leaseEvents.owners == [true, false], "set, then the clear, both in the act: \(h.leaseEvents.owners)")
+        #expect(await h.runtime.runRecord == nil, "the join didn't take: no run")
+    }
+
+    /// The confirm re-read ends without a reading: a map 401 (a lapse), no live session, or the
+    /// task cancelled. Every way out of the re-read ends the provisional lease: cleared and
+    /// announced within the act, never left standing 30 s with no reading.
+    @Test(arguments: ["401", "noSession", "cancelled"])
+    func aReReadWithNoReadingEndsTheProvisionalOwnerWithinTheAct(_ way: String) async throws {
+        let h = try await Self.idle()
+        defer { h.cleanup() }
+        h.stub.setDefault(.join, .http(200, body: ""))
+        if way == "401" {
+            h.stub.script(.userStatus, [.http(200, body: StubBodies.idle), .http(401, body: "")])
+        } else {
+            h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        }
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        let seen = AtRowEnd()
+        let runtime = h.runtime, clock = h.clock, stub = h.stub, events = h.leaseEvents
         await h.runtime.setAfterFinishHook { _ in
-            samples.keep(await runtime.summaryParts().status, at: clock.now())
+            seen.keep(await runtime.summaryParts().status, clock.now(), stub.count(.userStatus), events.owners)
+            if way == "noSession" { // the session lapses, and signing in again fails: no session
+                stub.setDefault(.login, .http(401, body: ""))
+                _ = await runtime.lapse(.map)
+            }
+            if way == "cancelled" { withUnsafeCurrentTask { $0?.cancel() } }
+        }
+        let command = BrainCommand(requestId: UUID(), source: .dashboard, kind: .joinAuto)
+        #expect(try await h.runtime.acceptCommand(command))
+        await Task { await runtime.runCommand(command) }.value
+        let atRowEnd = try #require(seen.seen)
+        #expect(atRowEnd.owners == [true], "provisional at the row's end")
+        let s = await Self.status(h)
+        #expect(!s.autoOwner && s.autoLeaseUntil == nil, "\(way): cleared by the act's end")
+        #expect(await h.runtime.autoLeaseProvisional == false)
+        #expect(h.leaseEvents.owners == [true, false], "\(way): the clear announced: \(h.leaseEvents.owners)")
+    }
+
+    /// A provisional lease that simply runs out (here: 31 s pass before its re-read) is announced
+    /// cleared when it expires, not left to HA's poll.
+    @Test func anExpiredProvisionalOwnerIsAnnouncedCleared() async throws {
+        let h = try await Self.idle()
+        defer { h.cleanup() }
+        h.stub.setDefault(.join, .http(200, body: ""))
+        h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        let expired = AtRowEnd()
+        let runtime = h.runtime, clock = h.clock, stub = h.stub, events = h.leaseEvents
+        await h.runtime.setAfterFinishHook { _ in
+            #expect(events.owners == [true])
+            clock.advance(AutoLeasePolicy.provisional + 1)
+            _ = await eventually { events.owners == [true, false] }
+            expired.keep(await runtime.summaryParts().status, clock.now(), stub.count(.userStatus), events.owners)
         }
         _ = try await h.command(.joinAuto)
-        samples.keep(await Self.status(h), at: h.clock.now())
-        #expect(!samples.anyOwner, "never the owner at a /v1/accounts read")
-        #expect(await h.runtime.autoLeaseUntil == nil, "and no lease was ever applied")
-        #expect(h.leaseEvents.owners.isEmpty, "nothing to announce: \(h.leaseEvents.owners)")
-        #expect(await h.runtime.runRecord == nil, "the join didn't take: no run")
+        let seen = try #require(expired.seen)
+        #expect(seen.owners == [true, false], "announced at the expiry, before any re-read: \(seen.owners)")
+        #expect(!seen.status.autoOwner)
+        #expect(h.leaseEvents.owners == [true, false], "and once")
+    }
+
+    /// A delivery-unknown join (QA-68: `success:false`, an error, HTML, a challenge body on a 2xx)
+    /// is not confirmed: no provisional owner. Settled NOT_QUEUED, nothing is ever published.
+    @Test(arguments: [#"{"success":false}"#, StubBodies.dataDomeBlock])
+    func aDeliveryUnknownJoinPublishesNoProvisionalOwner(_ body: String) async throws {
+        let h = try await Self.idle()
+        defer { h.cleanup() }
+        h.stub.setDefault(.join, .http(200, body: body))
+        h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        let rowEnd = await Self.watchRowEnd(h)
+        let row = try await h.command(.joinAuto)
+        #expect(row.outcome == "failed", "\(row.note)")
+        let seen = try #require(rowEnd.seen)
+        #expect(!seen.status.autoOwner && seen.status.autoLeaseUntil == nil)
+        #expect(!(await Self.owned(h)))
+        #expect(h.leaseEvents.owners.isEmpty, "\(h.leaseEvents.owners)")
+    }
+
+    /// Settled in line, a delivery-unknown join gets the lease from its settling read (the run's
+    /// plan + 60 s), never the provisional 30 s.
+    @Test func aSettledJoinsLeaseIsTheReadsNotTheProvisionalOne() async throws {
+        let h = try await Self.idle()
+        defer { h.cleanup() }
+        h.stub.setDefault(.join, .http(200, body: #"{"success":false}"#))
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        let rowEnd = await Self.watchRowEnd(h)
+        _ = try await h.command(.joinAuto)
+        let seen = try #require(rowEnd.seen)
+        let lease = try #require(seen.status.autoLeaseUntil)
+        let next = try #require(await h.runtime.schedule?.nextMap)
+        #expect(abs(lease.timeIntervalSince(next + BrainAutoLeaseTests.grace)) < 1, "the read's lease")
+    }
+
+    // MARK: - F-90a: the clear leads at the run's end
+
+    /// A Leave: the owner is cleared, and announced, the moment the run ends (at the row), before
+    /// the leave's re-read.
+    @Test func aLeaveAnnouncesTheClearAtTheRunsEndBeforeItsReRead() async throws {
+        let h = try await BrainAutoLeaseTests.autoRun()
+        defer { h.cleanup() }
+        #expect(h.leaseEvents.owners == [true])
+        // The leave's preflight sees the place; its re-read, and every read after, none.
+        h.stub.script(.userStatus, [.http(200, body: StubActionBodies.waiting)])
+        h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        let before = h.stub.count(.userStatus)
+        let rowEnd = await Self.watchRowEnd(h)
+        let row = try await h.command(.leave)
+        #expect(row.outcome == "finished", "\(row.note)")
+        let seen = try #require(rowEnd.seen)
+        #expect(seen.reads == before + 1, "only the preflight: the leave's re-read not yet made")
+        #expect(!seen.status.autoOwner)
+        #expect(seen.owners == [true, false], "the clear announced at the run's end: \(seen.owners)")
+        #expect(h.leaseEvents.owners == [true, false], "and only once")
     }
 
     /// A join ChargePoint refused: no run, no owner, nothing announced.
@@ -56,6 +213,7 @@ import Testing
         #expect(row.outcome == "failed", "\(row.note)")
         #expect(!(await Self.owned(h)))
         #expect(h.leaseEvents.owners.isEmpty)
+        #expect(await h.runtime.joinConfirmed == false, "a refusal is never a confirmed join")
     }
 
     // MARK: - QA-68: the settles path
@@ -140,16 +298,6 @@ import Testing
         hang.release()
         #expect(await eventually { logs.lines.count == 1 }, "its failure is logged once it ends")
         #expect(logs.lines.first?.contains("did not reach Home Assistant") == true, "\(logs.lines)")
-    }
-}
-
-/// The owner as each sample read it.
-final class OwnerSamples: @unchecked Sendable {
-    private let lock = NSLock()
-    private var owners: [Bool] = []
-    var anyOwner: Bool { lock.withLock { owners.contains(true) } }
-    func keep(_ status: AccountStatus, at now: Date) {
-        lock.withLock { owners.append(BrainAutoLeaseTests.owned(status, at: now)) }
     }
 }
 
