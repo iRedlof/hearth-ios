@@ -213,6 +213,28 @@ final class CpAndroidParityTests: XCTestCase {
         }
     }
 
+    /// An offer whose deadline can't be read offers "Check again". With a charging session open its
+    /// second key is the session's (Stop, or Open app), never a refused Leave.
+    func testAnUnknownDeadlineOfferWithASessionKeepsTheSessionsKey() {
+        let base = offerState("ACCEPT_PENDING", untilFromNow: 300)
+        let unknown: CpWaitlist = .inLine(place: nil, state: "ACCEPT_PENDING", stations: 3,
+                                          offer: CpOffer(deviceId: 1, port: 1, charger: "SEA41-29 P3", untilMs: 0), auto: false)
+        for canStop in [true, false] as [Bool?] {
+            let charging = canStop.map {
+                CpCharging(sessionId: 7, powerKw: 6.6, energyKwh: 3, minutes: 30, canStop: $0, miles: nil, seconds: 1800,
+                           vehicle: nil, charger: "SEA41-29 P3")
+            }
+            let state = CpState(signedOut: false, account: base.account, location: base.location, now: nil,
+                                waitlist: unknown, charging: charging, autoOn: false, snoozesLeft: 1)
+            let keys = cpSnapshot(state, email: nil, checkedAt: "9:41 AM", now: now).keys.map(\.command)
+            XCTAssertEqual(keys, [cpCheckAgainCommand, canStop == true ? "stop" : "open"], "canStop=\(String(describing: canStop))")
+        }
+        let none = CpState(signedOut: false, account: base.account, location: base.location, now: nil,
+                           waitlist: unknown, charging: nil, autoOn: false, snoozesLeft: 1)
+        XCTAssertEqual(cpSnapshot(none, email: nil, checkedAt: "9:41 AM", now: now).keys.map(\.command),
+                       [cpCheckAgainCommand, "leave"], "no session: Check again + Leave, as before")
+    }
+
     /// A fault or plug-out question with a charging SESSION open, past its time: the session's own
     /// key (Stop, or Open app) stays. Leave needs no session (`cpPermits`), so it would be refused.
     func testAFaultWithASessionPastItsTimeKeepsTheSessionsKeys() {

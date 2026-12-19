@@ -83,7 +83,12 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
     let unknownOffer = configured && status == "ACCEPT_PENDING" && deadline == nil
     var keys = cpManualKeys(state)
     // An offer whose deadline can't be read offers a fresh check, not an Accept that may be stale.
-    if unknownOffer { keys = [CpKey(command: cpCheckAgainCommand, label: "Check again"), CpKey(command: "leave", label: "Leave")] }
+    // With a charging session open the second key is the session's own (Stop, or Open app):
+    // Leave needs no session, so it would be refused (F-86b review).
+    if unknownOffer {
+        keys = [CpKey(command: cpCheckAgainCommand, label: "Check again")]
+            + (charging ? cpManualKeys(state) : [CpKey(command: "leave", label: "Leave")])
+    }
     // An offer whose deadline has passed can't be accepted here; ChargePoint's app is the way on (Android parity).
     // With a charging session open its own key stays: Leave needs no session (F-86b review).
     if configured && status == "ACCEPT_PENDING" && expired && !charging { keys = cpElapsedKeys }
