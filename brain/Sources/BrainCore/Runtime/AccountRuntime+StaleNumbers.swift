@@ -16,6 +16,10 @@ extension AccountRuntime {
             staleNumbers.reset()
             return
         }
+        // A reply naming another session is not this one's: it neither counts nor resets (review 7).
+        if let named = StaleNumbersPolicy.namedSession(body), named != sessionId {
+            return tellOnce("another session", "Charging detail names another session; not counted")
+        }
         switch staleNumbers.after(StaleNumbersPolicy.classify(body), sessionId: sessionId, at: clock.now()) {
         case .none:
             return
@@ -24,12 +28,28 @@ extension AccountRuntime {
             await log.info("Charging numbers: back (\(Self.chargingNumbers(body)))")
         case .stale:
             let count = staleNumbers.emptyInARow
-            journalNumbers("empty", "Charging numbers empty ×\(count)")
-            await log.warning("Charging numbers: \(count) empty replies in a row; the session looks stale")
+            let shape = StaleNumbersPolicy.emptyShape(body)
+            journalNumbers("empty", "Charging numbers empty ×\(count) (\(shape))")
+            await log.warning("Charging numbers: \(count) empty replies in a row (\(shape)); the session looks stale")
             await decideStaleSession()
         case .stillStale:
             await decideStaleSession()
         }
+    }
+
+    /// A detail read that failed says nothing about the numbers: the count starts again, said when
+    /// it had begun (QA-57: no reason the watch does not sign in is silent).
+    func restartChargingNumbersCount(becauseOf why: String) {
+        guard staleNumbers.emptyInARow > 0 else { return staleNumbers.restartCount() }
+        staleNumbers.restartCount()
+        journalNumbers("restarted", "Charging numbers count started again (\(why))")
+    }
+
+    /// The detail read met DataDome's check (a 403, or its page sent with 200): never counted; the
+    /// read's back-off holds the next one (`PacedRead`), and the journal says so each time.
+    func noteChargingDetailBlocked() {
+        staleNumbers.restartCount()
+        journalNumbers("blocked", "Charging detail blocked by DataDome; not counted")
     }
 
     /// Not charging any more (no run, in line, held, finishing, no session): nothing counted or shown.
@@ -42,7 +62,7 @@ extension AccountRuntime {
     private func decideStaleSession() async {
         // Never inside an act (a confirming re-read): it would borrow the act's sign-in allowance
         // in a DataDome hold. The next read of the loop decides.
-        guard GateAct.current == nil else { return }
+        guard GateAct.current == nil else { return await tellHeld((why: "an owner action is running", short: true)) }
         let now = clock.now()
         if staleSignInSpent(at: now) { return await tellNotAgain() }
         if let held = await staleSignInHeld(at: now) { return await tellHeld(held) }
@@ -63,6 +83,12 @@ extension AccountRuntime {
         await tellStaleSignIn(report, previous: previous)
     }
 
+    /// Journals `note` once in this spell, under `key`.
+    private func tellOnce(_ key: String, _ note: String) {
+        guard staleNumbers.told.insert(key).inserted else { return }
+        journalNumbers("notCounted", note)
+    }
+
     private func tellNotAgain() async {
         staleNumbers.unavailable = true
         guard !staleNumbers.unavailableTold else { return }
@@ -74,8 +100,8 @@ extension AccountRuntime {
     private func tellHeld(_ held: (why: String, short: Bool)) async {
         // A short wait keeps the usual line; the next empty reply asks again.
         if !held.short { staleNumbers.unavailable = true }
-        guard !staleNumbers.heldTold else { return }
-        staleNumbers.heldTold = true
+        // Each reason is told once a spell, by what it says without its clock time (QA-57).
+        guard staleNumbers.told.insert(StaleNumbersPolicy.reasonKey(held.why)).inserted else { return }
         journalNumbers("held", "Session stale; not signing in now (\(held.why)); once when allowed")
         await log.warning("Charging numbers: the session looks stale; not signing in now (\(held.why))")
     }
