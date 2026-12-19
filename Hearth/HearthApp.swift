@@ -14,7 +14,7 @@ struct HearthApp: App {
         HearthFontRegistration.registerIfNeeded()
         CpBackgroundRefresh.register()
         #if DEBUG
-        if CpSessionStore.fixtureActive {
+        if CpSessionStore.fixtureActive || CpProtoStageScreen.launch() != nil {
             probeSelection = .inactive
             return
         }
@@ -40,7 +40,8 @@ struct HearthApp: App {
             case .armed(let run): CarReadingsProbeHost(run: run)
             case .blocked(let reason): CarReadingsProbeBlockedHost(reason: reason)
             case .inactive:
-                if let live = CpLiveFixture.launch() { CpLiveActivityFixtureScreen(fixture: live) }
+                if let stage = CpProtoStageScreen.launch() { CpProtoStageScreen(stageID: stage) }
+                else if let live = CpLiveFixture.launch() { CpLiveActivityFixtureScreen(fixture: live) }
                 else if let state = Self.carReadingsFixture() { CarReadingsFixtureHost(state: state) }
                 else if let concept = Self.accessibleFixture() { AccessibleBeaconFixtureScreen(concept: concept) }
                 else if let fixture = Self.settingsFixture() { SettingsFixtureScreen(fixture: fixture) }

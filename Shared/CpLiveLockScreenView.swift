@@ -350,7 +350,8 @@ struct CpLiveKeyRow: View {
     @ViewBuilder private func face(_ key: CpLiveKey, main: Bool) -> some View {
         switch style {
         case .card: BeaconPanelKey(title: key.label, style: .tone(.orange))
-        case .island: CpLiveIslandKey(title: key.label, main: main)
+        // QA-73 prototype: one key vocabulary with the card ("Accept now" while Auto would accept later).
+        case .island: CpLiveIslandKey(title: cpCardKeyTitle(key.command, autoOn: content.autoOn), main: main)
         }
     }
 

@@ -94,6 +94,17 @@ public struct CpLiveContent: Codable, Sendable, Hashable {
     /// whole ContentState; read it through `hold`.
     public var holdKind: String?
 
+    /// QA-73 prototype: the per-level availability while in line (the widget's floors), so the
+    /// one card shows the same body on both surfaces. Absent from today's brain pushes.
+    public var floors: [CpFloor]?
+    /// QA-73 prototype: the live session's power (kW) and its length in minutes, for the rail's
+    /// "6.6 kW now" and the body's "HBR7-14 · 1h 05m". Absent from today's brain pushes.
+    public var kw: Double?
+    public var minutes: Int?
+    /// QA-73 prototype: OVER_STAYED (structural, never read from the word): the tracker's red
+    /// Done and the rail's "Now / to move / Past move-by". Absent from today's brain pushes.
+    public var overdue: Bool?
+
     /// `holdKind` as this build knows it; nil when absent or not a kind it knows.
     public var hold: CpLiveHoldKind? { holdKind.flatMap(CpLiveHoldKind.init(rawValue:)) }
 
@@ -368,6 +379,9 @@ public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date
     }
     if content.offerExcluded != true, [.offer, .charging].contains(phase) { content.portNote = portNote }
     if phase == .held { content.holdKind = CpLiveHoldKind.of(status: status)?.rawValue }
+    if phase == .inLine, !state.floors.isEmpty { content.floors = state.floors }
+    if status == "OVER_STAYED" { content.overdue = true }
+    if phase == .charging { content.kw = state.charging?.powerKw; content.minutes = state.charging?.minutes }
     if content.encodedSize > CpLiveContent.payloadBudgetBytes { content.origin = "" }
     return content
 }

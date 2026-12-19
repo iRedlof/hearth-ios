@@ -29,6 +29,7 @@ struct HearthWidgetBundle: WidgetBundle {
         FavouritesWidget()
         CpLiveActivityWidget()
         #if DEBUG
+        CpLockProtoWidget()
         ReadableConceptWidget()
         CarReadingsRouteProbeWidget(slot: .a)
         CarReadingsRouteProbeWidget(slot: .b)
@@ -691,6 +692,19 @@ struct CpProvider: TimelineProvider {
         return cpElapsedKind(drawnState(), now: date)
     }
 
+    /// QA-73 prototype: the entry as the one ChargePoint card (`CpCardModel.widget`): its snapshot
+    /// over the state it was drawn from. Nil outside a run (idle, sign-in): the Beacon card.
+    static func card(_ entry: CpEntry) -> CpCardModel? {
+        #if DEBUG
+        if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return nil }
+        #endif
+        let snap = entry.snap
+        let origin = snap.origin != nil ? CpSessionStore.encodedActionOrigin(snap.origin) : snap.brainOrigin ?? ""
+        return CpCardModel.widget(snap, state: drawnState(), confirm: entry.confirm, confirmPhase: entry.confirmPhase,
+                                  elapsed: entry.elapsed, keyOrigin: origin, brainMode: CpBrainModeCache.runsChargePoint,
+                                  now: entry.date)
+    }
+
     /// The state the card was drawn from, for its diagnostics' state kind: the brain's last answer
     /// in brain mode, else the phone's stored reading. Nil when there is none.
     private static func drawnState() -> CpState? {
@@ -827,6 +841,9 @@ struct ChargePointWidget: Widget {
             CardStyledContent(beacon: .chargePoint) {
                 ParityWidgetContent(prefix: "chargepoint") {
                     if entry.isPlaceholder { BeaconPlaceholderSkeleton(tone: entry.snap.tone) }
+                    // QA-73 prototype: the one card (shared with the Live Activity), for every run
+                    // state, an open step included; the Beacon card for the rest (idle, sign-in).
+                    else if let card = CpProvider.card(entry) { CpCardView(card: card, drawnFor: entry.date) }
                     else if let step = entry.confirm { CpConfirmStepView(step: step, phase: entry.confirmPhase, now: entry.date) }
                     else { CpBeaconView(entry.snap, drawnFor: entry.date, elapsed: entry.elapsed) }
                 }

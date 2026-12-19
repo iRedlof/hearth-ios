@@ -63,6 +63,7 @@ struct ParityBudgetScreen: View {
             let delta = Double(Self.peakFootprint().subtractingReportingOverflow(baseline).partialValue) / 1_048_576
             let elapsed = Date().timeIntervalSince(start) * 1000
             result = String(format: "id=%@ peakDeltaMB=%.1f layoutMs=%.0f", id, max(0, delta), elapsed)
+            NSLog("[ParityBudget] %@ %@", slot.rawValue, result)   // QA-73 prototype: read with `log show`
         }
     }
 

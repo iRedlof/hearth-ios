@@ -8,6 +8,10 @@ final class WidgetPlacementTests: XCTestCase {
     func testPlaceChargePointWidget() { place(launchArguments: ["-parityState", "chargepoint-offer", "-parityWidgetKit"],
                                               galleryTitle: "ChargePoint") }
 
+    /// QA-73 prototype: the ChargePoint widget drawn from a card-unify stage's fixture (fake, masked
+    /// data; `-cpProtoStage` skips the app's push set-up and reads nothing).
+    func testPlaceChargePointProtoWidget() { place(launchArguments: ["-cpProtoStage", "04-offer"], galleryTitle: "ChargePoint") }
+
     /// The Home Alarm card (garage and front door), live from the account the simulator holds
     /// (the demo Home Assistant for the progress verification), for `ProgressVerifyTests`.
     func testPlaceAlarmWidget() { place(launchArguments: [], galleryTitle: "Home Alarm") }
@@ -47,7 +51,15 @@ final class WidgetPlacementTests: XCTestCase {
         dump(springboard, "Hearth widgets")
         // Page through Hearth's widgets until the wanted one is showing.
         for page in 0..<14 {
-            let visible = springboard.staticTexts.allElementsBoundByIndex.map { $0.label }
+            // One snapshot per page: the gallery animates, and a live query can lose its elements.
+            var visible: [String] = []
+            if let root = try? springboard.snapshot() {
+                func walk(_ node: XCUIElementSnapshot) {
+                    if node.elementType == .staticText { visible.append(node.label) }
+                    node.children.forEach(walk)
+                }
+                walk(root)
+            }
             if visible.contains(where: { $0.localizedCaseInsensitiveContains(galleryTitle) }) {
                 print("PLACEMENT found \(galleryTitle) on page \(page): \(visible)")
                 break

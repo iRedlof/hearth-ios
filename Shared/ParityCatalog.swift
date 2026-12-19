@@ -231,7 +231,32 @@ struct ParityWidgetSelection: Sendable {
 
     // MARK: ChargePoint
     private static func chargePoint() -> [(String, AnyView)] {
-        chargePointCards(now: Date()).map { ("chargepoint-\($0.id)", AnyView(CpBeaconView($0.card, elapsed: $0.elapsed))) }
+        let now = Date()
+        // QA-73 prototype: the run states draw the one card; `-cpCardToday` draws today's Beacon
+        // card instead (the memory comparison's baseline, same binary).
+        let today = ProcessInfo.processInfo.arguments.contains("-cpCardToday")
+        let fixtures: [(String, AnyView)] = chargePointCards(now: now).map { fixture in
+            if !today, let card = CpCardModel.widget(fixture.card, state: fixture.state, elapsed: fixture.elapsed,
+                                                     keyOrigin: "", brainMode: true, now: now) {
+                return ("chargepoint-\(fixture.id)", AnyView(CpCardView(card: card, drawnFor: now)))
+            }
+            return ("chargepoint-\(fixture.id)", AnyView(CpBeaconView(fixture.card, elapsed: fixture.elapsed)))
+        }
+        #if DEBUG
+        // The 28 stages of the card-unify story (masked: Harbor Garage, HBR7-14, alex), for a real
+        // Home Screen widget: `chargepoint-proto-<stage id>`.
+        let stages: [(String, AnyView)] = LAStageCatalog.stages(now: now).map { stage in
+            let card = CpCardModel.widget(stage.card, state: stage.input.state, confirm: stage.confirm?.step,
+                                          confirmPhase: stage.confirm?.phase,
+                                          elapsed: cpElapsedKind(stage.input.state, now: now),
+                                          keyOrigin: "", brainMode: true, now: now)
+            return ("chargepoint-proto-\(stage.id)",
+                    card.map { AnyView(CpCardView(card: $0, drawnFor: now)) } ?? AnyView(CpBeaconView(stage.card)))
+        }
+        return fixtures + stages
+        #else
+        return fixtures
+        #endif
     }
 
     /// The ChargePoint widget's fixture cards, with what ran out on each (from its state, as the
@@ -285,7 +310,7 @@ struct ParityWidgetSelection: Sendable {
             let operation = id == "working_accept" ? CpOperation(command: "accept", startedAt: now)
                 : id == "failed_accept" ? CpOperation(command: "accept", startedAt: now, error: "Offer expired") : nil
             return CpParityCard(id: id, card: cpApplyingOperation(snapshot, operation, now: now),
-                                elapsed: cpElapsedKind(state, now: now))
+                                elapsed: cpElapsedKind(state, now: now), state: state)
         }
         // The live widget's overlays and brain-mode cards, drawn through the widget's own functions.
         return catalog + CpParityLiveStates.cards(now: now)
@@ -297,6 +322,8 @@ struct CpParityCard {
     let id: String
     let card: CpSnapshot
     let elapsed: CpElapsedKind?
+    /// QA-73 prototype: the state the card was drawn from (the one card's structure); nil: none.
+    var state: CpState? = nil
 }
 
 /// The ChargePoint fixture's data, the same as the Android app's debug fixtures

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import HearthKit
 
 /// The ChargePoint Live Activity in the Dynamic Island (the approved Option A, "Timer"). The
@@ -228,6 +229,14 @@ struct CpLiveExpandedBottom: View {
     let content: CpLiveContent
     var drawnFor: Date? = nil
 
+    /// The tracker fits the 160 pt island only while the detail line keeps to one line (a two-line
+    /// "Charging numbers unavailable …" leaves no room): measured with the line's own font.
+    static func noteFitsOneLine(_ content: CpLiveContent) -> Bool {
+        guard let note = cpLiveDetailNote(content) else { return true }
+        let font = UIFont.systemFont(ofSize: 13, weight: .semibold)
+        return (note.text as NSString).size(withAttributes: [.font: font]).width + 20 <= 374 - 2 * 18 - 2 * CpLiveIsland.bottomCornerInset
+    }
+
     var body: some View {
         VStack(spacing: CpLiveIsland.bottomSpacing) {
             if content.isTimed, let deadline = content.deadline {
@@ -252,6 +261,13 @@ struct CpLiveExpandedBottom: View {
                 CpLiveIslandPortNote(note: note, lines: cpLiveIslandNoteLines(content))
             }
             if !content.keys.isEmpty { CpLiveKeyRow(content: content, style: .island) }
+            // QA-73 prototype (F-92a): the tracker only where it fits under 160 pt, in line and
+            // charging; with a clock and keys the time bar is the progress.
+            if content.phase == .inLine || (content.phase == .charging && Self.noteFitsOneLine(content)) {
+                CpTrackerStrip(state: cpTracker(phase: content.phase, hold: content.hold, elapsed: false, overdue: false),
+                               allLabels: true, font: 9, ink: CpLiveIsland.ink, accent: CpLiveIsland.orange)
+                    .frame(height: 12)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, CpLiveIsland.bottomCornerInset)

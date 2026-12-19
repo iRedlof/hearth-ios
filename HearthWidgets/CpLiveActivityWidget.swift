@@ -10,7 +10,10 @@ import HearthKit
 struct CpLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: CpLiveActivityAttributes.self) { context in
-            CpLiveLockScreenView(content: Self.drawn(context), accountName: context.attributes.accountName)
+            // QA-73 prototype: the one card, shared with the medium widget (`CpCardView`).
+            CpCardView(card: CpCardModel.live(Self.drawn(context), account: context.attributes.accountName,
+                                              now: Date(), stale: context.isStale))
+                .frame(height: CpLiveLockScreenView.height)
                 .activityBackgroundTint(Color(argb: BeaconSurfaceColors.graphiteARGB))
                 .activitySystemActionForegroundColor(CpLiveIsland.orange)
                 .widgetURL(cpDetailsLink)

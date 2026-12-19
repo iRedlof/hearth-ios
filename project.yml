@@ -150,10 +150,33 @@ targets:
         GENERATE_INFOPLIST_FILE: "YES"
         TEST_TARGET_NAME: Hearth
 
+  LAStageRender:
+    type: application
+    platform: iOS
+    sources:
+      - LAStageRender
+      - path: Shared
+    dependencies:
+      - package: HearthKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rohit.hearth.lastagerender
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
+        HEARTH_BRAIN_INSTANCE: sandbox
+
 # Declaring any scheme stops Xcode auto-creating one per target, so the app's own scheme is
 # declared too. The release workflows archive `Hearth`; it builds the app (and, through its
 # dependencies, the widget extension and HearthKit) and nothing from the render harness.
 schemes:
+  LAStageRender:
+    build:
+      targets:
+        LAStageRender: all
+    run:
+      config: Debug
   Hearth:
     build:
       targets:
@@ -174,3 +197,5 @@ schemes:
       gatherCoverageData: false
     run:
       config: Debug
+
+# QA-73 prototype: the card-unify render harness (LAStageRender/), real views via ImageRenderer
