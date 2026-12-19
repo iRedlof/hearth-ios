@@ -118,6 +118,8 @@ public actor AccountRuntime {
     /// When the map was last read (the loop's or a command's re-read): an owner's refresh this
     /// recent pulls nothing forward (`LiveReadPolicy.refreshGap`).
     var lastMapReadAt: Date?
+    /// Until when the brain's Auto ownership holds with no further read (F-83, `AutoLease.swift`).
+    var autoLeaseUntil: Date?
     /// A phone's refresh pulled the run's next read forward: the loop's next step (which makes that
     /// read) pushes its Live Activity with a new brain time, and the widgets at once on a change.
     var refreshPushOwed = false

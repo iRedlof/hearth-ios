@@ -34,8 +34,11 @@
       ],
       "state" : "active",
       "status" : {
+        "autoLeaseUntil" : null,
         "autoOn" : true,
+        "autoOwner" : false,
         "charging" : false,
+        "cpAccountKey" : "da29717f4a3e7152",
         "dormant" : false,
         "health" : "signedIn",
         "inLine" : true,
@@ -66,8 +69,11 @@
       ],
       "state" : "paused",
       "status" : {
+        "autoLeaseUntil" : null,
         "autoOn" : false,
+        "autoOwner" : false,
         "charging" : false,
+        "cpAccountKey" : null,
         "dormant" : false,
         "health" : null,
         "inLine" : false,

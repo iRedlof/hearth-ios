@@ -396,3 +396,67 @@ def test_the_phone_ids_are_opaque() -> None:
         for phone in account["phones"]:
             assert re.fullmatch(r"[0-9A-HJKMNP-TV-Z]{12}", phone["id"])
             assert "installId" not in phone
+
+
+# F-83 (QA-32): the brain's Auto lease, for Android to defer to.
+
+LEASE = "2026-12-08T09:03:00-08:00"
+AUTO_KEYS = ("auto_owner", "auto_lease_until", "cp_account_key")
+
+
+def leased_accounts() -> Any:
+    """The wire's accounts, with the brain owning Auto on Main (watch-only off, a lease)."""
+    listed = copy.deepcopy(wire("accounts"))
+    status = listed["accounts"][0]["status"]
+    status.update(watchOnly=False, autoOwner=True, autoLeaseUntil=LEASE)
+    return listed
+
+
+async def test_the_account_status_carries_the_auto_lease(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    entry = await set_up(hass, hass_admin_user, aioclient_mock, accounts=leased_accounts())
+
+    main = entity_of(hass, entry, MAIN_ID, "account_status")
+    assert {k: main.attributes[k] for k in AUTO_KEYS} == {
+        "auto_owner": True,
+        "auto_lease_until": LEASE,
+        "cp_account_key": "da29717f4a3e7152",
+    }
+    friend = entity_of(hass, entry, FRIEND_ID, "account_status")
+    assert {k: friend.attributes[k] for k in AUTO_KEYS} == {
+        "auto_owner": False,
+        "auto_lease_until": None,
+        "cp_account_key": None,
+    }
+
+
+async def test_the_waitlist_carries_the_primary_accounts_auto_lease(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await set_up(hass, hass_admin_user, aioclient_mock, accounts=leased_accounts())
+
+    waitlist = hass.states.get("sensor.hearth_brain_waitlist")
+    assert waitlist is not None
+    assert {k: waitlist.attributes[k] for k in AUTO_KEYS} == {
+        "auto_owner": True,
+        "auto_lease_until": LEASE,
+        "cp_account_key": "da29717f4a3e7152",
+    }
+
+
+async def test_a_brain_before_the_lease_reads_not_the_owner(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A 0.3 brain before 0.3.35 sends none of the three: never taken as the owner."""
+    listed = copy.deepcopy(wire("accounts"))
+    for account in listed["accounts"]:
+        for key in ("autoOwner", "autoLeaseUntil", "cpAccountKey"):
+            account["status"].pop(key, None)
+    entry = await set_up(hass, hass_admin_user, aioclient_mock, accounts=listed)
+
+    main = entity_of(hass, entry, MAIN_ID, "account_status")
+    assert {k: main.attributes[k] for k in AUTO_KEYS} == dict.fromkeys(AUTO_KEYS)
+    waitlist = hass.states.get("sensor.hearth_brain_waitlist")
+    assert waitlist is not None
+    assert waitlist.attributes["auto_owner"] is None

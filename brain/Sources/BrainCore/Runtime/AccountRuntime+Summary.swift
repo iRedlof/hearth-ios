@@ -9,7 +9,9 @@ extension AccountRuntime {
         let status = AccountStatus(health: signInState?.machine.health, inLine: spot != nil,
                                    charging: auto.lastIdentity.map(Self.charging) ?? false,
                                    autoOn: runRecord?.run.armed ?? false, watchOnly: !actsAllowed,
-                                   dormant: isDormant(at: clock.now()))
+                                   dormant: isDormant(at: clock.now()), autoOwner: autoOwner,
+                                   autoLeaseUntil: publishedAutoLease(),
+                                   cpAccountKey: AutoLeasePolicy.accountKey(userId: session.userId))
         do {
             return (status, try await counts(at: clock.now()))
         } catch {

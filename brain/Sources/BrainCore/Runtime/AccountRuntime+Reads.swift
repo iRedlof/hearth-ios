@@ -178,6 +178,7 @@ extension AccountRuntime {
 
     private func observeAndPlan(_ outcome: CpReadOutcome, readAt now: Date) async {
         await observe(outcome)
+        renewAutoLease(after: outcome, readAt: now)
         planRunReads(after: outcome, readAt: now)
         planQueueReads(after: outcome, readAt: now)
     }
