@@ -8,13 +8,18 @@ import XCTest
 final class CpProtoShotsTests: XCTestCase {
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
-    func testStageShots() {
-        for id in ["02-in-line", "04-offer", "23-charging", "27-complete"] {
+    func testStageShots() { run(["02-in-line", "04-offer", "23-charging", "27-complete"]) }
+
+    /// One stage again (the first run spends its Lock Screen on iOS's Live Activities prompts).
+    func testInLineShot() { run(["02-in-line"]) }
+
+    private func run(_ stages: [String]) {
+        for id in stages {
             let app = XCUIApplication()
             app.launchArguments = ["-cpProtoStage", id]
             app.launch()
             // The stage's activity starts and the widget's fixture is set on launch.
-            Thread.sleep(forTimeInterval: 5)
+            Thread.sleep(forTimeInterval: 8)
             XCUIDevice.shared.press(.home)
             Thread.sleep(forTimeInterval: 4)
             shot("home-\(id)")
@@ -22,9 +27,16 @@ final class CpProtoShotsTests: XCTestCase {
             Thread.sleep(forTimeInterval: 1.5)
             XCUIDevice.shared.press(.home)
             Thread.sleep(forTimeInterval: 3)
-            // iOS asks once whether Hearth may show Live Activities, under the card: allow it.
-            let allow = springboard.buttons["Allow"].firstMatch
-            if allow.waitForExistence(timeout: 2) { allow.tap(); Thread.sleep(forTimeInterval: 2) }
+            // iOS asks whether Hearth may show Live Activities (then again, "continue to allow?"),
+            // under the card: allow it, then wake the Lock Screen again.
+            for _ in 0..<3 {
+                let allow = springboard.buttons.matching(NSPredicate(format: "label == 'Always Allow' OR label == 'Allow'")).firstMatch
+                guard allow.waitForExistence(timeout: 2) else { break }
+                allow.tap()
+                Thread.sleep(forTimeInterval: 2)
+                XCUIDevice.shared.press(.home)
+                Thread.sleep(forTimeInterval: 2)
+            }
             shot("lock-\(id)")
             springboard.swipeUp()
             Thread.sleep(forTimeInterval: 2)
