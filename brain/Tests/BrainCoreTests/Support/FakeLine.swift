@@ -85,7 +85,7 @@ final class FakeLine: @unchecked Sendable {
         stub.respond(.chargingDetail) { [self] _ in .http(200, body: answer(.chargingDetail).body) }
         stub.respond(.join) { [self] _ in
             move { $0.step = .waiting }
-            return .http(200, body: "{}")
+            return .http(200, body: StubActionBodies.joinLeaveSuccess) // QA-68: the success shape
         }
         stub.respond(.snooze) { [self] request in
             let seconds = Self.snoozeSeconds(request) ?? CP_AUTO_SNOOZE_SECONDS

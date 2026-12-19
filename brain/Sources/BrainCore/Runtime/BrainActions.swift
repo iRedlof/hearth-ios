@@ -351,12 +351,34 @@ extension AccountRuntime {
                     return .failed(ActionNotes.signInFailed)
                 }
             }
-            if deferReRead { reReadOwed = true } else { await reReadAfterAction() }
+            var reRead: ReReadResult?
+            // QA-68: a join's or leave's unexpected 2xx is settled by its re-read, so that one is
+            // read before the row ends; every other re-read still comes after it (0.3.12).
+            let settles: Bool = if case .uncertain = verdict, [.join, .leave].contains(action), let code,
+                                   (200..<300).contains(code) { true } else { false }
+            if deferReRead, !settles { reReadOwed = true } else { reRead = await reReadAfterAction() }
             switch verdict {
             case .confirmed: return .finished(ActionNotes.done(action, minutes: command.minutes))
             case .refused(let note): return .failed(note)
-            case .uncertain: return .failed(ActionNotes.uncertain)
+            case .uncertain:
+                // QA-68: a join's or leave's unexpected 2xx is delivery unknown, never a refusal:
+                // its re-read settles it (in line after a join, out of line after a leave).
+                if let code, (200..<300).contains(code), reRead == .read, landed(action) {
+                    await log.info("\(call.host.rawValue) host · \(call.name): settled by the re-read")
+                    return .finished(ActionNotes.done(action, minutes: command.minutes))
+                }
+                return .failed(ActionNotes.uncertain)
             }
+        }
+    }
+
+    /// QA-68: whether the latest reading (the action's own re-read) shows a join or a leave done.
+    private func landed(_ action: CpOwnedAction) -> Bool {
+        guard let identity = auto.lastIdentity else { return false }
+        switch action {
+        case .join: return identity.queued || identity.sessionID != nil
+        case .leave: return identity.phase == "NOT_QUEUED" && identity.sessionID == nil
+        default: return false
         }
     }
 
@@ -498,6 +520,13 @@ extension AccountRuntime {
         }
         var verdict = cpClassifyActionReply(call.action, status: code, body: reply?.data,
                                             delivery: tap.started ? .mayHaveReached : .neverLeft)
+        // QA-68: a join's or leave's 2xx confirms only on the success shape; a challenge was not
+        // acted on (not sent); anything else is settled by the re-read. Its shape is logged.
+        if [.join, .leave].contains(call.action), let reply, (200..<300).contains(reply.response.statusCode) {
+            await log.info("\(call.host.rawValue) host · \(call.name) reply shape: \(CpJoinLeaveReply.shape(reply.data))")
+            verdict = CpJoinLeaveReply.verdict(reply.data)
+            if verdict == .refused(CP_ACTION_NOT_SENT) { actionCallSent = false }
+        }
         // A stop ChargePoint took names the acknowledgement to poll for (outside the gate); one
         // with no such id cannot be confirmed: uncertain at once (the iPhone's rule).
         if call.action == .stop, case .confirmed = verdict {
