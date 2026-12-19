@@ -187,10 +187,22 @@ enum CpPushCenter {
         }
         Task {
             guard let activity = activity(id) else { return }
+            // QA-58: each ended or dismissed change is recorded first (which, the phase it showed,
+            // how old its content was), so a card that vanished can be told apart afterwards. The
+            // token leaves at the first; observation ends once it is off the screen.
+            var gone = false
             for await phase in activity.activityStateUpdates where phase == .ended || phase == .dismissed {
-                await registrar.setActivityToken(nil, for: id)
-                state.release(id)
-                break
+                let shown = activity.content.state
+                let note = CpLiveGoneNote(dismissed: phase == .dismissed, phase: shown.phase,
+                                          lastUpdateAt: shown.updatedAt ?? shown.checkedAt, now: Date())
+                CpPhoneLog.liveActivity(note.name, state: note.state, reason: note.reason, code: note.code,
+                                        hasToken: activity.pushToken != nil)
+                if !gone {
+                    gone = true
+                    await registrar.setActivityToken(nil, for: id)
+                    state.release(id)
+                }
+                if phase == .dismissed { break }
             }
         }
     }
