@@ -13,6 +13,13 @@ final class CpLiveGoneTests: XCTestCase {
                    miles: 24, vehicle: nil, charger: "SEA41 - 29 P3")
     }
 
+    private func notQueued() -> CpState {
+        CpState(signedOut: false, account: cpAccount(hasSession: true, expired: false),
+                location: CpLocation(name: "Amazon Day 1", address: "", deviceIds: [1],
+                                     bounds: CpBounds(swLat: 0, swLon: 0, neLat: 0, neLon: 0)),
+                now: nil, waitlist: .notQueued, charging: nil, autoOn: false, snoozesLeft: 1)
+    }
+
     private func charging() -> CpState {
         CpState(signedOut: false, account: cpAccount(hasSession: true, expired: false),
                 location: CpLocation(name: "Amazon Day 1", address: "", deviceIds: [1],
@@ -20,23 +27,107 @@ final class CpLiveGoneTests: XCTestCase {
                 now: nil, waitlist: .notQueued, charging: session, autoOn: false, snoozesLeft: 1)
     }
 
-    // MARK: A wake during charging
+    // MARK: A wake during charging (review item 3: what a wake runs)
 
-    func testABackgroundWakeDuringChargingNeverEndsTheCard() throws {
+    private func wakeEnds(_ card: CpLiveCard, read: CpState, at: Date) -> CpLiveWakeEndPlan {
+        cpLiveWakeEnds([card], state: read, accountName: "Test", origin: "", checkedAt: at, updatedAt: at)
+    }
+
+    func testABackgroundWakeDuringChargingNeverEndsTheCard() async throws {
         let shown = try XCTUnwrap(cpLiveContent(charging(), checkedAt: t0, updatedAt: t0))
         XCTAssertEqual(shown.phase, .charging)
-        // The 14:27:42 wake read the brain still charging, minutes after the card's last update.
-        let readAt = t0.addingTimeInterval(381)
         let card = CpLiveCard(id: "charging", accountName: "Test", content: shown, startedHereAt: nil)
-        let plan = cpLiveWakeEnds([card], state: charging(), accountName: "Test", origin: "",
-                                  checkedAt: readAt, updatedAt: readAt)
+        // The 14:27:42 wake: this process read the brain a moment ago (cached path), still charging.
+        let readAt = t0.addingTimeInterval(381)
+        XCTAssertEqual(cpLiveWakeStep(.backgroundRefresh, inApp: true, brainMode: true, activitiesShowing: 1,
+                                      lastReadAge: 1, cacheDrives: true), .syncCached)
+        var plan: CpLiveWakeEndPlan?
+        let outcome = await cpLiveWakeRun(.syncCached, read: { XCTFail("no read on the cached path"); return false },
+                                          sync: { plan = self.wakeEnds(card, read: self.charging(), at: readAt) })
+        XCTAssertEqual(outcome, .synced)
         XCTAssertEqual(plan, CpLiveWakeEndPlan())
-        XCTAssertEqual(cpLiveEndVerdict(state: charging(), stateUpdatedAt: readAt, stateCheckedAt: readAt,
-                                        shown: shown, startedHereAt: nil), .stateLive)
-        // Its sync updates or leaves it; never an end.
-        let decided = cpLiveDecide(charging(), origin: "", current: shown, canStart: false, offerAlert: false,
-                                   checkedAt: readAt, updatedAt: readAt)
-        if case .end = decided { XCTFail("a charging read never ends the card") }
+        // The sync's own end path (the controller's `owedEnd`) holds a charging state live.
+        XCTAssertEqual(cpLiveOwedEnd(.end(final: nil), state: charging(), stateUpdatedAt: readAt, stateCheckedAt: readAt,
+                                     shown: shown, startedHereAt: nil), .none)
+    }
+
+    func testAWakeWhoseReadFailsChangesNothing() async throws {
+        let shown = try XCTUnwrap(cpLiveContent(charging(), checkedAt: t0, updatedAt: t0))
+        let card = CpLiveCard(id: "charging", accountName: "Test", content: shown, startedHereAt: nil)
+        var synced = false
+        let outcome = await cpLiveWakeRun(.readThenSync, read: { false },
+                                          sync: { synced = true; _ = self.wakeEnds(card, read: self.charging(), at: self.t0) })
+        XCTAssertEqual(outcome, .readFailed)
+        XCTAssertFalse(synced)
+    }
+
+    func testAnOlderReadWithNoChargingNeverEndsAChargingCard() throws {
+        // The riskier input: an answer from before charging began (not queued, `charging` nil)
+        // reaching a wake after the card already shows charging. Not live by itself, but older.
+        let shown = try XCTUnwrap(cpLiveContent(charging(), checkedAt: t0, updatedAt: t0))
+        let card = CpLiveCard(id: "charging", accountName: "Test", content: shown, startedHereAt: nil)
+        let older = t0.addingTimeInterval(-300)
+        XCTAssertEqual(wakeEnds(card, read: notQueued(), at: older), CpLiveWakeEndPlan())
+        XCTAssertEqual(cpLiveOwedEnd(.end(final: nil), state: notQueued(), stateUpdatedAt: older, stateCheckedAt: older,
+                                     shown: shown, startedHereAt: nil), .none)
+        XCTAssertEqual(cpLiveEndVerdict(state: notQueued(), stateUpdatedAt: older, stateCheckedAt: older,
+                                        shown: shown, startedHereAt: nil), .cardNewer)
+    }
+
+    // MARK: Following one card's end (review items 2, 4, 5)
+
+    private func follow(_ states: [CpLiveObservedState], finish: Bool = true) async
+        -> (records: [(dismissed: Bool, tokenHeld: Bool)], drops: Int) {
+        let (stream, continuation) = AsyncStream<CpLiveObservedState>.makeStream()
+        for state in states { continuation.yield(state) }
+        if finish { continuation.finish() }
+        let log = FollowLog()
+        await cpLiveFollowGone(stream, record: { await log.record($0, $1) }, drop: { await log.drop() })
+        return (await log.records, await log.drops)
+    }
+
+    func testEndedThenDismissedIsTwoRecordsAndOneDrop() async {
+        let (records, drops) = await follow([.active, .ended, .stale, .dismissed, .ended])
+        XCTAssertEqual(records.map(\.dismissed), [false, true], "the observer stays until dismissed, then stops")
+        XCTAssertEqual(records.map(\.tokenHeld), [true, false], "our token: held at the first, gone at the second")
+        XCTAssertEqual(drops, 1)
+    }
+
+    func testDismissedAloneIsOneRecordAndOneDrop() async {
+        let (records, drops) = await follow([.dismissed])
+        XCTAssertEqual(records.map(\.dismissed), [true])
+        XCTAssertEqual(records.map(\.tokenHeld), [true])
+        XCTAssertEqual(drops, 1)
+    }
+
+    func testEndedThenTheStreamFinishingIsOneRecordAndOneDrop() async {
+        let (records, drops) = await follow([.ended])
+        XCTAssertEqual(records.map(\.dismissed), [false])
+        XCTAssertEqual(drops, 1)
+    }
+
+    // MARK: Cards gone while the app was suspended (review item 1)
+
+    func testACardGoneWhileSuspendedIsRecordedThenDropped() async {
+        let listed = [CpLiveListed(id: "showing", state: .active, phase: .charging, lastUpdateAt: t0),
+                      CpLiveListed(id: "swiped", state: .dismissed, phase: .charging, lastUpdateAt: t0)]
+        let log = FollowLog()
+        let showing = await cpLiveDropGoneWhileAway(tracked: ["showing", "swiped", "vanished"], listed: listed,
+                                                    now: t0.addingTimeInterval(456),
+                                                    record: { await log.note($0) }, drop: { await log.dropped($0) })
+        XCTAssertEqual(showing, ["showing"])
+        let notes = await log.notes
+        XCTAssertEqual(notes.map(\.reason), ["atLaunch", "atLaunch"])
+        // Still listed: its ActivityKit state, phase and age.
+        XCTAssertEqual(notes.first?.outcome, "dismissed")
+        XCTAssertEqual(notes.first?.state, "charging")
+        XCTAssertEqual(notes.first?.code, "m<10")
+        // No longer listed: nothing to say but that it went.
+        XCTAssertNil(notes.last?.outcome)
+        XCTAssertNil(notes.last?.state)
+        XCTAssertEqual(notes.last?.code, "noUpdate")
+        let dropped = await log.droppedIds
+        XCTAssertEqual(dropped, ["swiped", "vanished"])
     }
 
     // MARK: The gone note
@@ -63,4 +154,15 @@ final class CpLiveGoneTests: XCTestCase {
             XCTAssertLessThanOrEqual(note.code.count, CpPhoneDiagnosticPolicy.maxWordLength)
         }
     }
+}
+
+private actor FollowLog {
+    private(set) var records: [(dismissed: Bool, tokenHeld: Bool)] = []
+    private(set) var drops = 0
+    private(set) var notes: [CpLiveGoneNote] = []
+    private(set) var droppedIds: [String] = []
+    func record(_ dismissed: Bool, _ tokenHeld: Bool) { records.append((dismissed, tokenHeld)) }
+    func drop() { drops += 1 }
+    func note(_ note: CpLiveGoneNote) { notes.append(note) }
+    func dropped(_ id: String) { droppedIds.append(id) }
 }

@@ -152,14 +152,34 @@ enum CpPushCenter {
         CpPhoneLog.error("pushRegister", error, message: "no alert token")
     }
 
-    /// Every activity showing is observed; any that has ended leaves the registration.
+    /// Every activity showing is observed; any that has ended leaves the registration. One that
+    /// went while the app was suspended is recorded first (QA-58 review: the likely case).
     static func trackActivities() async {
         guard state.begun else { return }
-        let showing = Activity<CpLiveActivityAttributes>.activities
-            .filter { [.active, .stale].contains($0.activityState) }.map(\.id)
+        let showing = await cpLiveDropGoneWhileAway(
+            tracked: await registrar.trackedActivities,
+            listed: Activity<CpLiveActivityAttributes>.activities.map(listed), now: Date(),
+            record: { note in
+                CpPhoneLog.liveActivity(note.name, state: note.state, reason: note.reason, outcome: note.outcome,
+                                        code: note.code, hasToken: true)
+            },
+            drop: { await registrar.setActivityToken(nil, for: $0) })
         for id in showing { observe(id) }
-        for gone in await registrar.trackedActivities.subtracting(showing) {
-            await registrar.setActivityToken(nil, for: gone)
+    }
+
+    private static func listed(_ activity: Activity<CpLiveActivityAttributes>) -> CpLiveListed {
+        let shown = activity.content.state
+        return CpLiveListed(id: activity.id, state: observed(activity.activityState), phase: shown.phase,
+                            lastUpdateAt: shown.updatedAt ?? shown.checkedAt)
+    }
+
+    private static func observed(_ state: ActivityState) -> CpLiveObservedState {
+        switch state {
+        case .active: .active
+        case .stale: .stale
+        case .ended: .ended
+        case .dismissed: .dismissed
+        @unknown default: .ended
         }
     }
 
@@ -188,22 +208,28 @@ enum CpPushCenter {
         Task {
             guard let activity = activity(id) else { return }
             // QA-58: each ended or dismissed change is recorded first (which, the phase it showed,
-            // how old its content was), so a card that vanished can be told apart afterwards. The
-            // token leaves at the first; observation ends once it is off the screen.
-            var gone = false
-            for await phase in activity.activityStateUpdates where phase == .ended || phase == .dismissed {
+            // how old its content was), then the token leaves once (`cpLiveFollowGone`). Staying
+            // on after `.ended` until `.dismissed` is intended: the removal is its own record.
+            let states = AsyncStream<CpLiveObservedState> { continuation in
+                // Found again by id, so the non-Sendable `Activity` stays in the task that reads it.
+                let follow = Task {
+                    if let followed = Self.activity(id) {
+                        for await phase in followed.activityStateUpdates { continuation.yield(observed(phase)) }
+                    }
+                    continuation.finish()
+                }
+                continuation.onTermination = { _ in follow.cancel() }
+            }
+            await cpLiveFollowGone(states, record: { dismissed, tokenHeld in
                 let shown = activity.content.state
-                let note = CpLiveGoneNote(dismissed: phase == .dismissed, phase: shown.phase,
+                let note = CpLiveGoneNote(dismissed: dismissed, phase: shown.phase,
                                           lastUpdateAt: shown.updatedAt ?? shown.checkedAt, now: Date())
                 CpPhoneLog.liveActivity(note.name, state: note.state, reason: note.reason, code: note.code,
-                                        hasToken: activity.pushToken != nil)
-                if !gone {
-                    gone = true
-                    await registrar.setActivityToken(nil, for: id)
-                    state.release(id)
-                }
-                if phase == .dismissed { break }
-            }
+                                        hasToken: tokenHeld)
+            }, drop: {
+                await registrar.setActivityToken(nil, for: id)
+                state.release(id)
+            })
         }
     }
 
