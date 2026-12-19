@@ -21,12 +21,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .accounts import Account, first_bound, parse_accounts
 from .api import BrainBadReply, BrainClient, BrainConnection, BrainUnreachable
@@ -34,6 +36,8 @@ from .const import (
     ACCOUNTS_PATH,
     BRAIN_PATH,
     DOMAIN,
+    FAST_UPDATE_INTERVAL,
+    FAST_WINDOW,
     ISSUE_WRONG_ROLE,
     LOGGER,
     SNAPSHOT_PATH,
@@ -68,6 +72,19 @@ class BrainData:
         return next((a for a in self.accounts if a.id == account_id), None)
 
 
+def _live(data: BrainData) -> bool:
+    """Whether any account has a run, a place in line, Auto on or an Auto lease (QA-72)."""
+    for account in data.accounts:
+        status = account.summary.get("status")
+        if not isinstance(status, Mapping):
+            continue
+        if any(status.get(key) is True for key in ("inLine", "charging", "autoOn", "autoOwner")):
+            return True
+        if status.get("autoLeaseUntil") is not None:
+            return True
+    return False
+
+
 class HearthBrainCoordinator(DataUpdateCoordinator[BrainData]):
     """The latest poll of one instance (module docstring)."""
 
@@ -85,6 +102,19 @@ class HearthBrainCoordinator(DataUpdateCoordinator[BrainData]):
         self.client = BrainClient(
             hass, BrainConnection.from_data(entry.data), instance=self.instance
         )
+        # Until when the poll stays fast after a command (QA-72); None: no window open.
+        self._fast_until: datetime | None = None
+
+    @callback
+    def poll_fast_for(self, window: timedelta = FAST_WINDOW) -> None:
+        """A command passed through the integration: poll every 3 s for `window` (QA-72)."""
+        self._fast_until = dt_util.utcnow() + window
+        self.update_interval = FAST_UPDATE_INTERVAL
+
+    def _choose_interval(self, data: BrainData) -> None:
+        """3 s while anything the lease follows is live or a command's window is open, else 15 s."""
+        window = self._fast_until is not None and dt_util.utcnow() < self._fast_until
+        self.update_interval = FAST_UPDATE_INTERVAL if window or _live(data) else UPDATE_INTERVAL
 
     async def _async_update_data(self) -> BrainData:
         try:
@@ -106,9 +136,11 @@ class HearthBrainCoordinator(DataUpdateCoordinator[BrainData]):
                     relay_ip_hold(self.hass, brain, self.instance),
                     f"{DOMAIN} IP hold relay",
                 )
-            return await self._poll_accounts(brain, prune=role_matches)
+            data = await self._poll_accounts(brain, prune=role_matches)
         except (BrainUnreachable, BrainBadReply) as err:
             raise UpdateFailed(str(err)) from err
+        self._choose_interval(data)
+        return data
 
     async def _get(self, path: str) -> dict[str, Any]:
         reply = await self.client.request("GET", path)

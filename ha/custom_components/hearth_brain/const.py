@@ -65,6 +65,12 @@ DIAGNOSTICS_MAX_BODY_BYTES: Final = 64 * 1024
 REQUEST_TIMEOUT_SECONDS: Final = 10.0
 
 UPDATE_INTERVAL: Final = timedelta(seconds=15)
+# QA-72: while any account has a run, a place in line, Auto on or an Auto lease, and for
+# FAST_WINDOW after a command passed through the integration (how a join starts), the poll runs
+# every FAST_UPDATE_INTERVAL, so a lease set or cleared reaches HA within 3 s. A poll reads only
+# the brain's own state (no ChargePoint call).
+FAST_UPDATE_INTERVAL: Final = timedelta(seconds=3)
+FAST_WINDOW: Final = timedelta(seconds=60)
 
 # M2: one fingerprint per (config entry, account) of the ChargePoint email, keyed by a random HMAC
 # key that never leaves this file (`.storage/hearth_brain.accounts`).
