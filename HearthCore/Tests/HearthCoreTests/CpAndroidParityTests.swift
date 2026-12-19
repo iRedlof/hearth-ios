@@ -150,7 +150,8 @@ final class CpAndroidParityTests: XCTestCase {
         for phase in Self.timedPhases {
             let state = offerState(phase, untilFromNow: -60)
             let display = drawn(state, providerActionable: nil)
-            XCTAssertNil(display.deadline, phase)
+            // OVER_STAYED keeps its deadline so "Now" is still drawn (F-86b); the rest drop it.
+            if phase == "OVER_STAYED" { XCTAssertNotNil(display.deadline, phase) } else { XCTAssertNil(display.deadline, phase) }
             if ["CHARGING_FAULT", "DIB_PLUG_OUT", "ACCEPT_PENDING"].contains(phase) {
                 XCTAssertEqual(display.keys, cpElapsedKeys, phase)
             }
@@ -159,6 +160,49 @@ final class CpAndroidParityTests: XCTestCase {
                 XCTAssertEqual(display.railHeadline, phase == "OVER_STAYED" ? "Overdue" : "Complete", phase)
             } else {
                 XCTAssertEqual(display.sub, "Time elapsed · Refresh to check", phase)
+            }
+        }
+    }
+
+    /// F-86b, as DRAWN: `CpBeaconView` draws `clockText` only while `deadline` is set, so OVER_STAYED
+    /// keeps both past `untilMs`: every field that decides what is drawn is the same before and after.
+    func testOverstayedIsDrawnTheSameBeforeAndAfterItsTime() {
+        for actionable in [true, nil] as [Bool?] {
+            let before = drawn(offerState("OVER_STAYED", untilFromNow: 300), providerActionable: actionable)
+            // (CpStoreFixture.now is ~940 s after the epoch: -600 keeps `untilMs` above 0.)
+            for untilFromNow in [0.0, -60, -600] {
+                let after = drawn(offerState("OVER_STAYED", untilFromNow: untilFromNow), providerActionable: actionable)
+                let label = "OVER_STAYED \(untilFromNow) s, actionable=\(String(describing: actionable))"
+                XCTAssertNotNil(before.deadline, label)
+                XCTAssertNotNil(after.deadline, "the view draws clockText only with a deadline: \(label)")
+                XCTAssertEqual(after.clockText, "Now", label)
+                XCTAssertEqual(after.clockText, before.clockText, label)
+                XCTAssertEqual(after.railHeadline, before.railHeadline, label)
+                XCTAssertEqual(after.bigAnswer, before.bigAnswer, label)
+                XCTAssertEqual(after.unit, before.unit, label)
+                XCTAssertEqual(after.sub, before.sub, label)
+                XCTAssertEqual(after.subIsDeadline, before.subIsDeadline, label)
+                XCTAssertEqual(after.keys, before.keys, label)
+                XCTAssertEqual(after.goTo, before.goTo, label)
+                XCTAssertEqual(after.railNotes, before.railNotes, label)
+                XCTAssertEqual(after.stale, before.stale, label)
+            }
+        }
+    }
+
+    /// An offer with a charging SESSION open, past its time: the session's own key stays (Leave
+    /// needs no session, so it would be refused).
+    func testAnExpiredOfferWithASessionKeepsTheSessionsKey() {
+        for canStop in [true, false] {
+            let charging = CpCharging(sessionId: 7, powerKw: 6.6, energyKwh: 3, minutes: 30, canStop: canStop,
+                                      miles: nil, seconds: 1800, vehicle: nil, charger: "SEA41-29 P3")
+            let base = offerState("ACCEPT_PENDING", untilFromNow: -60)
+            let state = CpState(signedOut: false, account: base.account, location: base.location, now: nil,
+                                waitlist: base.waitlist, charging: charging, autoOn: false, snoozesLeft: 1)
+            for actionable in [true, nil] as [Bool?] {
+                let display = drawn(state, providerActionable: actionable)
+                let label = "canStop=\(canStop) actionable=\(String(describing: actionable))"
+                XCTAssertEqual(display.keys.map(\.command), [canStop ? "stop" : "open"], label)
             }
         }
     }
@@ -190,7 +234,8 @@ final class CpAndroidParityTests: XCTestCase {
         for phase in Self.timedPhases {
             let display = drawn(offerState(phase, untilFromNow: -60), providerActionable: true, failure: failure)
             XCTAssertTrue(display.stale, phase)
-            XCTAssertNil(display.deadline, phase)
+            // OVER_STAYED keeps its deadline so it is drawn the same as before its time (F-86b).
+            if phase == "OVER_STAYED" { XCTAssertNotNil(display.deadline, phase) } else { XCTAssertNil(display.deadline, phase) }
             XCTAssertFalse(display.subIsDeadline, phase)
             if Self.elapsing.contains(phase) {
                 XCTAssertEqual(display.sub, cpTimeElapsedLine, phase)

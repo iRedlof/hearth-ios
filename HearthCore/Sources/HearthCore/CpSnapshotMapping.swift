@@ -85,7 +85,8 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
     // An offer whose deadline can't be read offers a fresh check, not an Accept that may be stale.
     if unknownOffer { keys = [CpKey(command: cpCheckAgainCommand, label: "Check again"), CpKey(command: "leave", label: "Leave")] }
     // An offer whose deadline has passed can't be accepted here; ChargePoint's app is the way on (Android parity).
-    if configured && status == "ACCEPT_PENDING" && expired { keys = cpElapsedKeys }
+    // With a charging session open its own key stays: Leave needs no session (F-86b review).
+    if configured && status == "ACCEPT_PENDING" && expired && !charging { keys = cpElapsedKeys }
     // Past its time a fault / plug-out prompt can't be answered here: the rules refuse Keep
     // charging / I'm done once `deadlineMs <= now` (F-86a), so it never offers them.
     // With a charging session open its own key (Stop, or Open app) stays: Leave needs no session.
@@ -104,7 +105,9 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
         autoOn: state.autoOn && configured && !charging,
         actionLabel: ans.action,
         keys: cpManualKeys(state),
-        deadline: expired ? nil : deadline,
+        // OVER_STAYED keeps its deadline past `untilMs`: the view draws `clockText` ("Now") only
+        // while one is set, so it is drawn the same before and after (F-86b).
+        deadline: expired && status != "OVER_STAYED" ? nil : deadline,
         goTo: goTo,
         floors: configured && !charging && !assigned ? state.floors : [],
         checkedAt: checkedAt,
@@ -117,8 +120,8 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
             : configured ? cpUntimedHeadline(status: status, place: cpPlace(state), charging: charging,
                                              idle: showPlugs && state.now != nil) : nil)
     snapshot.keys = keys
-    snapshot.subIsDeadline = deadline != nil && !expired && (sub.hasPrefix("By ") || sub.hasPrefix("Back at ")
-        || sub.hasPrefix("Plug in by ") || sub.hasPrefix("Move by ") || overdue)
+    snapshot.subIsDeadline = overdue || deadline != nil && !expired && (sub.hasPrefix("By ")
+        || sub.hasPrefix("Back at ") || sub.hasPrefix("Plug in by ") || sub.hasPrefix("Move by "))
     if overdue { snapshot.clockText = cpOverdueClock }
     if unknownOffer { snapshot.goToLabel = cpAssignedLevelLabel }
     if configured && status == "PENDING_PLUG_OUT" {
