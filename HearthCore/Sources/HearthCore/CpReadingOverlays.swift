@@ -77,11 +77,11 @@ public func cpApplyReadingOverlays(_ drawn: CpSnapshot, reading: CpStoredReading
         display.statusDescription = failure.presentation.statusDescription
     }
     if providerActionable != nil, reading?.provider.charging == nil,
-       case .inLine(_, let phase, _, let offer?, _) = reading?.provider.waitlist, cpTimedQueue.contains(phase),
+       case .inLine(_, let phase, _, let offer?, _) = reading?.provider.waitlist, cpElapsingStates.contains(phase),
        offer.untilMs > 0, Double(offer.untilMs) <= now.timeIntervalSince1970 * 1_000 {
         // Android's elapsed card (`cpBeaconView`, unavailableTime): the body clears, and the way on
         // is ChargePoint's app or leaving the line. Its Auto pill does not look at the clock. Only
-        // the timed queue states (QA-65): an overdue card keeps its move body.
+        // the timed states (QA-65, F-86a): an overdue card keeps its move body.
         display.deadline = nil; display.goTo = nil; display.keys = cpElapsedKeys
         display.bigAnswer = "—"; display.unit = ""
         display.railNotes = []; display.sub = cpTimeElapsedLine
@@ -95,10 +95,11 @@ public func cpApplyReadingOverlays(_ drawn: CpSnapshot, reading: CpStoredReading
     return display
 }
 
-/// The timed queue states whose body clears once their time passes (Android's `timedQueue`,
-/// ChargePointBeaconModel.kt: ACCEPT_PENDING, held, PASS). Every other state keeps its body (QA-65:
-/// PENDING_PLUG_OUT and OVER_STAYED keep "Move by …"; CHARGING_FAULT and DIB_PLUG_OUT their question).
-let cpTimedQueue: Set<String> = CP_HELD.union(["ACCEPT_PENDING", "PASS"])
+/// The timed states whose body clears once their time passes (QA-65, F-86a): Android's `timedQueue`
+/// (ACCEPT_PENDING, held, PASS), plus the fault / plug-out prompts with a deadline, whose Keep
+/// charging / I'm done the rules refuse past it. PENDING_PLUG_OUT and OVER_STAYED keep their move
+/// body ("Move by <time>", "Overdue" / "Complete").
+let cpElapsingStates: Set<String> = CP_HELD.union(["ACCEPT_PENDING", "PASS"]).union(CP_ASKING_STATES)
 
 /// The rail's line once an offer's, hold's or snooze's deadline has passed (Android).
 let cpTimeElapsedLine = "Time elapsed"

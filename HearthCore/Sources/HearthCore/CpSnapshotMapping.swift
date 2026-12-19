@@ -36,7 +36,9 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
         if CP_HELD.contains(status) { unit = status == "DIB_PENDING_PLUG_IN" ? "to plug in again" : "to plug in" }
     }
     // Under ChargePoint's state word the lines follow Android's rail: what the clock is for, then by when.
-    let worded = configured && deadline != nil && !expired && cpRailHeadline(status) != nil
+    // The move states keep their word past their time (QA-65 / F-86a: "Overdue", "Complete").
+    let worded = configured && deadline != nil && (!expired || CP_MOVE_STATES.contains(status))
+        && cpRailHeadline(status) != nil
     if worded && status == "PASS" { unit = "snooze left" }
     if worded && CP_MOVE_STATES.contains(status) { unit = "to move" }
     if let deadline {
@@ -45,11 +47,14 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
             sub = worded ? "By \(cpClockString(deadline))" : "Plug in by \(cpClockString(deadline))"
         }
         if status == "PASS" { sub = worded ? "Back at \(cpClockString(deadline))" : "Back in line at \(cpClockString(deadline))" }
-        if CP_MOVE_STATES.contains(status) { sub = worded ? "By \(cpClockString(deadline))" : "Move by \(cpClockString(deadline))" }
+        // Past its time a move state says its REAL move-by time (F-86a), never "Time elapsed".
+        if CP_MOVE_STATES.contains(status) {
+            sub = worded && !expired ? "By \(cpClockString(deadline))" : "Move by \(cpClockString(deadline))"
+        }
     } else if configured && (status == "ACCEPT_PENDING" || CP_HELD.contains(status)) {
         sub = "Deadline unknown"
     }
-    if expired { sub = "Time elapsed · Refresh to check" }
+    if expired && !CP_MOVE_STATES.contains(status) { sub = "Time elapsed · Refresh to check" }
     let freeDetail = showPlugs ? state.now.map {
         ["of \($0.total) plugs", "\($0.inUse) in use", "\($0.offline) offline"]
     } ?? [] : []
@@ -70,7 +75,7 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
     if worded && status == "PASS" { notes = [ans.sub] }
     // Overstayed: the move-by time has passed, so no clock runs under "Overdue".
     let overdue = worded && status == "OVER_STAYED"
-    if overdue { sub = cpPastMoveByLine }
+    if overdue && !expired { sub = cpPastMoveByLine }
     let stats = needsSignIn ? [] : state.charging.map(cpChargingStats) ?? []
     let unknownOffer = configured && status == "ACCEPT_PENDING" && deadline == nil
     var keys = cpManualKeys(state)
@@ -78,6 +83,9 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
     if unknownOffer { keys = [CpKey(command: cpCheckAgainCommand, label: "Check again"), CpKey(command: "leave", label: "Leave")] }
     // An offer whose deadline has passed can't be accepted here; ChargePoint's app is the way on (Android parity).
     if configured && status == "ACCEPT_PENDING" && expired { keys = cpElapsedKeys }
+    // Past its time a fault / plug-out prompt can't be answered here: the rules refuse Keep
+    // charging / I'm done once `deadlineMs <= now` (F-86a), so it never offers them.
+    if configured && CP_ASKING_STATES.contains(status) && expired { keys = cpElapsedKeys }
     // While Auto runs, Accept takes the offer now rather than at Auto's time (Android "Accept now").
     if configured && !charging && state.autoOn {
         keys = keys.map { $0.command == "accept" ? CpKey(command: "accept", label: "Accept now") : $0 }
@@ -150,6 +158,8 @@ func cpUntimedHeadline(status: String, place: Int?, charging: Bool, idle: Bool) 
 /// ChargePoint's own state words (its app's "You're Up!", "On Hold", "Not Charging", "Charging Complete"),
 /// as Hearth Android's rail names them.
 let CP_MOVE_STATES: Set<String> = ["PENDING_PLUG_OUT", "OVER_STAYED"]
+/// ChargePoint's questions with a deadline: answered by Keep charging / I'm done (`.still`/`.done`).
+let CP_ASKING_STATES: Set<String> = ["CHARGING_FAULT", "DIB_PLUG_OUT"]
 
 func cpRailHeadline(_ status: String) -> String? {
     switch status {
