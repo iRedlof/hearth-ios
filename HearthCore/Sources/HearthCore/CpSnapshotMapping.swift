@@ -88,9 +88,10 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
     // With a charging session open its own key stays: Leave needs no session (F-86b review).
     if configured && status == "ACCEPT_PENDING" && expired && !charging { keys = cpElapsedKeys }
     // Past its time a fault / plug-out prompt can't be answered here: the rules refuse Keep
-    // charging / I'm done once `deadlineMs <= now` (F-86a), so it never offers them.
-    // With a charging session open its own key (Stop, or Open app) stays: Leave needs no session.
-    if configured && CP_ASKING_STATES.contains(status) && expired && !charging { keys = cpElapsedKeys }
+    // charging / I'm done once `deadlineMs <= now` (F-86a), so it never offers them, nor a Leave
+    // ChargePoint isn't known to take in those phases (F-86c): Open app only. With a charging
+    // session open its own key (Stop, or Open app) stays.
+    if configured && CP_ASKING_STATES.contains(status) && expired && !charging { keys = cpAskingElapsedKeys }
     // While Auto runs, Accept takes the offer now rather than at Auto's time (Android "Accept now").
     if configured && !charging && state.autoOn {
         keys = keys.map { $0.command == "accept" ? CpKey(command: "accept", label: "Accept now") : $0 }

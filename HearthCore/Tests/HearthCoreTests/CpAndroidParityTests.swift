@@ -90,6 +90,12 @@ final class CpAndroidParityTests: XCTestCase {
     private static let elapsing: Set = ["ACCEPT_PENDING", "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN", "PASS",
                                         "CHARGING_FAULT", "DIB_PLUG_OUT"]
     private static let moving: Set = ["PENDING_PLUG_OUT", "OVER_STAYED"]
+    /// The drawn keys once past the time, with no session (F-86c): the fault / plug-out prompts
+    /// offer Open app ONLY (nothing says ChargePoint takes a leave there); the timed queue states
+    /// Open app + Leave.
+    private static func expiredKeys(_ phase: String) -> [CpKey] {
+        ["CHARGING_FAULT", "DIB_PLUG_OUT"].contains(phase) ? [CpKey(command: "open", label: cpOpenAppKeyLabel)] : cpElapsedKeys
+    }
     private static let timedPhases = ["ACCEPT_PENDING", "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN", "PASS",
                                       "CHARGING_FAULT", "DIB_PLUG_OUT", "PENDING_PLUG_OUT", "OVER_STAYED"]
 
@@ -124,7 +130,7 @@ final class CpAndroidParityTests: XCTestCase {
                     XCTAssertEqual(display.bigAnswer, "—", label)
                     XCTAssertEqual(display.sub, cpTimeElapsedLine, label)
                     XCTAssertNil(display.deadline, "no clock: \(label)")
-                    XCTAssertEqual(display.keys, cpElapsedKeys, label)
+                    XCTAssertEqual(display.keys, Self.expiredKeys(phase), label)
                 } else {
                     // PENDING_PLUG_OUT past `untilMs`: the move body, no time, no clock.
                     XCTAssertEqual(display.sub, "Past move-by", label)
@@ -153,7 +159,7 @@ final class CpAndroidParityTests: XCTestCase {
             // OVER_STAYED keeps its deadline so "Now" is still drawn (F-86b); the rest drop it.
             if phase == "OVER_STAYED" { XCTAssertNotNil(display.deadline, phase) } else { XCTAssertNil(display.deadline, phase) }
             if ["CHARGING_FAULT", "DIB_PLUG_OUT", "ACCEPT_PENDING"].contains(phase) {
-                XCTAssertEqual(display.keys, cpElapsedKeys, phase)
+                XCTAssertEqual(display.keys, Self.expiredKeys(phase), phase)
             }
             if Self.moving.contains(phase) {
                 XCTAssertEqual(display.sub, "Past move-by", phase)
@@ -239,7 +245,7 @@ final class CpAndroidParityTests: XCTestCase {
             XCTAssertFalse(display.subIsDeadline, phase)
             if Self.elapsing.contains(phase) {
                 XCTAssertEqual(display.sub, cpTimeElapsedLine, phase)
-                XCTAssertEqual(display.keys, cpElapsedKeys, phase)
+                XCTAssertEqual(display.keys, Self.expiredKeys(phase), phase)
             } else {
                 XCTAssertEqual(display.sub, failure.presentation.line, phase)
                 XCTAssertEqual(display.keys.map(\.command), ["open"], phase)
