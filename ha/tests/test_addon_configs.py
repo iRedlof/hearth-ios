@@ -170,7 +170,6 @@ def test_sandbox_may_fire_the_lease_event() -> None:
     assert load(SANDBOX)["homeassistant_api"] is True
 
 
-def test_production_may_not_fire_the_lease_event_yet() -> None:
-    """Pinned: production's config gains `homeassistant_api: true` only in its own promote PR,
-    which updates this test (until then its brain's event is refused and the poll covers it)."""
-    assert "homeassistant_api" not in load(PRODUCTION)
+def test_production_may_fire_the_lease_event() -> None:
+    """QA-72 (F-90): production gained `homeassistant_api: true` in the 0.3.37 promote PR."""
+    assert load(PRODUCTION)["homeassistant_api"] is True
