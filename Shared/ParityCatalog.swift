@@ -115,9 +115,21 @@ struct ParityWidgetSelection: Sendable {
                                           portNote: CpPortNote("Other port free · full 6.6 kW", slowed: false)) else { return [] }
         content.pendingStep = CpLiveStep(kind: "accept", token: "budget")
         let early = cpLiveEarlyTapContent(shown: content, token: "budget") ?? content
+        // The heaviest layout: charging with the brain's three-line "Charging numbers unavailable"
+        // line at the largest text.
+        let session = CpCharging(sessionId: 9, powerKw: nil, energyKwh: nil, minutes: nil, canStop: true, miles: nil,
+                                 vehicle: nil, charger: "HBR7 - 14 P2")
+        let chargingState = CpState(signedOut: false, account: cpAccount(hasSession: true, expired: false),
+                                    location: CpLocation(name: "Harbor Garage", address: "", deviceIds: [1], bounds: cpBounds(lat: 0, lon: 0)),
+                                    now: nil, waitlist: .notQueued, charging: session, autoOn: true, snoozesLeft: 1)
+        let unavailable = CpPortNote("Charging numbers unavailable from ChargePoint · move\u{00A0}by\u{00A0}2:20\u{00A0}AM", slowed: false)
+        let charging = cpLiveContent(chargingState, origin: "budget-fixture", checkedAt: now, portNote: unavailable)
         return [("cp-live-lock-tap-again", AnyView(
             CpLiveLockScreenView(content: early, accountName: "alex", drawnFor: now)
                 .background(Color(argb: BeaconSurfaceColors.graphiteARGB))))]
+            + (charging.map { [("cp-live-lock-charging-unavailable", AnyView(
+                CpLiveLockScreenView(content: $0, accountName: "alex", drawnFor: now)
+                    .background(Color(argb: BeaconSurfaceColors.graphiteARGB))))] } ?? [])
     }
 
     static func all() -> [(String, AnyView)] {

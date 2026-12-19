@@ -54,6 +54,13 @@ public func cpLiveIslandShowsDetail(_ content: CpLiveContent) -> Bool {
     cpLiveDetailNote(content) != nil && !(content.isTimed && !content.keys.isEmpty)
 }
 
+/// The expanded island's detail line: two lines only with no keys (a charging card's "Charging
+/// numbers unavailable from ChargePoint · move by …"); beside keys one, as an offer, hold or done
+/// stage without a timer has them, where two lines are not measured against 160 pt.
+public func cpLiveIslandNoteLines(_ content: CpLiveContent) -> Int {
+    content.keys.isEmpty ? 2 : 1
+}
+
 /// Whether the expanded island draws its "Checked" line. In timed stages with keys it gives way,
 /// so the keys keep the widget's 34 pt tap height within 160 pt (QA-63 review item 5); the Lock
 /// Screen card still shows it.

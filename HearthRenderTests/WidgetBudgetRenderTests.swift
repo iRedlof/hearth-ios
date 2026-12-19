@@ -10,7 +10,13 @@ final class WidgetBudgetRenderTests: XCTestCase {
     /// The most a single widget's layout may add to the peak, in MB (Simulator, Debug). Fitted in
     /// code (2026-12-13): tiles 4.3–4.9, Activity 4.8–5.4. With the old candidate fan-out back:
     /// tiles 21–36, Activity 5.7–8.8 (large 8.6–8.8, which this limit catches).
-    private static func peakDeltaLimitMB(_ id: String) -> Double { id.hasPrefix("activity") ? 7 : 10 }
+    /// The Live Activity's Lock Screen card (cp-live-*): measured on main and on #258 alike at
+    /// 2.1–10.9 MB run to run (Simulator, Debug, 2026-12-19: same fixtures, same spread), so its
+    /// limit sits above that noise; the candidate fan-out this guards against cost ~100 MB.
+    private static func peakDeltaLimitMB(_ id: String) -> Double {
+        if id.hasPrefix("cp-live") { return 15 }
+        return id.hasPrefix("activity") ? 7 : 10
+    }
 
     private static let cases: [(String, String)] = [
         ("lights-many41", "medium"), ("lights-many41", "large"),
@@ -25,6 +31,8 @@ final class WidgetBudgetRenderTests: XCTestCase {
         ("thermostat-heating", "medium"),
         // The Live Activity's Lock Screen card, its tightest stage, at default and xxxLarge (QA-63).
         ("cp-live-lock-tap-again", "live"), ("cp-live-lock-tap-again", "live-xxxl"),
+        // Its heaviest layout: charging with the three-line "Charging numbers unavailable" line.
+        ("cp-live-lock-charging-unavailable", "live-xxxl"),
     ]
 
     override func setUp() {

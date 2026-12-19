@@ -176,6 +176,22 @@ final class CpLiveStageFitTests: XCTestCase {
         XCTAssertTrue(cpLiveIslandShowsStamp(try content(state(nil, charging: session(kwh: 7.4, kw: 6.6)))))
     }
 
+    /// Re-review minor 1: the island's detail line takes a second line only with no keys. An offer,
+    /// hold or done stage can have keys without a timer (`untilMs == 0`), where a lead, two lines,
+    /// 34 pt keys and the stamp are not measured against 160 pt.
+    func testTheIslandNoteTakesTwoLinesOnlyWithNoKeys() throws {
+        let unavailable = CpPortNote("Charging numbers unavailable from ChargePoint · move by 2:20 AM", slowed: false)
+        let charging = try content(state(nil, charging: session(kwh: nil, kw: nil)), portNote: unavailable)
+        XCTAssertTrue(charging.keys.isEmpty)
+        XCTAssertEqual(cpLiveIslandNoteLines(charging), 2)
+        var untimedOffer = try content(state("ACCEPT_PENDING"), portNote: CpPortNote("Other port free · full 6.6 kW", slowed: false))
+        untimedOffer.deadline = nil
+        XCTAssertFalse(untimedOffer.isTimed)
+        XCTAssertFalse(untimedOffer.keys.isEmpty)
+        XCTAssertTrue(cpLiveIslandShowsDetail(untimedOffer), "no time bar: the line shows")
+        XCTAssertEqual(cpLiveIslandNoteLines(untimedOffer), 1, "beside keys, one line")
+    }
+
     func testTheCompactIslandShowsAGlyphWhenItHasNoNumber() throws {
         XCTAssertEqual(cpLiveCompactGlyph(try content(state(nil, charging: session(kwh: nil, kw: nil)))), .charging)
         XCTAssertNil(cpLiveCompactGlyph(try content(state(nil, charging: session(kwh: 7.4, kw: 6.6)))), "the energy shows")

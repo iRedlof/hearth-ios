@@ -248,7 +248,9 @@ struct CpLiveExpandedBottom: View {
             // The detail line (the other port, the brain's "numbers unavailable", "Reading
             // pending"), under the lead as on the Lock Screen; left out under a time bar and keys,
             // where the 160 pt island would clip the keys.
-            if cpLiveIslandShowsDetail(content), let note = cpLiveDetailNote(content) { CpLiveIslandPortNote(note: note) }
+            if cpLiveIslandShowsDetail(content), let note = cpLiveDetailNote(content) {
+                CpLiveIslandPortNote(note: note, lines: cpLiveIslandNoteLines(content))
+            }
             if !content.keys.isEmpty { CpLiveKeyRow(content: content, style: .island) }
         }
         .frame(maxWidth: .infinity)
