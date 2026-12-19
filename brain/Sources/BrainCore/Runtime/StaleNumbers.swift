@@ -38,7 +38,7 @@ enum StaleNumbersPolicy {
     }
 
     static func classify(_ body: String) -> Reply {
-        if cpBodyNamesDataDome(Data(body.utf8)) { return .dataDome }
+        if cpBodyIsDataDomeChallenge(Data(body.utf8)) { return .dataDome }
         guard let charging = cpChargingFrom(body) else { return .empty }
         return charging.powerKw == nil && charging.energyKwh == nil && charging.minutes == nil ? .empty : .numbers
     }

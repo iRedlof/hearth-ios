@@ -72,9 +72,10 @@ enum CpCallJournal {
     /// (any other code).
     static func outcome(request: URLRequest, data: Data, response: HTTPURLResponse) -> String {
         let code = response.statusCode
+        // First: a driver-host 2xx can be DataDome's challenge (QA-60), the gate's block.
+        if GateDataDome.isBlock(request: request, data: data, response: response) { return "dataDome" }
         if (200..<300).contains(code) { return "ok" }
         if code == 401 { return "unauthorized" }
-        if GateDataDome.isBlock(request: request, data: data, response: response) { return "dataDome" }
         if (300..<400).contains(code) { return "redirect" }
         return "http"
     }
