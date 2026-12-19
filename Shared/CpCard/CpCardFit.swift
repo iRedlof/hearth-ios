@@ -89,7 +89,7 @@ struct CpCardFit {
         site = cpFitLine(card.site, rule: CpLineRule(scales: [1, 0.9, 0.8], wrapLines: 1, cuts: false, mustShow: true),
                          wrap: measure.wrap(.cardHeading, weight: .semibold))
             ?? CpFittedLine(lines: [card.site], scale: 0.8)
-        let header = max(measurer.lineHeight(token: .cardHeading, weight: .semibold, scale: CGFloat(site.scale)),
+        let header = max(measurer.lineHeight(token: .cardHeading, weight: .semibold, scale: CGFloat(site.scale)) * CGFloat(site.lines),
                          card.checked == nil ? 0 : 2 * measurer.lineHeight(token: .caption, weight: .regular) - 2)
         // Keys: their labels grow to xxLarge, then stop (four stay at their default size).
         let keyCount = card.working == nil ? card.keys.count : 1
@@ -156,7 +156,10 @@ struct CpCardFit {
             let left = room - (showsLabel ? labelHeight : 0)
             floorRows = max(0, min(floors.count, Int(left / Self.floorRowHeight)))
         case .status(let title, let line):
-            let one = cpFitLine(title, rule: CpLineRule(scales: widgetFormScales, wrapLines: 2, wrapsFirst: true, mustShow: true),
+            // Two lines while the room holds them, else one (at the largest text).
+            let titleLine = measurer.lineHeight(token: .cardHeading, weight: .heavy)
+            let lines = room >= titleLine * 2 ? 2 : 1
+            let one = cpFitLine(title, rule: CpLineRule(scales: widgetFormScales, wrapLines: lines, wrapsFirst: true, mustShow: true),
                                 wrap: bodyLine.wrap(.cardHeading, weight: .heavy))
             status = one
             let titleHeight = measurer.lineHeight(token: .cardHeading, weight: .heavy, scale: CGFloat(one?.scale ?? 1))

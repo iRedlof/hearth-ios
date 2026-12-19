@@ -32,5 +32,9 @@ final class CpProtoShotsTests: XCTestCase {
     private func shot(_ name: String) {
         NSLog("QA73SHOT %@", name)
         Thread.sleep(forTimeInterval: 5)
+        // A second copy from the runner (the same Simulator screen), in case the host missed it.
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("qa73")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: dir.appendingPathComponent(name + ".png"))
     }
 }
