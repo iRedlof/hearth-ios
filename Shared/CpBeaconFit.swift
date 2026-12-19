@@ -52,12 +52,13 @@ struct CpRailLines {
         CpLineRule(scales: [1, 0.9, 0.8], wrapLines: 2, wrapScale: 0.8, cuts: false),
         CpLineRule(scales: [0.7], wrapLines: 2, wrapScale: 0.7, cuts: false),
     ]
+    /// The hero's own floor (`railWordShrink`), not the text floor.
     private static let lastWordRule = CpLineRule(scales: [Double(PanelMetrics.railWordShrink)], wrapLines: 2,
                                                  wrapScale: Double(PanelMetrics.railWordShrink), cuts: false,
-                                                 mustShow: true)
+                                                 mustShow: true, least: Double(PanelMetrics.railWordShrink))
     private static let compactWordRule = CpLineRule(scales: wordScales, wrapLines: 2,
                                                     wrapScale: Double(PanelMetrics.railWordShrink), cuts: false,
-                                                    mustShow: true)
+                                                    mustShow: true, least: Double(PanelMetrics.railWordShrink))
 
     init(width: CGFloat, textScale: CGFloat, dynamicType: DynamicTypeSize) {
         measure = CpLineMeasure(width: width, measurer: PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType))
@@ -114,7 +115,8 @@ struct CpRailLines {
 /// title, the status label, and each key's label.
 struct CpBodyFit {
     let width: CGFloat
-    let note: CpNoteLayout
+    /// Nil: the speed line can't fit even at its floor, so it is left out whole (still spoken).
+    let note: CpNoteLayout?
     private let measure: CpLineMeasure
     private let measurer: PanelTextMeasurer
     private let look: BeaconLook
@@ -136,8 +138,7 @@ struct CpBodyFit {
         let measurer = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
         self.measurer = measurer
         measure = CpLineMeasure(width: width, measurer: measurer)
-        note = snap.portNote.map { Self.noteLayout($0, width: width, measurer: measurer) }
-            ?? CpNoteLayout(lines: 1, shrink: 1, text: "")
+        note = snap.portNote.flatMap { Self.noteLayout($0, width: width, measurer: measurer) }
     }
 
     /// `CpPortNoteLine`'s bolt (caption, bold, at the card's text scale × `scale` and the Dynamic
@@ -149,23 +150,28 @@ struct CpBodyFit {
     /// The detail line's lines and size, measured on the lines it is drawn on, and its text broken
     /// where it was measured (F-89 items 2, 8): drawn with those breaks, SwiftUI's own line
     /// breaking (which moves words down to avoid a short last line) can't differ from the fit.
-    static func noteLayout(_ note: CpPortNote, width: CGFloat, measurer: PanelTextMeasurer) -> CpNoteLayout {
+    static func noteLayout(_ note: CpPortNote, width: CGFloat, measurer: PanelTextMeasurer) -> CpNoteLayout? {
         let text = cpKeepTimes(note.text)
         let broken = { (scale: Double, lines: Int) -> [String]? in
             panelWrappedLines(text, width: width - noteIcon(measurer: measurer, scale: CGFloat(scale)), lines: lines) {
                 measurer.width($0, token: .footnote, weight: .semibold, scale: CGFloat(scale))
             }.flatMap { cpBreaksBetweenWords($0, of: text) ? $0 : nil }
         }
-        let layout = cpBodyNoteLayout { broken($0, $1) != nil }
+        guard let layout = cpBodyNoteLayout(fits: { broken($0, $1) != nil }) else { return nil }
         let drawn = broken(layout.shrink, layout.lines)?.joined(separator: "\n") ?? text
         return CpNoteLayout(lines: layout.lines, shrink: CGFloat(layout.shrink), text: drawn)
     }
 
-    /// The detail line, whole: on its measured lines and size. VoiceOver reads it as one line.
-    func noteLine(_ portNote: CpPortNote) -> some View {
-        CpPortNoteLine(note: CpPortNote(note.text, slowed: portNote.slowed), look: look, lines: note.lines, shrink: note.shrink)
-            .fixedSize(horizontal: false, vertical: note.lines > 1)
-            .accessibilityLabel(portNote.text)
+    /// The detail line, whole: on its measured lines and size; or, when it can't fit even at its
+    /// floor, left out (VoiceOver still reads it). VoiceOver reads it as one line.
+    @ViewBuilder func noteLine(_ portNote: CpPortNote) -> some View {
+        if let note {
+            CpPortNoteLine(note: CpPortNote(note.text, slowed: portNote.slowed), look: look, lines: note.lines, shrink: note.shrink)
+                .fixedSize(horizontal: false, vertical: note.lines > 1)
+                .accessibilityLabel(portNote.text)
+        } else {
+            Color.clear.frame(width: 1, height: 1).accessibilityElement().accessibilityLabel(portNote.text)
+        }
     }
 
     /// The last resort (the largest text, a short widget): the detail line on ONE line, its first
@@ -238,15 +244,48 @@ struct CpBodyFit {
                          wrap: CpLineMeasure(width: room, measurer: measurer).wrap(.callout, weight: .bold))
     }
 
+    /// The keys the row draws: all of them, or while a command runs only its own key (the one
+    /// showing progress copy, as the view dims the rest), the Live Activity's way. All of them
+    /// when none shows progress.
+    static func rowKeys(_ snap: CpSnapshot) -> [CpKey] {
+        guard snap.working else { return snap.keys }
+        let running = snap.keys.filter { $0.label.hasSuffix("…") }
+        return running.isEmpty ? snap.keys : running
+    }
+
+    /// A label's room in a row of `count` keys that fill the row equally.
+    func keyShare(of count: Int) -> CGFloat {
+        (width - PanelMetrics.keySpacing * CGFloat(max(0, count - 1))) / CGFloat(max(1, count))
+            - 2 * PanelMetrics.keyHorizontalPadding
+    }
+
+    /// A label's room beside the narrow "Open app" key, which is as wide as its word.
+    var keyShareBesideOpen: CGFloat {
+        let open = measurer.width(cpOpenAppKeyLabel, token: .groupLabel, weight: PanelMetrics.keyLabelWeight)
+            + 2 * PanelMetrics.keyNarrowPadding
+        return width - open - PanelMetrics.keySpacing - 2 * PanelMetrics.keyHorizontalPadding
+    }
+
+    /// Whether a key's label fits `share` at or above its floor (its fit's lines measured again).
+    func keyFits(command: String, label: String, working: Bool, share: CGFloat) -> Bool {
+        let fit = key(command: command, label: label, working: working, share: share)
+        return fit.text.split(separator: "\n").allSatisfy {
+            measurer.width(String($0), token: .groupLabel, weight: PanelMetrics.keyLabelWeight, scale: CGFloat(fit.scale)) <= share
+        }
+    }
+
     /// A key's label in a row of `count` (F-88, F-89 items 1 and 6): a long label beside another
     /// key may take two lines, when two fit the key's height.
     func key(command: String, label: String, working: Bool, of count: Int) -> CpFittedLine {
-        let share = (width - PanelMetrics.keySpacing * CGFloat(max(0, count - 1))) / CGFloat(max(1, count))
-            - 2 * PanelMetrics.keyHorizontalPadding
+        key(command: command, label: label, working: working, share: keyShare(of: count))
+    }
+
+    /// A key's label in `share` of the row, never below the key's floor (`CP_KEY_FLOOR`).
+    func key(command: String, label: String, working: Bool, share: CGFloat) -> CpFittedLine {
         let wrapLines = label.count > cpSharedRowKeyLabelLimit ? PanelMetrics.keyWrapLines : 1
         let measurer = measurer
         return cpKeyFit(command: command, label: label, working: working, scales: Self.keyScales,
-                        floor: Double(PanelMetrics.keyLabelShrink), wrapLines: wrapLines) { text, scale, lines in
+                        wrapLines: wrapLines) { text, scale, lines in
             guard let broken = panelWrappedLines(text, width: share, lines: lines, measure: {
                 measurer.width($0, token: .groupLabel, weight: PanelMetrics.keyLabelWeight, scale: CGFloat(scale))
             }) else { return nil }
@@ -278,11 +317,12 @@ struct CpFittedText: View {
         TightEllipsis.text(fit.text, pointSize: token.pointSize(scale: textScale * CGFloat(fit.scale)))
             .font(token.font(scale: textScale * CGFloat(fit.scale)).weight(weight))
             .lineLimit(fit.lines)
-            // A last guard only: the line was measured to fit, with a point of slack.
-            .minimumScaleFactor(CpFittedText.guardShrink)
+            // A last guard only (the line was measured to fit, with a point of slack), never under
+            // the readability floor.
+            .minimumScaleFactor(CpFittedText.guard(fit.scale, floor: CP_TEXT_FLOOR))
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(spoken)
-            .cpProbeLine(fit.text, spoken: spoken) { [fit, token, weight, textScale, dynamicType] in
+            .cpProbeLine("text", fit.text, spoken: spoken, scale: fit.scale, floor: CP_TEXT_FLOOR) { [fit, token, weight, textScale, dynamicType] in
                 let measurer = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
                 return fit.text.split(separator: "\n").map {
                     measurer.width(String($0), token: token, weight: weight, scale: CGFloat(fit.scale))
@@ -291,6 +331,11 @@ struct CpFittedText: View {
     }
 
     static let guardShrink: CGFloat = 0.9
+
+    /// The guard's shrink for a line drawn at `scale`: a little, never below `floor` of its size.
+    static func `guard`(_ scale: Double, floor: Double) -> CGFloat {
+        min(1, max(guardShrink, CGFloat(floor / max(scale, 0.01))))
+    }
 }
 
 /// A fitted word in the rail's heavy system type at `size` (before the card's text scale).
@@ -307,10 +352,11 @@ struct CpFittedWord: View {
             .tracking(PanelMetrics.railWordTracking)
             .foregroundStyle(ink)
             .lineLimit(fit.lines)
-            .minimumScaleFactor(CpFittedText.guardShrink)
+            // The hero's own floor.
+            .minimumScaleFactor(CpFittedText.guard(fit.scale, floor: Double(PanelMetrics.railWordShrink)))
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(spoken)
-            .cpProbeLine(fit.text, spoken: spoken) { [fit, size, textScale] in
+            .cpProbeLine("text", fit.text, spoken: spoken, scale: fit.scale, floor: Double(PanelMetrics.railWordShrink)) { [fit, size, textScale] in
                 let measurer = PanelTextMeasurer(textScale: textScale, dynamicType: .large)
                 return fit.text.split(separator: "\n").map {
                     measurer.systemWidth(String($0), size: size * textScale * CGFloat(fit.scale), weight: .heavy,

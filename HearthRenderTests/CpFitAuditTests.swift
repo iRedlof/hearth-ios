@@ -24,10 +24,25 @@ final class CpFitAuditTests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         NSLog("[CpFitAudit] %@", report)
-        // Every layout, and every element in it: a fixture, element or probe lost is a failure.
-        XCTAssertEqual(Self.value(report, "checked"), Self.expectedLayouts, report)
-        XCTAssertEqual(Self.value(report, "lines"), Self.expectedLines, report)
-        XCTAssertEqual(Self.kinds(report), Self.expectedKinds, report)
+        // Every layout of the catalog × this grid, computed here from the catalog's own size, so a
+        // fixture added or removed moves the expectation instead of breaking it; a layout, a header
+        // or a key lost is a failure.
+        let fixtures = Self.value(report, "fixtures")
+        XCTAssertGreaterThanOrEqual(fixtures, Self.leastFixtures, report)
+        XCTAssertEqual(Self.field(report, "grid"), "\(Self.widths)x\(Self.cardTextSizes)x\(Self.dynamicTypeSizes)", report)
+        let layouts = fixtures * Self.widths * Self.cardTextSizes * Self.dynamicTypeSizes
+        XCTAssertEqual(Self.value(report, "checked"), layouts, report)
+        let kinds = Self.kinds(report)
+        // One header per layout, and every key each card's row measures.
+        XCTAssertEqual(kinds["header"], layouts, report)
+        XCTAssertEqual(kinds["key"], Self.value(report, "keysPerGrid") * Self.widths * Self.cardTextSizes * Self.dynamicTypeSizes,
+                       report)
+        XCTAssertEqual(Self.value(report, "structure"), 0, report)
+        // Every element the audit probes was laid out somewhere.
+        for kind in ["text", "charger", "floor", "note", "plugs"] {
+            XCTAssertGreaterThan(kinds[kind] ?? 0, 0, "\(kind) never laid out: \(report)")
+        }
+        XCTAssertEqual(Self.value(report, "lines"), kinds.values.reduce(0, +), report)
         XCTAssertEqual(Self.value(report, "lineFlags"), 0, report)
         XCTAssertEqual(Self.value(report, "detail"), 0, report)
         XCTAssertLessThanOrEqual(Self.value(report, "rail"), Self.mainRailOverflows, report)
@@ -47,23 +62,31 @@ final class CpFitAuditTests: XCTestCase {
         wait(for: [expectation(for: NSPredicate(format: "label BEGINSWITH 'checked='"), evaluatedWith: label)], timeout: 60)
         let report = label.label
         NSLog("[CpFitAudit] control %@", report)
-        let flagged = report.split(separator: " ").first { $0.hasPrefix("controls=") }
-            .map { $0.dropFirst("controls=".count).split(separator: ",").map(String.init) } ?? []
-        XCTAssertEqual(Set(flagged), ["control-wide", "control-box", "control-charger"], report)
+        // Each control raises the very flag it was built for.
+        let flagged = Dictionary((Self.field(report, "controls") ?? "").split(separator: ",").compactMap { entry -> (String, Set<String>)? in
+            let parts = entry.split(separator: ":", maxSplits: 1)
+            guard parts.count == 2 else { return nil }
+            return (String(parts[0]), Set(parts[1].split(separator: "+").map(String.init)))
+        }, uniquingKeysWith: { a, _ in a })
+        XCTAssertTrue(flagged["control-wide"]?.contains("wide") == true, report)
+        XCTAssertTrue(flagged["control-box"]?.contains("overflow-detail") == true, report)
+        XCTAssertTrue(flagged["control-charger"]?.contains("element-wrap") == true, report)
         app.terminate()
     }
 
-    /// 53 ChargePoint fixtures and the audit's 4 cards (speed lines, the plugs line) × 3 widths ×
-    /// 3 card text sizes × 4 Dynamic Type sizes.
-    private static let expectedLayouts = 57 * 3 * 3 * 4
-    /// The lines and elements those layouts draw (2026-12-19), by kind: fitted lines (rail, body,
-    /// keys, header), charger names, floor rows, speed lines and plugs lines.
-    private static let expectedKinds = ["charger": 503, "fitted": 13_010, "floor": 1_507, "note": 71, "plugs": 36]
-    private static var expectedLines: Int { expectedKinds.values.reduce(0, +) }
+    /// The audit's grid: medium widths, card text sizes, Dynamic Type sizes (`CpFitAuditScreen`).
+    private static let widths = 3
+    private static let cardTextSizes = 3
+    private static let dynamicTypeSizes = 4
+    /// The catalog only grows: 53 ChargePoint fixtures and the audit's own 4 cards (2026-12-19).
+    private static let leastFixtures = 57
+
+    private static func field(_ report: String, _ key: String) -> String? {
+        report.split(separator: " ").first { $0.hasPrefix(key + "=") }.map { String($0.dropFirst(key.count + 1)) }
+    }
 
     private static func kinds(_ report: String) -> [String: Int] {
-        guard let field = report.split(separator: " ").first(where: { $0.hasPrefix("kinds=") }) else { return [:] }
-        return Dictionary(field.dropFirst("kinds=".count).split(separator: ",").compactMap { pair in
+        Dictionary((field(report, "kinds") ?? "").split(separator: ",").compactMap { pair in
             let parts = pair.split(separator: ":")
             return parts.count == 2 ? Int(parts[1]).map { (String(parts[0]), $0) } : nil
         }, uniquingKeysWith: +)

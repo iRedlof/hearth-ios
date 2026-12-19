@@ -40,7 +40,8 @@ final class CpWidgetRailFitTests: XCTestCase {
         XCTAssertEqual(cpLeadingWordCuts("Check the ChargePoint app"), ["Check the ChargePoint", "Check"])
         XCTAssertEqual(cpLeadingWordCuts("Sign in to ChargePoint"), ["Sign in", "Sign"])
         XCTAssertEqual(cpLeadingWordCuts("Harbor Garage"), ["Harbor"])
-        XCTAssertEqual(cpLeadingWordCuts("Back in line at 5:01 PM"), ["Back in line at 5:01", "Back in line", "Back in", "Back"])
+        // F-94: every cut of this line would drop its time, so it has none.
+        XCTAssertEqual(cpLeadingWordCuts("Back in line at 5:01 PM"), [])
         // A separator is no place to end either.
         XCTAssertEqual(cpLeadingWordCuts("Time elapsed · Refresh"), ["Time elapsed", "Time"])
         XCTAssertEqual(cpLeadingWordCuts("Unbelievably"), [])
@@ -118,10 +119,41 @@ final class CpWidgetRailFitTests: XCTestCase {
         XCTAssertNil(cpFitLine("Move by 10:14 AM", rule: rule, wrap: wrap(width: 5)))
     }
 
-    func testACutNeverLeavesATimeWithoutItsAMOrPM() {
-        // "Back in line at 5:01" is no cut: the time and its PM are one word.
-        let fit = cpFitLine("Back in line at 5:01 PM", rule: CpLineRule(scales: [1], wrapLines: 1), wrap: wrap(width: 21))
-        XCTAssertEqual(fit?.text, "Back in line")
+    func testALineWithAClockTimeNeverLosesIt() {
+        // F-94: no cut or shorter form drops a time, whatever comes before it.
+        XCTAssertTrue(cpContainsClockTime("By 4:32 PM"))
+        XCTAssertTrue(cpContainsClockTime("move by 10:02"))
+        XCTAssertFalse(cpContainsClockTime("7.4 kWh added · 1 snooze left"))
+        XCTAssertEqual(cpLeadingWordCuts("Back in line at 5:01 PM"), [])
+        XCTAssertEqual(cpLeadingWordCuts("Move by 10:14 AM after this"), ["Move by 10:14 AM after", "Move by 10:14 AM"])
+        let one = CpLineRule(scales: [1], wrapLines: 1)
+        // No room on one line: whole on two, never "Back in line".
+        XCTAssertEqual(cpFitLine("Back in line at 5:01 PM", rule: one, wrap: wrap(width: 21)),
+                       CpFittedLine(lines: ["Back in line at", "5:01\u{00A0}PM"], scale: 1))
+        // Not even two: dropped whole.
+        XCTAssertNil(cpFitLine("Back in line at 5:01 PM", rule: one, wrap: wrap(width: 6)))
+        // A "·" line never drops the part that holds its time.
+        for width in 1...40 {
+            guard let fit = cpFitLine("Charging · 6.6 kW · move by 10:02 AM", rule: one, wrap: wrap(width: CGFloat(width)))
+            else { continue }
+            XCTAssertTrue(fit.text.contains("10:02\u{00A0}AM"), "width \(width): \(fit.text)")
+        }
+    }
+
+    // MARK: Readability floors (#265 re-review 2)
+
+    func testNoLineIsDrawnBelowItsReadabilityFloor() {
+        XCTAssertEqual(CP_TEXT_FLOOR, 0.7)
+        XCTAssertEqual(CP_KEY_FLOOR, 0.75)
+        // A title that must show, with no room at all: never below 0.7.
+        let title = CpLineRule(scales: [1, 0.85, 0.75], wrapLines: 2, wrapsFirst: true)
+        XCTAssertGreaterThanOrEqual(cpFitShown("Offer time ran out", rule: title, wrap: wrap(width: 1)).scale, CP_TEXT_FLOOR)
+        // A line that may drop: below its floor it is dropped, not shrunk.
+        XCTAssertNil(cpFitLine("Charging numbers unavailable", rule: CpLineRule(scales: [1, 0.88], wrapLines: 2),
+                               wrap: wrap(width: 4)))
+        // The hero keeps its own floor.
+        let hero = CpLineRule(scales: [1], wrapLines: 1, cuts: false, mustShow: true, least: 0.6)
+        XCTAssertEqual(cpFitShown("Done", rule: hero, wrap: wrap(width: 2.4)).scale, 0.6, accuracy: 0.001)
     }
 
     // MARK: Whole words before the floor (#265 re-review item 6, F-82a)
@@ -140,19 +172,19 @@ final class CpWidgetRailFitTests: XCTestCase {
         let header = CpLineRule(scales: [1, 0.8], wrapLines: 1, mustShow: true)
         XCTAssertEqual(cpFitLine("Harbor Garage", rule: header, wrap: wrap(width: 5)),
                        CpFittedLine(lines: ["Harbor"], scale: 0.8))
+        // Shrunk to its floor (0.7) first, then its letters broken there (F-82a).
         XCTAssertEqual(cpFitLine("Supercalifragilistic Garage", rule: header, wrap: wrap(width: 8)),
-                       CpFittedLine(lines: ["Supercalif", "ragilistic"], scale: 0.8))
+                       CpFittedLine(lines: ["Supercalifr", "agilistic"], scale: 0.7))
     }
 
     // MARK: Measured last resorts (#265 re-review item 5)
 
-    func testALineThatMustShowShrinksMeasuredBelowItsFloorBeforeAnythingUnmeasured() {
-        // "Hi there" (8) in 3 with no cuts: whole, at the first step that fits (0.35), measured.
+    func testALineThatMustShowShrinksMeasuredToItsFloorThenTakesItsShortestForm() {
+        // "Hi there" (8) in 6 with no cuts: whole at 0.75, measured.
         let rule = CpLineRule(scales: [1], wrapLines: 1, cuts: false, mustShow: true)
-        let fit = cpFitLine("Hi there", rule: rule, wrap: wrap(width: 3))
-        XCTAssertEqual(fit?.text, "Hi there")
-        XCTAssertEqual(fit?.scale ?? 0, 0.35, accuracy: 0.001)
-        XCTAssertGreaterThanOrEqual(fit?.scale ?? 0, CP_LEAST_SCALE)
+        XCTAssertEqual(cpFitLine("Hi there", rule: rule, wrap: wrap(width: 6)), CpFittedLine(lines: ["Hi there"], scale: 0.75))
+        // In 3 it can't fit even at the floor (0.7): its first word, at its own size, never 0.35.
+        XCTAssertEqual(cpFitLine("Hi there", rule: rule, wrap: wrap(width: 3)), CpFittedLine(lines: ["Hi"], scale: 1))
     }
 
     func testATitleWrapsBeforeItShrinks() {
@@ -178,36 +210,37 @@ final class CpWidgetRailFitTests: XCTestCase {
         XCTAssertEqual(cpKeyLabelForms(command: "still", label: "Working…"), ["Working…"])
         XCTAssertEqual(cpKeyLabelForms(command: "still", label: "Keep charging", working: true), ["Keep charging"])
         // At the largest text nothing fits: the working label still draws, at the floor.
-        let fit = cpKeyFit(command: "accept", label: "Accepting…", working: true, scales: [1, 0.85], floor: 0.7,
+        let fit = cpKeyFit(command: "accept", label: "Accepting…", working: true, scales: [1, 0.85],
                            wrapLines: 1, wrap: { _, _, _ in nil })
         XCTAssertEqual(fit.text, "Accepting…")
-        XCTAssertEqual(fit.scale, CP_LEAST_SCALE)
+        XCTAssertEqual(fit.scale, CP_KEY_FLOOR)
     }
 
     func testAKeyStepsDownASizeBeforeItsShortForm() {
         // F-88: "Keep charging" (13) at 0.85 is 11.05; then "Charge", never "Keep on".
         let fit = { (width: CGFloat) in
-            cpKeyFit(command: "still", label: "Keep charging", working: false, scales: [1, 0.85], floor: 0.7,
+            cpKeyFit(command: "still", label: "Keep charging", working: false, scales: [1, 0.85],
                      wrapLines: 1, wrap: self.wrap(width: width))
         }
         XCTAssertEqual(fit(13), CpFittedLine(lines: ["Keep charging"], scale: 1))
         XCTAssertEqual(fit(12), CpFittedLine(lines: ["Keep charging"], scale: 0.85))
         XCTAssertEqual(fit(8), CpFittedLine(lines: ["Charge"], scale: 1))
-        // Nothing fits even at the least scale: the short form at it.
-        XCTAssertEqual(fit(1), CpFittedLine(lines: ["Charge"], scale: CP_LEAST_SCALE))
+        // Nothing fits even at the key's floor: the short form at it, never smaller.
+        XCTAssertEqual(fit(1), CpFittedLine(lines: ["Charge"], scale: CP_KEY_FLOOR))
     }
 
-    func testAKeyTooWideAtItsFloorStepsDownMeasured() {
-        // "Accepting…" (10) in 6: 0.7 is 7, 0.6 is 6. Never cut, drawn as measured.
-        let fit = cpKeyFit(command: "accept", label: "Accepting…", working: true, scales: [1, 0.85], floor: 0.7,
+    func testAKeyNeverDrawsBelowItsFloor() {
+        // "Accepting…" (10) in 6: 0.75 is 7.5; never below 0.75 (the readability floor).
+        let fit = cpKeyFit(command: "accept", label: "Accepting…", working: true, scales: [1, 0.85],
                            wrapLines: 1, wrap: wrap(width: 6))
         XCTAssertEqual(fit.text, "Accepting…")
-        XCTAssertEqual(fit.scale, 0.6, accuracy: 0.001)
-        // In 4: 0.4, still measured.
-        XCTAssertEqual(cpKeyFit(command: "accept", label: "Accepting…", working: true, scales: [1], floor: 0.7,
-                                wrapLines: 1, wrap: wrap(width: 4)).scale, 0.4, accuracy: 0.001)
+        XCTAssertEqual(fit.scale, CP_KEY_FLOOR)
+        // Past its floor on one line, a label of two words takes two lines, at the largest size that fits.
+        XCTAssertEqual(cpKeyFit(command: "leave", label: "Check again", working: false, scales: [1, 0.85],
+                                wrapLines: 1, wrap: wrap(width: 6)),
+                       CpFittedLine(lines: ["Check", "again"], scale: 1))
         // A key label never breaks mid-word, even on two lines.
-        let two = cpKeyFit(command: "leave", label: "Unbelievably", working: false, scales: [1], floor: 0.7,
+        let two = cpKeyFit(command: "leave", label: "Unbelievably", working: false, scales: [1],
                            wrapLines: 2, wrap: wrap(width: 6))
         XCTAssertEqual(two.lines, 1)
         XCTAssertEqual(two.text, "Unbelievably")
@@ -216,26 +249,27 @@ final class CpWidgetRailFitTests: XCTestCase {
     func testAKeyAllowedTwoLinesIsMeasuredOnTwo() {
         // F-89 item 6: "Sign in to ChargePoint" may take two lines; measured on two, it stays whole.
         let fit = cpKeyFit(command: "signin", label: "Sign in to ChargePoint", working: false, scales: [1, 0.85],
-                           floor: 0.7, wrapLines: 2, wrap: wrap(width: 12))
+                           wrapLines: 2, wrap: wrap(width: 12))
         XCTAssertEqual(fit, CpFittedLine(lines: ["Sign in to", "ChargePoint"], scale: 1))
     }
 
     // MARK: The body's detail line (F-89 items 2 and 8)
 
     func testTheBodysDetailLineIsMeasuredOnTheLinesItDraws() {
-        XCTAssertEqual(cpBodyNoteLayout { _, lines in lines == 1 }.lines, 1)
-        XCTAssertEqual(cpBodyNoteLayout { _, lines in lines == 1 }.shrink, 1)
+        XCTAssertEqual(cpBodyNoteLayout { _, lines in lines == 1 }?.lines, 1)
+        XCTAssertEqual(cpBodyNoteLayout { _, lines in lines == 1 }?.shrink, 1)
         let shrunk = cpBodyNoteLayout { scale, lines in lines == 1 && scale < 1 }
-        XCTAssertEqual(shrunk.lines, 1)
-        XCTAssertEqual(shrunk.shrink, CP_BODY_NOTE_SHRINK)
-        XCTAssertEqual(cpBodyNoteLayout { _, lines in lines >= 2 }.lines, 2)
-        XCTAssertEqual(cpBodyNoteLayout { _, lines in lines >= 3 }.lines, 3)
-        // Never more than three, even when three don't hold it.
-        XCTAssertEqual(cpBodyNoteLayout { _, _ in false }.lines, CP_BODY_NOTE_MOST_LINES)
-        // Three lines only fit smaller: measured down to that size (#265 re-review item 5).
-        let smaller = cpBodyNoteLayout { scale, lines in lines == 3 && scale <= 0.6 + 0.0001 }
-        XCTAssertEqual(smaller.lines, 3)
-        XCTAssertEqual(smaller.shrink, 0.6, accuracy: 0.001)
+        XCTAssertEqual(shrunk?.lines, 1)
+        XCTAssertEqual(shrunk?.shrink, CP_BODY_NOTE_SHRINK)
+        XCTAssertEqual(cpBodyNoteLayout { _, lines in lines >= 2 }?.lines, 2)
+        XCTAssertEqual(cpBodyNoteLayout { _, lines in lines >= 3 }?.lines, 3)
+        // Not even three lines at the floor: dropped whole, never drawn below it.
+        XCTAssertNil(cpBodyNoteLayout { _, _ in false })
+        // Three lines only fit smaller: measured down to the floor (0.7), never below; else dropped.
+        let smaller = cpBodyNoteLayout { scale, lines in lines == 3 && scale <= 0.7 + 0.0001 }
+        XCTAssertEqual(smaller?.lines, 3)
+        XCTAssertEqual(smaller?.shrink ?? 0, 0.7, accuracy: 0.001)
+        XCTAssertNil(cpBodyNoteLayout { scale, lines in lines == 3 && scale <= 0.6 + 0.0001 })
     }
 
     // MARK: The elapsed body (stage 18, F-86c, F-89 item 9)

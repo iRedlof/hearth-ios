@@ -30,15 +30,40 @@ public let cpFragmentEndWords: Set<String> = [
     "·", "—", "–", "-", ":",
 ]
 
-/// `text`'s leading whole-word cuts, longest first: never the whole text, and never one that ends
-/// on a function word or a separator. A kept phrase (no-break spaces) is one word.
+/// `text`'s leading whole-word cuts, longest first: never the whole text, never one that ends on a
+/// function word or a separator, and never one that drops a clock time (F-94: "Back in line at
+/// 5:01 PM" is never "Back in line"). A kept phrase (no-break spaces) is one word.
 public func cpLeadingWordCuts(_ text: String) -> [String] {
     let words = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
     guard words.count > 1 else { return [] }
     return (1..<words.count).reversed().compactMap { count in
         guard !cpFragmentEndWords.contains(words[count - 1].lowercased()) else { return nil }
-        return words.prefix(count).joined(separator: " ")
+        let cut = words.prefix(count).joined(separator: " ")
+        return cpKeepsClockTimes(cut, of: text) ? cut : nil
     }
+}
+
+// MARK: - Clock times (F-94)
+
+/// A clock time as `cpClockString` writes it: "4:32 PM", "10:02 AM", or "17:05" in a 24-hour
+/// locale. The time token itself, wherever it is in the line, whatever comes before it.
+private let cpClockTimePattern = #"\b\d{1,2}:\d{2}(?:[ \x{00A0}]?(?:AM|PM|am|pm))?"#
+
+/// The clock times in `text`, its no-break spaces read as spaces.
+public func cpClockTimes(_ text: String) -> [String] {
+    let plain = text.replacingOccurrences(of: "\u{00A0}", with: " ")
+    guard let regex = try? NSRegularExpression(pattern: cpClockTimePattern) else { return [] }
+    return regex.matches(in: plain, range: NSRange(plain.startIndex..., in: plain))
+        .compactMap { Range($0.range, in: plain).map { String(plain[$0]) } }
+}
+
+/// Whether `text` holds a clock time (a deadline, a move-by, a back-in-line time).
+public func cpContainsClockTime(_ text: String) -> Bool { !cpClockTimes(text).isEmpty }
+
+/// Whether `shorter` keeps every clock time `text` has, each whole with its AM/PM.
+public func cpKeepsClockTimes(_ shorter: String, of text: String) -> Bool {
+    let kept = shorter.replacingOccurrences(of: "\u{00A0}", with: " ")
+    return cpClockTimes(text).allSatisfy { kept.contains($0) }
 }
 
 // MARK: - Fitting a line
@@ -71,9 +96,12 @@ public struct CpLineRule: Sendable, Equatable {
     public let mustShow: Bool
     /// False: the line has no shorter forms ("A · B" dropping "B") either; it is whole or nothing.
     public let shortens: Bool
+    /// The least a line that must show is drawn at (its readability floor): `CP_TEXT_FLOOR`, or the
+    /// hero's own (`railWordShrink`). Never below its own smallest scale.
+    public let least: Double
 
     public init(scales: [Double], wrapLines: Int, wrapScale: Double = 1, wrapsFirst: Bool = false,
-                cuts: Bool = true, mustShow: Bool = false, shortens: Bool = true) {
+                cuts: Bool = true, mustShow: Bool = false, shortens: Bool = true, least: Double = CP_TEXT_FLOOR) {
         self.scales = scales.isEmpty ? [1] : scales
         self.wrapLines = max(1, wrapLines)
         self.wrapScale = wrapScale
@@ -81,6 +109,7 @@ public struct CpLineRule: Sendable, Equatable {
         self.cuts = cuts && shortens
         self.mustShow = mustShow
         self.shortens = shortens
+        self.least = min(least, scales.last ?? 1)
     }
 
     /// A deadline line ("Plug in by 4:32 PM", `subIsDeadline`): never shortened and never cut, so
@@ -93,10 +122,20 @@ public struct CpLineRule: Sendable, Equatable {
     var floor: Double { scales.last ?? 1 }
 }
 
-/// The least scale a line that must show steps down to, measured, before anything unmeasured.
-public let CP_LEAST_SCALE = 0.3
-/// The step it takes below its floor.
+/// The readability floor (#265 re-review 2): no text below 0.7 of its size, and no key label below
+/// 0.75 of its own; below that a line takes a shorter form or is dropped whole. The hero keeps
+/// its own rules. Never 4–5 pt text.
+public let CP_TEXT_FLOOR = 0.7
+public let CP_KEY_FLOOR = 0.75
+/// The step a line takes below its sizes, measured, down to its floor.
 public let CP_SHRINK_STEP = 0.05
+
+/// The sizes from `from` down to `through` in `CP_SHRINK_STEP`s, rounded to the step (no 0.7499…).
+func cpShrinkSteps(from: Double, through: Double) -> [Double] {
+    guard from >= through - 0.0001 else { return [] }
+    let count = Int(((from - through) / CP_SHRINK_STEP + 0.0001).rounded(.down))
+    return (0...count).map { (((from - Double($0) * CP_SHRINK_STEP) * 100).rounded()) / 100 }
+}
 
 /// `text` with every clock time kept with its AM/PM: the space before it is no-break, so a line
 /// never breaks or is cut between "4:32" and "PM".
@@ -130,7 +169,8 @@ public func cpFitLine(_ text: String, rule: CpLineRule,
 public func cpFitShown(_ text: String, rule: CpLineRule,
                        wrap: (_ text: String, _ scale: Double, _ lines: Int) -> [String]?) -> CpFittedLine {
     let shown = CpLineRule(scales: rule.scales, wrapLines: rule.wrapLines, wrapScale: rule.wrapScale,
-                           wrapsFirst: rule.wrapsFirst, cuts: rule.cuts, mustShow: true, shortens: rule.shortens)
+                           wrapsFirst: rule.wrapsFirst, cuts: rule.cuts, mustShow: true, shortens: rule.shortens,
+                           least: rule.least)
     let kept = cpKeepTimes(text)
     return cpFirstTry(kept, rule: shown, wrap: wrap) ?? cpShownLastResort(kept, rule: shown, wrap: wrap)
 }
@@ -146,46 +186,54 @@ private func cpFirstTry(_ text: String, rule: CpLineRule,
     return nil
 }
 
-/// A line that must show, when nothing above fitted: a first word too wide for a line even at the
-/// floor broken by its letters over two lines (F-82a); else the line whole, smaller in measured
-/// steps down to `CP_LEAST_SCALE`. Only a single letter wider than the line at that scale would
-/// leave it unmeasured.
+/// A line that must show, when nothing above fitted: whole, smaller in measured steps down to its
+/// floor (`least`); then a first word too wide for a line even at the floor broken by its letters
+/// over two lines (F-82a); then its shortest form, its first word, at the largest size that fits.
+/// It is never drawn below its floor; only a first word wider than the line at the floor is left
+/// unmeasured. A line with a clock time never gives up the time for a shorter form.
 private func cpShownLastResort(_ text: String, rule: CpLineRule,
                                wrap: (_ text: String, _ scale: Double, _ lines: Int) -> [String]?) -> CpFittedLine {
-    let shortest = rule.shortens ? (cpRailLineForms(text).last ?? text) : text
-    let first = shortest.split(separator: " ").first.map(String.init) ?? shortest
-    if wrap(first, rule.floor, 1) == nil, let broken = wrap(first, rule.floor, 2) {
-        return CpFittedLine(lines: broken, scale: rule.floor)
-    }
-    for scale in stride(from: rule.floor - CP_SHRINK_STEP, through: CP_LEAST_SCALE - 0.0001, by: -CP_SHRINK_STEP) {
-        if let lines = wrap(shortest, scale, rule.wrapLines), cpBreaksBetweenWords(lines, of: shortest) {
-            return CpFittedLine(lines: lines, scale: scale)
+    let forms = rule.shortens ? cpRailLineForms(text).filter { cpKeepsClockTimes($0, of: text) } : [text]
+    let shortest = forms.last ?? text
+    let lines = cpContainsClockTime(shortest) ? max(2, rule.wrapLines) : rule.wrapLines
+    for scale in cpShrinkSteps(from: rule.floor - CP_SHRINK_STEP, through: rule.least) {
+        if let drawn = wrap(shortest, scale, lines), cpBreaksBetweenWords(drawn, of: shortest) {
+            return CpFittedLine(lines: drawn, scale: scale)
         }
     }
-    return CpFittedLine(lines: wrap(first, CP_LEAST_SCALE, 2) ?? [first], scale: CP_LEAST_SCALE)
+    let first = shortest.split(separator: " ").first.map(String.init) ?? shortest
+    if wrap(first, rule.least, 1) == nil, let broken = wrap(first, rule.least, 2) {
+        return CpFittedLine(lines: broken, scale: rule.least)
+    }
+    for scale in rule.scales + cpShrinkSteps(from: rule.floor - CP_SHRINK_STEP, through: rule.least) {
+        if let drawn = wrap(first, scale, 1) { return CpFittedLine(lines: drawn, scale: scale) }
+    }
+    return CpFittedLine(lines: [first], scale: rule.least)
 }
 
 private func cpLineTries(_ text: String, rule: CpLineRule) -> [CpLineTry] {
-    let forms = rule.shortens ? cpRailLineForms(text) : [text]
+    // F-94: no shorter form drops a clock time; a line with one takes two lines before it is dropped.
+    let forms = rule.shortens ? cpRailLineForms(text).filter { cpKeepsClockTimes($0, of: text) } : [text]
     let shortest = forms.last ?? text
+    let wrapLines = cpContainsClockTime(text) ? max(2, rule.wrapLines) : rule.wrapLines
     var tries: [CpLineTry] = []
     if rule.wrapsFirst {
         for scale in rule.scales {
             for form in forms {
                 tries.append(CpLineTry(text: form, scale: scale, lines: 1))
-                if rule.wrapLines > 1 { tries.append(CpLineTry(text: form, scale: scale, lines: rule.wrapLines)) }
+                if wrapLines > 1 { tries.append(CpLineTry(text: form, scale: scale, lines: wrapLines)) }
             }
         }
     } else {
         for form in forms { for scale in rule.scales { tries.append(CpLineTry(text: form, scale: scale, lines: 1)) } }
-        if rule.wrapLines > 1 { tries.append(CpLineTry(text: shortest, scale: rule.wrapScale, lines: rule.wrapLines)) }
+        if wrapLines > 1 { tries.append(CpLineTry(text: shortest, scale: rule.wrapScale, lines: wrapLines)) }
     }
     if rule.cuts {
         tries += cpLeadingWordCuts(shortest).map { CpLineTry(text: $0, scale: rule.floor, lines: 1) }
     }
-    if rule.mustShow && rule.wrapLines > 1 {
+    if rule.mustShow && wrapLines > 1 {
         // At the floor, whole on its lines.
-        tries.append(CpLineTry(text: shortest, scale: rule.floor, lines: rule.wrapLines))
+        tries.append(CpLineTry(text: shortest, scale: rule.floor, lines: wrapLines))
     }
     return tries
 }
@@ -283,11 +331,10 @@ public func cpKeyLabelForms(command: String, label: String, working: Bool = fals
 
 /// A key's label as drawn: each form at each of `scales` on one line, then on `wrapLines` (a key
 /// beside another may take two), then the next form ("Keep charging" steps down a size, then reads
-/// "Charge", F-88); nothing fits: its shortest from `floor` down in measured steps to
-/// `CP_LEAST_SCALE`, so it is drawn as measured. Lines break between whole words only. Never "…",
-/// never an idle label for a working one.
-public func cpKeyFit(command: String, label: String, working: Bool, scales: [Double], floor: Double,
-                     wrapLines: Int,
+/// "Charge", F-88); nothing fits: its shortest form smaller in measured steps down to the key's
+/// readability floor (`CP_KEY_FLOOR`) on one line, then on two whole-word lines, never below the
+/// floor. Lines break between whole words only. Never "…", never an idle label for a working one.
+public func cpKeyFit(command: String, label: String, working: Bool, scales: [Double], wrapLines: Int,
                      wrap: (_ text: String, _ scale: Double, _ lines: Int) -> [String]?) -> CpFittedLine {
     let forms = cpKeyLabelForms(command: command, label: label, working: working)
     func whole(_ text: String, _ scale: Double, _ lines: Int) -> [String]? {
@@ -303,12 +350,19 @@ public func cpKeyFit(command: String, label: String, working: Bool, scales: [Dou
         }
     }
     let shortest = forms.last ?? label
-    for scale in stride(from: floor, through: CP_LEAST_SCALE - 0.0001, by: -CP_SHRINK_STEP) {
-        if let lines = whole(shortest, scale, wrapLines) { return CpFittedLine(lines: lines, scale: scale) }
+    let below = cpShrinkSteps(from: (scales.last ?? 1) - CP_SHRINK_STEP, through: CP_KEY_FLOOR)
+    for scale in below {
+        if let lines = whole(shortest, scale, 1) { return CpFittedLine(lines: lines, scale: scale) }
     }
-    // Only a single letter wider than the key at the least scale is left unmeasured.
-    return CpFittedLine(lines: [shortest], scale: CP_LEAST_SCALE)
+    for scale in scales.filter({ $0 >= CP_KEY_FLOOR }) + below {
+        if let lines = whole(shortest, scale, PanelKeyLines.most) { return CpFittedLine(lines: lines, scale: scale) }
+    }
+    // A single word wider than its key at the floor: drawn at the floor, never smaller.
+    return CpFittedLine(lines: [shortest], scale: CP_KEY_FLOOR)
 }
+
+/// The most lines a key's label takes.
+public enum PanelKeyLines { public static let most = 2 }
 
 // MARK: - The body's detail line
 
@@ -320,15 +374,16 @@ public let CP_BODY_NOTE_MOST_LINES = 3
 /// The body's detail line (the speed line, "Charging numbers unavailable …"): one whole line at
 /// its size, else a little smaller, else on as many lines as it takes at that size, up to three.
 /// `fits`: whether the line fits so many lines at a scale, measured as drawn (`panelWrappedLines`).
-public func cpBodyNoteLayout(fits: (_ scale: Double, _ lines: Int) -> Bool) -> (lines: Int, shrink: Double) {
+public func cpBodyNoteLayout(fits: (_ scale: Double, _ lines: Int) -> Bool) -> (lines: Int, shrink: Double)? {
     if fits(1, 1) { return (1, 1) }
     for lines in 1...CP_BODY_NOTE_MOST_LINES where fits(CP_BODY_NOTE_SHRINK, lines) {
         return (lines, CP_BODY_NOTE_SHRINK)
     }
-    // Three lines don't hold it at that size: smaller, in measured steps (never unmeasured).
-    for scale in stride(from: CP_BODY_NOTE_SHRINK - CP_SHRINK_STEP, through: CP_LEAST_SCALE - 0.0001, by: -CP_SHRINK_STEP)
+    // Three lines don't hold it at that size: smaller, in measured steps down to the floor.
+    for scale in cpShrinkSteps(from: CP_BODY_NOTE_SHRINK - CP_SHRINK_STEP, through: CP_TEXT_FLOOR)
         where fits(scale, CP_BODY_NOTE_MOST_LINES) {
         return (CP_BODY_NOTE_MOST_LINES, scale)
     }
-    return (CP_BODY_NOTE_MOST_LINES, CP_LEAST_SCALE)
+    // Not even at the floor: dropped whole (VoiceOver still reads it), never drawn smaller.
+    return nil
 }

@@ -57,7 +57,7 @@ struct BeaconPanelHeader<Subtitle: View>: View {
         titleText(fit.text, CGFloat(fit.scale), lines: fit.lines)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(title)
-            .cpProbeLine(fit.text, spoken: title) { [textScale] in
+            .cpProbeLine("header", fit.text, spoken: title, scale: fit.scale, floor: CP_TEXT_FLOOR) { [textScale] in
                 let measurer = PanelTextMeasurer(textScale: textScale, dynamicType: .large)
                 return fit.text.split(separator: "\n").map {
                     measurer.systemWidth(String($0), size: PanelMetrics.titleSize * textScale * CGFloat(fit.scale), weight: .bold)

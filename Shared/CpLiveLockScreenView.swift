@@ -171,10 +171,10 @@ struct CpLiveLockScreenView: View {
             // What the other port means for this charger's speed (brain 0.3.9), the brain's
             // "numbers unavailable", or "Reading pending" (QA-62); never under "Tap again" (QA-61).
             // One whole line at its size or a little smaller, else two (`CpLiveMiddleFit.noteLayout`).
-            if step.note, let note = cpLiveDetailNote(content) {
-                CpPortNoteLine(note: CpPortNote(fit.noteLayout.text, slowed: note.slowed), look: beaconLook(.default),
-                               lines: fit.noteLayout.lines, shrink: fit.noteLayout.shrink)
-                    .fixedSize(horizontal: fit.noteLayout.lines == 1, vertical: fit.noteLayout.lines > 1)
+            if step.note, let note = cpLiveDetailNote(content), let layout = fit.noteLayout {
+                CpPortNoteLine(note: CpPortNote(layout.text, slowed: note.slowed), look: beaconLook(.default),
+                               lines: layout.lines, shrink: layout.shrink)
+                    .fixedSize(horizontal: layout.lines == 1, vertical: layout.lines > 1)
                     .padding(.top, 1)
                     .accessibilityLabel(note.text)
             }
@@ -396,7 +396,8 @@ struct CpLiveKeyRow: View {
 /// whether the detail line fits one line whole, a little smaller, or takes two.
 struct CpLiveMiddleFit {
     let steps: [CpLiveMiddleStep]
-    let noteLayout: CpNoteLayout
+    /// Nil: no detail line, or one that can't fit even at its floor (left out whole).
+    let noteLayout: CpNoteLayout?
     private let widestFits: Bool
 
     init(content: CpLiveContent, width: CGFloat, dynamicType: DynamicTypeSize) {
@@ -429,8 +430,8 @@ struct CpLiveMiddleFit {
     /// `CpPortNoteLine`'s lines and size at the card's footnote size, measured on the lines it is
     /// drawn on: the widget body's own layout (`cpBodyNoteLayout`, F-89 item 8), up to three lines
     /// (the brain's "Charging numbers unavailable from ChargePoint · move by …" at the largest text).
-    private static func noteLayout(_ note: CpPortNote?, width: CGFloat, dynamicType: DynamicTypeSize) -> CpNoteLayout {
-        guard let note else { return CpNoteLayout(lines: 1, shrink: 1, text: "") }
+    private static func noteLayout(_ note: CpPortNote?, width: CGFloat, dynamicType: DynamicTypeSize) -> CpNoteLayout? {
+        guard let note else { return nil }
         let look = beaconLook(.default)
         return CpBodyFit.noteLayout(note, width: width, measurer: PanelTextMeasurer(textScale: look.textScale, dynamicType: dynamicType))
     }

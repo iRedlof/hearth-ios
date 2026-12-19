@@ -78,11 +78,12 @@ struct BeaconPanelKey: View {
     /// The first two of each test their natural width: a truncating Text would always "fit".
     @ViewBuilder private var fitted: some View {
         if let measured, !spinner, icon == nil {
-            // Measured already: its lines as broken; the shrink is a last guard only.
+            // Measured already: its lines as broken; the shrink is a last guard only, never below
+            // the key's readability floor.
             label.multilineTextAlignment(.center).lineLimit(measured.lines)
-                .minimumScaleFactor(PanelMetrics.keyLabelShrink)
+                .minimumScaleFactor(min(1, CGFloat(CP_KEY_FLOOR / max(measured.scale, 0.01))))
                 .accessibilityLabel(title)
-                .cpProbeLine(measured.text, spoken: title) { [textScale, dynamicType] in
+                .cpProbeLine("key", measured.text, spoken: title, scale: measured.scale, floor: CP_KEY_FLOOR) { [textScale, dynamicType] in
                     let measurer = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
                     return measured.text.split(separator: "\n").map {
                         measurer.width(String($0), token: .groupLabel, weight: PanelMetrics.keyLabelWeight,

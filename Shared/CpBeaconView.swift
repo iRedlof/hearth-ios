@@ -348,9 +348,20 @@ public struct CpBeaconView: View {
                 .cpProbeBox("detail", room: true)
                 .padding(.vertical, Self.detailGap)
             if snap.keys.isEmpty {
-                if snap.offersJoinWithAuto { HStack(spacing: PanelMetrics.keySpacing) { actionButton(alone: nil); joinAutoKey } }
-                else if snap.showOpen { HStack(spacing: PanelMetrics.keySpacing) { actionButton(alone: nil); openKey } }
-                else { actionButton(alone: fit) }
+                // Every key's label is measured for its share of the row, never below its floor.
+                if snap.offersJoinWithAuto {
+                    HStack(spacing: PanelMetrics.keySpacing) { actionButton(fit, share: fit.keyShare(of: 2)); joinAutoKey(fit) }
+                } else if snap.showOpen {
+                    // "Open app" as wide as its word, unless that leaves the primary key under its
+                    // floor: then the two share the row evenly, both measured.
+                    let besideOpen = fit.keyFits(command: Self.actionCommands[snap.actionLabel] ?? "",
+                                                 label: Self.actionTitles[snap.actionLabel] ?? snap.actionLabel,
+                                                 working: snap.working, share: fit.keyShareBesideOpen)
+                    HStack(spacing: PanelMetrics.keySpacing) {
+                        actionButton(fit, share: besideOpen ? fit.keyShareBesideOpen : fit.keyShare(of: 2))
+                        openKey(fit, narrow: besideOpen)
+                    }
+                } else { actionButton(fit, share: fit.keyShare(of: 1)) }
             } else { keyRow(fit) }
         }
         .padding(.horizontal, PanelMetrics.bodyHorizontalPadding)
@@ -360,25 +371,32 @@ public struct CpBeaconView: View {
 
     /// "Join + Auto": join the waitlist and let Hearth accept and snooze. The same control the Auto
     /// pill runs when you are not in line, given the same weight as plain "Join".
-    private var joinAutoKey: some View {
+    private func joinAutoKey(_ fit: CpBodyFit) -> some View {
         let route = cpJoinAutoKeyRoute(snap, origin: hasKeyOrigin ? keyOrigin : "")
-        return routed(route) { toneKey("Join + Auto").opacity(route == .off ? PanelMetrics.keyPendingOpacity : 1) }
-            .accessibilityLabel("Join and start Auto")
+        let title = "Join + Auto"
+        let measured = fit.key(command: "", label: title, working: snap.working, share: fit.keyShare(of: 2))
+        return routed(route) {
+            BeaconPanelKey(title: title, style: .tone(snap.tone), wraps: measured.lines > 1, measured: measured)
+                .opacity(route == .off ? PanelMetrics.keyPendingOpacity : 1)
+        }
+        .accessibilityLabel("Join and start Auto")
     }
 
     /// A narrow key beside the primary action, deep-linking to ChargePoint (Android idle parity).
     /// It carries the same words as every other key that opens ChargePoint's app.
-    private var openKey: some View {
+    private func openKey(_ fit: CpBodyFit, narrow: Bool) -> some View {
         Link(destination: URL(string: "chargepoint://")!) {
-            BeaconPanelKey(title: cpOpenAppKeyLabel, fillsWidth: false)
+            if narrow {
+                // Exactly its word's width, so the key beside it is measured for the rest of the row.
+                BeaconPanelKey(title: cpOpenAppKeyLabel, fillsWidth: false,
+                               measured: CpFittedLine(lines: [cpOpenAppKeyLabel], scale: 1)).fixedSize()
+            } else {
+                BeaconPanelKey(title: cpOpenAppKeyLabel,
+                               measured: fit.key(command: "", label: cpOpenAppKeyLabel, working: snap.working,
+                                                 share: fit.keyShare(of: 2)))
+            }
         }
         .accessibilityLabel(cpOpenAppKeySpokenLabel)
-    }
-
-    /// The shared key in ChargePoint's orange. Beside another key a long label may take two lines.
-    private func toneKey(_ title: String) -> some View {
-        // A label that fits half the row ("Keep charging") steps down rather than wrapping.
-        BeaconPanelKey(title: title, style: .tone(snap.tone), wraps: title.count > cpSharedRowKeyLabelLimit)
     }
 
     /// The middle detail: "Go to <charger>" when offered/held, else per-level floor stats when idle,
@@ -438,15 +456,15 @@ public struct CpBeaconView: View {
                 }
             }
         } else if !snap.stats.isEmpty {
-            if let note = snap.portNote {
+            if let note = snap.portNote, let layout = fit.note {
                 // The session's line (live kW, move-by, a slowdown) under the stats; the stats give
                 // way from the top (the charger last) so the line and the key keep their room.
                 ViewThatFits(in: .vertical) {
                     ForEach([3, 2, 1], id: \.self) { rows in
                         VStack(alignment: .leading, spacing: 4) {
                             statRows(Array(snap.stats.suffix(rows)))
-                            CpPortNoteLine(note: CpPortNote(fit.note.text, slowed: note.slowed), look: look,
-                                           lines: max(2, fit.note.lines), shrink: fit.note.shrink)
+                            CpPortNoteLine(note: CpPortNote(layout.text, slowed: note.slowed), look: look,
+                                           lines: max(2, layout.lines), shrink: layout.shrink)
                                 .fixedSize(horizontal: false, vertical: true).padding(.top, 2)
                                 .accessibilityLabel(note.text)
                         }
@@ -462,8 +480,18 @@ public struct CpBeaconView: View {
                     }
                 }
             } else {
-                // Charging: the right panel carries Est. distance / Time elapsed / Charger rows (Android parity).
-                VStack(alignment: .leading, spacing: 4) { statRows(snap.stats) }
+                // Charging: the right panel carries Est. distance / Time elapsed / Charger rows (Android
+                // parity). They give way from the top, as they do over the speed line, so the key keeps
+                // its room; a speed line that can't fit even at its floor is left out whole. VoiceOver
+                // reads every row and the line.
+                ViewThatFits(in: .vertical) {
+                    ForEach([3, 2, 1], id: \.self) { rows in
+                        VStack(alignment: .leading, spacing: 4) { statRows(Array(snap.stats.suffix(rows))) }
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel((snap.stats.map { "\($0.label) \($0.value)" } + [snap.portNote?.text].compactMap { $0 })
+                    .joined(separator: ". "))
             }
         } else if !snap.floors.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
@@ -618,21 +646,23 @@ public struct CpBeaconView: View {
     /// The key says where it leads: a signed-out or expired card reads "Sign in to ChargePoint",
     /// as Android's key does.
     private static let actionTitles = ["Open": cpOpenAppKeyLabel, "Sign in": "Sign in to ChargePoint"]
+    /// The command each primary key runs, for its short form (`cpKeyLabelForms`).
+    private static let actionCommands = ["Sign in": "signin"]
 
     /// The primary key (`cpPrimaryKeyRoute`): Join opens the "Auto-run / Join"
     /// step; Sign in and Choose location open ChargePoint's setup, or in brain mode the Hearth
     /// Brain page; Open goes to ChargePoint's app.
-    /// `alone`: the key has the row to itself, so its label is measured for the row (two lines
-    /// when it may wrap, F-89 item 6); beside another key it fits itself.
-    private func actionButton(alone fit: CpBodyFit?) -> some View {
+    /// Its label is measured for its `share` of the row (two lines when it may wrap, F-89 item 6),
+    /// never below the key's floor.
+    private func actionButton(_ fit: CpBodyFit, share: CGFloat) -> some View {
         let route = cpPrimaryKeyRoute(snap, origin: hasKeyOrigin ? keyOrigin : "", brainMode: CpBrainModeCache.runsChargePoint)
         let dimmed = route == .off && snap.actionLabel == "Join"
         let title = Self.actionTitles[snap.actionLabel] ?? snap.actionLabel
-        // No short form here: alone, the key has the whole row (only a key's own command shortens).
-        let measured = fit?.key(command: "", label: title, working: snap.working, of: 1)
+        // Its command's short form only below its floor ("Sign in to ChargePoint" → "Sign in").
+        let measured = fit.key(command: Self.actionCommands[snap.actionLabel] ?? "", label: title,
+                               working: snap.working, share: share)
         return routed(route) {
-            BeaconPanelKey(title: title, style: .tone(snap.tone), wraps: title.count > cpSharedRowKeyLabelLimit,
-                           measured: measured)
+            BeaconPanelKey(title: title, style: .tone(snap.tone), wraps: measured.lines > 1, measured: measured)
                 .opacity(dimmed ? PanelMetrics.keyPendingOpacity : 1)
         }
     }
@@ -643,11 +673,14 @@ public struct CpBeaconView: View {
     /// every key live; the runtime refuses a tap on a card that has changed.
     private func keyRow(_ fit: CpBodyFit) -> some View {
         HStack(spacing: PanelMetrics.keySpacing) {
-            ForEach(snap.keys, id: \.command) { key in
+            // While a command runs, its key alone takes the row (the Live Activity's way, QA-73), so
+            // its progress copy ("Accepting…") has the whole row and is never drawn under its floor.
+            let keys = CpBodyFit.rowKeys(snap)
+            ForEach(keys, id: \.command) { key in
                 let route = cpKeyRoute(key.command, in: snap, origin: hasKeyOrigin ? keyOrigin : "")
                 // One size down, then Android's short form ("Charge"); a working label stays whole
                 // (F-88, F-89 item 1). VoiceOver reads the whole label.
-                let label = fit.key(command: key.command, label: key.label, working: snap.working, of: snap.keys.count)
+                let label = fit.key(command: key.command, label: key.label, working: snap.working, of: keys.count)
                 routed(route) {
                     BeaconPanelKey(title: key.label, style: .tone(snap.tone), wraps: label.lines > 1, measured: label)
                         .opacity(route == .off && !key.label.hasSuffix("…") ? PanelMetrics.keyPendingOpacity : 1)
