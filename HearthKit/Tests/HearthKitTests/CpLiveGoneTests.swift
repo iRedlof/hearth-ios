@@ -76,14 +76,26 @@ final class CpLiveGoneTests: XCTestCase {
 
     // MARK: Following one card's end (review items 2, 4, 5)
 
-    private func follow(_ states: [CpLiveObservedState], finish: Bool = true) async
+    private func follow(_ states: [CpLiveObservedState], claim: @escaping @Sendable (Bool) async -> Bool = { _ in true }) async
         -> (records: [(dismissed: Bool, tokenHeld: Bool)], drops: Int) {
         let (stream, continuation) = AsyncStream<CpLiveObservedState>.makeStream()
         for state in states { continuation.yield(state) }
-        if finish { continuation.finish() }
+        continuation.finish()
         let log = FollowLog()
-        await cpLiveFollowGone(stream, record: { await log.record($0, $1) }, drop: { await log.drop() })
+        await cpLiveFollowGone(stream, claim: claim, record: { await log.record($0, $1) }, drop: { await log.drop() })
         return (await log.records, await log.drops)
+    }
+
+    func testAFutureActivityStateIsIgnoredByTheObserver() async {
+        let (records, drops) = await follow([.unknown, .active])
+        XCTAssertTrue(records.isEmpty)
+        XCTAssertEqual(drops, 0)
+    }
+
+    func testAnAlreadyClaimedChangeIsNotRecordedAgainButTheTokenStillLeaves() async {
+        let (records, drops) = await follow([.ended], claim: { _ in false })
+        XCTAssertTrue(records.isEmpty)
+        XCTAssertEqual(drops, 1)
     }
 
     func testEndedThenDismissedIsTwoRecordsAndOneDrop() async {
@@ -106,28 +118,81 @@ final class CpLiveGoneTests: XCTestCase {
         XCTAssertEqual(drops, 1)
     }
 
-    // MARK: Cards gone while the app was suspended (review item 1)
+    // MARK: Cards gone while the app was away (re-review items 1, 2, 3)
 
-    func testACardGoneWhileSuspendedIsRecordedThenDropped() async {
-        let listed = [CpLiveListed(id: "showing", state: .active, phase: .charging, lastUpdateAt: t0),
-                      CpLiveListed(id: "swiped", state: .dismissed, phase: .charging, lastUpdateAt: t0)]
-        let log = FollowLog()
-        let showing = await cpLiveDropGoneWhileAway(tracked: ["showing", "swiped", "vanished"], listed: listed,
-                                                    now: t0.addingTimeInterval(456),
-                                                    record: { await log.note($0) }, drop: { await log.dropped($0) })
-        XCTAssertEqual(showing, ["showing"])
-        let notes = await log.notes
-        XCTAssertEqual(notes.map(\.reason), ["atLaunch", "atLaunch"])
-        // Still listed: its ActivityKit state, phase and age.
-        XCTAssertEqual(notes.first?.outcome, "dismissed")
-        XCTAssertEqual(notes.first?.state, "charging")
-        XCTAssertEqual(notes.first?.code, "m<10")
-        // No longer listed: nothing to say but that it went.
-        XCTAssertNil(notes.last?.outcome)
-        XCTAssertNil(notes.last?.state)
-        XCTAssertEqual(notes.last?.code, "noUpdate")
-        let dropped = await log.droppedIds
-        XCTAssertEqual(dropped, ["swiped", "vanished"])
+    private func listed(_ id: String, _ state: CpLiveObservedState, at: Date? = nil) -> CpLiveListed {
+        CpLiveListed(id: id, state: state, phase: .charging, lastUpdateAt: at ?? t0)
+    }
+
+    func testACardEndedByOurOwnSyncRecordsOnlyItsEndedNote() async {
+        // Our sync ended it; `trackActivities` runs after that sync and sees it ended and tracked,
+        // but its observer is live: the sweep leaves it to the observer, which records "ended".
+        let sweep = cpLiveGoneSweep(CpLiveGoneLedger(), registrarTracked: ["card"], observed: ["card"],
+                                    listed: [listed("card", .ended)], now: t0.addingTimeInterval(30))
+        XCTAssertEqual(sweep.notes, [])
+        XCTAssertEqual(sweep.drops, [])
+        let ledger = LedgerBox(sweep.ledger)
+        let (records, drops) = await follow([.ended], claim: { dismissed in
+            ledger.claim("card", dismissed ? .dismissed : .ended)
+        })
+        XCTAssertEqual(records.map(\.dismissed), [false], "exactly one note, the observer's \"ended\"")
+        XCTAssertEqual(drops, 1)
+        // A sweep after the observer recorded it says nothing more.
+        let after = cpLiveGoneSweep(ledger.value, registrarTracked: ["card"], observed: [],
+                                    listed: [listed("card", .ended)], now: t0.addingTimeInterval(60))
+        XCTAssertEqual(after.notes, [])
+        XCTAssertEqual(after.drops, ["card"], "its token still leaves")
+    }
+
+    func testAColdLaunchRecordsAPersistedCardOnceThenNever() throws {
+        // A card tracked before the app was killed; ActivityKit no longer lists it.
+        let before = cpLiveGoneSweep(CpLiveGoneLedger(), registrarTracked: [], observed: [],
+                                     listed: [CpLiveListed(id: "card", state: .active, phase: .charging, lastUpdateAt: t0)],
+                                     now: t0)
+        XCTAssertEqual(before.showing, ["card"])
+        let persisted = try JSONDecoder().decode(CpLiveGoneLedger.self, from: try JSONEncoder().encode(before.ledger))
+        let cold = cpLiveGoneSweep(persisted, registrarTracked: [], observed: [], listed: [],
+                                   now: t0.addingTimeInterval(456))
+        XCTAssertEqual(cold.notes.count, 1)
+        XCTAssertEqual(cold.notes.first?.reason, "atLaunch")
+        XCTAssertEqual(cold.notes.first?.state, "charging", "the persisted phase")
+        XCTAssertEqual(cold.notes.first?.code, "m<10", "the persisted last update's age")
+        XCTAssertNil(cold.notes.first?.outcome)
+        XCTAssertFalse(cold.ledger.tracked.contains { $0.id == "card" }, "then forgotten")
+        let again = try JSONDecoder().decode(CpLiveGoneLedger.self, from: try JSONEncoder().encode(cold.ledger))
+        XCTAssertEqual(cpLiveGoneSweep(again, registrarTracked: [], observed: [], listed: [],
+                                       now: t0.addingTimeInterval(900)).notes, [], "a second launch: none")
+    }
+
+    func testACardStillListedUsesItsListedStateAndItsTokenLeaves() {
+        let sweep = cpLiveGoneSweep(CpLiveGoneLedger(), registrarTracked: ["showing", "swiped", "vanished"], observed: [],
+                                    listed: [listed("showing", .active), listed("swiped", .dismissed)],
+                                    now: t0.addingTimeInterval(456))
+        XCTAssertEqual(sweep.showing, ["showing"])
+        XCTAssertEqual(sweep.notes.map(\.reason), ["atLaunch", "atLaunch"])
+        XCTAssertEqual(sweep.notes.first?.outcome, "dismissed")
+        XCTAssertEqual(sweep.notes.first?.state, "charging")
+        XCTAssertEqual(sweep.notes.first?.code, "m<10")
+        XCTAssertNil(sweep.notes.last?.state, "not listed, never tracked: nothing known")
+        XCTAssertEqual(sweep.notes.last?.code, "noUpdate")
+        XCTAssertEqual(sweep.drops, ["swiped", "vanished"])
+    }
+
+    func testAFutureActivityStateIsIgnoredByTheSweep() {
+        let sweep = cpLiveGoneSweep(CpLiveGoneLedger(), registrarTracked: ["card"], observed: [],
+                                    listed: [listed("card", .unknown)], now: t0)
+        XCTAssertEqual(sweep.notes, [])
+        XCTAssertEqual(sweep.drops, [], "no record and no token drop")
+    }
+
+    func testTheLedgerIsBounded() {
+        var ledger = CpLiveGoneLedger()
+        for index in 0..<25 { ledger = ledger.tracking(listed("card-\(index)", .active)) }
+        XCTAssertEqual(ledger.tracked.count, CpLiveGoneLedger.trackedLimit)
+        XCTAssertEqual(ledger.tracked.first?.id, "card-5", "the newest kept")
+        for index in 0..<45 { ledger = ledger.claiming("card-\(index)|ended").ledger }
+        XCTAssertEqual(ledger.recorded.count, CpLiveGoneLedger.recordedLimit)
+        XCTAssertFalse(ledger.claiming("card-44|ended").claimed, "a recorded change is never claimed twice")
     }
 
     // MARK: The gone note
@@ -159,10 +224,21 @@ final class CpLiveGoneTests: XCTestCase {
 private actor FollowLog {
     private(set) var records: [(dismissed: Bool, tokenHeld: Bool)] = []
     private(set) var drops = 0
-    private(set) var notes: [CpLiveGoneNote] = []
-    private(set) var droppedIds: [String] = []
     func record(_ dismissed: Bool, _ tokenHeld: Bool) { records.append((dismissed, tokenHeld)) }
     func drop() { drops += 1 }
-    func note(_ note: CpLiveGoneNote) { notes.append(note) }
-    func dropped(_ id: String) { droppedIds.append(id) }
+}
+
+/// The ledger behind a test's claims, as the app's store keeps it.
+private final class LedgerBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: CpLiveGoneLedger
+    init(_ ledger: CpLiveGoneLedger) { stored = ledger }
+    var value: CpLiveGoneLedger { lock.withLock { stored } }
+    func claim(_ id: String, _ state: CpLiveObservedState) -> Bool {
+        lock.withLock {
+            let (next, claimed) = stored.claiming(CpLiveGoneLedger.key(id, state))
+            stored = next
+            return claimed
+        }
+    }
 }

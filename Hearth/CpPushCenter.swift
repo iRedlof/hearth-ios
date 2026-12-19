@@ -152,19 +152,23 @@ enum CpPushCenter {
         CpPhoneLog.error("pushRegister", error, message: "no alert token")
     }
 
-    /// Every activity showing is observed; any that has ended leaves the registration. One that
-    /// went while the app was suspended is recorded first (QA-58 review: the likely case).
+    /// Every activity showing is observed and kept in the ledger; any that has ended leaves the
+    /// registration. One that went while the app was away (suspended, or killed: the ledger
+    /// outlives the process) and that no observer follows is recorded once first (QA-58).
     static func trackActivities() async {
         guard state.begun else { return }
-        let showing = await cpLiveDropGoneWhileAway(
-            tracked: await registrar.trackedActivities,
-            listed: Activity<CpLiveActivityAttributes>.activities.map(listed), now: Date(),
-            record: { note in
-                CpPhoneLog.liveActivity(note.name, state: note.state, reason: note.reason, outcome: note.outcome,
-                                        code: note.code, hasToken: true)
-            },
-            drop: { await registrar.setActivityToken(nil, for: $0) })
-        for id in showing { observe(id) }
+        let listed = Activity<CpLiveActivityAttributes>.activities.map(listed)
+        let tracked = await registrar.trackedActivities
+        let observed = state.observedIds
+        let sweep = CpLiveGoneStore.update { ledger in
+            let sweep = cpLiveGoneSweep(ledger, registrarTracked: tracked, observed: observed, listed: listed, now: Date())
+            return (sweep.ledger, sweep)
+        }
+        for note in sweep.notes {
+            CpPhoneLog.liveActivity(note.name, state: note.state, reason: note.reason, outcome: note.outcome, code: note.code)
+        }
+        for id in sweep.drops { await registrar.setActivityToken(nil, for: id) }
+        for id in sweep.showing { observe(id) }
     }
 
     private static func listed(_ activity: Activity<CpLiveActivityAttributes>) -> CpLiveListed {
@@ -179,7 +183,8 @@ enum CpPushCenter {
         case .stale: .stale
         case .ended: .ended
         case .dismissed: .dismissed
-        @unknown default: .ended
+        // A state a later iOS adds: ignored (no record, no token drop).
+        @unknown default: .unknown
         }
     }
 
@@ -220,7 +225,9 @@ enum CpPushCenter {
                 }
                 continuation.onTermination = { _ in follow.cancel() }
             }
-            await cpLiveFollowGone(states, record: { dismissed, tokenHeld in
+            await cpLiveFollowGone(states, claim: { dismissed in
+                CpLiveGoneStore.claim(id, dismissed ? .dismissed : .ended)
+            }, record: { dismissed, tokenHeld in
                 let shown = activity.content.state
                 let note = CpLiveGoneNote(dismissed: dismissed, phase: shown.phase,
                                           lastUpdateAt: shown.updatedAt ?? shown.checkedAt, now: Date())
@@ -228,6 +235,7 @@ enum CpPushCenter {
                                         hasToken: tokenHeld)
             }, drop: {
                 await registrar.setActivityToken(nil, for: id)
+                CpLiveGoneStore.forget(id)
                 state.release(id)
             })
         }
@@ -391,6 +399,9 @@ private final class CpPushCenterState: @unchecked Sendable {
     func claim(_ id: String) -> Bool { lock.withLock { observed.insert(id).inserted } }
 
     func release(_ id: String) { lock.withLock { _ = observed.remove(id) } }
+
+    /// The activities with a live observer, which records its own end (QA-58).
+    var observedIds: Set<String> { lock.withLock { observed } }
 }
 
 // MARK: - Opening the ChargePoint page from a pushed alert (I6)
