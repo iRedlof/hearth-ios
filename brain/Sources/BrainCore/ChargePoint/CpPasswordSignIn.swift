@@ -152,6 +152,32 @@ func cpBodyNamesDataDome(_ data: Data) -> Bool {
     return body.contains("datadome") || body.contains("captcha-delivery.com")
 }
 
+/// Whether a 2xx body IS DataDome's challenge (QA-60 review), the one strict matcher the gate, the
+/// charging detail and the public map share. A 2xx is a challenge only when:
+/// - it parses as a JSON object whose top-level `url` is on a captcha-delivery.com host (the JSON
+///   challenge), and has none of ChargePoint's payload keys (`cpPayloadKeys`); or
+/// - it is not JSON and carries the captcha-delivery.com script or iframe.
+/// A body that merely names DataDome (a station called "DataDome Plaza") never is: a 2xx tripping
+/// the gate holds every account for 10 min or more.
+func cpBodyIsDataDomeChallenge(_ data: Data) -> Bool {
+    // `try?`: a body that is not JSON is checked for the page's script or iframe below.
+    if let parsed = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) {
+        guard let root = parsed as? [String: Any], cpPayloadKeys.isDisjoint(with: root.keys),
+              let url = root["url"] as? String, let host = URL(string: url)?.host?.lowercased() else { return false }
+        return host == "captcha-delivery.com" || host.hasSuffix(".captcha-delivery.com")
+    }
+    let page = String(decoding: data, as: UTF8.self)
+    return page.range(of: cpChallengeTag, options: [.regularExpression, .caseInsensitive]) != nil
+}
+
+/// The top-level keys of the ChargePoint replies the brain reads: a body with any of them is a
+/// payload, never a challenge.
+let cpPayloadKeys: Set<String> = ["charging_status", "user_status", "station_list", "map_data", "user",
+                                  "positionInline", "inline", "waitlist", "station"]
+
+/// DataDome's page: a script or iframe whose `src` is on a captcha-delivery.com host.
+let cpChallengeTag = #"<(script|iframe)\b[^>]*\bsrc\s*=\s*["']?(https?:)?//([a-z0-9-]+\.)*captcha-delivery\.com[/"'\s>]"#
+
 /// Whether a READ 403 is DataDome's bot check: the body names DataDome or its captcha host, or the
 /// reply carries an `X-DataDome` header or sets the `datadome` cookie. A read 403 never touches the
 /// password, so the wider rule is safe there; the login call uses `cpBodyNamesDataDome` only.

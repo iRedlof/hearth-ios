@@ -159,14 +159,15 @@ enum GateCallKind {
 }
 
 /// Which replies the gate counts as a DataDome block: a 403, and (QA-60) a driver-host 2xx whose
-/// body names DataDome. A login 403 is a block only when its body names DataDome
+/// body IS DataDome's challenge (`cpBodyIsDataDomeChallenge`, strict). A login 403 is a block only when its body names DataDome
 /// (`cpBodyNamesDataDome`), since a wrong-password 403 also carries the `datadome` cookie; any
 /// other 403 uses the read rule (`cpIsDataDomeBlock`). The driver host (the charging detail) has
 /// been seen sending DataDome's challenge with 200; there, only the body counts (an ordinary 200
-/// also sets the `datadome` cookie).
+/// also sets the `datadome` cookie), and only the challenge's own shape: a body that merely names
+/// DataDome would hold every account for 10 min or more.
 enum GateDataDome {
     static func isBlock(request: URLRequest, data: Data, response: HTTPURLResponse) -> Bool {
-        if (200..<300).contains(response.statusCode) { return isDriver(request) && cpBodyNamesDataDome(data) }
+        if (200..<300).contains(response.statusCode) { return isDriver(request) && cpBodyIsDataDomeChallenge(data) }
         guard response.statusCode == 403 else { return false }
         return isLogin(request) ? cpBodyNamesDataDome(data) : cpIsDataDomeBlock(data: data, response: response)
     }
