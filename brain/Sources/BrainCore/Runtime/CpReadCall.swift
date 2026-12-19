@@ -129,6 +129,9 @@ struct CpRead: Sendable {
     /// The secret-free name stored in events and shown in request steps.
     let name: String
     let call: @Sendable (CpClient) async throws -> String
+    /// A 2xx body naming DataDome is its challenge page, a block (as the public map reads it):
+    /// set for the charging detail, whose 200 replies are otherwise counted (QA-57 review).
+    var twoHundredMayBeDataDome = false
 
     static let userStatus = CpRead(host: .map, name: "user status") { try await $0.userStatus() }
     static let profile = CpRead(host: .account, name: "profile") { try await $0.profile() }
@@ -143,7 +146,8 @@ struct CpRead: Sendable {
     /// A live charging session's numbers (power, energy, time): read with each map read while
     /// ChargePoint shows a session, as the iPhone does.
     static func chargingDetail(sessionId: Int64) -> CpRead {
-        CpRead(host: .driver, name: "charging detail") { try await $0.chargingDetail(sessionId: sessionId) }
+        CpRead(host: .driver, name: "charging detail", call: { try await $0.chargingDetail(sessionId: sessionId) },
+               twoHundredMayBeDataDome: true)
     }
 }
 
@@ -174,6 +178,14 @@ enum CpReadOutcome: Equatable, Sendable {
         // Refused before it left (the gate's hold, a paused account): no call to record.
         if error is CancellationError || error is any CallNotSent || Task.isCancelled { return .cancelled }
         return .unreachable(reason: cpUnreachableReason(error))
+    }
+
+    /// A read whose 2xx body names DataDome (`cpBodyNamesDataDome`) is blocked, as the public map's
+    /// is (`publicMapOutcome`); the rest as `classify` says.
+    static func twoHundredDataDome(_ outcome: CpReadOutcome, reply: (data: Data, response: HTTPURLResponse)?)
+        -> CpReadOutcome {
+        guard case .ok = outcome, let (data, _) = reply, cpBodyNamesDataDome(data) else { return outcome }
+        return .blocked
     }
 
     /// The HTTP code a request step shows (`.some(nil)`: no reply); nil when nothing is recorded.

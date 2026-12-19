@@ -148,7 +148,8 @@ extension AccountRuntime {
         let ms = cpElapsedMs(since: started)
         let reply = tap.reply
         if let reply { await absorbCookies(from: reply.response) }
-        let outcome = CpReadOutcome.classify(reply: reply, error: failure)
+        let classified = CpReadOutcome.classify(reply: reply, error: failure)
+        let outcome = read.twoHundredMayBeDataDome ? CpReadOutcome.twoHundredDataDome(classified, reply: reply) : classified
         let now = clock.now()
         if case .ok = outcome, read.host == .map || read.host == .account { lastReadAt = now }
         if let event = outcome.event(read, ms: ms) { await record(event, at: now) }

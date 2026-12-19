@@ -32,9 +32,13 @@ enum StaleNumbersPolicy {
         /// session answered so for ~1 h 40 min in production; the brain logs each one as "no
         /// numbers in the reply", and each one counts.
         case empty
+        /// DataDome's challenge (its body names DataDome or its captcha host): never counted. The
+        /// read maps it to a block first (`CpRead.twoHundredMayBeDataDome`); this is the backstop.
+        case dataDome
     }
 
     static func classify(_ body: String) -> Reply {
+        if cpBodyNamesDataDome(Data(body.utf8)) { return .dataDome }
         guard let charging = cpChargingFrom(body) else { return .empty }
         return charging.powerKw == nil && charging.energyKwh == nil && charging.minutes == nil ? .empty : .numbers
     }
@@ -48,6 +52,23 @@ enum StaleNumbersPolicy {
         let status = root["charging_status"] as? [String: Any]
         if Self.hasError(root) || status.map(Self.hasError) == true { return "an error in the reply" }
         return status == nil ? "no charging_status" : "no numbers"
+    }
+
+    /// The session a reply names (`charging_status.session_id`, even beside an error); nil when it
+    /// names none, which is never taken as another session's.
+    static func namedSession(_ body: String) -> Int64? {
+        // `try?`: a body that is not JSON names no session.
+        guard let root = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any],
+              let status = root["charging_status"] as? [String: Any],
+              let id = (status["session_id"] as? NSNumber)?.int64Value, id > 0 else { return nil }
+        return id
+    }
+
+    /// What a reason says without its clock time ("sign-ins held until 10:08 AM" -> "sign-ins
+    /// held"): a hold whose end moves is the same reason, told once a spell.
+    static func reasonKey(_ why: String) -> String {
+        guard let cut = why.range(of: " until ") else { return why }
+        return String(why[..<cut.lowerBound])
     }
 
     private static func hasError(_ object: [String: Any]) -> Bool {
@@ -117,15 +138,20 @@ struct StaleNumbersWatch: Sendable, Equatable {
     private(set) var spell = false
     /// The surfaces say `StaleNumbersPolicy.unavailableLine`.
     var unavailable = false
-    /// The last reason told why it cannot sign in now (each new one is told), and whether "not
-    /// signing in again" was told, in this spell.
-    var heldTold: String?
+    /// The reasons told in this spell, by `StaleNumbersPolicy.reasonKey` (why it cannot sign in
+    /// now, another session's reply): each is journaled once, however often it recurs or
+    /// alternates. Cleared when the numbers come back or a new session is watched.
+    var told: Set<String> = []
+    /// "Not signing in again" was told in this spell.
     var unavailableTold = false
 
     /// After a fresh 200 detail reply for `sessionId` at `now`.
     mutating func after(_ reply: StaleNumbersPolicy.Reply, sessionId: Int64, at now: Date) -> Step {
         if self.sessionId != sessionId { self = StaleNumbersWatch(sessionId: sessionId) }
         switch reply {
+        case .dataDome:
+            restartCount()
+            return .none
         case .numbers:
             let wasStale = spell
             self = StaleNumbersWatch(sessionId: sessionId)

@@ -122,7 +122,10 @@ extension AccountRuntime {
         phone.charging = phone.charging.after(reply, for: sessionId, at: now, pace: pace)
         guard case .ok(let body) = reply else {
             // QA-45: a reply that failed says nothing about the numbers; the empty count starts again.
-            restartChargingNumbersCount(becauseOf: "the detail read failed")
+            // A DataDome check (a 403, or its page sent with 200) is never counted, and is said.
+            if case .blocked = reply { noteChargingDetailBlocked() } else {
+                restartChargingNumbersCount(becauseOf: "the detail read failed")
+            }
             return nil
         }
         await log.info("Charging detail: \(Self.chargingNumbers(body))")
