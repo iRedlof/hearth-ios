@@ -22,15 +22,16 @@ public enum CpLiveHoldKind: String, Codable, Sendable, CaseIterable {
     case unplugged
 
     /// The kind for a waitlist `status` (nil for every state that is not a hold).
-    public static func of(status: String) -> CpLiveHoldKind? {
-        switch status {
-        case "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN": .held
-        case "CHARGING_FAULT": .notCharging
-        case "DIB_PLUG_OUT": .unplugged
-        default: nil
-        }
-    }
+    public static func of(status: String) -> CpLiveHoldKind? { cpLiveHoldStatuses[status] }
 }
+
+/// The ONE table of the waitlist states an activity shows as `.held`, and which hold each is: both
+/// `cpLivePhase` and `CpLiveHoldKind.of` read it, so the two can't drift.
+public let cpLiveHoldStatuses: [String: CpLiveHoldKind] = [
+    "PENDING_PLUG_IN": .held, "DIB_PENDING_PLUG_IN": .held,
+    "CHARGING_FAULT": .notCharging,
+    "DIB_PLUG_OUT": .unplugged,
+]
 
 /// One key on the activity. The command is the existing ChargePoint command name.
 public struct CpLiveKey: Sendable, Equatable, Hashable {
@@ -381,7 +382,7 @@ func cpLivePhase(status: String, charging: Bool) -> CpLivePhase {
     if charging || status == "CHARGING" { return .charging }
     switch status {
     case "ACCEPT_PENDING": return .offer
-    case "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN", "CHARGING_FAULT", "DIB_PLUG_OUT": return .held
+    case _ where cpLiveHoldStatuses[status] != nil: return .held
     case "PASS": return .snoozed
     case "PENDING_PLUG_OUT", "OVER_STAYED": return .done
     default: return .inLine

@@ -42,8 +42,11 @@ import Testing
         #expect(try Self.json(content)["holdKind"] == nil, "absent, not null")
     }
 
-    /// A live session reads as charging (the widget shows its kWh), whatever the waitlist says.
-    @Test func aLiveSessionIsChargingNotAHold() throws {
+    /// A live session reads as charging (the widget shows its kWh), whatever the waitlist says. NOT
+    /// a ruling that this is right: no capture shows CHARGING_FAULT or DIB_PLUG_OUT with a session
+    /// open (production's log since 12-08 and journal since 12-17 never show either state; cp-fake
+    /// does not model them). Kept session-first until there is evidence (QA-70).
+    @Test func sessionFirstUntilEvidence() throws {
         let content = cpLiveContent(Self.state("CHARGING_FAULT", charging: Self.charging))
         #expect(content?.phase == .charging)
         #expect(try Self.json(content)["holdKind"] == nil)
@@ -64,6 +67,22 @@ import Testing
         bare["holdKind"] = nil
         let again = try JSONDecoder().decode(CpLiveContent.self, from: JSONSerialization.data(withJSONObject: bare))
         #expect(again.phase == .held && again.word == content.word)
+    }
+
+    /// One table drives both the phase and the kind: every held status is `.held` with its kind,
+    /// and no other status is a hold.
+    @Test func everyHeldStatusComesFromTheOneTable() throws {
+        #expect(Set(cpLiveHoldStatuses.keys) == ["PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN", "CHARGING_FAULT", "DIB_PLUG_OUT"])
+        for (status, kind) in cpLiveHoldStatuses {
+            #expect(cpLivePhase(status: status, charging: false) == .held, "\(status)")
+            #expect(CpLiveHoldKind.of(status: status) == kind, "\(status)")
+            #expect(try Self.json(cpLiveContent(Self.state(status)))["holdKind"] as? String == kind.rawValue)
+        }
+        for status in ["ACCEPT_PENDING", "PASS", "WAITING", "PENDING", "IN_QUEUE", "PENDING_PLUG_OUT", "OVER_STAYED",
+                       "CHARGING", "BLOCKED", "NOT_QUEUED", "SOMETHING_NEW"] {
+            #expect(cpLivePhase(status: status, charging: false) != .held, "\(status)")
+            #expect(CpLiveHoldKind.of(status: status) == nil, "\(status)")
+        }
     }
 
     /// A value this phone does not know (a later brain) never fails the whole ContentState.
