@@ -13,6 +13,9 @@ struct ParityBudgetScreen: View {
     /// The slot a fixture is drawn in (the 6.7–6.9" iPhone's, as the mocks are).
     enum Slot: String {
         case small, medium, large, rect, circ
+        /// The Live Activity's Lock Screen card (iPhone 17 Pro, measured on ActivityKit captures),
+        /// at the default text size and at xxxLarge, the largest a Live Activity draws.
+        case live, liveXXXL = "live-xxxl"
 
         var size: CGSize {
             switch self {
@@ -21,8 +24,11 @@ struct ParityBudgetScreen: View {
             case .large: CGSize(width: 364, height: 382)
             case .rect: CGSize(width: 172, height: 76)
             case .circ: CGSize(width: 76, height: 76)
+            case .live, .liveXXXL: CGSize(width: 374, height: 160)
             }
         }
+
+        var dynamicType: DynamicTypeSize { self == .liveXXXL ? .xxxLarge : .large }
     }
 
     let id: String
@@ -36,6 +42,7 @@ struct ParityBudgetScreen: View {
                 fixture
                     .cardStyle(.default)
                     .environment(\.panelSize, slot == .large ? .large : .medium)
+                    .environment(\.dynamicTypeSize, slot.dynamicType)
                     .frame(width: slot.size.width, height: slot.size.height)
                     .clipped()
             }

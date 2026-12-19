@@ -23,6 +23,8 @@ final class WidgetBudgetRenderTests: XCTestCase {
         ("thermostat-compact-heat", "small"), ("thermostat-compact-heat", "medium"),
         ("thermostat-compact-auto", "medium"), ("thermostat-compact-long-names", "small"),
         ("thermostat-heating", "medium"),
+        // The Live Activity's Lock Screen card, its tightest stage, at default and xxxLarge (QA-63).
+        ("cp-live-lock-tap-again", "live"), ("cp-live-lock-tap-again", "live-xxxl"),
     ]
 
     override func setUp() {

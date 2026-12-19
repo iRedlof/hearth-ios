@@ -33,9 +33,9 @@ enum CpLiveIsland {
     static let barHeight: CGFloat = 3
     /// The island keys' corner: flatter than the island's own, so they read as keys, not pills.
     static let keyRadius: CGFloat = 8
-    /// The island keys' height and label: fixed, as every island word is, so a timed stage with
-    /// keys fits ActivityKit's 160 pt at any text size (QA-63) and its labels never shrink small.
-    static let keyHeight: CGFloat = 30
+    /// The island keys' label: a fixed size, as every island word is, so a timed stage with keys
+    /// fits ActivityKit's 160 pt at any text size (QA-63) and its labels never shrink small. The
+    /// keys keep the widget's 34 pt tap height (`PanelMetrics.keyHeight`).
     static let keyFont = Font.system(size: 15, weight: .semibold)
     /// The bottom region's spacing between the time bar, the line and the keys.
     static let bottomSpacing: CGFloat = 4
@@ -201,8 +201,9 @@ struct CpLiveExpandedTrailing: View {
     let content: CpLiveContent
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
-            // The widget's "Checked" stamp, top right as on the card.
-            if let checked = content.checkedTime {
+            // The widget's "Checked" stamp, top right as on the card; in timed stages with keys it
+            // gives way so the keys keep their height (`cpLiveIslandShowsStamp`).
+            if cpLiveIslandShowsStamp(content), let checked = content.checkedTime {
                 CpLiveCheckedStamp(time: checked, ink: CpLiveIsland.soft, oneLine: true)
             }
             Text(content.islandValueLabel)
@@ -287,7 +288,8 @@ struct CpLiveTimeBar: View {
 }
 
 /// An island key's face: the main key filled in ChargePoint's orange, the other in the body's
-/// raised grey; both at the widget keys' height with a flatter corner than the island's.
+/// raised grey; at the widget keys' 34 pt height, with a fixed-size label and a flatter corner
+/// than the island's.
 struct CpLiveIslandKey: View {
     let title: String
     let main: Bool
@@ -298,7 +300,7 @@ struct CpLiveIslandKey: View {
             .foregroundStyle(main ? CpLiveIsland.orangeInk : CpLiveIsland.ink)
             .lineLimit(1).minimumScaleFactor(PanelMetrics.keyLabelShrink)
             .padding(.horizontal, PanelMetrics.keyHorizontalPadding)
-            .frame(maxWidth: .infinity).frame(height: CpLiveIsland.keyHeight)
+            .frame(maxWidth: .infinity).frame(height: PanelMetrics.keyHeight)
             .background(main ? CpLiveIsland.orange : CpLiveIsland.raised,
                         in: RoundedRectangle(cornerRadius: CpLiveIsland.keyRadius, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: CpLiveIsland.keyRadius, style: .continuous))

@@ -34,7 +34,9 @@ struct CpPortNoteLine: View {
 }
 
 /// The same line in the Dynamic Island's expanded view: white-soft on the black island, amber
-/// when slowed, one line.
+/// when slowed; a second line rather than "…" when it is long (the brain's "Charging numbers
+/// unavailable from ChargePoint · move by …"). The island draws it only without a time bar and
+/// keys (`cpLiveIslandShowsDetail`), where there is room.
 struct CpLiveIslandPortNote: View {
     let note: CpPortNote
 
@@ -45,7 +47,7 @@ struct CpLiveIslandPortNote: View {
                 .accessibilityHidden(true)
             Text(note.text).font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(note.slowed ? Self.amber : CpLiveIsland.soft)
-                .lineLimit(1).minimumScaleFactor(CpLiveIsland.lineShrink)
+                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)

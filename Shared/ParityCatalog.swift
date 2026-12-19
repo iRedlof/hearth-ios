@@ -101,6 +101,25 @@ struct ParityWidgetSelection: Sendable {
         all().first { $0.0 == id }?.1
     }
 
+    /// The ChargePoint Live Activity's Lock Screen card for the memory guard (QA-63 review): the
+    /// tightest stage, an early tap on Accept ("Tap again") over an offer with its speed line.
+    static func liveActivity() -> [(String, AnyView)] {
+        let now = Date()
+        let offer = CpOffer(deviceId: 1, port: 1, charger: "HBR7 - 14 P2",
+                            untilMs: Int64(now.addingTimeInterval(1687).timeIntervalSince1970 * 1000))
+        let state = CpState(signedOut: false, account: cpAccount(hasSession: true, expired: false),
+                            location: CpLocation(name: "Harbor Garage", address: "", deviceIds: [1], bounds: cpBounds(lat: 0, lon: 0)),
+                            now: nil, waitlist: .inLine(place: 1, state: "ACCEPT_PENDING", stations: 43, offer: offer, auto: true),
+                            charging: nil, autoOn: true, snoozesLeft: 1)
+        guard var content = cpLiveContent(state, origin: "budget-fixture", checkedAt: now,
+                                          portNote: CpPortNote("Other port free · full 6.6 kW", slowed: false)) else { return [] }
+        content.pendingStep = CpLiveStep(kind: "accept", token: "budget")
+        let early = cpLiveEarlyTapContent(shown: content, token: "budget") ?? content
+        return [("cp-live-lock-tap-again", AnyView(
+            CpLiveLockScreenView(content: early, accountName: "alex", drawnFor: now)
+                .background(Color(argb: BeaconSurfaceColors.graphiteARGB))))]
+    }
+
     static func all() -> [(String, AnyView)] {
         #if DEBUG
         let readable = AccessibleBeaconConceptCatalog.concepts.map {
@@ -121,7 +140,7 @@ struct ParityWidgetSelection: Sendable {
                 payload: CarParityInputs.productionPayload("mixed_open",
                     destination: .ticket(UUID(uuidString: "11111111-1111-1111-1111-111111111111")!)))))
         ]
-        return alarm() + thermostat() + CompactThermostatSnapshotFixture.catalog() + car() + chargePoint() + lights() + quick() + favourites() + activity() + batteries() + placeholders() + readable + nativeReadable + productionCar + disclosureCar
+        return alarm() + thermostat() + CompactThermostatSnapshotFixture.catalog() + car() + chargePoint() + lights() + quick() + favourites() + activity() + batteries() + placeholders() + readable + nativeReadable + productionCar + disclosureCar + liveActivity()
         #else
         alarm() + thermostat() + car() + chargePoint() + lights() + quick() + favourites() + activity() + batteries() + placeholders()
         #endif
