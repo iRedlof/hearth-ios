@@ -13,6 +13,8 @@ import Testing
 /// owner (one predicate for both), and an owner is never published with a null or expired lease.
 ///
 /// These use only `AccountStatus`'s fields, so they run (and fail) on 0.3.35's first round too.
+/// Every one runs on a clock that MOVES during each ChargePoint call (+250 ms a request, N2), as
+/// the real clock does: nothing may compare two clock readings for equality.
 @Suite struct BrainAutoLeaseTests {
     /// SHA-256("hearth-cp-account:v1:4242"), its first 16 hex: the stub account's key.
     static let stubKey = "da29717f4a3e7152"
@@ -25,9 +27,16 @@ import Testing
                         admission: any SignInAdmission = OpenAdmission(), clock: ManualClock? = nil)
         async throws -> RuntimeHarness {
         let h = try await BrainRunPushTests.phoneRun(auto: true, runCadence: cadence, clock: clock, admission: admission)
+        Self.ticking(h)
         h.stub.setDefault(.userStatus, .http(200, body: body))
         await h.runFor(31)
         return h
+    }
+
+    /// Each ChargePoint request moves the clock 250 ms, as a real call takes time (N2).
+    static func ticking(_ h: RuntimeHarness) {
+        let clock = h.clock
+        h.stub.onRequest { _ in clock.advance(0.25) }
     }
 
     /// Owned: the published owner, and its lease set and in the future (I2).
@@ -170,6 +179,7 @@ import Testing
         #expect(owned)
         let h = try await first.restarted()
         defer { h.cleanup() }
+        Self.ticking(h)
         // Booted with the run from disk, but no reading bears it out yet (the map read fails).
         h.stub.setDefault(.userStatus, .http(500, body: "{}"))
         await h.runtime.tick()
@@ -178,10 +188,16 @@ import Testing
         let before = await Self.status(h)
         #expect(!before.autoOwner && before.autoLeaseUntil == nil, "not confirmed: not the owner")
         h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
-        // The first good read bears the run out (Auto's step, after the read); the next one leases.
-        await h.runFor(61)
+        // N3: the step whose reading bears the run out (Auto's step, after the read) publishes it.
+        let due = try #require(await h.runtime.schedule?.nextMap)
+        h.clock.set(due)
+        let reads = h.stub.count(.userStatus)
+        _ = await h.runtime.tick()
+        #expect(h.stub.count(.userStatus) == reads + 1, "one step, one read")
+        let confirmed = await h.runtime.auto.verifiedRun != nil
+        #expect(confirmed, "this step bore the run out")
         let after = Self.owned(await Self.status(h), at: h.clock.now())
-        #expect(after, "a reading bore it out")
+        #expect(after, "the owner on the same step it acts on the confirmed run")
     }
 
     // MARK: - Null at once on disarm, pause, sign-out, watch-only
@@ -228,11 +244,13 @@ import Testing
     @Test func noRunOrAutoOffOwnsNothing() async throws {
         let h = try await RuntimeHarness.auto(run: false, runCadence: .production)
         defer { h.cleanup() }
+        Self.ticking(h)
         await h.runFor(600)
         let s = await Self.status(h)
         #expect(!s.autoOwner && s.autoLeaseUntil == nil)
         let run = try await BrainRunPushTests.phoneRun(auto: false, runCadence: .production)
         defer { run.cleanup() }
+        Self.ticking(run)
         await run.runFor(61)
         let manual = await Self.status(run)
         #expect(!manual.autoOwner && manual.autoLeaseUntil == nil, "a run with Auto off: not the Auto owner")

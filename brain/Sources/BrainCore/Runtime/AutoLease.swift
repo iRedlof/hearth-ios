@@ -33,11 +33,12 @@ enum AutoLeasePolicy {
 }
 
 extension AccountRuntime {
-    /// Why Auto would take no step now on `identity` (nil: it would act). The single source of
-    /// truth for Auto's steps and for the published owner (F-83a): an armed run confirmed by a
-    /// reading, acts allowed (watch-only off), a live session, not paused, not dormant, no
-    /// DataDome hold (the brain-wide gate's or the sign-in's), and the queue at the saved location
-    /// (or charging, which needs no location).
+    /// Why Auto would take no step now on `identity` (nil: it would act). It drives `autoMayStep`
+    /// and is part of what is published (F-83a): an armed run confirmed by a reading, acts allowed
+    /// (watch-only off), a live session, not paused, not dormant, and the queue at the saved
+    /// location (or charging, which needs no location). These are exactly 0.3.34's step
+    /// conditions: a DataDome hold is NOT among them (N1), since Auto's acts still go in a hold
+    /// (the gate lets an act through), and what Auto sends must not change.
     func autoWouldActSkip(_ identity: CpObservedIdentity?, at now: Date) async -> String? {
         guard let record = runRecord, record.run.armed else { return "Auto is off" }
         // A restored run not yet borne out by a reading takes no step.
@@ -46,7 +47,6 @@ extension AccountRuntime {
         if !session.isLive { return "not signed in" }
         if context.pause.isOn { return "the account is paused" }
         if isDormant(at: now) { return "the account is dormant" }
-        if await dataDomeHeld(at: now) { return "a DataDome hold" }
         guard let identity else { return "no reading yet" }
         if !Self.charging(identity), !(settings.location.map { Self.withinLocation(identity, $0) } ?? false) {
             // Charging needs no location: the engine's only step then is `.done` (no call).
@@ -60,28 +60,46 @@ extension AccountRuntime {
         await autoWouldActSkip(auto.lastIdentity, at: now) == nil
     }
 
-    /// A DataDome hold now: the brain-wide gate's IP hold, or the sign-in's own.
-    private func dataDomeHeld(at now: Date) async -> Bool {
+    /// A DataDome hold now: the brain-wide gate's IP hold, or the sign-in's own. It only stops the
+    /// PUBLISHED owner (F-83a I1): reads are held, so the brain cannot vouch for itself.
+    func autoLeaseHeld(at now: Date) async -> Bool {
         if signInState?.machine.heldUntil(at: now) != nil { return true }
         guard let gate = context.admission as? any CallGate, let hold = await gate.ipHold else { return false }
         return hold.until > now
     }
 
-    /// After each map read, once its next read is planned: a usable read (a good reply mapped to
-    /// an owned observation with a known phase) renews the lease to the next planned read + 60 s
-    /// while the brain would act; when it would not, there is none.
-    func renewAutoLease(after outcome: CpReadOutcome, readAt now: Date) async {
-        guard await autoWouldAct(at: now) else { autoLeaseUntil = nil; return }
-        guard case .ok = outcome, auto.lastIdentityAt == now, auto.lastIdentity?.queueKnown == true,
-              let next = schedule?.nextMap else { return }
-        autoLeaseUntil = max(next, now) + AutoLeasePolicy.grace
+    /// A map read (the loop's, or a command's re-read) produced `identity`, and its next read is
+    /// planned: a usable reading (an owned observation with a known phase) makes the lease
+    /// candidate the next planned read + 60 s (F-83a I3, M3). A read that produced none leaves the
+    /// candidate as it was, so it runs out on the old plan. Taken from the read's own result, never
+    /// by comparing two clock readings (N2).
+    func noteLeaseRead(_ identity: CpObservedIdentity?, at now: Date) {
+        guard identity?.queueKnown == true, let next = schedule?.nextMap else { return }
+        autoLeaseCandidate = max(next, now) + AutoLeasePolicy.grace
     }
 
-    /// The owner and the lease as published (F-83a I2): the owner only while the brain would act
-    /// AND the lease is set and in the future, so the two fields can never disagree. When the brain
-    /// would not act the lease is cut at once (a lease from before never comes back).
+    /// Applies the candidate while the brain would act and no DataDome hold stops it; otherwise
+    /// there is no lease. Called after each map read and again after Auto's step (`advanceRun`),
+    /// where a restored run is first borne out (N3).
+    func renewAutoLease(at now: Date) async {
+        guard await autoWouldAct(at: now), !(await autoLeaseHeld(at: now)) else { autoLeaseUntil = nil; return }
+        autoLeaseUntil = autoLeaseCandidate
+    }
+
+    /// The account was reset (forgotten, new credentials): no lease until a new reading.
+    func forgetAutoLease() {
+        autoLeaseUntil = nil
+        autoLeaseCandidate = nil
+    }
+
+    /// The owner and the lease as published (F-83a I1, I2): the owner only while the brain would
+    /// act, no DataDome hold stops it, AND the lease is set and in the future, so the two fields
+    /// never disagree. Otherwise the lease is cut at once (a lease from before never comes back).
     func publishedAutoLease(at now: Date) async -> (owner: Bool, until: Date?) {
-        guard await autoWouldAct(at: now) else { autoLeaseUntil = nil; return (false, nil) }
+        guard await autoWouldAct(at: now), !(await autoLeaseHeld(at: now)) else {
+            autoLeaseUntil = nil
+            return (false, nil)
+        }
         guard let until = autoLeaseUntil, until > now else { return (false, autoLeaseUntil) }
         return (true, until)
     }

@@ -534,8 +534,9 @@ extension AccountRuntime {
             _ = await lapse(.map)
             return .failed
         }
-        await observe(outcome)
+        let identity = await observe(outcome)
         planRunReads(after: outcome, readAt: readAt)
+        noteLeaseRead(identity, at: clock.now()) // F-83a: a command's re-read is a map read too
         switch outcome {
         case .ok: return .read
         case .unreachable: return .unreachable

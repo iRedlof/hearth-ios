@@ -177,11 +177,12 @@ extension AccountRuntime {
     }
 
     private func observeAndPlan(_ outcome: CpReadOutcome, readAt now: Date) async {
-        await observe(outcome)
+        let identity = await observe(outcome)
         planRunReads(after: outcome, readAt: now)
         planQueueReads(after: outcome, readAt: now)
         // After planning: the lease runs to the next planned read + 60 s (F-83a).
-        await renewAutoLease(after: outcome, readAt: now)
+        noteLeaseRead(identity, at: clock.now())
+        await renewAutoLease(at: clock.now())
     }
 
     /// Updates the waitlist the map read shows, and hands the reading to Auto (`advanceRun`).
@@ -189,10 +190,12 @@ extension AccountRuntime {
     /// While in line, the account host's place in line is read too (ruling R13): when the state
     /// changes, and at most every `QueueReadPolicy.placeEvery` (0.3.23: run or not, since a queue
     /// with no run is read every 60 s too).
-    func observe(_ outcome: CpReadOutcome) async {
+    /// Returns the reading's identity: nil when there was no good reply, or it did not map.
+    @discardableResult
+    func observe(_ outcome: CpReadOutcome) async -> CpObservedIdentity? {
         guard case .ok(_, let body) = outcome else {
             phone = phone.markedStale()
-            return
+            return nil
         }
         freshSessionRefusals = 0
         let now = clock.now()
@@ -222,6 +225,7 @@ extension AccountRuntime {
         await journalReadingIfChanged(JournalReading(identity: observation?.identity, spot: next))
         auto.pending = observation
         await observePhone(statusJson: body, inline: inline, placeSkipped: placeSkipped)
+        return observation?.identity
     }
 
     /// Follows the hold the readings show (`HoldWatch`), and logs once when it ended before its

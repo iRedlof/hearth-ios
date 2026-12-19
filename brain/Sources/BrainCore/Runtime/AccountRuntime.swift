@@ -120,6 +120,8 @@ public actor AccountRuntime {
     var lastMapReadAt: Date?
     /// Until when the brain's Auto ownership holds with no further read (F-83, `AutoLease.swift`).
     var autoLeaseUntil: Date?
+    /// The lease the latest usable map read vouches for: its next planned read + 60 s (F-83a).
+    var autoLeaseCandidate: Date?
     /// A phone's refresh pulled the run's next read forward: the loop's next step (which makes that
     /// read) pushes its Live Activity with a new brain time, and the widgets at once on a change.
     var refreshPushOwed = false
@@ -379,6 +381,8 @@ public actor AccountRuntime {
         }
         if !Task.isCancelled {
             await CpLane.working(runRecord == nil ? lane : .offerWindow) { await advanceRun() }
+            // After Auto's step too: a restored run is first borne out there (F-83a N3).
+            await renewAutoLease(at: clock.now())
         }
         if !Task.isCancelled { await enforceSandboxLimits() }
         if !Task.isCancelled { await alertMoveByIfDue() }

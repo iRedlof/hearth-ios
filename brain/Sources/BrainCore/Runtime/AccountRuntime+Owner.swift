@@ -188,6 +188,7 @@ extension AccountRuntime {
         await record(.sessionEnded(reason: why), at: clock.now())
         spot = nil
         auto.forgetAccount()
+        forgetAutoLease()
         phone = PhoneTrack()
         await finishRun(Self.accountChangedNote)
     }
