@@ -326,6 +326,10 @@ public actor CpPushRegistrar {
     }
 
     private func schedule() {
+        // No context (outside brain mode, nothing ever registered): no send can happen, so no
+        // background time is held and nothing is debounced; the next change with one sends all
+        // that is held (QA-53 review: iOS now gives the alert token at every launch).
+        guard context() != nil else { return }
         generation += 1
         let turn = generation
         let wait = sleep, hold = holdRuntime

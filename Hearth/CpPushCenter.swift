@@ -76,10 +76,10 @@ enum CpPushCenter {
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
             CpPushCenter.refresh()
         }, CpWidgetPushStore.changed as CFString, nil, .deliverImmediately)
-        // QA-47: the push-to-start token is observed from launch, whatever the brain mode (the
-        // mode may not be known yet at launch, and the stream need not yield again later); every
-        // registration also reads ActivityKit's current copy (`systemPushToStartToken`).
-        observePushToStart()
+        // QA-47, QA-53 (Apple DTS): at every launch, whatever the brain mode (it may not be known
+        // yet), ask iOS for the push registration and take the push-to-start token at once and as
+        // it changes. Only what is done with the tokens waits for brain mode (the registrar).
+        startLaunch()
         // A background launch too: iOS wakes the app to hand over the token of an activity the
         // brain started by push, and only an observer started at launch receives it.
         refresh()
@@ -101,13 +101,12 @@ enum CpPushCenter {
 
     // MARK: - Tokens
 
-    /// Once per launch, in brain mode: ask for the alert token, ask for notification permission when
-    /// never asked, and observe the push-to-start token and the activities (the app's and the
-    /// brain's).
+    /// Once per launch, in brain mode: ask for notification permission when never asked, and
+    /// observe the activities (the app's and the brain's). The push registration and the
+    /// push-to-start token are asked for at launch (`startLaunch`), whatever the mode.
     private static func begin() {
         guard state.claimBegin() else { return }
         logger.notice("push: collecting tokens (brain mode)")
-        Task { @MainActor in UIApplication.shared.registerForRemoteNotifications() }
         Task { await askForNotifications() }
         Task {
             for await activity in Activity<CpLiveActivityAttributes>.activityUpdates {
@@ -126,19 +125,47 @@ enum CpPushCenter {
         Task { await trackActivities() }
     }
 
-    /// The push-to-start token's stream, from launch and once (QA-47): a rotation re-registers at
-    /// once (the body changes, so it is never held back for a day).
-    private static func observePushToStart() {
-        guard #available(iOS 17.2, *), CpLiveActivityController.enabledHere, state.claimPushToStart() else { return }
-        Task {
-            var first = true
-            for await token in Activity<CpLiveActivityAttributes>.pushToStartTokenUpdates {
+    /// Once per launch (`CpPushLaunch`): the remote-notification registration (no prompt), the
+    /// push-to-start token at once and as it changes (a rotation re-registers at once: the body
+    /// changes, so it is never held back for a day), and how long the first one took.
+    private static func startLaunch() {
+        guard CpLiveActivityController.enabledHere, state.claimPushToStart() else { return }
+        let seen = CpPushTokenSeen()
+        CpPushLaunch(
+            registerForRemoteNotifications: { await MainActor.run { UIApplication.shared.registerForRemoteNotifications() } },
+            pushToStartTokenNow: { systemPushToStartToken() },
+            pushToStartTokens: { pushToStartTokens() },
+            // The token ActivityKit held at launch: straight to the registrar, no wake.
+            atLaunchToken: { token in
+                CpPhoneLog.liveActivity(seen.first() ? "tokenRegistered" : "tokenChanged", reason: "pushToStart", hasToken: true)
+                await registrar.setPushToStartToken(token)
+            },
+            tokenArrived: { token in
                 // That a token came, never the token.
-                CpPhoneLog.liveActivity(first ? "tokenRegistered" : "tokenChanged", reason: "pushToStart", hasToken: true)
-                first = false
-                await registrar.setPushToStartToken(cpPushTokenHex(token))
+                CpPhoneLog.liveActivity(seen.first() ? "tokenRegistered" : "tokenChanged", reason: "pushToStart", hasToken: true)
+                await registrar.setPushToStartToken(token)
                 await CpLiveWake.run(.pushToStartToken)
+            },
+            now: { Date() },
+            // `try?`: a cancelled wait only means the launch's stream ended; nothing is said then.
+            sleep: { try? await Task.sleep(for: .seconds($0)) },
+            note: { arrival in
+                CpPhoneLog.liveActivity("pushToStartArrival", reason: "pushToStart", code: arrival.rawValue,
+                                        hasToken: arrival != .noneIn60s)
+            }).start()
+    }
+
+    /// ActivityKit's push-to-start token stream, as hex (iOS 17.2+; none before).
+    private static func pushToStartTokens() -> AsyncStream<String> {
+        AsyncStream { continuation in
+            guard #available(iOS 17.2, *) else { return continuation.finish() }
+            let follow = Task {
+                for await token in Activity<CpLiveActivityAttributes>.pushToStartTokenUpdates {
+                    continuation.yield(cpPushTokenHex(token))
+                }
+                continuation.finish()
             }
+            continuation.onTermination = { _ in follow.cancel() }
         }
     }
 
@@ -149,6 +176,9 @@ enum CpPushCenter {
 
     static func didFailToRegister(_ error: Error) {
         logger.error("push: no alert token: \(error.localizedDescription, privacy: .public)")
+        // The registration now runs at every launch: its failure is the brain's concern only in
+        // brain mode (outside it no token is ever sent).
+        guard CpBrainModeCache.runsChargePoint else { return }
         CpPhoneLog.error("pushRegister", error, message: "no alert token")
     }
 
@@ -370,6 +400,15 @@ enum CpPushCenter {
         UIApplication.shared.endBackgroundTask(held.id)
         held.id = .invalid
     }
+}
+
+/// Whether this launch's push-to-start token already came once (its diagnostics word).
+private final class CpPushTokenSeen: @unchecked Sendable {
+    private let lock = NSLock()
+    private var seen = false
+
+    /// True the first time only.
+    func first() -> Bool { lock.withLock { defer { seen = true }; return !seen } }
 }
 
 /// Which activities are observed, and whether collecting has begun, across the center's tasks.
