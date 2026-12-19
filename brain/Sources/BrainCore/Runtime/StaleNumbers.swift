@@ -27,21 +27,27 @@ enum StaleNumbersPolicy {
     /// What a 200 detail reply says about the numbers.
     enum Reply: Equatable, Sendable {
         case numbers
-        /// No `charging_status`, or one with none of kW, kWh and minutes.
+        /// Any 200 reply without kW, kWh or minutes: no `charging_status`, one with none of them, one
+        /// with an `error`/`error_message`, or a body that is not a JSON object. QA-57: a stale
+        /// session answered so for ~1 h 40 min in production; the brain logs each one as "no
+        /// numbers in the reply", and each one counts.
         case empty
-        /// Not a JSON object, or an `error`/`error_message` (a transient failure): never counted.
-        case error
     }
 
     static func classify(_ body: String) -> Reply {
-        // `try?`: a body that is not JSON is a transient failure here, not an empty reply.
-        guard let root = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] else {
-            return .error
-        }
-        if Self.hasError(root) { return .error }
-        if let status = root["charging_status"] as? [String: Any], Self.hasError(status) { return .error }
         guard let charging = cpChargingFrom(body) else { return .empty }
         return charging.powerKw == nil && charging.energyKwh == nil && charging.minutes == nil ? .empty : .numbers
+    }
+
+    /// What an empty reply looked like, for the journal (fixed words, never the body's text).
+    static func emptyShape(_ body: String) -> String {
+        // `try?`: a body that is not JSON is itself the answer here.
+        guard let root = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] else {
+            return "not a JSON object"
+        }
+        let status = root["charging_status"] as? [String: Any]
+        if Self.hasError(root) || status.map(Self.hasError) == true { return "an error in the reply" }
+        return status == nil ? "no charging_status" : "no numbers"
     }
 
     private static func hasError(_ object: [String: Any]) -> Bool {
@@ -111,17 +117,15 @@ struct StaleNumbersWatch: Sendable, Equatable {
     private(set) var spell = false
     /// The surfaces say `StaleNumbersPolicy.unavailableLine`.
     var unavailable = false
-    /// Told once per spell: why it cannot sign in now, and "not signing in again".
-    var heldTold = false
+    /// The last reason told why it cannot sign in now (each new one is told), and whether "not
+    /// signing in again" was told, in this spell.
+    var heldTold: String?
     var unavailableTold = false
 
     /// After a fresh 200 detail reply for `sessionId` at `now`.
     mutating func after(_ reply: StaleNumbersPolicy.Reply, sessionId: Int64, at now: Date) -> Step {
         if self.sessionId != sessionId { self = StaleNumbersWatch(sessionId: sessionId) }
         switch reply {
-        case .error:
-            restartCount()
-            return .none
         case .numbers:
             let wasStale = spell
             self = StaleNumbersWatch(sessionId: sessionId)
@@ -137,8 +141,8 @@ struct StaleNumbersWatch: Sendable, Equatable {
         }
     }
 
-    /// The count starts again (a failed reply, an error body, a new session signed in); what the
-    /// surfaces say is kept until the numbers come back.
+    /// The count starts again (a failed reply, a new session signed in); what the surfaces say is
+    /// kept until the numbers come back.
     mutating func restartCount() {
         emptyInARow = 0
         firstEmptyAt = nil

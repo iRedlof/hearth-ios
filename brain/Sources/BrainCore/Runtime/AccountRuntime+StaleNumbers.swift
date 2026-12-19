@@ -24,12 +24,21 @@ extension AccountRuntime {
             await log.info("Charging numbers: back (\(Self.chargingNumbers(body)))")
         case .stale:
             let count = staleNumbers.emptyInARow
-            journalNumbers("empty", "Charging numbers empty ×\(count)")
-            await log.warning("Charging numbers: \(count) empty replies in a row; the session looks stale")
+            let shape = StaleNumbersPolicy.emptyShape(body)
+            journalNumbers("empty", "Charging numbers empty ×\(count) (\(shape))")
+            await log.warning("Charging numbers: \(count) empty replies in a row (\(shape)); the session looks stale")
             await decideStaleSession()
         case .stillStale:
             await decideStaleSession()
         }
+    }
+
+    /// A detail read that failed says nothing about the numbers: the count starts again, said when
+    /// it had begun (QA-57: no reason the watch does not sign in is silent).
+    func restartChargingNumbersCount(becauseOf why: String) {
+        guard staleNumbers.emptyInARow > 0 else { return staleNumbers.restartCount() }
+        staleNumbers.restartCount()
+        journalNumbers("restarted", "Charging numbers count started again (\(why))")
     }
 
     /// Not charging any more (no run, in line, held, finishing, no session): nothing counted or shown.
@@ -42,7 +51,7 @@ extension AccountRuntime {
     private func decideStaleSession() async {
         // Never inside an act (a confirming re-read): it would borrow the act's sign-in allowance
         // in a DataDome hold. The next read of the loop decides.
-        guard GateAct.current == nil else { return }
+        guard GateAct.current == nil else { return await tellHeld((why: "an owner action is running", short: true)) }
         let now = clock.now()
         if staleSignInSpent(at: now) { return await tellNotAgain() }
         if let held = await staleSignInHeld(at: now) { return await tellHeld(held) }
@@ -74,8 +83,9 @@ extension AccountRuntime {
     private func tellHeld(_ held: (why: String, short: Bool)) async {
         // A short wait keeps the usual line; the next empty reply asks again.
         if !held.short { staleNumbers.unavailable = true }
-        guard !staleNumbers.heldTold else { return }
-        staleNumbers.heldTold = true
+        // Each new reason is told once (QA-57: the first alone hid the later ones).
+        guard staleNumbers.heldTold != held.why else { return }
+        staleNumbers.heldTold = held.why
         journalNumbers("held", "Session stale; not signing in now (\(held.why)); once when allowed")
         await log.warning("Charging numbers: the session looks stale; not signing in now (\(held.why))")
     }

@@ -122,7 +122,7 @@ extension AccountRuntime {
         phone.charging = phone.charging.after(reply, for: sessionId, at: now, pace: pace)
         guard case .ok(let body) = reply else {
             // QA-45: a reply that failed says nothing about the numbers; the empty count starts again.
-            staleNumbers.restartCount()
+            restartChargingNumbersCount(becauseOf: "the detail read failed")
             return nil
         }
         await log.info("Charging detail: \(Self.chargingNumbers(body))")

@@ -104,7 +104,7 @@ import Testing
         #expect(h.stub.count(.login) == logins + 1)
         let lines = await Self.watchLines(h)
         #expect(lines.map(\.outcome) == ["empty", "stale", "signedIn", "back"], "\(lines.map(\.note))")
-        #expect(lines.first?.note == "Charging numbers empty ×4")
+        #expect(lines.first?.note == "Charging numbers empty ×4 (\(emptyObject ? "no charging_status" : "no numbers"))")
         #expect(lines.dropFirst().first?.note == "Session stale: signing in once")
         #expect(lines.last?.note == "Charging numbers back" && lines.last?.kwh == 10.81)
     }
@@ -199,9 +199,10 @@ import Testing
 
     // MARK: - What counts as empty
 
-    /// Each interruption of the empty replies starts the count again: a non-200, an error body, a
-    /// body that is not JSON, a sign-in (here the 401 path's). Were they not, read 4 or 5 would sign in.
-    @Test(arguments: ["500", "errorBody", "notJson", "signIn401"])
+    /// Each interruption of the empty replies starts the count again: a non-200, a sign-in (here the
+    /// 401 path's). Were they not, read 4 or 5 would sign in. (A 200 with an error body or one that
+    /// is not JSON has no numbers either: it counts, QA-57, `BrainStaleNumbersProductionTests`.)
+    @Test(arguments: ["500", "signIn401"])
     func anInterruptionStartsTheCountAgain(_ interruption: String) async throws {
         let detail = Detail()
         let h = try await Self.charging(detail)
@@ -210,8 +211,6 @@ import Testing
         let logins = h.stub.count(.login)
         switch interruption {
         case "500": detail.next(.reply(500, "{}"))
-        case "errorBody": detail.next(.reply(200, #"{"charging_status":{"error_message":"try again later"}}"#))
-        case "notJson": detail.next(.reply(200, "<html>busy</html>"))
         default:
             // The map host refuses the session: the 401 path signs in (and retries the read).
             h.stub.script(.userStatus, [.http(401, body: "{}")])
@@ -231,16 +230,20 @@ import Testing
         #expect(h.stub.count(.login) == logins + extra + 1, "7 min of fresh empty replies: the sign-in")
     }
 
-    @Test func emptyAndErrorRepliesAreToldApart() {
+    /// QA-57: every 200 without numbers is empty, whatever it looks like; its shape is journaled.
+    @Test func anyReplyWithoutNumbersIsEmptyAndItsShapeIsNamed() {
         typealias P = StaleNumbersPolicy
-        #expect(P.classify("{}") == .empty)
-        #expect(P.classify(Self.emptyDetail) == .empty)
         #expect(P.classify(R.detail(kwh: 1)) == .numbers)
         #expect(P.classify(#"{"charging_status":{"session_id":1,"power_kw":0}}"#) == .numbers, "0 kW is a number")
-        #expect(P.classify(#"{"error":"busy"}"#) == .error)
-        #expect(P.classify(#"{"charging_status":{"error":"x"}}"#) == .error)
-        #expect(P.classify("not json") == .error)
-        #expect(P.classify("[]") == .error)
+        let shapes = ["{}": "no charging_status", Self.emptyDetail: "no numbers",
+                      #"{"error":"busy"}"#: "an error in the reply",
+                      #"{"charging_status":{"error":"x"}}"#: "an error in the reply",
+                      #"{"charging_status":{"error_message":null}}"#: "an error in the reply",
+                      "not json": "not a JSON object", "[]": "not a JSON object"]
+        for (body, shape) in shapes {
+            #expect(P.classify(body) == .empty, "\(body)")
+            #expect(P.emptyShape(body) == shape, "\(body)")
+        }
     }
 
     @Test func theHonestLineKeepsTheMoveByAndTheOtherPort() {
