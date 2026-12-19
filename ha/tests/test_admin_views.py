@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.auth.models import User
 from homeassistant.core import HomeAssistant
 
@@ -96,8 +97,13 @@ async def call(client: Any, method: str, path: str, body: Any) -> Any:
 
 @pytest.fixture
 async def both(
-    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
 ) -> AiohttpClientMocker:
+    # Time stands still (`freezer`): an accepted change's refresh, its 1 s debounce and its 3 s
+    # window (QA-72) never poll mid-test on a slow machine, so each route's calls are its own.
     await setup_both(hass, aioclient_mock, [hass_admin_user.id], [hass_admin_user.id])
     return aioclient_mock
 

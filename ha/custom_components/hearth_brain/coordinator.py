@@ -2,8 +2,10 @@
 
 - Every 15 s; every 3 s while any account has Auto on, is the Auto owner or holds a lease still
   ahead, and for 60 s after a command passed through the integration (QA-72, F-90). A failed poll,
-  or a brain before 0.3, steps back to 15 s, then 60 s. The brain's `hearth_brain_lease_changed`
-  event refreshes at once, at most once a second (lease_events.py).
+  or a brain before 0.3, steps back to 15 s, then 60 s (30 s while the last good poll showed an
+  Auto owner). The brain's `hearth_brain_lease_changed` event refreshes at once unless backed
+  off, through the same debouncer as a command's refresh: at most one a second, never alongside
+  the timer's poll (lease_events.py).
 
 - A 0.3 brain answers `GET /v1/brain`: then `GET /v1/accounts` and each account's
   `GET /v1/accounts/{id}/snapshot`. The "Hearth Brain" entities follow the account bound first
@@ -46,8 +48,9 @@ from .const import (
     FAST_UPDATE_INTERVAL,
     FAST_WINDOW,
     ISSUE_WRONG_ROLE,
-    LEASE_EVENT_COOLDOWN,
     LOGGER,
+    OWNER_BACKOFF_UPDATE_INTERVAL,
+    REQUEST_REFRESH_COOLDOWN,
     SNAPSHOT_PATH,
     UPDATE_INTERVAL,
 )
@@ -112,6 +115,10 @@ class HearthBrainCoordinator(DataUpdateCoordinator[BrainData]):
             config_entry=entry,
             name=self.instance.scoped(DOMAIN),
             update_interval=UPDATE_INTERVAL,
+            # One path for every requested refresh, a command's or a lease event's (F-90).
+            request_refresh_debouncer=Debouncer(
+                hass, LOGGER, cooldown=REQUEST_REFRESH_COOLDOWN.total_seconds(), immediate=True
+            ),
         )
         self.client = BrainClient(
             hass, BrainConnection.from_data(entry.data), instance=self.instance
@@ -120,16 +127,10 @@ class HearthBrainCoordinator(DataUpdateCoordinator[BrainData]):
         self._fast_until: datetime | None = None
         # Polls in a row that failed or found a brain before 0.3 (F-90 backoff).
         self._misses = 0
+        # Whether the last good poll showed an Auto owner: the backoff then stops at 30 s.
+        self._owner_seen = False
         # When the IP-hold relay last sent: it keeps the 15 s cadence whatever the interval.
         self._relayed_at: datetime | None = None
-        # The brain's lease event refreshes at once, at most once per cooldown (lease_events.py).
-        self._lease_refresh: Debouncer[Any] = Debouncer(
-            hass,
-            LOGGER,
-            cooldown=LEASE_EVENT_COOLDOWN.total_seconds(),
-            immediate=True,
-            function=self.async_refresh,
-        )
 
     @callback
     def poll_fast_for(self, window: timedelta = FAST_WINDOW) -> None:
@@ -143,23 +144,30 @@ class HearthBrainCoordinator(DataUpdateCoordinator[BrainData]):
 
     @callback
     def lease_changed(self) -> None:
-        """The brain said an account's Auto owner changed: refresh now (debounced, F-90)."""
-        self._lease_refresh.async_schedule_call()
-
-    async def async_shutdown(self) -> None:
-        self._lease_refresh.async_shutdown()
-        await super().async_shutdown()
+        """The brain said an account's Auto owner changed: refresh now, through the one
+        requested-refresh debouncer; while backed off, nothing (the next poll stays planned)."""
+        if self._misses > 0:
+            LOGGER.debug("A lease event while the %s poll is backed off: no extra poll", self.name)
+            return
+        self.config_entry.async_create_task(
+            self.hass, self.async_request_refresh(), f"{DOMAIN} lease event refresh"
+        )
 
     def _choose_interval(self, data: BrainData | None) -> None:
         """After every poll (F-90): a failed one (`data` None) or a brain before 0.3 steps back
-        to 15 s, then 60 s; otherwise 3 s while anything the lease follows is live or a command's
-        window is open, else 15 s."""
+        to 15 s, then 60 s (30 s while the last good poll showed an owner); otherwise 3 s while
+        anything the lease follows is live or a command's window is open, else 15 s."""
         if data is None or data.brain is None:
             self._misses += 1
-            first = self._misses == 1
-            self.update_interval = UPDATE_INTERVAL if first else BACKOFF_UPDATE_INTERVAL
+            if data is not None:
+                self._owner_seen = False  # a brain before 0.3 publishes no owner
+            backoff = OWNER_BACKOFF_UPDATE_INTERVAL if self._owner_seen else BACKOFF_UPDATE_INTERVAL
+            self.update_interval = UPDATE_INTERVAL if self._misses == 1 else backoff
             return
         self._misses = 0
+        self._owner_seen = any(
+            flag_at(account.summary, "status", "autoOwner") is True for account in data.accounts
+        )
         now = dt_util.utcnow()
         window = self._fast_until is not None and now < self._fast_until
         fast = window or _live(data, now)

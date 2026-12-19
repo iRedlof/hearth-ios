@@ -168,3 +168,9 @@ def test_image_never_sets_the_role(image_file: Path) -> None:
 def test_sandbox_may_fire_the_lease_event() -> None:
     """QA-72 (F-90): `hearth_brain_lease_changed` goes through the Supervisor's HA API proxy."""
     assert load(SANDBOX)["homeassistant_api"] is True
+
+
+def test_production_may_not_fire_the_lease_event_yet() -> None:
+    """Pinned: production's config gains `homeassistant_api: true` only in its own promote PR,
+    which updates this test (until then its brain's event is refused and the poll covers it)."""
+    assert "homeassistant_api" not in load(PRODUCTION)

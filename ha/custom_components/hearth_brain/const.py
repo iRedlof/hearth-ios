@@ -72,10 +72,16 @@ FAST_UPDATE_INTERVAL: Final = timedelta(seconds=3)
 FAST_WINDOW: Final = timedelta(seconds=60)
 # A failed poll, or a brain before 0.3, steps back to UPDATE_INTERVAL, then this: never 3 s.
 BACKOFF_UPDATE_INTERVAL: Final = timedelta(seconds=60)
+# ...or this while the last good poll showed an Auto owner, so the owner a restarted brain
+# publishes again reaches HA within it even with no event.
+OWNER_BACKOFF_UPDATE_INTERVAL: Final = timedelta(seconds=30)
 # The brain fires this on each change of an account's Auto owner ({instance, account_id}): that
-# instance refreshes at once, at most once per LEASE_EVENT_COOLDOWN.
+# instance refreshes at once (unless backed off).
 EVENT_LEASE_CHANGED: Final = "hearth_brain_lease_changed"
-LEASE_EVENT_COOLDOWN: Final = timedelta(seconds=1)
+# Every requested refresh (a command's, a lease event's) goes through the coordinator's one
+# debouncer: the first at once, then at most one per REQUEST_REFRESH_COOLDOWN, never alongside
+# the timer's poll.
+REQUEST_REFRESH_COOLDOWN: Final = timedelta(seconds=1)
 
 # M2: one fingerprint per (config entry, account) of the ChargePoint email, keyed by a random HMAC
 # key that never leaves this file (`.storage/hearth_brain.accounts`).

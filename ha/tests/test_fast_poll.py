@@ -1,16 +1,19 @@
 """QA-72 (rulings F-90): the Auto lease reaches HA within 3 s of being set or cleared.
 
 - The brain fires `hearth_brain_lease_changed` ({instance, account_id}) on each change of an
-  account's Auto owner: the instance's coordinator refreshes at once, at most once a second.
+  account's Auto owner: the instance's coordinator refreshes at once through its one requested-
+  refresh debouncer (at most once a second, never alongside the timer's poll), unless backed off.
 - The coordinator polls every 3 s while any account has Auto on, is the Auto owner or holds a
   lease still in the future, and for 60 s after a command passed through the integration (how a
   phone's join starts); every 15 s otherwise.
-- A failed poll, or a brain before 0.3 (its 404), steps back to 15 s, then 60 s: never 3 s.
+- A failed poll, or a brain before 0.3 (its 404), steps back to 15 s, then 60 s (30 s while the
+  last good poll showed an owner): never 3 s.
 - The IP-hold relay's PUT keeps the 15 s cadence whatever the poll interval.
 """
 
 from __future__ import annotations
 
+import asyncio
 import copy
 from datetime import timedelta
 from typing import Any
@@ -28,6 +31,7 @@ from custom_components.hearth_brain.const import (
     DOMAIN,
     EVENT_LEASE_CHANGED,
     FAST_UPDATE_INTERVAL,
+    OWNER_BACKOFF_UPDATE_INTERVAL,
     UPDATE_INTERVAL,
 )
 from custom_components.hearth_brain.coordinator import HearthBrainCoordinator
@@ -40,6 +44,7 @@ from .helpers import (
     SANDBOX_HOST,
     SNAPSHOT_URL,
     AiohttpClientMocker,
+    AiohttpClientMockResponse,
     MockConfigEntry,
     async_fire_time_changed,
     base_of,
@@ -337,10 +342,10 @@ async def test_a_failed_poll_backs_off_to_15s_then_60s_and_a_restarted_brain_is_
     aioclient_mock: AiohttpClientMocker,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """The brain restarts during a run: 15 s after the first failure, 60 s after the next, and
-    3 s once it answers with the run again. Even a command's window never polls a dead brain at
-    3 s."""
-    entry = await set_up(hass, hass_admin_user, aioclient_mock, joined())
+    """The brain restarts during a run with no owner published (Auto on): 15 s after the first
+    failure, 60 s after the next, and 3 s once it answers with the run again. Even a command's
+    window never polls a dead brain at 3 s."""
+    entry = await set_up(hass, hass_admin_user, aioclient_mock, accounts(in_line=True, auto=True))
     coordinator = coordinator_of(entry)
     assert coordinator.update_interval == FAST
     unreachable(aioclient_mock)
@@ -358,6 +363,99 @@ async def test_a_failed_poll_backs_off_to_15s_then_60s_and_a_restarted_brain_is_
     assert polls(aioclient_mock) == 1
     assert coordinator.update_interval == FAST, "answering with the run: 3 s again"
     assert owner(hass, entry) is True
+
+
+async def test_with_an_owner_published_the_backoff_stops_at_30s(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """The last good poll showed an owner: 15 s, then 30 s (not 60), so the owner a restarted
+    brain publishes again reaches HA within 30 s even with no event."""
+    entry = await set_up(hass, hass_admin_user, aioclient_mock, joined())
+    coordinator = coordinator_of(entry)
+    unreachable(aioclient_mock)
+    await advance(hass, freezer, FAST)
+    assert coordinator.update_interval == UPDATE_INTERVAL, "the first failure: 15 s"
+    await advance(hass, freezer, UPDATE_INTERVAL + timedelta(seconds=1))
+    assert polls(aioclient_mock) == 2
+    assert coordinator.update_interval == OWNER_BACKOFF_UPDATE_INTERVAL, "the next: 30 s"
+    unreachable(aioclient_mock)
+    await advance(hass, freezer, timedelta(seconds=28))
+    assert polls(aioclient_mock) == 0
+    answer(aioclient_mock, joined())  # restarted, the owner published again (no event)
+    await advance(hass, freezer, timedelta(seconds=3))
+    assert polls(aioclient_mock) == 1
+    assert owner(hass, entry) is True, "the restored owner within 30 s"
+    assert coordinator.update_interval == FAST
+
+
+async def test_an_event_while_backed_off_polls_nothing(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A failing brain is not polled sooner for an event: the backed-off poll stays as planned."""
+    await set_up(hass, hass_admin_user, aioclient_mock, accounts(in_line=True, auto=True))
+    unreachable(aioclient_mock)
+    await advance(hass, freezer, FAST)
+    assert polls(aioclient_mock) == 1
+    unreachable(aioclient_mock)
+    for _ in range(3):
+        fire(hass, lease_event())
+    await hass.async_block_till_done()
+    assert polls(aioclient_mock) == 0, "no extra poll"
+    await advance(hass, freezer, timedelta(seconds=13))
+    assert polls(aioclient_mock) == 0
+    await advance(hass, freezer, timedelta(seconds=3))
+    assert polls(aioclient_mock) == 1, "only the next normal (15 s) poll"
+
+
+async def test_an_event_during_a_timer_poll_never_overlaps_it(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """One refresh path: an event while the timer's poll is in flight waits for it, then polls
+    once after the cooldown, never alongside it nor straight after it."""
+    await set_up(hass, hass_admin_user, aioclient_mock, accounts())
+    started = asyncio.Event()
+    release = asyncio.Event()
+    in_flight = 0
+    most = 0
+    calls = 0
+
+    async def slow_brain(method: str, url: Any, data: Any) -> Any:
+        nonlocal in_flight, most, calls
+        calls += 1
+        in_flight += 1
+        most = max(most, in_flight)
+        started.set()
+        await release.wait()
+        in_flight -= 1
+        return AiohttpClientMockResponse(method, url, json=brain_info(Instance.PRODUCTION))
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{BASE}/v1/brain", side_effect=slow_brain)  # registered first: it matches
+    mock_multi_brain(aioclient_mock, Instance.PRODUCTION, accounts=accounts(), snapshots=SNAPSHOTS)
+    freezer.tick(UPDATE_INTERVAL + timedelta(seconds=1))
+    async_fire_time_changed(hass)
+    await started.wait()  # the timer's poll is in flight
+    fire(hass, lease_event())
+    for _ in range(50):  # the event and its refresh request run (the poll stays blocked)
+        await asyncio.sleep(0)
+    assert calls == 1, "the event did not start a second poll alongside"
+    release.set()
+    async with asyncio.timeout(10):
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert calls == 1, "nor straight after it"
+    await advance(hass, freezer, timedelta(milliseconds=1100))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert calls == 2, "but once, after the cooldown"
+    assert most == 1
 
 
 async def test_a_brain_before_0_3_is_never_polled_fast(

@@ -7,8 +7,12 @@ nothing else. A join the brain makes on its own (no command through the integrat
 
 - Only the event's `instance` is read, and it must name this entry's instance exactly; the
   account id is not used (the whole instance is refreshed). Anything else is ignored.
-- The refresh is debounced: at most one per second (`LEASE_EVENT_COOLDOWN`), so a flood of
-  events (any HA admin can fire one) costs at most one brain poll a second.
+- The refresh is the coordinator's own requested refresh (`async_request_refresh`): one
+  debouncer for it, commands and events alike, at most one per second
+  (`REQUEST_REFRESH_COOLDOWN`), and never alongside the timer's poll. A flood of events (any HA
+  admin can fire one) costs at most one brain poll a second.
+- While the coordinator is backed off (a failing brain, or one before 0.3), an event polls
+  nothing: the next backed-off poll stays as planned.
 - Missing events cost only latency: the coordinator's poll still sees every change.
 """
 
