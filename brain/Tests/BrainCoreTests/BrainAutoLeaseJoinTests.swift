@@ -91,6 +91,63 @@ import Testing
         #expect(await h.runtime.runRecord == nil, "the join didn't take: no run")
     }
 
+    /// The confirm re-read ends without a reading: a map 401 (a lapse), no live session, or the
+    /// task cancelled. Every way out of the re-read ends the provisional lease: cleared and
+    /// announced within the act, never left standing 30 s with no reading.
+    @Test(arguments: ["401", "noSession", "cancelled"])
+    func aReReadWithNoReadingEndsTheProvisionalOwnerWithinTheAct(_ way: String) async throws {
+        let h = try await Self.idle()
+        defer { h.cleanup() }
+        h.stub.setDefault(.join, .http(200, body: ""))
+        if way == "401" {
+            h.stub.script(.userStatus, [.http(200, body: StubBodies.idle), .http(401, body: "")])
+        } else {
+            h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        }
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        let seen = AtRowEnd()
+        let runtime = h.runtime, clock = h.clock, stub = h.stub, events = h.leaseEvents
+        await h.runtime.setAfterFinishHook { _ in
+            seen.keep(await runtime.summaryParts().status, clock.now(), stub.count(.userStatus), events.owners)
+            if way == "noSession" { // the session lapses, and signing in again fails: no session
+                stub.setDefault(.login, .http(401, body: ""))
+                _ = await runtime.lapse(.map)
+            }
+            if way == "cancelled" { withUnsafeCurrentTask { $0?.cancel() } }
+        }
+        let command = BrainCommand(requestId: UUID(), source: .dashboard, kind: .joinAuto)
+        #expect(try await h.runtime.acceptCommand(command))
+        await Task { await runtime.runCommand(command) }.value
+        let atRowEnd = try #require(seen.seen)
+        #expect(atRowEnd.owners == [true], "provisional at the row's end")
+        let s = await Self.status(h)
+        #expect(!s.autoOwner && s.autoLeaseUntil == nil, "\(way): cleared by the act's end")
+        #expect(await h.runtime.autoLeaseProvisional == false)
+        #expect(h.leaseEvents.owners == [true, false], "\(way): the clear announced: \(h.leaseEvents.owners)")
+    }
+
+    /// A provisional lease that simply runs out (here: 31 s pass before its re-read) is announced
+    /// cleared when it expires, not left to HA's poll.
+    @Test func anExpiredProvisionalOwnerIsAnnouncedCleared() async throws {
+        let h = try await Self.idle()
+        defer { h.cleanup() }
+        h.stub.setDefault(.join, .http(200, body: ""))
+        h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        let expired = AtRowEnd()
+        let runtime = h.runtime, clock = h.clock, stub = h.stub, events = h.leaseEvents
+        await h.runtime.setAfterFinishHook { _ in
+            #expect(events.owners == [true])
+            clock.advance(AutoLeasePolicy.provisional + 1)
+            _ = await eventually { events.owners == [true, false] }
+            expired.keep(await runtime.summaryParts().status, clock.now(), stub.count(.userStatus), events.owners)
+        }
+        _ = try await h.command(.joinAuto)
+        let seen = try #require(expired.seen)
+        #expect(seen.owners == [true, false], "announced at the expiry, before any re-read: \(seen.owners)")
+        #expect(!seen.status.autoOwner)
+        #expect(h.leaseEvents.owners == [true, false], "and once")
+    }
+
     /// A delivery-unknown join (QA-68: `success:false`, an error, HTML, a challenge body on a 2xx)
     /// is not confirmed: no provisional owner. Settled NOT_QUEUED, nothing is ever published.
     @Test(arguments: [#"{"success":false}"#, StubBodies.dataDomeBlock])

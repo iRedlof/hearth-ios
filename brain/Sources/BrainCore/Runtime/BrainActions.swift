@@ -363,7 +363,10 @@ extension AccountRuntime {
             // F-87a: a settling read that failed or could not reach ChargePoint falls back to the
             // deferred read after the row, with its retry, so the view is never left stale.
             if settles, deferReRead, reRead != .read { reReadOwed = true }
-            joinConfirmed = action == .join && verdict == .confirmed
+            // F-90a: a join that ends without a settling read was confirmed by ChargePoint's reply
+            // itself (F-87: neither a challenge nor delivery unknown, which always settle); a
+            // settled join is vouched for by its read instead.
+            joinConfirmed = action == .join && !settles
             switch verdict {
             case .confirmed: return .finished(ActionNotes.done(action, minutes: command.minutes))
             case .refused(let note): return .failed(note)
@@ -568,6 +571,15 @@ extension AccountRuntime {
     /// timeout or network failure, the only one retried.
     @discardableResult
     private func reReadAfterAction() async -> ReReadResult {
+        let result = await reReadOnce()
+        // F-90a: on every way out of the re-read (no session, cancelled, a map 401, or a read), a
+        // provisional lease the read did not replace ends now: cleared and announced, never left
+        // standing with no reading. A usable reading has already renewed it (`renewAutoLease`).
+        await endProvisionalAutoLease()
+        return result
+    }
+
+    private func reReadOnce() async -> ReReadResult {
         guard session.isLive, !Task.isCancelled else { return .failed }
         let readAt = clock.now()
         lastMapReadAt = readAt

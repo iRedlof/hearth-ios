@@ -128,6 +128,8 @@ public actor AccountRuntime {
     /// The lease standing is a joinAuto's provisional one, which no reading bears out yet (F-90a,
     /// `startProvisionalAutoLease`); the next map read replaces it.
     var autoLeaseProvisional = false
+    /// Ends a provisional lease that runs out with no read replacing it (`expireProvisionalAutoLease`).
+    var provisionalExpiry: Task<Void, Never>?
     /// This act's join was confirmed by ChargePoint's reply itself (F-87: a 2xx that is neither a
     /// challenge nor delivery unknown), not settled by a re-read.
     var joinConfirmed = false

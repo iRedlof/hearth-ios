@@ -391,8 +391,7 @@ extension AccountRuntime {
         endedSessionCharger = nil
         await log.info("Run ended: \(why)")
         // F-90a: no run, no owner: the clear is announced now, not after a later re-read.
-        autoLeaseProvisional = false
-        await announceAutoLeaseIfChanged()
+        if autoLeaseProvisional { await endProvisionalAutoLease() } else { await announceAutoLeaseIfChanged() }
     }
 
     /// Saves `change` applied to the engine run in force at its turn in the write order (see

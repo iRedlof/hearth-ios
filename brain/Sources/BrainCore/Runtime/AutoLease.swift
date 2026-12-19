@@ -59,6 +59,12 @@ extension AccountRuntime {
     }
 
     /// Whether the brain would act on this account's offers and holds now, on its latest reading.
+    ///
+    /// F-90a: at a joinAuto's provisional lease that reading is the join's own preflight, taken
+    /// before the join, so it no longer describes the queue. That is safe: the join's preflight
+    /// requires NOT_QUEUED with no session (`cpPermits(.join)`), whose empty stations pass the
+    /// location rule, and the join itself targets only the saved site's chargers (`joinLocation`),
+    /// so the place a confirmed join made is at the saved site. The confirm re-read replaces it.
     func autoWouldAct(at now: Date) async -> Bool {
         await autoWouldActSkip(auto.lastIdentity, at: now) == nil
     }
@@ -91,11 +97,41 @@ extension AccountRuntime {
     func startProvisionalAutoLease(at now: Date) async {
         autoLeaseProvisional = true
         if await autoLeaseMayStand(at: now) {
-            autoLeaseUntil = now + AutoLeasePolicy.provisional
+            let until = now + AutoLeasePolicy.provisional
+            autoLeaseUntil = until
+            watchProvisionalExpiry(until)
         } else {
             autoLeaseProvisional = false
             autoLeaseUntil = nil
         }
+        await announceAutoLeaseIfChanged()
+    }
+
+    /// When the provisional lease runs out with nothing replacing it (a confirm re-read still in
+    /// flight past its 30 s, say), its clear is announced then, not left to HA's poll.
+    private func watchProvisionalExpiry(_ until: Date) {
+        provisionalExpiry?.cancel()
+        let clock = self.clock
+        provisionalExpiry = Task { [weak self] in
+            // Cancelled: a read or the act's end replaced the lease first; nothing to do.
+            guard (try? await clock.sleep(until: until)) != nil, !Task.isCancelled else { return }
+            await self?.expireProvisionalAutoLease(until)
+        }
+    }
+
+    /// The provisional lease that ran to `until` is still the one standing: it ends.
+    func expireProvisionalAutoLease(_ until: Date) async {
+        guard autoLeaseProvisional, autoLeaseUntil == until else { return }
+        await endProvisionalAutoLease()
+    }
+
+    /// Ends a provisional lease (F-90a), if one stands: cleared, and the clear announced.
+    func endProvisionalAutoLease() async {
+        provisionalExpiry?.cancel()
+        provisionalExpiry = nil
+        guard autoLeaseProvisional else { return }
+        autoLeaseProvisional = false
+        autoLeaseUntil = nil
         await announceAutoLeaseIfChanged()
     }
 
@@ -122,7 +158,11 @@ extension AccountRuntime {
     /// (`advanceRun`), where a restored run is first borne out (N3), and after a joinAuto arms its
     /// run (`leaseAfterArming`). Then any change of the owner is announced.
     func renewAutoLease(at now: Date) async {
-        autoLeaseProvisional = false // a read replaces a provisional lease (F-90a)
+        if autoLeaseProvisional { // a read replaces a provisional lease (F-90a)
+            autoLeaseProvisional = false
+            provisionalExpiry?.cancel()
+            provisionalExpiry = nil
+        }
         if await autoLeaseMayStand(at: now) {
             autoLeaseUntil = autoLeaseCandidate
         } else {
@@ -153,6 +193,8 @@ extension AccountRuntime {
         autoLeaseUntil = nil
         autoLeaseCandidate = nil
         autoLeaseProvisional = false
+        provisionalExpiry?.cancel()
+        provisionalExpiry = nil
     }
 
     /// The owner and the lease as published (F-83a I1, I2): the owner only while a lease may stand
