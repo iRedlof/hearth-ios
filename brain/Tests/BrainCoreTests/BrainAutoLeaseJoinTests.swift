@@ -213,6 +213,7 @@ import Testing
         #expect(row.outcome == "failed", "\(row.note)")
         #expect(!(await Self.owned(h)))
         #expect(h.leaseEvents.owners.isEmpty)
+        #expect(await h.runtime.joinConfirmed == false, "a refusal is never a confirmed join")
     }
 
     // MARK: - QA-68: the settles path

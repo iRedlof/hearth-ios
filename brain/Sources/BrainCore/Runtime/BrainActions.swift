@@ -363,10 +363,10 @@ extension AccountRuntime {
             // F-87a: a settling read that failed or could not reach ChargePoint falls back to the
             // deferred read after the row, with its retry, so the view is never left stale.
             if settles, deferReRead, reRead != .read { reReadOwed = true }
-            // F-90a: a join that ends without a settling read was confirmed by ChargePoint's reply
-            // itself (F-87: neither a challenge nor delivery unknown, which always settle); a
-            // settled join is vouched for by its read instead.
-            joinConfirmed = action == .join && !settles
+            // F-90a: ChargePoint's reply itself confirmed the join (F-87: a 2xx that is neither a
+            // challenge nor delivery unknown), with no settling read; a settled join is vouched for
+            // by its read instead, and a refusal or a non-2xx unknown is no join at all.
+            joinConfirmed = action == .join && verdict == .confirmed && !settles
             switch verdict {
             case .confirmed: return .finished(ActionNotes.done(action, minutes: command.minutes))
             case .refused(let note): return .failed(note)
