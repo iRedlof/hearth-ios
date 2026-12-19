@@ -77,11 +77,13 @@ public func cpApplyReadingOverlays(_ drawn: CpSnapshot, reading: CpStoredReading
         display.statusDescription = failure.presentation.statusDescription
     }
     if providerActionable != nil, reading?.provider.charging == nil,
-       case .inLine(_, let phase, _, let offer?, _) = reading?.provider.waitlist,
+       case .inLine(_, let phase, _, let offer?, _) = reading?.provider.waitlist, cpElapsingStates.contains(phase),
        offer.untilMs > 0, Double(offer.untilMs) <= now.timeIntervalSince1970 * 1_000 {
         // Android's elapsed card (`cpBeaconView`, unavailableTime): the body clears, and the way on
-        // is ChargePoint's app or leaving the line. Its Auto pill does not look at the clock.
-        display.deadline = nil; display.goTo = nil; display.keys = cpElapsedKeys
+        // is ChargePoint's app or leaving the line. Its Auto pill does not look at the clock. Only
+        // the timed states (QA-65, F-86a): an overdue card keeps its move body.
+        display.deadline = nil; display.goTo = nil
+        display.keys = CP_ASKING_STATES.contains(phase) ? cpAskingElapsedKeys : cpElapsedKeys
         display.bigAnswer = "—"; display.unit = ""
         display.railNotes = []; display.sub = cpTimeElapsedLine
         // The rail keeps ChargePoint's state word over the dash ("You're up / — / Time elapsed").
@@ -94,8 +96,18 @@ public func cpApplyReadingOverlays(_ drawn: CpSnapshot, reading: CpStoredReading
     return display
 }
 
+/// The timed states whose body clears once their time passes (QA-65, F-86a): Android's `timedQueue`
+/// (ACCEPT_PENDING, held, PASS), plus the fault / plug-out prompts with a deadline, whose Keep
+/// charging / I'm done the rules refuse past it. PENDING_PLUG_OUT and OVER_STAYED keep their move
+/// body ("Past move-by" with "Overdue" / "Complete", F-86b).
+let cpElapsingStates: Set<String> = CP_HELD.union(["ACCEPT_PENDING", "PASS"]).union(CP_ASKING_STATES)
+
 /// The rail's line once an offer's, hold's or snooze's deadline has passed (Android).
 let cpTimeElapsedLine = "Time elapsed"
 
 /// The keys of an offer, a hold or a snooze whose deadline has passed (Android `cpBeaconView`).
 public let cpElapsedKeys = [CpKey(command: "open", label: cpOpenAppKeyLabel), CpKey(command: "leave", label: "Leave")]
+
+/// A fault / plug-out prompt past its time (F-86c): ChargePoint's app only. Its own answers are
+/// refused past the deadline, and nothing shows ChargePoint takes a leave in those phases.
+public let cpAskingElapsedKeys = [CpKey(command: "open", label: cpOpenAppKeyLabel)]
