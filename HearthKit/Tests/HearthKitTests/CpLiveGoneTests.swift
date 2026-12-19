@@ -124,24 +124,45 @@ final class CpLiveGoneTests: XCTestCase {
         CpLiveListed(id: id, state: state, phase: .charging, lastUpdateAt: at ?? t0)
     }
 
-    func testACardEndedByOurOwnSyncRecordsOnlyItsEndedNote() async {
-        // Our sync ended it; `trackActivities` runs after that sync and sees it ended and tracked,
-        // but its observer is live: the sweep leaves it to the observer, which records "ended".
+    /// Our sync ends a card (`.immediate`, F-68); `trackActivities` runs right after that sync and
+    /// sees it gone and tracked, but its observer is live: the sweep leaves it to the observer.
+    /// ActivityKit then reports `states`; each transition is one note (F-79), never "atLaunch".
+    private func ownSyncEnd(_ states: [CpLiveObservedState], listedAs listedState: CpLiveObservedState) async
+        -> (sweepNotes: [CpLiveGoneNote], records: [Bool], drops: Int, later: CpLiveGoneSweep) {
         let sweep = cpLiveGoneSweep(CpLiveGoneLedger(), registrarTracked: ["card"], observed: ["card"],
-                                    listed: [listed("card", .ended)], now: t0.addingTimeInterval(30))
-        XCTAssertEqual(sweep.notes, [])
-        XCTAssertEqual(sweep.drops, [])
+                                    listed: [listed("card", listedState)], now: t0.addingTimeInterval(30))
         let ledger = LedgerBox(sweep.ledger)
-        let (records, drops) = await follow([.ended], claim: { dismissed in
+        let (records, drops) = await follow(states, claim: { dismissed in
             ledger.claim("card", dismissed ? .dismissed : .ended)
         })
-        XCTAssertEqual(records.map(\.dismissed), [false], "exactly one note, the observer's \"ended\"")
-        XCTAssertEqual(drops, 1)
-        // A sweep after the observer recorded it says nothing more.
-        let after = cpLiveGoneSweep(ledger.value, registrarTracked: ["card"], observed: [],
-                                    listed: [listed("card", .ended)], now: t0.addingTimeInterval(60))
-        XCTAssertEqual(after.notes, [])
-        XCTAssertEqual(after.drops, ["card"], "its token still leaves")
+        // A sweep after the observer recorded it and let go says nothing more.
+        let later = cpLiveGoneSweep(ledger.value, registrarTracked: ["card"], observed: [],
+                                    listed: [listed("card", listedState)], now: t0.addingTimeInterval(60))
+        return (sweep.notes, records.map(\.dismissed), drops, later)
+    }
+
+    func testOurOwnEndedThenDismissedIsTwoNotesAndNoAtLaunch() async {
+        let end = await ownSyncEnd([.ended, .dismissed], listedAs: .dismissed)
+        XCTAssertEqual(end.sweepNotes, [], "no \"atLaunch\" while the observer follows it")
+        XCTAssertEqual(end.records, [false, true], "\"ended\", then \"dismissed\"")
+        XCTAssertEqual(end.drops, 1)
+        XCTAssertEqual(end.later.notes, [])
+        XCTAssertEqual(end.later.drops, ["card"], "its token still leaves")
+    }
+
+    func testOurOwnDismissedAloneIsOneNoteAndNoAtLaunch() async {
+        let end = await ownSyncEnd([.dismissed], listedAs: .dismissed)
+        XCTAssertEqual(end.sweepNotes, [])
+        XCTAssertEqual(end.records, [true], "\"dismissed\" only")
+        XCTAssertEqual(end.drops, 1)
+        XCTAssertEqual(end.later.notes, [])
+    }
+
+    func testOurOwnEndedAloneIsOneNoteAndNoAtLaunch() async {
+        let end = await ownSyncEnd([.ended], listedAs: .ended)
+        XCTAssertEqual(end.sweepNotes, [])
+        XCTAssertEqual(end.records, [false])
+        XCTAssertEqual(end.later.notes, [])
     }
 
     func testAColdLaunchRecordsAPersistedCardOnceThenNever() throws {

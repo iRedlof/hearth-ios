@@ -157,11 +157,13 @@ enum CpPushCenter {
     /// outlives the process) and that no observer follows is recorded once first (QA-58).
     static func trackActivities() async {
         guard state.begun else { return }
-        let listed = Activity<CpLiveActivityAttributes>.activities.map(listed)
         let tracked = await registrar.trackedActivities
-        let observed = state.observedIds
         let sweep = CpLiveGoneStore.update { ledger in
-            let sweep = cpLiveGoneSweep(ledger, registrarTracked: tracked, observed: observed, listed: listed, now: Date())
+            // Read under the ledger's lock, which the observer's claim and forget take too: a card
+            // its observer just released is seen as it is now, never re-added or mislabelled.
+            let listed = Activity<CpLiveActivityAttributes>.activities.map(listed)
+            let sweep = cpLiveGoneSweep(ledger, registrarTracked: tracked, observed: state.observedIds,
+                                        listed: listed, now: Date())
             return (sweep.ledger, sweep)
         }
         for note in sweep.notes {
