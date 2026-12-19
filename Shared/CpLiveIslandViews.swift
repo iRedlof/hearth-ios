@@ -33,6 +33,12 @@ enum CpLiveIsland {
     static let barHeight: CGFloat = 3
     /// The island keys' corner: flatter than the island's own, so they read as keys, not pills.
     static let keyRadius: CGFloat = 8
+    /// The island keys' height and label: fixed, as every island word is, so a timed stage with
+    /// keys fits ActivityKit's 160 pt at any text size (QA-63) and its labels never shrink small.
+    static let keyHeight: CGFloat = 30
+    static let keyFont = Font.system(size: 15, weight: .semibold)
+    /// The bottom region's spacing between the time bar, the line and the keys.
+    static let bottomSpacing: CGFloat = 4
 }
 
 /// The share of the offer, hold or snooze still left at `now`, over the ring's usual window
@@ -103,6 +109,10 @@ struct CpLiveCompactTrailing: View {
                 Text(kwh) + Text("\u{2009}kWh").font(.system(size: Self.unitSize, weight: .bold))
             } else if let hero = content.hero {
                 Text(hero)
+            } else if let glyph = cpLiveCompactGlyph(content) {
+                // Never the bare mark (QA-62): what it is waiting for.
+                Image(systemName: glyph == .charging ? "bolt.fill" : "hourglass")
+                    .accessibilityLabel(glyph == .charging ? "Charging, reading pending" : "In line")
             }
         }
         .font(.system(size: 15, weight: .semibold)).monospacedDigit()
@@ -170,7 +180,7 @@ struct CpLiveExpandedLeading: View {
             Group {
                 if content.isTimed, let deadline = content.deadline {
                     CpLiveClock(deadline: deadline, drawnFor: drawnFor)
-                } else if let hero = content.hero {
+                } else if let hero = cpLiveHero(content) {
                     Text(hero)
                 }
             }
@@ -207,7 +217,8 @@ struct CpLiveExpandedTrailing: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.trailing, CpLiveIsland.cornerInset).padding(.top, CpLiveIsland.stampDrop)
     }
-    static let valueSize: CGFloat = 22
+    /// One step under the clock (30), so the region stays within the island's 160 pt (QA-63).
+    static let valueSize: CGFloat = 20
 }
 
 /// Expanded bottom: the time bar while a clock runs, then one line (what the clock is for, by
@@ -217,22 +228,26 @@ struct CpLiveExpandedBottom: View {
     var drawnFor: Date? = nil
 
     var body: some View {
-        VStack(spacing: 7) {
+        VStack(spacing: CpLiveIsland.bottomSpacing) {
             if content.isTimed, let deadline = content.deadline {
                 CpLiveTimeBar(deadline: deadline, drawnFor: drawnFor)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                // The lead (what the clock is for, the snooze note) keeps its width first; the aside
-                // beside it shrinks and truncates before the lead loses a word.
-                Text(content.islandLead).font(.system(size: 13, weight: .semibold)).foregroundStyle(CpLiveIsland.ink)
-                    .lineLimit(1).minimumScaleFactor(CpLiveIsland.lineShrink).layoutPriority(1)
-                Spacer(minLength: 4)
-                Text(content.islandAside).font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(CpLiveIsland.soft).lineLimit(1).minimumScaleFactor(CpLiveIsland.lineShrink)
+            // The step's "Tap again" caption takes this line's place (QA-61, QA-63).
+            if cpLiveIslandShowsLead(content) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    // The lead (what the clock is for, the snooze note) keeps its width first; the aside
+                    // beside it shrinks and truncates before the lead loses a word.
+                    Text(cpLiveIslandLeadLine(content)).font(.system(size: 13, weight: .semibold)).foregroundStyle(CpLiveIsland.ink)
+                        .lineLimit(1).minimumScaleFactor(CpLiveIsland.lineShrink).layoutPriority(1)
+                    Spacer(minLength: 4)
+                    Text(content.islandAside).font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(CpLiveIsland.soft).lineLimit(1).minimumScaleFactor(CpLiveIsland.lineShrink)
+                }
             }
-            // The other port's line (brain 0.3.9), under the lead as on the Lock Screen; left out
-            // under a time bar and keys, where the 160 pt island would clip the keys.
-            if cpLiveIslandShowsPortNote(content), let note = content.portNote { CpLiveIslandPortNote(note: note) }
+            // The detail line (the other port, the brain's "numbers unavailable", "Reading
+            // pending"), under the lead as on the Lock Screen; left out under a time bar and keys,
+            // where the 160 pt island would clip the keys.
+            if cpLiveIslandShowsDetail(content), let note = cpLiveDetailNote(content) { CpLiveIslandPortNote(note: note) }
             if !content.keys.isEmpty { CpLiveKeyRow(content: content, style: .island) }
         }
         .frame(maxWidth: .infinity)
@@ -279,11 +294,11 @@ struct CpLiveIslandKey: View {
 
     var body: some View {
         Text(title)
-            .font(HearthFont.groupLabel.font.weight(.semibold))
+            .font(CpLiveIsland.keyFont)
             .foregroundStyle(main ? CpLiveIsland.orangeInk : CpLiveIsland.ink)
             .lineLimit(1).minimumScaleFactor(PanelMetrics.keyLabelShrink)
             .padding(.horizontal, PanelMetrics.keyHorizontalPadding)
-            .frame(maxWidth: .infinity).frame(height: PanelMetrics.keyHeight)
+            .frame(maxWidth: .infinity).frame(height: CpLiveIsland.keyHeight)
             .background(main ? CpLiveIsland.orange : CpLiveIsland.raised,
                         in: RoundedRectangle(cornerRadius: CpLiveIsland.keyRadius, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: CpLiveIsland.keyRadius, style: .continuous))

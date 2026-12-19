@@ -10,6 +10,8 @@ struct CpPortNoteLine: View {
     let look: BeaconLook
     /// Lines before it shrinks; the Live Activity and the offer card keep it to one.
     var lines = 1
+    /// A smaller size for the line, so a fit test can measure it whole (`ViewThatFits`).
+    var shrink: CGFloat = 1
 
     private var accent: Color { Color(argb: note.slowed ? look.heat : look.secure) }
     private var ink: Color { note.slowed ? accent : Color(argb: look.ink).opacity(PanelMetrics.secondaryOpacity) }
@@ -17,11 +19,11 @@ struct CpPortNoteLine: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Image(systemName: "bolt.fill")
-                .font(HearthFont.caption.font(scale: look.textScale).weight(.bold))
+                .font(HearthFont.caption.font(scale: look.textScale * shrink).weight(.bold))
                 .foregroundStyle(accent)
                 .accessibilityHidden(true)
             Text(note.text)
-                .font(HearthFont.footnote.font(scale: look.textScale).weight(.semibold))
+                .font(HearthFont.footnote.font(scale: look.textScale * shrink).weight(.semibold))
                 .foregroundStyle(ink)
                 .lineLimit(lines)
                 .minimumScaleFactor(0.85)
