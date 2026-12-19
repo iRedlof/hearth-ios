@@ -13,6 +13,7 @@ public struct CpBeaconView: View {
     /// Nil in the app, where the view is drawn as it is shown.
     private let drawnFor: Date?
     @Environment(\.cardStyle) private var cardStyle
+    @Environment(\.dynamicTypeSize) private var dynamicType
     public init(_ snap: CpSnapshot, drawnFor: Date? = nil) { self.snap = snap; self.drawnFor = drawnFor }
 
     /// The Card style paints the body; the rail keeps ChargePoint's orange and its own ink.
@@ -36,15 +37,21 @@ public struct CpBeaconView: View {
     /// The rail. The account footer gives way first, then the extra detail lines, when the text is
     /// large or the widget short (Android fits its rail footer the same way).
     private var left: some View {
-        ViewThatFits(in: .vertical) {
-            if snap.accountName != nil {
-                leftColumn(showsDetail: true, compactHero: false, showsAccount: true)
-                leftColumn(showsDetail: true, compactHero: true, showsAccount: true)
+        // The rail's text width, once: its lines are fitted to it in code (QA-65), never cut.
+        GeometryReader { proxy in
+            let lines = CpRailLines(snap: snap, width: proxy.size.width - 2 * PanelMetrics.railHorizontalPadding,
+                                    textScale: textScale, dynamicType: dynamicType)
+            ViewThatFits(in: .vertical) {
+                if snap.accountName != nil {
+                    leftColumn(showsDetail: true, compactHero: false, showsAccount: true, lines: lines)
+                    leftColumn(showsDetail: true, compactHero: true, showsAccount: true, lines: lines)
+                }
+                leftColumn(showsDetail: true, compactHero: false, showsAccount: false, lines: lines)
+                leftColumn(showsDetail: true, compactHero: true, showsAccount: false, lines: lines)
+                leftColumn(showsDetail: false, compactHero: false, showsAccount: false, lines: lines)
+                leftColumn(showsDetail: false, compactHero: true, showsAccount: false, lines: lines)
             }
-            leftColumn(showsDetail: true, compactHero: false, showsAccount: false)
-            leftColumn(showsDetail: true, compactHero: true, showsAccount: false)
-            leftColumn(showsDetail: false, compactHero: false, showsAccount: false)
-            leftColumn(showsDetail: false, compactHero: true, showsAccount: false)
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(BeaconRailBackground(fillARGB: snap.tone.fillARGB, fade: PanelMetrics.railFade))
@@ -76,7 +83,7 @@ public struct CpBeaconView: View {
         return compactHero ? Self.compactWordFit.wordSize : Self.wordFit.wordSize
     }
 
-    private func leftColumn(showsDetail: Bool, compactHero: Bool, showsAccount: Bool) -> some View {
+    private func leftColumn(showsDetail: Bool, compactHero: Bool, showsAccount: Bool, lines: CpRailLines) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: PanelMetrics.railGlyphGap) {
                 Image("CpLogo").renderingMode(.template).resizable().scaledToFit()
@@ -86,7 +93,7 @@ public struct CpBeaconView: View {
             }
             // Every state reads from the top, under the logo; the account is pinned at the foot.
             Spacer().frame(height: PanelMetrics.railGlyphGap * 2)
-            answer(showsDetail: showsDetail, compactHero: compactHero, showsAccount: showsAccount)
+            answer(showsDetail: showsDetail, compactHero: compactHero, showsAccount: showsAccount, lines: lines)
             Spacer(minLength: PanelMetrics.railGlyphGap)
             if showsAccount, let name = snap.accountName {
                 accountFooter(name).padding(.top, PanelMetrics.railDetailGap)
@@ -109,7 +116,7 @@ public struct CpBeaconView: View {
     }
 
     /// The rail's answer and the lines under it.
-    @ViewBuilder private func answer(showsDetail: Bool, compactHero: Bool, showsAccount: Bool) -> some View {
+    @ViewBuilder private func answer(showsDetail: Bool, compactHero: Bool, showsAccount: Bool, lines: CpRailLines) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let word = snap.railHeadline { headline(word, compactHero: compactHero) }
             if let deadline = snap.deadline {
@@ -135,10 +142,13 @@ public struct CpBeaconView: View {
                         detail(snap.sub, lines: 2).accessibilityLabel(snap.statusDescription ?? snap.sub)
                     }
                 }
-                if let status = snap.statusLine { names(status) }
+                if let status = snap.statusLine { names(lines.status(status)) }
                 // While a command runs its state takes the place of these lines.
                 if showsDetail && !snap.working {
-                    ForEach(contextLines, id: \.self) { detail($0, lines: 1) }
+                    ForEach(contextLines, id: \.self) { line in
+                        let fitted = lines.detail(line)
+                        detail(fitted.text, lines: fitted.lines)
+                    }
                 }
             } else {
                 if snap.railHeadline == nil {
@@ -263,8 +273,15 @@ public struct CpBeaconView: View {
 
     /// The body. It always shows the header and the keys; the floor list shortens to what fits.
     private var right: some View {
-        ViewThatFits(in: .vertical) {
-            ForEach(Self.floorRowChoices, id: \.self) { rows in rightColumn(floorRows: rows) }
+        // The body's text width, once: its detail line's lines and its keys' labels are fitted to it
+        // in code (QA-65), never cut.
+        GeometryReader { proxy in
+            let fit = CpBodyFit(snap: snap, width: proxy.size.width - 2 * PanelMetrics.bodyHorizontalPadding,
+                                textScale: textScale, dynamicType: dynamicType, look: look)
+            ViewThatFits(in: .vertical) {
+                ForEach(Self.floorRowChoices, id: \.self) { rows in rightColumn(floorRows: rows, fit: fit) }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -274,7 +291,7 @@ public struct CpBeaconView: View {
     /// The least room kept between the header, the detail and the keys.
     private static let detailGap: CGFloat = 2
 
-    private func rightColumn(floorRows: Int) -> some View {
+    private func rightColumn(floorRows: Int, fit: CpBodyFit) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // The account sits at the foot of the rail now (Android's place for it).
             BeaconPanelHeader(title: snap.site, kind: Self.kind, checked: panelCheckedTime(snap.checkedAt),
@@ -282,14 +299,14 @@ public struct CpBeaconView: View {
                 .freshness(inFlight: snap.working, shown: snap.showsFreshness,
                            checkFailed: snap.stale && snap.setupSentence == nil)
             // A container even when there is no detail (an elapsed offer), so the keys stay at the foot.
-            VStack(alignment: .leading, spacing: 0) { detail(floorRows: floorRows) }
+            VStack(alignment: .leading, spacing: 0) { detail(floorRows: floorRows, fit: fit) }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: snap.setupSentence == nil ? .leading : .topLeading)
                 .padding(.vertical, Self.detailGap)
             if snap.keys.isEmpty {
                 if snap.offersJoinWithAuto { HStack(spacing: PanelMetrics.keySpacing) { actionButton; joinAutoKey } }
                 else if snap.showOpen { HStack(spacing: PanelMetrics.keySpacing) { actionButton; openKey } }
                 else { actionButton }
-            } else { keyRow }
+            } else { keyRow(fit) }
         }
         .padding(.horizontal, PanelMetrics.bodyHorizontalPadding)
         .padding(.top, PanelMetrics.bodyTopPadding).padding(.bottom, PanelMetrics.bodyBottomPadding)
@@ -320,7 +337,7 @@ public struct CpBeaconView: View {
 
     /// The middle detail: "Go to <charger>" when offered/held, else per-level floor stats when idle,
     /// else the aggregate plugs-free line (ports Android's CpRight.GoTo / Floors).
-    @ViewBuilder private func detail(floorRows: Int) -> some View {
+    @ViewBuilder private func detail(floorRows: Int, fit: CpBodyFit) -> some View {
         if let sentence = snap.setupSentence {
             Text(sentence).font(HearthFont.callout.font(scale: textScale)).foregroundStyle(surfaceInk)
                 .lineLimit(3).fixedSize(horizontal: false, vertical: true)
@@ -330,11 +347,11 @@ public struct CpBeaconView: View {
                 // The level is the body's hero: as large as the room above the keys allows, with
                 // even gaps around it.
                 ViewThatFits(in: .vertical) {
-                    ForEach(Self.levelSizes, id: \.self) { size in levelStack(level: level, charger: goTo, size: size) }
+                    ForEach(Self.levelSizes, id: \.self) { size in levelStack(level: level, charger: goTo, size: size, fit: fit) }
                     // With the other port's line (brain 0.3.9): the level beside the charger, the line under them.
                     if let note = snap.portNote {
                         ForEach(Self.levelRowSizes, id: \.self) { size in
-                            levelRow(level: level, charger: goTo, size: size, note: note)
+                            levelRow(level: level, charger: goTo, size: size, note: note, fit: fit)
                         }
                     }
                     HStack(spacing: 8) {
@@ -357,6 +374,16 @@ public struct CpBeaconView: View {
                     }
                 }
             }
+        } else if snap.goToLabelIsStatus, cpElapsedBodyTitles.contains(snap.goToLabel) {
+            // An offer, hold or snooze whose time ran out (F-86, `cpApplyElapsedBody`): what ran out,
+            // in the status style, and what to do, instead of an empty body.
+            VStack(alignment: .leading, spacing: 2) {
+                Text(snap.goToLabel).font(HearthFont.cardHeading.font(scale: textScale).weight(.heavy))
+                    .foregroundStyle(Color(argb: look.heat)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Text(cpElapsedBodyLine).font(HearthFont.callout.font(scale: textScale))
+                    .foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            }
         } else if !snap.stats.isEmpty {
             if let note = snap.portNote {
                 // The session's line (live kW, move-by, a slowdown) under the stats; the stats give
@@ -365,11 +392,12 @@ public struct CpBeaconView: View {
                     ForEach([3, 2, 1], id: \.self) { rows in
                         VStack(alignment: .leading, spacing: 4) {
                             statRows(Array(snap.stats.suffix(rows)))
-                            CpPortNoteLine(note: note, look: look, lines: 2).padding(.top, 2)
+                            CpPortNoteLine(note: note, look: look, lines: max(2, fit.note.lines), shrink: fit.note.shrink)
+                                .fixedSize(horizontal: false, vertical: true).padding(.top, 2)
                         }
                     }
                     // Last resort (the largest text, a short widget): the line alone, on one line.
-                    CpPortNoteLine(note: note, look: look, lines: 1)
+                    fit.noteLine(note)
                 }
             } else {
                 // Charging: the right panel carries Est. distance / Time elapsed / Charger rows (Android parity).
@@ -400,7 +428,7 @@ public struct CpBeaconView: View {
     /// The level's sizes beside the charger, over the other port's line.
     private static let levelRowSizes: [CGFloat] = [32, 28, 24, 20]
 
-    private func levelRow(level: String, charger: String, size: CGFloat, note: CpPortNote) -> some View {
+    private func levelRow(level: String, charger: String, size: CGFloat, note: CpPortNote, fit: CpBodyFit) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             goToLabel(snap.goToLabel)
             Spacer(minLength: 0)
@@ -411,7 +439,7 @@ public struct CpBeaconView: View {
                     .foregroundStyle(surfaceInk).lineLimit(1).minimumScaleFactor(0.85)
             }
             Spacer(minLength: 0)
-            CpPortNoteLine(note: note, look: look)
+            fit.noteLine(note)
         }
     }
 
@@ -420,7 +448,7 @@ public struct CpBeaconView: View {
     /// A charger name without a level, as the body's hero.
     private static let chargerSizes: [CGFloat] = [34, 30, 26, 22]
 
-    private func levelStack(level: String, charger: String, size: CGFloat) -> some View {
+    private func levelStack(level: String, charger: String, size: CGFloat, fit: CpBodyFit) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             goToLabel(snap.goToLabel)
             Spacer(minLength: 0)
@@ -430,7 +458,7 @@ public struct CpBeaconView: View {
             Text(cpChargerShort(charger)).font(HearthFont.callout.font(scale: textScale).weight(.bold))
                 .foregroundStyle(surfaceInk).lineLimit(1).minimumScaleFactor(0.85)
             // What the other port means for this charger's speed (brain 0.3.9).
-            if let note = snap.portNote { CpPortNoteLine(note: note, look: look).padding(.top, 1) }
+            if let note = snap.portNote { fit.noteLine(note).padding(.top, 1) }
         }
     }
 
@@ -487,16 +515,82 @@ public struct CpBeaconView: View {
     /// While a command runs only Open app takes a tap: the pressed key shows its state at full
     /// strength ("Accepting…"), the others dim (Android `cpKeyTappable`). A failed check leaves
     /// every key live; the runtime refuses a tap on a card that has changed.
-    private var keyRow: some View {
+    private func keyRow(_ fit: CpBodyFit) -> some View {
         HStack(spacing: PanelMetrics.keySpacing) {
             ForEach(snap.keys, id: \.command) { key in
                 let route = cpKeyRoute(key.command, in: snap, origin: hasKeyOrigin ? keyOrigin : "")
                 routed(route) {
-                    keyLabel(key.label).opacity(route == .off && !key.label.hasSuffix("…") ? PanelMetrics.keyPendingOpacity : 1)
+                    // Android's short form when the whole label doesn't fit ("Keep on"), never "…".
+                    keyLabel(fit.keyLabel(key, of: snap.keys.count))
+                        .opacity(route == .off && !key.label.hasSuffix("…") ? PanelMetrics.keyPendingOpacity : 1)
                 }
             }
         }
     }
 
     private func keyLabel(_ text: String) -> some View { toneKey(text) }
+}
+
+/// The rail's lines fitted to its width once per layout (QA-65, F-86): each the first of its
+/// whole forms that fits (`cpRailLineForms`), else its leading whole words; never "…". Measured
+/// at the smallest size each line may draw at, as the rail draws it.
+struct CpRailLines {
+    let width: CGFloat
+    private let measurer: PanelTextMeasurer
+
+    init(snap: CpSnapshot, width: CGFloat, textScale: CGFloat, dynamicType: DynamicTypeSize) {
+        self.width = width
+        measurer = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
+    }
+
+    /// A bold status line (`names`), which may shrink to `promptMessageShrink`.
+    func status(_ line: String) -> String {
+        cpRailLineFit(line) { measurer.width($0, token: .footnote, weight: .bold, scale: PanelMetrics.promptMessageShrink) <= width }
+    }
+
+    /// A detail line (`BeaconRailDetailLine`): one line, which may shrink to `railDetailShrink`;
+    /// else whole on two; else its leading whole words.
+    func detail(_ line: String) -> (text: String, lines: Int) {
+        let width = width
+        let measure = { (form: String) in measurer.width(form, token: .footnote, weight: .regular, scale: PanelMetrics.railDetailShrink) }
+        return cpRailLineLayout(line, fitsOne: { measure($0) <= width }, fitsTwo: { measure($0) <= 2 * width * 0.85 })
+    }
+}
+
+/// The body's text measured once per layout (QA-65): its detail line's lines (`cpBodyNoteLayout`)
+/// and each key's label (`cpKeyLabel`), at the sizes they draw at.
+struct CpBodyFit {
+    let width: CGFloat
+    let note: (lines: Int, shrink: CGFloat)
+    private let measurer: PanelTextMeasurer
+    private let look: BeaconLook
+
+    init(snap: CpSnapshot, width: CGFloat, textScale: CGFloat, dynamicType: DynamicTypeSize, look: BeaconLook) {
+        self.width = width
+        self.look = look
+        measurer = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
+        if let portNote = snap.portNote {
+            let text = measurer.width(portNote.text, token: .footnote, weight: .semibold)
+            let icon = HearthFont.caption.pointSize(scale: textScale) + 4
+            let layout = cpBodyNoteLayout(textWidth: Double(text), iconWidth: Double(icon), width: Double(width))
+            note = (layout.lines, CGFloat(layout.shrink))
+        } else {
+            note = (1, 1)
+        }
+    }
+
+    /// The detail line, whole: on its measured lines and size.
+    func noteLine(_ portNote: CpPortNote) -> some View {
+        CpPortNoteLine(note: portNote, look: look, lines: note.lines, shrink: note.shrink)
+            .fixedSize(horizontal: false, vertical: note.lines > 1)
+    }
+
+    /// A key's label in a row of `count`: whole if it fits its share at the least it may shrink to.
+    func keyLabel(_ key: CpKey, of count: Int) -> String {
+        let share = (width - PanelMetrics.keySpacing * CGFloat(max(0, count - 1))) / CGFloat(max(1, count))
+            - 2 * PanelMetrics.keyHorizontalPadding
+        return cpKeyLabel(command: key.command, label: key.label) {
+            measurer.width($0, token: .groupLabel, weight: PanelMetrics.keyLabelWeight, scale: PanelMetrics.keyLabelShrink) <= share
+        }
+    }
 }

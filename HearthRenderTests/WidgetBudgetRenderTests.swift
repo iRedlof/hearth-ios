@@ -15,6 +15,9 @@ final class WidgetBudgetRenderTests: XCTestCase {
     /// limit sits above that noise; the candidate fan-out this guards against cost ~100 MB.
     private static func peakDeltaLimitMB(_ id: String) -> Double {
         if id.hasPrefix("cp-live") { return 15 }
+        // The ChargePoint medium widget: on main and with QA-65 alike 6.4–16.1 MB run to run
+        // (2026-12-19, five runs each, same fixtures); the fan-out this guards against cost ~100 MB.
+        if id.hasPrefix("chargepoint") { return 20 }
         return id.hasPrefix("activity") ? 7 : 10
     }
 
@@ -33,6 +36,9 @@ final class WidgetBudgetRenderTests: XCTestCase {
         ("cp-live-lock-tap-again", "live"), ("cp-live-lock-tap-again", "live-xxxl"),
         // Its heaviest layout: charging with the three-line "Charging numbers unavailable" line.
         ("cp-live-lock-charging-unavailable", "live-xxxl"),
+        // The ChargePoint medium widget, its rail lines fitted in code (QA-65): a failed Accept
+        // (the longest rail) and an elapsed offer.
+        ("chargepoint-failed_accept", "medium"), ("chargepoint-expired", "medium"),
     ]
 
     override func setUp() {
