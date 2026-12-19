@@ -83,8 +83,10 @@ final class CpAndroidParityTests: XCTestCase {
     /// - the elapsed treatment (body "—", "Time elapsed", no clock, Open app + Leave) is for the
     ///   timed states only: ACCEPT_PENDING, held, PASS, and the fault / plug-out prompts with a
     ///   deadline, whose Keep charging / I'm done the rules refuse once `deadlineMs <= now`;
-    /// - OVER_STAYED and PENDING_PLUG_OUT keep the move body past their time: the REAL "Move by
-    ///   <time>", the phase word ("Overdue" / "Complete") and no countdown clock.
+    /// - F-86b (no capture says what `untilMs` means for the move states): OVER_STAYED reads
+    ///   "Overdue / Now / Past move-by" before and after `untilMs`, never a time; PENDING_PLUG_OUT
+    ///   reads its "By <untilMs>" before it, and after it keeps the move body (charger) with
+    ///   "Past move-by", no time and no clock.
     private static let elapsing: Set = ["ACCEPT_PENDING", "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN", "PASS",
                                         "CHARGING_FAULT", "DIB_PLUG_OUT"]
     private static let moving: Set = ["PENDING_PLUG_OUT", "OVER_STAYED"]
@@ -105,22 +107,33 @@ final class CpAndroidParityTests: XCTestCase {
                 let past = untilFromNow <= 0 // `untilMs == now` is past: the rules refuse at it too
                 let label = "\(phase) \(untilFromNow > 0 ? "before" : untilFromNow == 0 ? "at" : "after") its time"
                 let display = drawn(state, providerActionable: true)
-                if !past {
+                if phase == "OVER_STAYED" {
+                    // Before and after `untilMs` alike: no switch at it, no time shown.
+                    XCTAssertEqual(display.railHeadline, "Overdue", label)
+                    XCTAssertEqual(display.clockText, "Now", label)
+                    XCTAssertEqual(display.sub, "Past move-by", label)
+                    XCTAssertEqual(display.bigAnswer, "Move your car", label)
+                    XCTAssertEqual(display.keys.map(\.command), ["open"], label)
+                    XCTAssertFalse(display.sub.contains(cpClockString(until)), label)
+                } else if !past {
                     XCTAssertEqual(display.deadline, until, label)
                     XCTAssertNotEqual(display.sub, cpTimeElapsedLine, label)
                     XCTAssertNotEqual(display.bigAnswer, "—", label)
+                    if phase == "PENDING_PLUG_OUT" { XCTAssertTrue(display.sub.hasSuffix(cpClockString(until)), label) }
                 } else if Self.elapsing.contains(phase) {
                     XCTAssertEqual(display.bigAnswer, "—", label)
                     XCTAssertEqual(display.sub, cpTimeElapsedLine, label)
                     XCTAssertNil(display.deadline, "no clock: \(label)")
                     XCTAssertEqual(display.keys, cpElapsedKeys, label)
                 } else {
-                    XCTAssertEqual(display.sub, "Move by \(cpClockString(until))", label)
-                    XCTAssertEqual(display.railHeadline, phase == "OVER_STAYED" ? "Overdue" : "Complete", label)
-                    XCTAssertEqual(display.bigAnswer, phase == "OVER_STAYED" ? "Move your car" : "Done charging", label)
-                    XCTAssertEqual(display.unit, "to move", label)
-                    XCTAssertNil(display.deadline, "no countdown clock: \(label)")
-                    XCTAssertNotEqual(display.clockText, "0:00", label)
+                    // PENDING_PLUG_OUT past `untilMs`: the move body, no time, no clock.
+                    XCTAssertEqual(display.sub, "Past move-by", label)
+                    XCTAssertEqual(display.railHeadline, "Complete", label)
+                    XCTAssertEqual(display.bigAnswer, "Done charging", label)
+                    XCTAssertEqual(display.goTo, "SEA41-29 P3", "the charger stays: \(label)")
+                    XCTAssertNil(display.deadline, "no clock: \(label)")
+                    XCTAssertNil(display.clockText, label)
+                    XCTAssertFalse(display.sub.contains(cpClockString(until)), label)
                     XCTAssertEqual(display.keys.map(\.command), ["open"], label)
                 }
                 // Never a key the rules will refuse once the time is past.
@@ -142,10 +155,30 @@ final class CpAndroidParityTests: XCTestCase {
                 XCTAssertEqual(display.keys, cpElapsedKeys, phase)
             }
             if Self.moving.contains(phase) {
-                XCTAssertEqual(display.sub, "Move by \(cpClockString(now.addingTimeInterval(-60)))", phase)
+                XCTAssertEqual(display.sub, "Past move-by", phase)
                 XCTAssertEqual(display.railHeadline, phase == "OVER_STAYED" ? "Overdue" : "Complete", phase)
             } else {
                 XCTAssertEqual(display.sub, "Time elapsed · Refresh to check", phase)
+            }
+        }
+    }
+
+    /// A fault or plug-out question with a charging SESSION open, past its time: the session's own
+    /// key (Stop, or Open app) stays. Leave needs no session (`cpPermits`), so it would be refused.
+    func testAFaultWithASessionPastItsTimeKeepsTheSessionsKeys() {
+        for canStop in [true, false] {
+            for phase in ["CHARGING_FAULT", "DIB_PLUG_OUT"] {
+                let charging = CpCharging(sessionId: 7, powerKw: 0, energyKwh: 3, minutes: 30, canStop: canStop,
+                                          miles: nil, seconds: 1800, vehicle: nil, charger: "SEA41-29 P3")
+                let base = offerState(phase, untilFromNow: -60)
+                let state = CpState(signedOut: false, account: base.account, location: base.location, now: nil,
+                                    waitlist: base.waitlist, charging: charging, autoOn: false, snoozesLeft: 1)
+                for actionable in [true, nil] as [Bool?] {
+                    let display = drawn(state, providerActionable: actionable)
+                    let label = "\(phase) session canStop=\(canStop) actionable=\(String(describing: actionable))"
+                    XCTAssertEqual(display.keys.map(\.command), [canStop ? "stop" : "open"], label)
+                    XCTAssertFalse(display.keys.contains { $0.command == "leave" }, label)
+                }
             }
         }
     }

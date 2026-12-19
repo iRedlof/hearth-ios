@@ -47,9 +47,11 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
             sub = worded ? "By \(cpClockString(deadline))" : "Plug in by \(cpClockString(deadline))"
         }
         if status == "PASS" { sub = worded ? "Back at \(cpClockString(deadline))" : "Back in line at \(cpClockString(deadline))" }
-        // Past its time a move state says its REAL move-by time (F-86a), never "Time elapsed".
+        // A move state past `untilMs` (F-86b): no capture says `untilMs` is its move-by time, so
+        // no time is shown, only "Past move-by" (never "Time elapsed").
         if CP_MOVE_STATES.contains(status) {
-            sub = worded && !expired ? "By \(cpClockString(deadline))" : "Move by \(cpClockString(deadline))"
+            sub = expired ? cpPastMoveByLine
+                : worded ? "By \(cpClockString(deadline))" : "Move by \(cpClockString(deadline))"
         }
     } else if configured && (status == "ACCEPT_PENDING" || CP_HELD.contains(status)) {
         sub = "Deadline unknown"
@@ -75,7 +77,8 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
     if worded && status == "PASS" { notes = [ans.sub] }
     // Overstayed: the move-by time has passed, so no clock runs under "Overdue".
     let overdue = worded && status == "OVER_STAYED"
-    if overdue && !expired { sub = cpPastMoveByLine }
+    // OVER_STAYED reads "Overdue / Now / Past move-by" before and after `untilMs` alike (F-86b).
+    if overdue { sub = cpPastMoveByLine }
     let stats = needsSignIn ? [] : state.charging.map(cpChargingStats) ?? []
     let unknownOffer = configured && status == "ACCEPT_PENDING" && deadline == nil
     var keys = cpManualKeys(state)
@@ -85,7 +88,8 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
     if configured && status == "ACCEPT_PENDING" && expired { keys = cpElapsedKeys }
     // Past its time a fault / plug-out prompt can't be answered here: the rules refuse Keep
     // charging / I'm done once `deadlineMs <= now` (F-86a), so it never offers them.
-    if configured && CP_ASKING_STATES.contains(status) && expired { keys = cpElapsedKeys }
+    // With a charging session open its own key (Stop, or Open app) stays: Leave needs no session.
+    if configured && CP_ASKING_STATES.contains(status) && expired && !charging { keys = cpElapsedKeys }
     // While Auto runs, Accept takes the offer now rather than at Auto's time (Android "Accept now").
     if configured && !charging && state.autoOn {
         keys = keys.map { $0.command == "accept" ? CpKey(command: "accept", label: "Accept now") : $0 }

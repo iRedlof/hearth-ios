@@ -98,7 +98,7 @@ public func cpApplyReadingOverlays(_ drawn: CpSnapshot, reading: CpStoredReading
 /// The timed states whose body clears once their time passes (QA-65, F-86a): Android's `timedQueue`
 /// (ACCEPT_PENDING, held, PASS), plus the fault / plug-out prompts with a deadline, whose Keep
 /// charging / I'm done the rules refuse past it. PENDING_PLUG_OUT and OVER_STAYED keep their move
-/// body ("Move by <time>", "Overdue" / "Complete").
+/// body ("Past move-by" with "Overdue" / "Complete", F-86b).
 let cpElapsingStates: Set<String> = CP_HELD.union(["ACCEPT_PENDING", "PASS"]).union(CP_ASKING_STATES)
 
 /// The rail's line once an offer's, hold's or snooze's deadline has passed (Android).
