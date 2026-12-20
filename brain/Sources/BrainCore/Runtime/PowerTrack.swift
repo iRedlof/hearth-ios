@@ -58,6 +58,9 @@ struct SessionPower: Sendable, Equatable {
             let seconds = stamp > 1e11 ? stamp / 1000 : stamp
             return PowerSample(at: Date(timeIntervalSince1970: seconds), kw: power)
         }
+        // A sample stamped after the read (ChargePoint's clock ahead of ours) is left out: it would
+        // stand last in the series and could hold a stop after the power came back (#279 re-review).
+        samples.removeAll { $0.at > readAt }
         if let kw { samples.append(PowerSample(at: readAt, kw: kw)) }
         let ms = number(status["session_time"]) ?? number(status["charging_time"])
         return SessionPower(kw: kw, samples: samples, elapsed: ms.map { $0 / 1000 },
@@ -256,9 +259,10 @@ struct PowerTrack: Sendable, Equatable {
 
     var moveByAlertAt: Date? { moveBy.map { $0 - PowerRules.moveByLead } }
 
-    /// Slowed and still at most `PowerRules.slowTo`: the card's slowed line.
+    /// Slowed and still at most `PowerRules.slowTo`, but drawing: the card's slowed line. 0 kW is
+    /// never slowed (F-66 ruling): a stop reads "Charging · 0 kW" until it is not drawing.
     var showsSlowed: Bool {
-        guard slowed != nil, let kw else { return false }
+        guard slowed != nil, let kw, PowerRules.tenths(kw) > 0 else { return false }
         return kw <= PowerRules.slowTo
     }
 }

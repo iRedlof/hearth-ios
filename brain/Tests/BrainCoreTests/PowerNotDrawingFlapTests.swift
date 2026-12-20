@@ -4,7 +4,8 @@ import Testing
 @testable import BrainCore
 
 /// F-66's pushes (QA-76, #279 review): "Not drawing power" is one visible state. Entering it and
-/// leaving it are each ONE priority-10 Live Activity update and ONE widget push. A car topping up
+/// leaving it are each ONE priority-10 Live Activity update and ONE widget push (after a real
+/// slowdown, the stop's end of "slowed" is one more: 0 kW is never slowed). A car topping up
 /// for a few minutes while it holds the charger never flaps it: it is left only after the read's
 /// own power has been above 0 for `PowerRules.drawingAgainFor`.
 ///
@@ -52,9 +53,10 @@ import Testing
 
     /// Charging on Auto with a phone that has a Live Activity and a widget; the session's power
     /// follows `power`. Pushes are taken every minute.
-    static func charging(_ power: @escaping @Sendable (Double) -> Double) async throws
+    static func charging(_ power: @escaping @Sendable (Double) -> Double,
+                         directorySync: OwnerOnlyFile.DirectorySync? = nil) async throws
         -> (RuntimeHarness, Session) {
-        let h = try await RuntimeHarness.auto()
+        let h = try await RuntimeHarness.auto(directorySync: directorySync)
         try await h.setUpPushes([Self.device])
         await AvoidSharedTests.readShared(h, shared: [])
         h.stub.setDefault(.snoozeDetail, .http(200, body: AvoidSharedTests.detail(left: 1)))
@@ -119,14 +121,16 @@ import Testing
 
     // MARK: - The pins
 
-    @Test func aStopAfterASlowdownIsOneUpdateAndOneWidgetPushEachWay() async throws {
+    /// After a real slowdown, a stop is first "Charging · 0 kW" (0 kW is never slowed, F-66 ruling
+    /// M4: the slowdown's end is one visible change), then "Not drawing power" at 5 min: two.
+    @Test func aStopAfterASlowdownIsTwoUpdatesThenOneBack() async throws {
         let (h, session) = try await Self.charging(Self.slowedStopResume)
         defer { h.cleanup() }
         var taken = 0
         let sent = await Self.run(h, session, until: 80, taken: &taken)
         Self.report("slowedStopResume", sent, [("stop", 30, 60), ("resume", 60, 81)])
-        #expect(Self.count(sent, "la10", from: 30, to: 60) == 1, "\(sent)")
-        #expect(Self.count(sent, "widget", from: 30, to: 60) == 1, "\(sent)")
+        #expect(Self.count(sent, "la10", from: 30, to: 60) == 2, "\(sent)")
+        #expect(Self.count(sent, "widget", from: 30, to: 60) == 2, "\(sent)")
         #expect(Self.count(sent, "la10", from: 60, to: 81) == 1, "\(sent)")
         #expect(Self.count(sent, "widget", from: 60, to: 81) == 1, "\(sent)")
         #expect(h.logs.lines.filter { $0.contains("Not drawing power: 0 kW since") }.count == 1)
@@ -151,11 +155,30 @@ import Testing
         var taken = 0
         let sent = await Self.run(h, session, until: 210, taken: &taken)
         Self.report("topUps", sent, [("stopAndTopUps", 30, 211)])
-        #expect(Self.count(sent, "la10", from: 30, to: 211) == 1, "only the stop: \(sent)")
-        #expect(Self.count(sent, "widget", from: 30, to: 211) == 1, "only the stop: \(sent)")
+        // The stop after the slowdown (its end, then not drawing): never a top-up.
+        #expect(Self.count(sent, "la10", from: 30, to: 211) == 2, "only the stop: \(sent)")
+        #expect(Self.count(sent, "widget", from: 30, to: 211) == 2, "only the stop: \(sent)")
         #expect(!h.logs.lines.contains { $0.contains("Drawing power again") }, "a top-up is not drawing again")
         let view = try #require(await h.runtime.phoneView(at: h.clock.now()))
         #expect(view.display.portNote?.text.hasPrefix("Not drawing power") == true)
+    }
+
+    /// M4: after a real slowdown a stop reads "Charging · 0 kW", never "Charging slowed to 0 kW".
+    @Test func aStopAfterASlowdownIsNeverSlowedToZero() async throws {
+        let (h, session) = try await Self.charging(Self.slowedStopResume)
+        defer { h.cleanup() }
+        var taken = 0
+        _ = await Self.run(h, session, until: 29, taken: &taken)
+        let slowed = try #require(await h.runtime.phoneView(at: h.clock.now()))
+        #expect(slowed.display.portNote?.text.hasPrefix("Charging slowed to 3.3 kW") == true)
+        _ = await Self.run(h, session, until: 33, taken: &taken)
+        let stopped = try #require(await h.runtime.phoneView(at: h.clock.now()))
+        #expect(stopped.display.portNote?.text.hasPrefix("Charging · 0 kW · move") == true,
+                "\(String(describing: stopped.display.portNote))")
+        #expect(stopped.chargingPower?.slowed == false && stopped.display.portNote?.slowed == false)
+        _ = await Self.run(h, session, until: 37, taken: &taken)
+        let notDrawing = try #require(await h.runtime.phoneView(at: h.clock.now()))
+        #expect(notDrawing.display.portNote?.text.hasPrefix("Not drawing power") == true)
     }
 
     @Test func aRestartMidWindowRebuildsItFromTheSeries() async throws {

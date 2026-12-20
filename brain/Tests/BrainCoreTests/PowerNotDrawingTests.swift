@@ -58,6 +58,20 @@ import Testing
                 "no power in the reply: unchanged")
     }
 
+    /// M3: a sample stamped after the read (ChargePoint's clock ahead of ours) is left out, so a
+    /// future 0 kW can never hold the state after the power came back.
+    @Test func samplesStampedAfterTheReadAreLeftOut() {
+        let readAt = t0 + 900
+        let body = #"{"charging_status":{"session_id":1,"power_kw":6.6,"update_data":["#
+            + #"{"timestamp":\#(Int64((t0 + 100).timeIntervalSince1970 * 1000)),"power_kw":0},"#
+            + #"{"timestamp":\#(Int64((readAt + 3600).timeIntervalSince1970 * 1000)),"power_kw":0}]}}"#
+        let power = SessionPower.from(body, readAt: readAt)
+        #expect(power.samples == [PowerSample(at: t0 + 100, kw: 0), PowerSample(at: readAt, kw: 6.6)])
+        // Without the future sample, 5 min of drawing ends the stop.
+        let samples = power.samples + [PowerSample(at: readAt + 300, kw: 6.6)]
+        #expect(PowerRules.notDrawingSince(samples, kw: 6.6, energyKwh: 4.5, at: readAt + 300, was: t0 + 100) == nil)
+    }
+
     @Test func zeroKilowattsIsNeverASlowdown() {
         let stop = Self.samples([(0, 6.6), (60, 6.6), (120, 0), (180, 0), (240, 0), (300, 0), (360, 0)])
         #expect(PowerRules.slowdown(stop, start: t0) == nil, "a stop is not drawing, never slowed")

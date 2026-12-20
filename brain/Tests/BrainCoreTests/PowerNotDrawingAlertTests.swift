@@ -77,6 +77,72 @@ import Testing
         #expect(await Self.alerts(h).count == 1, "the session's one alert, for its second stop")
     }
 
+    /// Re-review: power back at 47 min, before the alert's 50 min, while the state still holds
+    /// (its 5 min way back): no alert. Repro of the alert sent at 17:52 with "Drawing power again"
+    /// at 17:54:30.
+    @Test func powerBackBeforeItIsDueNeverAlertsInsideTheWayBack() async throws {
+        let (h, session) = try await F.charging { m in m < 30 ? 6.6 : m < 47 ? 0 : 6.6 }
+        defer { h.cleanup() }
+        var taken = 0
+        _ = await F.run(h, session, until: 70, taken: &taken)
+        #expect(await Self.alerts(h).isEmpty, "\(h.logs.lines.filter { $0.contains("drawing") || $0.contains("Drawing") })")
+        #expect(!h.logs.lines.contains { $0.contains("Charging alert: \(Self.title)") })
+        #expect(h.logs.lines.filter { $0.contains("Drawing power again") }.count == 1)
+        #expect(await h.runtime.power.notDrawingTold == false, "never spent: a later stop may still alert")
+    }
+
+    /// M5: the session ends while not drawing: the state goes with it, and nothing is told.
+    @Test func theSessionEndingWhileNotDrawingClearsItWithNoAlert() async throws {
+        let (h, session) = try await F.charging(F.stopResume)
+        defer { h.cleanup() }
+        var taken = 0
+        _ = await F.run(h, session, until: 40, taken: &taken)
+        #expect(await h.runtime.power.notDrawingSince != nil)
+        h.stub.setDefault(.userStatus, .http(200, body: StubBodies.idle))
+        _ = await F.run(h, session, until: 70, taken: &taken)
+        let power = await h.runtime.power
+        #expect(power.notDrawingSince == nil && power.sessionId == nil)
+        #expect(await Self.alerts(h).isEmpty)
+    }
+
+    /// M2: told only once power.json says so. A save that fails sends nothing (a restart would
+    /// send it again); once a save succeeds it is sent, once.
+    @Test func itIsSentOnlyOnceItsTellingIsSaved() async throws {
+        let failing = HeldFlag()
+        failing.on = false
+        let (h, session) = try await F.charging(F.stopResume, directorySync: { _ in failing.on ? EIO : 0 })
+        defer { h.cleanup() }
+        var taken = 0
+        _ = await F.run(h, session, until: 45, taken: &taken)
+        failing.on = true
+        _ = await F.run(h, session, until: 56, taken: &taken)
+        #expect(await Self.alerts(h).isEmpty, "due at ~50 min, but power.json could not be saved")
+        failing.on = false
+        _ = await F.run(h, session, until: 60, taken: &taken)
+        #expect(await Self.alerts(h).count == 1)
+        _ = await F.run(h, session, until: 65, taken: &taken)
+        #expect(await Self.alerts(h).count == 1)
+    }
+
+    /// M2 for the move-by alert too: unsaved, it waits; saved, it goes once.
+    @Test func theMoveByAlertIsSentOnlyOnceSavedToo() async throws {
+        let failing = HeldFlag()
+        failing.on = false
+        let h = try await PowerTrackTests.charging(shared: [], directorySync: { _ in failing.on ? EIO : 0 })
+        defer { h.cleanup() }
+        h.stub.setDefault(.chargingDetail, .http(200, body: PowerTrackTests.chargingDetail(
+            now: h.clock.now(), elapsed: 600, kw: 6.6, points: PowerTrackTests.series(dropAt: 4000, until: 540))))
+        await h.runFor(31)
+        let moveBy = try #require(await h.runtime.phoneView(at: h.clock.now())?.chargingPower?.moveBy)
+        failing.on = true
+        h.clock.set(moveBy - 15 * 60 - 1)
+        await h.runFor(120)
+        #expect(!h.logs.lines.contains { $0.contains("Charging alert: Move your car by") }, "not saved: not told")
+        failing.on = false
+        await h.runFor(400)
+        #expect(h.logs.lines.filter { $0.contains("Charging alert: Move your car by") }.count == 1)
+    }
+
     @Test func aSecondStopAfterTheAlertNeverAlertsAgain() async throws {
         // A stop at 30 (alert ~50), power back at 60, a second stop at 80 held to 130.
         let (h, session) = try await F.charging { m in m < 30 ? 6.6 : m < 60 ? 0 : m < 80 ? 6.6 : 0 }
@@ -122,3 +188,4 @@ import Testing
         #expect(before.isEmpty && afterRestart.count == 1)
     }
 }
+

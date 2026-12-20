@@ -61,10 +61,12 @@ extension AccountRuntime {
     /// F-66, at every read (the same detail may come again): the session not drawing power, said
     /// once when it starts and once when it draws again (`PowerRules.drawingAgainFor`).
     private func noteNotDrawing(at readAt: Date) async {
+        let was = power.notDrawingSince
         let since = PowerRules.notDrawingSince(power.samples, kw: power.kw, energyKwh: power.energyKwh, at: readAt,
-                                               was: power.notDrawingSince)
-        defer { power.notDrawingSince = since }
-        switch (power.notDrawingSince, since) {
+                                               was: was)
+        // Saved before the log's suspension, so nothing reads the old state meanwhile.
+        power.notDrawingSince = since
+        switch (was, since) {
         case (nil, let since?):
             await log.info("Not drawing power: 0 kW since \(since.formatted(JournalTime.style))")
         case (_?, nil):
@@ -112,7 +114,11 @@ extension AccountRuntime {
         let now = clock.now()
         guard now >= at, now < moveBy else { return }
         power.moveByTold = true
-        await keepPowerIfChanged()
+        // Told only once power.json says so (#279 re-review): unsaved, it waits for the next step.
+        guard await keepPowerIfChanged() else {
+            power.moveByTold = false
+            return
+        }
         let content = cpMoveByAlert(by: ActionAlerts.clockTime(moveBy, in: config.timeZone), charger: sessionCharger)
         await log.info("Charging alert: \(content.title)")
         guard cpAlertAllowed(.doneCharging, prefs: settings.alerts.cpPrefs) else { return }
@@ -124,11 +130,18 @@ extension AccountRuntime {
     /// came back (the state ended first) or the session ended. Kept as told before it is told, so a
     /// restart never tells it twice. The phase stays Charging.
     func alertNotDrawingIfDue() async {
-        guard let since = power.notDrawingSince, let at = power.notDrawingAlertAt,
-              phone.evidence?.reading.observation.provider.charging?.sessionId == power.sessionId,
+        guard let sessionId = power.sessionId, let since = power.notDrawingSince, let at = power.notDrawingAlertAt,
+              phone.evidence?.reading.observation.provider.charging?.sessionId == sessionId,
               clock.now() >= at else { return }
+        // The state holds 5 min after power returns (its way back): never told while the last read
+        // drew power. Not spent either, so a stop that follows may still tell it (#279 re-review).
+        guard power.kw.map({ PowerRules.tenths($0) == 0 }) ?? true else { return }
         power.notDrawingTold = true
-        await keepPowerIfChanged()
+        // Told only once power.json says so: a restart never tells it twice. Unsaved, it waits.
+        guard await keepPowerIfChanged() else {
+            power.notDrawingTold = false
+            return
+        }
         let content = cpNotDrawingAlert(since: ActionAlerts.clockTime(since, in: config.timeZone), charger: sessionCharger)
         await log.info("Charging alert: \(content.title)")
         guard cpAlertAllowed(.doneCharging, prefs: settings.alerts.cpPrefs) else { return }
@@ -145,12 +158,16 @@ extension AccountRuntime {
         await keepPowerIfChanged()
     }
 
-    /// Saves what a restart must keep of the session (power.json) when it changed.
-    func keepPowerIfChanged() async {
+    /// Saves what a restart must keep of the session (power.json) when it changed. Whether
+    /// power.json now holds it.
+    @discardableResult
+    func keepPowerIfChanged() async -> Bool {
         let kept = power.kept
-        guard kept != powerKeptOnDisk else { return }
+        guard kept != powerKeptOnDisk else { return true }
         // Marked saved only once it is: a failed write is tried again at the next change.
-        if await savePower() { powerKeptOnDisk = kept }
+        guard await savePower() else { return false }
+        powerKeptOnDisk = kept
+        return true
     }
 
     private var sessionCharger: String {
