@@ -194,9 +194,11 @@ struct CpTrackerBadgeColours: Equatable {
     }
 }
 
-/// Five icon nodes on a thick track: done nodes filled and muted, the current one orange, filled
-/// and larger with its side-state badge, future ones outlined and dim; the track fills up to the
-/// current node. With no current milestone (not started, F-98) every node is outlined.
+/// Five icon nodes on a thick track: done nodes filled in the run colour (F-102: a milestone keeps
+/// its colour once it happens), the current one the run colour too (red when overdue), filled and
+/// larger with its side-state badge, future ones outlined and dim; the track fills up to the
+/// current node. With no current milestone (not started, F-98) every node is outlined. The fills
+/// come from `CpTrackerPalette`; monochrome draws its own.
 struct CpCardTracker: View {
     let state: CpTrackerState
     let fit: CpTrackerFit
@@ -206,17 +208,18 @@ struct CpCardTracker: View {
     var monochrome = false
 
     private var ink: Color { Color(argb: look.ink) }
-    /// Overdue's red, as approved: a status colour the same on every card style (as the run's
-    /// orange is), never a dark-background fill.
-    static let overdueARGB: UInt32 = 0xFFFF5A4E
-    private var red: Color { Color(argb: Self.overdueARGB) }
+    /// Overdue's red (`CpTrackerPalette`), for the badge's colours.
+    static let overdueARGB: UInt32 = CpTrackerPalette.overdueARGB
     private var amber: Color { Color(argb: look.heat) }
-    /// A milestone passed: the ink, muted; one ahead: the chip's faint fill.
-    private var doneFill: Color { ink.opacity(look.light ? 0.38 : 0.42) }
+    /// A milestone ahead: the chip's faint fill.
     private var aheadFill: Color { Color(argb: look.chipFaint) }
     private var accent: Color { Color(argb: accentARGB) }
     private var count: Int { CpTrackerMilestone.allCases.count }
-    private var currentFill: Color { monochrome ? .primary : state.marker == .overdue ? red : accent }
+    /// A done or current node's fill: the run colour, the current Done node red when overdue.
+    private func fill(_ milestone: CpTrackerMilestone) -> Color {
+        Color(argb: CpTrackerPalette.fillARGB(milestone, in: state, accentARGB: accentARGB) ?? accentARGB)
+    }
+    private var glyphOnFill: Color { Color(argb: CpTrackerPalette.filledGlyphARGB) }
     /// The current milestone's index; -1 when the run hasn't started (every node ahead).
     private var currentIndex: Int { state.current?.rawValue ?? -1 }
 
@@ -249,17 +252,17 @@ struct CpCardTracker: View {
     @ViewBuilder private func node(_ milestone: CpTrackerMilestone) -> some View {
         if milestone.rawValue == currentIndex {
             ZStack {
-                Circle().fill(currentFill)
+                Circle().fill(monochrome ? Color.primary : fill(milestone))
                 Image(systemName: milestone.symbol).font(Self.glyph(fit.current))
-                    .foregroundStyle(monochrome ? AnyShapeStyle(.background) : AnyShapeStyle(Color.white))
+                    .foregroundStyle(monochrome ? AnyShapeStyle(.background) : AnyShapeStyle(glyphOnFill))
             }
             .frame(width: fit.current, height: fit.current)
             .overlay { badge(milestone) }
         } else if milestone.rawValue < currentIndex {
             ZStack {
-                Circle().fill(monochrome ? Color.primary.opacity(0.75) : doneFill)
+                Circle().fill(monochrome ? Color.primary.opacity(0.75) : fill(milestone))
                 Image(systemName: milestone.symbol).font(Self.glyph(fit.node))
-                    .foregroundStyle(monochrome ? AnyShapeStyle(.background) : AnyShapeStyle(Color.white))
+                    .foregroundStyle(monochrome ? AnyShapeStyle(.background) : AnyShapeStyle(glyphOnFill))
             }
             .frame(width: fit.node, height: fit.node)
         } else {
