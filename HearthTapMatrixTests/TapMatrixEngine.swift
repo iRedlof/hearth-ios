@@ -336,7 +336,10 @@ final class TapMatrix {
             unlock()
             return record(gid: gid, row: "*", target: "locate", pass: false, detail: "no Live Activity cell on the Lock Screen")
         }
-        let card = CGRect(x: cell.minX, y: cell.minY, width: cell.width, height: 160)
+        allowLiveActivities()
+        // The cell's frame is in the Lock Screen list's own space (probe P2: it reads y 0 while the
+        // card is drawn under the clock): the list's top on this device is added.
+        let card = CGRect(x: cell.minX, y: Self.lockListTop + cell.minY, width: cell.width, height: 160)
         let stageKeys = seed["keys"] as? [String] ?? []
         let reseed = { self.unlock(); self.seedStage(seed, foreground: 5); self.home(); self.lockAndWake() }
         let baseRow = regionHash(keyRow(card))
@@ -382,6 +385,18 @@ final class TapMatrix {
             if frontmost() != "springboard" { home(); lockAndWake() }
         }
         unlock()
+    }
+
+    /// Where the Lock Screen's list starts (iPhone 17 Pro, no Lock Screen widgets; probe P2's
+    /// screenshot: the card's top at ~481 pt). TAPMATRIX_LOCK_LIST_TOP overrides it.
+    static var lockListTop: CGFloat {
+        CGFloat(Double(ProcessInfo.processInfo.environment["TAPMATRIX_LOCK_LIST_TOP"] ?? "") ?? 481)
+    }
+
+    /// The first Live Activity asks "Allow Live Activities from Hearth?" over its own card.
+    private func allowLiveActivities() {
+        let allow = springboard.buttons.matching(NSPredicate(format: "label == 'Allow'")).firstMatch
+        if allow.waitForExistence(timeout: 2) { allow.tap(); Thread.sleep(forTimeInterval: 1.5) }
     }
 
     private func lockCell() -> CGRect? {
