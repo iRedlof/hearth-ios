@@ -12,12 +12,14 @@ import Testing
         DailyHealth.report(day: T.day, lines: lines, after: [], partial: false, at: t0 + 86_400)
     }
 
-    static func call(at seconds: TimeInterval, outcome: String = "ok", http: Int? = 200, ms: Int = 400) -> JournalEntry {
+    static func call(at seconds: TimeInterval, outcome: String = "ok", http: Int? = 200, ms: Int = 400,
+                     gateWaitMs: Int? = nil) -> JournalEntry {
         T.line(.cpCall, at: seconds) {
             $0.call = "userStatus"
             $0.outcome = outcome
             $0.http = http
             $0.ms = ms
+            $0.gateWaitMs = gateWaitMs
         }
     }
 
@@ -89,10 +91,15 @@ import Testing
         #expect(report.metrics.slowCalls == 0 && report.metrics.unreachable == DailyHealthBudget.slowCallsPerDay + 1)
     }
 
+    /// The brain's own slow calls (QA-85, 0.3.41: queued 1 s or more); ChargePoint's alone are external.
     @Test func slowCallsOverTheBudgetAreAP2() {
-        let few = Self.report((0..<DailyHealthBudget.slowCallsPerDay).map { Self.call(at: Double($0), ms: 4271) })
+        let few = Self.report((0..<DailyHealthBudget.slowCallsPerDay).map {
+            Self.call(at: Double($0), ms: 4271, gateWaitMs: 1200)
+        })
         #expect(few.metrics.slowCalls == DailyHealthBudget.slowCallsPerDay && few.status == "ok")
-        let many = Self.report((0...DailyHealthBudget.slowCallsPerDay).map { Self.call(at: Double($0), ms: 4271) })
+        let many = Self.report((0...DailyHealthBudget.slowCallsPerDay).map {
+            Self.call(at: Double($0), ms: 4271, gateWaitMs: 1200)
+        })
         #expect(many.findings.contains { $0.check == "slowCalls" && $0.severity == "p2" })
     }
 }
