@@ -16,6 +16,12 @@ cases_path="$(cd "$here/../.." && pwd)/docs/tap-matrix/cases.json"
 log() { echo "[tap-matrix sim $(date +%H:%M:%S)] $*"; }
 udid="$(cat "$work/udid" 2>/dev/null || true)"
 
+# I4: the harness only ever drives a Simulator it created. A UDID that isn't a Simulator (a
+# physical device, a stale id) is refused before any install or test; nothing here can reach one.
+assert_simulator() {
+  python3 -I "$here/sim_only.py" "$1" || { log "REFUSED: $1 is not a Simulator this run created"; exit 3; }
+}
+
 case "${1:-}" in
 setup)
   runtime_id="$(xcrun simctl list runtimes -j | python3 -I -c '
@@ -24,6 +30,7 @@ print(sorted(rs,key=lambda r:r["version"])[-1]["identifier"])')"
   echo "$runtime_id" > "$work/runtime"
   udid="$(xcrun simctl create "tapmatrix-$TAPMATRIX_SHORT" "$TAPMATRIX_DEVICE" "$runtime_id")" || { log "simctl create failed"; exit 1; }
   echo "$udid" > "$work/udid"
+  assert_simulator "$udid"
   log "Simulator $udid ($TAPMATRIX_DEVICE)"
   xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b >/dev/null
   bash "$here/mkcert.sh" "$certs" >/dev/null
@@ -50,6 +57,7 @@ stub)
 method)
   m="$2"; stub="$(cat "$work/stub.url")"
   [ -n "$udid" ] || { log "no Simulator (setup didn't run)"; exit 1; }
+  assert_simulator "$udid"
   xcrun simctl shutdown "$udid" >/dev/null 2>&1; xcrun simctl boot "$udid" >/dev/null 2>&1
   xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1
   TEST_RUNNER_TAPMATRIX_STUB="$stub" TEST_RUNNER_TAPMATRIX_CASES="$cases_path" \

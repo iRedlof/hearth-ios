@@ -38,7 +38,7 @@ def main():
     ap = argparse.ArgumentParser()
     for a in ("--sha", "--results", "--coverage", "--out"):
         ap.add_argument(a, required=True)
-    for a in ("--xcode", "--runtime", "--device", "--evidence", "--started", "--configs"):
+    for a in ("--xcode", "--runtime", "--device", "--evidence", "--started", "--configs", "--build"):
         ap.add_argument(a, default="")
     args = ap.parse_args()
     docs = os.path.join(REPO, "docs", "tap-matrix")
@@ -68,8 +68,8 @@ def main():
             entry = {"id": rid, "result": status, "cases": len(got), "failedCases": len(failed)}
             if failed:
                 entry["first"] = {"target": failed[0].get("target"), "detail": failed[0].get("detail")}
-                if rid in known:
-                    entry["result"] = "knownFailing"; entry["bug"] = known[rid].get("bug")
+                if rid in known and known[rid].get("bug") and known[rid].get("ruling"):
+                    entry["result"] = "knownFailing"; entry["bug"] = f"{known[rid]['bug']} ({known[rid]['ruling']})"
         elif rid in not_auto:
             entry = {"id": rid, "result": "substitute" if not_auto[rid].get("substitute") else "notRun",
                      "why": not_auto[rid].get("why")}
@@ -79,7 +79,16 @@ def main():
         rows.append(entry)
     total_cases = sum(len(v) for v in by_row.values())
     failed_cases = sum(1 for v in by_row.values() for g in v if g.get("result") != "passed")
-    passed = (counts["failed"] == 0 and counts["notRun"] == 0 and not harness and not unmapped
+    # C1: the record is bound to the build that ran: built from this exact commit and its tree, with
+    # every product hashed. A build from another commit (or of unknown origin) can't pass.
+    build = json.load(open(args.build, encoding="utf-8")) if args.build and os.path.exists(args.build) else {}
+    tree = os.popen(f"git -C '{REPO}' rev-parse '{args.sha}^{{tree}}' 2>/dev/null").read().strip()
+    build_ok = (build.get("builtFrom") == args.sha and build.get("tree") == tree
+                and all(isinstance(build.get(k), str) and len(build[k]) == 64 for k in ("app", "widgets", "testBundle")))
+    # I1: every intent-table row has exactly one verdict from the allowed set; anything else fails.
+    allowed = {"passed", "substitute", "knownFailing"}
+    unknown = [r["id"] for r in rows if r["result"] not in allowed]
+    passed = (build_ok and not unknown and counts["failed"] == 0 and counts["notRun"] == 0 and not harness and not unmapped
               and coverage.get("unmapped", 1) == 0 and not coverage.get("problems"))
     record = {
         "sha": args.sha, "result": "passed" if passed else "failed", "runner": "scripts/tap-matrix/run.sh",
@@ -94,12 +103,17 @@ def main():
         "cases": {"total": total_cases, "passed": total_cases - failed_cases, "failed": failed_cases},
         "drawnWithoutRow": [{"target": u.get("target"), "group": u.get("group")} for u in unmapped],
         "harnessFaults": [{"group": h.get("group"), "target": h.get("target"), "detail": h.get("detail")} for h in harness],
+        "build": dict(build, ok=build_ok, treeAtSha=tree),
+        "overrides": [{"id": r["id"], "result": r["result"], "why": r.get("why") or r.get("bug")}
+                      for r in rows if r["result"] in ("substitute", "knownFailing")],
         "rows": rows, "evidence": args.evidence,
     }
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     fd = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)   # never overwrite a record
     with os.fdopen(fd, "w") as f:
         json.dump(record, f, indent=1, sort_keys=True); f.write("\n")
+    if not build_ok:
+        print(f"record: the build isn't bound to {args.sha[:12]} (built from {build.get('builtFrom')}): the record fails")
     print(f"record {args.out}: {record['result']} · rows {dict(counts)} · cases {record['cases']} · "
           f"unmapped drawn {len(unmapped)} · harness faults {len(harness)}")
     return 0

@@ -1,24 +1,74 @@
 #!/bin/bash
-# The gate's own tests, in a throwaway git repo: a passing record covers its commit and its
-# record-only child; a failing record, a later code change, a changed table, or no record are refused.
+# The release gate's own tests (check_record.py), in a throwaway git repo. Each refusal the Android
+# gate review asked about (C1, I1, I2) has a case here; a passing record must be accepted.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
+t="$(mktemp -d)"; o="$(mktemp -d)"; trap 'rm -rf "$t" "$o"' EXIT
 cd "$t"; git init -q; git config user.email t@example.com; git config user.name t
 mkdir -p docs/tap-matrix releases/ios
-printf '| ID | Target | Expected | Today | Flag |\n|---|---|---|---|---|\n| R-1 | a | no-op | x | OK |\n' > docs/tap-matrix/intent-table.md
-echo '{"rows":[{"id":"R-1"}]}' > docs/tap-matrix/intent-table.json
+printf '| ID | Target | Expected | Today | Flag |\n|---|---|---|---|---|\n| R-1 | a | no-op | x | OK |\n| R-2 | b | no-op | x | OK |\n| R-3 | c | no-op | x | OK |\n' > docs/tap-matrix/intent-table.md
+echo '{"rows":[{"id":"R-1"},{"id":"R-2"},{"id":"R-3"}]}' > docs/tap-matrix/intent-table.json
+echo '{"notAutomated":{"R-3":{"why":"approved substitute","substitute":true}}}' > docs/tap-matrix/cases.json
+echo '{"rows":{}}' > docs/tap-matrix/known-failing.json
 echo code > app.swift; git add -A; git commit -qm base
-x="$(git rev-parse HEAD)"; th="$(shasum -a 256 docs/tap-matrix/intent-table.md | cut -d' ' -f1)"
-rec() { printf '{"sha":"%s","result":"%s","harness":"1","cases":{"total":3,"passed":3,"failed":%s},"counts":{"passed":1},"coverage":{"unmapped":0},"drawnWithoutRow":[],"harnessFaults":[],"table":{"sha256":"%s","rows":1},"endedAt":"t"}\n' "$1" "$2" "$3" "$4"; }
-expect() { if python3 -I "$here/check_record.py" "$2" --repo "$t" >/dev/null; then got=0; else got=1; fi
-  [ "$got" = "$1" ] && echo "ok   $3" || { echo "FAIL $3 (exit $got, wanted $1)"; exit 1; }; }
+x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+th="$(shasum -a 256 docs/tap-matrix/intent-table.md | cut -d' ' -f1)"
+h64="$(printf 'a%.0s' $(seq 1 64))"
+
+# rec <out> [key=value…]: a passing record, with overrides (python expressions on `r`).
+rec() {
+  out="$1"; shift
+  python3 -I - "$out" "$x" "$tree" "$th" "$h64" "$@" <<'PY'
+import json, sys
+out, x, tree, th, h = sys.argv[1:6]
+r = {"sha": x, "result": "passed", "harness": "1", "cases": {"total": 3, "passed": 3, "failed": 0},
+     "counts": {"passed": 2, "substitute": 1}, "coverage": {"unmapped": 0}, "drawnWithoutRow": [], "harnessFaults": [],
+     "table": {"sha256": th, "rows": 3}, "endedAt": "t",
+     "build": {"builtFrom": x, "tree": tree, "app": h, "widgets": h, "testBundle": h},
+     "rows": [{"id": "R-1", "result": "passed"}, {"id": "R-2", "result": "passed"}, {"id": "R-3", "result": "substitute"}]}
+for expr in sys.argv[6:]:
+    exec(expr)
+json.dump(r, open(out, "w"))
+PY
+}
+commit_rec() { git add -A; git commit -qm "$1"; git rev-parse HEAD; }
+expect() {
+  if GITHUB_STEP_SUMMARY="$o/summary.md" python3 -I "$here/check_record.py" "$2" --repo "$t" > "$o/out.txt" 2>&1; then got=0; else got=1; fi
+  if [ "$got" = "$1" ]; then echo "ok   $3"; else echo "FAIL $3 (exit $got, wanted $1)"; cat "$o/out.txt"; exit 1; fi
+}
+reset() { git checkout -q "$x" 2>/dev/null; git checkout -q -B "case-$RANDOM"; mkdir -p releases/ios; }
+
 expect 1 "$x" "no record is refused"
-rec "$x" passed 0 "$th" > "releases/ios/$x.json"; git add -A; git commit -qm record; y="$(git rev-parse HEAD)"
+reset; rec "releases/ios/$x.json"; y="$(commit_rec record)"
 expect 0 "$y" "a passing record covers its record-only child"
-echo more >> app.swift; git commit -qam code; z="$(git rev-parse HEAD)"
+grep -q "R-3: substitute" "$o/summary.md" && echo "ok   I2: the approved substitute is printed in the job summary" || { echo "FAIL I2 summary"; exit 1; }
+echo more >> app.swift; z="$(commit_rec code)"
 expect 1 "$z" "a code change after the run is refused"
-git checkout -q "$y"; rec "$x" failed 1 "$th" > "releases/ios/$x.json"; git commit -qam bad; expect 1 "$(git rev-parse HEAD)" "a failing record is refused"
-git checkout -q "$y"; echo '| R-2 | b | no-op | x | OK |' >> docs/tap-matrix/intent-table.md; git commit -qam table
-expect 1 "$(git rev-parse HEAD)" "a changed table is refused"
+reset; rec "releases/ios/$x.json" 'r["result"]="failed"'; expect 1 "$(commit_rec bad)" "a failing record is refused"
+reset; echo '| R-4 | d | no-op | x | OK |' >> docs/tap-matrix/intent-table.md; rec "releases/ios/$x.json"
+expect 1 "$(commit_rec table)" "a changed table is refused"
+# C1: the record must be bound to the build that ran.
+reset; rec "releases/ios/$x.json" 'r["build"]["builtFrom"]="b"*40'; expect 1 "$(commit_rec c1a)" "C1: a build from another commit is refused"
+reset; rec "releases/ios/$x.json" 'r["build"]["tree"]="c"*40'; expect 1 "$(commit_rec c1b)" "C1: a build of another tree is refused"
+reset; rec "releases/ios/$x.json" 'r["build"]["testBundle"]=None'; expect 1 "$(commit_rec c1c)" "C1: an unhashed test bundle is refused"
+reset; rec "releases/ios/$x.json" 'del r["build"]'; expect 1 "$(commit_rec c1d)" "C1: a record with no build identity is refused"
+reset; rec "releases/ios/$x.json" 'r["sha"]="d"*40'; expect 1 "$(commit_rec c1e)" "C1: a record whose sha isn't its commit is refused"
+# I1: unknown or missing verdicts fail; every table row needs one.
+reset; rec "releases/ios/$x.json" 'r["rows"]=r["rows"][:2]'; expect 1 "$(commit_rec i1a)" "I1: a table row with no verdict is refused"
+reset; rec "releases/ios/$x.json" 'r["rows"][0]["result"]="unknown"'; expect 1 "$(commit_rec i1b)" "I1: an unknown verdict is refused"
+reset; rec "releases/ios/$x.json" 'r["rows"][0]["result"]="notRun"'; expect 1 "$(commit_rec i1c)" "I1: a notRun row is refused"
+reset; rec "releases/ios/$x.json" 'r["rows"].append({"id":"R-9","result":"passed"})'; expect 1 "$(commit_rec i1d)" "I1: a verdict for no table row is refused"
+reset; rec "releases/ios/$x.json" 'r["rows"].append({"id":"R-1","result":"passed"})'; expect 1 "$(commit_rec i1e)" "I1: two verdicts for one row are refused"
+reset; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="substitute"'; expect 1 "$(commit_rec i1f)" "I1: an unapproved substitute is refused"
+# I2: a known-failing row passes only with its bug and ruling, and is printed by row.
+reset; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="knownFailing"'; expect 1 "$(commit_rec i2a)" "I2: knownFailing not in known-failing.json is refused"
+reset; echo '{"rows":{"R-2":{"bug":"QA-1"}}}' > docs/tap-matrix/known-failing.json; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="knownFailing"'
+expect 1 "$(commit_rec i2b)" "I2: knownFailing with no owner ruling is refused"
+reset; echo '{"rows":{"R-2":{"bug":"QA-1","ruling":"F-999"}}}' > docs/tap-matrix/known-failing.json
+git add -A; git commit -qm known; x2="$(git rev-parse HEAD)"
+echo "(the ruling commit is a code change, so the run is recorded on it)"
+x="$x2"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" 'r["rows"][1]["result"]="knownFailing"'; : > "$o/summary.md"
+expect 0 "$(commit_rec i2c)" "I2: knownFailing with its bug and ruling is accepted"
+grep -q "R-2: knownFailing: QA-1 (F-999)" "$o/summary.md" && echo "ok   I2: the known-failing row is printed by row in the job summary" || { echo "FAIL I2 knownFailing summary"; exit 1; }
 echo "check_record: all gate tests passed"

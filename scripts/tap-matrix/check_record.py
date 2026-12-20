@@ -3,9 +3,14 @@
 
 A record `releases/ios/<X>.json` covers commit S when X == S, or when X is an ancestor of S and every
 file changed from X to S is under `releases/ios/` (the record's own commit, as the brain's
-ha/releases records land). It must say result "passed"; 0 failed cases; 0 notRun / failed rows;
-0 unmapped anchors; nothing drawn without a row; no harness fault; harness version current; and its
-table hash and row count must equal the intent table at S (a changed table needs a new run).
+ha/releases records land). It must say result "passed"; 0 failed cases; 0 unmapped anchors; nothing
+drawn without a row; no harness fault; harness version current; and its table hash must equal the
+intent table at S (a changed table needs a new run). Checked here, never taken from the record:
+- C1: its build was made from X itself (builtFrom == X, tree == X's tree) with every product hashed;
+- I1: every row of the table at S has exactly one verdict, from {passed, substitute, knownFailing};
+  a missing, extra, duplicate or unknown verdict refuses. `substitute` only where cases.json at S
+  approves it; `knownFailing` only where known-failing.json at S names the row with its bug and ruling;
+- I2: every substitute and known-failing row is printed, by row, in the log and the job summary.
 
 Usage: check_record.py <sha> [--repo DIR]     Exit 0 covered, 1 refused (with the reason).
 Standard library only (the self-hosted runner needs nothing installed).
@@ -27,6 +32,20 @@ def refuse(msg):
     print("No TestFlight build ships without a passing tap-matrix record for its commit "
           "(owner HARD RULE 2026-12-20; docs/tap-matrix/plan.md §5). Run scripts/tap-matrix/run.sh on this commit.")
     return 1
+
+
+def summary(sha, x, rec, overrides):
+    """I2: every override, by row, in the log and (on Actions) the job summary."""
+    lines = [f"tap-matrix gate: {sha[:12]} is covered by releases/ios/{x}.json "
+             f"({rec.get('cases', {}).get('total')} cases, build {str((rec.get('build') or {}).get('app'))[:12]}, "
+             f"{rec.get('endedAt')}).",
+             f"Overrides: {len(overrides)} row(s) passed without a live pass:"]
+    lines += [f"- {rid}: {kind}: {why}" for rid, kind, why in sorted(overrides)]
+    print("\n".join(lines))
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a") as f:
+            f.write("### Tap-matrix gate\n\n" + "\n".join(lines) + "\n")
 
 
 def main():
@@ -60,6 +79,13 @@ def main():
     if not candidates:
         return refuse(f"no record in releases/ios/ covers {sha[:12]} (a record for an ancestor counts only "
                       "when nothing but releases/ios/ changed since)")
+    table_ids = json.loads(compiled.stdout)["rows"] if compiled.returncode == 0 else []
+    table_ids = [r["id"] for r in table_ids]
+    cases = git(repo, "show", f"{sha}:docs/tap-matrix/cases.json", check=False)
+    approved = {k for k, v in (json.loads(cases.stdout).get("notAutomated", {}) if cases.returncode == 0 else {}).items()
+                if v.get("substitute")}
+    known_raw = git(repo, "show", f"{sha}:docs/tap-matrix/known-failing.json", check=False)
+    known = json.loads(known_raw.stdout).get("rows", {}) if known_raw.returncode == 0 else {}
     reasons = []
     for x in candidates:
         rec = json.loads(git(repo, "show", f"{sha}:releases/ios/{x}.json").stdout)
@@ -68,18 +94,39 @@ def main():
         if rec.get("result") != "passed": why.append(f"result is {rec.get('result')!r}")
         if rec.get("harness") != HARNESS_VERSION: why.append(f"harness {rec.get('harness')!r} is not {HARNESS_VERSION}")
         if (rec.get("cases") or {}).get("failed") != 0: why.append("failed cases")
-        counts = rec.get("counts") or {}
-        if counts.get("failed", 0) or counts.get("notRun", 0): why.append(f"rows failed/notRun: {counts}")
         if (rec.get("coverage") or {}).get("unmapped") != 0: why.append("unmapped anchors")
         if rec.get("drawnWithoutRow"): why.append("elements drawn without a row")
         if rec.get("harnessFaults"): why.append("harness faults")
         if (rec.get("table") or {}).get("sha256") != table_sha: why.append("the intent table changed since the run")
-        if (rec.get("table") or {}).get("rows") != rows: why.append("the table's row count changed since the run")
+        # C1: bound to the build that ran.
+        b = rec.get("build") or {}
+        x_tree = git(repo, "rev-parse", f"{x}^{{tree}}", check=False).stdout.strip()
+        if b.get("builtFrom") != x: why.append(f"its build came from {b.get('builtFrom')!r}, not {x[:12]}")
+        if b.get("tree") != x_tree: why.append("its build's tree isn't the commit's tree")
+        if not all(isinstance(b.get(k), str) and len(b[k]) == 64 for k in ("app", "widgets", "testBundle")):
+            why.append("its build products aren't all hashed")
+        # I1: one allowed verdict per table row, checked against the table at this commit.
+        verdicts = {}
+        for r in rec.get("rows") or []:
+            if r.get("id") in verdicts: why.append(f"row {r.get('id')} has two verdicts")
+            verdicts[r.get("id")] = r.get("result")
+        missing = [i for i in table_ids if i not in verdicts]
+        extra = [i for i in verdicts if i not in set(table_ids)]
+        if missing: why.append(f"{len(missing)} table rows have no verdict (e.g. {missing[0]})")
+        if extra: why.append(f"{len(extra)} verdicts name no table row (e.g. {extra[0]})")
+        overrides = []
+        for rid, verdict in verdicts.items():
+            if verdict == "passed":
+                continue
+            if verdict == "substitute" and rid in approved:
+                overrides.append((rid, "substitute", "approved in cases.json")); continue
+            if verdict == "knownFailing" and rid in known and known[rid].get("bug") and known[rid].get("ruling"):
+                overrides.append((rid, "knownFailing", f"{known[rid]['bug']} ({known[rid]['ruling']})")); continue
+            why.append(f"row {rid}: verdict {verdict!r} is not allowed")
         if not why:
-            print(f"tap-matrix gate: {sha[:12]} is covered by releases/ios/{x}.json "
-                  f"({rec.get('cases', {}).get('total')} cases, {rec.get('endedAt')}).")
+            summary(sha, x, rec, overrides)
             return 0
-        reasons.append(f"{x[:12]}: " + "; ".join(why))
+        reasons.append(f"{x[:12]}: " + "; ".join(why[:6]))
     return refuse("no passing record: " + " | ".join(reasons))
 
 

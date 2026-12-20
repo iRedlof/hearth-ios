@@ -4,7 +4,8 @@ name: Tap-matrix guard
 # - every tappable element in Shared/ and HearthWidgets/ has an intent-table row (coverage.py),
 #   every card stage and widget kind is covered, and F-103's widget URLs fail closed;
 # - the compiled table, cases.json and the generated XCUITest methods are current;
-# - the release gate's own tests (check_record.py) pass.
+# - the release gate's own tests (check_record.py), the guard's own tests, and the Simulator-only
+#   checks pass (the Android gate review's C1, I1-I4).
 # The Simulator half (scripts/tap-matrix/run.sh) runs on the Mac and writes releases/ios/<sha>.json,
 # which ios-release.yml requires before it builds or uploads anything.
 
@@ -37,5 +38,9 @@ jobs:
         run: |
           python3 -I scripts/tap-matrix/table.py --check
           python3 -I scripts/tap-matrix/cases.py --check
-      - name: The release gate's own tests
+      - name: The release gate's own tests (C1 build binding, I1 verdicts, I2 overrides)
         run: bash scripts/tap-matrix/test_check_record.sh
+      - name: The coverage guard's own tests (I3 confirm steps, F-103 URLs, stages)
+        run: bash scripts/tap-matrix/test_guard.sh
+      - name: Simulator-only (I4)
+        run: bash scripts/tap-matrix/test_sim_only.sh

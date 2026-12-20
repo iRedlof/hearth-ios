@@ -64,6 +64,8 @@ lockf -k /tmp/hearth-locks/xcodebuild.lock bash -c "
     -skipMacroValidation -skipPackagePluginValidation > '$work/build.log' 2>&1
   rc=\$?; echo 'free (tap-matrix $short released \$(date +%H:%M:%S))' > /tmp/hearth-locks/xcodebuild.who; exit \$rc"
 grep -q "TEST BUILD SUCCEEDED" "$work/build.log" || { grep -E "error:" "$work/build.log" | head -20; log "build failed"; exit 1; }
+# C1: the products say which commit (and tree) they were built from; a record needs them to match.
+printf '{"sha":"%s","tree":"%s"}\n' "$sha" "$(git rev-parse "$sha^{tree}")" > "$dd/tapmatrix-built-from.json"
 fi
 app="$(find "$dd/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name Hearth.app | head -1)"
 xctestrun="$(find "$dd/Build/Products" -maxdepth 1 -name 'HearthTapMatrix_*.xctestrun' | head -1)"
@@ -94,16 +96,18 @@ bash scripts/tap-matrix/sim_session.sh teardown; trap - EXIT
 set -e
 runtime="$(cat "$work/runtime" 2>/dev/null | sed 's/.*SimRuntime.//' || echo unknown)"
 
-# 4. The record.
+# 4. The record, bound to the build it tested (C1): the commit and tree the products were built from,
+# and the hashes of the app, the widget extension and the test bundle that ran.
+python3 -I scripts/tap-matrix/build_identity.py --dd "$dd" --out "$work/build.json"
 if [ "$record" = 1 ]; then
   python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$results" --coverage "$work/coverage.json" \
     --out "releases/ios/$sha.json" --xcode "$xcode" --runtime "$runtime" --device "$device_type" \
-    --evidence "$evidence" --started "$started" --configs "Debug-simulator"
+    --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json"
   cp "releases/ios/$sha.json" "$evidence/record.json"
 else
   python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$results" --coverage "$work/coverage.json" \
     --out "$evidence/record-$(date +%H%M%S).json" --xcode "$xcode" --runtime "$runtime" --device "$device_type" \
-    --evidence "$evidence" --started "$started" --configs "Debug-simulator"
+    --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json"
 fi
 [ "$keep" = 1 ] || rm -rf "$dd"
 log "done (session exit $session_rc); evidence in $evidence"
