@@ -44,3 +44,7 @@ jobs:
         run: bash scripts/tap-matrix/test_guard.sh
       - name: Simulator-only (I4)
         run: bash scripts/tap-matrix/test_sim_only.sh
+      - name: The record writer's own tests (open-bug rows never pass, clean runs only)
+        run: bash scripts/tap-matrix/test_record.sh
+      - name: Every expectation is specific (no shared or generic assertion)
+        run: bash scripts/tap-matrix/test_cases.sh

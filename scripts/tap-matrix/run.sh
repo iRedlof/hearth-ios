@@ -28,6 +28,12 @@ while [ $# -gt 0 ]; do
     *) echo "usage: run.sh [--only m1,m2] [--no-record] [--keep] [--no-build]"; exit 2 ;;
   esac
 done
+# Review item 3: a gating (recorded) run takes no debug or tracing modes. --only, --no-build and every
+# override env (slots, list top, device, stub delay) change what or how it tests, so they refuse.
+overrides="$(env | grep -E '^(TAPMATRIX_SLOT_|TAPMATRIX_LOCK_LIST_TOP|TAPMATRIX_DEVICE|STUB_DELAY|TAPMATRIX_ONLY)' | cut -d= -f1 | tr '\n' ' ')"
+if [ "$record" = 1 ] && { [ -n "$only" ] || [ "$build" = 0 ] || [ -n "$overrides" ]; }; then
+  echo "run.sh: a recorded run is a clean run: no --only, no --no-build, no overrides (${overrides:-none}); use --no-record to try"; exit 2
+fi
 if [ -n "$(git status --porcelain --untracked-files=no)" ] && [ "$record" = 1 ]; then
   echo "run.sh: the worktree has changes; a record must describe a commit exactly (use --no-record to try)"; exit 2
 fi
@@ -99,15 +105,17 @@ runtime="$(cat "$work/runtime" 2>/dev/null | sed 's/.*SimRuntime.//' || echo unk
 # 4. The record, bound to the build it tested (C1): the commit and tree the products were built from,
 # and the hashes of the app, the widget extension and the test bundle that ran.
 python3 -I scripts/tap-matrix/build_identity.py --dd "$dd" --out "$work/build.json"
+clean=true; { [ -n "$only" ] || [ "$build" = 0 ] || [ -n "$overrides" ]; } && clean=false
+printf '{"clean":%s,"only":"%s","noBuild":%s,"overrides":"%s"}\n' "$clean" "$only" "$([ "$build" = 0 ] && echo true || echo false)" "${overrides% }" > "$work/mode.json"
 if [ "$record" = 1 ]; then
   python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$results" --coverage "$work/coverage.json" \
     --out "releases/ios/$sha.json" --xcode "$xcode" --runtime "$runtime" --device "$device_type" \
-    --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json"
+    --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json" --mode "$work/mode.json"
   cp "releases/ios/$sha.json" "$evidence/record.json"
 else
   python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$results" --coverage "$work/coverage.json" \
     --out "$evidence/record-$(date +%H%M%S).json" --xcode "$xcode" --runtime "$runtime" --device "$device_type" \
-    --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json"
+    --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json" --mode "$work/mode.json"
 fi
 [ "$keep" = 1 ] || rm -rf "$dd"
 log "done (session exit $session_rc); evidence in $evidence"

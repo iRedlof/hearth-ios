@@ -10,7 +10,10 @@ intent table at S (a changed table needs a new run). Checked here, never taken f
 - I1: every row of the table at S has exactly one verdict, from {passed, substitute, knownFailing};
   a missing, extra, duplicate or unknown verdict refuses. `substitute` only where cases.json at S
   approves it; `knownFailing` only where known-failing.json at S names the row with its bug and ruling;
-- I2: every substitute and known-failing row is printed, by row, in the log and the job summary.
+- I2: every substitute and known-failing row is printed, by row, in the log and the job summary;
+- review 2: an open-bug row is never "passed" (record.py marks it knownFailing or unexpectedPass;
+  unexpectedPass is refused here);
+- review 3: the record's run mode is clean (no --only, no reused build, no override env).
 
 Usage: check_record.py <sha> [--repo DIR]     Exit 0 covered, 1 refused (with the reason).
 Standard library only (the self-hosted runner needs nothing installed).
@@ -98,6 +101,9 @@ def main():
         if rec.get("drawnWithoutRow"): why.append("elements drawn without a row")
         if rec.get("harnessFaults"): why.append("harness faults")
         if (rec.get("table") or {}).get("sha256") != table_sha: why.append("the intent table changed since the run")
+        # Review item 3: only a clean gating run counts.
+        if (rec.get("mode") or {}).get("clean") is not True:
+            why.append(f"not a clean gating run (mode {rec.get('mode')!r})")
         # C1: bound to the build that ran.
         b = rec.get("build") or {}
         x_tree = git(repo, "rev-parse", f"{x}^{{tree}}", check=False).stdout.strip()

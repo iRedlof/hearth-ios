@@ -25,6 +25,7 @@ r = {"sha": x, "result": "passed", "harness": "1", "cases": {"total": 3, "passed
      "counts": {"passed": 2, "substitute": 1}, "coverage": {"unmapped": 0}, "drawnWithoutRow": [], "harnessFaults": [],
      "table": {"sha256": th, "rows": 3}, "endedAt": "t",
      "build": {"builtFrom": x, "tree": tree, "app": h, "widgets": h, "testBundle": h},
+     "mode": {"clean": True, "only": "", "noBuild": False, "overrides": ""},
      "rows": [{"id": "R-1", "result": "passed"}, {"id": "R-2", "result": "passed"}, {"id": "R-3", "result": "substitute"}]}
 for expr in sys.argv[6:]:
     exec(expr)
@@ -60,6 +61,10 @@ reset; rec "releases/ios/$x.json" 'r["rows"][0]["result"]="notRun"'; expect 1 "$
 reset; rec "releases/ios/$x.json" 'r["rows"].append({"id":"R-9","result":"passed"})'; expect 1 "$(commit_rec i1d)" "I1: a verdict for no table row is refused"
 reset; rec "releases/ios/$x.json" 'r["rows"].append({"id":"R-1","result":"passed"})'; expect 1 "$(commit_rec i1e)" "I1: two verdicts for one row are refused"
 reset; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="substitute"'; expect 1 "$(commit_rec i1f)" "I1: an unapproved substitute is refused"
+# Review 2 and 3: an open-bug row's unexpected pass, and any non-clean run, are refused.
+reset; rec "releases/ios/$x.json" 'r["rows"][0]["result"]="unexpectedPass"'; expect 1 "$(commit_rec r2a)" "review 2: an open-bug row that passed (unexpectedPass) is refused"
+reset; rec "releases/ios/$x.json" 'r["mode"]["clean"]=False; r["mode"]["only"]="testCpWidget00"'; expect 1 "$(commit_rec r3a)" "review 3: a run with --only is refused"
+reset; rec "releases/ios/$x.json" 'del r["mode"]'; expect 1 "$(commit_rec r3b)" "review 3: a record with no run mode is refused"
 # I2: a known-failing row passes only with its bug and ruling, and is printed by row.
 reset; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="knownFailing"'; expect 1 "$(commit_rec i2a)" "I2: knownFailing not in known-failing.json is refused"
 reset; echo '{"rows":{"R-2":{"bug":"QA-1"}}}' > docs/tap-matrix/known-failing.json; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="knownFailing"'

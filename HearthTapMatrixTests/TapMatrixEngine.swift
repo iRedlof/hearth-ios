@@ -85,6 +85,8 @@ final class TapMatrix {
             return record(gid: gid, row: "*", target: "locate", pass: false, detail: "the card isn't on the Home Screen")
         }
         let base = bodyHash(frame)
+        currentMarker = widgetFrame(containing: Self.site) != nil ? Self.site : "ChargePoint"
+        defer { currentMarker = nil }
         let explicit = group["cases"] as? [[String: Any]] ?? []
         var explicitLabels = Set<String>()
         // One frame for the group: re-located only after a case brought an app forward.
@@ -303,8 +305,10 @@ final class TapMatrix {
         case "noop": pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && !changed
         case "reads": pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && log.reads > 0
         case "step":
-            let any = expect["any"] as? [String] ?? []
-            pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && (changed || before.isEmpty) && drawn(any)
+            // Every word the step draws (its caption and answers), not one of a generic list.
+            let all = expect["all"] as? [String] ?? []
+            let words = all.isEmpty ? (expect["changedOnly"] as? Bool == true) : drawnAll(all)
+            pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && (changed || before.isEmpty) && words
         case "closes": pass = front == "springboard" && sent.isEmpty && !drawn(["Not yet", "Cancel"])
         case "early": pass = front == "springboard" && sent.isEmpty && drawn(["Tap again"], contains: true)
         case "sends": pass = front == "springboard" && log.matches(expect)
@@ -319,7 +323,11 @@ final class TapMatrix {
             pass = log.opens.contains { $0.hasPrefix(want) } || front == "safari" && want.hasPrefix("https")
         default: pass = false
         }
-        let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) reads=\(log.reads) changed=\(changed)"
+        // Review item 1: "stays on the Home Screen" is proven, not inferred from which known apps are
+        // NOT in front: the card's own marker text must still be on screen and hittable.
+        let onHome = ["noop", "reads", "step", "closes", "early", "sends"].contains(outcome) ? cardShowing() : true
+        if !onHome { pass = false }
+        let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome)"
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome)
         if !pass {
             Render.shot("tapmatrix__\(gid)__\(row)__\(Self.slug(target))", group: "tap-matrix", reached: "\(gid) \(target)",
@@ -351,6 +359,21 @@ final class TapMatrix {
             Thread.sleep(forTimeInterval: 1)
         }
         reseed()
+    }
+
+    /// The current group's marker (the card's site, a widget's marker text); nil off the Home Screen.
+    var currentMarker: String?
+
+    /// The card is on screen: its marker exists and is hittable (nothing covers it).
+    func cardShowing() -> Bool {
+        guard let marker = currentMarker else { return true }
+        let el = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", marker)).firstMatch
+        return el.exists && el.isHittable
+    }
+
+    /// Whether EVERY one of `labels` is drawn.
+    func drawnAll(_ labels: [String]) -> Bool {
+        labels.allSatisfy { springboard.descendants(matching: .any).matching(NSPredicate(format: "label == %@", $0)).firstMatch.exists }
     }
 
     /// Whether any of `labels` is drawn (by query: a label that exists anywhere on screen).
@@ -600,6 +623,8 @@ final class TapMatrix {
         }
         let locate = { self.findWidget(marker: marker, swipe: false) ?? found }
         let base = bodyHash(found)
+        currentMarker = marker
+        defer { currentMarker = nil }
         for c in group["cases"] as? [[String: Any]] ?? [] {
             runCase(c, gid: gid, frame: locate, base: base,
                     reseed: { self.seedStage(widgetSeed); self.home(); _ = self.findWidget(marker: marker) })

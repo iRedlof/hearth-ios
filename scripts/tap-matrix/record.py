@@ -12,7 +12,7 @@ The record is never overwritten (an existing file is an error). Standard library
 Usage: record.py --sha SHA --results R.jsonl --coverage C.json --out releases/ios/SHA.json
        [--xcode V] [--runtime V] [--device NAME] [--evidence DIR] [--started ISO] [--configs a,b]
 """
-import argparse, collections, datetime, hashlib, json, os, sys
+import argparse, collections, datetime, hashlib, json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -38,7 +38,7 @@ def main():
     ap = argparse.ArgumentParser()
     for a in ("--sha", "--results", "--coverage", "--out"):
         ap.add_argument(a, required=True)
-    for a in ("--xcode", "--runtime", "--device", "--evidence", "--started", "--configs", "--build"):
+    for a in ("--xcode", "--runtime", "--device", "--evidence", "--started", "--configs", "--build", "--mode"):
         ap.add_argument(a, default="")
     args = ap.parse_args()
     docs = os.path.join(REPO, "docs", "tap-matrix")
@@ -62,14 +62,27 @@ def main():
     for t in table:
         rid = t["id"]
         got = by_row.get(rid, [])
+        # Review item 2: a row the table marks as an open bug (MISMATCH (QA-nn)) is never "passed".
+        # It fails as the known bug (blocking unless known-failing.json allows it by an owner ruling),
+        # or, if every case passed, it is an unexpected pass: the fix landed and the table must say so,
+        # or the assertion is blind. Either way the record can't pass until a human looks.
+        bug = re.search(r"QA-\d+", t.get("flag", "")) if "MISMATCH" in t.get("flag", "").upper() else None
         if got:
             failed = [g for g in got if g.get("result") != "passed"]
-            status = "failed" if failed else "passed"
-            entry = {"id": rid, "result": status, "cases": len(got), "failedCases": len(failed)}
+            entry = {"id": rid, "result": "failed" if failed else "passed", "cases": len(got), "failedCases": len(failed)}
             if failed:
                 entry["first"] = {"target": failed[0].get("target"), "detail": failed[0].get("detail")}
-                if rid in known and known[rid].get("bug") and known[rid].get("ruling"):
-                    entry["result"] = "knownFailing"; entry["bug"] = f"{known[rid]['bug']} ({known[rid]['ruling']})"
+            if bug and failed:
+                entry["result"] = "knownFailing"; entry["bug"] = bug.group(0)
+                allowed_known = rid in known and known[rid].get("bug") and known[rid].get("ruling")
+                entry["allowed"] = bool(allowed_known)
+                if allowed_known:
+                    entry["bug"] = f"{known[rid]['bug']} ({known[rid]['ruling']})"
+            elif bug and not failed:
+                entry["result"] = "unexpectedPass"; entry["bug"] = bug.group(0)
+            elif failed and rid in known and known[rid].get("bug") and known[rid].get("ruling"):
+                entry["result"] = "knownFailing"; entry["allowed"] = True
+                entry["bug"] = f"{known[rid]['bug']} ({known[rid]['ruling']})"
         elif rid in not_auto:
             entry = {"id": rid, "result": "substitute" if not_auto[rid].get("substitute") else "notRun",
                      "why": not_auto[rid].get("why")}
@@ -86,9 +99,13 @@ def main():
     build_ok = (build.get("builtFrom") == args.sha and build.get("tree") == tree
                 and all(isinstance(build.get(k), str) and len(build[k]) == 64 for k in ("app", "widgets", "testBundle")))
     # I1: every intent-table row has exactly one verdict from the allowed set; anything else fails.
-    allowed = {"passed", "substitute", "knownFailing"}
+    allowed = {"passed", "substitute", "knownFailing"}   # (unexpectedPass and blocking knownFailing fail below)
     unknown = [r["id"] for r in rows if r["result"] not in allowed]
-    passed = (build_ok and not unknown and counts["failed"] == 0 and counts["notRun"] == 0 and not harness and not unmapped
+    # Review item 3: a gating run is a clean run (no --only, no reused build, no override env).
+    mode = json.load(open(args.mode, encoding="utf-8")) if args.mode and os.path.exists(args.mode) else {"clean": False}
+    blocking_known = [r["id"] for r in rows if r["result"] == "knownFailing" and not r.get("allowed")]
+    passed = (mode.get("clean") is True and not blocking_known and counts["unexpectedPass"] == 0
+              and build_ok and not unknown and counts["failed"] == 0 and counts["notRun"] == 0 and not harness and not unmapped
               and coverage.get("unmapped", 1) == 0 and not coverage.get("problems"))
     record = {
         "sha": args.sha, "result": "passed" if passed else "failed", "runner": "scripts/tap-matrix/run.sh",
@@ -104,6 +121,7 @@ def main():
         "drawnWithoutRow": [{"target": u.get("target"), "group": u.get("group")} for u in unmapped],
         "harnessFaults": [{"group": h.get("group"), "target": h.get("target"), "detail": h.get("detail")} for h in harness],
         "build": dict(build, ok=build_ok, treeAtSha=tree),
+        "mode": mode,
         "overrides": [{"id": r["id"], "result": r["result"], "why": r.get("why") or r.get("bug")}
                       for r in rows if r["result"] in ("substitute", "knownFailing")],
         "rows": rows, "evidence": args.evidence,

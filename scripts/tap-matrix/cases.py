@@ -38,7 +38,20 @@ def expect(outcome, **kw):
 
 
 def step(*words):
-    return expect("step", any=list(words) or STEP_ANY)
+    """An in-widget / in-card step: EVERY word in `words` must be drawn after the tap (its caption and
+    its answer keys), so a mis-wired key that opens another step fails (review item 4)."""
+    assert words, "a step names its exact caption and answers"
+    return expect("step", all=list(words))
+
+
+# The one confirm pattern's steps, exactly as drawn (cpCardStepCaption + cpCardStepKeys):
+ACCEPT_STEP = step("Tap Accept now again to confirm", "Not yet", "Accept now")
+ACCEPT_STEP_OFF = step("Tap Accept again to confirm", "Not yet", "Accept")
+SNOOZE_STEP = step("Snooze for how long?", "Not yet", "10 min", "30 min", "60 min")
+LEAVE_STEP = step("Tap Leave again to give up your place", "Not yet", "Leave")
+REJOIN_STEP = step("Tap Rejoin again to go back in line", "Not yet", "Rejoin")
+STOP_STEP = step("Tap Stop again to end charging", "Not yet", "Stop")
+DONE_STEP = step("Not yet", "I'm done")   # F-85: no step exists today; its words aren't decided yet
 
 
 def key(label, nth=0):
@@ -73,29 +86,29 @@ CARD_RULES = [
 OPEN_CP = expect("opensUrl", url="chargepoint://")
 # stage -> [(row, target, expect)]: the stage's keys (rows 1b), each a key tap on the stub-driven card
 CP_KEYS = {
-    "01-joined-no-place": [("CPW-01-LEAVE", key("Leave"), step())],
-    "02-in-line": [("CPW-02-LEAVE", key("Leave"), step())],
-    "02-in-line-long-levels": [("CPW-02-LEAVE", key("Leave"), step())],
-    "03-in-line-auto-off": [("CPW-03-LEAVE", key("Leave"), step())],
-    "04-offer": [("CPW-04-ACCEPT", key("Accept now"), step()), ("CPW-04-SNOOZE", key("Snooze"), step())],
-    "04-offer-check-failed": [("CPW-04-ACCEPT", key("Accept now"), step()), ("CPW-04-SNOOZE", key("Snooze"), step())],
-    "05-offer-auto-off": [("CPW-05-ACCEPT", key("Accept"), step()), ("CPW-05-SNOOZE", key("Snooze"), step())],
-    "06-offer-shared-busy": [("CPW-04-ACCEPT", key("Accept now"), step()), ("CPW-04-SNOOZE", key("Snooze"), step())],
-    "07-offer-no-snoozes": [("CPW-07-ACCEPT", key("Accept now"), step()), ("CPW-07-LEAVE", key("Leave"), step())],
-    "08-offer-snoozes-unknown": [("CPW-08-ACCEPT", key("Accept now"), step()), ("CPW-08-SECOND", key("Snooze"), step())],
-    "09-offer-no-level": [("CPW-04-ACCEPT", key("Accept now"), step()), ("CPW-04-SNOOZE", key("Snooze"), step())],
-    "10-offer-excluded": [("CPW-10-SNOOZE", key("Snooze"), step())],
-    "18-offer-time-up": [("CPW-18-OPEN", key("Open app"), OPEN_CP), ("CPW-18-LEAVE", key("Leave"), step())],
-    "19-snoozed": [("CPW-19-REJOIN", key("Rejoin"), step()), ("CPW-19-LEAVE", key("Leave"), step())],
-    "20-on-hold": [("CPW-20-OPEN", key("Open app"), OPEN_CP), ("CPW-20-SNOOZE", key("Snooze"), step())],
+    "01-joined-no-place": [("CPW-01-LEAVE", key("Leave"), LEAVE_STEP)],
+    "02-in-line": [("CPW-02-LEAVE", key("Leave"), LEAVE_STEP)],
+    "02-in-line-long-levels": [("CPW-02-LEAVE", key("Leave"), LEAVE_STEP)],
+    "03-in-line-auto-off": [("CPW-03-LEAVE", key("Leave"), LEAVE_STEP)],
+    "04-offer": [("CPW-04-ACCEPT", key("Accept now"), ACCEPT_STEP), ("CPW-04-SNOOZE", key("Snooze"), SNOOZE_STEP)],
+    "04-offer-check-failed": [("CPW-04-ACCEPT", key("Accept now"), ACCEPT_STEP), ("CPW-04-SNOOZE", key("Snooze"), SNOOZE_STEP)],
+    "05-offer-auto-off": [("CPW-05-ACCEPT", key("Accept"), ACCEPT_STEP_OFF), ("CPW-05-SNOOZE", key("Snooze"), SNOOZE_STEP)],
+    "06-offer-shared-busy": [("CPW-04-ACCEPT", key("Accept now"), ACCEPT_STEP), ("CPW-04-SNOOZE", key("Snooze"), SNOOZE_STEP)],
+    "07-offer-no-snoozes": [("CPW-07-ACCEPT", key("Accept now"), ACCEPT_STEP), ("CPW-07-LEAVE", key("Leave"), LEAVE_STEP)],
+    "08-offer-snoozes-unknown": [("CPW-08-ACCEPT", key("Accept now"), ACCEPT_STEP), ("CPW-08-SECOND", key("Snooze"), SNOOZE_STEP)],
+    "09-offer-no-level": [("CPW-04-ACCEPT", key("Accept now"), ACCEPT_STEP), ("CPW-04-SNOOZE", key("Snooze"), SNOOZE_STEP)],
+    "10-offer-excluded": [("CPW-10-SNOOZE", key("Snooze"), SNOOZE_STEP)],
+    "18-offer-time-up": [("CPW-18-OPEN", key("Open app"), OPEN_CP), ("CPW-18-LEAVE", key("Leave"), LEAVE_STEP)],
+    "19-snoozed": [("CPW-19-REJOIN", key("Rejoin"), REJOIN_STEP), ("CPW-19-LEAVE", key("Leave"), LEAVE_STEP)],
+    "20-on-hold": [("CPW-20-OPEN", key("Open app"), OPEN_CP), ("CPW-20-SNOOZE", key("Snooze"), SNOOZE_STEP)],
     "21-not-charging": [("CPW-21-KEEP", key("Keep charging"), expect("sends", command="still")),
-                        ("CPW-21-DONE", key("I'm done"), step())],
+                        ("CPW-21-DONE", key("I'm done"), DONE_STEP)],
     "22-unplugged": [("CPW-22-KEEP", key("Keep charging"), expect("sends", command="still")),
-                     ("CPW-22-DONE", key("I'm done"), step())],
-    "23-charging": [("CPW-23-STOP", key("Stop"), step())],
-    "24-charging-slowed": [("CPW-23-STOP", key("Stop"), step())],
-    "25-charging-no-numbers": [("CPW-23-STOP", key("Stop"), step())],
-    "26-charging-numbers-unavailable": [("CPW-23-STOP", key("Stop"), step())],
+                     ("CPW-22-DONE", key("I'm done"), DONE_STEP)],
+    "23-charging": [("CPW-23-STOP", key("Stop"), STOP_STEP)],
+    "24-charging-slowed": [("CPW-23-STOP", key("Stop"), STOP_STEP)],
+    "25-charging-no-numbers": [("CPW-23-STOP", key("Stop"), STOP_STEP)],
+    "26-charging-numbers-unavailable": [("CPW-23-STOP", key("Stop"), STOP_STEP)],
     "27-complete": [("CPW-27-OPEN", key("Open app"), OPEN_CP)],
     "28-overdue": [("CPW-28-OPEN", key("Open app"), OPEN_CP)],
 }
@@ -143,8 +156,8 @@ BEACON_RULES = [
     {"blank": True, "row": "CPB-ALL-BLANK", "expect": expect("noop")},
 ]
 BEACON = {
-    "B-idle": [("CPB-IDLE-JOIN", key("Join"), step("Join the waitlist?", "Cancel")),
-               ("CPB-IDLE-JOINAUTO", key("Join + Auto"), step("Start auto-run?", "Cancel")),
+    "B-idle": [("CPB-IDLE-JOIN", key("Join"), step("Join the waitlist?", "Cancel", "Auto-run", "Join")),
+               ("CPB-IDLE-JOINAUTO", key("Join + Auto"), step("Start auto-run?", "Cancel", "Join & start auto")),
                ("CPB-JOINSTEP-CANCEL", ANSWER("Join", "Cancel"), expect("closes")),
                ("CPB-JOINSTEP-JOIN", ANSWER("Join", "Join"), expect("sends", command="join")),
                ("CPB-JOINSTEP-AUTORUN", ANSWER("Join", "Auto-run"), expect("sends", command="joinAuto")),
@@ -167,11 +180,11 @@ LA_RULES = [
     {"blank": True, "row": "LA-ALL-BLANK", "expect": expect("noop")},
 ]
 LA_KEYS = {
-    "02-in-line": [("LA-01-LEAVE", key("Leave"), step("Tap Leave again to give up your place", "Not yet")),
+    "02-in-line": [("LA-01-LEAVE", key("Leave"), LEAVE_STEP),
                    ("LA-02A-LEAVE", ANSWER("Leave", "Leave"), expect("sends", command="leave")),
                    ("LA-02A-NOTYET", ANSWER("Leave", "Not yet"), expect("closes"))],
-    "04-offer": [("LA-04-ACCEPT", key("Accept now"), step("Tap Accept now again to confirm", "Not yet")),
-                 ("LA-04-SNOOZE", key("Snooze"), step("Snooze for how long?", "Not yet")),
+    "04-offer": [("LA-04-ACCEPT", key("Accept now"), ACCEPT_STEP),
+                 ("LA-04-SNOOZE", key("Snooze"), SNOOZE_STEP),
                  ("LA-11-ACCEPT", ANSWER("Accept now", "Accept now"), expect("sends", command="accept")),
                  ("LA-11-NOTYET", ANSWER("Accept now", "Not yet"), expect("closes")),
                  ("LA-11-EARLY", flow(TAP("Accept now"), WAIT(0.3), TAP("Accept now")), expect("early")),
@@ -182,18 +195,18 @@ LA_KEYS = {
                   expect("sends", command="accept")),
                  ("LA-12-NOTYET", flow(TAP("Accept now"), WAIT(0.3), TAP("Accept now"), WAIT(1.0), TAP("Not yet")), expect("closes")),
                  ("LA-16-NOTYET", ANSWER("Snooze", "Not yet"), expect("closes"))],
-    "07-offer-no-snoozes": [("LA-07-LEAVE", key("Leave"), step()),
+    "07-offer-no-snoozes": [("LA-07-LEAVE", key("Leave"), LEAVE_STEP),
                             ("LA-17-LEAVE", ANSWER("Leave", "Leave"), expect("sends", command="leave")),
                             ("LA-17-NOTYET", ANSWER("Leave", "Not yet"), expect("closes"))],
-    "08-offer-snoozes-unknown": [("LA-08-SECOND", key("Snooze"), step())],
-    "10-offer-excluded": [("LA-10-SNOOZE", key("Snooze"), step())],
-    "18-offer-time-up": [("LA-18-OPEN", key("Open app"), OPEN_CP), ("LA-18-LEAVE", key("Leave"), step())],
-    "19-snoozed": [("LA-19-REJOIN", key("Rejoin"), step("Tap Rejoin again to go back in line", "Not yet")),
-                   ("LA-19-LEAVE", key("Leave"), step())],
-    "20-on-hold": [("LA-20-OPEN", key("Open app"), OPEN_CP), ("LA-20-SNOOZE", key("Snooze"), step())],
+    "08-offer-snoozes-unknown": [("LA-08-SECOND", key("Snooze"), SNOOZE_STEP)],
+    "10-offer-excluded": [("LA-10-SNOOZE", key("Snooze"), SNOOZE_STEP)],
+    "18-offer-time-up": [("LA-18-OPEN", key("Open app"), OPEN_CP), ("LA-18-LEAVE", key("Leave"), LEAVE_STEP)],
+    "19-snoozed": [("LA-19-REJOIN", key("Rejoin"), REJOIN_STEP),
+                   ("LA-19-LEAVE", key("Leave"), LEAVE_STEP)],
+    "20-on-hold": [("LA-20-OPEN", key("Open app"), OPEN_CP), ("LA-20-SNOOZE", key("Snooze"), SNOOZE_STEP)],
     "21-not-charging": [("LA-21-KEEP", key("Keep charging"), expect("sends", command="still")),
-                        ("LA-21-DONE", key("I'm done"), step())],
-    "23-charging": [("LA-23-STOP", key("Stop"), step("Tap Stop again to end charging", "Not yet"))],
+                        ("LA-21-DONE", key("I'm done"), DONE_STEP)],
+    "23-charging": [("LA-23-STOP", key("Stop"), STOP_STEP)],
     "27-complete": [("LA-27-OPEN", key("Open app"), OPEN_CP)],
 }
 LA_FAIL = {
@@ -218,8 +231,8 @@ ISLAND_RULES = [
 ]
 ISLAND = {  # expanded: the stages whose island differs (keys or none)
     "02-in-line": [("DI-X-INLINE", {"kind": "point", "x": 0.5, "y": 0.6}, expect("noop"))],
-    "04-offer": [("DI-X-KEYS", key("Accept now"), step())],
-    "19-snoozed": [("DI-X-KEYS", key("Rejoin"), step())],
+    "04-offer": [("DI-X-KEYS", key("Accept now"), ACCEPT_STEP)],
+    "19-snoozed": [("DI-X-KEYS", key("Rejoin"), REJOIN_STEP)],
     "23-charging": [("DI-X-CHARGING", {"kind": "point", "x": 0.5, "y": 0.6}, expect("noop"))],
 }
 
@@ -240,7 +253,7 @@ WIDGETS = {
     "Thermostat": {"family": "medium", "marker": "Hallway", "rules": [
         {"match": "(?i)(lower|down|−|-)", "type": "button", "row": "W-THERMO-STEP", "expect": expect("sends", service="climate.set_temperature", wait=3)},
         {"match": "(?i)(raise|up|\\+)", "type": "button", "row": "W-THERMO-STEP", "expect": expect("sends", service="climate.set_temperature", wait=3)},
-        {"match": "(?i)^(mode|fan)", "type": "button", "row": "W-THERMO-PICK", "expect": step()},
+        {"match": "(?i)^(mode|fan)", "type": "button", "row": "W-THERMO-PICK", "expect": expect("step", changedOnly=True)},
         {"match": "(?i)^resume", "type": "button", "row": "W-THERMO-RESUME", "expect": expect("sends", service="button.press")},
         {"match": "^Check again$", "row": "W-ALL-REFRESH", "expect": expect("reads")},
         {"type": "text", "row": "W-THERMO-BLANK", "expect": expect("noop")},
@@ -446,6 +459,39 @@ def remaining(rows, groups):
     return out
 
 
+GENERIC_WORDS = {"Not yet", "Cancel"}
+
+
+def lint_specific(groups):
+    """Review item 4: every expectation is specific enough that a mis-wired target fails.
+    - step: names its caption or an answer beyond "Not yet" / "Cancel" (or is a pixel-only change
+      on a surface with no words, marked changedOnly);
+    - sends: names a command or a service; opensApp / exception: a screen; opensUrl: a URL;
+    - within one group, two keys may not share one step / sends expectation (a swapped wiring
+      would pass both)."""
+    out = []
+    for g in groups:
+        seen = {}
+        items = [(c["row"], c["target"], c["expect"]) for c in g["cases"]] + \
+                [(r["row"], {"kind": "rule", "match": r.get("match")}, r["expect"]) for r in g.get("discover", {}).get("rules", [])]
+        for row, target, e in items:
+            o = e.get("outcome")
+            if o == "step" and not e.get("changedOnly") and not set(e.get("all", [])) - GENERIC_WORDS:
+                out.append(f"GENERIC {g['id']} {row}: a step must name its caption or answers")
+            if o == "sends" and not (e.get("command") or e.get("service")):
+                out.append(f"GENERIC {g['id']} {row}: sends what?")
+            if o in ("opensApp", "exception") and not e.get("screen"):
+                out.append(f"GENERIC {g['id']} {row}: opens which screen?")
+            if o == "opensUrl" and not e.get("url"):
+                out.append(f"GENERIC {g['id']} {row}: opens which URL?")
+            if o in ("step", "sends") and target.get("kind") == "key":
+                k = json.dumps(e, sort_keys=True)
+                if k in seen and seen[k][1] != target.get("label"):
+                    out.append(f"SHARED {g['id']}: {row} ({target.get('label')}) and {seen[k][0]} ({seen[k][1]}) share one assertion")
+                seen.setdefault(k, (row, target.get("label")))
+    return out
+
+
 def swift_tests(groups):
     methods = []
     for g in groups:
@@ -490,6 +536,7 @@ def main():
     for rid in NOT_AUTOMATED:
         if rid not in ids:
             problems.append(f"NOT_AUTOMATED names unknown row {rid}")
+    problems += lint_specific(groups)
     doc = {"tableSha256": table.table_sha256(os.path.join(DOCS, "intent-table.md")),
            "groups": groups, "notAutomated": remaining(rows, groups)}
     body = json.dumps(doc, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
