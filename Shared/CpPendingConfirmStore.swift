@@ -123,8 +123,9 @@ enum CpPendingConfirmStore {
         }
     }
 
-    static func reloadWidget() {
-        CpPhoneLog.noteReload(.intent)
+    /// `reason`: who asked (`CpPhoneLog.noteReload`); always given (F-96).
+    static func reloadWidget(_ reason: CpWidgetReloadHint.Reason) {
+        CpPhoneLog.noteReload(reason)
         WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
     }
 }

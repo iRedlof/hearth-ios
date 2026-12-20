@@ -281,8 +281,10 @@ final class LiveSettingsRuntime: SettingsRuntime {
 
     func refreshWidgets(kinds: Set<String>) {
         SettingsEffectAudit.reached("timelines")
-        if kinds.isEmpty { WidgetCenter.shared.reloadAllTimelines() }
-        else { for kind in kinds { WidgetCenter.shared.reloadTimelines(ofKind: kind) } }
+        if kinds.isEmpty { WidgetReloads.all(.app); return }
+        // The ChargePoint widget's draw is told who asked (F-96).
+        if kinds.contains(HearthAppGroup.chargePointWidgetKind) { CpPhoneLog.noteReload(.app) }
+        for kind in kinds { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
     }
 }
 

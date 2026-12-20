@@ -67,7 +67,7 @@ struct CpSignInView: View {
             let accepted = try await CpSessionStore.runtime().signIn(owner: captured, token: token)
             guard owner == captured, latestToken == token,
                   try CpSessionStore.context().context.accountGeneration == accepted.context.accountGeneration else { return }
-            WidgetCenter.shared.reloadAllTimelines()
+            WidgetReloads.all(.app)
             onSignedIn()
         } catch {
             guard owner == captured, latestToken == token else { return }

@@ -14,10 +14,6 @@ import HearthKit
 enum CpPhoneLog {
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpPhoneDiagnostics")
     private static let folder = "Library/Application Support/CPBrain"
-    /// Who last asked for a ChargePoint reload (`CpWidgetReloadHint`), and the last timeline's own
-    /// reload time, in App Group defaults.
-    private static let hintKey = "cp.diag.reloadHint"
-    private static let scheduledKey = "cp.diag.timelineNext"
     private static var defaults: UserDefaults? { UserDefaults(suiteName: HaConfigStore.appGroup) }
 
     typealias Surface = CpPhoneDiagnosticWords.Surface
@@ -26,6 +22,14 @@ enum CpPhoneLog {
         guard let container = FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: HaConfigStore.appGroup) else { return nil }
         return CpPhoneDiagnosticsStore(directory: container.appendingPathComponent(folder))
+    }
+
+    /// Who last asked for a ChargePoint reload (`CpWidgetReloadHint`), the last timeline's own
+    /// reload time and the last confirm run a draw closed, under their own lock (F-96).
+    static var drawStore: CpWidgetDrawStore? {
+        guard let container = FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: HaConfigStore.appGroup) else { return nil }
+        return CpWidgetDrawStore(directory: container.appendingPathComponent(folder))
     }
 
     /// The account an entry belongs to (`CpPhoneDiagnosticWords.scope`); nil when not signed in.
@@ -132,24 +136,41 @@ enum CpPhoneLog {
 
     // MARK: - Widget reloads
 
-    /// Left beside each ChargePoint `reloadTimelines`: the widget's next draw names it as its reason.
+    /// Left beside each ChargePoint `reloadTimelines` (and the reload WidgetKit makes after an
+    /// intent returns): the widget's next draw names it as its reason.
     static func noteReload(_ reason: CpWidgetReloadHint.Reason) {
-        defaults?.set(CpWidgetReloadHint(reason, at: Date()).encoded(), forKey: hintKey)
+        if drawStore?.leave(CpWidgetReloadHint(reason, at: Date())) != true {
+            logger.debug("reload hint \(reason.rawValue, privacy: .public) not kept")
+        }
     }
 
     /// The ChargePoint timeline was drawn: its reason (the hint, spent here; else push or the
     /// timeline's own), the card's state kind, and the reload it asked for next (kept for the
-    /// next draw's reason).
-    static func drawn(state: String, nextReload: Date) {
+    /// next draw's reason), in one locked step (`CpWidgetDrawStore`). `closing`: the confirm run
+    /// this draw no longer shows loading; the draw that closes it is marked `confirm.done`, once.
+    static func drawn(state: String, nextReload: Date, closing: CpConfirmClosing? = nil) {
         let now = Date()
-        let defaults = defaults
-        let hint = CpWidgetReloadHint.decode(defaults?.data(forKey: hintKey))
-        let scheduled = defaults?.object(forKey: scheduledKey) as? Date
-        let reason = CpPhoneDiagnosticWords.reloadReason(hint: hint, scheduledNext: scheduled, now: now)
-        if hint != nil { defaults?.removeObject(forKey: hintKey) }
-        defaults?.set(nextReload, forKey: scheduledKey)
-        record(CpPhoneDiagnostic(t: now, kind: .reload, name: "chargePoint", surface: Surface.widget.rawValue,
-                                 reason: reason, state: state))
+        let draw = drawStore?.draw(now: now, nextReload: nextReload, closing: closing?.tapAt)
+            ?? CpWidgetDraw(reason: "timeline", closes: closing != nil)
+        if let closing, draw.closes {
+            record(CpPhoneDiagnosticWords.confirmClosed(reason: draw.reason, outcome: closing.outcome,
+                                                        tapAt: closing.tapAt, now: now))
+        } else {
+            record(CpPhoneDiagnostic(t: now, kind: .reload, name: "chargePoint", surface: Surface.widget.rawValue,
+                                     reason: draw.reason, state: state))
+        }
+    }
+
+    // MARK: - Confirm runs (F-96)
+
+    /// A confirm run's own end in this process: its command word and outcome, keyed by its tap.
+    static func confirmEnded(_ step: CpConfirmStep, end: CpConfirmSendEnd, surface: Surface, tapAt: Date) {
+        record(CpPhoneDiagnosticWords.confirmEnded(step, end: end, surface: surface, tapAt: tapAt, now: Date()))
+    }
+
+    /// The recent confirm runs as Settings › ChargePoint › ? › Diagnostics shows them.
+    static func confirmRunsText() -> String {
+        CpPhoneDiagnosticWords.confirmRunsText(store?.kept().map(\.entry) ?? [], timeZone: .current)
     }
 
     // MARK: - Upload

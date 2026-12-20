@@ -178,6 +178,11 @@ public enum CpPhoneDiagnosticWords {
 public struct CpWidgetReloadHint: Codable, Sendable, Equatable {
     public enum Reason: String, Codable, Sendable, CaseIterable {
         case intent, foreground, backgroundRefresh, app
+        /// The reload WidgetKit makes after an intent returns (F-96).
+        case intentReturn
+        /// The phone's own wait for a command saw its end, and redraws (F-96: a confirm's close,
+        /// `CpBrainCommands`' refresh after the command).
+        case ownWait
     }
 
     public let reason: String

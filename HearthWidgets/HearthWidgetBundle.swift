@@ -663,9 +663,11 @@ struct CpProvider: TimelineProvider {
         cpTimelineLog.notice("timeline asked")
         CpWidgetPushStore.noteDrawn()
         Task {
-            if let confirm = await CpProvider.confirmTimeline() {
-                completion(confirm.timeline)
-                CpPhoneLog.drawn(state: CpPhoneDiagnosticWords.stateKind(nil, confirm: true), nextReload: confirm.reload)
+            let confirm = await CpProvider.confirmTimeline()
+            if let drawn = confirm.drawn {
+                completion(drawn.timeline)
+                CpPhoneLog.drawn(state: CpPhoneDiagnosticWords.stateKind(nil, confirm: true), nextReload: drawn.reload,
+                                 closing: confirm.closing)
                 return
             }
             let (snap, unread) = await CpProvider.fetchReporting()
@@ -681,8 +683,9 @@ struct CpProvider: TimelineProvider {
             // After the timeline is handed over, never before: the draw's diagnostics. The app
             // uploads them (foreground, background refresh); the extension, killed at about
             // 30 MB, never does.
+            // A step that closed onto the card: this draw is its close (`confirm.done`, F-96).
             CpPhoneLog.drawn(state: CpPhoneDiagnosticWords.stateKind(CpProvider.drawnState(), unread: unread),
-                             nextReload: reload)
+                             nextReload: reload, closing: confirm.closing)
         }
     }
 
@@ -713,10 +716,12 @@ struct CpProvider: TimelineProvider {
     /// A key's step is open (`CpPendingConfirmStore`): it is drawn at once, with no ChargePoint or
     /// Hearth Brain read first, and the card it covered comes back at its expiry; the reload asked
     /// for then reads the card afresh. A step whose captured target is no longer the kept card's
-    /// (the card changed under it) is closed. Nil when no step is open on the widget.
-    private static func confirmTimeline(now: Date = .now) async -> (timeline: Timeline<CpEntry>, reload: Date)? {
+    /// (the card changed under it) is closed. `drawn` nil when no step is open on the widget;
+    /// `closing`: the confirm run this draw no longer shows loading (its close, F-96), if any.
+    private static func confirmTimeline(now: Date = .now) async
+        -> (drawn: (timeline: Timeline<CpEntry>, reload: Date)?, closing: CpConfirmClosing?) {
         #if DEBUG
-        if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return nil }
+        if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return (nil, nil) }
         #endif
         // A step loading for a while reads the brain first: the read settles its feedback (done
         // closes the step; a failure shows on it) should the brain's push or the phone's wait not.
@@ -736,16 +741,17 @@ struct CpProvider: TimelineProvider {
         guard let step = CpPendingConfirmStore.shown(.widget, now: now, shownOrigin: kept.map(CpCardSource.keyOrigin))
         else {
             if loading != nil { cpTimelineLog.notice("confirm timeline: step closed, the card") }
-            return nil
+            return (nil, CpConfirmClosing.drawn(sending: loading, phase: nil, stepShown: false))
         }
         let card: CpSnapshot
         if let kept { card = kept } else { card = await fetch() }
         let phase = CpPendingConfirmStore.phase(step, now: now)
+        let closing = CpConfirmClosing.drawn(sending: step.sending, phase: phase, stepShown: true)
         guard phase != nil else {
-            return (Timeline(entries: [CpEntry(date: now, snap: card, confirm: step),
-                                       CpEntry(date: step.expiresAt, snap: card, elapsed: elapsedKind(at: step.expiresAt),
-                                               running: runningCommand(at: step.expiresAt))],
-                             policy: .after(step.expiresAt)), step.expiresAt)
+            return ((Timeline(entries: [CpEntry(date: now, snap: card, confirm: step),
+                                        CpEntry(date: step.expiresAt, snap: card, elapsed: elapsedKind(at: step.expiresAt),
+                                                running: runningCommand(at: step.expiresAt))],
+                              policy: .after(step.expiresAt)), step.expiresAt), closing)
         }
         // Loading, then (if nothing settles it) the timeout on the step, then the card.
         let later = cpConfirmSendRedrawDates(step, phase: phase, now: now).map { date in
@@ -755,8 +761,8 @@ struct CpProvider: TimelineProvider {
         }
         let reload = cpConfirmSendReloadBy(step, phase: phase, now: now) ?? step.expiresAt
         cpTimelineLog.notice("confirm timeline: step \(String(describing: phase), privacy: .public), reload in \(reload.timeIntervalSince(now), format: .fixed(precision: 1), privacy: .public) s")
-        return (Timeline(entries: [CpEntry(date: now, snap: card, confirm: step, confirmPhase: phase)] + later,
-                         policy: .after(reload)), reload)
+        return ((Timeline(entries: [CpEntry(date: now, snap: card, confirm: step, confirmPhase: phase)] + later,
+                          policy: .after(reload)), reload), closing)
     }
 
     /// What the same stored reading says later (an offer run out, a place in line grown old), so

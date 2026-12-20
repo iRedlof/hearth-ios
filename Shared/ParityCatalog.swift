@@ -74,7 +74,7 @@ struct ParityWidgetSelection: Sendable {
         fixtureStore.removeObject(forKey: "parityWidgetRun")
         fixtureStore.removeObject(forKey: "parityWidgetSelection")
         fixtureStore.synchronize()
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetReloads.all(.app)
     }
     static func recordWidgetFrame(_ selection: ParityWidgetSelection, size: CGSize, dynamicType: DynamicTypeSize,
                                   sizeCategory: ContentSizeCategory, family: WidgetFamily, bodyPoints: CGFloat) {

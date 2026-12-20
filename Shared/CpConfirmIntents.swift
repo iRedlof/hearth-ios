@@ -34,13 +34,13 @@ struct CpConfirmOpenIntent: AppIntent {
         let tapAt = Date()
         // The step drawn first (as Cancel does); the diagnostics entry after it.
         guard let request = cpConfirmIntentRequest(kind: kind, origin: origin, autoMode: autoMode) else {
-            await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({ CpPendingConfirmStore.reloadWidget() }) {
+            await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({ CpPendingConfirmStore.reloadWidget(.intent) }) {
                 CpPhoneLog.intent("confirmOpen", surface: .widget, tapAt: tapAt, outcome: "failed", code: "unknownKey")
             }
             return .result()
         }
         let opened = CpPendingConfirmStore.open(request, on: .widget)
-        await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({ CpPendingConfirmStore.reloadWidget() }) {
+        await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({ CpPendingConfirmStore.reloadWidget(.intent) }) {
             CpPhoneLog.intent("confirmOpen", surface: .widget, tapAt: tapAt, outcome: opened == nil ? "failed" : "done",
                               code: opened == nil ? "notOpened" : nil)
         }
@@ -62,7 +62,7 @@ struct CpConfirmCancelIntent: AppIntent {
     @MainActor func perform() async throws -> some IntentResult {
         let tapAt = Date()
         _ = CpPendingConfirmStore.answer(.widget, token: token, answer: .cancel)
-        await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({ CpPendingConfirmStore.reloadWidget() }) {
+        await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({ CpPendingConfirmStore.reloadWidget(.intent) }) {
             CpPhoneLog.intent("confirmCancel", surface: .widget, tapAt: tapAt)
         }
         return .result()
@@ -204,7 +204,8 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
     if case .choose(let step) = answer { count = cpConfirmRequestCount(step, joinAuto: CpBrainCommands.takesJoinAuto) }
     let requestIds = (0..<count).map { _ in CpBrainCommandRequest.newRequestId() }
     // Checked against the target the surface shows now: a card changed under the step sends nothing.
-    let outcome = CpPendingConfirmStore.answer(surface, token: token, answer: answer,
+    // From the tap (`now: tapAt`): the run's start is its tap, the key its diagnostics share (F-96).
+    let outcome = CpPendingConfirmStore.answer(surface, token: token, answer: answer, now: tapAt,
                                                shownOrigin: CpPendingConfirmStore.shownOrigin(surface), runId: runId,
                                                requestIds: requestIds, keepsStep: brainMode)
     // A tap while the choice runs (`busy`) leaves the step as drawn. A double tap (`tooSoon`)
@@ -212,7 +213,7 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
     if outcome == .tooSoon {
         await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({
             switch surface {
-            case .widget: CpPendingConfirmStore.reloadWidget()
+            case .widget: CpPendingConfirmStore.reloadWidget(.intent)
             case .liveActivity: await CpLiveActivityController.drawEarlyTap(token: token)
             }
         }) {
@@ -237,6 +238,12 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
         }
         return
     }
+    // The run's intent returns (F-96): its entry, keyed by the tap; on the widget, the hint for the
+    // reload WidgetKit makes after an intent returns.
+    defer {
+        if surface == .widget { CpPhoneLog.noteReload(.intentReturn) }
+        CpPhoneLog.intent("confirmAnswer", surface: logSurface, tapAt: tapAt)
+    }
     guard brainMode else {
         // The phone's own ChargePoint: the step closed; the card shows its run, as before.
         await cpConfirmRedraw(surface, token: token, wire: nil)
@@ -252,7 +259,8 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
             // Still running at the brain: loading again; its push, a read or the deadline settles it.
             return
         case .settled(let end):
-            await cpConfirmSettle(surface, token: token, runId: runId, wire: wire, end: end)
+            await cpConfirmSettle(surface, token: token, runId: runId, wire: wire, end: end, step: chosen.step,
+                                  tapAt: tapAt)
             return
         case .resend:
             break
@@ -262,14 +270,15 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
                                 stillCurrent: { await MainActor.run { CpPendingConfirmStore.load(surface)?.sending?.runId == runId } },
                                 ended: { result in
                                     await cpConfirmSettle(surface, token: token, runId: runId, wire: wire,
-                                                          end: cpConfirmSendEnd(result: result))
+                                                          end: cpConfirmSendEnd(result: result), step: chosen.step,
+                                                          tapAt: tapAt)
                                 })
 }
 
 /// The step drawn again: loading (`wire`, the choice) or closed (nil).
 @MainActor private func cpConfirmRedraw(_ surface: CpConfirmSurface, token: String, wire: String?) async {
     switch surface {
-    case .widget: CpPendingConfirmStore.reloadWidget()
+    case .widget: CpPendingConfirmStore.reloadWidget(.intent)
     case .liveActivity:
         if let wire, let until = CpPendingConfirmStore.load(.liveActivity)?.sending?.deadline {
             await CpLiveActivityController.drawWorking(answer: wire, token: token, until: until)
@@ -282,11 +291,14 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
 /// A run's end on its step: done closes it (the card is the brain's), a failure stays on it, not
 /// known keeps it loading until its deadline shows no answer (on the Live Activity, the stale
 /// working step draws it: `cpLiveDrawn`).
+/// The run's own end is recorded (F-96: `confirm.<command>`, keyed by its tap), and on the widget the
+/// redraw it asks for is the phone's own wait's (`ownWait`), never taken for the brain's push.
 @MainActor private func cpConfirmSettle(_ surface: CpConfirmSurface, token: String, runId: String, wire: String,
-                                        end: CpConfirmSendEnd) async {
+                                        end: CpConfirmSendEnd, step: CpConfirmStep, tapAt: Date) async {
     let settled = CpPendingConfirmStore.finish(surface, token: token, runId: runId, end: end)
+    CpPhoneLog.confirmEnded(step, end: end, surface: surface == .widget ? .widget : .liveActivity, tapAt: tapAt)
     switch surface {
-    case .widget: CpPendingConfirmStore.reloadWidget()
+    case .widget: CpPendingConfirmStore.reloadWidget(.ownWait)
     case .liveActivity:
         if case .failed? = settled { await CpLiveActivityController.drawFailed(answer: wire, token: token) }
     }

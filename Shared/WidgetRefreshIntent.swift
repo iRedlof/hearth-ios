@@ -38,7 +38,7 @@ struct WidgetRefreshIntent: AppIntent {
         // One more turn for the arrow: the fresh drawing spins it once as the new reading lands.
         RefreshTurnsStore.bump(kind: kind)
         if kind.isEmpty {
-            WidgetCenter.shared.reloadAllTimelines()
+            WidgetReloads.all(.intent)
         } else {
             WidgetCenter.shared.reloadTimelines(ofKind: kind)
         }
