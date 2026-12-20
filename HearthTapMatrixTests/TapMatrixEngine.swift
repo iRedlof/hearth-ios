@@ -87,16 +87,20 @@ final class TapMatrix {
         let base = labels(in: frame)
         let explicit = group["cases"] as? [[String: Any]] ?? []
         var explicitLabels = Set<String>()
+        // One frame for the group: re-located only after a case brought an app forward.
+        cardCache = frame
+        cardRelocate = { locate() }
         for c in explicit {
             if let target = c["target"] as? [String: Any], target["kind"] as? String == "key", let l = target["label"] as? String {
                 explicitLabels.insert(l)
             }
-            runCase(c, gid: gid, frame: { locate() ?? frame }, base: base, reseed: { self.seedStage(seed); self.home() })
+            runCase(c, gid: gid, frame: { self.cardCache ?? frame }, base: base, reseed: { self.seedStage(seed); self.home() })
         }
         if let rules = (group["discover"] as? [String: Any])?["rules"] as? [[String: Any]] {
-            discover(rules: rules, gid: gid, frame: { locate() ?? frame }, base: base, skip: explicitLabels,
+            discover(rules: rules, gid: gid, frame: { self.cardCache ?? frame }, base: base, skip: explicitLabels,
                      reseed: { self.seedStage(seed); self.home() })
         }
+        cardRelocate = nil
     }
 
     static var placedThisMethod = false
@@ -113,13 +117,21 @@ final class TapMatrix {
     /// The ChargePoint card: the smallest SpringBoard element holding the stage's site text.
     func cardFrame() -> CGRect? {
         // The stage's site; a card with no place or a notice card titles itself "ChargePoint".
-        // Placement can put the widget on any Home Screen page: page through them (from the first).
-        if let f = widgetFrame(containing: Self.site) ?? widgetFrame(containing: "ChargePoint") { return f }
-        for _ in 0..<5 { springboard.swipeRight(); Thread.sleep(forTimeInterval: 0.3) }
-        for page in 0..<5 {
-            if let f = widgetFrame(containing: Self.site) ?? widgetFrame(containing: "ChargePoint") { return f }
-            if page < 4 { springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.8) }
+        let find = { self.widgetFrame(containing: Self.site) ?? self.widgetFrame(containing: "ChargePoint") }
+        // The current page first, for a while: a widget redrawing (after Hearth's foreground reload)
+        // drops out of the tree for a moment.
+        let deadline = Date().addingTimeInterval(6)
+        while Date() < deadline {
+            if let f = find() { return f }
+            Thread.sleep(forTimeInterval: 0.5)
         }
+        // Then from page 1 (Home goes there), leftwards only: a right swipe there is the Today view.
+        XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.2)
+        for page in 0..<5 {
+            if let f = find() { return f }
+            if page < 4 { springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.9) }
+        }
+        XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.2)
         logWidgets("ChargePoint card not found")
         return nil
     }
@@ -170,7 +182,7 @@ final class TapMatrix {
                     Thread.sleep(forTimeInterval: wait)
                 } else if let pattern = step["tapText"] as? String {
                     guard let el = text(matching: pattern, in: frame) else { return false }
-                    tap(CGPoint(x: el.frame.midX, y: el.frame.midY))
+                    el.tap()
                 } else if let url = step["url"] as? String, let u = URL(string: url) {
                     XCUIDevice.shared.system.open(u); Thread.sleep(forTimeInterval: 3)
                 } else if let label = step["appTap"] as? String {
@@ -221,7 +233,7 @@ final class TapMatrix {
                 record(gid: gid, row: row, target: item.label, pass: false, detail: "not drawn after the reset"); continue
             }
             let before = now, seq = stubSeq()
-            tap(CGPoint(x: live.frame.midX, y: live.frame.midY))
+            Target(engine: self, frame: live.frame, element: element(live.label, button: live.isButton)).tap()
             judge(gid: gid, row: row, target: (item.isButton ? "button " : "text ") + item.label,
                   expect: rule["expect"] as? [String: Any] ?? [:], seq: seq, before: before, frame: frame)
             restore(frame: frame, base: base, reseed: reseed)
@@ -336,8 +348,14 @@ final class TapMatrix {
         reseed()
     }
 
+    private var cardCache: CGRect?
+    private var cardRelocate: (() -> CGRect?)?
+
     private func restore(frame: () -> CGRect, base: [Item], reseed: () -> Void) {
-        if frontmost() != "springboard" { home() }
+        if frontmost() != "springboard" {
+            home()
+            if let relocate = cardRelocate, let f = relocate() { cardCache = f }
+        }
     }
 
     // MARK: - The Live Activity, the island, the compact island
@@ -728,10 +746,24 @@ final class TapMatrix {
     }
 
     /// A drawn button by its label inside `frame`: tapped at its centre (snapshot frames, screen points).
-    @MainActor struct Target { let engine: TapMatrix; let frame: CGRect; func tap() { engine.tap(CGPoint(x: frame.midX, y: frame.midY)) } }
+    /// A drawn control or text. Tapped through XCUIElement (XCTest computes the real hit point: a
+    /// widget's hosted content reports its frames in its own space), else at its frame's centre.
+    @MainActor struct Target {
+        let engine: TapMatrix; let frame: CGRect; var element: XCUIElement? = nil
+        func tap() {
+            if let element, element.exists { element.tap() } else { engine.tap(CGPoint(x: frame.midX, y: frame.midY)) }
+        }
+    }
+
+    func element(_ label: String, button: Bool) -> XCUIElement? {
+        let query = button ? springboard.buttons : springboard.staticTexts
+        let el = query.matching(NSPredicate(format: "label == %@", label)).firstMatch
+        return el.exists ? el : nil
+    }
 
     private func button(_ label: String, in frame: CGRect) -> Target? {
-        labels(in: frame).first { $0.isButton && $0.label == label }.map { Target(engine: self, frame: $0.frame) }
+        labels(in: frame).first { $0.isButton && $0.label == label }
+            .map { Target(engine: self, frame: $0.frame, element: element(label, button: true)) }
     }
 
     private func waitButton(_ label: String, in frame: CGRect, timeout: TimeInterval) -> Target? {
@@ -745,7 +777,7 @@ final class TapMatrix {
 
     private func text(matching pattern: String, in frame: CGRect) -> Target? {
         labels(in: frame).first { !$0.isButton && $0.label.range(of: pattern, options: .regularExpression) != nil }
-            .map { Target(engine: self, frame: $0.frame) }
+            .map { Target(engine: self, frame: $0.frame, element: element($0.label, button: false)) }
     }
 
     func frontmost() -> String {
