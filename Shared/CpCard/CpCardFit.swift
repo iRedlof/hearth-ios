@@ -69,6 +69,8 @@ struct CpCardFit {
     /// The level rows' top padding (`CpCardView`): none, so the approved six rows keep their room
     /// (an uncounted point overran it before, F-100 item 8); and the middle's, counted.
     static let floorsTop: CGFloat = 0
+    /// The least a level's bar is drawn at; narrower, the levels are dropped whole (re-review).
+    static let floorBarLeast: CGFloat = 24
     static let middleTop: CGFloat = 1
     /// The rail's countdown or number: the largest of these whose drawn width fits the rail.
     static let railHeroSizes: [CGFloat] = [24, 22, 20, 18, 16, 14]
@@ -251,9 +253,18 @@ struct CpCardFit {
                                                                 moreHeight: Double(moreHeight)))
                     + (plan.showsLabel ? labelHeight : 0)
             }
-            // The columns, measured once: the widest level name and the widest count.
+            // The columns, measured once: the widest level name and the widest count. A bar narrower
+            // than its least: the levels are dropped whole (VoiceOver still reads them).
             let drawn = plan.order.map { floors[$0] }
             floorColumns = (Self.floorNameWidth(drawn, font: floorFontUsed), Self.floorCountWidth(drawn, font: floorFontUsed))
+            if !plan.order.isEmpty, width - floorColumns.name - floorColumns.count - 2 * Self.floorGap < Self.floorBarLeast {
+                floorOrder = []; floorsMore = 0; floorRows = 0; bodyUsed = 0
+            }
+            // No level rows: "Waiting for a charger" stays while it fits on its own.
+            if floorOrder.isEmpty {
+                showsLabel = labelLine != nil && labelHeight <= room
+                bodyUsed = showsLabel ? labelHeight : 0
+            }
         case .status(let title, let line):
             // Two lines while the room holds them, else one (at the largest text).
             let titleLine = measurer.lineHeight(token: .cardHeading, weight: .heavy)

@@ -163,7 +163,7 @@ struct CpCardView: View {
             // The icon tracker in the main panel, under the header (no text: the rail says the state);
             // none while the line's state is unknown (F-98).
             if let tracker = card.tracker {
-                CpCardTracker(state: tracker, fit: fit.tracker, look: look, accent: fill)
+                CpCardTracker(state: tracker, fit: fit.tracker, look: look, accentARGB: tone.fillARGB)
                     .padding(.top, CpCardFit.trackerGap)
             }
             middle(fit)

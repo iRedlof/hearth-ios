@@ -97,8 +97,17 @@ struct CpCardFitAuditScreen: View {
                    type: .xxxLarge, context: "tight", now: now)
         }
         let tightReport = tight.map { "floors:\($0.kinds["floor"] ?? 0),flags:\($0.flags.count)" } ?? "missing"
+        // #276 re-review: every badge, on every card style, stands off its circle and its glyph off
+        // its fill (≥ 3:1 each); the least of each is reported.
+        let orange = BeaconTone.orange.fillARGB
+        let badges = widgetBackgrounds.map { beaconLook(CardStyle(background: $0, textSize: .normal, smallPrint: true)) }
+            .flatMap { look in [CpTrackerMarker.snoozed, .expired, .attention, .overdue, .warning].map {
+                CpTrackerBadgeColours.of($0, look: look, accentARGB: orange) } }
+        let glyphLeast = badges.map { CpTrackerBadgeColours.contrast($0.glyph, $0.fill) }.min() ?? 0
+        let circleLeast = badges.map { CpTrackerBadgeColours.contrast($0.fill, $0.circle) }.min() ?? 0
         return "checked=\(checked) stages=\(stages.count) levels=\(levels.count) extras=\(extras.count) "
             + "widgetCards=\(widgetCards) tightLeave=\(tightReport) "
+            + "badgeGlyph=\(String(format: "%.2f", glyphLeast)) badgeCircle=\(String(format: "%.2f", circleLeast)) "
             + "keysExpected=\(keysExpected) structure=\(structure) lines=\(lines) kinds=\(perKind) "
             + "lineFlags=\(lineFlags.count) detail=\(count("detail")) rail=\(count("rail")) "
             + "first=\((lineFlags.first ?? flags.first)?.line.replacingOccurrences(of: " ", with: "_") ?? "none")"

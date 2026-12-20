@@ -39,11 +39,10 @@ struct CpTrackerFit {
     let track: CGFloat
     let height: CGFloat
 
-    /// The badge: half the current node, at its top-right corner, risen by this share of its size:
-    /// inside the node's frame across (the last node's right edge is the tracker's) and within the
-    /// room above the node (`aboveNode`), so it never overhangs the tracker (F-100).
-    static let badgeOut: CGFloat = 0
-    static let badgeRise: CGFloat = 0.15
+    /// The badge: half the current node, ringed, at the node's top-right corner and risen into the
+    /// room above the node (`aboveNode`): inside the node's frame across (the last node's right
+    /// edge is the tracker's), so it never overhangs the tracker (F-100).
+    static let badgeRing: CGFloat = 1.5
     /// The room above the current node inside the tracker's frame, and the point under it.
     static let aboveNode: CGFloat = 2
     static let underNode: CGFloat = 1
@@ -54,7 +53,54 @@ struct CpTrackerFit {
         current = 26 * scale
         track = 4.5 * scale
         height = current + (Self.aboveNode + Self.underNode) * scale
-        assert(current * 0.5 * Self.badgeRise <= Self.aboveNode * scale, "the badge stays inside the tracker")
+    }
+}
+
+/// A badge's colours (ARGB): its opaque fill, its glyph, and the current circle it sits on.
+struct CpTrackerBadgeColours: Equatable {
+    let fill: UInt32
+    let glyph: UInt32
+    let circle: UInt32
+
+    /// The least contrast either pair may have (#276 re-review): the glyph on its fill, and the
+    /// badge against the circle under it.
+    static let least = 3.0
+
+    /// The badge for `marker` on a card of `look` whose run colour is `accentARGB`. Overdue: the
+    /// approved white badge with a red "!" on the red Done circle. Every other: an opaque disk of
+    /// the card's body colour (its ink where the body is too close to the circle, the light card
+    /// styles), its glyph in the run colour (amber for a question or a warning); a glyph too close
+    /// to its fill takes the card's ink, else white.
+    static func of(_ marker: CpTrackerMarker, look: BeaconLook, accentARGB: UInt32) -> CpTrackerBadgeColours {
+        let circle = marker == .overdue ? CpCardTracker.overdueARGB : accentARGB
+        let white: UInt32 = 0xFFFFFFFF
+        let fills = marker == .overdue ? [white, opaque(look.body.baseARGB), opaque(look.ink)]
+                                       : [opaque(look.body.baseARGB), opaque(look.ink), white]
+        let fill = fills.first { contrast($0, circle) >= least } ?? fills.max { contrast($0, circle) < contrast($1, circle) }!
+        let wanted: UInt32 = switch marker {
+        case .overdue: CpCardTracker.overdueARGB
+        case .attention, .warning: look.heat
+        case .snoozed, .expired: accentARGB
+        }
+        let glyphs = [wanted, opaque(look.ink), white, 0xFF000000]
+        let glyph = glyphs.first { contrast($0, fill) >= least } ?? glyphs.max { contrast($0, fill) < contrast($1, fill) }!
+        return CpTrackerBadgeColours(fill: fill, glyph: glyph, circle: circle)
+    }
+
+    static func opaque(_ argb: UInt32) -> UInt32 { argb | 0xFF000000 }
+
+    /// WCAG contrast of two opaque colours: (lighter + 0.05) / (darker + 0.05).
+    static func contrast(_ a: UInt32, _ b: UInt32) -> Double {
+        let (x, y) = (luminance(a), luminance(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+
+    static func luminance(_ argb: UInt32) -> Double {
+        func channel(_ shift: UInt32) -> Double {
+            let c = Double((argb >> shift) & 0xFF) / 255
+            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
     }
 }
 
@@ -66,16 +112,19 @@ struct CpCardTracker: View {
     let fit: CpTrackerFit
     /// The card's look (dark or light card styles: every fill derives from it) and the run's orange.
     let look: BeaconLook
-    let accent: Color
+    let accentARGB: UInt32
     var monochrome = false
 
     private var ink: Color { Color(argb: look.ink) }
-    private var red: Color { Color(argb: look.alert) }
+    /// Overdue's red, as approved: a status colour the same on every card style (as the run's
+    /// orange is), never a dark-background fill.
+    static let overdueARGB: UInt32 = 0xFFFF5A4E
+    private var red: Color { Color(argb: Self.overdueARGB) }
     private var amber: Color { Color(argb: look.heat) }
     /// A milestone passed: the ink, muted; one ahead: the chip's faint fill.
     private var doneFill: Color { ink.opacity(look.light ? 0.38 : 0.42) }
     private var aheadFill: Color { Color(argb: look.chipFaint) }
-    private var badgeFill: Color { Color(argb: look.chip) }
+    private var accent: Color { Color(argb: accentARGB) }
     private var count: Int { CpTrackerMilestone.allCases.count }
     private var currentFill: Color { monochrome ? .primary : state.marker == .overdue ? red : accent }
     /// The current milestone's index; -1 when the run hasn't started (every node ahead).
@@ -139,16 +188,18 @@ struct CpCardTracker: View {
 
     @ViewBuilder private var badge: some View {
         if let marker = state.marker {
+            // An opaque disk, a ring wider than its glyph's circle, so it stands off the node; risen
+            // into the room above the node, never past the tracker's top.
             let size = fit.current * 0.5
+            let disk = size + 2 * CpTrackerFit.badgeRing
+            let colours = CpTrackerBadgeColours.of(marker, look: look, accentARGB: accentARGB)
             ZStack {
-                Circle().fill(monochrome ? AnyShapeStyle(.background) : AnyShapeStyle(marker == .overdue ? Color.white : badgeFill))
+                Circle().fill(monochrome ? AnyShapeStyle(.background) : AnyShapeStyle(Color(argb: colours.fill)))
                 Image(systemName: marker.badgeSymbol).font(.system(size: size * 0.6, weight: .heavy))
-                    .foregroundStyle(monochrome ? AnyShapeStyle(.primary)
-                                     : AnyShapeStyle(marker == .attention || marker == .warning ? amber
-                                                     : marker == .overdue ? red : accent))
+                    .foregroundStyle(monochrome ? AnyShapeStyle(.primary) : AnyShapeStyle(Color(argb: colours.glyph)))
             }
-            .frame(width: size, height: size)
-            .offset(x: size * CpTrackerFit.badgeOut, y: -size * CpTrackerFit.badgeRise)
+            .frame(width: disk, height: disk)
+            .offset(y: -CpTrackerFit.aboveNode * fit.current / 26)
         }
     }
 }

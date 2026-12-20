@@ -43,6 +43,10 @@ final class CpCardFitAuditTests: XCTestCase {
         // F-100 item 1: in line with the Leave ask, on the smallest widget at Larger text and
         // xxxLarge: no level row drawn, nothing flagged.
         XCTAssertEqual(Self.field(report, "tightLeave"), "floors:0,flags:0", report)
+        // #276 re-review: every side-state badge, on the dark and the light card styles, keeps
+        // its glyph and its disk at least 3:1 from what is under them.
+        XCTAssertGreaterThanOrEqual(Double(Self.field(report, "badgeGlyph")) ?? 0, 3, report)
+        XCTAssertGreaterThanOrEqual(Double(Self.field(report, "badgeCircle")) ?? 0, 3, report)
     }
 
     /// The negative controls (`-cpCardFitAuditControl`): the card with a site that is one word far
