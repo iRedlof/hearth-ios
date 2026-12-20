@@ -729,10 +729,15 @@ struct CpProvider: TimelineProvider {
     /// in brain mode, else the phone's stored reading; nil when there is none (drawn as `noView`
     /// in the diagnostics, and as the Beacon card). Nil for a parity fixture, which draws itself.
     static func stage(_ snap: CpSnapshot, now: Date) -> CpWidgetCardStage? {
+        parityFree(CpCardSource.widgetStage(snap, now: now))
+    }
+
+    /// No stage while a parity fixture draws the widget (DEBUG).
+    private static func parityFree(_ stage: CpWidgetCardStage?) -> CpWidgetCardStage? {
         #if DEBUG
         if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return nil }
         #endif
-        return CpCardSource.widgetStage(snap, now: now)
+        return stage
     }
 
     /// A key's step is open (`CpPendingConfirmStore`): it is drawn at once, with no ChargePoint or
@@ -751,7 +756,7 @@ struct CpProvider: TimelineProvider {
         if let loading, now.timeIntervalSince(loading.startedAt) >= cpConfirmSendFreshSeconds {
             _ = await fetch()
         }
-        let kept = CpCardSource.keptCard(now: now)
+        let kept = CpCardSource.keptEntry(now: now)   // the card and its stage, from one read
         let feedback = CpBrainCommands.latestFeedback()
         if let loading {
             cpTimelineLog.notice("""
@@ -760,15 +765,17 @@ struct CpProvider: TimelineProvider {
                 feedback \(feedback.map { $0.requestId == loading.requestId ? ($0.done ? "done" : $0.failure != nil ? "failed" : "running") : "other" } ?? "none", privacy: .public)
                 """)
         }
-        guard let step = CpPendingConfirmStore.shown(.widget, now: now, shownOrigin: kept.map(CpCardSource.keyOrigin))
+        guard let step = CpPendingConfirmStore.shown(.widget, now: now, shownOrigin: kept.map { CpCardSource.keyOrigin($0.snap) })
         else {
             if loading != nil { cpTimelineLog.notice("confirm timeline: step closed, the card") }
             return (nil, CpConfirmClosing.drawn(sending: loading, phase: nil, stepShown: false))
         }
-        let card: CpSnapshot
-        if let kept { card = kept } else { card = await fetch() }
-        // The card the step asks over, and after it: the one card's stage, read once (QA-73 PR 5).
-        let stage = stage(card, now: now)
+        // The card the step asks over, and after it, with the one card's stage (QA-73 PR 5).
+        let card: CpSnapshot, stage: CpWidgetCardStage?
+        if let kept { (card, stage) = (kept.snap, Self.parityFree(kept.stage)) } else {
+            card = await fetch()
+            stage = Self.stage(card, now: now)
+        }
         let phase = CpPendingConfirmStore.phase(step, now: now)
         let closing = CpConfirmClosing.drawn(sending: step.sending, phase: phase, stepShown: true)
         guard phase != nil else {

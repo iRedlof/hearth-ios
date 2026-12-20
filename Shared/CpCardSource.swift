@@ -98,6 +98,23 @@ import HearthKit
         return cpRunningCommand(try? CpSessionStore.context().operation)   // none: nothing runs
     }
 
+    /// The kept card and its stage from ONE read of the App Group (QA-73 PR 5): the snapshot and
+    /// the state the card draws come from the same answer or stored reading. Nil when none is kept.
+    nonisolated static func keptEntry(now: Date = .now) -> (snap: CpSnapshot, stage: CpWidgetCardStage?)? {
+        if CpBrainModeCache.runsChargePoint {
+            guard let record = CpBrainViewCache.current() else { return nil }
+            let snap = CpBrainCard.actionable(record, feedback: CpBrainCommands.feedback(), now: now)
+            return (snap, widgetStage(snap, record: record))
+        }
+        do {
+            let stored = try CpSessionStore.repository().store.snapshot(now: now)
+            let snap = try stored.displaySnapshot(now: now)
+            return (snap, widgetStage(snap, stored: stored))
+        } catch {
+            return nil   // nothing kept: the step's card is read afresh
+        }
+    }
+
     /// QA-73 PR 5: the stage a widget timeline entry carries for the one card, read when the entry
     /// is made (never while it draws): Hearth Brain's kept answer in brain mode, else the phone's
     /// stored reading. Nil when there is none: the entry draws as the Beacon card.
