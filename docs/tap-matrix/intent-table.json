@@ -1317,7 +1317,7 @@
   {
    "context": "ALL stages",
    "expected": "no-op (the island stays expanded or collapses; no app)",
-   "flag": "MISMATCH (QA-109), or PLATFORM if the probe (P3) shows iOS overrides a no-op",
+   "flag": "MISMATCH (QA-109); probe P3: a full-bleed no-op holds on the expanded island, so it's fixable",
    "id": "DI-X-ALL-TEXT",
    "section": "4a. Expanded (long-press)",
    "target": "Mark, clock, leading and trailing text, time bar, lead line, port note, tracker",

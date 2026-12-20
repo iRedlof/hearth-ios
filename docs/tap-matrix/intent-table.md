@@ -226,7 +226,7 @@ each does, follows the Live Activity rows above (F-101), so every LA-* key row h
 
 | ID | Stage | Target | Expected outcome | Today | Flag |
 |---|---|---|---|---|---|
-| DI-X-ALL-TEXT | ALL stages | Mark, clock, leading and trailing text, time bar, lead line, port note, tracker | no-op (the island stays expanded or collapses; no app) | widgetURL → app | MISMATCH (QA-109), or PLATFORM if the probe (P3) shows iOS overrides a no-op |
+| DI-X-ALL-TEXT | ALL stages | Mark, clock, leading and trailing text, time bar, lead line, port note, tracker | no-op (the island stays expanded or collapses; no app) | widgetURL → app | MISMATCH (QA-109); probe P3: a full-bleed no-op holds on the expanded island, so it's fixable |
 | DI-X-ALL-BLANK | ALL stages | blank | no-op | widgetURL → app | MISMATCH (QA-109) |
 | DI-X-KEYS | Stages with keys: 04–20 (offer, step, failed, snoozed, held), 21–22, 27–28 | each key | the same as the matching LA-* row (accept, snooze and leave steps; Open app; Rejoin, Keep, Done, Stop) | `CpLiveIslandCardKeys` → `CpCardKeyButton` | inherits the LA flags: OK for accept, snooze, leave and Open app; MISMATCH (QA-109) for Rejoin, Keep charging, I'm done and Stop |
 | DI-X-INLINE | 01–03 | (no keys) | no-op anywhere | widgetURL → app | MISMATCH (QA-109) |
