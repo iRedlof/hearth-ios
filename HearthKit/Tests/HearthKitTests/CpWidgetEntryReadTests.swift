@@ -12,6 +12,9 @@ import XCTest
 final class CpWidgetEntryReadTests: XCTestCase {
     typealias F = CpBrainFixture
 
+    /// The store's unavailable card (`CpSessionStore.unavailableSnapshot`'s kind: a notice).
+    static let unavailable = CpBrainNotice.notReadYet(from: nil, checkedAt: F.t0)
+
     static let inLine = F.state(.inLine(place: 3, state: "WAITING", stations: 4, offer: nil, auto: true), autoOn: true)
     static let charging = F.state(.notQueued, charging: CpCharging(sessionId: 7, powerKw: 6.6, energyKwh: 3.2,
                                                                    minutes: 65, canStop: true))
@@ -27,10 +30,11 @@ final class CpWidgetEntryReadTests: XCTestCase {
         XCTAssertEqual(store.current(scope: F.scope, since: nil)?.state, Self.charging, "the write landed")
 
         let snap = CpBrainCard.actionable(read, scope: F.scope, feedback: nil, now: F.t0)
-        let entry = CpWidgetEntryRead.entry(snapshot: snap, storeFailed: false, brain: read, now: F.t0,
+        let entry = CpWidgetEntryRead.entry(snapshot: snap, storeFailed: false, brain: read, now: F.t0, unavailable: Self.unavailable,
                                             readStore: { XCTFail("brain mode never reads the phone's store"); throw CpTestStop() },
                                             keyOrigin: { $0.brainOrigin ?? "" })
         XCTAssertEqual(entry.snap, snap)
+        XCTAssertFalse(entry.fellBack)
         XCTAssertEqual(entry.stage?.state, Self.inLine, "the read's own state, never the later write's")
         XCTAssertEqual(entry.stage?.keyOrigin, snap.brainOrigin, "the keys carry the snapshot's own origin")
         let card = try XCTUnwrap(CpCardModel.widget(entry.snap, stage: entry.stage, now: F.t0))
@@ -44,7 +48,7 @@ final class CpWidgetEntryReadTests: XCTestCase {
         let read = await F.failing(CpTestStop(), store: store, at: F.t0.addingTimeInterval(30))
         XCTAssertNotNil(read.failure)
         let snap = CpBrainCard.actionable(read, scope: F.scope, feedback: nil, now: F.t0.addingTimeInterval(30))
-        let entry = CpWidgetEntryRead.entry(snapshot: snap, storeFailed: false, brain: read, now: F.t0,
+        let entry = CpWidgetEntryRead.entry(snapshot: snap, storeFailed: false, brain: read, now: F.t0, unavailable: Self.unavailable,
                                             readStore: { throw CpTestStop() }, keyOrigin: { $0.brainOrigin ?? "" })
         XCTAssertEqual(entry.stage?.state, read.state)
         XCTAssertEqual(entry.stage?.state, Self.charging)
@@ -58,30 +62,49 @@ final class CpWidgetEntryReadTests: XCTestCase {
         let fetched = try before.displaySnapshot(now: F.t0)
         // The injected write: the store holds the charging reading by the time the entry reads it.
         var reads = 0
-        let entry = CpWidgetEntryRead.entry(snapshot: fetched, storeFailed: false, brain: nil, now: F.t0,
+        let entry = CpWidgetEntryRead.entry(snapshot: fetched, storeFailed: false, brain: nil, now: F.t0, unavailable: Self.unavailable,
                                             readStore: { reads += 1; return after }, keyOrigin: { _ in "o" })
         XCTAssertEqual(reads, 1, "one read")
+        XCTAssertFalse(entry.fellBack)
         XCTAssertEqual(entry.snap, try after.displaySnapshot(now: F.t0), "the read's snapshot, not the fetch's older one")
         XCTAssertEqual(entry.stage?.state, try after.viewState)
         let card = try XCTUnwrap(CpCardModel.widget(entry.snap, stage: entry.stage, now: F.t0))
         XCTAssertEqual(card.keys.map(\.title), ["Stop"], "charging keys over the charging snapshot")
     }
 
-    func testAStoreThatCouldNotBeReadDrawsTheFetchsCardWithNoStage() {
+    /// #278 review (minor): a ChargePoint-side failed check on the phone's own path (the store keeps
+    /// the last reading and the failure, `displaySnapshot`) still draws the one card with the amber dot.
+    func testAPhoneFailedCheckDrawsTheCardWithTheFailedCheckDot() throws {
+        let stored = Self.stored(Self.inLine, failure: CpStateFailure(message: "No connection", attemptedAt: F.t0,
+                                                                      kind: .network))
+        let entry = CpWidgetEntryRead.entry(snapshot: try stored.displaySnapshot(now: F.t0), storeFailed: false, brain: nil,
+                                            now: F.t0, unavailable: Self.unavailable, readStore: { stored },
+                                            keyOrigin: { _ in "o" })
+        XCTAssertTrue(entry.snap.stale, "kept data after a failed check")
+        let card = try XCTUnwrap(CpCardModel.widget(entry.snap, stage: entry.stage, now: F.t0))
+        XCTAssertTrue(card.freshness.showsCheckFailed, "the amber dot on the ↻")
+        XCTAssertEqual(card.keys.map(\.title), ["Leave"], "the kept in-line card, its keys live")
+    }
+
+    func testAStoreThatCouldNotBeReadDrawsTheUnavailableCardWithNoStage() {
         let unavailable = F.iPhoneDisplay(Self.inLine)
-        let failed = CpWidgetEntryRead.entry(snapshot: unavailable, storeFailed: true, brain: nil, now: F.t0,
+        let failed = CpWidgetEntryRead.entry(snapshot: unavailable, storeFailed: true, brain: nil, now: F.t0, unavailable: Self.unavailable,
                                              readStore: { XCTFail("not read again"); throw CpTestStop() },
                                              keyOrigin: { _ in "o" })
         XCTAssertEqual(failed.snap, unavailable)
         XCTAssertNil(failed.stage)
-        let unreadable = CpWidgetEntryRead.entry(snapshot: unavailable, storeFailed: false, brain: nil, now: F.t0,
+        XCTAssertFalse(failed.fellBack, "the fetch's own failure, already reported by it")
+        let unreadable = CpWidgetEntryRead.entry(snapshot: unavailable, storeFailed: false, brain: nil, now: F.t0, unavailable: Self.unavailable,
                                                  readStore: { throw CpTestStop() }, keyOrigin: { _ in "o" })
-        XCTAssertEqual(unreadable.snap, unavailable, "a read that fails keeps the fetch's card")
+        XCTAssertEqual(unreadable.snap, Self.unavailable, "a read that fails draws the unavailable card, never a run card with no stage")
         XCTAssertNil(unreadable.stage)
+        // #282 review: the fall back is reported, so the widget reads again at the failure pace
+        // and its diagnostics log a failed read, not a good one.
+        XCTAssertTrue(unreadable.fellBack, "the entry's own read failed: reported as unread")
     }
 
     /// The phone's own stored state for a signed-in account that read `state`.
-    static func stored(_ state: CpState) -> CpStoreSnapshot {
+    static func stored(_ state: CpState, failure: CpStateFailure? = nil) -> CpStoreSnapshot {
         let stamp = CpContextStamp(accountGeneration: "a", selectionRevision: "s", runID: "r", modeRevision: "m",
                                    settingsRevision: "x")
         let provider = CpProviderReading(waitlist: state.waitlist, charging: state.charging, availability: state.now,
@@ -92,7 +115,7 @@ final class CpWidgetEntryReadTests: XCTestCase {
                                alerts: CpAlertPrefs(offer: true, accepted: true, snoozed: true, second: true),
                                udid: "inert-device", context: stamp,
                                reading: CpStoredReading(provider: provider, observedAt: F.t0),
-                               failure: nil, activeRead: nil)
+                               failure: failure, activeRead: nil)
     }
 }
 

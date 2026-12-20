@@ -118,11 +118,4 @@ struct CardSmallPrintTests {
         #expect(!cardShowsCheckedStamp(smallPrint: false, checking: false))
         #expect(cardShowsCheckedStamp(smallPrint: false, checking: true))
     }
-
-    @Test("ChargePoint context lines are small print")
-    func chargePointContext() {
-        let lines = ["of 86 plugs", "7 in use"]
-        #expect(cpContextLines(lines, smallPrint: true) == lines)
-        #expect(cpContextLines(lines, smallPrint: false).isEmpty)
-    }
 }

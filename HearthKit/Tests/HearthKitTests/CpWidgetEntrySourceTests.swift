@@ -34,6 +34,40 @@ struct CpWidgetEntrySourceTests {
         return calls
     }
 
+    /// A function's body, from `start` (inside its signature) to its matching closing brace, so a
+    /// longer function is never cut by a fixed window (#282 re-review). Braces inside string
+    /// literals are skipped ("…" with its escapes; a triple-quoted string toggles three times,
+    /// so it is skipped too). Limitation: raw strings (`#"…"#`) and comments are not parsed; the
+    /// provider's code has no braces in either.
+    static func body(of source: String, from start: String.Index) -> Substring? {
+        guard let open = source[start...].firstIndex(of: "{") else { return nil }
+        var depth = 0, inString = false, escaped = false
+        var index = open
+        while index < source.endIndex {
+            let character = source[index]
+            if inString {
+                if escaped { escaped = false } else if character == "\\" { escaped = true } else if character == "\"" { inString = false }
+            } else if character == "\"" {
+                inString = true
+            } else if character == "{" {
+                depth += 1
+            } else if character == "}" {
+                depth -= 1
+                if depth == 0 { return source[open...index] }
+            }
+            index = source.index(after: index)
+        }
+        return nil
+    }
+
+    @Test("The body finder skips braces inside string literals")
+    func bodySkipsStrings() throws {
+        let source = #"func f() { let a = "}"; let b = "{\"}"; if a.isEmpty { g() } } func h() {}"#
+        let start = try #require(source.range(of: "func f("))
+        let body = try #require(Self.body(of: source, from: start.upperBound))
+        #expect(body.hasSuffix("{ g() } }"), "\(body)")
+    }
+
     @Test("The widget's configuration draws its body, never the Beacon card or the step directly")
     func configurationDrawsTheBody() throws {
         let source = try Self.bundle()
@@ -58,8 +92,10 @@ struct CpWidgetEntrySourceTests {
     func fetchedEntryIsOneRead() throws {
         let source = try Self.bundle()
         let fetch = try #require(source.range(of: "private static func fetchReporting("))
-        let body = source[fetch.upperBound...].prefix(900)
+        let body = try #require(Self.body(of: source, from: fetch.upperBound), "fetchReporting's body")
         #expect(body.contains("CpCardSource.widgetEntry("), "the fetch's own read gives the stage")
+        #expect(body.contains("result.storeFailed || entry.fellBack"),
+                "the entry's own failed read is unread too: the failure pace, a failed read logged (#282 review)")
         // No stage read apart from its snapshot: only the kept entry, a later entry's own stored
         // reading, or the brain answer its snapshot was drawn from.
         for call in source.components(separatedBy: "widgetStage(").dropFirst() {

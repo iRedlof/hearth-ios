@@ -7,7 +7,3 @@ public func cardShowsCheckedStamp(smallPrint: Bool, checking: Bool = false) -> B
     smallPrint || checking
 }
 
-/// ChargePoint's context lines under the rail's answer (`ChargePointWidget.kt:55`).
-public func cpContextLines(_ lines: [String], smallPrint: Bool) -> [String] {
-    smallPrint ? lines : []
-}

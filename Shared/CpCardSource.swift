@@ -84,13 +84,6 @@ import HearthKit
         return try? CpSessionStore.repository().store.snapshot(now: now).displaySnapshot(now: now)   // none: nothing kept
     }
 
-    /// What ran out on the card as last read at `now` (`cpElapsedKind`, F-89 item 9): from Hearth
-    /// Brain's kept state in brain mode, else the phone's stored reading; never from the card's words.
-    nonisolated static func elapsedKind(now: Date = .now) -> CpElapsedKind? {
-        if CpBrainModeCache.runsChargePoint { return CpBrainViewCache.current().flatMap { CpBrainCard.elapsedKind($0, now: now) } }
-        return cpElapsedKind(try? CpSessionStore.context().viewState, now: now)   // none: nothing ran out
-    }
-
     /// The command running on the card as last read at `now` (`cpRunningCommand`, QA-73): Hearth
     /// Brain's command feedback in brain mode, else the phone's own operation; never the words drawn.
     nonisolated static func runningCommand(now: Date = .now) -> String? {
@@ -119,9 +112,10 @@ import HearthKit
     /// (`CpWidgetEntryRead`): brain mode the fetch's own read; phone mode the store read once for
     /// both. Never a second read that a write landing after the fetch could have changed.
     nonisolated static func widgetEntry(_ fetched: (snapshot: CpSnapshot, storeFailed: Bool, brain: CpBrainReadResult?),
-                                        now: Date = .now) -> (snap: CpSnapshot, stage: CpWidgetCardStage?) {
+                                        now: Date = .now) -> (snap: CpSnapshot, stage: CpWidgetCardStage?, fellBack: Bool) {
         CpWidgetEntryRead.entry(snapshot: fetched.snapshot, storeFailed: fetched.storeFailed, brain: fetched.brain,
-                                now: now, readStore: { try CpSessionStore.repository().store.snapshot(now: now) },
+                                now: now, unavailable: CpSessionStore.unavailableSnapshot,
+                                readStore: { try CpSessionStore.repository().store.snapshot(now: now) },
                                 keyOrigin: keyOrigin)
     }
 

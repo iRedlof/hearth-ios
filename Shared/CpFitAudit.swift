@@ -219,8 +219,8 @@ struct CpFitAuditScreen: View {
     }
 
     /// The negative controls, each built to raise one flag: a line drawn wider than its frame
-    /// ("wide"), a body middle taller than its room ("overflow-detail"), and a real card whose
-    /// charger name can't fit its line ("element-wrap"). Reported as `name:category+category`.
+    /// ("wide"), a body middle taller than its room ("overflow-detail"), and a real idle card whose
+    /// plugs line can't fit its line ("element-wrap"). Reported as `name:category+category`.
     @MainActor static func runControls() -> String {
         let now = Date()
         var flagged: [String] = []
@@ -229,11 +229,14 @@ struct CpFitAuditScreen: View {
             .frame(width: 80)
         let box = VStack { Color.clear.frame(height: 100) }.cpProbeBox("detail")
             .frame(height: 40).cpProbeBox("detail", room: true)
-        var card = ParityCatalog.chargePointCards(now: now).first { $0.id == "offer" }?.card ?? .sample
-        card.goTo = "P3 SEA41-29-A-DELIBERATELY-LONG-CHARGER"
+        // The Beacon card draws only the cards the one card doesn't (QA-73 PR 6): its element control
+        // is an idle card's plugs line, far too long for its row.
+        var card = ParityCatalog.chargePointCards(now: now).first { $0.id == "available" }?.card ?? .sample
+        card.floors = []
+        card.plugsFree = "78 of 86 free across a deliberately far too long list of levels and garages"
         let controls: [(String, AnyView)] = [
             ("control-wide", AnyView(wide)), ("control-box", AnyView(box)),
-            ("control-charger", AnyView(CpBeaconView(card, drawnFor: now).cardStyle(.default)
+            ("control-plugs", AnyView(CpBeaconView(card).cardStyle(.default)
                 .environment(\.panelSize, .medium).widgetContainer(size: sizes[1]))),
         ]
         for (name, view) in controls {
@@ -245,24 +248,19 @@ struct CpFitAuditScreen: View {
         return "checked=\(controls.count) controls=\(flagged.joined(separator: ","))"
     }
 
-    /// Cards the parity fixtures lack, so every element is laid out: the speed line under a level
-    /// (normal, slowed, the long "numbers unavailable" one) and the plugs line on its own.
+    /// Cards the parity fixtures lack, so every element is laid out: the plugs line on its own. (The
+    /// run states' speed lines and progress copy are the one card's, audited by `CpCardFitAuditScreen`.)
     @MainActor static func auditCards(now: Date) -> [CpParityCard] {
         let cards = Dictionary(ParityCatalog.chargePointCards(now: now).map { ($0.id, $0.card) }, uniquingKeysWith: { a, _ in a })
-        func with(_ id: String, _ change: (inout CpSnapshot) -> Void) -> CpParityCard? {
-            guard var card = cards[id] else { return nil }
-            change(&card)
-            return CpParityCard(id: "audit-\(id)", card: card, elapsed: nil, running: nil)
-        }
-        let notes = [("offer", CpPortNote("Other port in use · about 3.3 kW", slowed: false)),
-                     ("held", CpPortNote("Charging slowed to 3.3 kW · other port in use", slowed: true)),
-                     ("charging", CpPortNote("Charging numbers unavailable from ChargePoint · move by 10:12 AM", slowed: false))]
-        let noted = notes.compactMap { id, note in with(id) { $0.portNote = note } }
-        // Progress copy with nothing running: both keys stay (the row is chosen by state, never "…").
-        let copyOnly = with("offer") { card in
-            card.keys = card.keys.map { $0.command == "accept" ? CpKey(command: "accept", label: "Accept…") : $0 }
-        }.map { CpParityCard(id: "audit-copy-not-state", card: $0.card, elapsed: nil, running: nil) }
-        return noted + [with("available") { $0.floors = [] }, copyOnly].compactMap { $0 }
+        guard var available = cards["available"] else { return [] }
+        available.floors = []
+        return [CpParityCard(id: "audit-available", card: available)]
+    }
+
+    /// The fixtures the widget draws as the Beacon card (QA-73 PR 6): those the one card doesn't
+    /// show (idle, signed out, no site, a notice); every run state is the one card's.
+    @MainActor static func beaconFixtures(now: Date) -> [CpParityCard] {
+        (ParityCatalog.chargePointCards(now: now) + auditCards(now: now)).filter { $0.body(now: now).card == nil }
     }
 
     /// The keys a card's row measures: its own keys (while a command runs, its own key alone),
@@ -276,7 +274,7 @@ struct CpFitAuditScreen: View {
         let now = Date()
         var checked = 0, lines = 0, pictures = 0, keysPerGrid = 0, layoutMismatches = 0
         var flags: [(category: String, line: String)] = []
-        let fixtures = ParityCatalog.chargePointCards(now: now) + auditCards(now: now)
+        let fixtures = beaconFixtures(now: now)
         var kinds: [String: Int] = [:]
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -287,8 +285,7 @@ struct CpFitAuditScreen: View {
                     for type in dynamicTypes {
                         let probe = CpLayoutProbe(context: "\(fixture.id) \(Int(size.width)) \(textSize.rawValue) \(type)")
                         let style = CardStyle(background: .status, textSize: textSize, smallPrint: true)
-                        let card = CpBeaconView(fixture.card, drawnFor: now, elapsed: fixture.elapsed,
-                                                runningCommand: fixture.running)
+                        let card = CpBeaconView(fixture.card, runningCommand: fixture.running)
                             .cardStyle(style)
                             .environment(\.panelSize, .medium)
                             .environment(\.dynamicTypeSize, type)
@@ -328,7 +325,11 @@ struct CpFitAuditScreen: View {
         let lineFlags = flags.filter { !$0.category.hasPrefix("overflow-") }
         let perKind = kinds.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ",")
         let grid = "\(sizes.count)x\(CardTextSize.allCases.count)x\(dynamicTypes.count)"
-        return "checked=\(checked) fixtures=\(fixtures.count) grid=\(grid) keysPerGrid=\(keysPerGrid) "
+        // #282 review: which fixtures are the Beacon card's, and none of them a run state (a
+        // deadline, a level or charger to go to, charging stats): one slipping back here goes red.
+        let ids = fixtures.map(\.id).sorted().joined(separator: ",")
+        let runStates = fixtures.filter { $0.card.deadline != nil || $0.card.goTo != nil || !$0.card.stats.isEmpty }.count
+        return "checked=\(checked) fixtures=\(fixtures.count) beaconIds=\(ids) runStates=\(runStates) grid=\(grid) keysPerGrid=\(keysPerGrid) "
             + "structure=\(layoutMismatches) lines=\(lines) kinds=\(perKind) lineFlags=\(lineFlags.count) "
             + "detail=\(count("detail")) rail=\(count("rail")) body=\(count("body")) "
             + "first=\(lineFlags.first?.line ?? flags.first?.line ?? "none")"

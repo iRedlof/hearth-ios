@@ -128,7 +128,7 @@ struct ParityWidgetSelection: Sendable {
         // QA-73 PR 4: the Lock Screen draws the one card (`CpCardView`), as the Live Activity does.
         func card(_ content: CpLiveContent) -> AnyView {
             AnyView(CpCardView(card: CpCardModel.live(content, account: "alex", now: now), drawnFor: now)
-                .frame(height: CpLiveLockScreenView.height)
+                .frame(height: CpCardView.lockScreenHeight)
                 .background(Color(argb: BeaconSurfaceColors.graphiteARGB)))
         }
         return [("cp-live-lock-tap-again", card(early))]
@@ -234,13 +234,13 @@ struct ParityWidgetSelection: Sendable {
 
     // MARK: ChargePoint
     private static func chargePoint() -> [(String, AnyView)] {
-        chargePointCards(now: Date()).map {
-            ("chargepoint-\($0.id)", AnyView(CpBeaconView($0.card, elapsed: $0.elapsed, runningCommand: $0.running)))
-        }
+        let now = Date()
+        return chargePointCards(now: now).map { ("chargepoint-\($0.id)", AnyView($0.body(now: now))) }
     }
 
-    /// The ChargePoint widget's fixture cards, with what ran out on each (from its state, as the
-    /// widget's timeline entry carries it): drawn above, and measured by `CpFitAuditScreen`.
+    /// The ChargePoint widget's fixture cards, each with the state it was drawn from (the stage its
+    /// timeline entry carries): drawn above by the widget's own body (the one card for a run
+    /// state, QA-73 PR 6), and the Beacon ones measured by `CpFitAuditScreen`.
     static func chargePointCards(now: Date) -> [CpParityCard] {
         let rows: [(String, String?, Int?, Bool)] = [
             ("available", nil, nil, false), ("waiting", "WAITING", nil, false),
@@ -289,8 +289,8 @@ struct ParityWidgetSelection: Sendable {
             snapshot.origin = CpParityData.origin
             let operation = id == "working_accept" ? CpOperation(command: "accept", startedAt: now)
                 : id == "failed_accept" ? CpOperation(command: "accept", startedAt: now, error: "Offer expired") : nil
-            return CpParityCard(id: id, card: cpApplyingOperation(snapshot, operation, now: now),
-                                elapsed: cpElapsedKind(state, now: now), running: cpRunningCommand(operation, now: now))
+            return CpParityCard(id: id, card: cpApplyingOperation(snapshot, operation, now: now), state: state,
+                                running: cpRunningCommand(operation, now: now))
         }
         // The live widget's overlays and brain-mode cards, drawn through the widget's own functions.
         return catalog + CpParityLiveStates.cards(now: now)
@@ -301,9 +301,25 @@ struct ParityWidgetSelection: Sendable {
 struct CpParityCard {
     let id: String
     let card: CpSnapshot
-    let elapsed: CpElapsedKind?
+    /// The state it was drawn from; nil: none (the Beacon card).
+    var state: CpState? = nil
     /// The command running on it, from the state that draws it (`cpRunningCommand`).
     var running: String? = nil
+    /// Auto's snooze of its hold failed (F-99a), as its card's "Snooze now" first says.
+    var autoSnoozeFailed = false
+    /// Drawn from Hearth Brain's answer.
+    var brain = false
+
+    /// The stage its timeline entry would carry.
+    var stage: CpWidgetCardStage? {
+        state.map { CpWidgetCardStage(state: $0, sessionKw: nil, autoSnoozeFailed: autoSnoozeFailed, signInLapsed: false,
+                                      keyOrigin: CpCardSource.keyOrigin(card), brainMode: brain) }
+    }
+
+    /// The widget's own body for it: the one card for a run state, else the Beacon card.
+    func body(now: Date) -> CpWidgetEntryBody {
+        CpWidgetEntryBody(snap: card, stage: stage, running: running, date: now)
+    }
 }
 
 /// The ChargePoint fixture's data, the same as the Android app's debug fixtures

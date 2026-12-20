@@ -28,8 +28,18 @@ enum CpAvoidSharedFixture {
     }
 
     /// `-cpBrainFixtureCard`: the widget page's preview of an offer.
-    static var previewCard: CpSnapshot? {
-        value("-cpBrainFixtureCard").flatMap(Variant.init(rawValue:)).map { read($0, now: Date()).display }
+    static var previewEntry: (snap: CpSnapshot, stage: CpWidgetCardStage?)? {
+        value("-cpBrainFixtureCard").flatMap(Variant.init(rawValue:)).map {
+            let view = read($0, now: Date())
+            return (view.display, stage(view))
+        }
+    }
+
+    /// The stage the one card draws a brain read from (its state and the brain's own facts), as the
+    /// widget's entry has it (QA-73 PR 6).
+    static func stage(_ view: CpBrainPhoneView) -> CpWidgetCardStage {
+        CpWidgetCardStage(state: view.state, sessionKw: view.charging?.kw, autoSnoozeFailed: view.autoSnoozeFailed == true,
+                          signInLapsed: view.signInLapsed == true, keyOrigin: CpCardSource.keyOrigin(view.display), brainMode: true)
     }
 
     // MARK: The brain's card, as the phone reads it
@@ -242,7 +252,8 @@ struct AvoidSharedBoardScreen: View {
     }
 
     private func widget(_ variant: CpAvoidSharedFixture.Variant, width: CGFloat) -> some View {
-        CpBeaconView(F.read(variant, now: now).display, drawnFor: now)
+        let view = F.read(variant, now: now)
+        return CpWidgetEntryBody(snap: view.display, stage: F.stage(view), date: now)
             .cardStyle(widgetStyle)
             .widgetContainer(size: widgetSize(width))
             .allowsHitTesting(false)
@@ -274,9 +285,9 @@ struct AvoidSharedBoardScreen: View {
 
     private func activity(_ variant: CpAvoidSharedFixture.Variant, width: CGFloat) -> some View {
         CpCardView(card: CpCardModel.live(F.live(variant, now: now), account: "driver", now: now), drawnFor: now)
-            .frame(height: CpLiveLockScreenView.height)
+            .frame(height: CpCardView.lockScreenHeight)
             // ActivityKit's own rounded container, so the card's shapes resolve as on the Lock Screen.
-            .widgetContainer(size: CGSize(width: Self.lockWidth(width), height: CpLiveLockScreenView.height),
+            .widgetContainer(size: CGSize(width: Self.lockWidth(width), height: CpCardView.lockScreenHeight),
                              cornerRadius: Self.lockCorner)
             .allowsHitTesting(false)
     }

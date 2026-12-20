@@ -34,39 +34,40 @@ import HearthKit
             "live_expired_fault_session": state("CHARGING_FAULT", snoozes: nil, now: now, until: -60, charging: true),
             "live_expired_unplugged": state("DIB_PLUG_OUT", snoozes: nil, now: now, until: -60),
         ]
-        let cards: [(String, CpSnapshot)] = [
-            ("live_check_failed", failedCheck(idle, now: now)),
-            ("live_offer_check_failed", failedCheck(offer, now: now)),
-            ("live_held_check_failed", failedCheck(held, now: now)),
-            ("live_working_accept", cpOwnedOperationDisplay(overlaid(offer, now: now), action: .accept, stage: .admitted)),
-            ("live_expired_offer", overlaid(expired["live_expired_offer"]!, now: now)),
-            ("live_expired_held", overlaid(expired["live_expired_held"]!, now: now)),
-            ("live_expired_snoozed", overlaid(expired["live_expired_snoozed"]!, now: now)),
+        let cards: [(String, CpSnapshot, CpState?)] = [
+            ("live_check_failed", failedCheck(idle, now: now), idle),
+            ("live_offer_check_failed", failedCheck(offer, now: now), offer),
+            ("live_held_check_failed", failedCheck(held, now: now), held),
+            ("live_working_accept", cpOwnedOperationDisplay(overlaid(offer, now: now), action: .accept, stage: .admitted), offer),
+            ("live_expired_offer", overlaid(expired["live_expired_offer"]!, now: now), expired["live_expired_offer"]),
+            ("live_expired_held", overlaid(expired["live_expired_held"]!, now: now), expired["live_expired_held"]),
+            ("live_expired_snoozed", overlaid(expired["live_expired_snoozed"]!, now: now), expired["live_expired_snoozed"]),
             // QA-65 / F-86a / F-86b: the move and question states past their time, as drawn.
-            ("live_expired_overstayed", overlaid(expired["live_expired_overstayed"]!, now: now)),
-            ("live_expired_done", overlaid(expired["live_expired_done"]!, now: now)),
-            ("live_expired_fault", overlaid(expired["live_expired_fault"]!, now: now)),
-            ("live_expired_fault_session", overlaid(expired["live_expired_fault_session"]!, now: now)),
-            ("live_expired_unplugged", overlaid(expired["live_expired_unplugged"]!, now: now)),
-            ("live_unactionable_offer", overlaid(offer, now: now, actionable: false)),
-            ("live_before_reading", overlaid(unread, now: now, read: false)),
-            ("live_auto_offer", overlaid(autoOffer, now: now)),
-            ("live_auto_snooze_failed", { var card = overlaid(autoHeld, now: now); card.keys = cpSnoozeNowFirst(card.keys); return card }()),
-            ("live_charging_expired", phone(expiredCharging, now: now)),
-            ("brain_available", brain(idle, now: now)),
-            ("brain_offer", brain(offer, now: now)),
-            ("brain_held", brain(held, now: now)),
-            ("brain_snoozed", brain(snoozed, now: now)),
-            ("brain_charging", brain(charging, now: now)),
-            ("brain_charging_stop", brain(charging, now: now, canStop: true)),
-            ("brain_signed_out", brain(signedOut, now: now)),
-            ("brain_no_location", brain(noLocation, now: now)),
-            ("brain_unreachable", unreachable(offer, now: now)),
+            ("live_expired_overstayed", overlaid(expired["live_expired_overstayed"]!, now: now), expired["live_expired_overstayed"]),
+            ("live_expired_done", overlaid(expired["live_expired_done"]!, now: now), expired["live_expired_done"]),
+            ("live_expired_fault", overlaid(expired["live_expired_fault"]!, now: now), expired["live_expired_fault"]),
+            ("live_expired_fault_session", overlaid(expired["live_expired_fault_session"]!, now: now), expired["live_expired_fault_session"]),
+            ("live_expired_unplugged", overlaid(expired["live_expired_unplugged"]!, now: now), expired["live_expired_unplugged"]),
+            ("live_unactionable_offer", overlaid(offer, now: now, actionable: false), offer),
+            ("live_before_reading", overlaid(unread, now: now, read: false), unread),
+            ("live_auto_offer", overlaid(autoOffer, now: now), autoOffer),
+            ("live_auto_snooze_failed", { var card = overlaid(autoHeld, now: now); card.keys = cpSnoozeNowFirst(card.keys); return card }(), autoHeld),
+            ("live_charging_expired", phone(expiredCharging, now: now), expiredCharging),
+            ("brain_available", brain(idle, now: now), idle),
+            ("brain_offer", brain(offer, now: now), offer),
+            ("brain_held", brain(held, now: now), held),
+            ("brain_snoozed", brain(snoozed, now: now), snoozed),
+            ("brain_charging", brain(charging, now: now), charging),
+            ("brain_charging_stop", brain(charging, now: now, canStop: true), charging),
+            ("brain_signed_out", brain(signedOut, now: now), signedOut),
+            ("brain_no_location", brain(noLocation, now: now), noLocation),
+            ("brain_unreachable", unreachable(offer, now: now), offer),
         ]
         // The commands running on these cards, from the operations that draw them.
         let running = ["live_working_accept": cpRunningCommand(action: .accept, stage: .admitted)]
         return cards.map {
-            CpParityCard(id: $0.0, card: $0.1, elapsed: cpElapsedKind(expired[$0.0], now: now), running: running[$0.0] ?? nil)
+            CpParityCard(id: $0.0, card: $0.1, state: $0.2, running: running[$0.0] ?? nil,
+                         autoSnoozeFailed: $0.0 == "live_auto_snooze_failed", brain: $0.0.hasPrefix("brain_"))
         }
     }
 

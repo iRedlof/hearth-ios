@@ -16,28 +16,33 @@ final class WidgetBudgetRenderTests: XCTestCase {
     private static func peakDeltaLimitMB(_ id: String) -> Double {
         if id.hasPrefix("cp-live") { return 15 }
         if id.hasPrefix(cardPrefix) { return cardLimitMB }
-        if let main = mainMedianMB[id] { return main * mainMargin }
+        if let baseline = baselineMedianMB[id] { return baseline * baselineMargin }
         return id.hasPrefix("activity") ? 7 : 10
     }
 
     /// The ChargePoint medium widget (F-89 item 7): judged by the median of `medianRuns` runs, not
-    /// one, against main's own median (five runs, same fixtures, Simulator, Debug) × `mainMargin`.
-    /// One run alone spreads 2–16 MB on main and on this branch alike. Main 540aa2b, 2026-12-19,
-    /// six runs each: failed Accept 6.6–10.6 MB, expired 9.5–12.3 MB.
-    private static let mainMedianMB: [String: Double] = [
-        "chargepoint-failed_accept": 10.0,
-        "chargepoint-expired": 10.1,
+    /// one, against its own baseline median × `baselineMargin`. One run alone spreads 2–16 MB. Since
+    /// QA-73 PR 6 these fixtures draw the one card (through the widget's own body), so they are
+    /// re-baselined on it, like for like (#282 review): PR 6 7f18bf6, sim-03, Debug, six runs each,
+    /// 2026-12-20: failed Accept 7.9–9.8 MB (median 9.0), expired 7.6–9.5 MB (median 8.6).
+    private static let baselineMedianMB: [String: Double] = [
+        "chargepoint-failed_accept": 9.0,
+        "chargepoint-expired": 8.6,
     ]
-    private static let mainMargin = 1.3
-    private static let medianRuns = 3
+    private static let baselineMargin = 1.3
+    /// Five, not three (#282 review): re-baselined like for like on the card, the limits sit
+    /// closer to the medians, and three runs of a 2–16 MB single-run spread came within 0.5 MB.
+    private static let medianRuns = 5
 
     /// QA-73 PR 3: the one card (`CpCardView`) as the medium widget, judged as the ChargePoint
-    /// widget is (the median of `medianRuns`), against that widget's own budget on main: its
-    /// heaviest fixture (failed Accept) × `mainMargin`. No main fixture draws these stages.
+    /// widget is (the median of `medianRuns`), against that widget's budget before the card: its
+    /// heaviest fixture (failed Accept, old Beacon card, main 540aa2b: 10.0 MB) × `baselineMargin`.
+    /// Kept there, not the re-baselined 9.0: the card's own stages run to 10.6 MB medians.
     private static let cardPrefix = "chargepoint-card-"
-    private static let cardLimitMB = mainMedianMB["chargepoint-failed_accept", default: 10] * mainMargin
+    private static let preCardWidgetMedianMB = 10.0
+    private static let cardLimitMB = preCardWidgetMedianMB * baselineMargin
     private static func runs(_ id: String) -> Int {
-        mainMedianMB[id] != nil || id.hasPrefix(cardPrefix) ? medianRuns : 1
+        baselineMedianMB[id] != nil || id.hasPrefix(cardPrefix) ? medianRuns : 1
     }
 
     private static let cases: [(String, String)] = [

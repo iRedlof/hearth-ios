@@ -65,16 +65,8 @@ struct CpLayoutCopyGuardTests {
     static let allowed: [(file: String, code: String, count: Int, reason: String)] = [
         ("Shared/CpBeaconView.swift", #"autoLabel.accessibilityLabel(!hasKeyOrigin && snap.account == "S""#, 1,
          "VoiceOver only: picks the Auto pill's spoken words for an unavailable account, never a layout"),
-        ("HearthKit/Sources/HearthKit/CpWidgetKeys.swift", #"if snap.bigAnswer == "S" { return brainMode ? .brainPage : .location }"#, 1,
-         "QA-73: the unified card model replaces cpPrimaryKeyRoute with structured keys (no structured action field today: a HearthCore field, a brain bump)"),
-        ("HearthKit/Sources/HearthKit/CpWidgetKeys.swift", "switch snap.actionLabel {", 1,
-         "QA-73: the unified card model replaces cpPrimaryKeyRoute with structured keys (no structured action field today: a HearthCore field, a brain bump)"),
-        ("Shared/CpBeaconView.swift", #"private var answerIsCount: Bool { !snap.bigAnswer.contains(where: \.isLetter) }"#, 1,
-         "QA-73: the hero's character class (a count in digits, a word in words), not its words; a structured hero kind is a HearthCore field"),
-        ("Shared/CpBeaconView.swift", #"} else if snap.bigAnswer.contains(where: \.isLetter) {"#, 1,
-         "QA-73: the hero's character class (a time in digits, \"Done charging\" in words), not its words; a structured hero kind is a HearthCore field"),
-        ("Shared/CpBeaconView.swift", #"if let clock = snap.clockText, clock.contains(where: \.isLetter) { word(clock, size: underWord) }"#, 1,
-         "QA-73: the clock's character class (\"Now\" in words, a time in digits), not its words; there before F-99 and found by its bound-name rule; retires in PR 6 with CpBeaconView's run-state paths"),
+        // QA-73 PR 6: the primary key routes by `primaryAction`, the hero sizes by `heroKind`, and
+        // the run states (and their clock-text check) are the one card's; their five entries are gone.
     ]
 
     // MARK: The detector
@@ -264,7 +256,7 @@ struct CpLayoutCopyGuardTests {
     func layoutFilesAreFound() throws {
         let files = try Self.layoutFiles()
         #expect(files.contains("Shared/CpLiveIslandViews.swift"))
-        #expect(files.contains("Shared/CpLiveLockScreenView.swift"))
+        #expect(files.contains("Shared/CpCard/CpCardParts.swift"), "the old Lock Screen view's kept parts (QA-73 PR 6)")
         #expect(files.contains("Shared/CpBeaconView.swift"))
         #expect(files.contains("Shared/CpBeaconFit.swift"))
     }

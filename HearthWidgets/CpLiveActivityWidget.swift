@@ -12,7 +12,7 @@ struct CpLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: CpLiveActivityAttributes.self) { context in
             CpCardView(card: CpCardModel.live(Self.drawn(context), account: context.attributes.accountName, now: Date()))
-                .frame(height: CpLiveLockScreenView.height)
+                .frame(height: CpCardView.lockScreenHeight)
                 .activityBackgroundTint(Color(argb: BeaconSurfaceColors.graphiteARGB))
                 .activitySystemActionForegroundColor(CpLiveIsland.orange)
                 .widgetURL(cpDetailsLink)
