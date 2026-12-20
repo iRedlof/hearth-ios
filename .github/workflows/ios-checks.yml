@@ -1,0 +1,201 @@
+name: iOS checks
+
+# QA-81: the iPhone side's pull-request gate. brain.yml runs HearthCore and the brain on Linux, but
+# nothing ran the HearthKit tests or built the app, so every iOS PR was checked only on the Mac.
+#
+# - `hearthkit-test`: `swift test` for HearthKit (HearthCore builds with it), on the same hosted
+#   xcode-27 image and Xcode as ios-release.yml.
+# - `app-build`: XcodeGen, then the Hearth scheme (the app and its widget extensions) built Debug
+#   for generic iOS devices, unsigned: no certificate or secret is involved, so a pull request
+#   from a fork runs it as safely as one from a branch.
+# - `ios-checks` is the one result to make required. The workflow runs on EVERY pull request
+#   (as promotion-gate.yml does) so a required check never waits on a run that a path filter
+#   skipped. `changes` decides from the PR's files whether the macOS jobs run. When they are not
+#   needed they are skipped, and `ios-checks` passes. When they ran, it passes only if both
+#   passed.
+#
+# Cache: the app build uses Xcode's compilation cache (content-addressed, so it survives a fresh
+# checkout, which mtime-based DerivedData and SwiftPM .build reuse do not). It is restored from
+# the newest entry for this Xcode build: the PR's own, else main's. It is saved under the commit
+# after a passing build, and saving is skipped above `CAS_SAVE_LIMIT_MB`. HearthKit has no remote
+# packages, so its tests have nothing worth caching.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+    paths:
+      - "Hearth*/**"
+      - "Shared/**"
+      - "project.yml"
+      - ".github/workflows/ios-checks.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The official xcode-27 image's Xcode (ios-release.yml, ios-direct-release.yml).
+  DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
+
+jobs:
+  changes:
+    name: iOS paths changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      ios: ${{ steps.paths.outputs.ios }}
+    steps:
+      - name: Decide from the pull request's files
+        id: paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          # A push to main is already path-filtered; a manual run always checks.
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # New and old names, so a file moved out of an iOS folder still counts. A failed read
+          # fails this job, so `ios-checks` fails closed.
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)')
+          if printf '%s\n' "$files" \
+            | grep -Eq '^(Hearth[^/]*|Shared)/|^project\.yml$|^\.github/workflows/ios-checks\.yml$'; then
+            ios=true
+          else
+            ios=false
+          fi
+          echo "ios=$ios" >> "$GITHUB_OUTPUT"
+          echo "iOS paths changed: $ios ($(printf '%s\n' "$files" | grep -c .) files in the PR)"
+
+  hearthkit-test:
+    name: HearthKit tests (macOS)
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+
+      - name: Verify Xcode toolchain
+        run: |
+          test -d "$DEVELOPER_DIR" || { echo "::error::Xcode 27 missing at $DEVELOPER_DIR"; exit 1; }
+          xcodebuild -version
+          swift --version
+
+      - name: HearthKit unit tests
+        run: swift test --package-path HearthKit
+
+  app-build:
+    name: iOS app build (Debug, unsigned)
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      CAS_SAVE_LIMIT_MB: "3000"
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+
+      - name: Verify Xcode toolchain
+        id: xcode
+        run: |
+          test -d "$DEVELOPER_DIR" || { echo "::error::Xcode 27 missing at $DEVELOPER_DIR"; exit 1; }
+          xcodebuild -version
+          # The cache is only ever reused by the same Xcode build.
+          echo "build=$(xcodebuild -version | awk '/Build version/ {print $3}')" >> "$GITHUB_OUTPUT"
+
+      - name: Install XcodeGen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Generated project matches tracked config
+        run: git diff --exit-code
+
+      - name: Restore the compilation cache
+        id: cas
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/xcode-cas
+          key: hearth-ios-cas-${{ runner.os }}-${{ steps.xcode.outputs.build }}-${{ github.sha }}
+          restore-keys: |
+            hearth-ios-cas-${{ runner.os }}-${{ steps.xcode.outputs.build }}-
+
+      - name: Build the app (generic iOS device, Debug, unsigned)
+        env:
+          CAS_MATCHED: ${{ steps.cas.outputs.cache-matched-key }}
+        run: |
+          started=$(date +%s)
+          xcodebuild -project Hearth.xcodeproj -scheme Hearth \
+            -configuration Debug -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/derived-data" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$RUNNER_TEMP/xcode-cas" \
+            COMPILATION_CACHE_KEEP_CAS_DIRECTORY=YES \
+            -quiet build
+          echo "Build took $(( $(date +%s) - started )) s (cache: ${CAS_MATCHED:-none})"
+
+      - name: Size the compilation cache
+        id: size
+        if: steps.cas.outputs.cache-hit != 'true'
+        run: |
+          mb=$(du -sm "$RUNNER_TEMP/xcode-cas" 2>/dev/null | cut -f1)
+          mb=${mb:-0}
+          echo "Compilation cache: ${mb} MB"
+          if [ "$mb" -gt 0 ] && [ "$mb" -le "$CAS_SAVE_LIMIT_MB" ]; then
+            echo "save=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Compilation cache not saved (${mb} MB, limit ${CAS_SAVE_LIMIT_MB} MB)."
+          fi
+
+      - name: Save the compilation cache
+        if: steps.size.outputs.save == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/xcode-cas
+          key: ${{ steps.cas.outputs.cache-primary-key }}
+
+  ios-checks:
+    name: iOS checks
+    needs: [changes, hearthkit-test, app-build]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Both macOS jobs passed, or neither was needed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          IOS: ${{ needs.changes.outputs.ios }}
+          TEST: ${{ needs.hearthkit-test.result }}
+          BUILD: ${{ needs.app-build.result }}
+        run: |
+          echo "paths: $CHANGES (iOS changed: ${IOS:-unknown}), HearthKit tests: $TEST, app build: $BUILD"
+          [ "$CHANGES" = "success" ] || { echo "::error::Could not tell which files changed."; exit 1; }
+          if [ "$IOS" = "true" ]; then
+            [ "$TEST" = "success" ] && [ "$BUILD" = "success" ] || { echo "::error::An iOS job did not pass."; exit 1; }
+          else
+            echo "No iOS paths changed: the macOS jobs were not needed."
+          fi
