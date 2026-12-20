@@ -40,6 +40,8 @@ struct SessionPower: Sendable, Equatable {
     let kw: Double?
     let samples: [PowerSample]
     let elapsed: TimeInterval?
+    /// The energy the session has added (`energy_kwh`), for F-66's "after energy was delivered".
+    var energyKwh: Double?
 
     /// `readAt`: when the reply was read (its `power_kw` is the power then).
     static func from(_ body: String, readAt: Date) -> SessionPower {
@@ -58,7 +60,8 @@ struct SessionPower: Sendable, Equatable {
         }
         if let kw { samples.append(PowerSample(at: readAt, kw: kw)) }
         let ms = number(status["session_time"]) ?? number(status["charging_time"])
-        return SessionPower(kw: kw, samples: samples, elapsed: ms.map { $0 / 1000 })
+        return SessionPower(kw: kw, samples: samples, elapsed: ms.map { $0 / 1000 },
+                            energyKwh: number(status["energy_kwh"]))
     }
 
     /// A finite JSON number, or a decimal string; never a boolean.
@@ -132,6 +135,17 @@ enum PowerRules {
         return Array(byTime.values.sorted { $0.at < $1.at }.suffix(maxSamples))
     }
 
+    /// F-66: when the session stopped drawing, while it has drawn 0 kW (as shown, to a tenth) for
+    /// `CP_NOT_DRAWING_SECONDS` by `now` (the read's time: ChargePoint may answer the same detail
+    /// read after read), after energy was delivered (a drawing sample, or energy added). Else nil.
+    static func notDrawingSince(_ samples: [PowerSample], kw: Double?, energyKwh: Double?, at now: Date) -> Date? {
+        guard let kw, tenths(kw) == 0, let last = samples.last, tenths(last.kw) == 0 else { return nil }
+        let lastDrawing = samples.lastIndex { tenths($0.kw) > 0 }
+        guard lastDrawing != nil || (energyKwh ?? 0) > 0 else { return nil }
+        let since = lastDrawing.map { samples[$0 + 1].at } ?? samples[0].at
+        return now.timeIntervalSince(since) >= CP_NOT_DRAWING_SECONDS ? since : nil
+    }
+
     static func tenths(_ kw: Double) -> Double { (kw * 10).rounded() / 10 }
 }
 
@@ -179,6 +193,11 @@ struct PowerTrack: Sendable, Equatable {
     var lastBody: String?
     /// The site's longest charge when this session began (kept with it).
     var siteMaxCharging: Int?
+    /// The energy the last detail said the session added.
+    var energyKwh: Double?
+    /// F-66: since when the session has drawn no power (`PowerRules.notDrawingSince`), as of its
+    /// last read. Memory only: a restart reads the series again.
+    var notDrawingSince: Date?
 
     init(sessionId: Int64? = nil, deviceId: Int64? = nil, otherInUse: Bool? = nil, siteMaxCharging: Int? = nil) {
         self.sessionId = sessionId

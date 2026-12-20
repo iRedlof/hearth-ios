@@ -59,8 +59,23 @@ public func cpChargingPortNote(kw: Double?, moveBy: String?, slowed: Bool, other
         let other = otherPortInUse ? " · other\(nbsp)port\(nbsp)in\(nbsp)use" : ""
         return CpPortNote("Charging slowed to \(cpKwText(kw)) kW\(other)", slowed: true)
     }
-    let move = moveBy.map { " · move\(nbsp)by\(nbsp)\($0.replacingOccurrences(of: " ", with: nbsp))" } ?? ""
-    return CpPortNote("Charging · \(cpKwText(kw)) kW\(move)", slowed: false)
+    return CpPortNote("Charging · \(cpKwText(kw)) kW\(cpMoveByPart(moveBy))", slowed: false)
+}
+
+/// F-66: an open session that has drawn 0 kW this long, after energy was delivered, is not drawing
+/// power (QA-44 / QA-76; Hearth Brain 0.3.41 follows it from the session's own readings).
+public let CP_NOT_DRAWING_SECONDS: TimeInterval = 5 * 60
+
+/// F-66's line: "Not drawing power · 0 kW", with " · move by 2:15 PM" as on the charging line when
+/// the site's limit is known. Never "car full": it could be a pause or a schedule.
+public func cpNotDrawingPortNote(moveBy: String?) -> CpPortNote {
+    CpPortNote("Not drawing power · 0 kW\(cpMoveByPart(moveBy))", slowed: false)
+}
+
+/// " · move by 2:15 PM" (no-break spaces inside it), or nothing with no time.
+private func cpMoveByPart(_ moveBy: String?) -> String {
+    let nbsp = "\u{00A0}"
+    return moveBy.map { " · move\(nbsp)by\(nbsp)\($0.replacingOccurrences(of: " ", with: nbsp))" } ?? ""
 }
 
 /// The move-by alert, 15 minutes before the site's limit: "Move your car by 2:15 PM".
