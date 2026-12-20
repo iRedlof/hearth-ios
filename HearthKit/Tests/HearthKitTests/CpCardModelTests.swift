@@ -260,7 +260,7 @@ struct CpCardModelTests {
         guard widget else { return cpLiveContent(s, origin: "fixture", checkedAt: now).map {
             CpCardModel.live($0, account: nil, now: now) } }
         let snap = cpSnapshot(s, email: "alex@example.com", checkedAt: "7:39 AM", now: now)
-        return CpCardModel.widget(snap, state: s, sessionKw: nil, keyOrigin: "", brainMode: true, now: now)
+        return CpCardModel.widget(snap, state: s, sessionKw: nil, autoSnoozeFailed: false, keyOrigin: "", brainMode: true, now: now)
     }
 
     // MARK: Structure, not words

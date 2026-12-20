@@ -4,14 +4,12 @@ import Foundation
 
 public extension CpCardModel {
     /// The Live Activity's card: its content as drawn (`cpLiveDrawn`, so a step, a working or a
-    /// failed step is in it), the account from its attributes, at `now`. The content carries no
-    /// `canStop`, so a session's key is Stop (as today's Live Activity).
+    /// failed step is in it), the account from its attributes, at `now`.
     static func live(_ c: CpLiveContent, account: String?, now: Date) -> CpCardModel {
         let elapsed = cpCardElapsed(c, now: now)
         var card = cpCardBase(c, surface: .liveActivity, account: account, elapsed: elapsed, now: now)
-        card.keys = cpCardKeys(cpCardCommands(c, elapsed: elapsed, canStop: nil), autoOn: c.autoOn) {
-            liveAction($0, content: c)
-        }
+        card.keys = cpCardKeys(cpCardCommands(c, elapsed: elapsed), autoOn: c.autoOn,
+                               snoozeNow: c.autoSnoozeFailed == true) { liveAction($0, content: c) }
         if let working = cpLiveWorkingLabel(c) {
             card.working = CpCardWorking(title: working, ring: c.stepUntil.map { cpConfirmLoadingRing(until: $0) })
             card.keys = []
@@ -43,18 +41,21 @@ public extension CpCardModel {
     /// same rules as the Live Activity's: its keys, what ran out, brain 0.3.40's fields), with the
     /// snapshot's own facts over it: the keys' routes, the running command, the account, the
     /// "Checked" time, its status line and an open step. `sessionKw`: the session's power the brain
-    /// read itself, when ChargePoint's reading has none (as the brain's own push, F-98b).
+    /// read itself, when ChargePoint's reading has none (as the brain's own push, F-98b);
+    /// `autoSnoozeFailed`: the phone's store says Auto's snooze of this hold failed
+    /// (`cpAutoSnoozeFailed`, F-99a), so Snooze now leads as on the Live Activity.
     /// Nil when the state is not one the card shows (signed out, idle, no site): `CpBeaconView` then.
-    static func widget(_ snap: CpSnapshot, state: CpState?, sessionKw: Double?, confirm: CpPendingConfirm? = nil,
-                       confirmPhase: CpConfirmSendPhase? = nil, keyOrigin: String, brainMode: Bool,
-                       now: Date) -> CpCardModel? {
+    static func widget(_ snap: CpSnapshot, state: CpState?, sessionKw: Double?, autoSnoozeFailed: Bool,
+                       confirm: CpPendingConfirm? = nil, confirmPhase: CpConfirmSendPhase? = nil, keyOrigin: String,
+                       brainMode: Bool, now: Date) -> CpCardModel? {
         guard let state,
               let c = cpLiveContent(state, offerExcluded: snap.offerExcluded == true, portNote: snap.portNote,
-                                    sessionKw: sessionKw) else { return nil }
+                                    sessionKw: sessionKw, autoSnoozeFailed: autoSnoozeFailed, now: now) else { return nil }
         let elapsed = cpCardElapsed(c, now: now)
         var card = cpCardBase(c, surface: .widget, account: snap.accountName, elapsed: elapsed, now: now)
         card.checked = snap.checkedAt.isEmpty ? nil : snap.checkedAt
-        card.keys = cpCardKeys(cpCardCommands(c, elapsed: elapsed, canStop: state.charging?.canStop), autoOn: c.autoOn) {
+        card.keys = cpCardKeys(cpCardCommands(c, elapsed: elapsed), autoOn: c.autoOn,
+                               snoozeNow: c.autoSnoozeFailed == true) {
             .widgetRoute(widgetRoute($0, snap: snap, origin: keyOrigin, brainMode: brainMode), origin: keyOrigin)
         }
         if snap.working, let line = snap.statusLine {

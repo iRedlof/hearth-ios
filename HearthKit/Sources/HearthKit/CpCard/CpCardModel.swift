@@ -246,11 +246,12 @@ public let cpCardSignInCommand = "signIn"
 
 /// Every key's words, on both surfaces (F-88, F-91), from the vocabulary only: nil for a command
 /// it doesn't know, which then draws no key (F-99), never a word made from the command's name.
-public func cpCardKeyTitle(_ command: String, autoOn: Bool) -> String? {
+/// `snoozeNow`: Auto's snooze failed, so Snooze says to do it now (`cpSnoozeNowFirst`).
+public func cpCardKeyTitle(_ command: String, autoOn: Bool, snoozeNow: Bool = false) -> String? {
     switch command {
     // F-91: Auto would accept later, so tapping accepts before it does.
     case "accept": autoOn ? "Accept now" : "Accept"
-    case "snooze": "Snooze"
+    case "snooze": snoozeNow ? "Snooze now" : "Snooze"
     case "leave": "Leave"
     case "unsnooze": "Rejoin"
     case "still": "Keep charging"
@@ -267,9 +268,10 @@ private let cpCardLogger = Logger(subsystem: "com.rohit.hearth", category: "CpCa
 
 /// The keys for `commands`, in order, each in the vocabulary's words and with its surface's
 /// `action`; a command outside the vocabulary draws no key, and says so in the log.
-func cpCardKeys(_ commands: [String], autoOn: Bool, action: (String) -> CpCardKeyAction) -> [CpCardKey] {
+func cpCardKeys(_ commands: [String], autoOn: Bool, snoozeNow: Bool = false,
+                action: (String) -> CpCardKeyAction) -> [CpCardKey] {
     commands.compactMap { command in
-        guard let title = cpCardKeyTitle(command, autoOn: autoOn) else {
+        guard let title = cpCardKeyTitle(command, autoOn: autoOn, snoozeNow: snoozeNow) else {
             cpCardLogger.error("no key for unknown command \(command, privacy: .public)")
             return nil
         }
@@ -397,13 +399,21 @@ public let cpCardPastMoveByLine = "Past move-by"
 /// A session's length: "1h 05m".
 func cpCardSessionLength(_ minutes: Int) -> String { String(format: "%dh %02dm", minutes / 60, minutes % 60) }
 
-/// The commands a stage offers: the ONE key rule both mappings use, over structured state only, so
-/// both surfaces' keys are the same by construction (F-99). `canStop`: the session can be stopped
-/// here (`CpCharging.canStop`); nil when the surface doesn't know, which keeps Stop.
-func cpCardCommands(_ c: CpLiveContent, elapsed: CpElapsedKind?, canStop: Bool?) -> [String] {
+/// The commands a stage offers: the ONE key rule both mappings use, over the content's structure
+/// only (both build it with `cpLiveContent`), so both surfaces' keys are the same by construction
+/// (F-99, F-99a): `canStop` (false: Open app, never a Stop that would be refused) and
+/// `autoSnoozeFailed` (Snooze first, in HearthCore's own order, `cpSnoozeNowFirst`) included.
+func cpCardCommands(_ c: CpLiveContent, elapsed: CpElapsedKind?) -> [String] {
     // F-98a: charging with the sign-in lapsed: sign in again, and ChargePoint's app meanwhile.
     if c.signInLapsed == true { return [cpCardSignInCommand, "open"] }
     if let elapsed { return elapsed.keys.map(\.command) }
+    let commands = cpCardStageCommands(c)
+    guard c.autoSnoozeFailed == true else { return commands }
+    return cpSnoozeNowFirst(commands.map { CpKey(command: $0, label: "") }).map(\.command)
+}
+
+/// The stage's own commands, before Auto's failed snooze reorders them.
+private func cpCardStageCommands(_ c: CpLiveContent) -> [String] {
     let second = (c.snoozesLeft ?? 0) > 0 ? "snooze" : "leave"
     switch c.phase {
     case .inLine: return ["leave"]
@@ -414,7 +424,7 @@ func cpCardCommands(_ c: CpLiveContent, elapsed: CpElapsedKind?, canStop: Bool?)
         if c.hold == .notCharging || c.hold == .unplugged { return ["still", "done"] }
         return ["open", second]
     case .snoozed: return ["unsnooze", "leave"]
-    case .charging: return [canStop == false ? "open" : "stop"]
+    case .charging: return [c.canStop == false ? "open" : "stop"]
     case .done: return ["open"]
     }
 }
