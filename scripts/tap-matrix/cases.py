@@ -204,6 +204,14 @@ LA_FAIL = {
               expect("sends", command="accept", count=2)),
              ("LA-15-NOTYET", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(30), TAP("Not yet")), expect("closes"))],
 }
+# The Lock Screen card's key row per stage, in order (the one key rule, cpCardCommands): the engine
+# taps by position because the Lock Screen exposes no labels (probe P2).
+LA_STAGE_KEYS = {
+    "02-in-line": ["Leave"], "04-offer": ["Accept now", "Snooze"], "07-offer-no-snoozes": ["Accept now", "Leave"],
+    "08-offer-snoozes-unknown": ["Accept now", "Leave"], "10-offer-excluded": ["Snooze"],
+    "18-offer-time-up": ["Open app", "Leave"], "19-snoozed": ["Rejoin", "Leave"], "20-on-hold": ["Open app", "Snooze"],
+    "21-not-charging": ["Keep charging", "I'm done"], "23-charging": ["Stop"], "27-complete": ["Open app"],
+}
 ISLAND_RULES = [
     {"type": "text", "row": "DI-X-ALL-TEXT", "expect": expect("noop")},
     {"blank": True, "row": "DI-X-ALL-BLANK", "expect": expect("noop")},
@@ -386,10 +394,11 @@ def cases():
         add_group(f"cpb:probe-{code}", f"testCpBeaconProbe{code}", "cp-widget", {"stage": "B-idle", "probe": code},
                   items, BEACON_RULES)
     for i, (sid, items) in enumerate(LA_KEYS.items()):
-        add_group(f"la:{sid}", f"testLiveActivity{i:02d}", "cp-lock", {"stage": sid}, items, LA_RULES)
+        add_group(f"la:{sid}", f"testLiveActivity{i:02d}", "cp-lock", {"stage": sid, "keys": LA_STAGE_KEYS[sid]}, items,
+                  LA_RULES)   # the Lock Screen engine taps these rows at fixed card points (no labels there)
     for mode, items in LA_FAIL.items():
         add_group(f"la:04-offer:{mode}", f"testLiveActivityFail{mode.title()}", "cp-lock",
-                  {"stage": "04-offer", "commandMode": mode}, items)
+                  {"stage": "04-offer", "commandMode": mode, "keys": LA_STAGE_KEYS["04-offer"]}, items)
     for i, (sid, items) in enumerate(ISLAND.items()):
         add_group(f"di:{sid}", f"testIsland{i:02d}", "cp-island", {"stage": sid}, items, ISLAND_RULES)
         add_group(f"dc:{sid}", f"testIsland{i:02d}", "cp-compact", {"stage": sid},

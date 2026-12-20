@@ -344,37 +344,150 @@ final class TapMatrix {
 
     // MARK: - The Live Activity, the island, the compact island
 
+    /// The Lock Screen card is one cell with no accessible children (probe P2, 2026-12-20): its keys
+    /// are tapped where the card's own layout draws them (`beaconSplit`, 160 pt, the key row at the
+    /// foot), and what it draws is read as a pixel hash of the key row (the rail's clock ticks).
     private func runLiveActivity(_ group: [String: Any], gid: String, seed: [String: Any]) {
         guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
         home(); lockAndWake()
-        let locate = { () -> CGRect? in
-            let site = self.springboard.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", Self.site)).firstMatch
-            guard site.waitForExistence(timeout: 2) else { return nil }
-            return self.container(of: site, minWidth: 250, maxHeight: 240)
-        }
-        guard let frame = locate() else {
-            Render.shot("tapmatrix__\(gid)__no-lock-card", group: "tap-matrix", reached: gid, shows: "no Live Activity on the Lock Screen", source: "SpringBoard")
+        guard let cell = lockCell() else {
+            Render.shot("tapmatrix__\(gid)__no-lock-card", group: "tap-matrix", reached: gid, shows: "no Live Activity", source: "SpringBoard")
             unlock()
-            return record(gid: gid, row: "*", target: "locate", pass: false, detail: "no Live Activity card on the Lock Screen")
+            return record(gid: gid, row: "*", target: "locate", pass: false, detail: "no Live Activity cell on the Lock Screen")
         }
-        let base = labels(in: frame)
+        let card = CGRect(x: cell.minX, y: cell.minY, width: cell.width, height: 160)
+        let stageKeys = seed["keys"] as? [String] ?? []
         let reseed = { self.unlock(); self.seedStage(seed, foreground: 5); self.home(); self.lockAndWake() }
-        var explicitLabels = Set<String>()
+        let baseRow = regionHash(keyRow(card))
         for c in group["cases"] as? [[String: Any]] ?? [] {
-            if let t = c["target"] as? [String: Any], t["kind"] as? String == "key", let l = t["label"] as? String { explicitLabels.insert(l) }
-            runLockCase(c, gid: gid, locate: locate, frame: frame, base: base, reseed: reseed)
+            let row = c["row"] as? String ?? "?"
+            let target = c["target"] as? [String: Any] ?? [:]
+            if regionHash(keyRow(card)) != baseRow { reseed() }
+            var keys = stageKeys
+            let before = regionHash(keyRow(card)), seq = stubSeq()
+            let steps: [[String: Any]] = target["kind"] as? String == "flow" ? (target["steps"] as? [[String: Any]] ?? [])
+                : [["tap": target["label"] as? String ?? ""]]
+            var ok = true
+            for step in steps {
+                if let label = step["tap"] as? String {
+                    guard let i = keys.firstIndex(of: label) else { ok = false; break }
+                    tap(keyPoint(i, of: keys.count, in: card))
+                    keys = Self.keysAfter(label, current: keys)
+                } else if let wait = step["wait"] as? Double {
+                    Thread.sleep(forTimeInterval: wait)
+                }
+            }
+            guard ok else {
+                record(gid: gid, row: row, target: describe(target), pass: false, detail: "no such key in \(keys)"); continue
+            }
+            judgeLock(gid: gid, row: row, target: describe(target), expect: c["expect"] as? [String: Any] ?? [:], seq: seq,
+                      before: before, base: baseRow, card: card)
+            if frontmost() != "springboard" { home(); lockAndWake() }
         }
-        if let rules = (group["discover"] as? [String: Any])?["rules"] as? [[String: Any]] {
-            discover(rules: rules, gid: gid, frame: { locate() ?? frame }, base: base, skip: explicitLabels, reseed: reseed)
+        // The card's non-key areas: the rail, the site and body text, and blank corners.
+        let points: [(String, String, CGPoint)] = [
+            ("LA-ALL-TEXT", "rail", CGPoint(x: card.minX + 50, y: card.minY + 60)),
+            ("LA-ALL-TEXT", "site", CGPoint(x: card.minX + 175, y: card.minY + 16)),
+            ("LA-ALL-TEXT", "body", CGPoint(x: card.minX + 230, y: card.minY + 70)),
+            ("LA-ALL-BLANK", "top-right", CGPoint(x: card.maxX - 12, y: card.minY + 40)),
+            ("LA-ALL-BLANK", "under-rail", CGPoint(x: card.minX + 20, y: card.maxY - 8)),
+        ]
+        for (row, name, p) in points {
+            if regionHash(keyRow(card)) != baseRow { reseed() }
+            let before = regionHash(keyRow(card)), seq = stubSeq()
+            tap(p)
+            judgeLock(gid: gid, row: row, target: "point \(name)", expect: ["outcome": "noop"], seq: seq, before: before,
+                      base: baseRow, card: card)
+            if frontmost() != "springboard" { home(); lockAndWake() }
         }
         unlock()
     }
 
-    private func runLockCase(_ c: [String: Any], gid: String, locate: () -> CGRect?, frame: CGRect, base: [Item],
-                             reseed: () -> Void) {
-        runCase(c, gid: gid, frame: { locate() ?? frame }, base: base, reseed: reseed)
-        if frontmost() != "springboard" { home(); lockAndWake() }
-        if locate() == nil { lockAndWake() }
+    private func lockCell() -> CGRect? {
+        let deadline = Date().addingTimeInterval(6)
+        while Date() < deadline {
+            if let root = try? springboard.snapshot() {
+                var hit: CGRect?
+                func walk(_ s: XCUIElementSnapshot) { if hit == nil, s.identifier == "ListCell", s.frame.height > 120 { hit = s.frame }; s.children.forEach(walk) }
+                walk(root)
+                if let hit { return hit }
+            }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        return nil
+    }
+
+    private func keyRow(_ card: CGRect) -> CGRect {
+        CGRect(x: card.minX + 150, y: card.maxY - 46, width: card.width - 160, height: 40)
+    }
+
+    /// Key i of n in the card's key row: the surface panel right of the rail, split evenly.
+    private func keyPoint(_ i: Int, of n: Int, in card: CGRect) -> CGPoint {
+        let w = card.width, sx = min(1, w / 352), t = max(0, min(1, (w - 352) / 51))
+        let rail = (130 + 16 * t) * sx, inset = (12 + 2 * t) * sx
+        let left = card.minX + rail + inset + 13, right = card.maxX - inset - 13
+        let share = (right - left) / CGFloat(max(1, n))
+        return CGPoint(x: left + share * (CGFloat(i) + 0.5), y: card.maxY - 4 - 17)
+    }
+
+    /// The key row after tapping `label` (the one confirm pattern: "Not yet" first, then the choices).
+    static func keysAfter(_ label: String, current: [String]) -> [String] {
+        switch label {
+        case "Accept now", "Accept": return ["Not yet", label]
+        case "Snooze", "Snooze now": return ["Not yet", "10 min", "30 min", "60 min"]
+        case "Leave", "Rejoin", "Stop", "I'm done": return current.first == "Not yet" ? current : ["Not yet", label]
+        default: return current
+        }
+    }
+
+    private func judgeLock(gid: String, row: String, target: String, expect: [String: Any], seq: Int,
+                           before: String, base: String, card: CGRect) {
+        let outcome = expect["outcome"] as? String ?? "noop"
+        let window: TimeInterval = outcome == "sends" ? 12 : 4
+        var front = "springboard"
+        let deadline = Date().addingTimeInterval(window)
+        var log = StubLog(entries: [])
+        while Date() < deadline {
+            front = frontmost(); log = stubLog(since: seq)
+            if front != "springboard" { break }
+            if outcome == "sends", log.matches(expect) { break }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        if front == "springboard" { Thread.sleep(forTimeInterval: 1.2) }
+        log = stubLog(since: seq)
+        let after = front == "springboard" ? regionHash(keyRow(card)) : ""
+        let changed = after != before
+        let sent = log.commands.map { $0.0 } + log.services
+        let screen = front == "hearth" ? currentScreen() : nil
+        let pass: Bool
+        switch outcome {
+        case "noop": pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && !changed
+        case "step", "early": pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && changed
+        case "closes": pass = front == "springboard" && sent.isEmpty && after == base
+        case "sends": pass = front == "springboard" && log.matches(expect)
+        case "opensUrl": pass = log.opens.contains { $0.hasPrefix(expect["url"] as? String ?? "") }
+        case "opensApp", "exception": pass = front == "hearth" && screen == expect["screen"] as? String
+        default: pass = false
+        }
+        let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) keyRowChanged=\(changed) (Lock Screen: pixels, no labels)"
+        record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome)
+        if !pass {
+            Render.shot("tapmatrix__\(gid)__\(row)__\(Self.slug(target))", group: "tap-matrix", reached: "\(gid) \(target)",
+                        shows: detail, source: "SpringBoard")
+        }
+    }
+
+    /// A hash of the screen's pixels in `rect` (points): what a card draws there, without labels.
+    func regionHash(_ rect: CGRect) -> String {
+        let image = XCUIScreen.main.screenshot().image
+        guard let cg = image.cgImage else { return "" }
+        let scale = image.scale
+        let px = CGRect(x: rect.minX * scale, y: rect.minY * scale, width: rect.width * scale, height: rect.height * scale)
+        guard let crop = cg.cropping(to: px), let data = crop.dataProvider?.data as Data? else { return "" }
+        var hasher = Hasher()
+        // Every 7th byte: robust to nothing, but cheap; a key row's words and fills change many.
+        stride(from: 0, to: data.count, by: 7).forEach { hasher.combine(data[$0] / 16) }
+        return String(hasher.finalize())
     }
 
     private func runIsland(_ group: [String: Any], gid: String, seed: [String: Any]) {

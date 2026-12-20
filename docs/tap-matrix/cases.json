@@ -3987,6 +3987,9 @@
    "id": "la:02-in-line",
    "method": "testLiveActivity00",
    "seed": {
+    "keys": [
+     "Leave"
+    ],
     "stage": "02-in-line"
    },
    "surface": "cp-lock"
@@ -4261,6 +4264,10 @@
    "id": "la:04-offer",
    "method": "testLiveActivity01",
    "seed": {
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
     "stage": "04-offer"
    },
    "surface": "cp-lock"
@@ -4371,6 +4378,10 @@
    "id": "la:07-offer-no-snoozes",
    "method": "testLiveActivity02",
    "seed": {
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
     "stage": "07-offer-no-snoozes"
    },
    "surface": "cp-lock"
@@ -4440,6 +4451,10 @@
    "id": "la:08-offer-snoozes-unknown",
    "method": "testLiveActivity03",
    "seed": {
+    "keys": [
+     "Accept now",
+     "Leave"
+    ],
     "stage": "08-offer-snoozes-unknown"
    },
    "surface": "cp-lock"
@@ -4509,6 +4524,9 @@
    "id": "la:10-offer-excluded",
    "method": "testLiveActivity04",
    "seed": {
+    "keys": [
+     "Snooze"
+    ],
     "stage": "10-offer-excluded"
    },
    "surface": "cp-lock"
@@ -4590,6 +4608,10 @@
    "id": "la:18-offer-time-up",
    "method": "testLiveActivity05",
    "seed": {
+    "keys": [
+     "Open app",
+     "Leave"
+    ],
     "stage": "18-offer-time-up"
    },
    "surface": "cp-lock"
@@ -4674,6 +4696,10 @@
    "id": "la:19-snoozed",
    "method": "testLiveActivity06",
    "seed": {
+    "keys": [
+     "Rejoin",
+     "Leave"
+    ],
     "stage": "19-snoozed"
    },
    "surface": "cp-lock"
@@ -4755,6 +4781,10 @@
    "id": "la:20-on-hold",
    "method": "testLiveActivity07",
    "seed": {
+    "keys": [
+     "Open app",
+     "Snooze"
+    ],
     "stage": "20-on-hold"
    },
    "surface": "cp-lock"
@@ -4836,6 +4866,10 @@
    "id": "la:21-not-charging",
    "method": "testLiveActivity08",
    "seed": {
+    "keys": [
+     "Keep charging",
+     "I'm done"
+    ],
     "stage": "21-not-charging"
    },
    "surface": "cp-lock"
@@ -4895,6 +4929,9 @@
    "id": "la:23-charging",
    "method": "testLiveActivity09",
    "seed": {
+    "keys": [
+     "Stop"
+    ],
     "stage": "23-charging"
    },
    "surface": "cp-lock"
@@ -4951,6 +4988,9 @@
    "id": "la:27-complete",
    "method": "testLiveActivity10",
    "seed": {
+    "keys": [
+     "Open app"
+    ],
     "stage": "27-complete"
    },
    "surface": "cp-lock"
@@ -5016,6 +5056,10 @@
    "method": "testLiveActivityFailFail",
    "seed": {
     "commandMode": "fail",
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
     "stage": "04-offer"
    },
    "surface": "cp-lock"
@@ -5081,6 +5125,10 @@
    "method": "testLiveActivityFailHang",
    "seed": {
     "commandMode": "hang",
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
     "stage": "04-offer"
    },
    "surface": "cp-lock"
