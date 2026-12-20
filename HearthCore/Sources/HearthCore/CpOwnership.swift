@@ -332,6 +332,7 @@ public struct CpStoreSnapshot: Sendable, Equatable {
             if ownershipFeedback == .offerChanged || ownershipFeedback == .sessionChanged {
                 display.deadline = nil; display.goTo = nil; display.stats = []
                 display.bigAnswer = "—"; display.unit = ""; display.stale = true
+                display.heroKind = CpHeroKind.count.rawValue
             }
         }
         // Chosen local mode stays visible and pausable regardless of provider readiness/content.

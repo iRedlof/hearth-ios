@@ -33,6 +33,25 @@ public let cpLiveHoldStatuses: [String: CpLiveHoldKind] = [
     "DIB_PLUG_OUT": .unplugged,
 ]
 
+/// Which done state a `.done` activity shows (QA-73, F-97): the same state that picks the widget's
+/// words ("Complete" / "Overdue").
+public enum CpLiveDoneKind: String, Codable, Sendable, CaseIterable {
+    /// PENDING_PLUG_OUT: "Complete", the charge is done and the car is to move.
+    case complete
+    /// OVER_STAYED: "Overdue", the move-by time has passed.
+    case overdue
+
+    /// The kind for a waitlist `status` (nil for every state that is not a done state).
+    public static func of(status: String) -> CpLiveDoneKind? { cpLiveDoneStatuses[status] }
+}
+
+/// The ONE table of the waitlist states an activity shows as `.done`, and which each is: both
+/// `cpLivePhase` and `CpLiveDoneKind.of` read it, so the two can't drift (as `cpLiveHoldStatuses`).
+public let cpLiveDoneStatuses: [String: CpLiveDoneKind] = [
+    "PENDING_PLUG_OUT": .complete,
+    "OVER_STAYED": .overdue,
+]
+
 /// One key on the activity. The command is the existing ChargePoint command name.
 public struct CpLiveKey: Sendable, Equatable, Hashable {
     public let command: String
@@ -93,9 +112,26 @@ public struct CpLiveContent: Codable, Sendable, Hashable {
     /// sent before this field. Kept a string so a value a phone does not know never fails the
     /// whole ContentState; read it through `hold`.
     public var holdKind: String?
+    /// The site's levels while in line (QA-73, brain 0.3.40): `state.floors`, each level's free and
+    /// total plugs. Absent (not null) in every other phase, when the site has no levels, and in
+    /// content sent before this field.
+    public var floors: [CpFloor]?
+    /// The live session's power now, kW, while charging (QA-73, brain 0.3.40): ChargePoint's reading,
+    /// else the brain's own session read. Absent when not charging or not known.
+    public var sessionKw: Double?
+    /// How long the live session has run, minutes, while charging (QA-73, brain 0.3.40). Absent when
+    /// not charging or not known.
+    public var sessionMinutes: Int?
+    /// Which done state a `.done` activity shows (QA-73, brain 0.3.40): `CpLiveDoneKind`'s raw value,
+    /// "complete" | "overdue". Absent (not null) in every other phase, and in content sent before
+    /// this field. Kept a string, as `holdKind`; read it through `done`.
+    public var doneKind: String?
 
     /// `holdKind` as this build knows it; nil when absent or not a kind it knows.
     public var hold: CpLiveHoldKind? { holdKind.flatMap(CpLiveHoldKind.init(rawValue:)) }
+    /// `doneKind` as this build reads it: nil when absent (a brain before 0.3.40, or not done); a
+    /// value it does not know (a later brain) reads as `.complete`, the plain done state.
+    public var done: CpLiveDoneKind? { doneKind.map { CpLiveDoneKind(rawValue: $0) ?? .complete } }
 
     public init(phase: CpLivePhase, word: String, place: Int? = nil, chargers: Int? = nil, deadline: Date? = nil,
                 level: String? = nil, charger: String? = nil, site: String, snoozesLeft: Int? = nil,
@@ -327,12 +363,13 @@ public extension CpLiveContent {
 // MARK: - From the ChargePoint state
 
 /// The activity's content for a core state, or nil when there is nothing to show (not in line,
-/// not charging, signed out, no site). `origin` is the encoded rendered origin; it is dropped
+/// not charging, signed out, no site). `sessionKw`: the session's power the caller read itself
+/// (Hearth Brain's session read), used when ChargePoint's reading has none. `origin` is the encoded rendered origin; it is dropped
 /// when it would take the payload past its budget, which leaves the keys inert. `checkedAt` is
 /// the stored reading's time (`CpStoreSnapshot.reading?.observedAt`).
 public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date? = nil,
                           updatedAt: Date? = nil, offerExcluded: Bool = false,
-                          portNote: CpPortNote? = nil) -> CpLiveContent? {
+                          portNote: CpPortNote? = nil, sessionKw: Double? = nil) -> CpLiveContent? {
     guard !state.signedOut, !state.account.needsReauth, let location = state.location else { return nil }
     let status: String
     let place: Int?
@@ -368,6 +405,13 @@ public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date
     }
     if content.offerExcluded != true, [.offer, .charging].contains(phase) { content.portNote = portNote }
     if phase == .held { content.holdKind = CpLiveHoldKind.of(status: status)?.rawValue }
+    // QA-73 (F-97): the unified card's structured lines, each from the state its words come from.
+    if phase == .inLine, !state.floors.isEmpty { content.floors = state.floors }
+    if phase == .charging {
+        content.sessionKw = state.charging?.powerKw ?? sessionKw
+        content.sessionMinutes = state.charging?.minutes
+    }
+    if phase == .done { content.doneKind = CpLiveDoneKind.of(status: status)?.rawValue }
     if content.encodedSize > CpLiveContent.payloadBudgetBytes { content.origin = "" }
     return content
 }
@@ -384,7 +428,7 @@ func cpLivePhase(status: String, charging: Bool) -> CpLivePhase {
     case "ACCEPT_PENDING": return .offer
     case _ where cpLiveHoldStatuses[status] != nil: return .held
     case "PASS": return .snoozed
-    case "PENDING_PLUG_OUT", "OVER_STAYED": return .done
+    case _ where cpLiveDoneStatuses[status] != nil: return .done
     default: return .inLine
     }
 }

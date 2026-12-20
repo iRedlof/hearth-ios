@@ -135,6 +135,9 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
         snapshot.goToLabelIsStatus = true
     }
     snapshot.setupSentence = cpSetupSentence(needsSignIn: needsSignIn, location: state.location)
+    // QA-73: the hero's kind and the one action, from the same answer as their words.
+    snapshot.heroKind = ans.hero.rawValue
+    snapshot.setPrimaryAction(ans.primary)
     return snapshot
 }
 

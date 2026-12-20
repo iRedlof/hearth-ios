@@ -64,7 +64,7 @@ public func cpApplyReadingOverlays(_ drawn: CpSnapshot, reading: CpStoredReading
     var display = drawn
     if let aged = cpAgedPlace(reading, now: now), display.bigAnswer == "#\(aged.place)" {
         // The line moves. A place nobody has confirmed for this long is not shown as today's.
-        display.bigAnswer = "In line"; display.unit = ""
+        display.bigAnswer = "In line"; display.unit = ""; display.heroKind = CpHeroKind.words.rawValue
         display.sub = "Last checked \(cpClockString(aged.checked))"
         display.statusDescription = "Place in line not confirmed since \(cpClockString(aged.checked)). Refresh to check."
     }
@@ -84,7 +84,8 @@ public func cpApplyReadingOverlays(_ drawn: CpSnapshot, reading: CpStoredReading
         // the timed states (QA-65, F-86a): an overdue card keeps its move body.
         display.deadline = nil; display.goTo = nil
         display.keys = CP_ASKING_STATES.contains(phase) ? cpAskingElapsedKeys : cpElapsedKeys
-        display.bigAnswer = "—"; display.unit = ""
+        display.primaryAction = nil // keys again: no one action
+        display.bigAnswer = "—"; display.unit = ""; display.heroKind = CpHeroKind.count.rawValue
         display.railNotes = []; display.sub = cpTimeElapsedLine
         // The rail keeps ChargePoint's state word over the dash ("You're up / — / Time elapsed").
         display.railHeadline = cpRailHeadline(phase); display.subIsDeadline = false

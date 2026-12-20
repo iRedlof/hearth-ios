@@ -43,10 +43,10 @@ public func cpLiveShouldEnd(_ state: CpState) -> Bool { cpLiveContent(state) == 
 public func cpLiveDecide(_ state: CpState, origin: String, current: CpLiveContent?,
                          canStart: Bool, offerAlert: Bool, checkedAt: Date? = nil,
                          updatedAt: Date? = nil, offerExcluded: Bool = false,
-                         portNote: CpPortNote? = nil) -> CpLiveAction {
+                         portNote: CpPortNote? = nil, sessionKw: Double? = nil) -> CpLiveAction {
     if cpLiveReadIsOlder(checkedAt, updatedAt: updatedAt, than: current) { return .none }
     guard let content = cpLiveContent(state, origin: origin, checkedAt: checkedAt, updatedAt: updatedAt,
-                                      offerExcluded: offerExcluded, portNote: portNote) else {
+                                      offerExcluded: offerExcluded, portNote: portNote, sessionKw: sessionKw) else {
         guard let current else { return .none }
         // Done and gone: the Complete card stays a while. Leaving or signing out removes it now.
         let keepsFinal = !state.signedOut && current.phase == .done
