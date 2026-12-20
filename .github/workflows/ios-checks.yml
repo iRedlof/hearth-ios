@@ -231,8 +231,10 @@ jobs:
         run: |
           echo "paths: $CHANGES (iOS changed: ${IOS:-unknown}), package tests: $TEST, app build: $BUILD"
           [ "$CHANGES" = "success" ] || { echo "::error::Could not tell which files changed."; exit 1; }
-          if [ "$IOS" = "true" ]; then
-            [ "$TEST" = "success" ] && [ "$BUILD" = "success" ] || { echo "::error::An iOS job did not pass."; exit 1; }
-          else
+          # Only an explicit "false" passes with the macOS jobs skipped; anything else (true, empty,
+          # unknown) needs both to have passed, so a missing answer fails closed.
+          if [ "$IOS" = "false" ]; then
             echo "No iOS paths changed: the macOS jobs were not needed."
+            exit 0
           fi
+          [ "$TEST" = "success" ] && [ "$BUILD" = "success" ] || { echo "::error::An iOS job did not pass."; exit 1; }
