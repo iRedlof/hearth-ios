@@ -75,9 +75,35 @@ extension AccountRuntime {
     }
 
     /// The stations route asked for the badges: station details are read while the page is open.
-    func wantStationInfo(at now: Date) {
-        stationInfoPageUntil = now + StationInfoPolicy.pageWants
+    /// A window that opens is journaled once, with the kind of client that opened it (QA-87); a read
+    /// within it only extends it.
+    func wantStationInfo(by client: StationInfoClient, at now: Date) async {
+        let until = now + StationInfoPolicy.pageWants
+        let opens = stationInfoPageUntil.map { now >= $0 } ?? true
+        if opens {
+            // A window that lapsed unseen (the loop not yet past its end) ends before the new one.
+            await endStationInfoPageIfOver(at: now)
+            journal.log(JournalEntry(t: now, kind: .stationInfo).with {
+                $0.outcome = StationInfoPolicy.windowWanted
+                $0.source = client.rawValue
+                $0.deadline = until
+            })
+            await log.info("Station details wanted by \(client.title) until \(until.formatted(JournalTime.style))")
+        }
+        stationInfoPageUntil = until
         wakeEarly()
+    }
+
+    /// The window's end, once it is past (QA-87): journaled once, then forgotten. Checked at each
+    /// step, so it is told at the first step after it (its `deadline` is the end itself).
+    func endStationInfoPageIfOver(at now: Date) async {
+        guard let until = stationInfoPageUntil, now >= until else { return }
+        stationInfoPageUntil = nil
+        journal.log(JournalEntry(t: now, kind: .stationInfo).with {
+            $0.outcome = StationInfoPolicy.windowEnded
+            $0.deadline = until
+        })
+        await log.info("Station details no longer wanted (since \(until.formatted(JournalTime.style)))")
     }
 
     /// Whether station details are wanted at `now` (rule 2).
@@ -107,6 +133,7 @@ extension AccountRuntime {
         }
         let book = context.stationInfo
         let now = clock.now()
+        await endStationInfoPageIfOver(at: now)
         guard stationInfoWanted(at: now), !publicMap.backingOff(at: now) else {
             stationInfoNextAt = nil
             return

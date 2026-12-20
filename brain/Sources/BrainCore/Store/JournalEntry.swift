@@ -52,6 +52,10 @@ public struct JournalEntry: Codable, Sendable, Equatable {
         /// reload's reason), `drawn` (the card's state kind), `app` (version), `hasToken`, and the
         /// phone's times `phoneAt`, `tapAt`, `ringAt`. `t` is when the brain received it.
         case phone
+        /// A station-details window (the Excluded chargers page, QA-87, 0.3.41): `outcome` wanted
+        /// (`source`: which kind of client opened it, a fixed word; `deadline`: until when) or
+        /// ended (`deadline`: when it ended).
+        case stationInfo
     }
 
     /// The line's own id (a lowercase UUID, set when it is logged): the admin view's cursor.

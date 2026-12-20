@@ -86,18 +86,20 @@ extension AccountRuntime {
         return parts.joined(separator: "; ")
     }
 
-    /// The run's start, end and Auto changes (from `runRecord`'s `didSet`).
+    /// The run's start, end and Auto changes (from `runRecord`'s `didSet`). A joinAuto's run start
+    /// waits for its Auto (QA-74), so its one line says the Auto the run has (`releaseHeldRunStart`).
     func journalRunChange(from old: RunRecord?) {
         let now = clock.now()
         switch (old, runRecord) {
         case (nil, let started?):
-            journal.log(JournalEntry(t: now, kind: .run).with {
-                $0.outcome = "started"
-                $0.source = started.source
-                $0.autoOn = started.run.armed
-                $0.device = started.deviceId.map(PushDevice.shortId)
-            })
+            if holdingRunStart {
+                heldRunStart = started
+                return
+            }
+            journalRunStart(started, at: now)
         case (_?, nil):
+            // A held start is told before its end: the timeline never has an end with no start.
+            flushHeldRunStart()
             journal.log(JournalEntry(t: now, kind: .run).with {
                 $0.outcome = "ended"
                 $0.note = runEndReason
@@ -105,16 +107,42 @@ extension AccountRuntime {
             runEndReason = nil
         case (let before?, let after?):
             if before.startedAt != after.startedAt {
+                flushHeldRunStart()
                 journal.log(JournalEntry(t: now, kind: .run).with {
                     $0.outcome = "replaced"
                     $0.source = after.source
                     $0.autoOn = after.run.armed
                 })
             } else if before.run.armed != after.run.armed {
+                // Its held start line will say it (QA-74): the joinAuto's Auto is no second line.
+                if heldRunStart?.startedAt == after.startedAt { return }
                 journal.log(JournalEntry(t: now, kind: .auto).with { $0.autoOn = after.run.armed })
             }
         case (nil, nil):
             break
         }
+    }
+
+    /// The run's start line, with the Auto it has now.
+    private func journalRunStart(_ started: RunRecord, at now: Date) {
+        journal.log(JournalEntry(t: now, kind: .run).with {
+            $0.outcome = "started"
+            $0.source = started.source
+            $0.autoOn = runRecord?.startedAt == started.startedAt ? runRecord?.run.armed : started.run.armed
+            $0.device = started.deviceId.map(PushDevice.shortId)
+        })
+    }
+
+    /// A joinAuto's run start is no longer held (QA-74): its line is told, with the Auto it has.
+    func releaseHeldRunStart() {
+        holdingRunStart = false
+        flushHeldRunStart()
+    }
+
+    /// The held run start's line, now (its Auto known, or its run ending first).
+    private func flushHeldRunStart() {
+        guard let held = heldRunStart else { return }
+        heldRunStart = nil
+        journalRunStart(held, at: clock.now())
     }
 }

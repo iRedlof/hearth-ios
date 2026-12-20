@@ -162,6 +162,10 @@ public actor AccountRuntime {
     }
     /// Why the run is ending (`finishRun`), for the journal's run-end line.
     var runEndReason: String?
+    /// QA-74: a joinAuto is arming the run its join starts, so that run's start line waits for its
+    /// Auto (`holdingRunStart`), and the run it started, while its line waits (`heldRunStart`).
+    var holdingRunStart = false
+    var heldRunStart: RunRecord?
     /// What the journal last logged of the readings (`JournalReading`).
     var journalReading: JournalReading?
     /// Whether boot has loaded settings.json and run.json; until then they are not changed.

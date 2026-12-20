@@ -21,7 +21,7 @@ import Testing
     /// The site's station details read: `shared` flagged, the rest not.
     static func readShared(_ h: RuntimeHarness, shared: Set<Int64> = [shared]) async {
         StationInfoTests.answer(h.stub, shared: shared)
-        _ = await h.runtime.locationStations(wanting: true)
+        _ = await h.runtime.locationStations(wantedBy: .phone)
         await h.runFor(65)
     }
 
