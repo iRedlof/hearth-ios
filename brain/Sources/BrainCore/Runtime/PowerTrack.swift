@@ -139,7 +139,7 @@ enum PowerRules {
     /// F-66's way back (#279 review): a session not drawing power is drawing again only once the
     /// read's own power has been above 0 this long, so a car topping up for a few minutes while it
     /// holds the charger never flaps the card, the Live Activity or the widget.
-    static let drawingAgainFor: TimeInterval = 5 * 60
+    static let drawingAgainFor: TimeInterval = CP_DRAWING_AGAIN_SECONDS
 
     /// F-66: when the session stopped drawing, while it has drawn 0 kW (as shown, to a tenth) for
     /// `CP_NOT_DRAWING_SECONDS` by `now` (the read's time: ChargePoint may answer the same detail
@@ -184,6 +184,8 @@ struct PowerKept: Codable, Sendable, Equatable {
     let slowTold: Bool
     let moveByTold: Bool
     let measuredDone: Bool
+    /// F-66b (0.3.41): the session's one not-drawing alert was told. Absent in a 0.3.40 file.
+    var notDrawingTold: Bool?
 }
 
 /// The live session's power as the brain follows it. Its series is memory only (a restart reads
@@ -214,6 +216,15 @@ struct PowerTrack: Sendable, Equatable {
     /// F-66: since when the session has drawn no power (`PowerRules.notDrawingSince`), as of its
     /// last read. Memory only: a restart reads the series again.
     var notDrawingSince: Date?
+    /// F-66b: the session's one not-drawing alert was told (kept, so a restart never tells it twice).
+    var notDrawingTold = false
+
+    /// F-66b: when the not-drawing state, earned `CP_NOT_DRAWING_SECONDS` after the stop, has held
+    /// `CP_NOT_DRAWING_ALERT_SECONDS`; nil while drawing, or once told.
+    var notDrawingAlertAt: Date? {
+        guard !notDrawingTold, let since = notDrawingSince else { return nil }
+        return since + CP_NOT_DRAWING_SECONDS + CP_NOT_DRAWING_ALERT_SECONDS
+    }
 
     init(sessionId: Int64? = nil, deviceId: Int64? = nil, otherInUse: Bool? = nil, siteMaxCharging: Int? = nil) {
         self.sessionId = sessionId
@@ -230,6 +241,7 @@ struct PowerTrack: Sendable, Equatable {
         slowTold = kept.slowTold
         moveByTold = kept.moveByTold
         measuredDone = kept.measuredDone
+        notDrawingTold = kept.notDrawingTold ?? false
         if let start = kept.startedAt, let limit = kept.siteMaxCharging { moveBy = start + TimeInterval(limit) }
     }
 
@@ -238,7 +250,7 @@ struct PowerTrack: Sendable, Equatable {
         sessionId.map {
             PowerKept(sessionId: $0, deviceId: deviceId, startedAt: startedAt, otherInUse: otherInUse,
                       siteMaxCharging: siteMaxCharging, slowed: slowed, slowTold: slowTold, moveByTold: moveByTold,
-                      measuredDone: measuredDone)
+                      measuredDone: measuredDone, notDrawingTold: notDrawingTold ? true : nil)
         }
     }
 

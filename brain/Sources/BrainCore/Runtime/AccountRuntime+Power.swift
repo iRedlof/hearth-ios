@@ -119,6 +119,22 @@ extension AccountRuntime {
         await pushAlert(.doneCharging, content)
     }
 
+    /// F-66b, once per session: the not-drawing state has held 15 min ("Not drawing power for 15
+    /// min"), under the done-charging setting, as the slowdown and move-by alerts. Never once power
+    /// came back (the state ended first) or the session ended. Kept as told before it is told, so a
+    /// restart never tells it twice. The phase stays Charging.
+    func alertNotDrawingIfDue() async {
+        guard let since = power.notDrawingSince, let at = power.notDrawingAlertAt,
+              phone.evidence?.reading.observation.provider.charging?.sessionId == power.sessionId,
+              clock.now() >= at else { return }
+        power.notDrawingTold = true
+        await keepPowerIfChanged()
+        let content = cpNotDrawingAlert(since: ActionAlerts.clockTime(since, in: config.timeZone), charger: sessionCharger)
+        await log.info("Charging alert: \(content.title)")
+        guard cpAlertAllowed(.doneCharging, prefs: settings.alerts.cpPrefs) else { return }
+        await pushAlert(.doneCharging, content)
+    }
+
     /// The session ended (a reading with no session): nothing of it is kept or woken for.
     func endPowerIfNoSession(_ identity: CpObservedIdentity) async {
         guard identity.sessionID == nil, power.sessionId != nil else { return }

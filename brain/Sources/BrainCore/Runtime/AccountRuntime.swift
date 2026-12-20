@@ -417,6 +417,7 @@ public actor AccountRuntime {
         }
         if !Task.isCancelled { await enforceSandboxLimits() }
         if !Task.isCancelled { await alertMoveByIfDue() }
+        if !Task.isCancelled { await alertNotDrawingIfDue() }
         let refreshed = refreshPushOwed
         refreshPushOwed = false
         if !Task.isCancelled { await pushRunState(force: refreshed) }
@@ -498,6 +499,11 @@ public actor AccountRuntime {
         // The move-by alert's time (15 min before the site's limit), while it is to come and the
         // session is live: never a time already past (that would wake the loop every second).
         if calling, let alertAt = power.moveByAlertAt, !power.moveByTold, alertAt > now,
+           phone.evidence?.reading.observation.provider.charging?.sessionId == power.sessionId {
+            due.append(alertAt)
+        }
+        // F-66b: the not-drawing alert's time, while it is to come and the session is live.
+        if calling, let alertAt = power.notDrawingAlertAt, alertAt > now,
            phone.evidence?.reading.observation.provider.charging?.sessionId == power.sessionId {
             due.append(alertAt)
         }

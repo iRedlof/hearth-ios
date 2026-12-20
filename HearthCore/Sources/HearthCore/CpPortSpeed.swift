@@ -66,6 +66,21 @@ public func cpChargingPortNote(kw: Double?, moveBy: String?, slowed: Bool, other
 /// power (QA-44 / QA-76; Hearth Brain 0.3.41 follows it from the session's own readings).
 public let CP_NOT_DRAWING_SECONDS: TimeInterval = 5 * 60
 
+/// F-66's way back: a session not drawing power is drawing again only once its power has been
+/// above 0 this long (so a car topping up for a few minutes never flaps the card or the widget).
+public let CP_DRAWING_AGAIN_SECONDS: TimeInterval = 5 * 60
+
+/// F-66b (owner-approved 2026-12-20): the not-drawing state held this long is told once per session.
+public let CP_NOT_DRAWING_ALERT_SECONDS: TimeInterval = 15 * 60
+
+/// F-66b's alert, once per session, under the done-charging setting:
+/// "Not drawing power for 15 min" / "MG - 29 P3 · 0 kW since 2:15 PM. Move your car when you're done."
+/// Never "car full": it could be a pause or a schedule.
+public func cpNotDrawingAlert(since: String, charger: String) -> CpAlertContent {
+    CpAlertContent(title: "Not drawing power for \(Int(CP_NOT_DRAWING_ALERT_SECONDS / 60)) min",
+                   body: "\(charger) · 0 kW since \(since). Move your car when you're done.", id: "cp.notDrawing")
+}
+
 /// F-66's line: "Not drawing power · 0 kW", with " · move by 2:15 PM" as on the charging line when
 /// the site's limit is known. Never "car full": it could be a pause or a schedule.
 public func cpNotDrawingPortNote(moveBy: String?) -> CpPortNote {
