@@ -17,6 +17,46 @@ final class WidgetPlacementTests: XCTestCase {
         app.launchArguments = launchArguments
         app.launch()
         Thread.sleep(forTimeInterval: 2)
+        HomeWidgetPlacement.add(galleryTitle: galleryTitle)
+    }
+
+    /// Removes the ChargePoint widget from the Home Screen (QA set-up, e.g. before a placement test
+    /// from a clean Home Screen). Removing or adding a widget does not make WidgetKit hand the push
+    /// token over again (2026-12-15); only a new token does (`CpWidgetPushToken`).
+    func testRemoveChargePointWidget() { HomeWidgetPlacement.removeChargePoint() }
+
+    /// Removes the Home Alarm widget placed by `testPlaceAlarmWidget` (found by its header's
+    /// "Checked" stamp on the Home Screen's pages).
+    func testRemoveAlarmWidget() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 1.5)
+        let stamp = springboard.staticTexts["Checked"].firstMatch
+        for _ in 0..<4 where !stamp.waitForExistence(timeout: 2) {
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)))
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+        guard stamp.exists else { return XCTFail("No Home Alarm widget on the Home Screen") }
+        stamp.press(forDuration: 1.4)
+        let remove = springboard.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Remove Widget'")).firstMatch
+        guard remove.waitForExistence(timeout: 4) else { return XCTFail("No Remove Widget in the menu") }
+        remove.tap()
+        let confirm = springboard.buttons.matching(NSPredicate(format: "label == 'Remove'")).firstMatch
+        if confirm.waitForExistence(timeout: 3) { confirm.tap() }
+        Thread.sleep(forTimeInterval: 1.5)
+        let done = springboard.buttons["Done"].firstMatch
+        if done.exists { done.tap() }
+    }
+}
+
+/// Springboard steps shared by the placement tests and QA-73 PR 5's widget shots: best-effort, each
+/// step printing what it saw so a failure says where the Home Screen UI differed.
+@MainActor
+enum HomeWidgetPlacement {
+    /// Adds the widget titled `galleryTitle` from Hearth's page of the widget gallery (the app is
+    /// already launched).
+    static func add(galleryTitle: String) {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         // A fresh install asks for notifications first (the Live Activity and push alerts need it).
         let allow = springboard.alerts.buttons["Allow"].firstMatch
@@ -71,7 +111,7 @@ final class WidgetPlacementTests: XCTestCase {
     /// Removes the ChargePoint widget from the Home Screen (QA set-up, e.g. before a placement test
     /// from a clean Home Screen). Removing or adding a widget does not make WidgetKit hand the push
     /// token over again (2026-12-15); only a new token does (`CpWidgetPushToken`).
-    func testRemoveChargePointWidget() {
+    static func removeChargePoint() {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let remove = springboard.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Remove Widget'")).firstMatch
         if !remove.exists {
@@ -90,32 +130,8 @@ final class WidgetPlacementTests: XCTestCase {
         if done.exists { done.tap() }
     }
 
-    /// Removes the Home Alarm widget placed by `testPlaceAlarmWidget` (found by its header's
-    /// "Checked" stamp on the Home Screen's pages).
-    func testRemoveAlarmWidget() {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        XCUIDevice.shared.press(.home)
-        Thread.sleep(forTimeInterval: 1.5)
-        let stamp = springboard.staticTexts["Checked"].firstMatch
-        for _ in 0..<4 where !stamp.waitForExistence(timeout: 2) {
-            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
-                .press(forDuration: 0.05, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)))
-            Thread.sleep(forTimeInterval: 0.8)
-        }
-        guard stamp.exists else { return XCTFail("No Home Alarm widget on the Home Screen") }
-        stamp.press(forDuration: 1.4)
-        let remove = springboard.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Remove Widget'")).firstMatch
-        guard remove.waitForExistence(timeout: 4) else { return XCTFail("No Remove Widget in the menu") }
-        remove.tap()
-        let confirm = springboard.buttons.matching(NSPredicate(format: "label == 'Remove'")).firstMatch
-        if confirm.waitForExistence(timeout: 3) { confirm.tap() }
-        Thread.sleep(forTimeInterval: 1.5)
-        let done = springboard.buttons["Done"].firstMatch
-        if done.exists { done.tap() }
-    }
-
     /// One snapshot of the tree, so an animating Home Screen can't fail the test mid-dump.
-    private func dump(_ app: XCUIApplication, _ title: String) {
+    static func dump(_ app: XCUIApplication, _ title: String) {
         guard let root = try? app.snapshot() else { return print("PLACEMENT [\(title)] no snapshot") }
         var buttons: [String] = [], texts: [String] = []
         func walk(_ node: XCUIElementSnapshot) {

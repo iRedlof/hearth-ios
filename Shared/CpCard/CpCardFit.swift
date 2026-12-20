@@ -396,6 +396,7 @@ struct CpCardFit {
     /// The "Checked" stamp's width (two short lines, the time the wider).
     static func stampWidth(_ card: CpCardModel, _ m: PanelTextMeasurer) -> CGFloat {
         guard let checked = card.checked else { return 0 }
-        return max(m.width("Checked", token: .caption, weight: .regular), m.width(checked, token: .caption, weight: .regular))
+        // The word drawn ("Checking" while a command runs), never a guess at it.
+        return max(m.width(card.stampWord, token: .caption, weight: .regular), m.width(checked, token: .caption, weight: .regular))
     }
 }

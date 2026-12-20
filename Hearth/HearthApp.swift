@@ -41,6 +41,7 @@ struct HearthApp: App {
             case .blocked(let reason): CarReadingsProbeBlockedHost(reason: reason)
             case .inactive:
                 if let stage = CpCardStageLiveScreen.launch() { CpCardStageLiveScreen(stageID: stage) }
+                else if let stage = CpCardStageWidgetScreen.launch() { CpCardStageWidgetScreen(stageID: stage) }
                 else if let live = CpLiveFixture.launch() { CpLiveActivityFixtureScreen(fixture: live) }
                 else if let state = Self.carReadingsFixture() { CarReadingsFixtureHost(state: state) }
                 else if let concept = Self.accessibleFixture() { AccessibleBeaconFixtureScreen(concept: concept) }

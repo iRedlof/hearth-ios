@@ -26,6 +26,8 @@ struct CpCardStageInput {
     var liveStep: LiveStep = .none
     /// The brain command running on the card (an Accept sent from the Live Activity).
     var feedback: Feedback = .none
+    /// The last check failed and the card shows kept data (the widget header's amber dot, QA-73 PR 5).
+    var checkFailed = false
 }
 
 enum CpCardStageInputs {
@@ -207,7 +209,9 @@ enum CpCardStageInputs {
                                     offerExcluded: input.excluded ? true : nil)
         let read = CpBrainReadResult(display: CpBrainNotice.card(for: view, checkedAt: checked), probe: .present,
                                      state: s, failure: nil, canStop: s.charging != nil)
-        return CpBrainCard.actionable(read, scope: scope, feedback: feedback(input.feedback, now: now), now: now)
+        var card = CpBrainCard.actionable(read, scope: scope, feedback: feedback(input.feedback, now: now), now: now)
+        if input.checkFailed { card.stale = true }
+        return card
     }
 
     /// The App Group record of an Accept sent from the Live Activity (`CpBrainCommandFeedbackStore`).

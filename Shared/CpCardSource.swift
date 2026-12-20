@@ -98,6 +98,36 @@ import HearthKit
         return cpRunningCommand(try? CpSessionStore.context().operation)   // none: nothing runs
     }
 
+    /// QA-73 PR 5: the stage a widget timeline entry carries for the one card, read when the entry
+    /// is made (never while it draws): Hearth Brain's kept answer in brain mode, else the phone's
+    /// stored reading. Nil when there is none: the entry draws as the Beacon card.
+    nonisolated static func widgetStage(_ snap: CpSnapshot, now: Date = .now) -> CpWidgetCardStage? {
+        if CpBrainModeCache.runsChargePoint {
+            return CpBrainViewCache.current().map { widgetStage(snap, record: $0) }
+        }
+        do {
+            return widgetStage(snap, stored: try CpSessionStore.repository().store.snapshot(now: now))
+        } catch {
+            return nil   // no stored state: the entry's snapshot already says so (the Beacon card)
+        }
+    }
+
+    /// The stage from Hearth Brain's answer: its state and its own facts beside it (the session's
+    /// power, Auto's failed snooze, a lapsed sign-in), as its Live Activity push has them (F-98b).
+    nonisolated static func widgetStage(_ snap: CpSnapshot, record: CpBrainViewRecord) -> CpWidgetCardStage {
+        CpWidgetCardStage(state: record.state, sessionKw: record.sessionKw,
+                          autoSnoozeFailed: record.autoSnoozeFailed == true, signInLapsed: record.signInLapsed == true,
+                          keyOrigin: keyOrigin(snap), brainMode: true)
+    }
+
+    /// The stage from the phone's stored reading (its state, and Auto's failed snooze, F-99a).
+    nonisolated static func widgetStage(_ snap: CpSnapshot, stored: CpStoreSnapshot) -> CpWidgetCardStage {
+        let state: CpState?
+        do { state = try stored.viewState } catch { state = nil }   // no view state: the Beacon card
+        return CpWidgetCardStage(state: state, sessionKw: nil, autoSnoozeFailed: stored.autoSnoozeFailed,
+                                 signInLapsed: false, keyOrigin: keyOrigin(snap), brainMode: false)
+    }
+
     /// The target a card's keys send (`CpBeaconView.keyOrigin`): the phone's encoded rendered
     /// origin, else the brain origin; empty: none.
     nonisolated static func keyOrigin(_ snap: CpSnapshot) -> String {

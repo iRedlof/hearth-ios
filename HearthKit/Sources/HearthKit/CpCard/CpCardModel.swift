@@ -193,6 +193,21 @@ public struct CpCardWorking: Equatable, Sendable {
     public let ring: ClosedRange<Date>?
 }
 
+/// The widget header's freshness states, as the old header's (`BeaconPanelHeader.freshness`).
+public struct CpCardFreshness: Equatable, Sendable {
+    /// A command of the card's own runs (its working key): the stamp reads "Checking" and the ↻ dims.
+    public var checking: Bool
+    /// The last check failed and the card shows kept data: the amber dot on the ↻.
+    public var checkFailed: Bool
+
+    public init(checking: Bool, checkFailed: Bool) { self.checking = checking; self.checkFailed = checkFailed }
+
+    public static let settled = CpCardFreshness(checking: false, checkFailed: false)
+
+    /// The dot, which a running check hides (it is about to be answered).
+    public var showsCheckFailed: Bool { checkFailed && !checking }
+}
+
 public struct CpCardModel: Equatable, Sendable {
     public var surface: CpCardSurface
     public var site: String
@@ -211,6 +226,12 @@ public struct CpCardModel: Equatable, Sendable {
     /// The offer is at an excluded charger and Auto lets it lapse (brain 0.3.7): the flag the
     /// accessories read, never the body's warning words.
     public var offerExcluded: Bool
+    /// The widget header's freshness (QA-73 PR 5): what its "Checked" stamp and ↻ say. The Live
+    /// Activity, with no ↻, is always settled.
+    public var freshness: CpCardFreshness = .settled
+
+    /// The stamp's word over its time: "Checking" while a command of the card's own runs.
+    public var stampWord: String { freshness.checking ? "Checking" : "Checked" }
 
     /// The whole card in one sentence for VoiceOver, every line whole (F-89 item 5).
     public var spoken: String {
@@ -234,7 +255,7 @@ public struct CpCardModel: Equatable, Sendable {
         if let caption { parts.append(caption.text) }
         if let working { parts.append(working.title) }
         if let tracker { parts.append(tracker.spoken) }
-        if let checked { parts.append("Checked \(checked)") }
+        if let checked { parts.append("\(stampWord) \(checked)") }
         return parts.joined(separator: ". ")
     }
 }

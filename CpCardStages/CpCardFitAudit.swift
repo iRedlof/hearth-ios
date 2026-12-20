@@ -28,12 +28,14 @@ struct CpCardFitAuditScreen: View {
     }
 
     /// One layout: the card at `size`, laid out with a probe; its flags, the lines seen by kind, and
-    /// whether every key the row measured was drawn.
+    /// whether every key the row measured was drawn. The Lock Screen card is `CpCardView`; the
+    /// widget is drawn by its own body (`CpWidgetEntryBody`, QA-73 PR 5), as its timeline draws it.
     @MainActor private static func layout(_ card: CpCardModel, size: CGSize, style: CardStyle, type: DynamicTypeSize,
-                                          context: String, now: Date)
+                                          context: String, now: Date, widget: CpWidgetEntryBody? = nil)
         -> (flags: [(category: String, line: String)], lines: Int, kinds: [String: Int], keys: Int) {
         let probe = CpLayoutProbe(context: context)
-        let view = CpCardView(card: card, drawnFor: now)
+        let drawn: AnyView = widget.map { AnyView($0) } ?? AnyView(CpCardView(card: card, drawnFor: now))
+        let view = drawn
             .cardStyle(style)
             .environment(\.panelSize, .medium)
             .environment(\.dynamicTypeSize, type)
@@ -51,6 +53,8 @@ struct CpCardFitAuditScreen: View {
         let stages = CpCardStageCatalog.stages(now: now), levels = CpCardStageCatalog.levelStages(now: now)
         let extras = CpCardStageCatalog.extraStages(now: now)
         var checked = 0, lines = 0, keysExpected = 0, structure = 0, widgetCards = 0
+        // The widget header's freshness states laid out (QA-73 PR 5): "Checking", and the dot.
+        var checkingCards = 0, checkFailedCards = 0
         var flags: [(category: String, line: String)] = []
         var kinds: [String: Int] = [:]
         func record(_ seen: (flags: [(category: String, line: String)], lines: Int, kinds: [String: Int], keys: Int),
@@ -70,15 +74,19 @@ struct CpCardFitAuditScreen: View {
                     record(layout(live, size: size, style: .default, type: type, context: context, now: now), context)
                 }
             }
-            guard let widget = stage.widgetCard(now: now) else { continue }
+            let body = stage.widgetBody(now: now)
+            guard let widget = body.card else { continue }
             widgetCards += 1
+            if widget.freshness.checking { checkingCards += 1 }
+            if widget.freshness.showsCheckFailed { checkFailedCards += 1 }
             for size in widgetSizes {
                 for textSize in CardTextSize.allCases {
                     for background in widgetBackgrounds {
                         for type in dynamicTypes {
                             let context = "\(stage.id) widget \(Int(size.width)) \(textSize.rawValue) \(background.label) \(type)"
                             let style = CardStyle(background: background, textSize: textSize, smallPrint: true)
-                            record(layout(widget, size: size, style: style, type: type, context: context, now: now), context)
+                            record(layout(widget, size: size, style: style, type: type, context: context, now: now,
+                                          widget: body), context)
                         }
                     }
                 }
@@ -94,10 +102,11 @@ struct CpCardFitAuditScreen: View {
         let perKind = kinds.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ",")
         // F-100 item 1: in line with the Leave ask on the smallest widget, Larger text, xxxLarge: no
         // level row fits, so none is drawn and nothing is cut.
-        let tight = extras.first { $0.id == "02-in-line-6levels-leave-asks" }?.widgetCard(now: now).map {
+        let tightStage = extras.first { $0.id == "02-in-line-6levels-leave-asks" }
+        let tight = tightStage.flatMap { stage in stage.widgetCard(now: now).map {
             layout($0, size: widgetSizes[0], style: CardStyle(background: .status, textSize: .larger, smallPrint: true),
-                   type: .xxxLarge, context: "tight", now: now)
-        }
+                   type: .xxxLarge, context: "tight", now: now, widget: stage.widgetBody(now: now))
+        } }
         let tightReport = tight.map { "floors:\($0.kinds["floor"] ?? 0),flags:\($0.flags.count)" } ?? "missing"
         // #276 re-review: every badge, on every card style, stands off its circle and its glyph off
         // its fill (≥ 3:1 each); the least of each is reported.
@@ -120,7 +129,8 @@ struct CpCardFitAuditScreen: View {
         let rectOverlaps = placed.filter { CpTrackerBadgePlacement.rect($0.centre, half).intersects($0.glyph) }.count
         let rise = CpTrackerMilestone.allCases.map { CpTrackerBadgePlacement.rise($0, fit: tracker, scale: 1) }.max() ?? 0
         return "checked=\(checked) stages=\(stages.count) levels=\(levels.count) extras=\(extras.count) "
-            + "widgetCards=\(widgetCards) tightLeave=\(tightReport) "
+            + "widgetCards=\(widgetCards) checkingCards=\(checkingCards) checkFailedCards=\(checkFailedCards) "
+            + "tightLeave=\(tightReport) "
             + "badgeGlyph=\(String(format: "%.2f", glyphLeast)) badgeCircle=\(String(format: "%.2f", circleLeast)) "
             + "badgeClashes=\(clashes) badgeRectOverlaps=\(rectOverlaps) badgeRise=\(String(format: "%.2f", rise)) headerGap=\(String(format: "%.2f", CpCardFit.trackerGap)) "
             + "badgeRises=\(CpTrackerMilestone.allCases.map { String(format: "%.1f", CpTrackerBadgePlacement.rise($0, fit: tracker, scale: 1)) }.joined(separator: "/")) "

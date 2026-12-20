@@ -45,12 +45,16 @@ public extension CpCardModel {
     /// `autoSnoozeFailed`: the phone's store says Auto's snooze of this hold failed
     /// (`cpAutoSnoozeFailed`, F-99a), so Snooze now leads as on the Live Activity.
     /// Nil when the state is not one the card shows (signed out, idle, no site): `CpBeaconView` then.
+    /// `signInLapsed`: the brain says the sign-in lapsed with no good reading since (F-98b), as its
+    /// Live Activity push says it.
     static func widget(_ snap: CpSnapshot, state: CpState?, sessionKw: Double?, autoSnoozeFailed: Bool,
-                       confirm: CpPendingConfirm? = nil, confirmPhase: CpConfirmSendPhase? = nil, keyOrigin: String,
+                       signInLapsed: Bool = false, confirm: CpPendingConfirm? = nil,
+                       confirmPhase: CpConfirmSendPhase? = nil, keyOrigin: String,
                        brainMode: Bool, now: Date) -> CpCardModel? {
         guard let state,
               let c = cpLiveContent(state, offerExcluded: snap.offerExcluded == true, portNote: snap.portNote,
-                                    sessionKw: sessionKw, autoSnoozeFailed: autoSnoozeFailed, now: now) else { return nil }
+                                    sessionKw: sessionKw, signInLapsed: signInLapsed,
+                                    autoSnoozeFailed: autoSnoozeFailed, now: now) else { return nil }
         let elapsed = cpCardElapsed(c, now: now)
         var card = cpCardBase(c, surface: .widget, account: snap.accountName, elapsed: elapsed, now: now)
         card.checked = snap.checkedAt.isEmpty ? nil : snap.checkedAt
@@ -68,7 +72,22 @@ public extension CpCardModel {
             card.caption = CpCardCaption(text: line, warn: true)
         }
         if let confirm { card.applyWidgetStep(confirm, phase: confirmPhase, autoOn: c.autoOn, brainMode: brainMode) }
+        // The header's states, as `CpBeaconView`'s header has them: "Checking" while the card's own
+        // command (or its step's choice) runs; the dot when the last check failed on a set-up card.
+        card.freshness = CpCardFreshness(checking: card.working != nil,
+                                         checkFailed: snap.stale && snap.setupSentence == nil)
         return card
+    }
+
+    /// The widget's card for one timeline entry: its snapshot, the stage the entry carries (read
+    /// when the entry was made, never while it draws), its open step and that step's phase, at the
+    /// entry's date. Nil without a stage, or for a state the card doesn't show: `CpBeaconView` then.
+    static func widget(_ snap: CpSnapshot, stage: CpWidgetCardStage?, confirm: CpPendingConfirm? = nil,
+                       confirmPhase: CpConfirmSendPhase? = nil, now: Date) -> CpCardModel? {
+        guard let stage else { return nil }
+        return widget(snap, state: stage.state, sessionKw: stage.sessionKw, autoSnoozeFailed: stage.autoSnoozeFailed,
+                      signInLapsed: stage.signInLapsed, confirm: confirm, confirmPhase: confirmPhase,
+                      keyOrigin: stage.keyOrigin, brainMode: stage.brainMode, now: now)
     }
 
     /// One confirm pattern: the widget's open step asks in the key row of the card it covers.
