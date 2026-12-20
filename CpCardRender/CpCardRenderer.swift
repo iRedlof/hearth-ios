@@ -74,6 +74,18 @@ enum CpCardRenderer {
                 }
             }
         }
+        // QA-73 PR 5: the audit-only stages on the widget (no approved render): the header's
+        // failed-check dot, long level names, the in-line Leave ask.
+        for stage in CpCardStageCatalog.extraStages(now: now) {
+            for dark in [true, false] {
+                for xxxl in [false, true] {
+                    let file = "extra__\(stage.id)__widget-medium__\(dark ? "dark" : "light")__\(xxxl ? "xxxl" : "default").png"
+                    let drawn = view(.widgetMedium, stage, now: now, dark: dark)
+                        .environment(\.dynamicTypeSize, xxxl ? .xxxLarge : .large)
+                    if write(drawn, to: dir.appendingPathComponent(file)) == nil { failures.append(file) }
+                }
+            }
+        }
         let status = failures.isEmpty ? "card-stages-done count=\(manifest.count)"
                                       : "card-stages-failed \(failures.joined(separator: ","))"
         do { try status.write(to: dir.appendingPathComponent("status.txt"), atomically: true, encoding: .utf8) } catch {
@@ -100,15 +112,12 @@ enum CpCardRenderer {
             .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
     }
 
-    /// The widget: the one card from the widget's snapshot (and its open step), in WidgetKit's slot;
-    /// a state the card doesn't show (idle, sign-in, setup) is still `CpBeaconView`'s until PR 5/6.
+    /// The widget: its own body for the stage's timeline entry (`CpWidgetEntryBody`, QA-73 PR 5:
+    /// the one card from the snapshot, the stage and its open step), in WidgetKit's slot.
     /// The widget in the light renders draws the light (snow) card style, in the dark ones the
     /// status style (F-100); the Lock Screen card is the Live Activity's own look in both.
     private static func widget(_ stage: CpCardStage, now: Date, dark: Bool) -> some View {
-        Group {
-            if let card = stage.widgetCard(now: now) { CpCardView(card: card, drawnFor: now) }
-            else { CpBeaconView(stage.card, drawnFor: now) }
-        }
+        stage.widgetBody(now: now)
         .cardStyle(dark ? .default : CardStyle(background: .colour(.snow), textSize: .normal, smallPrint: true))
         .environment(\.panelSize, .medium)
         .widgetContainer(size: widgetMedium)

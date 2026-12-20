@@ -24,12 +24,20 @@ struct CpCardStage {
         CpCardModel.live(content, account: CpCardStageCatalog.account, now: now)
     }
 
-    /// The medium widget's card for this stage (its snapshot, state and open step); nil when the
-    /// widget still draws it with `CpBeaconView` (idle, sign-in, setup) until PR 5/6.
-    func widgetCard(now: Date) -> CpCardModel? {
-        CpCardModel.widget(card, state: input.state, sessionKw: nil, autoSnoozeFailed: false, confirm: confirm?.step,
-                           confirmPhase: confirm?.phase, keyOrigin: "", brainMode: true, now: now)
+    /// The stage the widget's timeline entry carries for it (QA-73 PR 5): its state, no brain facts.
+    var widgetStage: CpWidgetCardStage {
+        CpWidgetCardStage(state: input.state, sessionKw: nil, autoSnoozeFailed: false, signInLapsed: false,
+                          keyOrigin: "", brainMode: true)
     }
+
+    /// The medium widget's body for this stage, as its timeline entry draws it (`CpWidgetEntryBody`).
+    func widgetBody(now: Date) -> CpWidgetEntryBody {
+        CpWidgetEntryBody(snap: card, stage: widgetStage, confirm: confirm?.step, confirmPhase: confirm?.phase, date: now)
+    }
+
+    /// The medium widget's card for this stage (its snapshot, stage and open step); nil when the
+    /// widget still draws it with `CpBeaconView` (idle, sign-in, setup) until PR 6.
+    func widgetCard(now: Date) -> CpCardModel? { widgetBody(now: now).card }
 }
 
 enum CpCardStageCatalog {
@@ -73,8 +81,9 @@ enum CpCardStageCatalog {
     }
 
     /// Audit-only stages (F-100), not in the approved set: long level names and three-digit counts
-    /// (the columns are measured), and the in-line card with its Leave ask open (the tightest in-line
-    /// layout: on the smallest widget at the largest text no level row fits, so none is drawn).
+    /// (the columns are measured), the in-line card with its Leave ask open (the tightest in-line
+    /// layout: on the smallest widget at the largest text no level row fits, so none is drawn), and
+    /// the offer with its last check failed (the widget header's dot, QA-73 PR 5).
     static func extraStages(now: Date) -> [CpCardStage] {
         let inputs = CpCardStageInputs.all(now: now)
         guard let inLine = inputs.first(where: { $0.id == "02-in-line" }) else { return [] }
@@ -88,7 +97,15 @@ enum CpCardStageCatalog {
         var leaveSix = CpCardStageInput(id: "02-in-line-6levels-leave-asks", title: inLine.title, caption: inLine.caption,
                                         state: { var s = inLine.state; s.floors = levels(6); return s }())
         leaveSix.liveStep = .ask("leave")
-        return [longLevels, leave, leaveSix].map {
+        // QA-73 PR 5: the widget header's failed-check dot (kept data), on the offer's header.
+        var failedCheck: [CpCardStageInput] = []
+        if let offer = inputs.first(where: { $0.id == "04-offer" }) {
+            var input = CpCardStageInput(id: "04-offer-check-failed", title: offer.title, caption: offer.caption,
+                                         state: offer.state)
+            input.checkFailed = true
+            failedCheck.append(input)
+        }
+        return ([longLevels, leave, leaveSix] + failedCheck).map {
             let card = CpCardStageInputs.homeCard($0, now: now)
             return CpCardStage(input: $0, content: live($0, now: now), card: card, confirm: widgetConfirm($0, card: card, now: now))
         }

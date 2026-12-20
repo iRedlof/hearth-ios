@@ -48,11 +48,17 @@ public struct CpBrainReadResult: Sendable, Equatable {
     public let canStop: Bool
     /// The session Stop names (the snapshot's `stopTarget`); nil when none is stoppable.
     public let stopTarget: HaBrainStopTarget?
+    /// The answer this result was drawn from: the one in force after this read, or, after a failed
+    /// read, the kept one its card and state are; nil when none (a notice with no answer). Its
+    /// facts beside the state (the session's power, a lapse, Auto's failed snooze) are this
+    /// answer's, never a later write's (QA-73 PR 5, #278 review).
+    public let record: CpBrainViewRecord?
 
     public init(display: CpSnapshot, probe: HaBrainProbe, state: CpState?, failure: String?,
-                target: HaBrainTarget? = nil, canStop: Bool = false, stopTarget: HaBrainStopTarget? = nil) {
+                target: HaBrainTarget? = nil, canStop: Bool = false, stopTarget: HaBrainStopTarget? = nil,
+                record: CpBrainViewRecord? = nil) {
         self.display = display; self.probe = probe; self.state = state; self.failure = failure; self.target = target
-        self.canStop = canStop; self.stopTarget = stopTarget
+        self.canStop = canStop; self.stopTarget = stopTarget; self.record = record
     }
 }
 
@@ -124,7 +130,7 @@ public enum CpBrainRead {
         }
         return CpBrainReadResult(display: inForce.display, probe: .present, state: inForce.state,
                                  failure: inForce.state == nil ? CpBrainFailure.noView : nil, target: inForce.target,
-                                 canStop: inForce.canStop == true, stopTarget: inForce.stopTarget)
+                                 canStop: inForce.canStop == true, stopTarget: inForce.stopTarget, record: inForce)
     }
 
     /// 409 `not-bound` on the phone route: the brain answers, but not for this install.
@@ -154,7 +160,8 @@ public enum CpBrainRead {
             (CpBrainNotice.unreachable(from: last, checkedAt: checkedAt), CpBrainFailure.unreachable)
         }
         return CpBrainReadResult(display: display, probe: probe, state: cached?.state, failure: failure,
-                                 target: cached?.target, canStop: cached?.canStop == true, stopTarget: cached?.stopTarget)
+                                 target: cached?.target, canStop: cached?.canStop == true, stopTarget: cached?.stopTarget,
+                                 record: cached)
     }
 }
 

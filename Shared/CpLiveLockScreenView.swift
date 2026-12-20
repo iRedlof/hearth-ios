@@ -211,14 +211,16 @@ struct CpLiveCheckedStamp: View {
     let ink: Color
     /// The widget stacks "Checked" over the time; the island has room for one line.
     var oneLine = false
+    /// The word over the time: the one card's widget reads "Checking" while a command runs.
+    var word = "Checked"
 
     var body: some View {
         Group {
             if oneLine {
-                Text("Checked \(time)")
+                Text("\(word) \(time)")
             } else {
                 VStack(alignment: .trailing, spacing: PanelMetrics.stampLineOverlap) {
-                    Text("Checked")
+                    Text(word)
                     Text(time)
                 }
             }
@@ -232,7 +234,7 @@ struct CpLiveCheckedStamp: View {
         .fixedSize(horizontal: !oneLine, vertical: false)
         .foregroundStyle(ink)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Checked \(time)")
+        .accessibilityLabel("\(word) \(time)")
     }
 }
 

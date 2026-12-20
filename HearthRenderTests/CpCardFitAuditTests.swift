@@ -11,8 +11,9 @@ import XCTest
 final class CpCardFitAuditTests: XCTestCase {
     static let stages = 28
     static let levelStages = 15
-    /// Audit-only stages: long level names and counts, and the in-line Leave ask (with 6 levels too).
-    static let extraStages = 3
+    /// Audit-only stages: long level names and counts, the in-line Leave ask (with 6 levels too), and
+    /// the offer with its last check failed (QA-73 PR 5).
+    static let extraStages = 4
     /// Three Lock Screen widths (359, 374, 408 pt) × four Dynamic Type sizes.
     static let cardLayoutsPerStage = 3 * 4
     /// Three widths × three card text sizes × the dark and light card styles × four Dynamic Type sizes.
@@ -28,6 +29,10 @@ final class CpCardFitAuditTests: XCTestCase {
         let all = Self.stages + Self.levelStages + Self.extraStages
         let widgetCards = Self.value(report, "widgetCards")
         XCTAssertEqual(widgetCards, all, report)
+        // QA-73 PR 5: the widget header's states are laid out too ("Checking" while the Accept
+        // runs; the failed-check dot), at every width, card text size and Dynamic Type size.
+        XCTAssertGreaterThan(Self.value(report, "checkingCards"), 0, report)
+        XCTAssertEqual(Self.value(report, "checkFailedCards"), 1, report)
         XCTAssertEqual(Self.value(report, "checked"),
                        all * Self.cardLayoutsPerStage + widgetCards * Self.widgetLayoutsPerStage, report)
         let kinds = Self.kinds(report)

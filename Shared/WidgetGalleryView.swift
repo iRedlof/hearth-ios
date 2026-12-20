@@ -171,7 +171,10 @@ struct WidgetGalleryView: View {
                 snapshot: .sample, destination: .inert, primary: .battery(72)))
         case .alarm: AlarmBeaconView(AlarmParityInputs.snapshot("disarmed"))
         case .thermostat: ThermostatBeaconView(.sample)
-        case .chargepoint: CpBeaconView(.sample)
+        case .chargepoint:
+            // As WidgetKit's gallery preview: the sample offer, drawn by the widget's own body.
+            let sample = CpWidgetCardStage.sample(now: .now)
+            CpWidgetEntryBody(snap: sample.snap, stage: sample.stage, date: .now)
         case .battery: BatteriesPanelView(.sample)
         case .activity: ActivityPanelView(.sample)
         case .lights: LightsPanelView(.sample)

@@ -101,9 +101,8 @@ struct BeaconPanelHeader<Subtitle: View>: View {
         return copy
     }
 
-    /// Android's failed-check dot (`cp_dot`, 0xFFFFB547), 6 dp.
-    private static var checkFailedDot: UInt32 { 0xFFFFB547 }
-    private static var checkFailedDotSize: CGFloat { 6 }
+    private static var checkFailedDot: UInt32 { BeaconCheckFailedDot.argb }
+    private static var checkFailedDotSize: CGFloat { BeaconCheckFailedDot.size }
 
     private func titleText(_ text: String, _ step: CGFloat, lines: Int = 1) -> some View {
         Text(verbatim: text).font(.system(size: PanelMetrics.titleSize * textScale * step, weight: .bold))
@@ -128,4 +127,10 @@ extension BeaconPanelHeader where Subtitle == EmptyView {
         self.init(title: title, kind: kind, checked: checked, ink: ink, interactionsEnabled: interactionsEnabled,
                   thermostatSelection: thermostatSelection) { EmptyView() }
     }
+}
+
+/// Android's failed-check dot (`cp_dot`, 0xFFFFB547), 6 dp: the header's and the one card's ↻ (QA-73 PR 5).
+enum BeaconCheckFailedDot {
+    static let argb: UInt32 = 0xFFFFB547
+    static let size: CGFloat = 6
 }

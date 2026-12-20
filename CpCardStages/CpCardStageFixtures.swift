@@ -4,8 +4,8 @@ import HearthKit
 
 /// QA-73 PR 3: the one card's stages as the memory guard's fixtures (`-parityBudget
 /// chargepoint-card-<stage> medium`, `WidgetBudgetRenderTests`): the stage's medium-widget card,
-/// drawn by `CpCardView`. App only (the widget extension never links the stage catalog); the
-/// budget screen asks here before `ParityCatalog`.
+/// drawn by the widget's own body (`CpWidgetEntryBody`, QA-73 PR 5). App only (the widget
+/// extension never links the stage catalog); the budget screen asks here before `ParityCatalog`.
 enum CpCardStageFixtures {
     static let prefix = "chargepoint-card-"
 
@@ -15,8 +15,8 @@ enum CpCardStageFixtures {
         let now = Date()
         let stage = (CpCardStageCatalog.stages(now: now) + CpCardStageCatalog.levelStages(now: now))
             .first { $0.id == stageId }
-        guard let card = stage?.widgetCard(now: now) else { return nil }
-        return AnyView(CpCardView(card: card, drawnFor: now))
+        guard let body = stage?.widgetBody(now: now), body.card != nil else { return nil }
+        return AnyView(body)
     }
 }
 #endif

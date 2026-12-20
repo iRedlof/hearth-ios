@@ -9,12 +9,28 @@ import HearthKit
 /// differences: the widget's refresh button, the Live Activity's system countdown. One
 /// `GeometryReader` and one `CpCardFit` per draw, and no `ViewThatFits` (WidgetKit's memory cap).
 struct CpCardView: View {
-    let card: CpCardModel
+    /// The card as mapped; drawn as `card` (the widget's Card style may hide its stamp).
+    private let model: CpCardModel
     /// The moment this drawing is for (a timeline entry, a fixture); nil: now.
     var drawnFor: Date? = nil
 
     @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.cardStyle) private var cardStyle
+
+    init(card: CpCardModel, drawnFor: Date? = nil) {
+        self.model = card; self.drawnFor = drawnFor
+    }
+
+    /// The card as drawn, measured and spoken: on the widget, the "Checked" stamp is small print
+    /// the Card style can hide, "Checking" never (`cardShowsCheckedStamp`, as the old header's).
+    private var card: CpCardModel {
+        guard model.surface == .widget, model.checked != nil,
+              !cardShowsCheckedStamp(smallPrint: cardStyle.smallPrint, checking: model.freshness.checking)
+        else { return model }
+        var shown = model
+        shown.checked = nil
+        return shown
+    }
 
     private var tone: BeaconTone { .orange }
     private var look: BeaconLook { beaconLook(card.surface == .widget ? cardStyle : .default) }
@@ -59,7 +75,7 @@ struct CpCardView: View {
         var lines = Array(card.rail.strong.dropFirst(fit.strong.count))
         if fit.note == nil, let note = card.rail.note { lines.append(note) }
         if fit.account == nil, let name = card.rail.account { lines.append("Account \(name)") }
-        if !fit.showsStamp, let checked = card.checked { lines.append("Checked \(checked)") }
+        if !fit.showsStamp, let checked = card.checked { lines.append("\(card.stampWord) \(checked)") }
         if fit.label == nil, let label = card.body.label { lines.append(label) }
         switch card.body.kind {
         case .floors(let floors):
@@ -198,18 +214,32 @@ struct CpCardView: View {
                 .foregroundStyle(surfaceInk)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let checked = card.checked, fit.showsStamp {
-                CpLiveCheckedStamp(time: checked, ink: surfaceInk.opacity(PanelMetrics.secondaryOpacity))
+                CpLiveCheckedStamp(time: checked, ink: surfaceInk.opacity(PanelMetrics.secondaryOpacity),
+                                   word: card.stampWord)
             }
-            if card.surface == .widget {
-                // The widget's ↻ (an allowed difference): read ChargePoint again now.
-                Button(intent: CpWidgetRefreshIntent()) {
-                    Image(systemName: "arrow.clockwise").font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(surfaceInk)
-                        .frame(width: CpCardFit.refreshSize, height: CpCardFit.refreshSize)
-                        .background(surfaceInk.opacity(0.14), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Check again")
+            if card.surface == .widget { refresh }
+        }
+    }
+
+    /// The widget's ↻ (an allowed difference): read ChargePoint again now. It keeps the old
+    /// header's states (`BeaconPanelHeader.freshness`): dimmed while a command of the card's own
+    /// runs, the amber dot when the last check failed, and iOS's own waiting look from the tap
+    /// until the fresh reading lands (`invalidatableContent`).
+    private var refresh: some View {
+        Button(intent: CpWidgetRefreshIntent()) {
+            Image(systemName: "arrow.clockwise").font(.system(size: 12, weight: .bold))
+                .foregroundStyle(surfaceInk.opacity(card.freshness.checking ? PanelMetrics.reloadInFlightOpacity : 1))
+                .frame(width: CpCardFit.refreshSize, height: CpCardFit.refreshSize)
+                .background(surfaceInk.opacity(0.14), in: Circle())
+                .invalidatableContent()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Check again")
+        .overlay(alignment: .topTrailing) {
+            if card.freshness.showsCheckFailed {
+                Circle().fill(Color(argb: BeaconCheckFailedDot.argb))
+                    .frame(width: BeaconCheckFailedDot.size, height: BeaconCheckFailedDot.size)
+                    .accessibilityLabel("Last check failed")
             }
         }
     }

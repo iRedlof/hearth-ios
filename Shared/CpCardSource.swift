@@ -98,6 +98,43 @@ import HearthKit
         return cpRunningCommand(try? CpSessionStore.context().operation)   // none: nothing runs
     }
 
+    /// The kept card and its stage from ONE read of the App Group (QA-73 PR 5): the snapshot and
+    /// the state the card draws come from the same answer or stored reading. Nil when none is kept.
+    nonisolated static func keptEntry(now: Date = .now) -> (snap: CpSnapshot, stage: CpWidgetCardStage?)? {
+        if CpBrainModeCache.runsChargePoint {
+            guard let record = CpBrainViewCache.current() else { return nil }
+            let snap = CpBrainCard.actionable(record, feedback: CpBrainCommands.feedback(), now: now)
+            return (snap, widgetStage(snap, record: record))
+        }
+        do {
+            let stored = try CpSessionStore.repository().store.snapshot(now: now)
+            let snap = try stored.displaySnapshot(now: now)
+            return (snap, widgetStage(snap, stored: stored))
+        } catch {
+            return nil   // nothing kept: the step's card is read afresh
+        }
+    }
+
+    /// QA-73 PR 5 (#278 review): a fetched widget entry's snapshot and stage from ONE read
+    /// (`CpWidgetEntryRead`): brain mode the fetch's own read; phone mode the store read once for
+    /// both. Never a second read that a write landing after the fetch could have changed.
+    nonisolated static func widgetEntry(_ fetched: (snapshot: CpSnapshot, storeFailed: Bool, brain: CpBrainReadResult?),
+                                        now: Date = .now) -> (snap: CpSnapshot, stage: CpWidgetCardStage?) {
+        CpWidgetEntryRead.entry(snapshot: fetched.snapshot, storeFailed: fetched.storeFailed, brain: fetched.brain,
+                                now: now, readStore: { try CpSessionStore.repository().store.snapshot(now: now) },
+                                keyOrigin: keyOrigin)
+    }
+
+    /// The stage from a kept brain answer (its state and its own facts, F-98b).
+    nonisolated static func widgetStage(_ snap: CpSnapshot, record: CpBrainViewRecord) -> CpWidgetCardStage {
+        .brain(record, keyOrigin: keyOrigin(snap))
+    }
+
+    /// The stage from the phone's stored reading (its state, and Auto's failed snooze, F-99a).
+    nonisolated static func widgetStage(_ snap: CpSnapshot, stored: CpStoreSnapshot) -> CpWidgetCardStage {
+        .phone(stored, keyOrigin: keyOrigin(snap))
+    }
+
     /// The target a card's keys send (`CpBeaconView.keyOrigin`): the phone's encoded rendered
     /// origin, else the brain origin; empty: none.
     nonisolated static func keyOrigin(_ snap: CpSnapshot) -> String {
