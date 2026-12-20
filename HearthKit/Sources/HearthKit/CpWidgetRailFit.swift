@@ -315,18 +315,15 @@ public extension CpBrainCard {
 
 // MARK: - Keys' short whole forms (Android's `CpKeySpec.short`)
 
-/// Each command's idle label and its short whole form. Only that idle label shortens: a working
-/// label ("Accepting…") or a failed one is copy, drawn whole (F-89 item 1).
-private let cpKeyShortForms: [String: (idle: String, short: String)] = [
-    "still": ("Keep charging", "Charge"),
-    "accept": ("Accept now", "Accept"),
-    "signin": ("Sign in to ChargePoint", "Sign in"),
-]
+/// Each command's short whole form (Android's `CpKeySpec.short`).
+private let cpKeyShortForms: [String: String] = ["still": "Charge", "accept": "Accept", "signin": "Sign in"]
 
-/// A key's labels, longest first: its own, then Android's short form when it is the idle label.
-public func cpKeyLabelForms(command: String, label: String, working: Bool = false) -> [String] {
-    guard !working, let forms = cpKeyShortForms[command], forms.idle == label else { return [label] }
-    return [label, forms.short]
+/// A key's labels, longest first: its own, then its command's short form, only while the key is
+/// idle. Whether it is running is its state (`cpRunningCommand`), never its words: a running key's
+/// progress copy ("Accepting…") is drawn whole (F-89 item 1, #265 re-review).
+public func cpKeyLabelForms(command: String, label: String, working: Bool) -> [String] {
+    guard !working, let short = cpKeyShortForms[command], short != label else { return [label] }
+    return [label, short]
 }
 
 /// A key's label as drawn: each form at each of `scales` on one line, then on `wrapLines` (a key

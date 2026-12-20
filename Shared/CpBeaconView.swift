@@ -358,9 +358,8 @@ public struct CpBeaconView: View {
                 } else if snap.showOpen {
                     // "Open app" as wide as its word, unless that leaves the primary key under its
                     // floor: then the two share the row evenly, both measured.
-                    let besideOpen = fit.keyFits(command: Self.actionCommands[snap.actionLabel] ?? "",
-                                                 label: Self.actionTitles[snap.actionLabel] ?? snap.actionLabel,
-                                                 working: snap.working, share: fit.keyShareBesideOpen)
+                    let besideOpen = fit.keyFits(command: primaryShortCommand, label: primaryTitle,
+                                                 working: runningCommand != nil, share: fit.keyShareBesideOpen)
                     HStack(spacing: PanelMetrics.keySpacing) {
                         actionButton(fit, share: besideOpen ? fit.keyShareBesideOpen : fit.keyShare(of: 2))
                         openKey(fit, narrow: besideOpen)
@@ -378,7 +377,7 @@ public struct CpBeaconView: View {
     private func joinAutoKey(_ fit: CpBodyFit) -> some View {
         let route = cpJoinAutoKeyRoute(snap, origin: hasKeyOrigin ? keyOrigin : "")
         let title = "Join + Auto"
-        let measured = fit.key(command: "", label: title, working: snap.working, share: fit.keyShare(of: 2))
+        let measured = fit.key(command: "", label: title, working: runningCommand != nil, share: fit.keyShare(of: 2))
         return routed(route) {
             BeaconPanelKey(title: title, style: .tone(snap.tone), wraps: measured.lines > 1, measured: measured)
                 .opacity(route == .off ? PanelMetrics.keyPendingOpacity : 1)
@@ -396,7 +395,7 @@ public struct CpBeaconView: View {
                                measured: CpFittedLine(lines: [cpOpenAppKeyLabel], scale: 1)).fixedSize()
             } else {
                 BeaconPanelKey(title: cpOpenAppKeyLabel,
-                               measured: fit.key(command: "", label: cpOpenAppKeyLabel, working: snap.working,
+                               measured: fit.key(command: "", label: cpOpenAppKeyLabel, working: runningCommand != nil,
                                                  share: fit.keyShare(of: 2)))
             }
         }
@@ -650,8 +649,20 @@ public struct CpBeaconView: View {
     /// The key says where it leads: a signed-out or expired card reads "Sign in to ChargePoint",
     /// as Android's key does.
     private static let actionTitles = ["Open": cpOpenAppKeyLabel, "Sign in": "Sign in to ChargePoint"]
-    /// The command each primary key runs, for its short form (`cpKeyLabelForms`).
-    private static let actionCommands = ["Sign in": "signin"]
+
+    /// The primary key's route (`cpPrimaryKeyRoute`): what it does, and so what kind of key it is.
+    private var primaryRoute: CpKeyRoute {
+        cpPrimaryKeyRoute(snap, origin: hasKeyOrigin ? keyOrigin : "", brainMode: CpBrainModeCache.runsChargePoint)
+    }
+
+    /// The words the primary key draws.
+    private var primaryTitle: String { Self.actionTitles[snap.actionLabel] ?? snap.actionLabel }
+
+    /// The command whose short form the primary key may take: ChargePoint's sign-in, by its kind
+    /// (its route on the phone's own path; in brain mode the same key routes to the Hearth Brain page).
+    private var primaryShortCommand: String {
+        cpPrimaryKeyRoute(snap, origin: keyOrigin, brainMode: false) == .signIn ? CpCommandWord.signIn : ""
+    }
 
     /// The primary key (`cpPrimaryKeyRoute`): Join opens the "Auto-run / Join"
     /// step; Sign in and Choose location open ChargePoint's setup, or in brain mode the Hearth
@@ -659,12 +670,13 @@ public struct CpBeaconView: View {
     /// Its label is measured for its `share` of the row (two lines when it may wrap, F-89 item 6),
     /// never below the key's floor.
     private func actionButton(_ fit: CpBodyFit, share: CGFloat) -> some View {
-        let route = cpPrimaryKeyRoute(snap, origin: hasKeyOrigin ? keyOrigin : "", brainMode: CpBrainModeCache.runsChargePoint)
-        let dimmed = route == .off && snap.actionLabel == "Join"
-        let title = Self.actionTitles[snap.actionLabel] ?? snap.actionLabel
+        let route = primaryRoute
+        // A key that can't take a tap dims (as the other keys do), unless its own command is the one
+        // running ("Joining…" at full strength): decided by its route and the running state.
+        let dimmed = route == .off && runningCommand != CpCommandWord.join
+        let title = primaryTitle
         // Its command's short form only below its floor ("Sign in to ChargePoint" → "Sign in").
-        let measured = fit.key(command: Self.actionCommands[snap.actionLabel] ?? "", label: title,
-                               working: snap.working, share: share)
+        let measured = fit.key(command: primaryShortCommand, label: title, working: runningCommand != nil, share: share)
         return routed(route) {
             BeaconPanelKey(title: title, style: .tone(snap.tone), wraps: measured.lines > 1, measured: measured)
                 .opacity(dimmed ? PanelMetrics.keyPendingOpacity : 1)
@@ -684,7 +696,8 @@ public struct CpBeaconView: View {
                 let route = cpKeyRoute(key.command, in: snap, origin: hasKeyOrigin ? keyOrigin : "")
                 // One size down, then Android's short form ("Charge"); a working label stays whole
                 // (F-88, F-89 item 1). VoiceOver reads the whole label.
-                let label = fit.key(command: key.command, label: key.label, working: snap.working, of: keys.count)
+                let label = fit.key(command: key.command, label: key.label, working: key.command == runningCommand,
+                                    of: keys.count)
                 routed(route) {
                     BeaconPanelKey(title: key.label, style: .tone(snap.tone), wraps: label.lines > 1, measured: label)
                         // The running key at full strength; a key that can't take a tap dims.

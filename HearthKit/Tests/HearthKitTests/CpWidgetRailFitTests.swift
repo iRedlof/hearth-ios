@@ -196,18 +196,26 @@ final class CpWidgetRailFitTests: XCTestCase {
 
     // MARK: Keys (F-88, F-89 items 1 and 6)
 
+    func testAKeysShortFormFollowsItsStateNotItsWords() {
+        // #265 re-review: idle or running is the key's state; its label's words are never compared.
+        XCTAssertEqual(cpKeyLabelForms(command: "still", label: "Keep going", working: false), ["Keep going", "Charge"])
+        XCTAssertEqual(cpKeyLabelForms(command: "signin", label: "Sign in again", working: false), ["Sign in again", "Sign in"])
+        XCTAssertEqual(cpKeyLabelForms(command: "still", label: "Keep going", working: true), ["Keep going"])
+    }
+
     func testAKeysIdleLabelHasItsShortWholeForm() {
-        XCTAssertEqual(cpKeyLabelForms(command: "still", label: "Keep charging"), ["Keep charging", "Charge"])
-        XCTAssertEqual(cpKeyLabelForms(command: "accept", label: "Accept now"), ["Accept now", "Accept"])
-        XCTAssertEqual(cpKeyLabelForms(command: "signin", label: "Sign in to ChargePoint"), ["Sign in to ChargePoint", "Sign in"])
-        XCTAssertEqual(cpKeyLabelForms(command: "leave", label: "Leave"), ["Leave"])
-        XCTAssertEqual(cpKeyLabelForms(command: "accept", label: "Accept"), ["Accept"])
+        XCTAssertEqual(cpKeyLabelForms(command: "still", label: "Keep charging", working: false), ["Keep charging", "Charge"])
+        XCTAssertEqual(cpKeyLabelForms(command: "accept", label: "Accept now", working: false), ["Accept now", "Accept"])
+        XCTAssertEqual(cpKeyLabelForms(command: "signin", label: "Sign in to ChargePoint", working: false), ["Sign in to ChargePoint", "Sign in"])
+        XCTAssertEqual(cpKeyLabelForms(command: "leave", label: "Leave", working: false), ["Leave"])
+        XCTAssertEqual(cpKeyLabelForms(command: "accept", label: "Accept", working: false), ["Accept"])
     }
 
     func testAWorkingLabelIsNeverReplacedByAnIdleLabel() {
-        // F-89 item 1: "Accepting…" is copy; it never steps down to "Accept".
-        XCTAssertEqual(cpKeyLabelForms(command: "accept", label: "Accepting…"), ["Accepting…"])
-        XCTAssertEqual(cpKeyLabelForms(command: "still", label: "Working…"), ["Working…"])
+        // F-89 item 1: "Accepting…" is copy; a running key (its state, `cpRunningCommand`) never
+        // steps down to "Accept".
+        XCTAssertEqual(cpKeyLabelForms(command: "accept", label: "Accepting…", working: true), ["Accepting…"])
+        XCTAssertEqual(cpKeyLabelForms(command: "still", label: "Working…", working: true), ["Working…"])
         XCTAssertEqual(cpKeyLabelForms(command: "still", label: "Keep charging", working: true), ["Keep charging"])
         // At the largest text nothing fits: the working label still draws, at the floor.
         let fit = cpKeyFit(command: "accept", label: "Accepting…", working: true, scales: [1, 0.85],

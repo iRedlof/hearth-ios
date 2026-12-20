@@ -171,12 +171,17 @@ struct CpLiveLockScreenView: View {
             // What the other port means for this charger's speed (brain 0.3.9), the brain's
             // "numbers unavailable", or "Reading pending" (QA-62); never under "Tap again" (QA-61).
             // One whole line at its size or a little smaller, else two (`CpLiveMiddleFit.noteLayout`).
-            if step.note, let note = cpLiveDetailNote(content), let layout = fit.noteLayout {
-                CpPortNoteLine(note: CpPortNote(layout.text, slowed: note.slowed), look: beaconLook(.default),
-                               lines: layout.lines, shrink: layout.shrink)
-                    .fixedSize(horizontal: layout.lines == 1, vertical: layout.lines > 1)
-                    .padding(.top, 1)
-                    .accessibilityLabel(note.text)
+            if step.note, let note = cpLiveDetailNote(content) {
+                if let layout = fit.noteLayout {
+                    CpPortNoteLine(note: CpPortNote(layout.text, slowed: note.slowed), look: beaconLook(.default),
+                                   lines: layout.lines, shrink: layout.shrink)
+                        .fixedSize(horizontal: layout.lines == 1, vertical: layout.lines > 1)
+                        .padding(.top, 1)
+                        .accessibilityLabel(note.text)
+                } else {
+                    // Too long even at its floor: not drawn, still spoken (as the widget does).
+                    Color.clear.frame(width: 1, height: 1).accessibilityElement().accessibilityLabel(note.text)
+                }
             }
         }
     }

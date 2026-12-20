@@ -4,6 +4,12 @@ import Foundation
 // is named by the state that draws its progress ("Accepting…"), never by the words drawn: the
 // phone's operation, or the brain command's phase. Carried on the widget's timeline entry.
 
+/// The command words the widget's layout names its keys by (never their display copy).
+public enum CpCommandWord {
+    public static let join = "join"
+    public static let signIn = "signin"
+}
+
 /// The command an operation of the phone's own card is running (`cpApplyingOperation` draws its key
 /// working for this long and only without an error); nil when none runs.
 public func cpRunningCommand(_ operation: CpOperation?, now: Date) -> String? {
