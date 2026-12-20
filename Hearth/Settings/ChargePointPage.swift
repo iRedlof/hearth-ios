@@ -125,7 +125,8 @@ struct ChargePointPage: View {
             showFasterOffers = false
         }
         .sheet(isPresented: $showHelp) {
-            CpHelpSheet(diagnostics: cpDiagnosticsText(diagnosticsInput))
+            // The recent confirm runs from the phone's diagnostics ring (F-96), under the block.
+            CpHelpSheet(diagnostics: cpDiagnosticsText(diagnosticsInput) + "\n\n" + CpPhoneLog.confirmRunsText())
         }
         .sheet(isPresented: $showAccount) {
             CpAccountSheet(email: cp.session.email, status: signInSubtitle,
@@ -893,8 +894,14 @@ private struct CpHelpSheet: View {
                             .foregroundStyle(HearthColor.sub(scheme))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("Copy diagnostics") { UIPasteboard.general.string = diagnostics }
-                            .hearthInline()
+                        // Share sends the same text Copy copies: no token, account, site or charger
+                        // (public hosts and HTTP statuses only), F-96.
+                        HStack(spacing: HearthMetrics.mediumPadding) {
+                            Button("Copy diagnostics") { UIPasteboard.general.string = diagnostics }
+                                .hearthInline()
+                            ShareLink("Share", item: diagnostics)
+                                .hearthInline()
+                        }
                     }
                     .padding(.horizontal, HearthMetrics.rowSidePadding)
                     .padding(.vertical, HearthMetrics.mediumPadding)

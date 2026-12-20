@@ -46,13 +46,13 @@ public enum CardStyleStore {
         case .own(let kind):
             try saveOverrides(loadOverrides().merging([kind.rawValue: style]) { _, new in new })
         }
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetReloads.all(.app)
     }
 
     /// The widget kind follows All cards again.
     public static func clearOverride(for kind: HomeWidgetKind) throws {
         try saveOverrides(loadOverrides().filter { $0.key != kind.rawValue })
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetReloads.all(.app)
     }
 
     // MARK: - Private Helpers

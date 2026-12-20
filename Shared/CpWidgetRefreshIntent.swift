@@ -20,6 +20,8 @@ struct CpWidgetRefreshIntent: LiveActivityIntent {
         if CpSessionStore.fixtureReloadHandled() { return .result() }
         // QA-49: after this run's own work, the app's process ends an activity whose run is over.
         defer { CpLiveWake.start(.intent) }
+        // Check: WidgetKit draws the widget again once this returns, a draw named for it (F-96).
+        defer { CpPhoneLog.noteReload(.intentReturn) }
         let tapAt = Date()
         RefreshTurnsStore.bump(kind: Self.kind)
         await CpBrainPlugRefresh.widgetRefreshKey()

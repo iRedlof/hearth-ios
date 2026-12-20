@@ -54,7 +54,8 @@ enum CpBrainCommands {
         }
         let requestId = requestId ?? CpBrainCommandRequest.newRequestId()
         record("begin") { try $0.begin(scope: context.scope, command: request.feedbackName, requestId: requestId, at: Date()) }
-        await CpWidgetOperation.reload()
+        // The card shows it running: the intent's (or the app's) own reload.
+        await CpWidgetOperation.reload(.intent)
         let result = await CpBrainCommandRun.run(request, target: target, requestId: requestId,
                                                  calls: calls(config, via: via), onSent: onSent)
         record("finish") { try $0.finish(requestId: requestId, result: result, at: Date()) }
@@ -148,10 +149,13 @@ enum CpBrainCommands {
         }
     }
 
+    /// After the command's end: the brain's card read again, then every surface redrawn. Its reload
+    /// is the phone's own wait's (`ownWait`): the draw it asks for may close a confirm step, and must
+    /// never be taken for the brain's push (F-96, #197's bug).
     private static func refreshAfterCommand() async {
         _ = await CpBrainViewCache.read()
         await CpLiveActivityController.syncFromStore()
-        await CpWidgetOperation.reload()
+        await CpWidgetOperation.reload(.ownWait)
     }
 
     /// Feedback is best effort: a store that cannot be written leaves the card as the brain draws

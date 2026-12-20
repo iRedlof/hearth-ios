@@ -38,7 +38,7 @@ struct RunGoodnightIntent: AppIntent {
         let result = await GoodnightRuntime.run(config: config, haConfig: haConfig, now: now)
 
         // Reload widgets to reflect the new state
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetReloads.all(.intent)
 
         // Build a summary of what happened
         var summary: [String] = []

@@ -172,7 +172,7 @@ final class AuthCoordinator: NSObject, ObservableObject, ASWebAuthenticationPres
             cfg.token = ""                       // OAuth supersedes any long-lived token
             try HaConfigStore.save(cfg)
             await HaAuth.shared.forget()          // drop any stale cached access token
-            WidgetCenter.shared.reloadAllTimelines()
+            WidgetReloads.all(.app)
             busy = false
             set(HaSignInText.signedIn, error: false)
             onSignedIn?()

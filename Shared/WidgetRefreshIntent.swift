@@ -25,6 +25,8 @@ struct WidgetRefreshIntent: AppIntent {
             RefreshTurnsStore.bump(kind: kind)
             await CpBrainPlugRefresh.widgetRefreshKey()
             RefreshSignal.shared.bump()   // so the in-app Live view re-fetches when the glyph is tapped there
+            // WidgetKit draws the widget again once this returns: a draw named for it (F-96).
+            CpPhoneLog.noteReload(.intentReturn)
             return .result()
         }
         if kind == "com.rohit.hearth.thermostat" {
@@ -38,7 +40,7 @@ struct WidgetRefreshIntent: AppIntent {
         // One more turn for the arrow: the fresh drawing spins it once as the new reading lands.
         RefreshTurnsStore.bump(kind: kind)
         if kind.isEmpty {
-            WidgetCenter.shared.reloadAllTimelines()
+            WidgetReloads.all(.intent)
         } else {
             WidgetCenter.shared.reloadTimelines(ofKind: kind)
         }

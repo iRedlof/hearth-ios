@@ -772,7 +772,7 @@ struct ContentView: View {
             if let request = cpConfirmIntentRequest(kind: parts[0], origin: "render-fixture",
                                                     autoMode: parts.count > 1 ? parts[1] : ""),
                CpPendingConfirmStore.open(request, on: .widget) != nil {
-                CpPendingConfirmStore.reloadWidget()
+                CpPendingConfirmStore.reloadWidget(.app)
             }
         } else if args.contains("-devicePicks") {
             presentedSheet = .devicePicks(UUID())

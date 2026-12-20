@@ -117,7 +117,7 @@ struct CpLocationSearchView: View {
             guard let owner, try CpSessionStore.repository().store.finishDiscovery(owner: owner, location: loc) != nil else {
                 phase = .failed("Details changed · Search again"); return
             }
-            WidgetCenter.shared.reloadAllTimelines()
+            WidgetReloads.all(.app)
             onPicked(); dismiss()
         } catch { phase = .failed(friendlyError(error)) }
     }

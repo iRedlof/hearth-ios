@@ -82,13 +82,14 @@ import HearthKit
               let action = CpOwnedAction(rawValue: name == "rejoin" ? "unsnooze" : name), action != .legacy else {
             // No silent drop even here: leave a Diagnostics line and one log line before returning.
             try? CpSessionStore.repository().store.recordActionDrop(action: name, reason: "Couldn't read the button")
-            reload()
+            reload(.intent)
             return
         }
         _ = try? await CpSessionStore.runtime().perform(origin: origin, action: action,
                                                          snoozeSeconds: snoozeMinutes.map { $0 * 60 })
         await CpLiveActivityController.syncFromStore()
-        reload()
+        // The phone's own command has ended: the draw it asks for is its own wait's.
+        reload(.ownWait)
     }
 
     private static func setAutoOnPhone(_ desired: String, origin encoded: String) async {
@@ -98,11 +99,12 @@ import HearthKit
             _ = try? CpSessionStore.repository().store.withChosenMode(expected: mode) { CpSessionStore.requestOwnedNotificationPermission() }
         }
         await CpLiveActivityController.syncFromStore()
-        reload()
+        reload(.ownWait)
     }
 
-    /// `reason`: who asked, for the widget draw's diagnostics (`CpPhoneLog.noteReload`).
-    static func reload(_ reason: CpWidgetReloadHint.Reason = .intent) {
+    /// `reason`: who asked, for the widget draw's diagnostics (`CpPhoneLog.noteReload`). Always
+    /// given: a reload with no hint would be read as the brain's push (F-96).
+    static func reload(_ reason: CpWidgetReloadHint.Reason) {
         if CpSessionStore.fixtureReloadHandled() { return }
         CpPhoneLog.noteReload(reason)
         WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.chargepoint")
