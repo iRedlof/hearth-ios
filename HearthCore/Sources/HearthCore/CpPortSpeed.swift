@@ -59,8 +59,38 @@ public func cpChargingPortNote(kw: Double?, moveBy: String?, slowed: Bool, other
         let other = otherPortInUse ? " · other\(nbsp)port\(nbsp)in\(nbsp)use" : ""
         return CpPortNote("Charging slowed to \(cpKwText(kw)) kW\(other)", slowed: true)
     }
-    let move = moveBy.map { " · move\(nbsp)by\(nbsp)\($0.replacingOccurrences(of: " ", with: nbsp))" } ?? ""
-    return CpPortNote("Charging · \(cpKwText(kw)) kW\(move)", slowed: false)
+    return CpPortNote("Charging · \(cpKwText(kw)) kW\(cpMoveByPart(moveBy))", slowed: false)
+}
+
+/// F-66: an open session that has drawn 0 kW this long, after energy was delivered, is not drawing
+/// power (QA-44 / QA-76; Hearth Brain 0.3.41 follows it from the session's own readings).
+public let CP_NOT_DRAWING_SECONDS: TimeInterval = 5 * 60
+
+/// F-66's way back: a session not drawing power is drawing again only once its power has been
+/// above 0 this long (so a car topping up for a few minutes never flaps the card or the widget).
+public let CP_DRAWING_AGAIN_SECONDS: TimeInterval = 5 * 60
+
+/// F-66b (owner-approved 2026-12-20): the not-drawing state held this long is told once per session.
+public let CP_NOT_DRAWING_ALERT_SECONDS: TimeInterval = 15 * 60
+
+/// F-66b's alert, once per session, under the done-charging setting:
+/// "Not drawing power for 15 min" / "MG - 29 P3 · 0 kW since 2:15 PM. Move your car when you're done."
+/// Never "car full": it could be a pause or a schedule.
+public func cpNotDrawingAlert(since: String, charger: String) -> CpAlertContent {
+    CpAlertContent(title: "Not drawing power for \(Int(CP_NOT_DRAWING_ALERT_SECONDS / 60)) min",
+                   body: "\(charger) · 0 kW since \(since). Move your car when you're done.", id: "cp.notDrawing")
+}
+
+/// F-66's line: "Not drawing power · 0 kW", with " · move by 2:15 PM" as on the charging line when
+/// the site's limit is known. Never "car full": it could be a pause or a schedule.
+public func cpNotDrawingPortNote(moveBy: String?) -> CpPortNote {
+    CpPortNote("Not drawing power · 0 kW\(cpMoveByPart(moveBy))", slowed: false, notDrawing: true)
+}
+
+/// " · move by 2:15 PM" (no-break spaces inside it), or nothing with no time.
+private func cpMoveByPart(_ moveBy: String?) -> String {
+    let nbsp = "\u{00A0}"
+    return moveBy.map { " · move\(nbsp)by\(nbsp)\($0.replacingOccurrences(of: " ", with: nbsp))" } ?? ""
 }
 
 /// The move-by alert, 15 minutes before the site's limit: "Move your car by 2:15 PM".

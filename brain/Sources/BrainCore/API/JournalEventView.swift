@@ -112,6 +112,9 @@ struct JournalView {
             return PhoneJournalText.text(e)
         case .registration:
             return Self.registrationText(e)
+        case .stationInfo:
+            return e.outcome == StationInfoPolicy.windowEnded ? "Station details no longer wanted"
+                : "Station details wanted · \(e.source ?? "a client")"
         }
     }
 
@@ -185,6 +188,8 @@ struct JournalView {
         if let value = e.widgetTokens { detail["widgetTokens"] = .int(value) }
         if let value = e.alertTokens { detail["alertTokens"] = .int(value) }
         if e.kind == .phone { detail.merge(PhoneJournalText.details(e)) { _, phone in phone } }
+        // QA-87: a station-details window's end, as first opened or as it ended.
+        if e.kind == .stationInfo, let until = e.deadline { detail["until"] = .text(clock(until)) }
         return detail
     }
 
@@ -198,6 +203,10 @@ struct JournalView {
             return PhoneDiagnosticsSource.phone
         case .registration:
             return BrainRequestSource.iphone.rawValue
+        case .stationInfo:
+            // The dashboard is a source the timeline knows; "phone" names no platform (null).
+            if e.outcome == StationInfoPolicy.windowEnded { return BrainRequestSource.brain.rawValue }
+            return e.source == StationInfoClient.dashboard.rawValue ? BrainRequestSource.dashboard.rawValue : nil
         default:
             return BrainRequestSource.brain.rawValue
         }
@@ -243,7 +252,7 @@ struct JournalView {
             case "notSignedIn": return "fail"
             default: return "warn"
             }
-        case .request, .state, .run, .auto, .sessionEnded:
+        case .request, .state, .run, .auto, .sessionEnded, .stationInfo:
             return "plain"
         }
     }

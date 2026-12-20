@@ -162,6 +162,14 @@ public actor AccountRuntime {
     }
     /// Why the run is ending (`finishRun`), for the journal's run-end line.
     var runEndReason: String?
+    /// QA-74: a joinAuto is arming the run its join starts, so that run's start line waits for its
+    /// Auto (`holdingRunStart`), and the run it started, while its line waits (`heldRunStart`).
+    /// Memory only, on purpose: the hold lasts one act (the join's row, then Auto on, no ChargePoint
+    /// call between them). A crash inside it loses only that run's `run` journal line; the run
+    /// itself is in run.json, and its request, Auto and log lines are kept. Persisting it would add
+    /// a file write to every joinAuto for that window.
+    var holdingRunStart = false
+    var heldRunStart: RunRecord?
     /// What the journal last logged of the readings (`JournalReading`).
     var journalReading: JournalReading?
     /// Whether boot has loaded settings.json and run.json; until then they are not changed.
@@ -409,6 +417,7 @@ public actor AccountRuntime {
         }
         if !Task.isCancelled { await enforceSandboxLimits() }
         if !Task.isCancelled { await alertMoveByIfDue() }
+        if !Task.isCancelled { await alertNotDrawingIfDue() }
         let refreshed = refreshPushOwed
         refreshPushOwed = false
         if !Task.isCancelled { await pushRunState(force: refreshed) }
@@ -490,6 +499,11 @@ public actor AccountRuntime {
         // The move-by alert's time (15 min before the site's limit), while it is to come and the
         // session is live: never a time already past (that would wake the loop every second).
         if calling, let alertAt = power.moveByAlertAt, !power.moveByTold, alertAt > now,
+           phone.evidence?.reading.observation.provider.charging?.sessionId == power.sessionId {
+            due.append(alertAt)
+        }
+        // F-66b: the not-drawing alert's time, while it is to come and the session is live.
+        if calling, let alertAt = power.notDrawingAlertAt, alertAt > now,
            phone.evidence?.reading.observation.provider.charging?.sessionId == power.sessionId {
             due.append(alertAt)
         }

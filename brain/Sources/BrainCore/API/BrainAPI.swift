@@ -164,7 +164,7 @@ public struct BrainAPI: Sendable {
             await self.onAccount(scope, request, context) { await self.locations(request, $0) }
         }
         router.get("\(prefix)/location/stations") { request, context in
-            await self.onAccount(scope, request, context) { await self.locationStations($0) }
+            await self.onAccount(scope, request, context) { await self.locationStations($0, scope: scope) }
         }
         router.put("\(prefix)/settings") { request, context in
             await self.onAccount(scope, request, context) { await self.changeSettings(request, $0) }
@@ -435,8 +435,8 @@ public struct BrainAPI: Sendable {
 
     /// From the last map read only: this route never calls ChargePoint itself. It asks for the
     /// badges, so the loop reads station details for the site at its own pace (0.3.9).
-    private func locationStations(_ unit: AccountUnit) async -> Response {
-        guard let view = await unit.runtime.locationStations(wanting: true) else {
+    private func locationStations(_ unit: AccountUnit, scope: RouteScope) async -> Response {
+        guard let view = await unit.runtime.locationStations(wantedBy: StationInfoClient(scope: scope)) else {
             return await refusal(.conflict, BrainAPIPolicy.noLocation)
         }
         return await json(.ok, LocationStationsJSON(view: view))

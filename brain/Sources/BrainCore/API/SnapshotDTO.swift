@@ -207,13 +207,15 @@ struct PhoneJSON: Encodable {
     /// read), when the site's limit says to move (null when unknown), and whether it slowed down.
     private struct Charging: Encodable {
         let power: ChargingPower
-        private enum CodingKeys: String, CodingKey { case kw, moveBy, slowed, slowedKw }
+        private enum CodingKeys: String, CodingKey { case kw, moveBy, slowed, slowedKw, notDrawing }
         func encode(to encoder: any Encoder) throws {
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encodeExplicitly(power.kw, forKey: .kw)
             try c.encodeExplicitly(power.moveBy, forKey: .moveBy)
             try c.encode(power.slowed, forKey: .slowed)
             try c.encodeIfPresent(power.slowedKw, forKey: .slowedKw)
+            // 0.3.41 (F-66): left out unless the session is not drawing power.
+            if power.notDrawing { try c.encode(true, forKey: .notDrawing) }
         }
     }
 

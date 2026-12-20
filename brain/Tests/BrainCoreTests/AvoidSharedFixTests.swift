@@ -201,7 +201,7 @@ import Testing
             #expect(try await h.runtime.runtime.acceptCommand(check))
             await h.runtime.runtime.runPlugCheck(check)
             if read {
-                _ = await h.runtime.runtime.locationStations(wanting: true)
+                _ = await h.runtime.runtime.locationStations(wantedBy: .phone)
                 await h.runtime.runFor(65)
             }
             return try await client.execute(uri: "/v1/location/stations", method: .get,

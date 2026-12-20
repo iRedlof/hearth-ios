@@ -39,6 +39,34 @@ final class CpPortSpeedTests: XCTestCase {
         XCTAssertNil(cpChargingPortNote(kw: nil, moveBy: "2:15 PM", slowed: false, otherPortInUse: false))
     }
 
+    /// F-66 (QA-44/QA-76): an open session at 0 kW for 5 min after energy was delivered. Never "car
+    /// full": it could be a pause or a schedule. The move-by part as on the charging line.
+    func testTheNotDrawingLine() {
+        let nbsp = "\u{00A0}"
+        XCTAssertEqual(cpNotDrawingPortNote(moveBy: nil),
+                       CpPortNote("Not drawing power · 0 kW", slowed: false, notDrawing: true))
+        XCTAssertEqual(cpNotDrawingPortNote(moveBy: "2:15 PM"),
+                       CpPortNote("Not drawing power · 0 kW · move\(nbsp)by\(nbsp)2:15\(nbsp)PM", slowed: false,
+                                  notDrawing: true))
+        XCTAssertEqual(CP_NOT_DRAWING_SECONDS, 300)
+        XCTAssertFalse(cpNotDrawingPortNote(moveBy: nil).text.lowercased().contains("full"))
+    }
+
+    /// `notDrawing` (#279 review): its own field, so a change of it is a visible change, never a
+    /// number. On the wire only when true: every other note, and an older phone, reads as before.
+    func testNotDrawingIsItsOwnFieldOnTheWireOnlyWhenTrue() throws {
+        let plain = String(decoding: try JSONEncoder().encode(CpPortNote("Charging · 6.6 kW", slowed: false)),
+                           as: UTF8.self)
+        XCTAssertFalse(plain.contains("notDrawing"), plain)
+        let stopped = try JSONEncoder().encode(cpNotDrawingPortNote(moveBy: nil))
+        XCTAssertTrue(String(decoding: stopped, as: UTF8.self).contains("\"notDrawing\":true"))
+        XCTAssertEqual(try JSONDecoder().decode(CpPortNote.self, from: stopped), cpNotDrawingPortNote(moveBy: nil))
+        let old = try JSONDecoder().decode(CpPortNote.self, from: Data(#"{"text":"Charging · 0 kW","slowed":false}"#.utf8))
+        XCTAssertEqual(old, CpPortNote("Charging · 0 kW", slowed: false))
+        XCTAssertNil(old.notDrawing)
+        XCTAssertNil(cpChargingPortNote(kw: 0, moveBy: nil, slowed: false, otherPortInUse: false)?.notDrawing)
+    }
+
     func testTheAlerts() {
         XCTAssertEqual(cpMoveByAlert(by: "2:15 PM", charger: "SEA41-16").title, "Move your car by 2:15 PM")
         XCTAssertEqual(cpSlowedAlert(kw: 3.3, otherPortInUse: true, charger: "SEA41-16").title,

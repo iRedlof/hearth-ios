@@ -31,6 +31,9 @@ enum StationInfoPolicy {
     static let measuredLifetime: TimeInterval = 90 * 24 * 3600
     /// Opening the Excluded chargers page wants the badges for this long (reads while it is open).
     static let pageWants: TimeInterval = 30 * 60
+    /// The journal's words for a page window opening and ending (QA-87, `JournalEntry.Kind.stationInfo`).
+    static let windowWanted = "wanted"
+    static let windowEnded = "ended"
     static let callName = StoreVocabulary.stationInfo
 
     /// The request, with the public map's headers (the transport adds its own defaults).
@@ -44,6 +47,28 @@ enum StationInfoPolicy {
         request.setValue("NA-US", forHTTPHeaderField: "cp-region")
         return request
     }
+}
+
+/// Which kind of client asked for the station details (QA-87): a fixed word for the journal, from
+/// the route it read (never an install id, a user or an address).
+public enum StationInfoClient: String, Sendable, CaseIterable {
+    /// `/v1/phone/location/stations`: the phone's Excluded chargers page.
+    case phone
+    /// `/v1/accounts/{id}/location/stations`: the Hearth Brain page (admin).
+    case dashboard
+    /// `/v1/location/stations`: the first account's legacy route.
+    case legacy
+
+    init(scope: RouteScope) {
+        switch scope {
+        case .phone: self = .phone
+        case .account: self = .dashboard
+        case .legacy: self = .legacy
+        }
+    }
+
+    /// "the phone", "the dashboard", "the legacy route": for the log.
+    var title: String { self == .legacy ? "the legacy route" : "the \(rawValue)" }
 }
 
 /// The only fields of a station-detail reply the brain decodes. Everything else in the reply

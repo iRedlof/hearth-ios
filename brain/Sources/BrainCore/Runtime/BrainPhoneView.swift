@@ -313,6 +313,8 @@ public struct ChargingPower: Sendable, Equatable {
     /// The session slowed down (`SlowdownRule`) at `slowedKw`.
     public let slowed: Bool
     public let slowedKw: Double?
+    /// F-66 (0.3.41): the session is not drawing power (`PowerRules.notDrawingSince`).
+    public var notDrawing = false
 }
 
 /// The pure half of the phone view: the reads to make, and the mapping.

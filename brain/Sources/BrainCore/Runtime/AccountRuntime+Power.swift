@@ -54,7 +54,26 @@ extension AccountRuntime {
                                siteMaxCharging: siteMaxCharging)
         }
         await foldPower(body, readAt: readAt)
+        await noteNotDrawing(at: readAt)
         await keepPowerIfChanged()
+    }
+
+    /// F-66, at every read (the same detail may come again): the session not drawing power, said
+    /// once when it starts and once when it draws again (`PowerRules.drawingAgainFor`).
+    private func noteNotDrawing(at readAt: Date) async {
+        let was = power.notDrawingSince
+        let since = PowerRules.notDrawingSince(power.samples, kw: power.kw, energyKwh: power.energyKwh, at: readAt,
+                                               was: was)
+        // Saved before the log's suspension, so nothing reads the old state meanwhile.
+        power.notDrawingSince = since
+        switch (was, since) {
+        case (nil, let since?):
+            await log.info("Not drawing power: 0 kW since \(since.formatted(JournalTime.style))")
+        case (_?, nil):
+            await log.info("Drawing power again: \(cpKwText(power.kw ?? 0)) kW")
+        default:
+            break
+        }
     }
 
     private func foldPower(_ body: String, readAt: Date) async {
@@ -62,6 +81,7 @@ extension AccountRuntime {
         power.lastBody = body
         let reading = SessionPower.from(body, readAt: readAt)
         power.kw = reading.kw
+        power.energyKwh = reading.energyKwh
         power.samples = PowerRules.merged(power.samples, reading.samples)
         if power.startedAt == nil {
             power.startedAt = reading.elapsed.map { readAt - $0 } ?? power.samples.first?.at ?? readAt
@@ -94,8 +114,35 @@ extension AccountRuntime {
         let now = clock.now()
         guard now >= at, now < moveBy else { return }
         power.moveByTold = true
-        await keepPowerIfChanged()
+        // Told only once power.json says so (#279 re-review): unsaved, it waits for the next step.
+        guard await keepPowerIfChanged() else {
+            power.moveByTold = false
+            return
+        }
         let content = cpMoveByAlert(by: ActionAlerts.clockTime(moveBy, in: config.timeZone), charger: sessionCharger)
+        await log.info("Charging alert: \(content.title)")
+        guard cpAlertAllowed(.doneCharging, prefs: settings.alerts.cpPrefs) else { return }
+        await pushAlert(.doneCharging, content)
+    }
+
+    /// F-66b, once per session: the not-drawing state has held 15 min ("Not drawing power for 15
+    /// min"), under the done-charging setting, as the slowdown and move-by alerts. Never once power
+    /// came back (the state ended first) or the session ended. Kept as told before it is told, so a
+    /// restart never tells it twice. The phase stays Charging.
+    func alertNotDrawingIfDue() async {
+        guard let sessionId = power.sessionId, let since = power.notDrawingSince, let at = power.notDrawingAlertAt,
+              phone.evidence?.reading.observation.provider.charging?.sessionId == sessionId,
+              clock.now() >= at else { return }
+        // The state holds 5 min after power returns (its way back): never told while the last read
+        // drew power. Not spent either, so a stop that follows may still tell it (#279 re-review).
+        guard power.kw.map({ PowerRules.tenths($0) == 0 }) ?? true else { return }
+        power.notDrawingTold = true
+        // Told only once power.json says so: a restart never tells it twice. Unsaved, it waits.
+        guard await keepPowerIfChanged() else {
+            power.notDrawingTold = false
+            return
+        }
+        let content = cpNotDrawingAlert(since: ActionAlerts.clockTime(since, in: config.timeZone), charger: sessionCharger)
         await log.info("Charging alert: \(content.title)")
         guard cpAlertAllowed(.doneCharging, prefs: settings.alerts.cpPrefs) else { return }
         await pushAlert(.doneCharging, content)
@@ -111,12 +158,16 @@ extension AccountRuntime {
         await keepPowerIfChanged()
     }
 
-    /// Saves what a restart must keep of the session (power.json) when it changed.
-    func keepPowerIfChanged() async {
+    /// Saves what a restart must keep of the session (power.json) when it changed. Whether
+    /// power.json now holds it.
+    @discardableResult
+    func keepPowerIfChanged() async -> Bool {
         let kept = power.kept
-        guard kept != powerKeptOnDisk else { return }
+        guard kept != powerKeptOnDisk else { return true }
         // Marked saved only once it is: a failed write is tried again at the next change.
-        if await savePower() { powerKeptOnDisk = kept }
+        guard await savePower() else { return false }
+        powerKeptOnDisk = kept
+        return true
     }
 
     private var sessionCharger: String {
@@ -149,6 +200,10 @@ extension AccountRuntime {
         if let charging = view.state.charging {
             let same = power.sessionId == charging.sessionId
             let kw = charging.powerKw ?? (same ? power.kw : nil)
+            // F-66: 0 kW for 5 min after energy was delivered is not drawing power, until it has drawn
+            // again for 5 min. Its own field: `slowed` is the session's as before (#279 review), so a
+            // stop never flips it; the line and the widget's moment take not drawing first.
+            let notDrawing = same && power.notDrawingSince != nil
             let slowed = same && power.showsSlowed
             let moveBy = same ? power.moveBy.flatMap { $0 > now ? $0 : nil } : nil
             let moveByText = moveBy.map { ActionAlerts.clockTime($0, in: config.timeZone) }
@@ -159,9 +214,11 @@ extension AccountRuntime {
                 && charging.energyKwh == nil && charging.minutes == nil
             let line = unavailable
                 ? StaleNumbersPolicy.unavailableNote(moveBy: moveByText, otherPortInUse: otherInUse)
+                : notDrawing ? cpNotDrawingPortNote(moveBy: moveByText)
                 : cpChargingPortNote(kw: kw, moveBy: moveByText, slowed: slowed, otherPortInUse: otherInUse)
             return view.withPower(ChargingPower(kw: kw, moveBy: moveBy, slowed: slowed,
-                                                slowedKw: slowed ? power.slowed?.kw : nil), note: line)
+                                                slowedKw: slowed ? power.slowed?.kw : nil, notDrawing: notDrawing),
+                                  note: line)
                 .withNumbersUnavailable(unavailable)
         }
         guard case let .inLine(_, "ACCEPT_PENDING", _, offer?, _) = view.state.waitlist, !view.offerExcluded,

@@ -513,8 +513,11 @@ extension AccountRuntime {
             shown.sessionKw = content.sessionKw
             shown.sessionMinutes = content.sessionMinutes
             // `canStop` is NOT a number: Stop ↔ Open app is a key change, sent at once (F-99a).
-            // A slowdown turning on or off is no mere number: it stays urgent.
-            if shown.portNote?.slowed == content.portNote?.slowed { shown.portNote = content.portNote }
+            // A slowdown, or not drawing power (F-66), turning on or off is no mere number: it stays urgent.
+            if shown.portNote?.slowed == content.portNote?.slowed,
+               shown.portNote?.notDrawing == content.portNote?.notDrawing {
+                shown.portNote = content.portNote
+            }
         case .inLine:
             // The same levels, their counts moved (a level appearing or going is a visible change).
             guard shown.floors?.map(\.level) == content.floors?.map(\.level) else { return false }

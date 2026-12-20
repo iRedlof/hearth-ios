@@ -109,9 +109,12 @@ extension AccountRuntime {
     func joinThenAuto(_ command: BrainCommand, _ joined: RequestOutcome, location: CpLocation?) async -> RequestOutcome {
         guard case .finished = joined else { return joined }
         let kept = runRecord?.startedAt
+        // QA-74: the journal's start line of the run the join starts waits for its Auto.
+        holdingRunStart = true
         await followCommand(command, joined, location: location)
         let started = runRecord.map { $0.startedAt != kept } ?? false
         let armed = await autoOn(source: command.source, deviceId: Self.phoneId(command), via: command.via)
+        releaseHeldRunStart()
         if case .finished = armed { await leaseAfterArming() }
         // The run's start line says the Auto it ended up with (0.3.15: it said "Auto off" before Auto
         // went on, for every joinAuto).

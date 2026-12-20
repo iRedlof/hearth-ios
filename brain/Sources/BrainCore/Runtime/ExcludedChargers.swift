@@ -137,11 +137,12 @@ extension AccountRuntime {
     static let unknownChargerNote = "Those chargers aren't at the saved location"
 
     /// The saved site's stations from the last map read (`LocationStations`); nil with no location.
-    /// With `wanting`, the page is open: station details are read for its badges (0.3.9).
-    public func locationStations(wanting: Bool = false) async -> LocationStations? {
+    /// `wantedBy`: the page is open on that client, so station details are read for its badges
+    /// (0.3.9), and the window it opens is journaled with it (QA-87).
+    public func locationStations(wantedBy client: StationInfoClient? = nil) async -> LocationStations? {
         guard let location = settings.location else { return nil }
         await refreshSharedKnown()
-        if wanting { wantStationInfo(at: clock.now()) }
+        if let client { await wantStationInfo(by: client, at: clock.now()) }
         var view = LocationStations.build(location, read: phone.stations.lastGood(location), ports: stationPorts,
                                           excluded: settings.excludedChargers)
         let auto = Set(SharedChargersPolicy.autoExcluded(settings, shared: sharedChargers()))

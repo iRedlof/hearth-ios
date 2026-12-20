@@ -40,6 +40,8 @@ struct SessionPower: Sendable, Equatable {
     let kw: Double?
     let samples: [PowerSample]
     let elapsed: TimeInterval?
+    /// The energy the session has added (`energy_kwh`), for F-66's "after energy was delivered".
+    var energyKwh: Double?
 
     /// `readAt`: when the reply was read (its `power_kw` is the power then).
     static func from(_ body: String, readAt: Date) -> SessionPower {
@@ -56,9 +58,13 @@ struct SessionPower: Sendable, Equatable {
             let seconds = stamp > 1e11 ? stamp / 1000 : stamp
             return PowerSample(at: Date(timeIntervalSince1970: seconds), kw: power)
         }
+        // A sample stamped after the read (ChargePoint's clock ahead of ours) is left out: it would
+        // stand last in the series and could hold a stop after the power came back (#279 re-review).
+        samples.removeAll { $0.at > readAt }
         if let kw { samples.append(PowerSample(at: readAt, kw: kw)) }
         let ms = number(status["session_time"]) ?? number(status["charging_time"])
-        return SessionPower(kw: kw, samples: samples, elapsed: ms.map { $0 / 1000 })
+        return SessionPower(kw: kw, samples: samples, elapsed: ms.map { $0 / 1000 },
+                            energyKwh: number(status["energy_kwh"]))
     }
 
     /// A finite JSON number, or a decimal string; never a boolean.
@@ -94,7 +100,8 @@ enum PowerRules {
         var sawHigh = false
         var runStart: Date?
         for sample in window {
-            if sample.kw <= slowTo {
+            // F-66: 0 kW is not drawing, never slowed (#279 review: "Charging slowed to 0 kW").
+            if sample.kw <= slowTo, tenths(sample.kw) > 0 {
                 guard sawHigh else { continue }
                 let begun = runStart ?? sample.at
                 runStart = begun
@@ -132,6 +139,32 @@ enum PowerRules {
         return Array(byTime.values.sorted { $0.at < $1.at }.suffix(maxSamples))
     }
 
+    /// F-66's way back (#279 review): a session not drawing power is drawing again only once the
+    /// read's own power has been above 0 this long, so a car topping up for a few minutes while it
+    /// holds the charger never flaps the card, the Live Activity or the widget.
+    static let drawingAgainFor: TimeInterval = CP_DRAWING_AGAIN_SECONDS
+
+    /// F-66: when the session stopped drawing, while it has drawn 0 kW (as shown, to a tenth) for
+    /// `CP_NOT_DRAWING_SECONDS` by `now` (the read's time: ChargePoint may answer the same detail
+    /// read after read), after energy was delivered (a drawing sample, or energy added). Else nil.
+    /// `was`: the stop already followed; it stands until the power has been above 0 for
+    /// `drawingAgainFor` (a reply with no power changes nothing).
+    static func notDrawingSince(_ samples: [PowerSample], kw: Double?, energyKwh: Double?, at now: Date,
+                                was: Date? = nil) -> Date? {
+        if let was {
+            guard let kw, tenths(kw) > 0 else { return was }
+            // Drawing since the first sample after the last one at 0 kW.
+            let lastStopped = samples.lastIndex { tenths($0.kw) == 0 }
+            let from = lastStopped.map { $0 + 1 < samples.count ? samples[$0 + 1].at : now } ?? samples.first?.at ?? now
+            return now.timeIntervalSince(from) >= drawingAgainFor ? nil : was
+        }
+        guard let kw, tenths(kw) == 0, let last = samples.last, tenths(last.kw) == 0 else { return nil }
+        let lastDrawing = samples.lastIndex { tenths($0.kw) > 0 }
+        guard lastDrawing != nil || (energyKwh ?? 0) > 0 else { return nil }
+        let since = lastDrawing.map { samples[$0 + 1].at } ?? samples[0].at
+        return now.timeIntervalSince(since) >= CP_NOT_DRAWING_SECONDS ? since : nil
+    }
+
     static func tenths(_ kw: Double) -> Double { (kw * 10).rounded() / 10 }
 }
 
@@ -154,6 +187,8 @@ struct PowerKept: Codable, Sendable, Equatable {
     let slowTold: Bool
     let moveByTold: Bool
     let measuredDone: Bool
+    /// F-66b (0.3.41): the session's one not-drawing alert was told. Absent in a 0.3.40 file.
+    var notDrawingTold: Bool?
 }
 
 /// The live session's power as the brain follows it. Its series is memory only (a restart reads
@@ -179,6 +214,20 @@ struct PowerTrack: Sendable, Equatable {
     var lastBody: String?
     /// The site's longest charge when this session began (kept with it).
     var siteMaxCharging: Int?
+    /// The energy the last detail said the session added.
+    var energyKwh: Double?
+    /// F-66: since when the session has drawn no power (`PowerRules.notDrawingSince`), as of its
+    /// last read. Memory only: a restart reads the series again.
+    var notDrawingSince: Date?
+    /// F-66b: the session's one not-drawing alert was told (kept, so a restart never tells it twice).
+    var notDrawingTold = false
+
+    /// F-66b: when the not-drawing state, earned `CP_NOT_DRAWING_SECONDS` after the stop, has held
+    /// `CP_NOT_DRAWING_ALERT_SECONDS`; nil while drawing, or once told.
+    var notDrawingAlertAt: Date? {
+        guard !notDrawingTold, let since = notDrawingSince else { return nil }
+        return since + CP_NOT_DRAWING_SECONDS + CP_NOT_DRAWING_ALERT_SECONDS
+    }
 
     init(sessionId: Int64? = nil, deviceId: Int64? = nil, otherInUse: Bool? = nil, siteMaxCharging: Int? = nil) {
         self.sessionId = sessionId
@@ -195,6 +244,7 @@ struct PowerTrack: Sendable, Equatable {
         slowTold = kept.slowTold
         moveByTold = kept.moveByTold
         measuredDone = kept.measuredDone
+        notDrawingTold = kept.notDrawingTold ?? false
         if let start = kept.startedAt, let limit = kept.siteMaxCharging { moveBy = start + TimeInterval(limit) }
     }
 
@@ -203,15 +253,16 @@ struct PowerTrack: Sendable, Equatable {
         sessionId.map {
             PowerKept(sessionId: $0, deviceId: deviceId, startedAt: startedAt, otherInUse: otherInUse,
                       siteMaxCharging: siteMaxCharging, slowed: slowed, slowTold: slowTold, moveByTold: moveByTold,
-                      measuredDone: measuredDone)
+                      measuredDone: measuredDone, notDrawingTold: notDrawingTold ? true : nil)
         }
     }
 
     var moveByAlertAt: Date? { moveBy.map { $0 - PowerRules.moveByLead } }
 
-    /// Slowed and still at most `PowerRules.slowTo`: the card's slowed line.
+    /// Slowed and still at most `PowerRules.slowTo`, but drawing: the card's slowed line. 0 kW is
+    /// never slowed (F-66 ruling): a stop reads "Charging · 0 kW" until it is not drawing.
     var showsSlowed: Bool {
-        guard slowed != nil, let kw else { return false }
+        guard slowed != nil, let kw, PowerRules.tenths(kw) > 0 else { return false }
         return kw <= PowerRules.slowTo
     }
 }

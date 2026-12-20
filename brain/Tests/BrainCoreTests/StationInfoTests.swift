@@ -214,7 +214,7 @@ import Testing
         await h.runFor(600)
         #expect(h.stub.count(.stationInfo) == 0)
         // Opening the Excluded chargers page asks for the badges.
-        _ = await h.runtime.locationStations(wanting: true)
+        _ = await h.runtime.locationStations(wantedBy: .phone)
         await h.runFor(65)
         #expect(h.stub.count(.stationInfo) == 2)
         let view = try #require(await h.runtime.locationStations())
