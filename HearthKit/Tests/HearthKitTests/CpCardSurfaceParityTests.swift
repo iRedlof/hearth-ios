@@ -26,21 +26,19 @@ struct CpCardSurfaceParityTests {
     static let session = CpCharging(sessionId: 7, powerKw: 6.6, energyKwh: 3.2, minutes: 65, canStop: true)
 
     static let cantStop = "charging, can't stop here"
-    /// The Live Activity's content carries no `canStop` yet (a HearthCore field, #273): its key is
-    /// Stop where the widget's is Open app. Fails, as a known issue must, once the field lands.
-    static let cantStopIssue: Comment = "QA-73 F-99: CpLiveContent has no canStop (HearthCore, #273)"
 
     /// The Live Activity's card, from its content alone.
-    static func live(_ s: CpState, sessionKw: Double? = nil) -> CpCardModel? {
-        cpLiveContent(s, origin: "fixture", checkedAt: now, sessionKw: sessionKw).map {
+    static func live(_ s: CpState, sessionKw: Double? = nil, autoSnoozeFailed: Bool = false) -> CpCardModel? {
+        cpLiveContent(s, origin: "fixture", checkedAt: now, sessionKw: sessionKw, autoSnoozeFailed: autoSnoozeFailed).map {
             CpCardModel.live($0, account: "alex", now: now)
         }
     }
 
     /// The widget's card, from its snapshot and the state it was drawn from.
-    static func widget(_ s: CpState, sessionKw: Double? = nil) -> CpCardModel? {
+    static func widget(_ s: CpState, sessionKw: Double? = nil, autoSnoozeFailed: Bool = false) -> CpCardModel? {
         let snap = cpSnapshot(s, email: "alex@example.com", checkedAt: "7:39 AM", now: now)
-        return CpCardModel.widget(snap, state: s, sessionKw: sessionKw, keyOrigin: "o", brainMode: true, now: now)
+        return CpCardModel.widget(snap, state: s, sessionKw: sessionKw, autoSnoozeFailed: autoSnoozeFailed,
+                                  keyOrigin: "o", brainMode: true, now: now)
     }
 
     /// Everything a card shows, but for what is each surface's own (its key actions, its "Checked"
@@ -60,44 +58,48 @@ struct CpCardSurfaceParityTests {
         }
     }
 
-    static let stages: [(name: String, state: CpState, sessionKw: Double?)] = [
-        ("in line", state("WAITING"), nil),
-        ("pending", state("PENDING"), nil),
-        ("blocked", state("BLOCKED"), nil),
-        ("unknown", state("UNKNOWN"), nil),
-        ("offer", state("ACCEPT_PENDING"), nil),
-        ("offer, Auto off", state("ACCEPT_PENDING", auto: false), nil),
-        ("offer, no snoozes", state("ACCEPT_PENDING", snoozes: 0), nil),
-        ("offer, time ran out", state("ACCEPT_PENDING", until: -30), nil),
-        ("offer, deadline unknown", state("ACCEPT_PENDING", unknownDeadline: true), nil),
-        ("hold", state("PENDING_PLUG_IN"), nil),
-        ("hold again", state("DIB_PENDING_PLUG_IN"), nil),
-        ("hold, time ran out", state("PENDING_PLUG_IN", until: -30), nil),
-        ("snoozed", state("PASS"), nil),
-        ("snooze, time ran out", state("PASS", until: -30), nil),
-        ("not charging", state("CHARGING_FAULT"), nil),
-        ("not charging, time ran out", state("CHARGING_FAULT", until: -30), nil),
-        ("unplugged", state("DIB_PLUG_OUT"), nil),
-        ("unplugged, time ran out", state("DIB_PLUG_OUT", until: -30), nil),
-        ("charging", state("CHARGING", charging: session), nil),
+    static let stages: [(name: String, state: CpState, sessionKw: Double?, autoSnoozeFailed: Bool)] = [
+        ("hold, Auto's snooze failed", state("PENDING_PLUG_IN"), nil, true),
+        ("offer, Auto's snooze failed", state("ACCEPT_PENDING"), nil, true),
+        ("in line", state("WAITING"), nil, false),
+        ("pending", state("PENDING"), nil, false),
+        ("blocked", state("BLOCKED"), nil, false),
+        ("unknown", state("UNKNOWN"), nil, false),
+        ("offer", state("ACCEPT_PENDING"), nil, false),
+        ("offer, Auto off", state("ACCEPT_PENDING", auto: false), nil, false),
+        ("offer, no snoozes", state("ACCEPT_PENDING", snoozes: 0), nil, false),
+        ("offer, time ran out", state("ACCEPT_PENDING", until: -30), nil, false),
+        ("offer, deadline unknown", state("ACCEPT_PENDING", unknownDeadline: true), nil, false),
+        ("hold", state("PENDING_PLUG_IN"), nil, false),
+        ("hold again", state("DIB_PENDING_PLUG_IN"), nil, false),
+        ("hold, time ran out", state("PENDING_PLUG_IN", until: -30), nil, false),
+        ("snoozed", state("PASS"), nil, false),
+        ("snooze, time ran out", state("PASS", until: -30), nil, false),
+        ("not charging", state("CHARGING_FAULT"), nil, false),
+        ("not charging, time ran out", state("CHARGING_FAULT", until: -30), nil, false),
+        ("unplugged", state("DIB_PLUG_OUT"), nil, false),
+        ("unplugged, time ran out", state("DIB_PLUG_OUT", until: -30), nil, false),
+        ("charging", state("CHARGING", charging: session), nil, false),
         (cantStop,
-         state("CHARGING", charging: CpCharging(sessionId: 7, powerKw: 6.6, energyKwh: 3.2, minutes: 65, canStop: false)), nil),
+         state("CHARGING", charging: CpCharging(sessionId: 7, powerKw: 6.6, energyKwh: 3.2, minutes: 65, canStop: false)), nil,
+         false),
         ("charging, kW only", state("CHARGING", charging: CpCharging(sessionId: 7, powerKw: nil, energyKwh: nil, minutes: nil,
-                                                                     canStop: true)), 7.2),
-        ("charging, sign-in lapsed", state("CHARGING", charging: session, signedOut: true), nil),
-        ("complete", state("PENDING_PLUG_OUT"), nil),
-        ("complete, past move-by", state("PENDING_PLUG_OUT", until: -60), nil),
-        ("overdue", state("OVER_STAYED", until: -60), nil),
+                                                                     canStop: true)), 7.2, false),
+        ("charging, sign-in lapsed", state("CHARGING", charging: session, signedOut: true), nil, false),
+        ("complete", state("PENDING_PLUG_OUT"), nil, false),
+        ("complete, past move-by", state("PENDING_PLUG_OUT", until: -60), nil, false),
+        ("overdue", state("OVER_STAYED", until: -60), nil, false),
     ]
 
     @Test("Each state: the widget's card is the Live Activity's, from independent inputs",
           arguments: stages.indices)
     func parity(index: Int) throws {
         let stage = Self.stages[index]
-        let live = try #require(Self.live(stage.state, sessionKw: stage.sessionKw), "\(stage.name): no Live Activity card")
-        let widget = try #require(Self.widget(stage.state, sessionKw: stage.sessionKw), "\(stage.name): no widget card")
-        guard stage.name == Self.cantStop else { return #expect(Face(widget) == Face(live), "\(stage.name)") }
-        withKnownIssue(Self.cantStopIssue) { #expect(Face(widget) == Face(live), "\(stage.name)") }
+        let live = try #require(Self.live(stage.state, sessionKw: stage.sessionKw, autoSnoozeFailed: stage.autoSnoozeFailed),
+                                "\(stage.name): no Live Activity card")
+        let widget = try #require(Self.widget(stage.state, sessionKw: stage.sessionKw, autoSnoozeFailed: stage.autoSnoozeFailed),
+                                  "\(stage.name): no widget card")
+        #expect(Face(widget) == Face(live), "\(stage.name)")
     }
 
     // MARK: One key function (F-99)
@@ -118,7 +120,7 @@ struct CpCardSurfaceParityTests {
         let keys = Self.keys(Self.state("CHARGING", charging: CpCharging(sessionId: 7, powerKw: 6.6, energyKwh: 3.2,
                                                                          minutes: 65, canStop: false)))
         #expect(keys.widget == [cpOpenAppKeyLabel])
-        withKnownIssue(Self.cantStopIssue) { #expect(keys.live == [cpOpenAppKeyLabel]) }
+        #expect(keys.live == [cpOpenAppKeyLabel])
     }
 
     @Test("An offer whose deadline is unknown: Check again and Leave, on both")
@@ -134,6 +136,24 @@ struct CpCardSurfaceParityTests {
         let keys = Self.keys(Self.state(status, until: until))
         #expect(keys.live == [cpOpenAppKeyLabel], "\(status)")
         #expect(keys.widget == [cpOpenAppKeyLabel], "\(status)")
+    }
+
+    @Test("Auto's snooze failed: Snooze now leads, then Open app, on both (cpSnoozeNowFirst's order)")
+    func snoozeNowFirst() {
+        let hold = Self.state("PENDING_PLUG_IN")
+        #expect(Self.live(hold, autoSnoozeFailed: true)?.keys.map(\.title) == ["Snooze now", cpOpenAppKeyLabel])
+        #expect(Self.widget(hold, autoSnoozeFailed: true)?.keys.map(\.title) == ["Snooze now", cpOpenAppKeyLabel])
+        #expect(Self.live(hold)?.keys.map(\.title) == [cpOpenAppKeyLabel, "Snooze"], "not failed: as before")
+        let offer = Self.state("ACCEPT_PENDING")
+        #expect(Self.live(offer, autoSnoozeFailed: true)?.keys.map(\.title) == ["Snooze now", "Accept now"])
+        #expect(Self.widget(offer, autoSnoozeFailed: true)?.keys.map(\.title) == ["Snooze now", "Accept now"])
+        // No snooze left: the keys stay as they are (cpSnoozeNowFirst leaves keys without a Snooze).
+        let spent = Self.state("PENDING_PLUG_IN", snoozes: 0)
+        #expect(Self.live(spent, autoSnoozeFailed: true)?.keys.map(\.title) == [cpOpenAppKeyLabel, "Leave"])
+        #expect(Self.widget(spent, autoSnoozeFailed: true)?.keys.map(\.title) == [cpOpenAppKeyLabel, "Leave"])
+        // The same order HearthCore's card gives the snapshot's keys.
+        let ordered = cpSnoozeNowFirst(cpManualKeys(hold)).map(\.label)
+        #expect(Self.widget(hold, autoSnoozeFailed: true)?.keys.map(\.title) == ordered)
     }
 
     @Test("A key's words come from the vocabulary only: an unknown command draws no key")
