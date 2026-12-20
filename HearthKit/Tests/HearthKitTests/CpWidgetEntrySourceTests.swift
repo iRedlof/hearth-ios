@@ -34,6 +34,20 @@ struct CpWidgetEntrySourceTests {
         return calls
     }
 
+    /// A function's body, from `start` (inside its signature) to its matching closing brace, so a
+    /// longer function is never cut by a fixed window (#282 re-review).
+    static func body(of source: String, from start: String.Index) -> Substring? {
+        guard let open = source[start...].firstIndex(of: "{") else { return nil }
+        var depth = 0
+        var index = open
+        while index < source.endIndex {
+            if source[index] == "{" { depth += 1 }
+            if source[index] == "}" { depth -= 1; if depth == 0 { return source[open...index] } }
+            index = source.index(after: index)
+        }
+        return nil
+    }
+
     @Test("The widget's configuration draws its body, never the Beacon card or the step directly")
     func configurationDrawsTheBody() throws {
         let source = try Self.bundle()
@@ -58,7 +72,7 @@ struct CpWidgetEntrySourceTests {
     func fetchedEntryIsOneRead() throws {
         let source = try Self.bundle()
         let fetch = try #require(source.range(of: "private static func fetchReporting("))
-        let body = source[fetch.upperBound...].prefix(900)
+        let body = try #require(Self.body(of: source, from: fetch.upperBound), "fetchReporting's body")
         #expect(body.contains("CpCardSource.widgetEntry("), "the fetch's own read gives the stage")
         #expect(body.contains("result.storeFailed || entry.fellBack"),
                 "the entry's own failed read is unread too: the failure pace, a failed read logged (#282 review)")

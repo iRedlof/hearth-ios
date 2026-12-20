@@ -27,21 +27,48 @@ import Testing
         return kept
     }
 
-    /// Every worded clock time ("9:15 AM") masked, recursively.
-    static func zoneFree(_ value: Any) -> Any {
-        switch value {
-        case let dictionary as [String: Any]: return dictionary.mapValues(zoneFree)
-        case let array as [Any]: return array.map(zoneFree)
-        case let text as String:
-            return text.replacingOccurrences(of: #"\d{1,2}:\d{2} ?(AM|PM)"#, with: "<time>", options: .regularExpression)
-        default: return value
-        }
+    /// The phone view's two words formatted in the machine's zone (`cpClockString`, `TimeZone
+    /// .current`, QA-90): its "Checked" time and an offer's "By" time. Everything else is
+    /// zone-free: the alert is worded in the account's own zone (`config.timeZone`, Los Angeles in
+    /// the harness) and the pushed content carries dates only, so both are compared as they are.
+    static let zoneWords = ["checkedAt", "sub"]
+
+    /// Each zone offset (15-minute steps, UTC−12 to UTC+14) in which `date` reads as `text`.
+    static func zones(_ text: String, for date: Date) -> Set<Int> {
+        Set(stride(from: -12 * 3600, through: 14 * 3600, by: 900).filter { offset in
+            TimeZone(secondsFromGMT: offset).map { HearthTimeFormatter.shortTime(date, timeZone: $0) == text } ?? false
+        })
     }
 
-    @Test func aWordedTimeIsMaskedWhateverTheZone() {
-        #expect(Self.zoneFree("Accept by 9:15 AM · 2 snoozes left") as? String == "Accept by <time> · 2 snoozes left")
-        #expect(Self.zoneFree("5:00 PM") as? String == Self.zoneFree("9:00 AM") as? String)
-        #expect(Self.zoneFree("place in line") as? String == "place in line")
+    /// The phone view's zone words, checked against the snapshot's own dates: "Checked" is its
+    /// reading's time and an offer's "By" its deadline, both in ONE zone, whichever wrote them.
+    /// Returns the snapshot with those two words left out, for the comparison.
+    static func zoneChecked(_ snapshot: [String: Any], _ name: String) throws -> [String: Any] {
+        var kept = snapshot
+        var phone = try #require(snapshot["phone"] as? [String: Any], "\(name): phone")
+        var display = try #require(phone["display"] as? [String: Any], "\(name): display")
+        let observed = try #require((phone["observedAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) },
+                                    "\(name): observedAt")
+        var zones = Self.zones(try #require(display["checkedAt"] as? String), for: observed)
+        #expect(!zones.isEmpty, "\(name): Checked is the reading's own time")
+        let state = phone["state"] as? [String: Any], waitlist = state?["waitlist"] as? [String: Any]
+        if let offer = waitlist?["offer"] as? [String: Any], let until = (offer["untilMs"] as? NSNumber)?.doubleValue,
+           until > 0, let sub = display["sub"] as? String {
+            let deadline = Date(timeIntervalSince1970: until / 1000)
+            zones.formIntersection(Self.zones(String(sub.drop(while: { !$0.isNumber })), for: deadline))
+            #expect(!zones.isEmpty, "\(name): \"\(sub)\" is the offer's deadline, in the same zone as Checked")
+        }
+        for word in Self.zoneWords { display[word] = nil }
+        phone["display"] = display
+        kept["phone"] = phone
+        return kept
+    }
+
+    @Test func aZoneWordIsItsOwnDateInSomeZone() throws {
+        let nine = try #require(ISO8601DateFormatter().date(from: "2026-12-08T09:00:00-08:00"))
+        #expect(Self.zones("9:00 AM", for: nine).contains(-8 * 3600))
+        #expect(Self.zones("5:00 PM", for: nine).contains(0))
+        #expect(Self.zones("9:07 AM", for: nine).isEmpty, "a wrong minute is no zone's")
     }
 
     @Test func theBrainsRealPushesAndSnapshotsAreTheParityFixtures() async throws {
@@ -74,10 +101,13 @@ import Testing
             } else {
                 let committed = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any],
                                              "\(name)")
-                // The card's words show clock times in the machine's zone ("Checked 9:00 AM" written
-                // on a Mac in Los Angeles, "5:00 PM" on CI in UTC): compared with each time masked.
-                // The pushed content carries dates, never worded times, so it is compared whole.
-                let kept = try #require(Self.zoneFree(committed) as? [String: Any]), fresh = try #require(Self.zoneFree(pair) as? [String: Any])
+                // The phone view's "Checked" and "By" words are in the machine's zone ("9:00 AM"
+                // written in Los Angeles, "5:00 PM" on CI in UTC, QA-90): each side's are checked
+                // against its own dates, then left out. The live content and the alert are compared
+                // as they are.
+                var kept = committed, fresh = pair
+                kept["snapshot"] = try Self.zoneChecked(try #require(committed["snapshot"] as? [String: Any]), name)
+                fresh["snapshot"] = try Self.zoneChecked(snapshot, name)
                 #expect(NSDictionary(dictionary: kept) == NSDictionary(dictionary: fresh),
                         "\(name): the committed fixture is the brain's real push")
             }

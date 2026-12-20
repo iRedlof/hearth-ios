@@ -47,10 +47,15 @@ import Testing
         .appendingPathComponent("brain/Tests/BrainCoreTests/Fixtures/phone-push", isDirectory: true)
     static let pushCases = ["in-line", "offer", "charging"]
 
-    /// The older (`phone-live`) fixtures carry no target, so neither side's keys have an origin; for
-    /// their keys' routes and the reroute check, both sides get this one route-only origin (#282
-    /// review). The real origin is compared by the `phone-push` cases, never set there.
+    /// The older (`phone-live`) fixtures carry no target, so neither side's keys have an origin. They
+    /// are drawn both ways (#282 re-review): with that empty origin, as production draws a payload
+    /// trimmed past its budget (`cpLiveContent` drops the origin), and with this one route-only
+    /// origin on both sides, for their keys' routes and the reroute check. The real origin is
+    /// compared by the `phone-push` cases, never set there.
     static let routeOnlyOrigin = "route-only-fixture"
+
+    /// The origins a case is drawn with: a real push its own; an older fixture "" and route-only.
+    static func origins(_ name: String) -> [Bool] { Self.pushCases.contains(name) ? [true] : [false, true] }
 
     /// The stages whose drawn keys ask in the row (`liveAsk`), so the reroute check runs on them.
     /// (Overdue and charging have none to reroute: Open app; Stop opens Hearth.)
@@ -61,7 +66,7 @@ import Testing
     /// (`CpBrainCard.keyOrigin(record) ?? ""`). Never one origin set on both sides (QA-84), except
     /// the explicit route-only origin of the older fixtures, which have none. `drawnAt`: the real
     /// push's own time (its offer still running), else the fixtures' `t0`.
-    static func pushedAndLocal(_ name: String) async throws
+    static func pushedAndLocal(_ name: String, routeOnly: Bool = true) async throws
         -> (pushed: CpLiveContent, local: CpLiveContent, drawnAt: Date) {
         let real = Self.pushCases.contains(name)
         let url = (real ? Self.pushFolder : Self.folder).appendingPathComponent("\(name).json")
@@ -77,6 +82,7 @@ import Testing
         var local = try #require(record.liveContent(origin: CpBrainCard.keyOrigin(record) ?? ""), "\(name)")
         guard !real else { return (pushed, local, try #require(pushed.updatedAt, "\(name): pushed at")) }
         #expect(pushed.origin.isEmpty && local.origin.isEmpty, "\(name): an older fixture has no origin")
+        guard routeOnly else { return (pushed, local, F.t0) }
         var routed = pushed
         routed.origin = Self.routeOnlyOrigin
         local.origin = Self.routeOnlyOrigin
@@ -102,12 +108,14 @@ import Testing
     /// (its offer still running) as well as at the fixtures' `t0`.
     @Test(arguments: Self.cases + Self.pushCases)
     func thePushedContentDrawsTheSameCardAsALocalStart(_ name: String) async throws {
-        let (pushed, local, drawnAt) = try await Self.pushedAndLocal(name)
-        for now in Set([drawnAt, drawnAt.addingTimeInterval(3600), F.t0, F.t0.addingTimeInterval(3600)]).sorted() {
-            for stale in [false, true] {
-                let a = Self.card(pushed, at: now, stale: stale), b = Self.card(local, at: now, stale: stale)
-                #expect(a == b, "\(name) at \(now) stale \(stale)")
-                #expect(a.keys.map(\.action) == b.keys.map(\.action), "\(name): the keys' routes")
+        for routeOnly in Self.origins(name) {
+            let (pushed, local, drawnAt) = try await Self.pushedAndLocal(name, routeOnly: routeOnly)
+            for now in Set([drawnAt, drawnAt.addingTimeInterval(3600), F.t0, F.t0.addingTimeInterval(3600)]).sorted() {
+                for stale in [false, true] {
+                    let a = Self.card(pushed, at: now, stale: stale), b = Self.card(local, at: now, stale: stale)
+                    #expect(a == b, "\(name) origin \"\(local.origin)\" at \(now) stale \(stale)")
+                    #expect(a.keys.map(\.action) == b.keys.map(\.action), "\(name): the keys' routes")
+                }
             }
         }
     }
@@ -116,20 +124,24 @@ import Testing
     /// where its keys go (its origin, for a stage whose keys ask), is no longer the local start's card.
     @Test(arguments: Self.cases + Self.pushCases)
     func theParityFailsWhenOneSideDiffers(_ name: String) async throws {
-        let (pushed, local, at) = try await Self.pushedAndLocal(name)
-        let origin = local.origin
-        var moved = pushed
-        moved.site = "Somewhere else"
-        #expect(Self.card(moved, at: at, stale: false) != Self.card(local, at: at, stale: false), "\(name): site")
-        let asks = Self.card(local, at: at, stale: false).keys.contains {
-            if case .liveAsk(_, let o) = $0.action { return o == origin }
-            return false
-        }
-        #expect(asks == Self.asking.contains(name), "\(name): its keys ask (\(asks)), so its reroute is checked")
-        if asks {
-            var rerouted = pushed
-            rerouted.origin = origin + "-other"
-            #expect(Self.card(rerouted, at: at, stale: false) != Self.card(local, at: at, stale: false), "\(name): origin")
+        for routeOnly in Self.origins(name) {
+            let (pushed, local, at) = try await Self.pushedAndLocal(name, routeOnly: routeOnly)
+            let origin = local.origin
+            var moved = pushed
+            moved.site = "Somewhere else"
+            #expect(Self.card(moved, at: at, stale: false) != Self.card(local, at: at, stale: false), "\(name): site")
+            let asks = Self.card(local, at: at, stale: false).keys.contains {
+                if case .liveAsk(_, let o) = $0.action { return o == origin }
+                return false
+            }
+            // With no origin a key never asks (it can't name its target); with one, the asking stages do.
+            #expect(asks == (!origin.isEmpty && Self.asking.contains(name)),
+                    "\(name) origin \"\(origin)\": its keys ask (\(asks)), so its reroute is checked")
+            if asks {
+                var rerouted = pushed
+                rerouted.origin = origin + "-other"
+                #expect(Self.card(rerouted, at: at, stale: false) != Self.card(local, at: at, stale: false), "\(name): origin")
+            }
         }
     }
 
