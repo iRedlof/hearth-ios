@@ -65,11 +65,15 @@ for m in $methods; do
   log "method $m"
   xcrun simctl shutdown "$udid" >/dev/null 2>&1; xcrun simctl boot "$udid" >/dev/null 2>&1
   xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1
+  # One heavy job at a time across the iOS lanes: each method holds the build lock while it runs.
   TEST_RUNNER_TAPMATRIX_STUB="$stub" TEST_RUNNER_TAPMATRIX_CASES="$cases_path" \
   TEST_RUNNER_TAPMATRIX_RESULTS="$work/runner-$m.jsonl" \
-  taskpolicy -b xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
-    -only-testing "HearthTapMatrixTests/TapMatrixTests/$m" -resultBundlePath "$evidence/$m.xcresult" \
-    > "$work/test-$m.log" 2>&1
+  lockf -k /tmp/hearth-locks/xcodebuild.lock bash -c '
+    echo "tap-matrix '"$TAPMATRIX_SHORT"' '"$m"' (held $(date +%H:%M:%S))" > /tmp/hearth-locks/xcodebuild.who
+    taskpolicy -b xcodebuild test-without-building -xctestrun "'"$TAPMATRIX_XCTESTRUN"'" -destination "id='"$udid"'" \
+      -only-testing "HearthTapMatrixTests/TapMatrixTests/'"$m"'" -resultBundlePath "'"$evidence/$m.xcresult"'" \
+      > "'"$work/test-$m.log"'" 2>&1
+    rc=$?; echo "free (tap-matrix '"$TAPMATRIX_SHORT"' released $(date +%H:%M:%S))" > /tmp/hearth-locks/xcodebuild.who; exit $rc'
   [ $? -eq 0 ] || rc=1
   grep -o 'TAPMATRIX-RESULT {.*}' "$work/test-$m.log" | sed 's/^TAPMATRIX-RESULT //' >> "$TAPMATRIX_RESULTS_FILE"
   if ! grep -q 'TAPMATRIX-RESULT' "$work/test-$m.log"; then

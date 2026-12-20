@@ -60,13 +60,11 @@ xcode="$(xcodebuild -version | tr '\n' ' ' | sed 's/ *$//')"
 export TAPMATRIX_WORK="$work" TAPMATRIX_APP="$app" TAPMATRIX_XCTESTRUN="$xctestrun" TAPMATRIX_RESULTS_FILE="$results" \
        TAPMATRIX_EVIDENCE="$evidence" TAPMATRIX_ONLY="$only" TAPMATRIX_DEVICE="$device_type" TAPMATRIX_SHORT="$short"
 # A Simulator test run is a heavy job too (Mac rule 2026-12-20: the iOS lanes run ONE heavy job,
-# leaving a slot for Android): it holds the build lock and the sim lock for its whole length.
-log "Simulator session (waiting for the build lock, then the sim lock)"
+# leaving a slot for Android). The session keeps its private Simulator under the sim lock and takes
+# the build lock for each test method (sim_session.sh), so other lanes interleave between methods.
+log "Simulator session (waiting for the sim lock; each method waits for the build lock)"
 set +e
-lockf -k /tmp/hearth-locks/xcodebuild.lock bash -c "
-  echo 'tap-matrix Simulator run $short (held \$(date +%H:%M:%S))' > /tmp/hearth-locks/xcodebuild.who
-  lockf -k /tmp/hearth-locks/sim-03.lock bash scripts/tap-matrix/sim_session.sh
-  rc=\$?; echo 'free (tap-matrix $short released \$(date +%H:%M:%S))' > /tmp/hearth-locks/xcodebuild.who; exit \$rc"
+lockf -k /tmp/hearth-locks/sim-03.lock bash scripts/tap-matrix/sim_session.sh
 session_rc=$?
 set -e
 runtime="$(cat "$work/runtime" 2>/dev/null || echo unknown)"
