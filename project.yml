@@ -34,6 +34,9 @@ targets:
     sources:
       - Hearth
       - path: Shared
+      # QA-73: the card's DEBUG-only stage catalog (the memory guard's and the fit audit's
+      # fixtures). The app only, never the widget extension.
+      - path: CpCardStages
     dependencies:
       - package: HearthKit
       - target: HearthWidgets
@@ -149,11 +152,37 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: "YES"
         TEST_TARGET_NAME: Hearth
+  # QA-73's render harness: draws every card stage with the real views to PNGs (PR 3's proof). An
+  # app of its own, in no shipping scheme (`Hearth` archives the app and the extension only).
+  CpCardRender:
+    type: application
+    platform: iOS
+    sources:
+      - path: CpCardRender
+        excludes: ["*.py", "*.sh"]
+      - path: Shared
+      - path: CpCardStages
+    dependencies:
+      - package: HearthKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rohit.hearth.cardrender
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
+        HEARTH_BRAIN_INSTANCE: sandbox
 
 # Declaring any scheme stops Xcode auto-creating one per target, so the app's own scheme is
 # declared too. The release workflows archive `Hearth`; it builds the app (and, through its
 # dependencies, the widget extension and HearthKit) and nothing from the render harness.
 schemes:
+  CpCardRender:
+    build:
+      targets:
+        CpCardRender: all
+    run:
+      config: Debug
   Hearth:
     build:
       targets:

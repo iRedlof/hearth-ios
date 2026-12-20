@@ -1,0 +1,96 @@
+import XCTest
+
+/// QA-73 PR 3: the one card (`CpCardView`) laid out for every one of the 28 approved stages and the
+/// 1/3/4/5/6-level stages, as the Lock Screen card (374 × 160) at Dynamic Type Large to xxxLarge,
+/// and as the medium widget at three widths × every card text size × the same Dynamic Type sizes
+/// (`-cpCardFitAudit`, `CpCardFitAuditScreen`). Fails on any line wider than its frame, any "…", a
+/// shortened line ending on a function word, any element (the hero, the charger, a level row,
+/// "+N more levels", the speed line) cut or wrapped, the middle taller than its room, the rail's
+/// lines taller than the rail, or a key the row measured not drawn.
+@MainActor
+final class CpCardFitAuditTests: XCTestCase {
+    static let stages = 28
+    static let levelStages = 15
+    /// Audit-only stages: long level names and counts, and the in-line Leave ask (with 6 levels too).
+    static let extraStages = 3
+    static let cardLayoutsPerStage = 4
+    /// Three widths × three card text sizes × the dark and light card styles × four Dynamic Type sizes.
+    static let widgetLayoutsPerStage = 3 * 3 * 2 * 4
+
+    func testEveryStageOfTheOneCardFitsOnBothSurfaces() throws {
+        let report = try Self.run(["-cpCardFitAudit"])
+        XCTAssertEqual(Self.value(report, "stages"), Self.stages, report)
+        XCTAssertEqual(Self.value(report, "levels"), Self.levelStages, report)
+        XCTAssertEqual(Self.value(report, "extras"), Self.extraStages, report)
+        // Every layout: each stage on the card, and on the widget (every one of these stages is a
+        // run stage, so the widget draws each as the card).
+        let all = Self.stages + Self.levelStages + Self.extraStages
+        let widgetCards = Self.value(report, "widgetCards")
+        XCTAssertEqual(widgetCards, all, report)
+        XCTAssertEqual(Self.value(report, "checked"),
+                       all * Self.cardLayoutsPerStage + widgetCards * Self.widgetLayoutsPerStage, report)
+        let kinds = Self.kinds(report)
+        // Every key each layout's row measured, drawn once.
+        XCTAssertEqual(kinds["key"], Self.value(report, "keysExpected"), report)
+        XCTAssertEqual(Self.value(report, "structure"), 0, report)
+        for kind in ["text", "key", "hero", "charger", "floor", "more", "note", "railHero"] {
+            XCTAssertGreaterThan(kinds[kind] ?? 0, 0, "\(kind) never laid out: \(report)")
+        }
+        XCTAssertEqual(Self.value(report, "lines"), kinds.values.reduce(0, +), report)
+        XCTAssertEqual(Self.value(report, "lineFlags"), 0, report)
+        XCTAssertEqual(Self.value(report, "detail"), 0, report)
+        XCTAssertEqual(Self.value(report, "rail"), 0, report)
+        // F-100 item 1: in line with the Leave ask, on the smallest widget at Larger text and
+        // xxxLarge: no level row drawn, nothing flagged.
+        XCTAssertEqual(Self.field(report, "tightLeave"), "floors:0,flags:0", report)
+        // #276 re-review: every side-state badge, on the dark and the light card styles, keeps
+        // its glyph and its disk at least 3:1 from what is under them.
+        XCTAssertGreaterThanOrEqual(Double(Self.field(report, "badgeGlyph")) ?? 0, 3, report)
+        XCTAssertGreaterThanOrEqual(Double(Self.field(report, "badgeCircle")) ?? 0, 3, report)
+        // The badge never covers the main glyph, and any rise above the tracker stays inside the
+        // gap under the header row.
+        XCTAssertEqual(Self.value(report, "badgeClashes"), 0, report)
+        XCTAssertLessThanOrEqual(Double(Self.field(report, "badgeRise")) ?? .infinity,
+                                 Double(Self.field(report, "headerGap")) ?? 0, report)
+    }
+
+    /// The negative controls (`-cpCardFitAuditControl`): the card with a site that is one word far
+    /// too long for any header (the card's own lines are probed), and a box taller than its room
+    /// (the overflow check fires). The audit must flag both, so a pass above means it looked.
+    func testTheAuditFlagsEachDeliberatelyBrokenControl() throws {
+        let report = try Self.run(["-cpCardFitAudit", "-cpCardFitAuditControl"])
+        XCTAssertEqual(Self.value(report, "checked"), 5, report)
+        let controls = Set(Self.field(report, "controls").split(separator: ",").map(String.init))
+        XCTAssertEqual(controls, ["control-site:wide", "control-box:overflow-detail", "control-measure:measure",
+                                  "control-element:element-wrap", "control-levels:element-wrap"], report)
+    }
+
+    // MARK: The report
+
+    static func run(_ arguments: [String]) throws -> String {
+        let app = XCUIApplication()
+        app.launchArguments = arguments
+        app.launch()
+        defer { app.terminate() }
+        let label = app.staticTexts["cp-card-fit-audit"]
+        XCTAssertTrue(label.waitForExistence(timeout: 30), "no audit report")
+        let done = NSPredicate(format: "label BEGINSWITH 'checked='")
+        XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: done, object: label)], timeout: 300)
+        let report = label.label
+        NSLog("[CpCardFitAudit] %@", report)
+        return report
+    }
+
+    static func field(_ report: String, _ name: String) -> String {
+        report.split(separator: " ").first { $0.hasPrefix("\(name)=") }.map { String($0.dropFirst(name.count + 1)) } ?? ""
+    }
+
+    static func value(_ report: String, _ name: String) -> Int { Int(field(report, name)) ?? -1 }
+
+    static func kinds(_ report: String) -> [String: Int] {
+        Dictionary(uniqueKeysWithValues: field(report, "kinds").split(separator: ",").compactMap { pair in
+            let parts = pair.split(separator: ":")
+            return parts.count == 2 ? Int(parts[1]).map { (String(parts[0]), $0) } : nil
+        })
+    }
+}

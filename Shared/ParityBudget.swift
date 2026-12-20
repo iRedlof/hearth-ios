@@ -16,11 +16,13 @@ struct ParityBudgetScreen: View {
         /// The Live Activity's Lock Screen card (iPhone 17 Pro, measured on ActivityKit captures),
         /// at the default text size and at xxxLarge, the largest a Live Activity draws.
         case live, liveXXXL = "live-xxxl"
+        /// The medium widget at Dynamic Type xxxLarge (QA-73 F-100: the card's level rows).
+        case mediumXXXL = "medium-xxxl"
 
         var size: CGSize {
             switch self {
             case .small: CGSize(width: 170, height: 170)
-            case .medium: CGSize(width: 364, height: 170)
+            case .medium, .mediumXXXL: CGSize(width: 364, height: 170)
             case .large: CGSize(width: 364, height: 382)
             case .rect: CGSize(width: 172, height: 76)
             case .circ: CGSize(width: 76, height: 76)
@@ -28,17 +30,22 @@ struct ParityBudgetScreen: View {
             }
         }
 
-        var dynamicType: DynamicTypeSize { self == .liveXXXL ? .xxxLarge : .large }
+        var dynamicType: DynamicTypeSize { self == .liveXXXL || self == .mediumXXXL ? .xxxLarge : .large }
     }
 
     let id: String
     let slot: Slot
+    /// Fixtures the app has that `ParityCatalog` (also built into the widget extension) doesn't:
+    /// the card's stages (QA-73), asked first.
+    var extra: (@MainActor (String) -> AnyView?)? = nil
     @State private var shown = false
+
+    @MainActor private var fixture: AnyView? { extra?(id) ?? ParityCatalog.view(id) }
     @State private var result = "pending"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if shown, let fixture = ParityCatalog.view(id) {
+            if shown, let fixture {
                 fixture
                     .cardStyle(.default)
                     .environment(\.panelSize, slot == .large ? .large : .medium)
@@ -53,7 +60,7 @@ struct ParityBudgetScreen: View {
         .task {
             // Every fixture is built before the baseline, so only the drawing is counted. An unknown
             // one reports no measurement, so the guard fails instead of passing on an empty screen.
-            guard ParityCatalog.view(id) != nil else { result = "id=\(id) unknown-fixture"; return }
+            guard fixture != nil else { result = "id=\(id) unknown-fixture"; return }
             try? await Task.sleep(for: .milliseconds(500))
             let baseline = Self.peakFootprint()
             let start = Date()

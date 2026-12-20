@@ -15,6 +15,7 @@ final class WidgetBudgetRenderTests: XCTestCase {
     /// limit sits above that noise; the candidate fan-out this guards against cost ~100 MB.
     private static func peakDeltaLimitMB(_ id: String) -> Double {
         if id.hasPrefix("cp-live") { return 15 }
+        if id.hasPrefix(cardPrefix) { return cardLimitMB }
         if let main = mainMedianMB[id] { return main * mainMargin }
         return id.hasPrefix("activity") ? 7 : 10
     }
@@ -29,6 +30,15 @@ final class WidgetBudgetRenderTests: XCTestCase {
     ]
     private static let mainMargin = 1.3
     private static let medianRuns = 3
+
+    /// QA-73 PR 3: the one card (`CpCardView`) as the medium widget, judged as the ChargePoint
+    /// widget is (the median of `medianRuns`), against that widget's own budget on main: its
+    /// heaviest fixture (failed Accept) × `mainMargin`. No main fixture draws these stages.
+    private static let cardPrefix = "chargepoint-card-"
+    private static let cardLimitMB = mainMedianMB["chargepoint-failed_accept", default: 10] * mainMargin
+    private static func runs(_ id: String) -> Int {
+        mainMedianMB[id] != nil || id.hasPrefix(cardPrefix) ? medianRuns : 1
+    }
 
     private static let cases: [(String, String)] = [
         ("lights-many41", "medium"), ("lights-many41", "large"),
@@ -48,6 +58,13 @@ final class WidgetBudgetRenderTests: XCTestCase {
         // The ChargePoint medium widget, its rail lines fitted in code (QA-65): a failed Accept
         // (the longest rail) and an elapsed offer.
         ("chargepoint-failed_accept", "medium"), ("chargepoint-expired", "medium"),
+        // QA-73 PR 3, the one card as the medium widget: in line with six levels (every level as a
+        // row) and with four (the final level rows' tightest that keeps the label), the Snooze ask
+        // (four keys: Not yet and three lengths), and the failed Accept beside today's card.
+        ("chargepoint-card-02-in-line-6levels", "medium"), ("chargepoint-card-02-in-line-4levels", "medium"),
+        ("chargepoint-card-16-snooze-asks", "medium"), ("chargepoint-card-14-accept-failed", "medium"),
+        // F-100: the working key (measured with its spinner) and six levels at xxxLarge.
+        ("chargepoint-card-13-accepting", "medium"), ("chargepoint-card-02-in-line-6levels", "medium-xxxl"),
     ]
 
     override func setUp() {
@@ -59,7 +76,7 @@ final class WidgetBudgetRenderTests: XCTestCase {
         // `TEST_RUNNER_BUDGET_ONLY=<prefix>`: only those fixtures (a median run of one widget).
         let only = ProcessInfo.processInfo.environment["BUDGET_ONLY"]
         for (id, size) in Self.cases where only.map({ id.hasPrefix($0) }) ?? true {
-            let runs = Self.mainMedianMB[id] == nil ? 1 : Self.medianRuns
+            let runs = Self.runs(id)
             var deltas: [Double] = []
             for _ in 0..<runs {
                 let text = measure(id, size: size)
