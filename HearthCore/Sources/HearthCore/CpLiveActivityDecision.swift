@@ -45,10 +45,12 @@ public func cpLiveShouldEnd(_ state: CpState) -> Bool { cpLiveContent(state) == 
 public func cpLiveDecide(_ state: CpState, origin: String, current: CpLiveContent?,
                          canStart: Bool, offerAlert: Bool, checkedAt: Date? = nil,
                          updatedAt: Date? = nil, offerExcluded: Bool = false,
-                         portNote: CpPortNote? = nil, sessionKw: Double? = nil) -> CpLiveAction {
+                         portNote: CpPortNote? = nil, sessionKw: Double? = nil,
+                         signInLapsed: Bool = false, now: Date? = nil) -> CpLiveAction {
     if cpLiveReadIsOlder(checkedAt, updatedAt: updatedAt, than: current) { return .none }
     guard let content = cpLiveContent(state, origin: origin, checkedAt: checkedAt, updatedAt: updatedAt,
-                                      offerExcluded: offerExcluded, portNote: portNote, sessionKw: sessionKw) else {
+                                      offerExcluded: offerExcluded, portNote: portNote, sessionKw: sessionKw,
+                                      signInLapsed: signInLapsed, now: now) else {
         guard let current else { return .none }
         // Done and gone: the Complete card stays a while. Leaving or signing out removes it now.
         let keepsFinal = !state.signedOut && current.phase == .done
@@ -83,12 +85,15 @@ public func cpLiveNeedsFollowUp(written: CpLiveContent, freshCheckedAt: Date?, f
 /// newer or changes nothing. Update only: never starts, ends or alerts.
 public func cpLiveFollowUp(written: CpLiveContent, fresh state: CpState, origin: String,
                            freshCheckedAt: Date?, freshUpdatedAt: Date? = nil,
-                           freshOfferExcluded: Bool = false, freshPortNote: CpPortNote? = nil) -> CpLiveAction {
+                           freshOfferExcluded: Bool = false, freshPortNote: CpPortNote? = nil,
+                           freshSessionKw: Double? = nil, freshSignInLapsed: Bool = false,
+                           now: Date? = nil) -> CpLiveAction {
     guard cpLiveNeedsFollowUp(written: written, freshCheckedAt: freshCheckedAt, freshUpdatedAt: freshUpdatedAt)
     else { return .none }
     return cpLiveUpdateOnly(cpLiveDecide(state, origin: origin, current: written, canStart: false,
                                          offerAlert: false, checkedAt: freshCheckedAt, updatedAt: freshUpdatedAt,
-                                         offerExcluded: freshOfferExcluded, portNote: freshPortNote))
+                                         offerExcluded: freshOfferExcluded, portNote: freshPortNote,
+                                         sessionKw: freshSessionKw, signInLapsed: freshSignInLapsed, now: now))
 }
 
 // MARK: - Asking iOS to run the app again

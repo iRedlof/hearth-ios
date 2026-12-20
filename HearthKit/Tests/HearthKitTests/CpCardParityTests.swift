@@ -1,0 +1,129 @@
+import Foundation
+import Testing
+@testable import HearthCore
+@testable import HearthKit
+
+/// QA-73 (F-98b): the phone's own Live Activity content equals the brain's push of the same state,
+/// field for field (floors, sessionKw from the brain's own read, sessionMinutes, doneKind, lineKind,
+/// signInLapsed), and every card the phone builds itself says its hero kind and its one action.
+@Suite struct CpCardParityTests {
+    typealias F = CpBrainFixture
+
+    static let folder = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("brain/Tests/BrainCoreTests/Fixtures/phone-live", isDirectory: true)
+
+    static func store() -> CpBrainViewStore {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("cp-card-parity-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return F.viewStore(url)
+    }
+
+    static let cases = ["in-line-floors", "blocked", "overdue", "charging", "charging-kw-only", "charging-lapsed",
+                        "charging-lapsed-signed-in"]
+
+    /// The brain's phone view goes through the phone's own read and record; the content the phone
+    /// builds from the kept record is the brain's pushed content.
+    @Test(arguments: Self.cases)
+    func thePhoneBuildsWhatTheBrainPushes(_ name: String) async throws {
+        let url = Self.folder.appendingPathComponent("\(name).json")
+        let pair = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let phone = try #require(pair["phone"])
+        let brain = try JSONDecoder().decode(CpLiveContent.self,
+                                             from: JSONSerialization.data(withJSONObject: try #require(pair["live"])))
+        let store = Self.store()
+        _ = await F.read(try F.brainBody(now: F.t0, phone: phone), store: store)
+        let record = try #require(store.current(scope: F.scope, since: nil), "\(name)")
+        let mine = try #require(record.liveContent(origin: ""), "\(name)")
+        #expect(mine == brain, "\(name): the phone's content is the brain's")
+    }
+
+    /// The kW-only reading: ChargePoint's own reading has no power; the brain's read stands in, on
+    /// both sides.
+    @Test func aKwOnlyReadingCarriesTheBrainsPower() async throws {
+        let url = Self.folder.appendingPathComponent("charging-kw-only.json")
+        let pair = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let store = Self.store()
+        _ = await F.read(try F.brainBody(now: F.t0, phone: try #require(pair["phone"])), store: store)
+        let record = try #require(store.current(scope: F.scope, since: nil))
+        #expect(record.state?.charging?.powerKw == nil, "ChargePoint gave no power")
+        #expect(record.sessionKw == 5.9)
+        #expect(record.liveContent(origin: "")?.sessionKw == 5.9)
+    }
+
+    // MARK: - Every card the phone builds says its kinds
+
+    @Test func everyPhoneBuiltCardSaysItsHeroKindAndAction() {
+        let at = F.t0
+        let cards: [(String, CpSnapshot)] = [
+            ("unreachable", CpBrainNotice.unreachable(from: nil, checkedAt: at)),
+            ("notAllowed", CpBrainNotice.notAllowed(from: nil, checkedAt: at)),
+            ("updateHearth", CpBrainNotice.updateHearth(from: nil, checkedAt: at)),
+            ("updateBrain", CpBrainNotice.updateBrain(from: nil, checkedAt: at)),
+            ("notReadYet", CpBrainNotice.notReadYet(from: nil, checkedAt: at)),
+            ("notLinked", CpBrainNotice.notLinked(from: nil, checkedAt: at)),
+            ("haSignIn", CpBrainNotice.haSignIn(from: nil, checkedAt: at)),
+            ("homeCheck", CpHomeCheck.card),
+        ]
+        for (name, card) in cards {
+            #expect(card.answerKind == .words, "\(name)")
+            #expect(card.primary != nil, "\(name)")
+            #expect(card.primary?.label == card.actionLabel, "\(name): the words are the kind's")
+        }
+        #expect(CpBrainNotice.notLinked(from: nil, checkedAt: at).primary == .openHearth)
+        #expect(CpBrainNotice.haSignIn(from: nil, checkedAt: at).primary == .openHearth)
+        #expect(CpBrainNotice.unreachable(from: nil, checkedAt: at).primary == .open)
+        #expect(cpBrainPageActionLabel == CpPrimaryAction.brainPage.label)
+    }
+
+    /// A brain card the phone keeps after a failed check keeps the brain's kinds.
+    @Test func aKeptBrainCardKeepsItsKinds() async throws {
+        let store = Self.store()
+        let view = CpBrainPhoneView(state: F.offered, display: F.iPhoneDisplay(F.offered, now: F.t0), observedAt: F.t0)
+        _ = await F.read(try F.brainBody(now: F.t0, phone: try F.phoneJson(view)), store: store)
+        let last = try #require(store.current(scope: F.scope, since: nil)).display
+        #expect(last.answerKind != nil)
+        let kept = CpBrainNotice.unreachable(from: last, checkedAt: F.t0)
+        #expect(kept.heroKind == last.heroKind && kept.primaryAction == last.primaryAction)
+    }
+
+    // MARK: - The owed end while lapsed (F-98b)
+
+    static let site = CpLocation(name: "Building 3", address: "", deviceIds: [1],
+                                 bounds: CpBounds(swLat: 0, swLon: 0, neLat: 0, neLon: 0))
+    static func lapsedCharging() -> CpState {
+        CpState(signedOut: true, account: cpAccount(hasSession: false, expired: false), location: site, now: nil,
+                waitlist: .notQueued,
+                charging: CpCharging(sessionId: 7, powerKw: 6.6, energyKwh: 2.5, minutes: 10, canStop: true, miles: nil,
+                                     seconds: nil, vehicle: nil, charger: "MG - 29 P3"),
+                autoOn: false)
+    }
+
+    /// While lapsed, what is live is unknown: no end is owed, and none is dropped for it.
+    @Test func aLapsedReadOwesNoEndAndKeepsTheCard() throws {
+        let shown = try #require(cpLiveContent(Self.lapsedCharging(), checkedAt: F.t0))
+        #expect(cpLiveEndVerdict(state: Self.lapsedCharging(), stateUpdatedAt: nil, stateCheckedAt: F.t0, shown: shown,
+                                 startedHereAt: nil) == .signInLapsed)
+        let idle = CpState(signedOut: false, account: cpAccount(hasSession: true, expired: false), location: Self.site,
+                           now: nil, waitlist: .notQueued, charging: nil, autoOn: false)
+        #expect(cpLiveEndVerdict(state: idle, stateUpdatedAt: nil, stateCheckedAt: F.t0, shown: shown, startedHereAt: nil,
+                                 signInLapsed: true) == .signInLapsed, "signed in again, no good read yet")
+        let card = CpLiveCard(id: "a", accountName: nil, content: shown, startedHereAt: nil)
+        let plan = cpLiveWakeEnds([card], state: Self.lapsedCharging(), accountName: nil, origin: "", checkedAt: F.t0,
+                                  updatedAt: nil, now: F.t0.addingTimeInterval(600))
+        #expect(plan.ends.isEmpty, "kept while lapsed")
+        // After a good reading (signed in, nothing live), the end is owed and paid.
+        let paid = cpLiveWakeEnds([card], state: idle, accountName: nil, origin: "", checkedAt: F.t0.addingTimeInterval(900),
+                                  updatedAt: nil, now: F.t0.addingTimeInterval(900))
+        #expect(paid.ends.map(\.id) == ["a"])
+    }
+
+    /// The cap: 60 min with no good reading, a wake ends the lapsed card.
+    @Test func aWakeEndsALapsedCardAtTheCap() throws {
+        let shown = try #require(cpLiveContent(Self.lapsedCharging(), checkedAt: F.t0))
+        let card = CpLiveCard(id: "a", accountName: nil, content: shown, startedHereAt: nil)
+        let plan = cpLiveWakeEnds([card], state: Self.lapsedCharging(), accountName: nil, origin: "", checkedAt: F.t0,
+                                  updatedAt: nil, now: F.t0.addingTimeInterval(CP_LIVE_LAPSE_CAP_SECONDS))
+        #expect(plan.ends.map(\.id) == ["a"])
+    }
+}

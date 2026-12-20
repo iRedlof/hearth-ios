@@ -171,6 +171,67 @@ import Testing
         #expect(try push.contentState() == content)
     }
 
+    // MARK: - F-98b: the phone builds what the brain pushes
+
+    /// Each case: a phone view (`phone`, as the snapshot sends it) and the content the brain pushes
+    /// for it (`live`, origin aside). HearthKit's `CpCardParityTests` builds its own content from the
+    /// same `phone` and must get `live`. `BRAIN_WRITE_PHONE_LIVE=1` rewrites them.
+    static func parityCases() -> [(String, BrainPhoneView)] {
+        let site = CpLocation(name: "Building 3", address: "", deviceIds: [16_235_001],
+                              bounds: CpBounds(swLat: 0, swLon: 0, neLat: 0, neLon: 0))
+        let account = cpAccount(hasSession: true, expired: false)
+        let offer = CpOffer(deviceId: 16_235_001, port: 1, charger: "MG - 29 P3", untilMs: 0)
+        func line(_ status: String) -> CpState {
+            CpState(signedOut: false, account: account, location: site, now: nil,
+                    waitlist: .inLine(place: 3, state: status, stations: 43, offer: offer, auto: true),
+                    charging: nil, autoOn: true,
+                    floors: [CpFloor(level: "P2", free: 3, total: 12), CpFloor(level: "P3", free: 0, total: 14)])
+        }
+        func charging(power: Double?, signedOut: Bool = false) -> CpState {
+            CpState(signedOut: signedOut, account: signedOut ? cpAccount(hasSession: false, expired: false) : account,
+                    location: site, now: nil, waitlist: .notQueued,
+                    charging: CpCharging(sessionId: 7, powerKw: power, energyKwh: 2.5, minutes: power == nil ? nil : 10,
+                                         canStop: true, miles: nil, seconds: nil, vehicle: nil, charger: "MG - 29 P3"),
+                    autoOn: false)
+        }
+        func view(_ state: CpState) -> BrainPhoneView {
+            BrainPhoneView(state: state, display: cpSnapshot(state, email: "person@example.invalid", checkedAt: "9:00 AM"),
+                           observedAt: t0).stamped(t0.addingTimeInterval(5))
+        }
+        let brainPower = ChargingPower(kw: 5.9, moveBy: nil, slowed: false, slowedKw: nil)
+        return [
+            ("in-line-floors", view(line("WAITING"))),
+            ("blocked", view(line("BLOCKED"))),
+            ("overdue", view(line("OVER_STAYED"))),
+            ("charging", view(charging(power: 6.6)).withPower(ChargingPower(kw: 6.6, moveBy: nil, slowed: false, slowedKw: nil),
+                                                                note: nil)),
+            ("charging-kw-only", view(charging(power: nil)).withPower(brainPower, note: nil)),
+            ("charging-lapsed", view(charging(power: 6.6, signedOut: true)).withSignInLapsed(true)),
+            ("charging-lapsed-signed-in", view(charging(power: 6.6)).withSignInLapsed(true)),
+        ]
+    }
+
+    @Test func thePhoneViewsAndTheirPushesAreTheParityFixtures() throws {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/phone-live")
+        let write = ProcessInfo.processInfo.environment["BRAIN_WRITE_PHONE_LIVE"] == "1"
+        if write { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        for (name, view) in Self.parityCases() {
+            let live = try #require(cpLiveContent(view.state, checkedAt: view.observedAt, updatedAt: view.updatedAt,
+                                                  offerExcluded: view.offerExcluded, portNote: view.display.portNote,
+                                                  sessionKw: view.sessionKw, signInLapsed: view.signInLapsed), "\(name)")
+            let phone = try JSONSerialization.jsonObject(with: BrainJSON.encoder(timeZone: losAngeles).encode(PhoneJSON(view: view)))
+            let liveObject = try JSONSerialization.jsonObject(with: JSONEncoder().encode(live))
+            let pair: NSDictionary = ["phone": phone, "live": liveObject]
+            let url = folder.appendingPathComponent("\(name).json")
+            if write {
+                try JSONSerialization.data(withJSONObject: pair, options: [.prettyPrinted, .sortedKeys]).write(to: url)
+            } else {
+                let kept = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? NSDictionary, "\(name)")
+                #expect(kept == pair, "\(name): the committed fixture is the brain's")
+            }
+        }
+    }
+
     // MARK: - The phone card
 
     @Test func theCardSaysItsHeroKindAndItsOneAction() async throws {

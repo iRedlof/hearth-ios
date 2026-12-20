@@ -14,6 +14,8 @@ extension AccountRuntime {
     /// registration. With a token and any of the first three false, or a start after the debt, the
     /// token is a newer activity's: the debt is dropped ("a newer activity"). With no token yet, no
     /// reading yet, or no start and no reading since the token, it waits (and lapses after 8 h).
+    /// While the sign-in is lapsed (F-98b), what is live is unknown: neither live nor ended, so the
+    /// debt waits for the sign-in or the next good reading, and is never dropped for it.
     func payOwedEndsIfDue() async {
         let owed = await pushes.owedEnds()
         guard !owed.isEmpty else { return }
@@ -25,6 +27,7 @@ extension AccountRuntime {
             guard let view = phoneView(at: now) else {
                 continue // no reading yet: nothing proves the token is the old activity's
             }
+            if view.signInLapsed { continue } // F-98b: unknown while lapsed; the debt is kept
             let live = cpLiveContent(view.state, checkedAt: view.observedAt, updatedAt: view.updatedAt,
                                      offerExcluded: view.offerExcluded, portNote: view.display.portNote,
                                      sessionKw: view.sessionKw)

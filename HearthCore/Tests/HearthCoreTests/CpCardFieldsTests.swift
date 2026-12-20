@@ -213,6 +213,83 @@ import Testing
         #expect(back.signInLapsed == nil)
     }
 
+    // MARK: - F-98b: a lapse's stale date, its cap, and the warning until a good read
+
+    /// While lapsed the card goes stale 30 min after the LAST GOOD READ, never the lapse's own time.
+    @Test func aLapsedCardGoesStaleFromItsLastGoodRead() throws {
+        let checked = Self.now.addingTimeInterval(-600)
+        let lapsed = try #require(cpLiveContent(Self.state(nil, charging: Self.session, signedOut: true),
+                                                checkedAt: checked, updatedAt: Self.now))
+        #expect(lapsed.activityStaleDate == checked.addingTimeInterval(CP_LIVE_BRAIN_STALE_SECONDS))
+        let live = try #require(cpLiveContent(Self.state(nil, charging: Self.session), checkedAt: checked, updatedAt: Self.now))
+        #expect(live.activityStaleDate == Self.now.addingTimeInterval(CP_LIVE_BRAIN_STALE_SECONDS), "unchanged otherwise")
+    }
+
+    /// 60 min with no good reading while lapsed: the card ends (`cpLiveDecide` → end, not kept).
+    @Test func aLapseNeverKeepsACardPastTheCap() throws {
+        let checked = Self.now
+        let lapsedState = Self.state(nil, charging: Self.session, signedOut: true)
+        let shown = try #require(cpLiveContent(lapsedState, checkedAt: checked))
+        let early = Self.now.addingTimeInterval(CP_LIVE_LAPSE_CAP_SECONDS - 1)
+        #expect(cpLiveContent(lapsedState, checkedAt: checked, now: early)?.signInLapsed == true)
+        let late = Self.now.addingTimeInterval(CP_LIVE_LAPSE_CAP_SECONDS)
+        #expect(cpLiveContent(lapsedState, checkedAt: checked, now: late) == nil)
+        #expect(cpLiveDecide(lapsedState, origin: "", current: shown, canStart: true, offerAlert: false,
+                             checkedAt: checked, now: late) == .end(final: nil), "ended, not kept")
+    }
+
+    /// Signed in again but no good reading yet (the caller's `signInLapsed`): the warning stays on
+    /// a charging card; any other phase is drawn as usual (never ended for it).
+    @Test func theWarningStaysUntilAGoodReading() throws {
+        let charging = try #require(cpLiveContent(Self.state(nil, charging: Self.session), signInLapsed: true))
+        #expect(charging.signInLapsed == true)
+        let inLine = try #require(cpLiveContent(Self.state("WAITING"), signInLapsed: true))
+        #expect(inLine.signInLapsed == nil && inLine.phase == .inLine)
+    }
+
+    // MARK: - F-98b: one set of status tables
+
+    /// Every known status: the phase, the kinds and the words come from the same tables.
+    @Test func everyKnownStatusAgreesAcrossTheTables() throws {
+        let known = ["UNKNOWN", "NOT_QUEUED", "WAITING", "PENDING", "ACCEPT_PENDING", "PENDING_PLUG_IN",
+                     "DIB_PENDING_PLUG_IN", "PASS", "CHARGING", "CHARGING_FAULT", "DIB_PLUG_OUT", "PENDING_PLUG_OUT",
+                     "OVER_STAYED", "BLOCKED"]
+        for status in known {
+            let phase = cpLivePhase(status: status, charging: false)
+            let hold = CpLiveHoldKind.of(status: status), done = CpLiveDoneKind.of(status: status)
+            let line = CpLiveLineKind.of(status: status)
+            #expect((phase == .held) == (hold != nil), "\(status)")
+            #expect((phase == .done) == (done != nil), "\(status)")
+            if line != nil { #expect(phase == .inLine, "\(status)") }
+            #expect([hold != nil, done != nil, line != nil].filter { $0 }.count <= 1, "\(status): one table at most")
+            let headline = cpRailHeadline(status)
+            switch hold {
+            case .held?: #expect(headline == "On hold")
+            case .notCharging?: #expect(headline == "Not charging")
+            case .unplugged?: #expect(headline == "Unplugged")
+            case nil: break
+            }
+            switch done {
+            case .complete?: #expect(headline == "Complete")
+            case .overdue?: #expect(headline == "Overdue")
+            case nil: break
+            }
+            // The live content's word is the rail's state word wherever there is one.
+            if status != "NOT_QUEUED", let content = cpLiveContent(Self.state(status)) {
+                #expect(content.word == (headline ?? (content.phase == .charging ? "Charging" : "In line")), "\(status)")
+            }
+        }
+    }
+
+    /// UNKNOWN in line uses the words a plain line uses: no new copy for it.
+    @Test func anUnknownLineUsesThePlainLinesWords() throws {
+        let unknown = try #require(cpLiveContent(Self.state("UNKNOWN")))
+        let waiting = try #require(cpLiveContent(Self.state("WAITING")))
+        #expect(unknown.word == waiting.word && unknown.unitLine == waiting.unitLine && unknown.hero == waiting.hero)
+        #expect(unknown.goToLabel == waiting.goToLabel && unknown.keys == waiting.keys)
+        #expect(cpRailHeadline("UNKNOWN") == nil, "the widget adds no word for it either")
+    }
+
     // MARK: - Old phones, new brains (and the other way)
 
     /// A phone from before 0.3.40 decodes the new payload exactly as before (its ContentState, the
@@ -254,6 +331,7 @@ import Testing
         print("QA73 worst-case ContentState: \(size) B (budget \(CpLiveContent.payloadBudgetBytes), limit \(CpLiveContent.payloadLimitBytes))")
         #expect(size <= CpLiveContent.payloadBudgetBytes, "\(size) B")
         #expect(content.floors?.count == 6, "all six levels kept")
+        #expect(content.origin.count == 600, "the origin kept: the keys still work")
     }
 
     // MARK: - The widget card: primaryAction and heroKind

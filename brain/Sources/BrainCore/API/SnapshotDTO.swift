@@ -200,7 +200,7 @@ struct PhoneJSON: Encodable {
 
     private enum CodingKeys: String, CodingKey {
         case version, state, display, observedAt, updatedAt, offerExcluded
-        case offerOtherPort, offerShared, offerKw, charging, zeroIncluded, chargingNumbersUnavailable
+        case offerOtherPort, offerShared, offerKw, charging, zeroIncluded, chargingNumbersUnavailable, signInLapsed
     }
 
     /// `{kw, moveBy, slowed}` while charging (0.3.9): the session's live power (null before a
@@ -236,6 +236,9 @@ struct PhoneJSON: Encodable {
         // 0.3.29 (QA-45): ChargePoint gives no numbers for the session; left out otherwise. The card's
         // `display.portNote` and the Live Activity's `portNote` carry the words.
         if view.chargingNumbersUnavailable { try c.encode(true, forKey: .chargingNumbersUnavailable) }
+        // 0.3.40 (F-98b): the sign-in lapsed and no good reading since; left out otherwise. The
+        // phone's own Live Activity update of a charging state is built with it.
+        if view.signInLapsed { try c.encode(true, forKey: .signInLapsed) }
     }
 }
 

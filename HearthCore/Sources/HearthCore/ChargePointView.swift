@@ -80,25 +80,34 @@ public func cpAnswer(_ s: CpState) -> CpAnswer {
     }
     // In line / offered / held.
     if case let .inLine(place, state, stations, offer, auto) = s.waitlist {
+        // The holds and the done states come from their one tables (F-98b).
+        if let hold = cpLiveHoldStatuses[state] {
+            switch hold {
+            case .held:
+                return CpAnswer(big: state == "DIB_PENDING_PLUG_IN" ? "Held again" : "Held for you",
+                                unit: "", sub: "Plug in", primary: .open, hero: .words)
+            case .notCharging:
+                return CpAnswer(big: "Not charging", unit: "to answer", sub: "Still need to charge?", primary: .open, hero: .words)
+            case .unplugged:
+                return CpAnswer(big: "Unplugged", unit: "to answer", sub: "Still need to charge?", primary: .open, hero: .words)
+            }
+        }
+        if let done = cpLiveDoneStatuses[state] {
+            switch done {
+            case .complete:
+                return CpAnswer(big: "Done charging", unit: "Done", sub: "Move your car", primary: .open, hero: .words)
+            case .overdue:
+                return CpAnswer(big: "Move your car", unit: "to move", sub: "Move your car", primary: .open, hero: .words)
+            }
+        }
         switch state {
         case "ACCEPT_PENDING":
             let who = offer.map { $0.charger }.flatMap { $0.isEmpty ? nil : cpChargerShort($0) }
             return CpAnswer(big: "You're up", unit: "", sub: who ?? "Respond now", primary: .open, hero: .words)
-        case "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN":
-            return CpAnswer(big: state == "DIB_PENDING_PLUG_IN" ? "Held again" : "Held for you",
-                            unit: "", sub: "Plug in", primary: .open, hero: .words)
         case "PASS":
             return CpAnswer(big: "Snoozed", unit: "", sub: auto ? "Offer missed" : "Place kept", primary: .open, hero: .words)
         case "CHARGING":
             return CpAnswer(big: "—", unit: "kWh added", sub: "Reading pending", primary: .open, hero: .count)
-        case "CHARGING_FAULT":
-            return CpAnswer(big: "Not charging", unit: "to answer", sub: "Still need to charge?", primary: .open, hero: .words)
-        case "DIB_PLUG_OUT":
-            return CpAnswer(big: "Unplugged", unit: "to answer", sub: "Still need to charge?", primary: .open, hero: .words)
-        case "PENDING_PLUG_OUT":
-            return CpAnswer(big: "Done charging", unit: "Done", sub: "Move your car", primary: .open, hero: .words)
-        case "OVER_STAYED":
-            return CpAnswer(big: "Move your car", unit: "to move", sub: "Move your car", primary: .open, hero: .words)
         case "BLOCKED":
             return CpAnswer(big: "Blocked", unit: "ChargePoint says so", sub: "Check its app", primary: .open, hero: .words)
         case "PENDING":

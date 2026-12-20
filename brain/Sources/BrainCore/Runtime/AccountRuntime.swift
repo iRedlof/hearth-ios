@@ -142,6 +142,10 @@ public actor AccountRuntime {
     /// A phone's refresh pulled the run's next read forward: the loop's next step (which makes that
     /// read) pushes its Live Activity with a new brain time, and the widgets at once on a change.
     var refreshPushOwed = false
+    /// The Live Activity was shown the lapse (`pushRunState` found the session not live) and no good
+    /// map read has come since (F-98b): the warning stays until one does, signed in again or not. A
+    /// lapse mended within one step (a 401, signed in again at once) never sets it: no extra push.
+    var signInLapsedSinceRead = false
     /// When each read an owner's refresh pulled forward was pulled, in the last hour (`LiveReadPolicy`).
     var refreshCalls: [Date] = []
     /// When each client last read the snapshot (`GET /v1/snapshot?client=`), in memory only.
@@ -469,6 +473,12 @@ public actor AccountRuntime {
             } else if let timer = signInTimer {
                 due.append(timer)
             }
+        }
+        // F-98b: a lapsed charging card ends at its cap (60 min after the last good read), so the
+        // loop wakes then even with no read due. Never a time already past.
+        if let shown = pushTrack.shown, shown.signInLapsed == true, let checked = shown.checkedAt {
+            let cap = checked.addingTimeInterval(CP_LIVE_LAPSE_CAP_SECONDS)
+            if cap > now { due.append(cap) }
         }
         // A station-detail read that is due and wanted (paced, `StationInfoPolicy`).
         if calling, let next = stationInfoNextAt { due.append(next) }

@@ -198,6 +198,7 @@ extension AccountRuntime {
             return nil
         }
         freshSessionRefusals = 0
+        signInLapsedSinceRead = false // a good reading (F-98b)
         let now = clock.now()
         var inline: String?
         var placeSkipped = false

@@ -22,6 +22,8 @@ public enum CpHomeCheck {
                               actionLabel: CpBrainNotice.openChargePoint, autoControl: .disabled)
         card.setupSentence = CpBrainSettingsText.checkingSubtitle
         card.statusDescription = CpBrainSettingsText.checkingSubtitle
+        card.heroKind = CpHeroKind.words.rawValue // QA-73 (F-98b): every card says its kinds
+        card.setPrimaryAction(.open)
         return card
     }
 }

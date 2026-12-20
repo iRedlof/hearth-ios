@@ -115,7 +115,8 @@ enum CpLiveActivityController {
                                     accountName: record.display.accountName,
                                     checkedAt: record.observedAt ?? record.brainNow,
                                     updatedAt: record.liveStateTime, offerExcluded: record.offerExcluded == true,
-                                    portNote: record.display.portNote))
+                                    portNote: record.display.portNote, sessionKw: record.sessionKw,
+                                    signInLapsed: record.signInLapsed == true))
         }
     }
 
@@ -283,7 +284,8 @@ enum CpLiveActivityController {
         guard case .read(let read)? = try? source(now: Date()),   // no state: the shown content is the newest
               read.accountName == accountName else { return nil }
         return cpLiveContent(read.state, origin: read.origin, checkedAt: read.checkedAt, updatedAt: read.updatedAt,
-                             offerExcluded: read.offerExcluded, portNote: read.portNote)
+                             offerExcluded: read.offerExcluded, portNote: read.portNote,
+                             sessionKw: read.sessionKw, signInLapsed: read.signInLapsed, now: Date())
     }
 
     /// The target the activity's keys carry now; nil without an activity.
@@ -310,7 +312,8 @@ enum CpLiveActivityController {
               case .update(let next, _) = cpLiveFollowUp(written: content, fresh: fresh.state, origin: fresh.origin,
                                                          freshCheckedAt: fresh.checkedAt, freshUpdatedAt: fresh.updatedAt,
                                                          freshOfferExcluded: fresh.offerExcluded,
-                                                         freshPortNote: fresh.portNote)
+                                                         freshPortNote: fresh.portNote, freshSessionKw: fresh.sessionKw,
+                                                         freshSignInLapsed: fresh.signInLapsed, now: Date())
         else { return }
         log.notice("Live Activity follow-up: a newer read landed during the update")
         let kept = keepingWorking(next, over: live.content.state)
@@ -418,7 +421,8 @@ enum CpLiveActivityController {
         }
         let decided = cpLiveDecide(read.state, origin: read.origin, current: live?.content.state,
                                    canStart: canStart, offerAlert: pending != nil, checkedAt: read.checkedAt,
-                                   updatedAt: read.updatedAt, offerExcluded: read.offerExcluded, portNote: read.portNote)
+                                   updatedAt: read.updatedAt, offerExcluded: read.offerExcluded, portNote: read.portNote,
+                             sessionKw: read.sessionKw, signInLapsed: read.signInLapsed, now: Date())
         let action = owedEnd(decided, read: read, live: live)
         if let showing = cpLiveAlreadyShowingRecord(read.state, current: live?.content.state, canStart: canStart, at: Date()) {
             CpLiveDiagnostics.recordStart(showing)
@@ -481,7 +485,8 @@ enum CpLiveActivityController {
             CpLiveCard(id: $0.id, accountName: $0.attributes.accountName, content: $0.content.state,
                        startedHereAt: CpLiveStartTimes.time($0.id))
         }, state: read.state, accountName: read.accountName, origin: read.origin, checkedAt: read.checkedAt,
-           updatedAt: read.updatedAt, offerExcluded: read.offerExcluded, portNote: read.portNote)
+           updatedAt: read.updatedAt, offerExcluded: read.offerExcluded, portNote: read.portNote,
+                             sessionKw: read.sessionKw, signInLapsed: read.signInLapsed, now: Date())
         for id in plan.timeUnknown {
             if let live = shown.first(where: { $0.id == id }) { noteEndNotOwed(live, verdict: .timeUnknown) }
         }
@@ -510,7 +515,8 @@ enum CpLiveActivityController {
                                          pending: CpAlertContent?) async {
         let action = cpLiveDecide(read.state, origin: read.origin, current: current.content.state, canStart: true,
                                   offerAlert: false, checkedAt: read.checkedAt, updatedAt: read.updatedAt,
-                                  offerExcluded: read.offerExcluded, portNote: read.portNote)
+                                  offerExcluded: read.offerExcluded, portNote: read.portNote,
+                             sessionKw: read.sessionKw, signInLapsed: read.signInLapsed, now: Date())
         // F-69: a read that would end the tokenless one ends it only when that end is owed; else
         // it stays as it is (a done card it shows still ends: nothing is live).
         guard let replacement = cpLiveTokenlessReplacement(action, state: read.state, stateUpdatedAt: read.updatedAt,
@@ -565,7 +571,8 @@ enum CpLiveActivityController {
         let action = current == nil ? .none : cpLiveUpdateOnly(
             cpLiveDecide(read.state, origin: read.origin, current: current, canStart: false,
                          offerAlert: false, checkedAt: read.checkedAt, updatedAt: read.updatedAt,
-                         offerExcluded: read.offerExcluded, portNote: read.portNote))
+                         offerExcluded: read.offerExcluded, portNote: read.portNote,
+                             sessionKw: read.sessionKw, signInLapsed: read.signInLapsed, now: Date()))
         guard case .update(let content, _) = action else {
             CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .unchanged, at: now, activitiesSeen: all.count))
             return
@@ -806,6 +813,13 @@ private struct CpLiveRead: Equatable, Sendable {
     /// The other port's line (brain 0.3.9, the brain card's `portNote`): every content built from
     /// this read keeps it, as the brain's push of it. Always nil in phone mode.
     var portNote: CpPortNote? = nil
+    /// The brain's own read of the session's power (brain 0.3.40, `CpBrainViewRecord.sessionKw`): the
+    /// content's `sessionKw` when ChargePoint's reading has none, as the brain's push of it (F-98b).
+    /// Always nil in phone mode.
+    var sessionKw: Double? = nil
+    /// The sign-in lapsed with no good reading since (brain 0.3.40, F-98b), as the brain's push of
+    /// this state. Phone mode: the phone's own signed-out state says it.
+    var signInLapsed = false
 }
 
 /// The widget extension's last Live Activity attempt, the app's last start attempt, and the last

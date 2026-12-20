@@ -1,0 +1,123 @@
+{
+  "live" : {
+    "autoOn" : true,
+    "charger" : "MG-29",
+    "chargers" : 43,
+    "checkedAt" : 818442000,
+    "floors" : [
+      {
+        "free" : 3,
+        "level" : "P2",
+        "total" : 12
+      },
+      {
+        "free" : 0,
+        "level" : "P3",
+        "total" : 14
+      }
+    ],
+    "level" : "P3",
+    "lineKind" : "blocked",
+    "origin" : "",
+    "phase" : "in_line",
+    "place" : 3,
+    "site" : "Building 3",
+    "updatedAt" : 818442005,
+    "word" : "In line"
+  },
+  "phone" : {
+    "display" : {
+      "account" : "person",
+      "accountName" : "person",
+      "actionLabel" : "Open",
+      "autoControl" : "stop",
+      "autoOn" : true,
+      "bigAnswer" : "Blocked",
+      "checkedAt" : "9:00 AM",
+      "floors" : [
+
+      ],
+      "freeDetail" : [
+
+      ],
+      "goTo" : "MG - 29 P3",
+      "goToLabel" : "Go to level",
+      "goToLabelIsStatus" : false,
+      "heroKind" : "words",
+      "keys" : [
+        {
+          "command" : "leave",
+          "label" : "Leave"
+        }
+      ],
+      "railNotes" : [
+
+      ],
+      "showOpen" : false,
+      "site" : "Building 3",
+      "stale" : false,
+      "stats" : [
+
+      ],
+      "sub" : "Check its app",
+      "subIsDeadline" : false,
+      "tone" : "orange",
+      "unit" : "ChargePoint says so",
+      "working" : false
+    },
+    "observedAt" : "2026-12-08T09:00:00-08:00",
+    "state" : {
+      "account" : {
+        "needsReauth" : false,
+        "signedIn" : true,
+        "text" : "Signed in · Join & charging expire ~2h after sign-in"
+      },
+      "autoOn" : true,
+      "floors" : [
+        {
+          "free" : 3,
+          "level" : "P2",
+          "total" : 12
+        },
+        {
+          "free" : 0,
+          "level" : "P3",
+          "total" : 14
+        }
+      ],
+      "location" : {
+        "address" : "",
+        "bounds" : {
+          "neLat" : 0,
+          "neLon" : 0,
+          "swLat" : 0,
+          "swLon" : 0
+        },
+        "city" : "",
+        "deviceIds" : [
+          16235001
+        ],
+        "label" : "",
+        "name" : "Building 3",
+        "state" : ""
+      },
+      "signedOut" : false,
+      "waitlist" : {
+        "auto" : true,
+        "kind" : "inLine",
+        "offer" : {
+          "charger" : "MG - 29 P3",
+          "deviceId" : 16235001,
+          "port" : 1,
+          "startMs" : 0,
+          "untilMs" : 0
+        },
+        "place" : 3,
+        "state" : "BLOCKED",
+        "stations" : 43
+      }
+    },
+    "updatedAt" : "2026-12-08T09:00:05-08:00",
+    "version" : 1
+  }
+}

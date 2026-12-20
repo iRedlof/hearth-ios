@@ -195,6 +195,9 @@ public struct BrainPhoneView: Sendable, Equatable {
     /// Charging, and ChargePoint gives no numbers even after the session's one refresh, or while
     /// it cannot be made (QA-45, 0.3.29): the card's and the Live Activity's line says so.
     public private(set) var chargingNumbersUnavailable = false
+    /// The sign-in lapsed and no good reading has come since (F-98a/b): a charging Live Activity
+    /// says so (`CpLiveContent.signInLapsed`), and the phone builds its own update with it.
+    public private(set) var signInLapsed = false
 
     init(state: CpState, display: CpSnapshot, observedAt: Date, updatedAt: Date? = nil) {
         self.state = state; self.display = display; self.observedAt = observedAt; self.updatedAt = updatedAt
@@ -203,7 +206,14 @@ public struct BrainPhoneView: Sendable, Equatable {
     /// The Live Activity content of this view, without the keys' origin or a time (what `LiveRevision` orders).
     var liveContent: CpLiveContent? {
         cpLiveContent(state, checkedAt: observedAt, offerExcluded: offerExcluded, portNote: display.portNote,
-                      sessionKw: sessionKw)
+                      sessionKw: sessionKw, signInLapsed: signInLapsed)
+    }
+
+    /// This view with the sign-in's lapse known (F-98b).
+    func withSignInLapsed(_ lapsed: Bool) -> BrainPhoneView {
+        var copy = self
+        copy.signInLapsed = lapsed
+        return copy
     }
 
     /// The session's power the brain read itself (0.3.9, `chargingPower`): the Live Activity's

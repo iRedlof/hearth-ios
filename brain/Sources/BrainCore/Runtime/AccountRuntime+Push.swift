@@ -91,10 +91,14 @@ extension AccountRuntime {
         // session is the one exception (F-98a): its content, from the last reading and marked
         // `signInLapsed`, is pushed once (then only on a change), so the card says so.
         guard let record = runRecord else { return }
+        // F-98b: the sign-in is lapsed as this push sees it: the warning stays until a good read.
+        if !session.isLive, phoneView(at: clock.now())?.liveContent?.signInLapsed == true { signInLapsedSinceRead = true }
+        let lapsed = phoneView(at: clock.now())?.signInLapsed == true
         if !session.isLive, phoneView(at: clock.now())?.liveContent?.signInLapsed != true { return }
         guard let device = await runPushDevice(record) else { return }
         await applyPushOutcomes()
-        await restoreLostActivity(record, on: device)
+        // Never brought back on old numbers (F-98b): a lost activity waits for a good reading.
+        if !lapsed { await restoreLostActivity(record, on: device) }
         let now = clock.now()
         // A new activity token (the phone replaced its activity, or the one started by push sent its
         // token) has been sent nothing yet: it gets the state now, not at the next change. Any
@@ -110,11 +114,12 @@ extension AccountRuntime {
         var action = cpLiveDecide(view.state, origin: origin, current: pushTrack.shown,
                                   canStart: true, offerAlert: pending != nil, checkedAt: view.observedAt,
                                   updatedAt: view.updatedAt, offerExcluded: view.offerExcluded,
-                                  portNote: view.display.portNote, sessionKw: view.sessionKw)
+                                  portNote: view.display.portNote, sessionKw: view.sessionKw,
+                                  signInLapsed: view.signInLapsed, now: now)
         if newToken || force, action == .none,
            let content = cpLiveContent(view.state, origin: origin, checkedAt: view.observedAt, updatedAt: view.updatedAt,
                                        offerExcluded: view.offerExcluded, portNote: view.display.portNote,
-                                       sessionKw: view.sessionKw) {
+                                       sessionKw: view.sessionKw, signInLapsed: view.signInLapsed, now: now) {
             action = .update(content, alert: false)
         }
         // A new activity, and any push that carries an alert, get a new time: an alert equal to the
@@ -165,6 +170,11 @@ extension AccountRuntime {
             await send(.liveUpdate(content, alert: alert ? pending : nil, urgent: urgent), to: device, showing: content,
                        at: now, why: why)
         case .end(let final):
+            if view.signInLapsed, pushTrack.shown != nil {
+                // F-98b: 60 min lapsed with no good reading; the card goes now (F-68), never kept on old numbers.
+                await log.warning("The sign-in has been lapsed \(Int(CP_LIVE_LAPSE_CAP_SECONDS / 60)) min with no good "
+                    + "reading: the Live Activity ends")
+            }
             if let shown = pushTrack.shown {
                 if device.activityTokens.isEmpty {
                     await oweEnd(final ?? shown, complete: final != nil, record: record, device: device)
@@ -228,7 +238,7 @@ extension AccountRuntime {
         guard !device.activityTokens.isEmpty || pushTrack.pushedActivity || record.livePushed else { return }
         let latest = phoneView(at: clock.now()).flatMap {
             cpLiveContent($0.state, checkedAt: $0.observedAt, updatedAt: $0.updatedAt, offerExcluded: $0.offerExcluded,
-                          portNote: $0.display.portNote, sessionKw: $0.sessionKw)
+                          portNote: $0.display.portNote, sessionKw: $0.sessionKw, signInLapsed: $0.signInLapsed)
         }
         let final = [latest, pushTrack.shown].compactMap { $0 }.first { $0.phase == .done }
         guard let content = final ?? pushTrack.shown ?? latest else { return }

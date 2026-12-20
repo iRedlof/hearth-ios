@@ -84,13 +84,15 @@ public enum CpBrainRead {
         func record(_ now: Date, _ state: CpState?, _ display: CpSnapshot, _ observedAt: Date? = nil,
                     target: HaBrainTarget? = nil, canStop: Bool? = nil,
                     stopTarget: HaBrainStopTarget? = nil, liveUpdatedAt: Date? = nil,
-                    offerExcluded: Bool? = nil) -> CpBrainViewRecord {
+                    offerExcluded: Bool? = nil, sessionKw: Double? = nil,
+                    signInLapsed: Bool? = nil) -> CpBrainViewRecord {
             CpBrainViewRecord(scope: scope, brainNow: now, state: state, display: display, observedAt: observedAt,
                               requestedAt: requestedAt, receivedAt: receivedAt, target: target,
                               plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
                               acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt, excludedChargers: excludedChargers,
                               offerExcluded: offerExcluded, readingAfter: CpBrainViewDecoder.readingAfter(data),
-                              corrected: CpBrainViewDecoder.corrected(data))
+                              corrected: CpBrainViewDecoder.corrected(data), sessionKw: sessionKw,
+                              signInLapsed: signInLapsed)
         }
         let answer: CpBrainViewRecord
         switch CpBrainViewDecoder.decode(data) {
@@ -98,7 +100,8 @@ public enum CpBrainRead {
             answer = record(now, view.state, CpBrainNotice.card(for: view, checkedAt: receivedAt), view.observedAt,
                             target: CpBrainViewDecoder.target(data), canStop: CpBrainViewDecoder.canStop(data),
                             stopTarget: HaBrainStopTarget(snapshot: data), liveUpdatedAt: view.updatedAt,
-                            offerExcluded: view.offerExcluded == true ? true : nil)
+                            offerExcluded: view.offerExcluded == true ? true : nil,
+                            sessionKw: view.charging?.kw, signInLapsed: view.signInLapsed == true ? true : nil)
         case .notReadYet(let now):
             answer = record(now, nil, CpBrainNotice.notReadYet(from: last, checkedAt: receivedAt))
         case .unsupportedVersion(let now):
@@ -160,9 +163,9 @@ public enum CpBrainRead {
 /// real card instead, as Android keeps its card after a failed check.
 public enum CpBrainNotice {
     /// The card's "Open" action links to ChargePoint's own app (`chargepoint://`).
-    static let openChargePoint = "Open"
+    static let openChargePoint = CpPrimaryAction.open.label
     /// A plain label: the card's tap opens Hearth, where Home Assistant's sign-in lives.
-    static let openHearth = "Open Hearth"
+    static let openHearth = CpPrimaryAction.openHearth.label
 
     /// The brain's view, as Android draws it: signed out and with no location too keep their
     /// own cards ("Sign in", "Set up"); in brain mode those keys open the Hearth Brain page
@@ -178,13 +181,13 @@ public enum CpBrainNotice {
         if let last, last.isBrainCard {
             return checkFailed(last, line: CpBrainText.unreachableLine, sentence: CpBrainText.unreachable)
         }
-        return notice(CpBrainText.unreachable, hero: "No answer", action: openChargePoint, from: last, checkedAt: checkedAt)
+        return notice(CpBrainText.unreachable, hero: "No answer", action: .open, from: last, checkedAt: checkedAt)
     }
     public static func notAllowed(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
         if let last, last.isBrainCard {
             return checkFailed(last, line: CpBrainText.notAllowedLine, sentence: CpBrainText.notAllowed)
         }
-        return notice(CpBrainText.notAllowed, hero: "Not allowed", action: openChargePoint, from: last, checkedAt: checkedAt)
+        return notice(CpBrainText.notAllowed, hero: "Not allowed", action: .open, from: last, checkedAt: checkedAt)
     }
 
     /// The last card with the phone's failed-check look (`cpApplyReadingOverlays`): kept data,
@@ -198,29 +201,33 @@ public enum CpBrainNotice {
         return card
     }
     public static func updateHearth(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
-        notice(CpBrainText.updateHearth, hero: "Update", action: openChargePoint, from: last, checkedAt: checkedAt)
+        notice(CpBrainText.updateHearth, hero: "Update", action: .open, from: last, checkedAt: checkedAt)
     }
     public static func updateBrain(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
-        notice(CpBrainText.updateBrain, hero: "Update", action: openChargePoint, from: last, checkedAt: checkedAt)
+        notice(CpBrainText.updateBrain, hero: "Update", action: .open, from: last, checkedAt: checkedAt)
     }
     public static func notReadYet(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
-        notice(CpBrainText.notReadYet, hero: "Waiting", action: openChargePoint, from: last, checkedAt: checkedAt)
+        notice(CpBrainText.notReadYet, hero: "Waiting", action: .open, from: last, checkedAt: checkedAt)
     }
     /// No account for this install: the tap opens Hearth, where Settings sets it up. Never the
     /// phone's "Set up" hero, which routes to the location or the Hearth Brain page.
     public static func notLinked(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
-        notice(CpBrainText.notLinked, hero: "Not linked", action: openHearth, from: last, checkedAt: checkedAt)
+        notice(CpBrainText.notLinked, hero: "Not linked", action: .openHearth, from: last, checkedAt: checkedAt)
     }
     public static func haSignIn(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
-        notice(CpBrainText.haSignIn, hero: "Sign in", action: openHearth, from: last, checkedAt: checkedAt)
+        notice(CpBrainText.haSignIn, hero: "Sign in", action: .openHearth, from: last, checkedAt: checkedAt)
     }
 
-    private static func notice(_ sentence: String, hero: String, action: String, from last: CpSnapshot?,
+    /// Each notice says its hero's kind (words) and its one action by kind (QA-73, F-98b), the
+    /// action's words from `CpPrimaryAction`'s one table.
+    private static func notice(_ sentence: String, hero: String, action: CpPrimaryAction, from last: CpSnapshot?,
                                checkedAt: Date) -> CpSnapshot {
         var snapshot = CpSnapshot(site: last?.site ?? "ChargePoint", account: last?.account ?? "Hearth Brain",
                                   bigAnswer: hero, unit: "", sub: "", plugsFree: nil, autoOn: false,
-                                  actionLabel: action, checkedAt: HearthTimeFormatter.shortTime(checkedAt),
+                                  actionLabel: action.label, checkedAt: HearthTimeFormatter.shortTime(checkedAt),
                                   stale: true, autoControl: .disabled)
+        snapshot.heroKind = CpHeroKind.words.rawValue
+        snapshot.setPrimaryAction(action)
         snapshot.accountName = last?.accountName
         snapshot.setupSentence = sentence
         snapshot.statusDescription = sentence
@@ -230,7 +237,7 @@ public enum CpBrainNotice {
 
 /// The action that opens the Hearth Brain page in Home Assistant (`hearth://brain-page`, which the
 /// app turns into `<Home Assistant>/dashboard/brain`).
-public let cpBrainPageActionLabel = "Open Hearth Brain"
+public let cpBrainPageActionLabel = CpPrimaryAction.brainPage.label
 public let cpBrainPageLink = URL(string: "hearth://brain-page")!
 
 /// True for the app's own link to the Hearth Brain page.

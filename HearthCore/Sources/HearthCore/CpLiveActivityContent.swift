@@ -382,7 +382,10 @@ public extension CpLiveContent {
     /// The stale date this content goes out with, pushed or local: its own (the time to act by),
     /// else, with a brain state time, `CP_LIVE_BRAIN_STALE_SECONDS` after it; else none.
     var activityStaleDate: Date? {
-        let normal = staleDate ?? updatedAt.map { $0.addingTimeInterval(CP_LIVE_BRAIN_STALE_SECONDS) }
+        // A lapsed sign-in (F-98b): stale 30 min after the last good read, never the lapse's own time,
+        // so the last known numbers read as old on time.
+        let lapsed = signInLapsed == true ? checkedAt.map { $0.addingTimeInterval(CP_LIVE_BRAIN_STALE_SECONDS) } : nil
+        let normal = lapsed ?? staleDate ?? updatedAt.map { $0.addingTimeInterval(CP_LIVE_BRAIN_STALE_SECONDS) }
         // An open step goes stale when it runs out (never later than the content itself), so the
         // activity draws its keys again by itself.
         guard pendingStep != nil, let stepUntil else { return normal }
@@ -401,10 +404,11 @@ public extension CpLiveContent {
 /// the stored reading's time (`CpStoreSnapshot.reading?.observedAt`).
 public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date? = nil,
                           updatedAt: Date? = nil, offerExcluded: Bool = false,
-                          portNote: CpPortNote? = nil, sessionKw: Double? = nil) -> CpLiveContent? {
+                          portNote: CpPortNote? = nil, sessionKw: Double? = nil,
+                          signInLapsed: Bool = false, now: Date? = nil) -> CpLiveContent? {
     guard let location = state.location else { return nil }
     // Signed out, only a live session is still shown (F-98a), from the last reading, marked.
-    let lapsed = state.signedOut || state.account.needsReauth
+    let signedOut = state.signedOut || state.account.needsReauth
     let status: String
     let place: Int?
     let offer: CpOffer?
@@ -415,7 +419,11 @@ public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date
         status = "CHARGING"; place = nil; offer = nil
     }
     let phase = cpLivePhase(status: status, charging: state.charging != nil)
-    if lapsed, phase != .charging { return nil }
+    if signedOut, phase != .charging { return nil }
+    // Lapsed (F-98a/b): signed out now, or signed in again with no good reading since
+    // (`signInLapsed`, the caller's). Never past `CP_LIVE_LAPSE_CAP_SECONDS` of no good reading.
+    let lapsed = phase == .charging && (signedOut || signInLapsed)
+    if lapsed, let now, let checkedAt, now.timeIntervalSince(checkedAt) >= CP_LIVE_LAPSE_CAP_SECONDS { return nil }
     var stations: Int?
     if case let .inLine(_, _, count, _, _) = state.waitlist, count > 0 { stations = count }
     let chargerName = state.charging?.charger ?? offer?.charger
@@ -452,6 +460,9 @@ public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date
     if content.encodedSize > CpLiveContent.payloadBudgetBytes { content.origin = "" }
     return content
 }
+
+/// How long a lapsed sign-in keeps a charging card with no good reading (F-98b): then it ends.
+public let CP_LIVE_LAPSE_CAP_SECONDS: TimeInterval = 60 * 60
 
 /// An excluded charger's offer, which Auto lets lapse (brain 0.3.7): the activity's word, its
 /// unit line, and the card's status line (`CpSnapshot.statusLine`, with `offerExcluded`).
