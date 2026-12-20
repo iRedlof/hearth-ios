@@ -68,8 +68,21 @@ method)
   TEST_RUNNER_TAPMATRIX_RESULTS="$work/runner-$m.jsonl" \
   taskpolicy -b xcodebuild test-without-building -xctestrun "$TAPMATRIX_XCTESTRUN" -destination "id=$udid" \
     -only-testing "HearthTapMatrixTests/TapMatrixTests/$m" -resultBundlePath "$evidence/$m.xcresult" \
-    > "$work/test-$m.log" 2>&1
-  rc=$?
+    > "$work/test-$m.log" 2>&1 &
+  xb=$!
+  # Watchdog (it holds both locks while it runs): xcodebuild has been seen to linger after its tests
+  # finished (2026-12-20, ~8 min). 60 s after the suite's end line, or 40 min in all, it is stopped.
+  started=$(date +%s); ended=""
+  while kill -0 "$xb" 2>/dev/null; do
+    now=$(date +%s)
+    if [ -z "$ended" ] && grep -q "Test Suite 'Selected tests' \(passed\|failed\)" "$work/test-$m.log" 2>/dev/null; then ended=$now; fi
+    if { [ -n "$ended" ] && [ $((now - ended)) -gt 60 ]; } || [ $((now - started)) -gt 2400 ]; then
+      log "  $m: xcodebuild lingered; stopped by the watchdog"; kill "$xb" 2>/dev/null; sleep 3; kill -9 "$xb" 2>/dev/null
+      break
+    fi
+    sleep 5
+  done
+  wait "$xb" 2>/dev/null; rc=$?
   grep -o 'TAPMATRIX-RESULT {.*}' "$work/test-$m.log" | sed 's/^TAPMATRIX-RESULT //' >> "$TAPMATRIX_RESULTS_FILE"
   if ! grep -q 'TAPMATRIX-RESULT' "$work/test-$m.log"; then
     printf '{"group":"%s","row":"*","target":"method","result":"failed","detail":"no results (see test-%s.log)"}\n' "$m" "$m" >> "$TAPMATRIX_RESULTS_FILE"
