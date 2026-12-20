@@ -71,6 +71,18 @@ final class CpCardFitAuditTests: XCTestCase {
             XCTAssertLessThanOrEqual(Self.value(report, field), Self.trackerTolerance, "\(field): \(report)")
             XCTAssertGreaterThanOrEqual(Self.value(report, field), 0, "\(field) missing: \(report)")
         }
+        Self.assertTrackerGaps(report)
+    }
+
+    /// F-102 (as on Android): with every passed node orange, neighbouring circles must not merge
+    /// into a bar. On every surface (the Lock Screen card at three widths, the medium widget at
+    /// three widths, every card text size and Dynamic Type size, and the expanded island at its
+    /// tracker scale) two neighbouring circles keep at least 2 pt clear.
+    static func assertTrackerGaps(_ report: String) {
+        for name in ["trackerGapCard", "trackerGapWidget", "trackerGapIsland", "trackerGapLeast"] {
+            XCTAssertGreaterThanOrEqual(Double(field(report, name)) ?? -1, 2, "\(name): \(report)")
+        }
+        XCTAssertEqual(value(report, "trackerNarrowest"), 4, report)
     }
 
     /// A drawn colour's largest channel distance from the palette's (anti-aliasing and the

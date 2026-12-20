@@ -57,6 +57,14 @@ struct CpTrackerFit {
         height = current + (Self.aboveNode + Self.underNode) * scale
     }
 
+    /// The least clear gap two neighbouring circles may keep (F-102, as on Android): with every
+    /// passed node orange, circles that touch would read as one solid bar.
+    static let leastClearGap: CGFloat = 2
+
+    /// The narrowest clear gap between two neighbouring circles: the current circle beside a done
+    /// or ahead one (the largest pair, the nodes evenly spaced).
+    var leastGap: CGFloat { centre(1).x - centre(0).x - (current + node) / 2 }
+
     /// The centre of milestone `index`'s node in the tracker's frame: the view draws each node
     /// there, and the fit audit samples its pixels there.
     func centre(_ index: Int) -> CGPoint {

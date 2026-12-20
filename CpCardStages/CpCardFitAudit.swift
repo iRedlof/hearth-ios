@@ -55,6 +55,8 @@ struct CpCardFitAuditScreen: View {
         var checked = 0, lines = 0, keysExpected = 0, structure = 0, widgetCards = 0
         // The widget header's freshness states laid out (QA-73 PR 5): "Checking", and the dot.
         var checkingCards = 0, checkFailedCards = 0
+        // F-102: the least clear gap between two tracker circles, per surface, over every layout.
+        var cardGap = CGFloat.infinity, widgetGap = CGFloat.infinity
         var flags: [(category: String, line: String)] = []
         var kinds: [String: Int] = [:]
         func record(_ seen: (flags: [(category: String, line: String)], lines: Int, kinds: [String: Int], keys: Int),
@@ -72,6 +74,9 @@ struct CpCardFitAuditScreen: View {
                 for type in dynamicTypes {
                     let context = "\(stage.id) card \(Int(size.width)) \(type)"
                     record(layout(live, size: size, style: .default, type: type, context: context, now: now), context)
+                    if let gap = CpTrackerPixelAudit.trackerGap(live, size: size, style: .default, type: type) {
+                        cardGap = min(cardGap, gap)
+                    }
                 }
             }
             let body = stage.widgetBody(now: now)
@@ -87,6 +92,9 @@ struct CpCardFitAuditScreen: View {
                             let style = CardStyle(background: background, textSize: textSize, smallPrint: true)
                             record(layout(widget, size: size, style: style, type: type, context: context, now: now,
                                           widget: body), context)
+                            if let gap = CpTrackerPixelAudit.trackerGap(widget, size: size, style: style, type: type) {
+                                widgetGap = min(widgetGap, gap)
+                            }
                         }
                     }
                 }
@@ -135,6 +143,8 @@ struct CpCardFitAuditScreen: View {
             + "badgeClashes=\(clashes) badgeRectOverlaps=\(rectOverlaps) badgeRise=\(String(format: "%.2f", rise)) headerGap=\(String(format: "%.2f", CpCardFit.trackerGap)) "
             + "badgeRises=\(CpTrackerMilestone.allCases.map { String(format: "%.1f", CpTrackerBadgePlacement.rise($0, fit: tracker, scale: 1)) }.joined(separator: "/")) "
             + CpTrackerPixelAudit.report() + " "
+            + CpTrackerPixelAudit.gapReport(card: cardGap, widget: widgetGap) + " "
+            + CpTrackerPixelAudit.writeNarrowest(stages, now: now) + " "
             + "keysExpected=\(keysExpected) structure=\(structure) lines=\(lines) kinds=\(perKind) "
             + "lineFlags=\(lineFlags.count) detail=\(count("detail")) rail=\(count("rail")) "
             + "first=\((lineFlags.first ?? flags.first)?.line.replacingOccurrences(of: " ", with: "_") ?? "none")"

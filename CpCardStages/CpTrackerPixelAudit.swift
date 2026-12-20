@@ -47,6 +47,64 @@ import HearthKit
             + "trackerGlyphDelta=\(worst(filled, \.glyph, white))"
     }
 
+    // MARK: F-102: circles never merge into a bar
+
+    /// The expanded island's tracker widths: its 406 pt fixture width (`CpLiveActivityFixtureScreen`)
+    /// and about 371 pt (the narrowest Dynamic Island phone's), each less the island's two 16 pt
+    /// bottom insets.
+    static let islandTrackerWidths: [CGFloat] = [371, 406].map { $0 - 2 * CpLiveIsland.bottomCornerInset }
+
+    /// The least clear gap between two circles of `card`'s tracker laid out at `size`, as the card
+    /// lays it out (`CpCardFit`); nil without a tracker.
+    static func trackerGap(_ card: CpCardModel, size: CGSize, style: CardStyle, type: DynamicTypeSize) -> CGFloat? {
+        guard card.tracker != nil else { return nil }
+        let widget = card.surface == .widget
+        let fit = CpCardFit(card: card, size: size, railWidth: beaconSplit(width: size.width).rail, dynamicType: type,
+                            textScale: widget ? beaconLook(style).textScale : 1, keyTextScale: 1)
+        return fit.tracker.leastGap
+    }
+
+    /// The least gap per surface (pt), the island's at its tracker scale, and the least of all.
+    static func gapReport(card: CGFloat, widget: CGFloat) -> String {
+        let island = islandTrackerWidths.map {
+            CpTrackerFit(width: $0, scale: CpLiveExpandedBottom.trackerScale).leastGap
+        }.min() ?? -1
+        let least = min(card, widget, island)
+        func pt(_ value: CGFloat) -> String { value.isFinite ? String(format: "%.2f", value) : "none" }
+        return "trackerGapCard=\(pt(card)) trackerGapWidget=\(pt(widget)) trackerGapIsland=\(pt(island)) "
+            + "trackerGapLeast=\(pt(least)) trackerGapFloor=\(pt(CpTrackerFit.leastClearGap))"
+    }
+
+    /// The narrowest medium widget's card (F-102, beside Android's narrowest widget): charging and
+    /// complete, dark and snow, drawn at 2x to Documents/cp-tracker-narrowest/.
+    static func writeNarrowest(_ stages: [CpCardStage], now: Date) -> String {
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("cp-tracker-narrowest", isDirectory: true)
+        let size = CpCardFitAuditScreen.widgetSizes[0]
+        var written = 0
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            for stage in stages where ["23-charging", "27-complete"].contains(stage.id) {
+                for background in CpCardFitAuditScreen.widgetBackgrounds {
+                    let view = stage.widgetBody(now: now)
+                        .cardStyle(CardStyle(background: background, textSize: .normal, smallPrint: true))
+                        .environment(\.panelSize, .medium)
+                        .frame(width: size.width, height: size.height)
+                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    let renderer = ImageRenderer(content: view)
+                    renderer.scale = 2
+                    guard let data = renderer.uiImage?.pngData() else { continue }
+                    let name = "\(stage.id)__widget-\(Int(size.width))__\(background == .status ? "dark" : "light").png"
+                    try data.write(to: dir.appendingPathComponent(name))
+                    written += 1
+                }
+            }
+        } catch {
+            NSLog("[CpTrackerPixelAudit] cannot write the narrowest renders: %@", error.localizedDescription)
+        }
+        return "trackerNarrowest=\(written)"
+    }
+
     /// The tracker for `state` on `look`, drawn, and each filled node read.
     static func samples(_ state: CpTrackerState, look: BeaconLook) -> [Sample] {
         let fit = CpTrackerFit(width: CpCardFitAuditScreen.cardSizes[1].width / 2)
