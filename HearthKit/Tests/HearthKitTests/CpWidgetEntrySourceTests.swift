@@ -35,17 +35,37 @@ struct CpWidgetEntrySourceTests {
     }
 
     /// A function's body, from `start` (inside its signature) to its matching closing brace, so a
-    /// longer function is never cut by a fixed window (#282 re-review).
+    /// longer function is never cut by a fixed window (#282 re-review). Braces inside string
+    /// literals are skipped ("…" with its escapes; a triple-quoted string toggles three times,
+    /// so it is skipped too). Limitation: raw strings (`#"…"#`) and comments are not parsed; the
+    /// provider's code has no braces in either.
     static func body(of source: String, from start: String.Index) -> Substring? {
         guard let open = source[start...].firstIndex(of: "{") else { return nil }
-        var depth = 0
+        var depth = 0, inString = false, escaped = false
         var index = open
         while index < source.endIndex {
-            if source[index] == "{" { depth += 1 }
-            if source[index] == "}" { depth -= 1; if depth == 0 { return source[open...index] } }
+            let character = source[index]
+            if inString {
+                if escaped { escaped = false } else if character == "\\" { escaped = true } else if character == "\"" { inString = false }
+            } else if character == "\"" {
+                inString = true
+            } else if character == "{" {
+                depth += 1
+            } else if character == "}" {
+                depth -= 1
+                if depth == 0 { return source[open...index] }
+            }
             index = source.index(after: index)
         }
         return nil
+    }
+
+    @Test("The body finder skips braces inside string literals")
+    func bodySkipsStrings() throws {
+        let source = #"func f() { let a = "}"; let b = "{\"}"; if a.isEmpty { g() } } func h() {}"#
+        let start = try #require(source.range(of: "func f("))
+        let body = try #require(Self.body(of: source, from: start.upperBound))
+        #expect(body.hasSuffix("{ g() } }"), "\(body)")
     }
 
     @Test("The widget's configuration draws its body, never the Beacon card or the step directly")
