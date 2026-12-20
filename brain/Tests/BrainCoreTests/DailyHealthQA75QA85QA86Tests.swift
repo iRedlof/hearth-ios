@@ -80,8 +80,46 @@ import Testing
 
     @Test func bothNumbersOfTheSlowCallsAreShown() {
         let m = Self.report(Self.twelveNineteen).metrics
-        #expect(m.slowCallWireMs == DailyHealthStat((0..<14).map { 3021 + $0 * 280 }))
-        #expect(m.slowCallGateWaitMs == DailyHealthStat((0..<14).map { [0, 12, 74][$0 % 3] }))
+        #expect(m.slowCallWireMs == ["external": DailyHealthStat((0..<14).map { 3021 + $0 * 280 })])
+        #expect(m.slowCallGateWaitMs == ["external": DailyHealthStat((0..<14).map { [0, 12, 74][$0 % 3] })])
+    }
+
+    /// Each finding's "on the wire up to / queued up to" is over its own calls only.
+    @Test func eachFindingsDetailIsOverItsOwnCalls() {
+        let external = (0...DailyHealthBudget.slowCallsPerDay).map { Self.call(at: Double($0) * 60, ms: 6000, gateWaitMs: 10) }
+        let brain = (0...DailyHealthBudget.slowCallsPerDay).map {
+            Self.call(at: 5000 + Double($0) * 60, ms: 2500, gateWaitMs: 2000)
+        }
+        let r = Self.report(external + brain)
+        #expect(r.metrics.slowCallWireMs["external"]?.max == 6000 && r.metrics.slowCallWireMs["brain"]?.max == 2500)
+        #expect(r.metrics.slowCallGateWaitMs["external"]?.max == 10 && r.metrics.slowCallGateWaitMs["brain"]?.max == 2000)
+        let texts = Dictionary(uniqueKeysWithValues: r.findings.map { ($0.check, $0.text) })
+        #expect(texts["slowCallsExternal"]?.hasSuffix("(external, budget 10; on the wire up to 6.0 s, queued up to 10 ms)") == true,
+                "\(texts)")
+        #expect(texts["slowCalls"]?.hasSuffix("(budget 10; on the wire up to 2.5 s, queued up to 2.0 s)") == true, "\(texts)")
+    }
+
+    /// A 0.3.40 report kept on disk has none of 0.3.41's keys: it still decodes (each new key at
+    /// its default), so its day is neither graded again nor lost from `/health/daily`.
+    @Test func aReportKeptByTheVersionBeforeStillDecodes() throws {
+        let phone = [Self.read(outcome: "failed", code: "URLError -1001", at: 10)]
+        let current = Self.report(Self.twelveNineteen + phone, phone: phone)
+        var json = try #require(try JSONSerialization.jsonObject(
+            with: BrainJSON.encoder(timeZone: losAngeles).encode(current)) as? [String: Any])
+        var metrics = try #require(json["metrics"] as? [String: Any])
+        for key in ["slowCallsExternal", "slowCallsBrain", "slowCallWireMs", "slowCallGateWaitMs"] {
+            #expect(metrics.removeValue(forKey: key) != nil, "\(key) is written")
+        }
+        var phoneMetrics = try #require(metrics["phone"] as? [String: Any])
+        #expect(phoneMetrics.removeValue(forKey: "readsCancelled") != nil)
+        metrics["phone"] = phoneMetrics
+        json["metrics"] = metrics
+        let old = try BrainJSON.decoder().decode(DailyHealthReport.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(old.status == current.status && old.findings == current.findings && old.day == current.day)
+        #expect(old.metrics.slowCalls == 14 && old.metrics.cpCalls == current.metrics.cpCalls)
+        #expect(old.metrics.slowCallsExternal == 0 && old.metrics.slowCallsBrain == 0)
+        #expect(old.metrics.slowCallWireMs.isEmpty && old.metrics.slowCallGateWaitMs.isEmpty)
+        #expect(old.metrics.phone?.readsFailed == 1 && old.metrics.phone?.readsCancelled == 0)
     }
 
     @Test func slowCallsTheBrainQueuedRaiseTheGrade() {

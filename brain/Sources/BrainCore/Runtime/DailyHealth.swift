@@ -14,7 +14,7 @@ public enum DailyHealthBudget {
     public static let plugInDetectMs = 75_000
     /// The charging numbers are read at least this often while charging.
     public static let chargingDetailGapMs = 330_000
-    /// join, leave, accept and snooze end within this, 9 times in 10.
+    /// join, joinAuto, leave, accept and snooze end within this, 9 times in 10.
     public static let commandP90Ms = 10_000
     /// More password sign-ins than this in a day is unexpected.
     public static let signInsPerDay = 10
@@ -114,9 +114,10 @@ public struct DailyHealthMetrics: Codable, Sendable, Equatable {
     /// QA-85: of `slowCalls`, ChargePoint's alone (`DailyHealthBudget.queuedCallMs`), and the brain's.
     public var slowCallsExternal = 0
     public var slowCallsBrain = 0
-    /// The slow calls' two parts: ChargePoint's time on the wire, and their wait for the gate.
-    public var slowCallWireMs = DailyHealthStat([])
-    public var slowCallGateWaitMs = DailyHealthStat([])
+    /// The slow calls' two parts by kind (`external`, `brain`): ChargePoint's time on the wire, and
+    /// their wait for the gate. A kind with no slow call is left out.
+    public var slowCallWireMs: [String: DailyHealthStat] = [:]
+    public var slowCallGateWaitMs: [String: DailyHealthStat] = [:]
     public var signIns = 0
     public var signInFailures = 0
     public var dataDomeBlocks = 0
@@ -129,6 +130,46 @@ public struct DailyHealthMetrics: Codable, Sendable, Equatable {
     public var errors = 0
     /// What the phone's own record (0.3.26) says of the day; nil when the phone sent none.
     public var phone: DailyPhoneMetrics?
+
+    public init() {}
+
+    /// Every key is read with its default when it is missing (#279 review): a report kept by an
+    /// older brain, without the keys added since, still decodes and keeps its grade.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        requests = c.value(.requests, requests)
+        commands = c.value(.commands, commands)
+        commandsWithoutPush = c.value(.commandsWithoutPush, commandsWithoutPush)
+        commandPushMs = c.value(.commandPushMs, commandPushMs)
+        offers = c.value(.offers, offers)
+        offersWithoutAlert = c.value(.offersWithoutAlert, offersWithoutAlert)
+        offersNotAlerted = c.value(.offersNotAlerted, offersNotAlerted)
+        plugIns = c.value(.plugIns, plugIns)
+        plugInDetectMs = c.value(.plugInDetectMs, plugInDetectMs)
+        chargingDetailGapMs = c.value(.chargingDetailGapMs, chargingDetailGapMs)
+        commandMs = c.value(.commandMs, commandMs)
+        cpCalls = c.value(.cpCalls, cpCalls)
+        http401 = c.value(.http401, http401)
+        http504 = c.value(.http504, http504)
+        http403 = c.value(.http403, http403)
+        unreachable = c.value(.unreachable, unreachable)
+        slowCalls = c.value(.slowCalls, slowCalls)
+        slowCallsExternal = c.value(.slowCallsExternal, slowCallsExternal)
+        slowCallsBrain = c.value(.slowCallsBrain, slowCallsBrain)
+        slowCallWireMs = c.value(.slowCallWireMs, slowCallWireMs)
+        slowCallGateWaitMs = c.value(.slowCallGateWaitMs, slowCallGateWaitMs)
+        signIns = c.value(.signIns, signIns)
+        signInFailures = c.value(.signInFailures, signInFailures)
+        dataDomeBlocks = c.value(.dataDomeBlocks, dataDomeBlocks)
+        gateHeld = c.value(.gateHeld, gateHeld)
+        runs = c.value(.runs, runs)
+        runsEndedSilently = c.value(.runsEndedSilently, runsEndedSilently)
+        requestsNeverClosed = c.value(.requestsNeverClosed, requestsNeverClosed)
+        pushesSent = c.value(.pushesSent, pushesSent)
+        pushesFailed = c.value(.pushesFailed, pushesFailed)
+        errors = c.value(.errors, errors)
+        phone = try c.decodeIfPresent(DailyPhoneMetrics.self, forKey: .phone)
+    }
 }
 
 /// The phone's side of a day (its `phone` journal lines whose phone time is in the day).
@@ -144,6 +185,23 @@ public struct DailyPhoneMetrics: Codable, Sendable, Equatable {
     /// QA-86: reads the phone cancelled itself (a duplicate it dropped: URLError -999), never failed.
     public var readsCancelled = 0
     public var errors = 0
+
+    public init() {}
+
+    /// Every key is read with its default when it is missing (#279 review): a report kept by an
+    /// older brain, without the keys added since, still decodes and keeps its grade.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        entries = c.value(.entries, entries)
+        intents = c.value(.intents, intents)
+        intentsFailed = c.value(.intentsFailed, intentsFailed)
+        intentsTimedOut = c.value(.intentsTimedOut, intentsTimedOut)
+        intentsSlow = c.value(.intentsSlow, intentsSlow)
+        intentMs = c.value(.intentMs, intentMs)
+        readsFailed = c.value(.readsFailed, readsFailed)
+        readsCancelled = c.value(.readsCancelled, readsCancelled)
+        errors = c.value(.errors, errors)
+    }
 }
 
 /// Computes a day's report. `lines` are the day's journal lines; `after` are the next day's, read
@@ -168,11 +226,11 @@ enum DailyHealth {
     }
 
     private static func countCalls(_ lines: [JournalEntry], into m: inout DailyHealthMetrics) {
-        var slowWire: [Int] = []
-        var slowWait: [Int] = []
+        var slowWire: [String: [Int]] = [:]
+        var slowWait: [String: [Int]] = [:]
         defer {
-            m.slowCallWireMs = DailyHealthStat(slowWire)
-            m.slowCallGateWaitMs = DailyHealthStat(slowWait)
+            m.slowCallWireMs = slowWire.mapValues(DailyHealthStat.init)
+            m.slowCallGateWaitMs = slowWait.mapValues(DailyHealthStat.init)
         }
         for line in lines {
             switch line.kind {
@@ -187,8 +245,8 @@ enum DailyHealth {
                 if ["ok", "http"].contains(line.outcome ?? ""), let slow = SlowCall(line) {
                     m.slowCalls += 1
                     if slow.external { m.slowCallsExternal += 1 } else { m.slowCallsBrain += 1 }
-                    slowWire.append(slow.wireMs)
-                    slowWait.append(slow.gateWaitMs)
+                    slowWire[slow.kind, default: []].append(slow.wireMs)
+                    slowWait[slow.kind, default: []].append(slow.gateWaitMs)
                 }
                 if line.outcome == "dataDome" { m.dataDomeBlocks += 1 }
                 if line.outcome == "held" { m.gateHeld += 1 }
@@ -370,14 +428,14 @@ enum DailyHealth {
         add("p2", "unreachable", m.unreachable > DailyHealthBudget.unreachablePerDay ? m.unreachable : 0,
             "\(m.unreachable) ChargePoint calls had no reply (budget \(DailyHealthBudget.unreachablePerDay))")
         // QA-85: the brain's own slow calls grade the day; ChargePoint's alone are told as external.
-        let parts = slowCallParts(m)
         add("p2", "slowCalls", m.slowCallsBrain > DailyHealthBudget.slowCallsPerDay ? m.slowCallsBrain : 0,
             "\(m.slowCallsBrain) ChargePoint calls took over \(DailyHealthBudget.slowCallMs / 1000) s with the brain's "
-                + "queueing (budget \(DailyHealthBudget.slowCallsPerDay); \(parts))")
+                + "queueing (budget \(DailyHealthBudget.slowCallsPerDay); \(slowCallParts(m, SlowCall.brain)))")
         add(DailyHealthFinding.external, "slowCallsExternal",
             m.slowCallsExternal > DailyHealthBudget.slowCallsPerDay ? m.slowCallsExternal : 0,
             "\(m.slowCallsExternal) ChargePoint calls took over \(DailyHealthBudget.slowCallMs / 1000) s on "
-                + "ChargePoint's side (external, budget \(DailyHealthBudget.slowCallsPerDay); \(parts))")
+                + "ChargePoint's side (external, budget \(DailyHealthBudget.slowCallsPerDay); "
+                + "\(slowCallParts(m, SlowCall.external)))")
         let slowDetects = m.plugInDetectMs.max.map { $0 > DailyHealthBudget.plugInDetectMs ? 1 : 0 } ?? 0
         add("p2", "plugInDetect", slowDetects,
             "a plug-in took up to \((m.plugInDetectMs.max ?? 0) / 1000) s to show (budget \(DailyHealthBudget.plugInDetectMs / 1000) s)")
@@ -400,16 +458,19 @@ enum DailyHealth {
         return out
     }
 
-    /// "on the wire up to 6.7 s, queued up to 74 ms": the slow calls' two parts at their worst.
-    private static func slowCallParts(_ m: DailyHealthMetrics) -> String {
-        "on the wire up to \(JournalView.seconds(m.slowCallWireMs.max ?? 0)), "
-            + "queued up to \(JournalView.seconds(m.slowCallGateWaitMs.max ?? 0))"
+    /// "on the wire up to 6.7 s, queued up to 74 ms": one kind of slow call's two parts at their worst.
+    private static func slowCallParts(_ m: DailyHealthMetrics, _ kind: String) -> String {
+        "on the wire up to \(JournalView.seconds(m.slowCallWireMs[kind]?.max ?? 0)), "
+            + "queued up to \(JournalView.seconds(m.slowCallGateWaitMs[kind]?.max ?? 0))"
     }
 }
 
 /// A ChargePoint call over `DailyHealthBudget.slowCallMs`, split into ChargePoint's time on the wire
 /// (`ms`) and its wait for the gate (`gateWaitMs`, none on a line that does not say).
 struct SlowCall: Equatable {
+    static let external = "external"
+    static let brain = "brain"
+
     let wireMs: Int
     let gateWaitMs: Int
     /// ChargePoint's alone: the wire over the budget, with less than `queuedCallMs` queued.
@@ -422,5 +483,16 @@ struct SlowCall: Equatable {
         wireMs = wire
         gateWaitMs = wait
         external = wire > DailyHealthBudget.slowCallMs && wait < DailyHealthBudget.queuedCallMs
+    }
+
+    var kind: String { external ? Self.external : Self.brain }
+}
+
+private extension KeyedDecodingContainer {
+    /// The value at `key`, or `fallback` when the key is missing or null. A value of the wrong
+    /// shape is the file's damage: the default is kept (a damaged report is read again from the
+    /// journal while it has the day).
+    func value<T: Decodable>(_ key: Key, _ fallback: T) -> T {
+        (try? decodeIfPresent(T.self, forKey: key)) ?? fallback
     }
 }
