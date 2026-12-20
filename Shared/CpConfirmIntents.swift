@@ -32,6 +32,8 @@ struct CpConfirmOpenIntent: AppIntent {
 
     @MainActor func perform() async throws -> some IntentResult {
         let tapAt = Date()
+        // WidgetKit draws the widget again once this returns: that draw is named for it (F-96).
+        defer { CpPhoneLog.noteReload(.intentReturn) }
         // The step drawn first (as Cancel does); the diagnostics entry after it.
         guard let request = cpConfirmIntentRequest(kind: kind, origin: origin, autoMode: autoMode) else {
             await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({ CpPendingConfirmStore.reloadWidget(.intent) }) {
@@ -61,6 +63,7 @@ struct CpConfirmCancelIntent: AppIntent {
 
     @MainActor func perform() async throws -> some IntentResult {
         let tapAt = Date()
+        defer { CpPhoneLog.noteReload(.intentReturn) }
         _ = CpPendingConfirmStore.answer(.widget, token: token, answer: .cancel)
         await CpPhoneDiagnosticsIntentEnd.redrawThenRecord({ CpPendingConfirmStore.reloadWidget(.intent) }) {
             CpPhoneLog.intent("confirmCancel", surface: .widget, tapAt: tapAt)
@@ -194,6 +197,9 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
 /// closes and the command runs in the app's process.
 @MainActor func cpConfirmAnswer(_ surface: CpConfirmSurface, token: String, answer wire: String) async {
     let tapAt = Date()
+    // On the widget, WidgetKit draws it again once this returns, on every path (a tooSoon, a busy, a
+    // cancel, a send): that draw is named for it, after any reload the run left before (F-96).
+    defer { if surface == .widget { CpPhoneLog.noteReload(.intentReturn) } }
     let logSurface: CpPhoneDiagnosticWords.Surface = surface == .widget ? .widget : .liveActivity
     guard let answer = CpConfirmAnswer(wire: wire) else {
         return CpPhoneLog.intent("confirmAnswer", surface: logSurface, tapAt: tapAt, outcome: "failed", code: "unknownAnswer")
@@ -238,12 +244,8 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
         }
         return
     }
-    // The run's intent returns (F-96): its entry, keyed by the tap; on the widget, the hint for the
-    // reload WidgetKit makes after an intent returns.
-    defer {
-        if surface == .widget { CpPhoneLog.noteReload(.intentReturn) }
-        CpPhoneLog.intent("confirmAnswer", surface: logSurface, tapAt: tapAt)
-    }
+    // The run's intent returns (F-96): its entry, keyed by the tap.
+    defer { CpPhoneLog.intent("confirmAnswer", surface: logSurface, tapAt: tapAt) }
     guard brainMode else {
         // The phone's own ChargePoint: the step closed; the card shows its run, as before.
         await cpConfirmRedraw(surface, token: token, wire: nil)

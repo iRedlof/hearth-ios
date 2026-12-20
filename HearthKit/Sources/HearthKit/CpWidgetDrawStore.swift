@@ -6,20 +6,28 @@ import Glibc
 #endif
 
 // F-96: what the ChargePoint widget's next draw needs to say why it was drawn, and whether it
-// closed a confirm step: the last reload hint (`CpWidgetReloadHint`, left beside every reload the
-// phone asks for), the reload its last timeline asked for, and the last run it closed. Kept in one
+// closed a confirm step: the reload hints still waiting for their draws (`CpWidgetReloadHint`, one
+// left beside every reload the phone asks for), the reload its last timeline asked for, and the last
+// run it closed. Kept in one
 // small file in the App Group under its own `flock`, read and written in one locked step, so the
 // app (which leaves hints) and the widget extension (which draws) never race a read-modify-write.
 
+/// How many reload hints wait for their draws, and how long one waits (#272 review).
+public let CP_RELOAD_HINTS_KEPT = 8
+public let CP_RELOAD_HINT_LIFETIME: TimeInterval = 60
+
 /// The draw memory.
 public struct CpWidgetDrawMemory: Codable, Equatable, Sendable {
-    public var hint: CpWidgetReloadHint?
+    /// The reloads the phone asked for that no draw has spent yet, oldest first: two reloads leave
+    /// two hints for two draws, and a later one never overwrites an earlier one's.
+    public var hints: [CpWidgetReloadHint]
     public var scheduledNext: Date?
-    /// The tap of the last confirm run a draw closed: a run's step is closed once.
-    public var closedRun: Date?
+    /// The tap (whole milliseconds, `confirmRunKey`) of the last confirm run a draw closed: a run's
+    /// step is closed once.
+    public var closedRun: Int64?
 
-    public init(hint: CpWidgetReloadHint? = nil, scheduledNext: Date? = nil, closedRun: Date? = nil) {
-        self.hint = hint; self.scheduledNext = scheduledNext; self.closedRun = closedRun
+    public init(hints: [CpWidgetReloadHint] = [], scheduledNext: Date? = nil, closedRun: Int64? = nil) {
+        self.hints = hints; self.scheduledNext = scheduledNext; self.closedRun = closedRun
     }
 }
 
@@ -32,29 +40,39 @@ public struct CpWidgetDraw: Equatable, Sendable {
     public init(reason: String, closes: Bool) { self.reason = reason; self.closes = closes }
 }
 
-/// The draw at `now`: a fresh hint names it and is spent; a hint dated after the draw is neither
-/// used nor spent (it is for the draw it asks for); a stale one is dropped. With none, `push` only
-/// for a draw well before the timeline's own reload, else `timeline` (never `push` for nothing
-/// known). `closing`: the tap of the run whose step this draw no longer shows loading; it closes
-/// the run once.
+/// `memory` with `hint` queued after the others: expired ones dropped (older than its lifetime
+/// before this one), and at most `CP_RELOAD_HINTS_KEPT`, the oldest dropped first.
+public func cpWidgetLeave(_ memory: CpWidgetDrawMemory, _ hint: CpWidgetReloadHint) -> CpWidgetDrawMemory {
+    var next = memory
+    next.hints = (memory.hints.filter { $0.at >= hint.at.addingTimeInterval(-CP_RELOAD_HINT_LIFETIME) } + [hint])
+        .sorted { $0.at < $1.at }.suffix(CP_RELOAD_HINTS_KEPT).map { $0 }
+    return next
+}
+
+/// The draw at `now`: hints past their lifetime are dropped; the oldest hint dated before the draw
+/// names it and is spent (one dated after it waits for its own draw). With none, `push` only for a
+/// draw well before the timeline's own reload, else `timeline` (never `push` for nothing known).
+/// `closing`: the tap of the run whose step this draw no longer shows loading; it closes the run
+/// once, compared in whole milliseconds.
 public func cpWidgetDraw(_ memory: CpWidgetDrawMemory, now: Date, nextReload: Date,
                          closing run: Date?) -> (memory: CpWidgetDrawMemory, draw: CpWidgetDraw) {
     var next = memory
-    var usable: CpWidgetReloadHint?
-    if let hint = memory.hint {
-        if hint.at > now.addingTimeInterval(1) {
-            usable = nil                     // dated after the draw: kept for its own draw
-        } else {
-            usable = hint
-            next.hint = nil                  // spent, fresh or stale
-        }
+    next.hints = memory.hints.filter { $0.at >= now.addingTimeInterval(-CP_RELOAD_HINT_LIFETIME) }
+    var used: CpWidgetReloadHint?
+    if let index = next.hints.firstIndex(where: { $0.at <= now.addingTimeInterval(1) }) {
+        used = next.hints.remove(at: index)
     }
-    let reason = CpPhoneDiagnosticWords.reloadReason(hint: usable, scheduledNext: memory.scheduledNext, now: now)
+    // A spent hint names its draw (it was left for one), within its lifetime.
+    let reason = used?.reason
+        ?? CpPhoneDiagnosticWords.reloadReason(hint: nil, scheduledNext: memory.scheduledNext, now: now)
     next.scheduledNext = nextReload
     var closes = false
-    if let run, run != memory.closedRun {
-        closes = true
-        next.closedRun = run
+    if let run {
+        let key = CpPhoneDiagnosticWords.confirmRunKey(run)
+        if key != memory.closedRun {
+            closes = true
+            next.closedRun = key
+        }
     }
     return (next, CpWidgetDraw(reason: reason, closes: closes))
 }
@@ -73,7 +91,7 @@ public struct CpWidgetDrawStore: Sendable {
     @discardableResult
     public func leave(_ hint: CpWidgetReloadHint) -> Bool {
         locked { memory in
-            memory.hint = hint
+            memory = cpWidgetLeave(memory, hint)
             return true
         } ?? false
     }
