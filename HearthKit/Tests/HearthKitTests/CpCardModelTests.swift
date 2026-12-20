@@ -131,6 +131,12 @@ struct CpCardModelTests {
 
     // MARK: Brain 0.3.40's structured fields (no word reads)
 
+    /// What an accessory draws (VoiceOver's sentence reads the card's words, by design).
+    static func drawn(_ copy: CpLockAccessoryCopy) -> [String] {
+        [copy.title, copy.markerSymbol ?? "", copy.centre, String(copy.centreIsSymbol), copy.unit]
+            + copy.body + copy.sub + copy.inline
+    }
+
     @Test("In line with levels: the floors body, from the content's own floors")
     func floorsFromContent() {
         let card = Self.live(Self.state("WAITING"))
@@ -154,7 +160,8 @@ struct CpCardModelTests {
         #expect(copy.centre == "3.2")
         #expect(copy.unit == "kWh")
         card.rail.note = "something else entirely"
-        #expect(CpLockAccessoryCopy(card: card, now: Self.now) == copy, "the rail's words decide nothing")
+        #expect(Self.drawn(CpLockAccessoryCopy(card: card, now: Self.now)) == Self.drawn(copy),
+                "the rail's words decide nothing")
     }
 
     @Test("The Lock Screen's place comes from the structured place, never the hero's words")
@@ -165,18 +172,19 @@ struct CpCardModelTests {
         #expect(copy.centre == "#3")
         #expect(copy.centreIsSymbol == false)
         card.rail.hero = .text("not a place")
-        #expect(CpLockAccessoryCopy(card: card, now: Self.now) == copy, "the hero's words decide nothing")
+        #expect(Self.drawn(CpLockAccessoryCopy(card: card, now: Self.now)) == Self.drawn(copy),
+                "the hero's words decide nothing")
     }
 
     @Test("Overdue is read through the typed done kind, not the status word")
     func doneKindTyped() {
         var c = Self.content(Self.state("PENDING_PLUG_OUT", until: 600))
         c.doneKind = "overdue"
-        #expect(CpCardModel.live(c, account: nil, now: Self.now).tracker.marker == .overdue)
+        #expect(CpCardModel.live(c, account: nil, now: Self.now).tracker?.marker == .overdue)
         c.doneKind = "complete"
-        #expect(CpCardModel.live(c, account: nil, now: Self.now).tracker.marker == nil)
+        #expect(CpCardModel.live(c, account: nil, now: Self.now).tracker?.marker == nil)
         c.doneKind = "somethingNew"
-        #expect(CpCardModel.live(c, account: nil, now: Self.now).tracker.marker == nil, "an unknown kind is complete")
+        #expect(CpCardModel.live(c, account: nil, now: Self.now).tracker?.marker == nil, "an unknown kind is complete")
     }
 
     // MARK: An older brain: the fields absent
