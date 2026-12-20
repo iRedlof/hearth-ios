@@ -130,6 +130,8 @@ extension LiveE2ERun {
         guard before.phase == .charging, now.phase == .charging,
               before.portNote?.slowed == now.portNote?.slowed else { return .visible }
         same.kwh = now.kwh
+        same.sessionKw = now.sessionKw
+        same.sessionMinutes = now.sessionMinutes
         same.portNote = now.portNote
         return same.showsSame(as: now) ? .numbers : .visible
     }

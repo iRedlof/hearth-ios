@@ -182,8 +182,11 @@ enum CpSessionStore {
     }
 
     static var unavailableSnapshot: CpSnapshot {
-        CpSnapshot(site: "ChargePoint", account: "Unavailable", bigAnswer: "Unavailable", unit: "",
+        var card = CpSnapshot(site: "ChargePoint", account: "Unavailable", bigAnswer: "Unavailable", unit: "",
             sub: "Shared storage unavailable · Open Hearth to recover", plugsFree: nil, autoOn: false,
-            actionLabel: "Open", stale: true)
+            actionLabel: CpPrimaryAction.open.label, stale: true)
+        card.heroKind = CpHeroKind.words.rawValue // QA-73 (F-98b): every card says its kinds
+        card.setPrimaryAction(.open)
+        return card
     }
 }

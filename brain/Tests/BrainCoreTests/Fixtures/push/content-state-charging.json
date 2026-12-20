@@ -1,0 +1,14 @@
+{
+  "autoOn": false,
+  "charger": "MG-29",
+  "checkedAt": 817999400,
+  "kwh": 2.5,
+  "level": "P3",
+  "origin": "",
+  "phase": "charging",
+  "sessionKw": 6.6,
+  "sessionMinutes": 10,
+  "signInLapsed": true,
+  "site": "Building 3",
+  "word": "Charging"
+}

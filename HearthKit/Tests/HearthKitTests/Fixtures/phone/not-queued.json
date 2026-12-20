@@ -26,10 +26,12 @@
     ],
     "goToLabel" : "Go to level",
     "goToLabelIsStatus" : false,
+    "heroKind" : "count",
     "keys" : [
 
     ],
     "plugsFree" : "1 of 2 free",
+    "primaryAction" : "join",
     "railHeadline" : "Join",
     "railNotes" : [
 

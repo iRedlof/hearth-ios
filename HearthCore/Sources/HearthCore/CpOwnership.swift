@@ -332,6 +332,7 @@ public struct CpStoreSnapshot: Sendable, Equatable {
             if ownershipFeedback == .offerChanged || ownershipFeedback == .sessionChanged {
                 display.deadline = nil; display.goTo = nil; display.stats = []
                 display.bigAnswer = "—"; display.unit = ""; display.stale = true
+                display.heroKind = CpHeroKind.count.rawValue
             }
         }
         // Chosen local mode stays visible and pausable regardless of provider readiness/content.
@@ -372,15 +373,20 @@ public func cpOwnedOperationDisplay(_ drawn: CpSnapshot, action: CpOwnedAction, 
     return display
 }
 
-extension CpStoreSnapshot {
-    /// Auto is on and its snooze of this very hold failed (`parkAutomaticFailure`): in a hold,
-    /// snoozing is the only step Auto takes, so a failure kept for it is the snooze's.
-    var autoSnoozeFailed: Bool {
-        guard run.armed, !run.failedReason.isEmpty,
-              case .inLine(_, let phase, _, let offer?, _) = reading?.provider.waitlist,
-              CP_HELD.contains(phase), run.failedState == phase, run.failedUntil == offer.untilMs else { return false }
-        return true
-    }
+public extension CpStoreSnapshot {
+    /// Auto's snooze of the hold this reading shows failed (`cpAutoSnoozeFailed`).
+    var autoSnoozeFailed: Bool { cpAutoSnoozeFailed(run: run, waitlist: reading?.provider.waitlist) }
+}
+
+/// Auto is on and its snooze of this very hold failed (`parkAutomaticFailure`): in a hold, snoozing
+/// is the only step Auto takes, so a failure kept for it is the snooze's. The ONE source of "Snooze
+/// now" first (`cpSnoozeNowFirst`), for the card and the Live Activity (F-99a) on the phone and the
+/// brain alike.
+public func cpAutoSnoozeFailed(run: CpRun, waitlist: CpWaitlist?) -> Bool {
+    guard run.armed, !run.failedReason.isEmpty,
+          case .inLine(_, let phase, _, let offer?, _) = waitlist,
+          CP_HELD.contains(phase), run.failedState == phase, run.failedUntil == offer.untilMs else { return false }
+    return true
 }
 
 /// After Auto's snooze failed, Snooze comes first and says to do it now (Android `cpBeaconView`):

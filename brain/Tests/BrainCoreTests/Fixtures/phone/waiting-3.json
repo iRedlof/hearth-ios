@@ -24,6 +24,7 @@
     ],
     "goToLabel" : "Go to level",
     "goToLabelIsStatus" : false,
+    "heroKind" : "count",
     "keys" : [
       {
         "command" : "leave",

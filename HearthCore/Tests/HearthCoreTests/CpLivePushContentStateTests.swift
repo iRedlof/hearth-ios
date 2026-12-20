@@ -22,4 +22,17 @@ import Testing
         // The keys' origin is the brain-mode origin the app's keys read.
         #expect(CpBrainKeyOrigin.decode(content.origin)?.scope == "scope-home")
     }
+
+    /// QA-73 (brain 0.3.40): the goldens with the unified card's fields decode, field for field.
+    @Test func brainGoldenCardFieldsDecode() throws {
+        let folder = Self.fixture.deletingLastPathComponent()
+        let charging = try JSONDecoder().decode(CpLiveContent.self,
+            from: Data(contentsOf: folder.appendingPathComponent("content-state-charging.json")))
+        #expect(charging.phase == .charging && charging.sessionKw == 6.6 && charging.sessionMinutes == 10)
+        #expect(charging.signInLapsed == true && charging.kwh == 2.5)
+        let inLine = try JSONDecoder().decode(CpLiveContent.self,
+            from: Data(contentsOf: folder.appendingPathComponent("content-state-in-line.json")))
+        #expect(inLine.phase == .inLine && inLine.line == .blocked)
+        #expect(inLine.floors == [CpFloor(level: "P2", free: 3, total: 12), CpFloor(level: "P3", free: 0, total: 14)])
+    }
 }

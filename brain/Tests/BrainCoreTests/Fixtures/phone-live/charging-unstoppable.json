@@ -1,0 +1,107 @@
+{
+  "live" : {
+    "autoOn" : false,
+    "canStop" : false,
+    "charger" : "MG-29",
+    "checkedAt" : 818442000,
+    "kwh" : 2.5,
+    "level" : "P3",
+    "origin" : "",
+    "phase" : "charging",
+    "sessionKw" : 6.6,
+    "sessionMinutes" : 10,
+    "site" : "Building 3",
+    "updatedAt" : 818442005,
+    "word" : "Charging"
+  },
+  "phone" : {
+    "display" : {
+      "account" : "person",
+      "accountName" : "person",
+      "actionLabel" : "Open",
+      "autoControl" : "disabled",
+      "autoOn" : false,
+      "bigAnswer" : "2.5",
+      "checkedAt" : "9:00 AM",
+      "floors" : [
+
+      ],
+      "freeDetail" : [
+
+      ],
+      "goToLabel" : "Go to level",
+      "goToLabelIsStatus" : false,
+      "heroKind" : "count",
+      "keys" : [
+        {
+          "command" : "open",
+          "label" : "Open app"
+        }
+      ],
+      "railHeadline" : "Charging",
+      "railNotes" : [
+        "Charging"
+      ],
+      "showOpen" : false,
+      "site" : "Building 3",
+      "stale" : false,
+      "stats" : [
+        {
+          "label" : "Time elapsed",
+          "value" : "10m 00s"
+        },
+        {
+          "label" : "Charger",
+          "value" : "MG-29 · P3"
+        }
+      ],
+      "sub" : "6.6 kW now",
+      "subIsDeadline" : false,
+      "tone" : "orange",
+      "unit" : "kWh added",
+      "working" : false
+    },
+    "observedAt" : "2026-12-08T09:00:00-08:00",
+    "state" : {
+      "account" : {
+        "needsReauth" : false,
+        "signedIn" : true,
+        "text" : "Signed in · Join & charging expire ~2h after sign-in"
+      },
+      "autoOn" : false,
+      "charging" : {
+        "canStop" : false,
+        "charger" : "MG - 29 P3",
+        "energyKwh" : 2.5,
+        "minutes" : 10,
+        "powerKw" : 6.6,
+        "sessionId" : 7
+      },
+      "floors" : [
+
+      ],
+      "location" : {
+        "address" : "",
+        "bounds" : {
+          "neLat" : 0,
+          "neLon" : 0,
+          "swLat" : 0,
+          "swLon" : 0
+        },
+        "city" : "",
+        "deviceIds" : [
+          16235001
+        ],
+        "label" : "",
+        "name" : "Building 3",
+        "state" : ""
+      },
+      "signedOut" : false,
+      "waitlist" : {
+        "kind" : "notQueued"
+      }
+    },
+    "updatedAt" : "2026-12-08T09:00:05-08:00",
+    "version" : 1
+  }
+}

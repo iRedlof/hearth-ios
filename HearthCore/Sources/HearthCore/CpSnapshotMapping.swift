@@ -135,6 +135,9 @@ public func cpSnapshot(_ state: CpState, email: String?, checkedAt: String, now:
         snapshot.goToLabelIsStatus = true
     }
     snapshot.setupSentence = cpSetupSentence(needsSignIn: needsSignIn, location: state.location)
+    // QA-73: the hero's kind and the one action, from the same answer as their words.
+    snapshot.heroKind = ans.hero.rawValue
+    snapshot.setPrimaryAction(ans.primary)
     return snapshot
 }
 
@@ -175,14 +178,24 @@ let CP_MOVE_STATES: Set<String> = ["PENDING_PLUG_OUT", "OVER_STAYED"]
 let CP_ASKING_STATES: Set<String> = ["CHARGING_FAULT", "DIB_PLUG_OUT"]
 
 func cpRailHeadline(_ status: String) -> String? {
+    // The holds and the done states come from their one tables (F-98b), so the words, the Live
+    // Activity's phase and its kinds can't drift apart.
+    if let hold = cpLiveHoldStatuses[status] {
+        switch hold {
+        case .held: return "On hold"
+        case .notCharging: return "Not charging"
+        case .unplugged: return "Unplugged"
+        }
+    }
+    if let done = cpLiveDoneStatuses[status] {
+        switch done {
+        case .complete: return "Complete"
+        case .overdue: return "Overdue"
+        }
+    }
     switch status {
     case "ACCEPT_PENDING": return "You're up"
-    case "PENDING_PLUG_IN", "DIB_PENDING_PLUG_IN": return "On hold"
     case "PASS": return "Snoozed"
-    case "CHARGING_FAULT": return "Not charging"
-    case "DIB_PLUG_OUT": return "Unplugged"
-    case "PENDING_PLUG_OUT": return "Complete"
-    case "OVER_STAYED": return "Overdue"
     default: return nil
     }
 }

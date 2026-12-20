@@ -26,6 +26,8 @@ extension AccountRuntime {
         }) else { return nil }
         let drawn = withPortSpeed(view.excludingOffer(effectiveExcluded(), autoOn: runRecord?.run.armed ?? false), at: now)
             .withZeroIncluded(sharedSiteView().zeroIncluded)
+            .withSignInLapsed(!session.isLive || signInLapsedSinceRead) // charging only (`withSignInLapsed`)
+            .withAutoSnoozeFailed(runRecord.map { cpAutoSnoozeFailed(run: $0.run, waitlist: view.state.waitlist) } ?? false)
         return drawn.stamped(liveRevision.stamp(drawn.liveContent, at: now))
     }
 

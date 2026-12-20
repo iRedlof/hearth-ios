@@ -87,10 +87,30 @@ extension AccountRuntime {
     /// with a new brain time, so the phone's own working step on it is replaced.
     func pushRunState(force: Bool = false) async {
         // Signed out for a moment (a session ChargePoint ended, being signed in again) is not the
-        // run's end: the activity keeps its last content until the next good reading.
-        guard let record = runRecord, session.isLive, let device = await runPushDevice(record) else { return }
+        // run's end: the activity keeps its last content until the next good reading. A live
+        // session is the one exception (F-98a): its content, from the last reading and marked
+        // `signInLapsed`, is pushed once (then only on a change), so the card says so.
+        guard let record = runRecord else { return }
+        // F-98b: the sign-in is lapsed as this push sees it: the warning stays until a good read, and
+        // the last good read's time is kept (run.json) so the cap counts from it after a restart too.
+        if !session.isLive, let lapsedView = phoneView(at: clock.now()), lapsedView.liveContent?.signInLapsed == true {
+            signInLapsedSinceRead = true
+            if record.lapseCheckedAt == nil, pushTrack.shown != nil { // a card shows: its lapse is timed
+                let since = lapsedView.observedAt
+                _ = await keepRecord(started: record.startedAt) { $0.with(lapseCheckedAt: since) }
+            }
+        }
+        // Restarted while lapsed: no reading to draw from, but the kept last good read still ends the card at the cap.
+        if !session.isLive, phoneView(at: clock.now()) == nil, let since = runRecord?.lapseCheckedAt {
+            await endLapsedAfterRestart(since: since)
+            return
+        }
+        let lapsed = phoneView(at: clock.now())?.signInLapsed == true
+        if !session.isLive, phoneView(at: clock.now())?.liveContent?.signInLapsed != true { return }
+        guard let device = await runPushDevice(record) else { return }
         await applyPushOutcomes()
-        await restoreLostActivity(record, on: device)
+        // Never brought back on old numbers (F-98b): a lost activity waits for a good reading.
+        if !lapsed { await restoreLostActivity(record, on: device) }
         let now = clock.now()
         // A new activity token (the phone replaced its activity, or the one started by push sent its
         // token) has been sent nothing yet: it gets the state now, not at the next change. Any
@@ -106,10 +126,14 @@ extension AccountRuntime {
         var action = cpLiveDecide(view.state, origin: origin, current: pushTrack.shown,
                                   canStart: true, offerAlert: pending != nil, checkedAt: view.observedAt,
                                   updatedAt: view.updatedAt, offerExcluded: view.offerExcluded,
-                                  portNote: view.display.portNote)
+                                  portNote: view.display.portNote, sessionKw: view.sessionKw,
+                                  signInLapsed: view.signInLapsed,
+                                  autoSnoozeFailed: view.autoSnoozeFailed, now: now)
         if newToken || force, action == .none,
            let content = cpLiveContent(view.state, origin: origin, checkedAt: view.observedAt, updatedAt: view.updatedAt,
-                                       offerExcluded: view.offerExcluded, portNote: view.display.portNote) {
+                                       offerExcluded: view.offerExcluded, portNote: view.display.portNote,
+                                       sessionKw: view.sessionKw, signInLapsed: view.signInLapsed,
+                                  autoSnoozeFailed: view.autoSnoozeFailed, now: now) {
             action = .update(content, alert: false)
         }
         // A new activity, and any push that carries an alert, get a new time: an alert equal to the
@@ -155,10 +179,18 @@ extension AccountRuntime {
             let numbersOnly = onlyNumbersDiffer(content)
             let urgent = alert || newToken || force || !(onlyCheckedDiffers(content) || numbersOnly)
             // The journal's word for a priority-5 update: the session's numbers, or the "Checked" time.
-            let why = urgent ? nil : numbersOnly && !onlyCheckedDiffers(content) ? "charging numbers changed" : "checked time"
+            let why = urgent ? nil : numbersOnly && !onlyCheckedDiffers(content)
+                ? (content.phase == .inLine ? "level counts changed" : "charging numbers changed") : "checked time"
             await send(.liveUpdate(content, alert: alert ? pending : nil, urgent: urgent), to: device, showing: content,
                        at: now, why: why)
         case .end(let final):
+            if view.signInLapsed, pushTrack.shown != nil {
+                // F-98b: 60 min lapsed with no good reading; the card goes now (F-68), never kept on old numbers.
+                await log.warning("The sign-in has been lapsed \(Int(CP_LIVE_LAPSE_CAP_SECONDS / 60)) min with no good "
+                    + "reading: the Live Activity ends")
+                // Ended: a restart has nothing left to end for this lapse.
+                _ = await keepRecord(started: record.startedAt) { $0.with(lapseCheckedAt: nil) }
+            }
             if let shown = pushTrack.shown {
                 if device.activityTokens.isEmpty {
                     await oweEnd(final ?? shown, complete: final != nil, record: record, device: device)
@@ -171,6 +203,24 @@ extension AccountRuntime {
         // An offer the activity could not carry is never lost: it is the alert push.
         if let pending, !carried { await tell(.alert(pending, timeSensitive: true), device.deviceId) }
         await keepLiveStamp(record, at: now)
+    }
+
+    /// F-98b after a restart: the sign-in has stayed lapsed, with no good reading since `since` (the
+    /// last good read, kept in run.json), and the brain has no reading to draw: at the cap the run's
+    /// activity is ended (F-68: at once), once, and the kept time is cleared, so a second restart
+    /// never sends another end (to a newer activity).
+    private func endLapsedAfterRestart(since: Date) async {
+        let now = clock.now()
+        guard now.timeIntervalSince(since) >= CP_LIVE_LAPSE_CAP_SECONDS, !pushTrack.endSent,
+              let record = runRecord, record.livePushed, let device = await runPushDevice(record),
+              !device.activityTokens.isEmpty else { return }
+        var content = CpLiveContent(phase: .charging, word: "Charging", site: settings.location?.title ?? "ChargePoint",
+                                    autoOn: false, checkedAt: since)
+        content.signInLapsed = true
+        await log.warning("The sign-in has been lapsed \(Int(CP_LIVE_LAPSE_CAP_SECONDS / 60)) min with no good "
+            + "reading: the Live Activity ends")
+        await sendEnd(content, complete: false, to: device.deviceId)
+        _ = await keepRecord(started: record.startedAt) { $0.with(lapseCheckedAt: nil) }
     }
 
     /// The Live Activity's time, kept in run.json when it runs ahead of the clock (a bump, or two
@@ -222,7 +272,8 @@ extension AccountRuntime {
         guard !device.activityTokens.isEmpty || pushTrack.pushedActivity || record.livePushed else { return }
         let latest = phoneView(at: clock.now()).flatMap {
             cpLiveContent($0.state, checkedAt: $0.observedAt, updatedAt: $0.updatedAt, offerExcluded: $0.offerExcluded,
-                          portNote: $0.display.portNote)
+                          portNote: $0.display.portNote, sessionKw: $0.sessionKw, signInLapsed: $0.signInLapsed,
+                          autoSnoozeFailed: $0.autoSnoozeFailed)
         }
         let final = [latest, pushTrack.shown].compactMap { $0 }.first { $0.phase == .done }
         guard let content = final ?? pushTrack.shown ?? latest else { return }
@@ -445,14 +496,32 @@ extension AccountRuntime {
         return onlyCheckedDiffers(content) && recent
     }
 
-    /// Charging before and now, and only the session's numbers (kWh, the session's speed line, not its slowdown) and
-    /// the "Checked" time differ from what was pushed.
+    /// Only numbers and the "Checked" time differ from what was pushed: charging before and now,
+    /// the session's numbers (kWh, its power and length (QA-73), its speed line, not its slowdown);
+    /// or in line before and now, the levels' plug counts (QA-73). A quiet update either way.
     private func onlyNumbersDiffer(_ content: CpLiveContent) -> Bool {
-        guard var shown = pushTrack.shown, shown.phase == .charging, content.phase == .charging else { return false }
+        Self.onlyNumbersDiffer(shown: pushTrack.shown, content)
+    }
+
+    /// `onlyNumbersDiffer`'s rule, from what was pushed (`shown`) to `content`.
+    static func onlyNumbersDiffer(shown pushed: CpLiveContent?, _ content: CpLiveContent) -> Bool {
+        guard var shown = pushed, shown.phase == content.phase else { return false }
         shown.checkedAt = content.checkedAt
-        shown.kwh = content.kwh
-        // A slowdown turning on or off is no mere number: it stays urgent.
-        if shown.portNote?.slowed == content.portNote?.slowed { shown.portNote = content.portNote }
+        switch content.phase {
+        case .charging:
+            shown.kwh = content.kwh
+            shown.sessionKw = content.sessionKw
+            shown.sessionMinutes = content.sessionMinutes
+            // `canStop` is NOT a number: Stop ↔ Open app is a key change, sent at once (F-99a).
+            // A slowdown turning on or off is no mere number: it stays urgent.
+            if shown.portNote?.slowed == content.portNote?.slowed { shown.portNote = content.portNote }
+        case .inLine:
+            // The same levels, their counts moved (a level appearing or going is a visible change).
+            guard shown.floors?.map(\.level) == content.floors?.map(\.level) else { return false }
+            shown.floors = content.floors
+        default:
+            return false
+        }
         return shown.showsSame(as: content)
     }
 

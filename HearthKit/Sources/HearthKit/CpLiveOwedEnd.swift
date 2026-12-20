@@ -7,7 +7,8 @@ import Foundation
 // card (nor waits out its grace).
 
 /// Whether a state has a live run: in line (an offer, a hold and a snooze too) or charging. Done
-/// ("PENDING_PLUG_OUT", "OVER_STAYED"), not queued or signed out is not.
+/// ("PENDING_PLUG_OUT", "OVER_STAYED") or not queued is not; signed out, a live session still is
+/// (F-98a). For an owed end a lapsed sign-in is neither (`CpLiveEndVerdict.signInLapsed`).
 public func cpLiveStateIsLive(_ state: CpState) -> Bool {
     guard let content = cpLiveContent(state) else { return false }
     return content.phase != .done
@@ -25,13 +26,27 @@ public enum CpLiveEndVerdict: String, Equatable, Sendable {
     /// The card's brain content can't be ordered against the read (no state or reading time on
     /// one side, an older brain): it is kept, and said once in the log.
     case timeUnknown
+    /// The sign-in lapsed with no good reading since (F-98b): what is live is unknown, neither live
+    /// nor ended, so nothing ends; the sign-in, or the next good reading, decides.
+    case signInLapsed
 }
 
 /// The card's time against the state's: Hearth Brain's state time when both have one, else the
 /// readings' (the phone's own ChargePoint). Signed out ends through its own path whenever nothing
 /// shows the card is newer.
 public func cpLiveEndVerdict(state: CpState, stateUpdatedAt: Date?, stateCheckedAt: Date?,
-                             shown: CpLiveContent, startedHereAt: Date?) -> CpLiveEndVerdict {
+                             shown: CpLiveContent, startedHereAt: Date?,
+                             signInLapsed: Bool = false, now: Date? = nil) -> CpLiveEndVerdict {
+    // Lapsed while charging (F-98b): the read shows a lapsed session (signed out, or signed in again
+    // with no good read since). A good read after it decides (the card's own mark does not); a
+    // sign-out with nothing charging ends as before. Past the 60 min cap the end is OWED, on every
+    // path (foreground, wake, tokenless), whatever else is unknown.
+    if cpLiveContent(state, checkedAt: stateCheckedAt, signInLapsed: signInLapsed)?.signInLapsed == true {
+        if let now, cpLiveContent(state, checkedAt: stateCheckedAt, signInLapsed: signInLapsed, now: now) == nil {
+            return .owed
+        }
+        return .signInLapsed
+    }
     guard !cpLiveStateIsLive(state) else { return .stateLive }
     let stateAt: Date?
     if let read = stateUpdatedAt, let seen = shown.updatedAt {
@@ -51,19 +66,22 @@ public func cpLiveEndVerdict(state: CpState, stateUpdatedAt: Date?, stateChecked
 
 /// `action` with F-69 applied: an end that isn't owed (`cpLiveEndVerdict`) is nothing.
 public func cpLiveOwedEnd(_ action: CpLiveAction, state: CpState, stateUpdatedAt: Date?, stateCheckedAt: Date?,
-                          shown: CpLiveContent?, startedHereAt: Date?) -> CpLiveAction {
+                          shown: CpLiveContent?, startedHereAt: Date?, signInLapsed: Bool = false,
+                          now: Date? = nil) -> CpLiveAction {
     guard case .end = action, let shown else { return action }
     return cpLiveEndVerdict(state: state, stateUpdatedAt: stateUpdatedAt, stateCheckedAt: stateCheckedAt,
-                            shown: shown, startedHereAt: startedHereAt) == .owed ? action : .none
+                            shown: shown, startedHereAt: startedHereAt, signInLapsed: signInLapsed,
+                            now: now) == .owed ? action : .none
 }
 
 /// #204's tokenless card at the foreground: its replacement, or nil when the read would end it
 /// but that end isn't owed (it is then left as it is). A done card it shows still ends.
 public func cpLiveTokenlessReplacement(_ action: CpLiveAction, state: CpState, stateUpdatedAt: Date?,
-                                       stateCheckedAt: Date?, shown: CpLiveContent) -> CpLiveAdoption.Replacement? {
+                                       stateCheckedAt: Date?, shown: CpLiveContent, signInLapsed: Bool = false,
+                                       now: Date? = nil) -> CpLiveAdoption.Replacement? {
     if case .end = action,
        cpLiveOwedEnd(action, state: state, stateUpdatedAt: stateUpdatedAt, stateCheckedAt: stateCheckedAt,
-                     shown: shown, startedHereAt: nil) == .none {
+                     shown: shown, startedHereAt: nil, signInLapsed: signInLapsed, now: now) == .none {
         return nil
     }
     return CpLiveAdoption.replacement(for: action, shown: shown)
@@ -136,18 +154,22 @@ public struct CpLiveWakeEndPlan: Equatable, Sendable {
 /// card is never ended by a wake (F-72).
 public func cpLiveWakeEnds(_ cards: [CpLiveCard], state: CpState, accountName: String?, origin: String,
                            checkedAt: Date?, updatedAt: Date?, offerExcluded: Bool = false,
-                           portNote: CpPortNote? = nil) -> CpLiveWakeEndPlan {
+                           portNote: CpPortNote? = nil, sessionKw: Double? = nil,
+                           signInLapsed: Bool = false, autoSnoozeFailed: Bool = false,
+                           now: Date? = nil) -> CpLiveWakeEndPlan {
     var plan = CpLiveWakeEndPlan()
     for card in cards where card.accountName == accountName {
         let decided = cpLiveDecide(state, origin: origin, current: card.content, canStart: false, offerAlert: false,
                                    checkedAt: checkedAt, updatedAt: updatedAt, offerExcluded: offerExcluded,
-                                   portNote: portNote)
+                                   portNote: portNote, sessionKw: sessionKw, signInLapsed: signInLapsed,
+                                   autoSnoozeFailed: autoSnoozeFailed, now: now)
         guard case .end(let final) = decided else { continue }
         switch cpLiveEndVerdict(state: state, stateUpdatedAt: updatedAt, stateCheckedAt: checkedAt,
-                                shown: card.content, startedHereAt: card.startedHereAt) {
+                                shown: card.content, startedHereAt: card.startedHereAt, signInLapsed: signInLapsed,
+                                now: now) {
         case .owed: plan.ends.append(CpLiveWakeEnd(id: card.id, final: final))
         case .timeUnknown: plan.timeUnknown.append(card.id)
-        case .stateLive, .cardNewer, .startedAfter: break
+        case .stateLive, .cardNewer, .startedAfter, .signInLapsed: break
         }
     }
     return plan

@@ -22,6 +22,37 @@ public struct CpPortNote: Sendable, Hashable, Codable {
 public let cpZeroIncludedLine = "Every charger is excluded"
 public let cpExcludedChargersActionLabel = "Excluded chargers"
 
+/// The card's one action when it has no key row (QA-73, F-97, brain 0.3.40): what its primary key
+/// does, so a phone routes it by kind, never by its words. The ONE table of each kind's words
+/// (`label`): `cpAnswer` names the kind and takes its label from here, so the two can't disagree.
+public enum CpPrimaryAction: String, Codable, Sendable, CaseIterable {
+    case join, signIn, location, open, excludedChargers, brainPage, openHearth
+
+    /// The key's words for this action.
+    public var label: String {
+        switch self {
+        case .join: "Join"
+        case .signIn: "Sign in"
+        case .location: "Choose location"
+        case .open: "Open"
+        case .excludedChargers: cpExcludedChargersActionLabel
+        case .brainPage: "Open Hearth Brain"
+        case .openHearth: "Open Hearth"
+        }
+    }
+}
+
+/// What the card's hero is (QA-73, F-97, brain 0.3.40), so a phone sizes it by kind, never by
+/// looking for letters in it.
+public enum CpHeroKind: String, Codable, Sendable, CaseIterable {
+    /// A plug count, a place ("#3"), an energy ("7.4"), or the dash of one not read yet.
+    case count
+    /// A clock time ("8:00 AM", when the waitlist opens).
+    case time
+    /// Words ("Sign in", "You're up", "Done charging").
+    case words
+}
+
 /// The body's label over an offered level.
 public let cpGoToLabel = "Go to level"
 
@@ -84,6 +115,13 @@ public struct CpSnapshot: Sendable, Equatable, Codable {
     /// Every charger at the saved site is excluded (brain 0.3.9): no Join key; `actionLabel` is
     /// `cpExcludedChargersActionLabel` and `statusLine` `cpZeroIncludedLine`. nil: not so.
     public var zeroIncluded: Bool? = nil
+    /// The card's one action when it has no key row (QA-73, brain 0.3.40): `CpPrimaryAction`'s raw
+    /// value. Absent (not null) whenever there are keys, and from a brain before it. Read it through
+    /// `primary`.
+    public var primaryAction: String? = nil
+    /// What the hero is (QA-73, brain 0.3.40): `CpHeroKind`'s raw value, always set by `cpSnapshot`.
+    /// Absent from a brain before it. Read it through `answerKind`.
+    public var heroKind: String? = nil
 
     public init(site: String, account: String, bigAnswer: String, unit: String, sub: String,
                 plugsFree: String?, autoOn: Bool, actionLabel: String, keys: [CpKey] = [],
@@ -123,6 +161,17 @@ public struct CpSnapshot: Sendable, Equatable, Codable {
 }
 
 public extension CpSnapshot {
+    /// Sets the card's one action (QA-73): present only while the card has no key row. Called
+    /// wherever the action or the keys are decided (`cpSnapshot`, `withZeroIncluded`).
+    mutating func setPrimaryAction(_ action: CpPrimaryAction) {
+        primaryAction = keys.isEmpty ? action.rawValue : nil
+    }
+
+    /// `primaryAction` as this build knows it; nil when absent or not a kind it knows.
+    var primary: CpPrimaryAction? { primaryAction.flatMap(CpPrimaryAction.init(rawValue:)) }
+    /// `heroKind` as this build knows it; nil when absent or not a kind it knows.
+    var answerKind: CpHeroKind? { heroKind.flatMap(CpHeroKind.init(rawValue:)) }
+
     /// The card asks for a sign-in: its answer ("Sign in") sits in the middle of the rail, as on
     /// Android, instead of above the details a count would have.
     var centresAnswer: Bool { actionLabel == "Sign in" }

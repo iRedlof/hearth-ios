@@ -17,6 +17,7 @@
     "goTo" : "MG1 P2",
     "goToLabel" : "Go to level",
     "goToLabelIsStatus" : false,
+    "heroKind" : "words",
     "keys" : [
       {
         "command" : "still",

@@ -195,6 +195,12 @@ public struct BrainPhoneView: Sendable, Equatable {
     /// Charging, and ChargePoint gives no numbers even after the session's one refresh, or while
     /// it cannot be made (QA-45, 0.3.29): the card's and the Live Activity's line says so.
     public private(set) var chargingNumbersUnavailable = false
+    /// The sign-in lapsed and no good reading has come since (F-98a/b): a charging Live Activity
+    /// says so (`CpLiveContent.signInLapsed`), and the phone builds its own update with it.
+    public private(set) var signInLapsed = false
+    /// Auto's snooze of the hold shown failed (F-99a, `cpAutoSnoozeFailed`): the card puts "Snooze
+    /// now" first (`cpSnoozeNowFirst`), as the phone's own card does, and the Live Activity says so.
+    public private(set) var autoSnoozeFailed = false
 
     init(state: CpState, display: CpSnapshot, observedAt: Date, updatedAt: Date? = nil) {
         self.state = state; self.display = display; self.observedAt = observedAt; self.updatedAt = updatedAt
@@ -202,8 +208,30 @@ public struct BrainPhoneView: Sendable, Equatable {
 
     /// The Live Activity content of this view, without the keys' origin or a time (what `LiveRevision` orders).
     var liveContent: CpLiveContent? {
-        cpLiveContent(state, checkedAt: observedAt, offerExcluded: offerExcluded, portNote: display.portNote)
+        cpLiveContent(state, checkedAt: observedAt, offerExcluded: offerExcluded, portNote: display.portNote,
+                      sessionKw: sessionKw, signInLapsed: signInLapsed, autoSnoozeFailed: autoSnoozeFailed)
     }
+
+    /// This view with Auto's failed snooze known (F-99a): the one key rule, the one input.
+    func withAutoSnoozeFailed(_ failed: Bool) -> BrainPhoneView {
+        guard failed else { return self }
+        var copy = self
+        copy.autoSnoozeFailed = true
+        copy.display.keys = cpSnoozeNowFirst(copy.display.keys)
+        return copy
+    }
+
+    /// This view with the sign-in's lapse known (F-98b). It applies ONLY while charging (F-98a):
+    /// signed out in line, nothing is live and an owed end is paid as before.
+    func withSignInLapsed(_ lapsed: Bool) -> BrainPhoneView {
+        var copy = self
+        copy.signInLapsed = lapsed && copy.liveContent?.phase == .charging
+        return copy
+    }
+
+    /// The session's power the brain read itself (0.3.9, `chargingPower`): the Live Activity's
+    /// `sessionKw` when ChargePoint's own reading has none (QA-73).
+    var sessionKw: Double? { chargingPower?.kw }
 
     /// This view when its offer is at one of `excluded` and Auto is on (`autoOn`): Auto lets it
     /// lapse, so the card invites no Accept and says "Excluded charger · letting it lapse"; the
@@ -254,6 +282,7 @@ public struct BrainPhoneView: Sendable, Equatable {
         copy.display.actionLabel = cpExcludedChargersActionLabel
         copy.display.statusLine = cpZeroIncludedLine
         copy.display.keys.removeAll { $0.command == "join" }
+        copy.display.setPrimaryAction(.excludedChargers) // QA-73: the one action, by kind
         if copy.display.autoControl == .join { copy.display.autoControl = .disabled }
         return copy
     }

@@ -18,11 +18,28 @@ public struct CpBrainPhoneView: Codable, Sendable, Equatable {
     /// left out for an ordinary offer). The brain's card already has no Accept; the phone's own Live
     /// Activity update must be built with it too. nil from an older brain.
     public let offerExcluded: Bool?
+    /// The live session's power as the brain read it (brain 0.3.9 `phone.charging`; QA-73 reads its
+    /// `kw`): the Live Activity's `sessionKw` when ChargePoint's own reading has none, so the
+    /// phone's own update equals the brain's push. nil when not charging, or from an older brain.
+    public let charging: Charging?
+    /// The sign-in lapsed and no good reading since (brain 0.3.40, F-98b: `phone.signInLapsed`): the
+    /// phone's own Live Activity update of a charging state carries the warning, as the brain's does.
+    public let signInLapsed: Bool?
+    /// Auto's snooze of the hold failed (brain 0.3.40, F-99a: `phone.autoSnoozeFailed`).
+    public let autoSnoozeFailed: Bool?
+
+    /// `phone.charging`, the part the phone reads.
+    public struct Charging: Codable, Sendable, Equatable {
+        public let kw: Double?
+        public init(kw: Double?) { self.kw = kw }
+    }
 
     public init(state: CpState, display: CpSnapshot, observedAt: Date?, updatedAt: Date? = nil,
-                version: Int = Self.supportedVersion, offerExcluded: Bool? = nil) {
+                version: Int = Self.supportedVersion, offerExcluded: Bool? = nil, charging: Charging? = nil,
+                signInLapsed: Bool? = nil, autoSnoozeFailed: Bool? = nil) {
         self.version = version; self.state = state; self.display = display; self.observedAt = observedAt
         self.updatedAt = updatedAt; self.offerExcluded = offerExcluded
+        self.charging = charging; self.signInLapsed = signInLapsed; self.autoSnoozeFailed = autoSnoozeFailed
     }
 }
 
@@ -245,6 +262,13 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
     public let readingAfter: String?
     /// The snapshot's `corrected` (brain 0.3.12): a confirmed request its re-read did not bear out.
     public let corrected: CpBrainCorrection?
+    /// The brain's own read of the live session's power (`CpBrainPhoneView.charging.kw`): the Live
+    /// Activity's `sessionKw` when ChargePoint's reading has none (QA-73, F-98b). nil otherwise.
+    public let sessionKw: Double?
+    /// The sign-in lapsed and no good reading since (`CpBrainPhoneView.signInLapsed`, F-98b).
+    public let signInLapsed: Bool?
+    /// Auto's snooze of the hold failed (`CpBrainPhoneView.autoSnoozeFailed`, F-99a).
+    public let autoSnoozeFailed: Bool?
 
     /// The brain time the phone's own Live Activity update of this answer carries (its order, and
     /// ActivityKit's `timestamp`): the brain's time for the state (0.3.2), else, from an older
@@ -257,8 +281,12 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
                 requestedAt: Date, receivedAt: Date, failedAt: Date? = nil, target: HaBrainTarget? = nil,
                 plugsCheckedAt: Date? = nil, canStop: Bool? = nil, stopTarget: HaBrainStopTarget? = nil,
                 acceptMode: CpAcceptMode? = nil, liveUpdatedAt: Date? = nil, excludedChargers: [Int64]? = nil,
-                offerExcluded: Bool? = nil, readingAfter: String? = nil, corrected: CpBrainCorrection? = nil) {
+                offerExcluded: Bool? = nil, readingAfter: String? = nil, corrected: CpBrainCorrection? = nil,
+                sessionKw: Double? = nil, signInLapsed: Bool? = nil, autoSnoozeFailed: Bool? = nil) {
         version = Self.currentVersion
+        self.sessionKw = sessionKw
+        self.signInLapsed = signInLapsed
+        self.autoSnoozeFailed = autoSnoozeFailed
         self.readingAfter = readingAfter
         self.corrected = corrected
         self.scope = scope; self.brainNow = brainNow; self.state = state; self.display = display
@@ -275,7 +303,8 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
                           requestedAt: requestedAt, receivedAt: receivedAt, failedAt: failedAt, target: target,
                           plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
                           acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt, excludedChargers: ids,
-                          offerExcluded: offerExcluded)
+                          offerExcluded: offerExcluded, sessionKw: sessionKw, signInLapsed: signInLapsed,
+                          autoSnoozeFailed: autoSnoozeFailed)
     }
 
     func failed(at date: Date) -> CpBrainViewRecord {
@@ -283,7 +312,8 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
                           requestedAt: requestedAt, receivedAt: receivedAt, failedAt: date, target: target,
                           plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
                           acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt, excludedChargers: excludedChargers,
-                          offerExcluded: offerExcluded)
+                          offerExcluded: offerExcluded, sessionKw: sessionKw, signInLapsed: signInLapsed,
+                          autoSnoozeFailed: autoSnoozeFailed)
     }
 
     /// When the widget should next ask: just past the view's deadline when one is coming, the
@@ -384,5 +414,19 @@ public struct CpBrainViewStore: Sendable {
               record.brainNow.timeIntervalSinceReferenceDate.isFinite,
               record.receivedAt.timeIntervalSinceReferenceDate.isFinite else { return nil }
         return record
+    }
+}
+
+public extension CpBrainViewRecord {
+    /// The Live Activity content the phone builds from this answer (the controller's `CpLiveRead`):
+    /// every input the brain's push of the same state uses (F-98b), so the two are equal: the
+    /// reading's time, the brain's state time, the excluded offer, the port line, the brain's own
+    /// session power and the lapse. nil without a state.
+    func liveContent(origin: String, now: Date? = nil) -> CpLiveContent? {
+        guard let state else { return nil }
+        return cpLiveContent(state, origin: origin, checkedAt: observedAt ?? brainNow, updatedAt: liveStateTime,
+                             offerExcluded: offerExcluded == true, portNote: display.portNote,
+                             sessionKw: sessionKw, signInLapsed: signInLapsed == true,
+                             autoSnoozeFailed: autoSnoozeFailed == true, now: now)
     }
 }
