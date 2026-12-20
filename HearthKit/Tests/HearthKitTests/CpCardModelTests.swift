@@ -48,6 +48,14 @@ struct CpCardModelTests {
         #expect(Self.live(Self.state("ACCEPT_PENDING", charger: "HBR7-14")).body.kind == .hero("HBR7-14", detail: nil))
     }
 
+    @Test("QA-111: not charging and unplugged ask for an answer on Plug in until the deadline, then the hourglass",
+          arguments: ["CHARGING_FAULT", "DIB_PLUG_OUT"])
+    func heldNeedsAnswerThenExpires(status: String) {
+        #expect(Self.live(Self.state(status)).tracker == CpTrackerState(current: .plugIn, marker: .attention))
+        #expect(Self.live(Self.state(status, until: -30)).tracker == CpTrackerState(current: .plugIn, marker: .expired))
+        #expect(Self.live(Self.state(status, until: -30)).tracker?.spoken == "Step 3 of 5, Plug in, time ran out")
+    }
+
     @Test("The tracker: snoozed sits on In line with a clock (F-92a); overdue is Done, marked")
     func tracker() {
         #expect(Self.live(Self.state("WAITING")).tracker == CpTrackerState(current: .inLine, marker: nil))
