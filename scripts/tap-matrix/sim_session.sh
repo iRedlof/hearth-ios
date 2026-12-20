@@ -50,8 +50,12 @@ stub)
   nohup python3 -I "$here/stub_server.py" --port "$port" --cert "$certs/server.pem" --key "$certs/server.key" \
     --data "$data" --log "$evidence/stub-log.jsonl" --stage B-idle > "$work/stub.out" 2>&1 < /dev/null &
   echo $! > "$work/stub.pid"
-  sleep 1.5
-  curl -s --cacert "$certs/ca.pem" "https://127.0.0.1:$port/_stub/health" >/dev/null || { log "stub didn't start"; cat "$work/stub.out"; exit 1; }
+  for i in $(seq 1 20); do
+    curl -s --cacert "$certs/ca.pem" "https://127.0.0.1:$port/_stub/health" >/dev/null && break
+    kill -0 "$(cat "$work/stub.pid")" 2>/dev/null || { log "stub exited"; cat "$work/stub.out"; exit 1; }
+    sleep 0.5
+  done
+  curl -s --cacert "$certs/ca.pem" "https://127.0.0.1:$port/_stub/health" >/dev/null || { log "stub didn't start in 10 s"; cat "$work/stub.out"; exit 1; }
   echo "https://127.0.0.1:$port" > "$work/stub.url"
   ;;
 method)
