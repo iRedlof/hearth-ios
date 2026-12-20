@@ -131,6 +131,7 @@ final class TapMatrix {
         XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.2)
         for page in 0..<5 {
             if let f = find() { return f }
+            if springboard.descendants(matching: .any)["App Library"].exists { break }   // past the last page
             if page < 4 { springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.9) }
         }
         XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.2)
@@ -364,11 +365,11 @@ final class TapMatrix {
     /// The current group's marker (the card's site, a widget's marker text); nil off the Home Screen.
     var currentMarker: String?
 
-    /// The card is on screen: its marker exists and is hittable (nothing covers it).
+    /// The card is on screen: SpringBoard is in front (only then is the Home Screen in its tree) and
+    /// the current page holds the widget with the group's marker (review item 1).
     func cardShowing() -> Bool {
         guard let marker = currentMarker else { return true }
-        let el = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", marker)).firstMatch
-        return el.exists && el.isHittable
+        return widgetFrame(containing: marker, prefix: false) != nil
     }
 
     /// Whether EVERY one of `labels` is drawn.
@@ -647,6 +648,7 @@ final class TapMatrix {
         for page in 0..<(swipe ? 6 : 1) {
             if let f = widgetFrame(containing: marker, prefix: false, family: widgetFamily) { return f }
             guard swipe else { return nil }
+            if springboard.descendants(matching: .any)["App Library"].exists { break }
             if page < 5 { springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.8) }
         }
         for _ in 0..<6 { springboard.swipeRight(); Thread.sleep(forTimeInterval: 0.4) }
@@ -765,58 +767,42 @@ final class TapMatrix {
         return out
     }
 
-    /// The Home Screen widget holding a text that starts with (or contains) `marker`. The text is
-    /// found by query (its frame is screen-true: the fix lane's CpWidgetTapsTests relies on it); the
-    /// widget is the Home Screen slot it sits in (queries can't reach the hosted widget's container,
-    /// and SpringBoard's snapshot drops hosted content while it redraws). Slots: iPhone 17 Pro,
-    /// measured 2026-12-20 (medium 349.67 x 164.33 at x 26.17, rows every 200.67 pt from y 90);
-    /// TAPMATRIX_SLOT_* override them.
+    /// The Home Screen widget on the CURRENT page whose subtree holds a text starting with (or
+    /// containing) `marker`, in screen points. From SpringBoard's snapshot (`nodes()`): an icon's own
+    /// frame is screen-true on the current page (other pages read off-screen), its hosted content is
+    /// in the icon's local space. Only SpringBoard in front has the Home Screen in its tree, so a nil
+    /// here also means some app is in front.
     func widgetFrame(containing marker: String, prefix: Bool = true, family: String = "medium") -> CGRect? {
-        let predicate = prefix ? NSPredicate(format: "label BEGINSWITH %@", marker)
-                               : NSPredicate(format: "label CONTAINS[c] %@", marker)
-        let text = springboard.descendants(matching: .any).matching(predicate).firstMatch
-        guard text.exists else { return nil }
-        let t = text.frame
-        guard t.width > 0, springboard.frame.contains(CGPoint(x: t.midX, y: t.midY)) else { return nil }
-        return Self.slot(around: t, family: family)
-    }
-
-    static func slot(around t: CGRect, family: String) -> CGRect {
-        let env = ProcessInfo.processInfo.environment
-        func v(_ k: String, _ d: CGFloat) -> CGFloat { CGFloat(Double(env["TAPMATRIX_SLOT_\(k)"] ?? "") ?? Double(d)) }
-        let x0 = v("X", 26.17), top = v("TOP", 90), pitch = v("PITCH", 200.67), mediumW = v("MEDIUM_W", 349.67),
-            smallW = v("SMALL_W", 164.33), h = v("H", 164.33), largeH = v("LARGE_H", 365)
-        let row = max(0, floor((t.midY - top) / pitch))
-        let y = top + row * pitch
-        switch family {
-        case "small":
-            let x = t.midX < x0 + smallW + 10 ? x0 : x0 + mediumW - smallW
-            return CGRect(x: x, y: y, width: smallW, height: h)
-        case "large":
-            return CGRect(x: x0, y: y, width: mediumW, height: largeH)
-        default:
-            return CGRect(x: x0, y: y, width: mediumW, height: h)
+        let screen = springboard.frame.insetBy(dx: -2, dy: -2)
+        let all = nodes()
+        let hit = all.first { n in
+            guard let w = n.widget, screen.contains(CGPoint(x: w.midX, y: w.midY)) else { return false }
+            return prefix ? n.label.hasPrefix(marker) : n.label.localizedCaseInsensitiveContains(marker)
         }
+        guard let card = hit?.widget else { return nil }
+        lastNodes = all
+        return card
     }
 
-    /// Every labelled button and text inside `frame`, in screen points, by query: `count`, then each
-    /// element checked with `exists` before it is read (a redrawing Home Screen must not stop the test).
+    private var lastNodes: [Node] = []
+
+    /// Every labelled button and text inside `frame` (a widget card, the island), in screen points,
+    /// from one snapshot. Inside a widget: the nodes of that widget only.
     func labels(in frame: CGRect) -> [Item] {
         guard frame.width > 0 else { return [] }
-        var out: [Item] = []
-        for (query, isButton) in [(springboard.buttons, true), (springboard.staticTexts, false)] {
-            let n = query.count
-            for i in 0..<min(n, 120) {
-                let el = query.element(boundBy: i)
-                guard el.exists else { continue }
-                let f = el.frame
-                guard f.width > 0, frame.insetBy(dx: -2, dy: -2).contains(CGPoint(x: f.midX, y: f.midY)) else { continue }
-                let label = el.label
-                guard !label.isEmpty else { continue }
-                out.append(Item(label: label, isButton: isButton, frame: f))
+        return nodes().compactMap { n in
+            guard !n.label.isEmpty else { return nil }
+            if let w = n.widget {
+                guard abs(w.minX - frame.minX) < 3, abs(w.minY - frame.minY) < 3 else { return nil }
+            } else {
+                guard frame.insetBy(dx: -2, dy: -2).contains(CGPoint(x: n.frame.midX, y: n.frame.midY)) else { return nil }
+            }
+            switch n.type {
+            case .button: return Item(label: n.label, isButton: true, frame: n.frame)
+            case .staticText, .image: return Item(label: n.label, isButton: false, frame: n.frame)
+            default: return nil
             }
         }
-        return out
     }
 
     /// A drawn control or text. Tapped through XCUIElement (XCTest computes the real hit point: a
