@@ -32,9 +32,10 @@ public enum CpTrackerMilestone: Int, CaseIterable, Sendable {
 public enum CpTrackerMarker: String, Sendable {
     /// Snoozed: back in line until the snooze ends (F-92a).
     case snoozed
-    /// The offer's, hold's or snooze's time ran out.
+    /// The offer's, hold's or snooze's time ran out; also the not-charging and unplugged prompts
+    /// once their deadline has passed (QA-111).
     case expired
-    /// Not charging, or unplugged: it needs an answer.
+    /// Not charging, or unplugged: it needs an answer, until its deadline (then `expired`).
     case attention
     /// Past the move-by (OVER_STAYED).
     case overdue
@@ -90,7 +91,11 @@ public func cpTracker(phase: CpLivePhase, hold: CpLiveHoldKind?, line: CpLiveLin
     // F-92a: ChargePoint puts you back in line until the snooze ends.
     case .snoozed: return CpTrackerState(current: .inLine, marker: elapsed ? .expired : .snoozed)
     case .held:
-        if hold == .notCharging || hold == .unplugged { return CpTrackerState(current: .plugIn, marker: .attention) }
+        // QA-111: not charging or unplugged asks for an answer until the deadline, then the
+        // hourglass, as the offer, the hold and the snooze do (Android does the same).
+        if hold == .notCharging || hold == .unplugged {
+            return CpTrackerState(current: .plugIn, marker: elapsed ? .expired : .attention)
+        }
         return CpTrackerState(current: .plugIn, marker: elapsed ? .expired : nil)
     case .charging: return CpTrackerState(current: .charging, marker: signInLapsed ? .warning : nil)
     case .done: return CpTrackerState(current: .done, marker: overdue ? .overdue : nil)
