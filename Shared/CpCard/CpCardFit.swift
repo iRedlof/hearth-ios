@@ -110,7 +110,8 @@ struct CpCardFit {
         // still reads it). Never "…".
         func siteFit(stamp: Bool) -> CpFittedLine {
             let room = width - refresh - (stamp ? Self.stampWidth(card, stampMeasurer) + PanelMetrics.headerSpacing : 0)
-            return cpFitLine(card.site, rule: CpLineRule(scales: [1, 0.9, 0.8], wrapLines: 2, cuts: false, mustShow: true),
+            return cpFitLine(card.site, rule: CpLineRule(scales: [1, 0.9, 0.8], wrapLines: 2, wrapScale: 0.8, cuts: false,
+                                                         mustShow: true),
                              wrap: CpLineMeasure(width: room, measurer: measurer).wrap(.cardHeading, weight: .semibold))
                 ?? CpFittedLine(lines: [card.site], scale: 0.8)
         }
