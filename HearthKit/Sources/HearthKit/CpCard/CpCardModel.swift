@@ -334,7 +334,7 @@ func cpCardBase(_ c: CpLiveContent, surface: CpCardSurface, account: String?, el
     // it from the status code through HearthCore's one table); absent (an older brain's push), no
     // kind is claimed: no overdue marker, and past its move-by the F-86b rail all the same.
     let overdue = c.done == .overdue
-    let pastMoveBy = c.phase == .done && (overdue || (c.deadline.map { $0 <= now } ?? false))
+    let pastMoveBy = cpCardPastMoveBy(c, now: now)
     let asking = c.hold == .notCharging || c.hold == .unplugged
     var rail = CpCardRail(word: c.word, autoOn: c.autoOn, hero: .none, strong: [], note: c.noteLine, account: account,
                           place: c.phase == .inLine ? c.place : nil,
@@ -398,6 +398,12 @@ public let cpCardPastMoveByLine = "Past move-by"
 
 /// A session's length: "1h 05m".
 func cpCardSessionLength(_ minutes: Int) -> String { String(format: "%dh %02dm", minutes / 60, minutes % 60) }
+
+/// A move state past its move-by (F-86b): overdue, or complete with its time passed. The card and
+/// the island both draw it as Now, to move, Past move-by: never a clock or "By …".
+public func cpCardPastMoveBy(_ c: CpLiveContent, now: Date) -> Bool {
+    c.phase == .done && (c.done == .overdue || (c.deadline.map { $0 <= now } ?? false))
+}
 
 /// The commands a stage offers: the ONE key rule both mappings use, over the content's structure
 /// only (both build it with `cpLiveContent`), so both surfaces' keys are the same by construction

@@ -7,8 +7,8 @@ import HearthKit
 /// audit's probes (`CpLayoutProbe`): as the Lock Screen card at Dynamic Type Large to xxxLarge, and
 /// as the medium widget at three widths × every card text size × the same Dynamic Type sizes.
 struct CpCardFitAuditScreen: View {
-    /// The Lock Screen Live Activity's card on a 402 pt phone.
-    static let cardSize = CGSize(width: 374, height: 160)
+    /// The Lock Screen Live Activity's card, from the smallest phone to the largest (F-101).
+    static let cardSizes = [CGSize(width: 359, height: 160), CGSize(width: 374, height: 160), CGSize(width: 408, height: 160)]
     /// Medium widgets from the smallest iPhone to the largest, at their widget height.
     static let widgetSizes = CpFitAuditScreen.sizes
     static let dynamicTypes = CpFitAuditScreen.dynamicTypes
@@ -64,9 +64,11 @@ struct CpCardFitAuditScreen: View {
         }
         for stage in stages + levels + extras {
             let live = stage.liveCard(now: now)
-            for type in dynamicTypes {
-                let context = "\(stage.id) card \(type)"
-                record(layout(live, size: cardSize, style: .default, type: type, context: context, now: now), context)
+            for size in cardSizes {
+                for type in dynamicTypes {
+                    let context = "\(stage.id) card \(Int(size.width)) \(type)"
+                    record(layout(live, size: size, style: .default, type: type, context: context, now: now), context)
+                }
             }
             guard let widget = stage.widgetCard(now: now) else { continue }
             widgetCards += 1

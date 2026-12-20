@@ -51,21 +51,28 @@ public func cpLiveIslandLeadLine(_ content: CpLiveContent) -> String {
 /// and keys, where ActivityKit's 160 pt would push the keys out (render 08, review of #173). The
 /// Lock Screen always draws it unless "Tap again" takes its place.
 public func cpLiveIslandShowsDetail(_ content: CpLiveContent) -> Bool {
-    cpLiveDetailNote(content) != nil && !(content.isTimed && !content.keys.isEmpty)
+    cpLiveDetailNote(content) != nil && !(content.isTimed && cpLiveIslandHasKeys(content))
+}
+
+/// Whether the island draws a key row: the card's keys (F-101: the island's keys are the card's),
+/// or a running command's word.
+public func cpLiveIslandHasKeys(_ content: CpLiveContent, now: Date = Date()) -> Bool {
+    let island = cpLiveIslandKeys(content, now: now)
+    return island.working != nil || !island.keys.isEmpty
 }
 
 /// The expanded island's detail line: two lines only with no keys (a charging card's "Charging
 /// numbers unavailable from ChargePoint · move by …"); beside keys one, as an offer, hold or done
 /// stage without a timer has them, where two lines are not measured against 160 pt.
 public func cpLiveIslandNoteLines(_ content: CpLiveContent) -> Int {
-    content.keys.isEmpty ? 2 : 1
+    cpLiveIslandHasKeys(content) ? 1 : 2
 }
 
 /// Whether the expanded island draws its "Checked" line. In timed stages with keys it gives way,
 /// so the keys keep the widget's 34 pt tap height within 160 pt (QA-63 review item 5); the Lock
 /// Screen card still shows it.
 public func cpLiveIslandShowsStamp(_ content: CpLiveContent) -> Bool {
-    !(content.isTimed && !content.keys.isEmpty)
+    !(content.isTimed && cpLiveIslandHasKeys(content))
 }
 
 // MARK: - The Lock Screen middle's steps (QA-61, QA-63 review item 1)

@@ -273,7 +273,8 @@ struct AvoidSharedBoardScreen: View {
     private static let lockCorner: CGFloat = 24
 
     private func activity(_ variant: CpAvoidSharedFixture.Variant, width: CGFloat) -> some View {
-        CpLiveLockScreenView(content: F.live(variant, now: now), accountName: "driver", drawnFor: now)
+        CpCardView(card: CpCardModel.live(F.live(variant, now: now), account: "driver", now: now), drawnFor: now)
+            .frame(height: CpLiveLockScreenView.height)
             // ActivityKit's own rounded container, so the card's shapes resolve as on the Lock Screen.
             .widgetContainer(size: CGSize(width: Self.lockWidth(width), height: CpLiveLockScreenView.height),
                              cornerRadius: Self.lockCorner)

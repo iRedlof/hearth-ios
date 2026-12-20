@@ -39,25 +39,57 @@ import Testing
         #expect(mine == brain, "\(name): the phone's content is the brain's")
     }
 
-    /// QA-73 PR 4: the Live Activity draws `CpCardView` from its content, so the brain's pushed
-    /// content and the phone's own local start must draw the same card: now, an hour on (what ran
-    /// out), and as the widget draws it stale (`cpLiveDrawn`).
-    @Test(arguments: Self.cases)
-    func thePushedContentDrawsTheSameCardAsALocalStart(_ name: String) async throws {
+    /// The brain's pushed content (its JSON, decoded) and the phone's local start from the reading,
+    /// both with the record's real key origin, so the cards compared carry their keys' routes.
+    static func pushedAndLocal(_ name: String) async throws -> (pushed: CpLiveContent, local: CpLiveContent, origin: String) {
         let url = Self.folder.appendingPathComponent("\(name).json")
         let pair = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        let brain = try JSONDecoder().decode(CpLiveContent.self,
-                                             from: JSONSerialization.data(withJSONObject: try #require(pair["live"])))
+        var pushed = try JSONDecoder().decode(CpLiveContent.self,
+                                              from: JSONSerialization.data(withJSONObject: try #require(pair["live"])))
         let store = Self.store()
         _ = await F.read(try F.brainBody(now: F.t0, phone: try #require(pair["phone"])), store: store)
         let record = try #require(store.current(scope: F.scope, since: nil), "\(name)")
-        let mine = try #require(record.liveContent(origin: ""), "\(name)")
+        let origin = try #require(CpBrainCard.keyOrigin(record) ?? CpBrainKeyOrigin(scope: record.scope, target: nil).encoded)
+        pushed.origin = origin
+        let local = try #require(record.liveContent(origin: origin), "\(name)")
+        return (pushed, local, origin)
+    }
+
+    static func card(_ c: CpLiveContent, at now: Date, stale: Bool) -> CpCardModel {
+        CpCardModel.live(cpLiveDrawn(c, stale: stale), account: "person", now: now)
+    }
+
+    /// QA-73 PR 4 (F-101): the Live Activity draws `CpCardView` from its content, so the brain's
+    /// push and the phone's local start must draw the same card, keys and routes included: fresh,
+    /// an hour on (what ran out), and stale (`cpLiveDrawn`).
+    @Test(arguments: Self.cases)
+    func thePushedContentDrawsTheSameCardAsALocalStart(_ name: String) async throws {
+        let (pushed, local, _) = try await Self.pushedAndLocal(name)
         for now in [F.t0, F.t0.addingTimeInterval(3600)] {
             for stale in [false, true] {
-                let pushed = CpCardModel.live(cpLiveDrawn(brain, stale: stale), account: "person", now: now)
-                let local = CpCardModel.live(cpLiveDrawn(mine, stale: stale), account: "person", now: now)
-                #expect(pushed == local, "\(name) at +\(Int(now.timeIntervalSince(F.t0)))s stale \(stale)")
+                let a = Self.card(pushed, at: now, stale: stale), b = Self.card(local, at: now, stale: stale)
+                #expect(a == b, "\(name) at +\(Int(now.timeIntervalSince(F.t0)))s stale \(stale)")
+                #expect(a.keys.map(\.action) == b.keys.map(\.action), "\(name): the keys' routes")
             }
+        }
+    }
+
+    /// The comparison above can fail: a pushed content changed in what it draws (its site), or in
+    /// where its keys go (its origin, for a stage whose keys ask), is no longer the local start's card.
+    @Test(arguments: Self.cases)
+    func theParityFailsWhenOneSideDiffers(_ name: String) async throws {
+        let (pushed, local, origin) = try await Self.pushedAndLocal(name)
+        var moved = pushed
+        moved.site = "Somewhere else"
+        #expect(Self.card(moved, at: F.t0, stale: false) != Self.card(local, at: F.t0, stale: false), "\(name): site")
+        let asks = Self.card(local, at: F.t0, stale: false).keys.contains {
+            if case .liveAsk(_, let o) = $0.action { return o == origin }
+            return false
+        }
+        if asks {
+            var rerouted = pushed
+            rerouted.origin = origin + "-other"
+            #expect(Self.card(rerouted, at: F.t0, stale: false) != Self.card(local, at: F.t0, stale: false), "\(name): origin")
         }
     }
 
