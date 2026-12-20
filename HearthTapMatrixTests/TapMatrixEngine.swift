@@ -193,8 +193,11 @@ final class TapMatrix {
         let items = labels(in: f)
         let railEdge = f.minX + f.width * 0.36
         var done = Set<String>()
+        let buttonFrames = items.filter(\.isButton).map(\.frame)
         for item in items where !item.label.isEmpty {
             if item.isButton && skip.contains(item.label) { continue }
+            // A text inside a button is the button's own label: tapping it taps the button.
+            if !item.isButton, buttonFrames.contains(where: { $0.contains(CGPoint(x: item.frame.midX, y: item.frame.midY)) }) { continue }
             let key = "\(item.isButton ? "b" : "t"):\(item.label)"
             if done.contains(key) { continue }
             done.insert(key)
