@@ -76,4 +76,25 @@ struct CpWidgetReloadHintSourceTests {
         let body = source[refresh.upperBound...].prefix(400)
         #expect(body.contains("CpWidgetOperation.reload(.ownWait)"), "the refresh after a command is ownWait")
     }
+
+    @Test("A draw spends hints by when WidgetKit asked for it, not when its reads end")
+    func drawIsDatedWhenAsked() throws {
+        let sources = try Self.sources()
+        let bundle = try #require(sources.first { $0.path == "HearthWidgets/HearthWidgetBundle.swift" })
+            .lines.joined(separator: "\n")
+        let entry = try #require(bundle.range(of: "func getTimeline(in context: Context, completion: @escaping (Timeline<CpEntry>) -> Void) {"))
+        let body = String(bundle[entry.upperBound...].prefix(2_400))
+        let task = try #require(body.range(of: "Task {"))
+        // Stamped on entry, before the brain reads the Task awaits.
+        #expect(body[..<task.lowerBound].contains("let askedAt = Date()"), "getTimeline stamps its ask on entry")
+        let draws = body.components(separatedBy: "CpPhoneLog.drawn(").dropFirst()
+        #expect(draws.count == 2, "both of getTimeline's draws logged")
+        for call in draws { #expect(call.prefix(260).contains("askedAt: askedAt"), "a draw logged with its ask") }
+        // And the log spends hints by that time, never by its own clock.
+        let log = try #require(sources.first { $0.path == "Shared/CpPhoneLog.swift" }).lines.joined(separator: "\n")
+        let drawn = try #require(log.range(of: "static func drawn("))
+        let drawnBody = log[drawn.lowerBound...].prefix(700)
+        #expect(drawnBody.contains("askedAt: Date"), "drawn takes the ask's time")
+        #expect(drawnBody.contains("draw(now: askedAt"), "the store spends hints by the ask's time")
+    }
 }

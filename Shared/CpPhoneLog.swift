@@ -144,13 +144,16 @@ enum CpPhoneLog {
         }
     }
 
-    /// The ChargePoint timeline was drawn: its reason (the hint, spent here; else push or the
+    /// The ChargePoint timeline was drawn: its reason (the hints, spent here; else push or the
     /// timeline's own), the card's state kind, and the reload it asked for next (kept for the
-    /// next draw's reason), in one locked step (`CpWidgetDrawStore`). `closing`: the confirm run
-    /// this draw no longer shows loading; the draw that closes it is marked `confirm.done`, once.
-    static func drawn(state: String, nextReload: Date, closing: CpConfirmClosing? = nil) {
+    /// next draw's reason), in one locked step (`CpWidgetDrawStore`). `askedAt`: when WidgetKit
+    /// asked for this draw (`getTimeline` entered). Hints are spent by that time, not by this
+    /// call's, which comes after the brain reads: a hint left while they ran asked for the next
+    /// draw. `closing`: the confirm run this draw no longer shows loading; the draw that closes it
+    /// is marked `confirmDone`, once.
+    static func drawn(askedAt: Date, state: String, nextReload: Date, closing: CpConfirmClosing? = nil) {
         let now = Date()
-        let draw = drawStore?.draw(now: now, nextReload: nextReload, closing: closing?.tapAt)
+        let draw = drawStore?.draw(now: askedAt, nextReload: nextReload, closing: closing?.tapAt)
             ?? CpWidgetDraw(reason: "timeline", closes: closing != nil)
         if let closing, draw.closes {
             record(CpPhoneDiagnosticWords.confirmClosed(reason: draw.reason, outcome: closing.outcome,

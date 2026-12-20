@@ -660,14 +660,17 @@ struct CpProvider: TimelineProvider {
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<CpEntry>) -> Void) {
         nonisolated(unsafe) let completion = completion
+        // When WidgetKit asked: the draw spends the reload hints left before it, not those left
+        // while its brain reads run (they asked for the next draw).
+        let askedAt = Date()
         cpTimelineLog.notice("timeline asked")
         CpWidgetPushStore.noteDrawn()
         Task {
             let confirm = await CpProvider.confirmTimeline()
             if let drawn = confirm.drawn {
                 completion(drawn.timeline)
-                CpPhoneLog.drawn(state: CpPhoneDiagnosticWords.stateKind(nil, confirm: true), nextReload: drawn.reload,
-                                 closing: confirm.closing)
+                CpPhoneLog.drawn(askedAt: askedAt, state: CpPhoneDiagnosticWords.stateKind(nil, confirm: true),
+                                 nextReload: drawn.reload, closing: confirm.closing)
                 return
             }
             let (snap, unread) = await CpProvider.fetchReporting()
@@ -684,7 +687,8 @@ struct CpProvider: TimelineProvider {
             // uploads them (foreground, background refresh); the extension, killed at about
             // 30 MB, never does.
             // A step that closed onto the card: this draw is its close (`confirm.done`, F-96).
-            CpPhoneLog.drawn(state: CpPhoneDiagnosticWords.stateKind(CpProvider.drawnState(), unread: unread),
+            CpPhoneLog.drawn(askedAt: askedAt,
+                             state: CpPhoneDiagnosticWords.stateKind(CpProvider.drawnState(), unread: unread),
                              nextReload: reload, closing: confirm.closing)
         }
     }

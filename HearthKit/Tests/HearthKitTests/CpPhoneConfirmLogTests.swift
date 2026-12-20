@@ -323,6 +323,21 @@ final class CpPhoneConfirmLogStorageTests: XCTestCase {
         XCTAssertEqual(cpWidgetDraw(first.memory, now: at(5.1), nextReload: at(900), closing: nil).draw.reason, "ownWait")
     }
 
+    func testAHintLeftWhileADrawIsInFlightBelongsToTheNextDraw() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = CpWidgetDrawStore(directory: directory)
+        XCTAssertTrue(store.leave(CpWidgetReloadHint(.ownWait, at: at(1))))
+        // WidgetKit asks for a draw at 2; its brain reads take 3 s. The intent's deferred return
+        // stamps at 2.5 (its reload asks for the next draw) before this draw is logged at 5.
+        XCTAssertTrue(store.leave(CpWidgetReloadHint(.intentReturn, at: at(2.5))))
+        XCTAssertEqual(store.draw(now: at(2), nextReload: at(900), closing: nil).reason, "ownWait",
+                       "the draw in flight is dated when it was asked for")
+        // The draw that reload asked for, at 5.2: named for it, never the push's.
+        XCTAssertEqual(store.draw(now: at(5.2), nextReload: at(900), closing: nil).reason, "intentReturn")
+        XCTAssertEqual(store.draw(now: at(8), nextReload: at(900), closing: nil).reason, "push")
+    }
+
     func testADrawDelayedFifteenSecondsKeepsItsHintAndLeftoversCannotLinger() {
         XCTAssertEqual(CP_RELOAD_HINT_LIFETIME, 20)
         XCTAssertEqual(draws([CpWidgetReloadHint(.ownWait, at: at(0))], at: [15]), ["ownWait"])
