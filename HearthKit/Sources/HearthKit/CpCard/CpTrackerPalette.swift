@@ -38,4 +38,31 @@ public enum CpTrackerPalette {
         case .ahead: nil
         }
     }
+
+    /// The glyph on `milestone`'s node in `state`: white on every filled node, done or current.
+    /// Nil means the node is ahead (outlined, its glyph in the card's dim ink).
+    public static func glyphARGB(_ milestone: CpTrackerMilestone, in state: CpTrackerState) -> UInt32? {
+        CpTrackerNode(milestone, in: state) == .ahead ? nil : filledGlyphARGB
+    }
+}
+
+// MARK: WCAG contrast
+
+/// The WCAG 2 contrast ratio of two opaque ARGB colours, as the tracker's palette and its badge
+/// colours (`CpTrackerBadgeColours`) measure it.
+public enum WcagContrast {
+    /// (lighter + 0.05) / (darker + 0.05): 1 for the same colour, 21 for black on white.
+    public static func ratio(_ a: UInt32, _ b: UInt32) -> Double {
+        let (x, y) = (luminance(a), luminance(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+
+    /// The colour's relative luminance (sRGB, its alpha ignored).
+    public static func luminance(_ argb: UInt32) -> Double {
+        func channel(_ shift: UInt32) -> Double {
+            let c = Double((argb >> shift) & 0xFF) / 255
+            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    }
 }

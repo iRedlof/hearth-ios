@@ -53,30 +53,45 @@ struct CpTrackerPaletteTests {
         }
     }
 
-    @Test("A done node and the current node share one fill and one glyph on the run colour")
-    func doneAndCurrentShareGlyph() {
-        let state = CpTrackerState(current: .charging, marker: nil)
-        let done = CpTrackerPalette.fillARGB(.plugIn, in: state, accentARGB: Self.accent)
-        let current = CpTrackerPalette.fillARGB(.charging, in: state, accentARGB: Self.accent)
-        #expect(done == current)
-        #expect(CpTrackerPalette.filledGlyphARGB == 0xFFFFFFFF)
+    @Test("A done node and the current node share one fill and one glyph on the run colour", arguments: running)
+    func doneAndCurrentShareGlyph(state: CpTrackerState) {
+        let current = state.current!
+        for milestone in CpTrackerMilestone.allCases where milestone.rawValue < current.rawValue {
+            if state.marker != .overdue {
+                #expect(CpTrackerPalette.fillARGB(milestone, in: state, accentARGB: Self.accent)
+                    == CpTrackerPalette.fillARGB(current, in: state, accentARGB: Self.accent))
+            }
+            #expect(CpTrackerPalette.glyphARGB(milestone, in: state) == CpTrackerPalette.glyphARGB(current, in: state))
+        }
+        #expect(CpTrackerPalette.glyphARGB(current, in: state) == 0xFFFFFFFF)
+    }
+
+    @Test("A milestone still to come has no filled-node glyph (it draws the card's ink, outlined)")
+    func aheadHasNoFilledGlyph() {
+        let state = CpTrackerState(current: .yourTurn, marker: nil)
+        for milestone in [CpTrackerMilestone.plugIn, .charging, .done] {
+            #expect(CpTrackerPalette.glyphARGB(milestone, in: state) == nil)
+        }
+        for milestone in CpTrackerMilestone.allCases {
+            #expect(CpTrackerPalette.glyphARGB(milestone, in: cpTrackerNotJoined) == nil)
+        }
     }
 
     @Test("The overdue red keeps the white glyph at 3:1 or more")
     func overdueGlyphContrast() {
-        #expect(Self.contrast(CpTrackerPalette.filledGlyphARGB, CpTrackerPalette.overdueARGB) >= 3)
+        let state = CpTrackerState(current: .done, marker: .overdue)
+        let glyph = CpTrackerPalette.glyphARGB(.done, in: state) ?? 0
+        let fill = CpTrackerPalette.fillARGB(.done, in: state, accentARGB: Self.accent) ?? 0
+        #expect(WcagContrast.ratio(glyph, fill) >= 3)
     }
 
-    /// WCAG contrast of two opaque colours: (lighter + 0.05) / (darker + 0.05).
-    static func contrast(_ a: UInt32, _ b: UInt32) -> Double {
-        func luminance(_ argb: UInt32) -> Double {
-            func channel(_ shift: UInt32) -> Double {
-                let c = Double((argb >> shift) & 0xFF) / 255
-                return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-            }
-            return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
-        }
-        let (x, y) = (luminance(a), luminance(b))
-        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    @Test("WCAG contrast: the known pairs")
+    func wcagKnownPairs() {
+        #expect(abs(WcagContrast.ratio(0xFFFFFFFF, 0xFF000000) - 21) < 0.001)
+        #expect(WcagContrast.ratio(0xFF777777, 0xFF777777) == 1)
+        #expect(WcagContrast.ratio(0xFFFFFFFF, 0xFF000000) == WcagContrast.ratio(0xFF000000, 0xFFFFFFFF))
+        // White on the run's orange (QA-88) and on the overdue red, as reported on #283.
+        #expect(abs(WcagContrast.ratio(0xFFFFFFFF, Self.accent) - 2.45) < 0.01)
+        #expect(abs(WcagContrast.ratio(0xFFFFFFFF, CpTrackerPalette.overdueARGB) - 3.08) < 0.01)
     }
 }

@@ -56,6 +56,14 @@ struct CpTrackerFit {
         track = 4.5 * scale
         height = current + (Self.aboveNode + Self.underNode) * scale
     }
+
+    /// The centre of milestone `index`'s node in the tracker's frame: the view draws each node
+    /// there, and the fit audit samples its pixels there.
+    func centre(_ index: Int) -> CGPoint {
+        let count = CpTrackerMilestone.allCases.count, inset = current / 2
+        return CGPoint(x: inset + (width - 2 * inset) * CGFloat(index) / CGFloat(count - 1),
+                       y: height - current / 2 - Self.underNode)
+    }
 }
 
 /// Where a side-state badge sits on the current circle (#276 re-review): centred on its top-right
@@ -166,32 +174,18 @@ struct CpTrackerBadgeColours: Equatable {
         let white: UInt32 = 0xFFFFFFFF
         let fills = marker == .overdue ? [white, opaque(look.body.baseARGB), opaque(look.ink)]
                                        : [opaque(look.body.baseARGB), opaque(look.ink), white]
-        let fill = fills.first { contrast($0, circle) >= least } ?? fills.max { contrast($0, circle) < contrast($1, circle) }!
+        let fill = fills.first { WcagContrast.ratio($0, circle) >= least } ?? fills.max { WcagContrast.ratio($0, circle) < WcagContrast.ratio($1, circle) }!
         let wanted: UInt32 = switch marker {
         case .overdue: CpCardTracker.overdueARGB
         case .attention, .warning: look.heat
         case .snoozed, .expired: accentARGB
         }
         let glyphs = [wanted, opaque(look.ink), white, 0xFF000000]
-        let glyph = glyphs.first { contrast($0, fill) >= least } ?? glyphs.max { contrast($0, fill) < contrast($1, fill) }!
+        let glyph = glyphs.first { WcagContrast.ratio($0, fill) >= least } ?? glyphs.max { WcagContrast.ratio($0, fill) < WcagContrast.ratio($1, fill) }!
         return CpTrackerBadgeColours(fill: fill, glyph: glyph, circle: circle)
     }
 
     static func opaque(_ argb: UInt32) -> UInt32 { argb | 0xFF000000 }
-
-    /// WCAG contrast of two opaque colours: (lighter + 0.05) / (darker + 0.05).
-    static func contrast(_ a: UInt32, _ b: UInt32) -> Double {
-        let (x, y) = (luminance(a), luminance(b))
-        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
-    }
-
-    static func luminance(_ argb: UInt32) -> Double {
-        func channel(_ shift: UInt32) -> Double {
-            let c = Double((argb >> shift) & 0xFF) / 255
-            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
-    }
 }
 
 /// Five icon nodes on a thick track: done nodes filled in the run colour (F-102: a milestone keeps
@@ -210,26 +204,34 @@ struct CpCardTracker: View {
     private var ink: Color { Color(argb: look.ink) }
     /// Overdue's red (`CpTrackerPalette`), for the badge's colours.
     static let overdueARGB: UInt32 = CpTrackerPalette.overdueARGB
-    private var amber: Color { Color(argb: look.heat) }
     /// A milestone ahead: the chip's faint fill.
     private var aheadFill: Color { Color(argb: look.chipFaint) }
     private var accent: Color { Color(argb: accentARGB) }
     private var count: Int { CpTrackerMilestone.allCases.count }
-    /// A done or current node's fill: the run colour, the current Done node red when overdue.
+    /// A done or current node's fill (`CpTrackerPalette`): the run colour, the current Done node
+    /// red when overdue. Only filled nodes ask; a node ahead has no fill.
     private func fill(_ milestone: CpTrackerMilestone) -> Color {
-        Color(argb: CpTrackerPalette.fillARGB(milestone, in: state, accentARGB: accentARGB) ?? accentARGB)
+        guard let argb = CpTrackerPalette.fillARGB(milestone, in: state, accentARGB: accentARGB) else {
+            assertionFailure("CpCardTracker: no fill for \(milestone) in \(state.spoken)")
+            return .clear
+        }
+        return Color(argb: argb)
     }
-    private var glyphOnFill: Color { Color(argb: CpTrackerPalette.filledGlyphARGB) }
+    /// A done or current node's glyph (`CpTrackerPalette`): white.
+    private func glyphColour(_ milestone: CpTrackerMilestone) -> Color {
+        guard let argb = CpTrackerPalette.glyphARGB(milestone, in: state) else {
+            assertionFailure("CpCardTracker: no glyph colour for \(milestone) in \(state.spoken)")
+            return ink
+        }
+        return Color(argb: argb)
+    }
     /// The current milestone's index; -1 when the run hasn't started (every node ahead).
     private var currentIndex: Int { state.current?.rawValue ?? -1 }
 
-    private func x(_ i: Int) -> CGFloat {
-        let inset = fit.current / 2
-        return inset + (fit.width - 2 * inset) * CGFloat(i) / CGFloat(count - 1)
-    }
+    private func x(_ i: Int) -> CGFloat { fit.centre(i).x }
 
     var body: some View {
-        let y = fit.height - fit.current / 2 - CpTrackerFit.underNode
+        let y = fit.centre(0).y
         ZStack(alignment: .topLeading) {
             // The track: dim end to end, filled up to the current node.
             Capsule().fill(monochrome ? Color.primary.opacity(0.25) : ink.opacity(0.16))
@@ -250,22 +252,23 @@ struct CpCardTracker: View {
     }
 
     @ViewBuilder private func node(_ milestone: CpTrackerMilestone) -> some View {
-        if milestone.rawValue == currentIndex {
+        switch CpTrackerNode(milestone, in: state) {
+        case .current:
             ZStack {
                 Circle().fill(monochrome ? Color.primary : fill(milestone))
                 Image(systemName: milestone.symbol).font(Self.glyph(fit.current))
-                    .foregroundStyle(monochrome ? AnyShapeStyle(.background) : AnyShapeStyle(glyphOnFill))
+                    .foregroundStyle(monochrome ? AnyShapeStyle(.background) : AnyShapeStyle(glyphColour(milestone)))
             }
             .frame(width: fit.current, height: fit.current)
             .overlay { badge(milestone) }
-        } else if milestone.rawValue < currentIndex {
+        case .done:
             ZStack {
                 Circle().fill(monochrome ? Color.primary.opacity(0.75) : fill(milestone))
                 Image(systemName: milestone.symbol).font(Self.glyph(fit.node))
-                    .foregroundStyle(monochrome ? AnyShapeStyle(.background) : AnyShapeStyle(glyphOnFill))
+                    .foregroundStyle(monochrome ? AnyShapeStyle(.background) : AnyShapeStyle(glyphColour(milestone)))
             }
             .frame(width: fit.node, height: fit.node)
-        } else {
+        case .ahead:
             ZStack {
                 Circle().fill(monochrome ? Color.clear : aheadFill)
                 Circle().strokeBorder(monochrome ? Color.primary.opacity(0.45) : ink.opacity(0.4), lineWidth: 1.5)

@@ -58,7 +58,22 @@ final class CpCardFitAuditTests: XCTestCase {
         XCTAssertEqual(Self.value(report, "badgeClashes"), 0, report)
         XCTAssertLessThanOrEqual(Double(Self.field(report, "badgeRise")) ?? .infinity,
                                  Double(Self.field(report, "headerGap")) ?? 0, report)
+        // F-102 (#283): the tracker as drawn (`CpTrackerPixelAudit`), on the dark and the snow
+        // looks. Charging's three done nodes per look are the run's orange
+        // (BeaconTone.orange.fillARGB), as is its current node; at Done every node is; on overdue
+        // the done nodes stay orange and the current Done node is the overdue red; every filled
+        // node's glyph is white. Each value is the largest channel distance (0–255) from it.
+        XCTAssertEqual(Self.value(report, "trackerDoneSamples"), 6, report)
+        for field in ["trackerDoneDelta", "trackerCurrentDelta", "trackerDoneRunDelta", "trackerOverdueDoneDelta",
+                      "trackerOverdueCurrentDelta", "trackerGlyphDelta"] {
+            XCTAssertLessThanOrEqual(Self.value(report, field), Self.trackerTolerance, "\(field): \(report)")
+            XCTAssertGreaterThanOrEqual(Self.value(report, field), 0, "\(field) missing: \(report)")
+        }
     }
+
+    /// A drawn colour's largest channel distance from the palette's (anti-aliasing and the
+    /// sRGB round trip, nothing more).
+    static let trackerTolerance = 4
 
     /// The negative controls (`-cpCardFitAuditControl`): the card with a site that is one word far
     /// too long for any header (the card's own lines are probed), and a box taller than its room

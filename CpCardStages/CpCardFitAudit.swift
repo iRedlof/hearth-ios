@@ -114,8 +114,8 @@ struct CpCardFitAuditScreen: View {
         let badges = widgetBackgrounds.map { beaconLook(CardStyle(background: $0, textSize: .normal, smallPrint: true)) }
             .flatMap { look in [CpTrackerMarker.snoozed, .expired, .attention, .overdue, .warning].map {
                 CpTrackerBadgeColours.of($0, look: look, accentARGB: orange) } }
-        let glyphLeast = badges.map { CpTrackerBadgeColours.contrast($0.glyph, $0.fill) }.min() ?? 0
-        let circleLeast = badges.map { CpTrackerBadgeColours.contrast($0.fill, $0.circle) }.min() ?? 0
+        let glyphLeast = badges.map { WcagContrast.ratio($0.glyph, $0.fill) }.min() ?? 0
+        let circleLeast = badges.map { WcagContrast.ratio($0.fill, $0.circle) }.min() ?? 0
         // #276 re-review: on every milestone, the badge's rect never touches the main glyph's ink,
         // and it rises above the tracker no more than the gap under the header row.
         let tracker = CpTrackerFit(width: 200)
@@ -134,6 +134,7 @@ struct CpCardFitAuditScreen: View {
             + "badgeGlyph=\(String(format: "%.2f", glyphLeast)) badgeCircle=\(String(format: "%.2f", circleLeast)) "
             + "badgeClashes=\(clashes) badgeRectOverlaps=\(rectOverlaps) badgeRise=\(String(format: "%.2f", rise)) headerGap=\(String(format: "%.2f", CpCardFit.trackerGap)) "
             + "badgeRises=\(CpTrackerMilestone.allCases.map { String(format: "%.1f", CpTrackerBadgePlacement.rise($0, fit: tracker, scale: 1)) }.joined(separator: "/")) "
+            + CpTrackerPixelAudit.report() + " "
             + "keysExpected=\(keysExpected) structure=\(structure) lines=\(lines) kinds=\(perKind) "
             + "lineFlags=\(lineFlags.count) detail=\(count("detail")) rail=\(count("rail")) "
             + "first=\((lineFlags.first ?? flags.first)?.line.replacingOccurrences(of: " ", with: "_") ?? "none")"
