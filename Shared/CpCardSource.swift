@@ -84,6 +84,20 @@ import HearthKit
         return try? CpSessionStore.repository().store.snapshot(now: now).displaySnapshot(now: now)   // none: nothing kept
     }
 
+    /// What ran out on the card as last read at `now` (`cpElapsedKind`, F-89 item 9): from Hearth
+    /// Brain's kept state in brain mode, else the phone's stored reading; never from the card's words.
+    nonisolated static func elapsedKind(now: Date = .now) -> CpElapsedKind? {
+        if CpBrainModeCache.runsChargePoint { return CpBrainViewCache.current().flatMap { CpBrainCard.elapsedKind($0, now: now) } }
+        return cpElapsedKind(try? CpSessionStore.context().viewState, now: now)   // none: nothing ran out
+    }
+
+    /// The command running on the card as last read at `now` (`cpRunningCommand`, QA-73): Hearth
+    /// Brain's command feedback in brain mode, else the phone's own operation; never the words drawn.
+    nonisolated static func runningCommand(now: Date = .now) -> String? {
+        if CpBrainModeCache.runsChargePoint { return CpBrainCommands.feedback()?.runningCommand(now: now) }
+        return cpRunningCommand(try? CpSessionStore.context().operation)   // none: nothing runs
+    }
+
     /// The target a card's keys send (`CpBeaconView.keyOrigin`): the phone's encoded rendered
     /// origin, else the brain origin; empty: none.
     nonisolated static func keyOrigin(_ snap: CpSnapshot) -> String {

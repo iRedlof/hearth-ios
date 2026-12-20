@@ -23,8 +23,34 @@ struct PanelTextMeasurer {
 
     func width(_ text: String, token: HearthFont, weight: Font.Weight, scale: CGFloat = 1) -> CGFloat {
         guard !text.isEmpty else { return 0 }
+        return naturalWidth(text, token: token, weight: weight, scale: scale) + Self.slack
+    }
+
+    /// The width without the slack: for text drawn at its natural width beside the one being
+    /// fitted (the "Checked" stamp, `fixedSize`), which never wraps itself.
+    func naturalWidth(_ text: String, token: HearthFont, weight: Font.Weight, scale: CGFloat = 1) -> CGFloat {
+        guard !text.isEmpty else { return 0 }
         let font = uiFont(token, weight: weight, scale: scale)
-        return (text as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + Self.slack
+        return (text as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
+    }
+
+    /// A token's point size as drawn: the card's text scale × `scale`, at the Dynamic Type size.
+    /// A glyph beside a fitted line is drawn in a box this wide (`glyphBox`), so it is measured exactly.
+    func pointSize(_ token: HearthFont, scale: CGFloat = 1) -> CGFloat {
+        uiFont(token, weight: .regular, scale: scale).pointSize.rounded(.up)
+    }
+
+    /// One line's height of a token as drawn (ascender + descender + leading), at `scale`.
+    func lineHeight(token: HearthFont, weight: Font.Weight, scale: CGFloat = 1) -> CGFloat {
+        uiFont(token, weight: weight, scale: scale).lineHeight.rounded(.up)
+    }
+
+    /// A line in the system font at a fixed `size` (`Font.system(size:weight:)`, which Dynamic Type
+    /// does not scale) with `tracking` after each character, as `.tracking` draws it.
+    func systemWidth(_ text: String, size: CGFloat, weight: Font.Weight, tracking: CGFloat = 0) -> CGFloat {
+        guard !text.isEmpty else { return 0 }
+        let font = UIFont.systemFont(ofSize: size, weight: UIFont.Weight(weight))
+        return (text as NSString).size(withAttributes: [.font: font, .kern: tracking]).width.rounded(.up) + Self.slack
     }
 
     private func uiFont(_ token: HearthFont, weight: Font.Weight, scale: CGFloat) -> UIFont {

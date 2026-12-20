@@ -8,7 +8,7 @@ import HearthKit
 @MainActor enum CpParityLiveStates {
     private static let scope = "parity-fixture"
 
-    static func extras(now: Date) -> [(String, AnyView)] {
+    static func cards(now: Date) -> [CpParityCard] {
         let offer = state("ACCEPT_PENDING", snoozes: 1, now: now)
         let held = state("PENDING_PLUG_IN", snoozes: 1, now: now)
         let snoozed = state("PASS", snoozes: nil, now: now)
@@ -22,21 +22,32 @@ import HearthKit
         var expiredCharging = charging; expiredCharging.signedOut = true
         expiredCharging.account = cpAccount(hasSession: true, expired: true)
         var unread = idle; unread.now = nil
+        // Past their time; each card's body says what ran out from its state, as the widget's
+        // timeline entry carries it (`cpElapsedKind`, F-89 item 9).
+        let expired: [String: CpState] = [
+            "live_expired_offer": state("ACCEPT_PENDING", snoozes: 1, now: now, until: -60),
+            "live_expired_held": state("PENDING_PLUG_IN", snoozes: 1, now: now, until: -60),
+            "live_expired_snoozed": state("PASS", snoozes: nil, now: now, until: -60),
+            "live_expired_overstayed": state("OVER_STAYED", snoozes: nil, now: now, until: -60),
+            "live_expired_done": state("PENDING_PLUG_OUT", snoozes: nil, now: now, until: -60),
+            "live_expired_fault": state("CHARGING_FAULT", snoozes: nil, now: now, until: -60),
+            "live_expired_fault_session": state("CHARGING_FAULT", snoozes: nil, now: now, until: -60, charging: true),
+            "live_expired_unplugged": state("DIB_PLUG_OUT", snoozes: nil, now: now, until: -60),
+        ]
         let cards: [(String, CpSnapshot)] = [
             ("live_check_failed", failedCheck(idle, now: now)),
             ("live_offer_check_failed", failedCheck(offer, now: now)),
             ("live_held_check_failed", failedCheck(held, now: now)),
             ("live_working_accept", cpOwnedOperationDisplay(overlaid(offer, now: now), action: .accept, stage: .admitted)),
-            ("live_expired_offer", overlaid(state("ACCEPT_PENDING", snoozes: 1, now: now, until: -60), now: now)),
-            ("live_expired_held", overlaid(state("PENDING_PLUG_IN", snoozes: 1, now: now, until: -60), now: now)),
-            ("live_expired_snoozed", overlaid(state("PASS", snoozes: nil, now: now, until: -60), now: now)),
+            ("live_expired_offer", overlaid(expired["live_expired_offer"]!, now: now)),
+            ("live_expired_held", overlaid(expired["live_expired_held"]!, now: now)),
+            ("live_expired_snoozed", overlaid(expired["live_expired_snoozed"]!, now: now)),
             // QA-65 / F-86a / F-86b: the move and question states past their time, as drawn.
-            ("live_expired_overstayed", overlaid(state("OVER_STAYED", snoozes: nil, now: now, until: -60), now: now)),
-            ("live_expired_done", overlaid(state("PENDING_PLUG_OUT", snoozes: nil, now: now, until: -60), now: now)),
-            ("live_expired_fault", overlaid(state("CHARGING_FAULT", snoozes: nil, now: now, until: -60), now: now)),
-            ("live_expired_fault_session", overlaid(state("CHARGING_FAULT", snoozes: nil, now: now, until: -60,
-                                                          charging: true), now: now)),
-            ("live_expired_unplugged", overlaid(state("DIB_PLUG_OUT", snoozes: nil, now: now, until: -60), now: now)),
+            ("live_expired_overstayed", overlaid(expired["live_expired_overstayed"]!, now: now)),
+            ("live_expired_done", overlaid(expired["live_expired_done"]!, now: now)),
+            ("live_expired_fault", overlaid(expired["live_expired_fault"]!, now: now)),
+            ("live_expired_fault_session", overlaid(expired["live_expired_fault_session"]!, now: now)),
+            ("live_expired_unplugged", overlaid(expired["live_expired_unplugged"]!, now: now)),
             ("live_unactionable_offer", overlaid(offer, now: now, actionable: false)),
             ("live_before_reading", overlaid(unread, now: now, read: false)),
             ("live_auto_offer", overlaid(autoOffer, now: now)),
@@ -52,7 +63,11 @@ import HearthKit
             ("brain_no_location", brain(noLocation, now: now)),
             ("brain_unreachable", unreachable(offer, now: now)),
         ]
-        return cards.map { ("chargepoint-\($0.0)", AnyView(CpBeaconView($0.1))) }
+        // The commands running on these cards, from the operations that draw them.
+        let running = ["live_working_accept": cpRunningCommand(action: .accept, stage: .admitted)]
+        return cards.map {
+            CpParityCard(id: $0.0, card: $0.1, elapsed: cpElapsedKind(expired[$0.0], now: now), running: running[$0.0] ?? nil)
+        }
     }
 
     private static func state(_ status: String?, snoozes: Int?, now: Date, until: TimeInterval = 1690,

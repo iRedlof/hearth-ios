@@ -194,7 +194,7 @@ public enum CpBrainCard {
     public static func actionable(_ read: CpBrainReadResult, scope: String, feedback: CpBrainCommandFeedback?,
                                   now: Date) -> CpSnapshot {
         guard read.state != nil, read.display.isBrainCard else { return read.display }
-        var display = read.display
+        var display = cpElapsedKeysApplied(read.display, kind: cpElapsedKind(read.state, now: now))
         display.brainOrigin = CpBrainKeyOrigin(scope: scope, target: read.target, canStop: read.canStop,
                                                stopTarget: read.stopTarget).encoded
         return feedback?.applied(to: display, now: now) ?? display
@@ -205,7 +205,7 @@ public enum CpBrainCard {
     public static func actionable(_ record: CpBrainViewRecord, feedback: CpBrainCommandFeedback?,
                                   now: Date) -> CpSnapshot {
         guard record.state != nil, record.display.isBrainCard else { return record.display }
-        var display = record.display
+        var display = cpElapsedKeysApplied(record.display, kind: elapsedKind(record, now: now))
         display.brainOrigin = CpBrainKeyOrigin(scope: record.scope, target: record.target,
                                                canStop: record.canStop ?? false,
                                                stopTarget: record.stopTarget).encoded

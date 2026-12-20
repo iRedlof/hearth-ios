@@ -25,6 +25,10 @@ struct BeaconPanelHeader<Subtitle: View>: View {
     /// The last check failed and the card shows kept data: an amber dot on the reload (Android's
     /// ChargePoint card).
     var checkFailed = false
+    /// The title as its card fitted it in code (ChargePoint, F-82 / F-88: whole, then its leading
+    /// whole words, "Harbor", then its first word broken over two lines; never "…"), drawn as
+    /// measured beside the stamp. Nil: the title steps down itself, then ends in "…".
+    var fittedTitle: CpFittedLine? = nil
     let subtitle: Subtitle
     @Environment(\.cardTextScale) private var textScale
 
@@ -36,12 +40,29 @@ struct BeaconPanelHeader<Subtitle: View>: View {
     }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            ForEach(PanelMetrics.titleShrinkSteps, id: \.self) { step in
-                row(title: fixedTitle(step), showsStamp: checked != nil)
+        if let fittedTitle {
+            row(title: measuredTitle(fittedTitle), showsStamp: checked != nil)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                ForEach(PanelMetrics.titleShrinkSteps, id: \.self) { step in
+                    row(title: fixedTitle(title, step), showsStamp: checked != nil)
+                }
+                row(title: flexibleTitle, showsStamp: checked != nil)
             }
-            row(title: flexibleTitle, showsStamp: checked != nil)
         }
+    }
+
+    /// The fitted title: its lines as broken, at its step. VoiceOver reads the whole title.
+    private func measuredTitle(_ fit: CpFittedLine) -> some View {
+        titleText(fit.text, CGFloat(fit.scale), lines: fit.lines)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(title)
+            .cpProbeLine("header", fit.text, spoken: title, scale: fit.scale, floor: CP_TEXT_FLOOR) { [textScale] in
+                let measurer = PanelTextMeasurer(textScale: textScale, dynamicType: .large)
+                return fit.text.split(separator: "\n").map {
+                    measurer.systemWidth(String($0), size: PanelMetrics.titleSize * textScale * CGFloat(fit.scale), weight: .bold)
+                }.max() ?? 0
+            }
     }
 
     private func row<Title: View>(title: Title, showsStamp: Bool) -> some View {
@@ -74,21 +95,30 @@ struct BeaconPanelHeader<Subtitle: View>: View {
         return copy
     }
 
+    /// The same header with its title fitted in code (F-88), never "…".
+    func fitted(title fit: CpFittedLine) -> Self {
+        var copy = self; copy.fittedTitle = fit
+        return copy
+    }
+
     /// Android's failed-check dot (`cp_dot`, 0xFFFFB547), 6 dp.
     private static var checkFailedDot: UInt32 { 0xFFFFB547 }
     private static var checkFailedDotSize: CGFloat { 6 }
 
-    private func titleText(_ step: CGFloat) -> some View {
-        Text(title).font(.system(size: PanelMetrics.titleSize * textScale * step, weight: .bold))
-            .foregroundStyle(ink).lineLimit(1)
+    private func titleText(_ text: String, _ step: CGFloat, lines: Int = 1) -> some View {
+        Text(verbatim: text).font(.system(size: PanelMetrics.titleSize * textScale * step, weight: .bold))
+            .foregroundStyle(ink).lineLimit(lines)
     }
 
-    /// At its natural width, so `ViewThatFits` can tell whether it fits beside the stamp.
-    private func fixedTitle(_ step: CGFloat) -> some View { titleText(step).fixedSize() }
+    /// At its natural width, so `ViewThatFits` can tell whether it fits beside the stamp. VoiceOver
+    /// reads the whole title.
+    private func fixedTitle(_ text: String, _ step: CGFloat) -> some View {
+        titleText(text, step).fixedSize().accessibilityLabel(title)
+    }
 
     /// Too long at every step: the smallest step, then "…" at the end.
     private var flexibleTitle: some View {
-        titleText(PanelMetrics.titleShrinkSteps.last ?? 1).truncationMode(.tail)
+        titleText(title, PanelMetrics.titleShrinkSteps.last ?? 1).truncationMode(.tail)
     }
 }
 
