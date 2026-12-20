@@ -5,7 +5,8 @@
 #
 # Runs on a clean worktree at the commit to record. Mac rules (shared machine):
 # - one heavy job at a time: the build holds /tmp/hearth-locks/xcodebuild.lock;
-# - the Simulator run holds the build lock too (it is a heavy job), and /tmp/hearth-locks/sim-03.lock;
+# - each Simulator step (setup, each test method) holds the build lock THEN the sim lock, the Mac's
+#   one lock order (a Simulator run is a heavy job too); no lock is held between methods;
 # - both run under `taskpolicy -b`;
 # - a private DerivedData under /tmp, deleted afterwards (unless --keep);
 # - a private Simulator, created and deleted by this run.
@@ -17,13 +18,14 @@ set -euo pipefail
 
 repo="$(git rev-parse --show-toplevel)"; cd "$repo"
 sha="$(git rev-parse HEAD)"; short="${sha:0:10}"
-only=""; record=1; keep=0
+only=""; record=1; keep=0; build=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --only) only="$2"; shift 2 ;;
     --no-record) record=0; shift ;;
     --keep) keep=1; shift ;;
-    *) echo "usage: run.sh [--only m1,m2] [--no-record] [--keep]"; exit 2 ;;
+    --no-build) build=0; shift ;;   # reuse this commit's DerivedData from an earlier (stopped) run
+    *) echo "usage: run.sh [--only m1,m2] [--no-record] [--keep] [--no-build]"; exit 2 ;;
   esac
 done
 if [ -n "$(git status --porcelain --untracked-files=no)" ] && [ "$record" = 1 ]; then
@@ -43,15 +45,26 @@ python3 -I scripts/tap-matrix/cases.py --check
 python3 -I scripts/tap-matrix/table.py --check
 
 # 2. Build (one heavy job).
+# Every heavy step takes the build lock, THEN the sim lock (the Mac's one order: never the reverse).
+heavy() {   # heavy <who> <command…>
+  local who="$1"; shift
+  lockf -k /tmp/hearth-locks/xcodebuild.lock lockf -k /tmp/hearth-locks/sim-03.lock bash -c '
+    echo "$0 (held $(date +%H:%M:%S))" | tee /tmp/hearth-locks/xcodebuild.who > /tmp/hearth-locks/sim-03.who
+    "$@"; rc=$?
+    echo "free ($0 released $(date +%H:%M:%S))" | tee /tmp/hearth-locks/xcodebuild.who > /tmp/hearth-locks/sim-03.who
+    exit $rc' "$who" "$@"
+}
+if [ "$build" = 1 ]; then
 xcodegen generate --quiet
 log "build (waiting for the build lock)"
 lockf -k /tmp/hearth-locks/xcodebuild.lock bash -c "
-  echo 'tap-matrix build $short (held \$(date +%H:%M:%S))' > /tmp/hearth-locks/xcodebuild.who
+  echo \"tap-matrix build $short (held \$(date +%H:%M:%S))\" > /tmp/hearth-locks/xcodebuild.who
   taskpolicy -b xcodebuild build-for-testing -project Hearth.xcodeproj -scheme HearthTapMatrix \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath '$dd' \
     -skipMacroValidation -skipPackagePluginValidation > '$work/build.log' 2>&1
   rc=\$?; echo 'free (tap-matrix $short released \$(date +%H:%M:%S))' > /tmp/hearth-locks/xcodebuild.who; exit \$rc"
 grep -q "TEST BUILD SUCCEEDED" "$work/build.log" || { grep -E "error:" "$work/build.log" | head -20; log "build failed"; exit 1; }
+fi
 app="$(find "$dd/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name Hearth.app | head -1)"
 xctestrun="$(find "$dd/Build/Products" -maxdepth 1 -name 'HearthTapMatrix_*.xctestrun' | head -1)"
 xcode="$(xcodebuild -version | tr '\n' ' ' | sed 's/ *$//')"
@@ -59,15 +72,27 @@ xcode="$(xcodebuild -version | tr '\n' ' ' | sed 's/ *$//')"
 # 3. The Simulator session (its own lock), torn down whatever happens.
 export TAPMATRIX_WORK="$work" TAPMATRIX_APP="$app" TAPMATRIX_XCTESTRUN="$xctestrun" TAPMATRIX_RESULTS_FILE="$results" \
        TAPMATRIX_EVIDENCE="$evidence" TAPMATRIX_ONLY="$only" TAPMATRIX_DEVICE="$device_type" TAPMATRIX_SHORT="$short"
-# A Simulator test run is a heavy job too (Mac rule 2026-12-20: the iOS lanes run ONE heavy job,
-# leaving a slot for Android). The session keeps its private Simulator under the sim lock and takes
-# the build lock for each test method (sim_session.sh), so other lanes interleave between methods.
-log "Simulator session (waiting for the sim lock; each method waits for the build lock)"
+# The Simulator steps: setup, each method, teardown. Each heavy step holds both locks (build, then
+# sim) for its own length only, so other lanes interleave and no lock order is ever inverted.
+methods="$(python3 -I -c '
+import json,sys
+d=json.load(open(sys.argv[1])); seen=[]
+for g in d["groups"]:
+    if g["method"] not in seen: seen.append(g["method"])
+only=[m for m in sys.argv[2].split(",") if m]
+print("\n".join(m for m in seen if not only or m in only))' docs/tap-matrix/cases.json "$only")"
+trap 'bash scripts/tap-matrix/sim_session.sh teardown' EXIT
 set +e
-lockf -k /tmp/hearth-locks/sim-03.lock bash scripts/tap-matrix/sim_session.sh
-session_rc=$?
+session_rc=0
+log "Simulator setup (waiting for the build lock, then the sim lock)"
+heavy "tap-matrix $short setup" bash scripts/tap-matrix/sim_session.sh setup || { log "setup failed"; exit 1; }
+bash scripts/tap-matrix/sim_session.sh stub || { log "stub failed"; exit 1; }
+for m in $methods; do
+  heavy "tap-matrix $short $m" bash scripts/tap-matrix/sim_session.sh method "$m" || session_rc=1
+done
+bash scripts/tap-matrix/sim_session.sh teardown; trap - EXIT
 set -e
-runtime="$(cat "$work/runtime" 2>/dev/null || echo unknown)"
+runtime="$(cat "$work/runtime" 2>/dev/null | sed 's/.*SimRuntime.//' || echo unknown)"
 
 # 4. The record.
 if [ "$record" = 1 ]; then
