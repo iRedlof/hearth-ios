@@ -5,7 +5,7 @@
 #
 # Runs on a clean worktree at the commit to record. Mac rules (shared machine):
 # - one heavy job at a time: the build holds /tmp/hearth-locks/xcodebuild.lock;
-# - the Simulator holds /tmp/hearth-locks/sim-03.lock;
+# - the Simulator run holds the build lock too (it is a heavy job), and /tmp/hearth-locks/sim-03.lock;
 # - both run under `taskpolicy -b`;
 # - a private DerivedData under /tmp, deleted afterwards (unless --keep);
 # - a private Simulator, created and deleted by this run.
@@ -59,9 +59,14 @@ xcode="$(xcodebuild -version | tr '\n' ' ' | sed 's/ *$//')"
 # 3. The Simulator session (its own lock), torn down whatever happens.
 export TAPMATRIX_WORK="$work" TAPMATRIX_APP="$app" TAPMATRIX_XCTESTRUN="$xctestrun" TAPMATRIX_RESULTS_FILE="$results" \
        TAPMATRIX_EVIDENCE="$evidence" TAPMATRIX_ONLY="$only" TAPMATRIX_DEVICE="$device_type" TAPMATRIX_SHORT="$short"
-log "Simulator session (waiting for the sim lock)"
+# A Simulator test run is a heavy job too (Mac rule 2026-12-20: the iOS lanes run ONE heavy job,
+# leaving a slot for Android): it holds the build lock and the sim lock for its whole length.
+log "Simulator session (waiting for the build lock, then the sim lock)"
 set +e
-lockf -k /tmp/hearth-locks/sim-03.lock bash scripts/tap-matrix/sim_session.sh
+lockf -k /tmp/hearth-locks/xcodebuild.lock bash -c "
+  echo 'tap-matrix Simulator run $short (held \$(date +%H:%M:%S))' > /tmp/hearth-locks/xcodebuild.who
+  lockf -k /tmp/hearth-locks/sim-03.lock bash scripts/tap-matrix/sim_session.sh
+  rc=\$?; echo 'free (tap-matrix $short released \$(date +%H:%M:%S))' > /tmp/hearth-locks/xcodebuild.who; exit \$rc"
 session_rc=$?
 set -e
 runtime="$(cat "$work/runtime" 2>/dev/null || echo unknown)"
