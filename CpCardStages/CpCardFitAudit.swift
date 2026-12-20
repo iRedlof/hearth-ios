@@ -12,6 +12,8 @@ struct CpCardFitAuditScreen: View {
     /// Medium widgets from the smallest iPhone to the largest, at their widget height.
     static let widgetSizes = CpFitAuditScreen.sizes
     static let dynamicTypes = CpFitAuditScreen.dynamicTypes
+    /// The widget's card styles: the dark status look and the light (snow) one (F-100).
+    static let widgetBackgrounds: [CardBackground] = [.status, .colour(.snow)]
 
     @State private var result = "pending"
 
@@ -39,14 +41,15 @@ struct CpCardFitAuditScreen: View {
             .frame(width: size.width, height: size.height)
         _ = ImageRenderer(content: view).uiImage
         let seen = probe.result()
-        // A working key is a spinner, not a measured label; otherwise every key is measured once.
-        let keys = card.working == nil ? card.keys.count : 0
+        // Every key is measured once, a working one too (with its spinner, F-100).
+        let keys = card.working == nil ? card.keys.count : 1
         return (seen.flags, seen.lines, probe.kindCounts(), keys)
     }
 
     @MainActor static func runStages() -> String {
         let now = Date()
         let stages = CpCardStageCatalog.stages(now: now), levels = CpCardStageCatalog.levelStages(now: now)
+        let extras = CpCardStageCatalog.extraStages(now: now)
         var checked = 0, lines = 0, keysExpected = 0, structure = 0, widgetCards = 0
         var flags: [(category: String, line: String)] = []
         var kinds: [String: Int] = [:]
@@ -59,7 +62,7 @@ struct CpCardFitAuditScreen: View {
                 flags.append(("structure", "\(context) [structure] keys \(seen.kinds["key"] ?? 0) of \(seen.keys)"))
             }
         }
-        for stage in stages + levels {
+        for stage in stages + levels + extras {
             let live = stage.liveCard(now: now)
             for type in dynamicTypes {
                 let context = "\(stage.id) card \(type)"
@@ -69,10 +72,12 @@ struct CpCardFitAuditScreen: View {
             widgetCards += 1
             for size in widgetSizes {
                 for textSize in CardTextSize.allCases {
-                    for type in dynamicTypes {
-                        let context = "\(stage.id) widget \(Int(size.width)) \(textSize.rawValue) \(type)"
-                        let style = CardStyle(background: .status, textSize: textSize, smallPrint: true)
-                        record(layout(widget, size: size, style: style, type: type, context: context, now: now), context)
+                    for background in widgetBackgrounds {
+                        for type in dynamicTypes {
+                            let context = "\(stage.id) widget \(Int(size.width)) \(textSize.rawValue) \(background.label) \(type)"
+                            let style = CardStyle(background: background, textSize: textSize, smallPrint: true)
+                            record(layout(widget, size: size, style: style, type: type, context: context, now: now), context)
+                        }
                     }
                 }
             }
@@ -85,24 +90,47 @@ struct CpCardFitAuditScreen: View {
         let count = { (box: String) in flags.filter { $0.category == "overflow-\(box)" }.count }
         let lineFlags = flags.filter { !$0.category.hasPrefix("overflow-") && $0.category != "structure" }
         let perKind = kinds.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ",")
-        return "checked=\(checked) stages=\(stages.count) levels=\(levels.count) widgetCards=\(widgetCards) "
+        // F-100 item 1: in line with the Leave ask on the smallest widget, Larger text, xxxLarge: no
+        // level row fits, so none is drawn and nothing is cut.
+        let tight = extras.first { $0.id == "02-in-line-6levels-leave-asks" }?.widgetCard(now: now).map {
+            layout($0, size: widgetSizes[0], style: CardStyle(background: .status, textSize: .larger, smallPrint: true),
+                   type: .xxxLarge, context: "tight", now: now)
+        }
+        let tightReport = tight.map { "floors:\($0.kinds["floor"] ?? 0),flags:\($0.flags.count)" } ?? "missing"
+        return "checked=\(checked) stages=\(stages.count) levels=\(levels.count) extras=\(extras.count) "
+            + "widgetCards=\(widgetCards) tightLeave=\(tightReport) "
             + "keysExpected=\(keysExpected) structure=\(structure) lines=\(lines) kinds=\(perKind) "
             + "lineFlags=\(lineFlags.count) detail=\(count("detail")) rail=\(count("rail")) "
             + "first=\((lineFlags.first ?? flags.first)?.line.replacingOccurrences(of: " ", with: "_") ?? "none")"
     }
 
-    /// The negative controls, each built to raise flags: the charging card whose site is one word
-    /// far too long for any header (it must show, so only a broken word or a too-wide line can hold
-    /// it: the card's own lines are probed), and a box taller than its room (the overflow check).
+    /// The negative controls, one per rule, each built to raise exactly its own flag: a site that
+    /// is one word far too long for any header (`wide`), a box taller than its room
+    /// (`overflow-detail`), a line drawn far wider than its fit measured (`measure`), a charger
+    /// line in a frame too narrow (`element-wrap`), and a level name in a column too narrow
+    /// (`element-wrap`, the levels' columns).
     @MainActor static func runControls() -> String {
         let now = Date()
         var charging = CpCardStageCatalog.stages(now: now).first { $0.id == "23-charging" }?.liveCard(now: now)
         charging?.site = "Supercalifragilisticexpialidociousgaragesupercalifragilistic"
         let box = VStack { Color.clear.frame(height: 100) }.cpProbeBox("detail")
             .frame(height: 40).cpProbeBox("detail", room: true)
+        let wide = "A line drawn far wider than measured"
+        let measure = Text(wide).font(.footnote).fixedSize()
+            .cpProbeLine("text", wide, spoken: wide, scale: 1, floor: 0.5) { 20 }
+        let charger = "HBR7-14 · a charger line far too long"
+        let element = Text(charger).font(.callout.bold()).lineLimit(1).fixedSize()
+            .frame(width: 60, alignment: .leading)
+            .cpProbeElement("charger", charger) { Text(charger).font(.callout.bold()) }
+        let level = Text("Level 10").font(.system(size: 11, weight: .bold)).lineLimit(1).fixedSize()
+            .frame(width: 14, alignment: .leading)
+            .cpProbeElement("floor", "Level 10") { Text("Level 10").font(.system(size: 11, weight: .bold)) }
         let controls: [(String, AnyView?)] = [
             ("control-site", charging.map { AnyView(CpCardView(card: $0, drawnFor: now).frame(width: 374, height: 160)) }),
             ("control-box", AnyView(box)),
+            ("control-measure", AnyView(measure)),
+            ("control-element", AnyView(element)),
+            ("control-levels", AnyView(level)),
         ]
         var flagged: [String] = []
         for (name, view) in controls {

@@ -11,31 +11,38 @@ import XCTest
 final class CpCardFitAuditTests: XCTestCase {
     static let stages = 28
     static let levelStages = 15
+    /// Audit-only stages: long level names and counts, and the in-line Leave ask (with 6 levels too).
+    static let extraStages = 3
     static let cardLayoutsPerStage = 4
-    static let widgetLayoutsPerStage = 3 * 3 * 4
+    /// Three widths × three card text sizes × the dark and light card styles × four Dynamic Type sizes.
+    static let widgetLayoutsPerStage = 3 * 3 * 2 * 4
 
     func testEveryStageOfTheOneCardFitsOnBothSurfaces() throws {
         let report = try Self.run(["-cpCardFitAudit"])
         XCTAssertEqual(Self.value(report, "stages"), Self.stages, report)
         XCTAssertEqual(Self.value(report, "levels"), Self.levelStages, report)
-        // Every layout, computed from the report's own counts: each stage on the card, and each one
-        // the widget draws as the card (idle and setup stay CpBeaconView's until PR 5/6).
-        let all = Self.stages + Self.levelStages
+        XCTAssertEqual(Self.value(report, "extras"), Self.extraStages, report)
+        // Every layout: each stage on the card, and on the widget (every one of these stages is a
+        // run stage, so the widget draws each as the card).
+        let all = Self.stages + Self.levelStages + Self.extraStages
         let widgetCards = Self.value(report, "widgetCards")
-        XCTAssertGreaterThanOrEqual(widgetCards, Self.stages, "every run stage is a card on the widget: \(report)")
+        XCTAssertEqual(widgetCards, all, report)
         XCTAssertEqual(Self.value(report, "checked"),
                        all * Self.cardLayoutsPerStage + widgetCards * Self.widgetLayoutsPerStage, report)
         let kinds = Self.kinds(report)
         // Every key each layout's row measured, drawn once.
         XCTAssertEqual(kinds["key"], Self.value(report, "keysExpected"), report)
         XCTAssertEqual(Self.value(report, "structure"), 0, report)
-        for kind in ["text", "key", "hero", "charger", "floor", "more", "note"] {
+        for kind in ["text", "key", "hero", "charger", "floor", "more", "note", "railHero"] {
             XCTAssertGreaterThan(kinds[kind] ?? 0, 0, "\(kind) never laid out: \(report)")
         }
         XCTAssertEqual(Self.value(report, "lines"), kinds.values.reduce(0, +), report)
         XCTAssertEqual(Self.value(report, "lineFlags"), 0, report)
         XCTAssertEqual(Self.value(report, "detail"), 0, report)
         XCTAssertEqual(Self.value(report, "rail"), 0, report)
+        // F-100 item 1: in line with the Leave ask, on the smallest widget at Larger text and
+        // xxxLarge: no level row drawn, nothing flagged.
+        XCTAssertEqual(Self.field(report, "tightLeave"), "floors:0,flags:0", report)
     }
 
     /// The negative controls (`-cpCardFitAuditControl`): the card with a site that is one word far
@@ -43,10 +50,10 @@ final class CpCardFitAuditTests: XCTestCase {
     /// (the overflow check fires). The audit must flag both, so a pass above means it looked.
     func testTheAuditFlagsEachDeliberatelyBrokenControl() throws {
         let report = try Self.run(["-cpCardFitAudit", "-cpCardFitAuditControl"])
-        XCTAssertEqual(Self.value(report, "checked"), 2, report)
-        let controls = Self.field(report, "controls").split(separator: ",").map(String.init)
-        XCTAssertTrue(controls.contains { $0.hasPrefix("control-site:") && $0.count > "control-site:".count }, report)
-        XCTAssertTrue(controls.contains("control-box:overflow-detail"), report)
+        XCTAssertEqual(Self.value(report, "checked"), 5, report)
+        let controls = Set(Self.field(report, "controls").split(separator: ",").map(String.init))
+        XCTAssertEqual(controls, ["control-site:wide", "control-box:overflow-detail", "control-measure:measure",
+                                  "control-element:element-wrap", "control-levels:element-wrap"], report)
     }
 
     // MARK: The report

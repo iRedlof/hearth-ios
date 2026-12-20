@@ -86,7 +86,7 @@ enum CpCardRenderer {
         Group {
             switch surface {
             case .lock: lock(stage, now: now)
-            case .widgetMedium: widget(stage, now: now)
+            case .widgetMedium: widget(stage, now: now, dark: dark)
             }
         }
         .environment(\.colorScheme, dark ? .dark : .light)
@@ -102,12 +102,14 @@ enum CpCardRenderer {
 
     /// The widget: the one card from the widget's snapshot (and its open step), in WidgetKit's slot;
     /// a state the card doesn't show (idle, sign-in, setup) is still `CpBeaconView`'s until PR 5/6.
-    private static func widget(_ stage: CpCardStage, now: Date) -> some View {
+    /// The widget in the light renders draws the light (snow) card style, in the dark ones the
+    /// status style (F-100); the Lock Screen card is the Live Activity's own look in both.
+    private static func widget(_ stage: CpCardStage, now: Date, dark: Bool) -> some View {
         Group {
             if let card = stage.widgetCard(now: now) { CpCardView(card: card, drawnFor: now) }
             else { CpBeaconView(stage.card, drawnFor: now) }
         }
-        .cardStyle(.default)
+        .cardStyle(dark ? .default : CardStyle(background: .colour(.snow), textSize: .normal, smallPrint: true))
         .environment(\.panelSize, .medium)
         .widgetContainer(size: widgetMedium)
         .background(Color(argb: BeaconSurfaceColors.graphiteARGB))

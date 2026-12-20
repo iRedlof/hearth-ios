@@ -16,11 +16,13 @@ struct ParityBudgetScreen: View {
         /// The Live Activity's Lock Screen card (iPhone 17 Pro, measured on ActivityKit captures),
         /// at the default text size and at xxxLarge, the largest a Live Activity draws.
         case live, liveXXXL = "live-xxxl"
+        /// The medium widget at Dynamic Type xxxLarge (QA-73 F-100: the card's level rows).
+        case mediumXXXL = "medium-xxxl"
 
         var size: CGSize {
             switch self {
             case .small: CGSize(width: 170, height: 170)
-            case .medium: CGSize(width: 364, height: 170)
+            case .medium, .mediumXXXL: CGSize(width: 364, height: 170)
             case .large: CGSize(width: 364, height: 382)
             case .rect: CGSize(width: 172, height: 76)
             case .circ: CGSize(width: 76, height: 76)
@@ -28,7 +30,7 @@ struct ParityBudgetScreen: View {
             }
         }
 
-        var dynamicType: DynamicTypeSize { self == .liveXXXL ? .xxxLarge : .large }
+        var dynamicType: DynamicTypeSize { self == .liveXXXL || self == .mediumXXXL ? .xxxLarge : .large }
     }
 
     let id: String

@@ -39,9 +39,45 @@ struct CpCardView: View {
             BeaconTwoPanel { rail(fit) } surface: { surface(fit) }
                 .frame(width: proxy.size.width, height: proxy.size.height)
             .background(CardSurfaceView(look.body))
+            .overlay(alignment: .topLeading) { dropped(fit) }
         }
+        // VoiceOver reads the drawn lines and keys once each (no container sentence over them),
+        // and what the fit left out from the hidden elements below (F-89 item 5).
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(card.spoken)
+    }
+
+    /// What the fit left out, still read by VoiceOver: one invisible element each.
+    private func dropped(_ fit: CpCardFit) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(droppedLines(fit).enumerated()), id: \.offset) { _, line in
+                Color.clear.frame(width: 1, height: 1).accessibilityElement().accessibilityLabel(line)
+            }
+        }
+    }
+
+    private func droppedLines(_ fit: CpCardFit) -> [String] {
+        var lines = Array(card.rail.strong.dropFirst(fit.strong.count))
+        if fit.note == nil, let note = card.rail.note { lines.append(note) }
+        if fit.account == nil, let name = card.rail.account { lines.append("Account \(name)") }
+        if !fit.showsStamp, let checked = card.checked { lines.append("Checked \(checked)") }
+        if fit.label == nil, let label = card.body.label { lines.append(label) }
+        switch card.body.kind {
+        case .floors(let floors):
+            let drawn = Set(fit.floorOrder)
+            lines += floors.indices.filter { !drawn.contains($0) }.map { "\(floors[$0].level), \(floors[$0].free) of \(floors[$0].total) free" }
+        case .hero(let hero, let detail):
+            if fit.bodyHeroSize == 0 { lines.append(hero) }
+            if let detail, !fit.showsDetail { lines.append(detail) }
+        case .status(let title, let line):
+            if fit.status == nil { lines.append(title) }
+            if let line, fit.statusLine == nil { lines.append(line) }
+        case .none:
+            break
+        }
+        if fit.noteLayout == nil, let note = card.body.note { lines.append(note.text) }
+        if fit.warning == nil, let warning = card.body.warning { lines.append(warning) }
+        if fit.caption == nil, let caption = card.caption { lines.append(caption.text) }
+        return lines.map { $0.replacingOccurrences(of: "\u{00A0}", with: " ") }
     }
 
     // MARK: Rail
@@ -108,9 +144,15 @@ struct CpCardView: View {
                 Text("—").accessibilityHidden(true)
             }
         }
+        // At the size the fit measured for the rail (no shrink to fit), and probed against it.
         .font(.system(size: fit.heroSize, weight: .heavy)).monospacedDigit()
         .tracking(PanelMetrics.heroTracking)
-        .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.5)
+        .foregroundStyle(ink).lineLimit(1).fixedSize()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cpProbeElement("railHero", CpCardFit.railHeroText(card)) {
+            Text(CpCardFit.railHeroText(card)).font(.system(size: fit.heroSize, weight: .heavy)).monospacedDigit()
+                .tracking(PanelMetrics.heroTracking)
+        }
     }
 
     // MARK: Body
@@ -121,14 +163,14 @@ struct CpCardView: View {
             // The icon tracker in the main panel, under the header (no text: the rail says the state);
             // none while the line's state is unknown (F-98).
             if let tracker = card.tracker {
-                CpCardTracker(state: tracker, fit: fit.tracker, ink: surfaceInk, accent: fill, onAccent: ink)
+                CpCardTracker(state: tracker, fit: fit.tracker, look: look, accent: fill)
                     .padding(.top, CpCardFit.trackerGap)
             }
             middle(fit)
                 .cpProbeBox("detail")
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .cpProbeBox("detail", room: true)
-                .padding(.top, 1)
+                .padding(.top, CpCardFit.middleTop)
             if let caption = fit.caption, let text = card.caption {
                 CpFittedText(fit: caption, token: .caption, weight: .semibold, textScale: textScale, spoken: text.text)
                     .foregroundStyle(text.warn ? amber : fill)
@@ -171,7 +213,7 @@ struct CpCardView: View {
                     .foregroundStyle(card.body.labelIsStatus ? amber : surfaceInk.opacity(PanelMetrics.secondaryOpacity))
             }
             switch card.body.kind {
-            case .floors(let floors):
+            case .floors(let floors) where !fit.floorOrder.isEmpty:
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(fit.floorOrder, id: \.self) { floorRow(floors[$0], fit: fit) }
                     if fit.floorsMore > 0 {
@@ -185,7 +227,7 @@ struct CpCardView: View {
                             .cpProbeElement("more", more) { Text(more).font(.system(size: fit.floorFont, weight: .semibold)) }
                     }
                 }
-                .padding(.top, 1)
+                .padding(.top, CpCardFit.floorsTop)
             case .hero(let hero, let detail) where fit.bodyHeroSize > 0:
                 if fit.heroBeside, let detail {
                     HStack(alignment: .firstTextBaseline, spacing: CpBodyFit.levelGap) {
@@ -217,7 +259,7 @@ struct CpCardView: View {
                     CpFittedText(fit: statusLine, token: .callout, textScale: textScale, spoken: line)
                         .foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
                 }
-            case .hero, .none:
+            case .floors, .hero, .none:
                 EmptyView()
             }
             if let warning = fit.warning, let text = card.body.warning {
@@ -268,7 +310,8 @@ struct CpCardView: View {
         Group {
             if let working = card.working {
                 // One working pattern: the working key and its spinner, nothing else to tap.
-                BeaconPanelKey(title: working.title, style: .plain, spinner: true, ring: working.ring)
+                BeaconPanelKey(title: working.title, style: .plain, spinner: true, ring: working.ring,
+                               measured: fit.workingKey, spinnerFits: fit.workingSpinner)
             } else if !card.keys.isEmpty {
                 HStack(spacing: PanelMetrics.keySpacing) {
                     ForEach(Array(card.keys.enumerated()), id: \.offset) { index, key in

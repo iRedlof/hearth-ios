@@ -72,6 +72,28 @@ enum CpCardStageCatalog {
         }
     }
 
+    /// Audit-only stages (F-100), not in the approved set: long level names and three-digit counts
+    /// (the columns are measured), and the in-line card with its Leave ask open (the tightest in-line
+    /// layout: on the smallest widget at the largest text no level row fits, so none is drawn).
+    static func extraStages(now: Date) -> [CpCardStage] {
+        let inputs = CpCardStageInputs.all(now: now)
+        guard let inLine = inputs.first(where: { $0.id == "02-in-line" }) else { return [] }
+        var long = inLine.state
+        long.floors = [CpFloor(level: "Roof", free: 45, total: 120), CpFloor(level: "L-B2", free: 3, total: 12),
+                       CpFloor(level: "Level 10", free: 0, total: 8), CpFloor(level: "P1", free: 120, total: 120)]
+        let longLevels = CpCardStageInput(id: "02-in-line-long-levels", title: inLine.title, caption: inLine.caption, state: long)
+        var leave = CpCardStageInput(id: "02-in-line-leave-asks", title: inLine.title, caption: inLine.caption,
+                                     state: inLine.state)
+        leave.liveStep = .ask("leave")
+        var leaveSix = CpCardStageInput(id: "02-in-line-6levels-leave-asks", title: inLine.title, caption: inLine.caption,
+                                        state: { var s = inLine.state; s.floors = levels(6); return s }())
+        leaveSix.liveStep = .ask("leave")
+        return [longLevels, leave, leaveSix].map {
+            let card = CpCardStageInputs.homeCard($0, now: now)
+            return CpCardStage(input: $0, content: live($0, now: now), card: card, confirm: widgetConfirm($0, card: card, now: now))
+        }
+    }
+
     private static func live(_ input: CpCardStageInput, now: Date) -> CpLiveContent {
         guard let base = cpLiveContent(input.state, origin: origin, checkedAt: now.addingTimeInterval(-CpCardStageInputs.readAge),
                                        offerExcluded: input.excluded, portNote: input.portNote) else {

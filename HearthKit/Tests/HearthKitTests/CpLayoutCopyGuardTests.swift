@@ -99,7 +99,7 @@ struct CpLayoutCopyGuardTests {
         // A member compared: `snap.actionLabel == …`, `… != key.label` (never `== nil`: presence).
         #"\.\#(field)\b(?!\s*\()\s*\#(compares)"#,
         // (a member of something: `== .warning`, a bare enum case, is structure)
-        #"(?<!\bnil)\s(?:==|!=)\s*[\w$][\w$.]*\.\#(field)\b(?!\s*\()"#,
+        #"(?<!\bnil)\s(?:==|!=)\s*[\w$][\w$.?]*\.\#(field)\b(?!\s*\()"#,
         // A bare field compared with anything: `label == "S"`, `forms.idle == label`,
         // `title != cpOpenAppKeyLabel` (not `text.split(…)`, a member of it).
         #"(?<![\w.$])\#(field)\b\s*\#(compares)"#,
@@ -220,6 +220,9 @@ struct CpLayoutCopyGuardTests {
         #"switch c.chargersLine { default: break }"#,
         #"if line != cpExcludedOfferLine { }"#,
         #"if c.byLine.lowercased() == "by now" { }"#,
+        // #276 review (F-100): a right-hand optional chain.
+        #"if shown == card.body?.warning { }"#,
+        #"if shown != snap?.actionLabel { }"#,
     ])
     func guardCatches(line: String) {
         #expect(!Self.flagged(line).isEmpty, "not caught: \(line)")

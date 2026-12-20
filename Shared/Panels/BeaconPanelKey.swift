@@ -35,6 +35,9 @@ struct BeaconPanelKey: View {
     /// The label as its card measured it (`cpKeyFit`): drawn at this scale on these lines, as
     /// measured, instead of trying its natural width first (ChargePoint, QA-65 / F-88).
     var measured: CpFittedLine? = nil
+    /// With `spinner` and `measured`: whether the spinner is drawn beside the measured label (the
+    /// card measured both, `cpKeyFit(working: true)`); it gives way first (QA-73 F-100).
+    var spinnerFits = true
     @Environment(\.cardStyle) private var cardStyle
     @Environment(\.cardTextScale) private var textScale
     @Environment(\.dynamicTypeSize) private var dynamicType
@@ -90,6 +93,20 @@ struct BeaconPanelKey: View {
                                        scale: CGFloat(measured.scale))
                     }.max() ?? 0
                 }
+        } else if let measured, spinner, icon == nil {
+            // Measured with its spinner: drawn as measured, no candidates (QA-73 F-100).
+            HStack(spacing: PanelMetrics.keyIconGap) {
+                if spinnerFits { working }
+                label.multilineTextAlignment(.center).lineLimit(measured.lines)
+                    .accessibilityLabel(title)
+                    .cpProbeLine("key", measured.text, spoken: title, scale: measured.scale, floor: CP_KEY_FLOOR) { [textScale, dynamicType] in
+                        let measurer = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
+                        return measured.text.split(separator: "\n").map {
+                            measurer.width(String($0), token: .groupLabel, weight: PanelMetrics.keyLabelWeight,
+                                           scale: CGFloat(measured.scale))
+                        }.max() ?? 0
+                    }
+            }
         } else if spinner {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: PanelMetrics.keyIconGap) {
@@ -128,6 +145,8 @@ struct BeaconPanelKey: View {
     }
 
     private static let ringSize: CGFloat = 13
+    /// The room a working key's spinner takes beside its label (its ring and the gap).
+    static let spinnerRoom: CGFloat = ringSize + PanelMetrics.keyIconGap
 
     private var last: some View {
         label.multilineTextAlignment(.center)

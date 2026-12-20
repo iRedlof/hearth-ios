@@ -46,6 +46,10 @@ struct CpCardFit {
     let warning: CpFittedLine?
     let caption: CpFittedLine?
     let keys: [CpFittedLine]
+    /// A running command's key, measured with its spinner (`cpKeyFit(working: true)`), and whether
+    /// the spinner fits beside it (it gives way first). Nil: no command runs.
+    let workingKey: CpFittedLine?
+    let workingSpinner: Bool
     let keyType: DynamicTypeSize
     let captionType: DynamicTypeSize
 
@@ -62,6 +66,12 @@ struct CpCardFit {
 
     static let trackerGap: CGFloat = 2
     static let floorGap: CGFloat = 6
+    /// The level rows' top padding (`CpCardView`): none, so the approved six rows keep their room
+    /// (an uncounted point overran it before, F-100 item 8); and the middle's, counted.
+    static let floorsTop: CGFloat = 0
+    static let middleTop: CGFloat = 1
+    /// The rail's countdown or number: the largest of these whose drawn width fits the rail.
+    static let railHeroSizes: [CGFloat] = [24, 22, 20, 18, 16, 14]
 
     /// `keyTextScale`: the keys' card text size (four or more keys stay at the normal size, F-99b).
     init(card: CpCardModel, size: CGSize, railWidth: CGFloat, dynamicType: DynamicTypeSize, textScale: CGFloat,
@@ -74,11 +84,12 @@ struct CpCardFit {
                                dynamicType: dynamicType)
         word = rail.word(card.rail.word, size: Self.wordBase, compact: false)
         wordSize = Self.wordBase
-        heroSize = Self.clockSize
+        let railWidthInside = railWidth - 2 * PanelMetrics.railHorizontalPadding
+        heroSize = Self.railHeroSize(Self.railHeroText(card), width: railWidthInside)
         let railRoom = height - 2 * PanelMetrics.railVerticalPadding
         var used = Self.pillHeight + PanelMetrics.railGlyphGap * 2
             + Self.systemLineHeight(Self.wordBase * CGFloat(word.scale), heavy: true) * CGFloat(word.lines)
-        if card.rail.hero != .none { used += Self.systemLineHeight(Self.clockSize, heavy: true) }
+        if card.rail.hero != .none { used += Self.systemLineHeight(heroSize, heavy: true) }
         let strongHeight = measurer.lineHeight(token: .footnote, weight: .bold)
         let railNoteHeight = measurer.lineHeight(token: .footnote, weight: .regular)
         var strong: [CpFittedLine] = []
@@ -136,6 +147,28 @@ struct CpCardFit {
                 }
             }
         }
+        if let working = card.working {
+            // One key the row's width; its spinner beside the label while both fit.
+            let whole = width - 2 * PanelMetrics.keyHorizontalPadding
+            let fit = { (room: CGFloat) in
+                cpKeyFit(command: "", label: working.title, working: true, scales: [1, CP_BODY_NOTE_SHRINK],
+                         wrapLines: 1) { text, scale, lines in
+                    panelWrappedLines(text, width: room, lines: lines) {
+                        keyMeasurer.width($0, token: .groupLabel, weight: PanelMetrics.keyLabelWeight, scale: CGFloat(scale))
+                    }
+                }
+            }
+            let beside = fit(whole - BeaconPanelKey.spinnerRoom)
+            let besideFits = beside.text.split(separator: "\n").allSatisfy {
+                keyMeasurer.width(String($0), token: .groupLabel, weight: PanelMetrics.keyLabelWeight,
+                                  scale: CGFloat(beside.scale)) <= whole - BeaconPanelKey.spinnerRoom
+            }
+            workingKey = besideFits ? beside : fit(whole)
+            workingSpinner = besideFits
+        } else {
+            workingKey = nil
+            workingSpinner = false
+        }
         let bodyLine = CpLineMeasure(width: width, measurer: measurer)
         // The question over the keys grows with the text to xxLarge, as the keys do.
         captionType = min(dynamicType, .xxLarge)
@@ -146,8 +179,10 @@ struct CpCardFit {
         }
         let captionHeight = caption.map { _ in captionMeasurer.lineHeight(token: .caption, weight: .semibold) + Self.captionGap } ?? 0
         let keysHeight = keyCount == 0 ? 0 : PanelMetrics.keyHeight + Self.keyGap
-        var room = height - PanelMetrics.bodyTopPadding - header - captionHeight - keysHeight - 4 - 1
+        var room = height - PanelMetrics.bodyTopPadding - header - captionHeight - keysHeight - 4 - Self.middleTop
             - (card.tracker == nil ? 0 : tracker.height + Self.trackerGap)
+        // What the body's middle itself takes (the level rows, a status title), before a speed line.
+        var bodyUsed: CGFloat = 0
 
         // The middle: label, hero, detail, the speed line, a warning; the largest hero that fits.
         let labelLine: CpFittedLine? = card.body.label.flatMap { label in
@@ -189,45 +224,36 @@ struct CpCardFit {
         var floorBar: CGFloat = 4
         var floorFontUsed = floorFont
         var moreHeight: CGFloat = 0
+        var floorColumns: (name: CGFloat, count: CGFloat) = (0, 0)
         var status: CpFittedLine?
         var statusLine: CpFittedLine?
         switch card.body.kind {
         case .floors(let floors):
-            // Every level while they fit: roomy rows, then tight rows (thinner bar, no gap), then
-            // without the label. Else the most free levels that fit, and one muted "+N more
-            // levels" line. The header, the tracker and Leave never give way.
-            let n = floors.count
-            let withLabel = room - (labelLine == nil ? 0 : labelHeight), bare = room
-            // Three row sizes: roomy, tight (thinner bar, no gap), compact (a size smaller still).
+            // Every level by name while they fit (roomy rows, tight, compact; the label while it
+            // fits), else the most free that fit with "+N more levels", else none: a level row is
+            // never cut (`cpCardFloorPlan`; VoiceOver still reads every level). The header, the
+            // tracker and the keys never give way.
             let compactFont = (floorFont * 0.86).rounded(.down)
             let compactLine = UIFont.systemFont(ofSize: compactFont, weight: .bold).lineHeight.rounded(.up)
             let tiers: [(row: CGFloat, bar: CGFloat, font: CGFloat)] = [
                 (floorLine + 1, 4, floorFont), (floorLine - 1, 3, floorFont), (compactLine - 1.5, 2.5, compactFont)]
             // The "+N more levels" line at the compact tier's size, on its text's own line.
             moreHeight = UIFont.systemFont(ofSize: compactFont, weight: .semibold).lineHeight.rounded(.up)
-            func fits(_ rows: Int, _ row: CGFloat, more: Bool, label: Bool) -> Bool {
-                CGFloat(rows) * row + (more ? moreHeight : 0) <= (label ? withLabel : bare)
-            }
-            let byName = Array(0..<n)
-            let byFree = byName.sorted { floors[$0].free != floors[$1].free ? floors[$0].free > floors[$1].free : $0 < $1 }
-            var placed = false
-            for tier in tiers where !placed {
-                for label in [true, false] where !placed && (!label || labelLine != nil) && fits(n, tier.row, more: false, label: label) {
-                    floorRowHeight = tier.row; floorBar = tier.bar; floorFontUsed = tier.font
-                    floorOrder = byName; showsLabel = label; placed = true
-                }
-            }
-            if !placed {
-                // The most free levels that fit, and one muted line for the rest.
-                let tier = tiers[2]
-                floorRowHeight = tier.row; floorBar = tier.bar; floorFontUsed = tier.font
-                showsLabel = false
-                var k = n - 1
-                while k > 1, !fits(k, tier.row, more: true, label: false) { k -= 1 }
-                floorOrder = Array(byFree.prefix(max(1, k)))
-                floorsMore = n - floorOrder.count
-            }
+            let plan = cpCardFloorPlan(free: floors.map(\.free), tiers: tiers.map { Double($0.row) },
+                                       moreHeight: Double(moreHeight), room: Double(room - Self.floorsTop),
+                                       labelHeight: labelLine == nil ? nil : Double(labelHeight))
+            let tier = tiers[plan.tier]
+            floorRowHeight = tier.row; floorBar = tier.bar; floorFontUsed = tier.font
+            floorOrder = plan.order; floorsMore = plan.more; showsLabel = plan.showsLabel
             floorRows = floorOrder.count
+            if !plan.order.isEmpty {
+                bodyUsed = Self.floorsTop + CGFloat(plan.height(tiers: tiers.map { Double($0.row) },
+                                                                moreHeight: Double(moreHeight)))
+                    + (plan.showsLabel ? labelHeight : 0)
+            }
+            // The columns, measured once: the widest level name and the widest count.
+            let drawn = plan.order.map { floors[$0] }
+            floorColumns = (Self.floorNameWidth(drawn, font: floorFontUsed), Self.floorCountWidth(drawn, font: floorFontUsed))
         case .status(let title, let line):
             // Two lines while the room holds them, else one (at the largest text).
             let titleLine = measurer.lineHeight(token: .cardHeading, weight: .heavy)
@@ -237,10 +263,12 @@ struct CpCardFit {
             status = one
             let titleHeight = measurer.lineHeight(token: .cardHeading, weight: .heavy, scale: CGFloat(one?.scale ?? 1))
                 * CGFloat(one?.lines ?? 1)
+            bodyUsed = titleHeight
             if let line, let fit = cpFitLine(line, rule: CpLineRule(scales: [1, CP_BODY_NOTE_SHRINK], wrapLines: 1, cuts: false),
                                               wrap: bodyLine.wrap(.callout, weight: .regular)),
                titleHeight + measurer.lineHeight(token: .callout, weight: .regular) <= room {
                 statusLine = fit
+                bodyUsed += measurer.lineHeight(token: .callout, weight: .regular)
             }
             showsLabel = false
         case .hero(let hero, let detail):
@@ -291,12 +319,14 @@ struct CpCardFit {
         self.floorBar = floorBar
         self.floorFont = floorFontUsed
         floorMoreHeight = moreHeight
-        floorLevelWidth = floorFontUsed * 2.3
-        floorCountWidth = floorFontUsed * 3.4
+        floorLevelWidth = floorColumns.name
+        floorCountWidth = floorColumns.count
         floorBarWidth = max(0, width - floorLevelWidth - floorCountWidth - 2 * Self.floorGap)
         self.status = status
         self.statusLine = statusLine
-        if case .hero = card.body.kind {} else if noteLayout != nil, room - labelHeight < noteHeight { noteLayout = nil }
+        // A speed line only in the room the middle leaves (the level rows and a status title first).
+        if case .hero = card.body.kind {} else if noteLayout != nil,
+            room - bodyUsed - (showsLabel && bodyUsed == 0 ? labelHeight : 0) < noteHeight { noteLayout = nil }
         self.noteLayout = noteLayout
     }
 
@@ -304,6 +334,40 @@ struct CpCardFit {
     /// semibold), and the point above it.
     static func noteHeight(_ layout: CpNoteLayout, _ m: PanelTextMeasurer) -> CGFloat {
         m.lineHeight(token: .footnote, weight: .semibold, scale: layout.shrink) * CGFloat(layout.lines) + 1
+    }
+
+    /// The level names' column: the widest drawn name, bold at the rows' size.
+    static func floorNameWidth(_ floors: [CpFloor], font: CGFloat) -> CGFloat {
+        let face = UIFont.systemFont(ofSize: font, weight: .bold)
+        return (floors.map { ($0.level as NSString).size(withAttributes: [.font: face]).width }.max() ?? 0).rounded(.up)
+    }
+
+    /// The counts' column: the widest drawn "free/total", in monospaced digits.
+    static func floorCountWidth(_ floors: [CpFloor], font: CGFloat) -> CGFloat {
+        let face = UIFont.monospacedDigitSystemFont(ofSize: font, weight: .regular)
+        return (floors.map { ("\($0.free)/\($0.total)" as NSString).size(withAttributes: [.font: face]).width }.max() ?? 0)
+            .rounded(.up)
+    }
+
+    /// What the rail's hero draws, at its widest: a countdown as its widest digits (the system
+    /// timer draws m:ss, or h:mm:ss past an hour), else its words, the dash, or nothing.
+    static func railHeroText(_ card: CpCardModel) -> String {
+        if case .countdown(let deadline) = card.rail.hero {
+            return deadline.timeIntervalSinceNow >= 3600 ? "88:88:88" : "88:88"
+        }
+        if case .text(let words) = card.rail.hero { return words }
+        return card.rail.hero == .noNumber ? "—" : ""
+    }
+
+    /// The largest rail hero size whose drawn width (heavy, monospaced digits, its tracking) fits.
+    static func railHeroSize(_ text: String, width: CGFloat) -> CGFloat {
+        railHeroSizes.first { railHeroWidth(text, size: $0) <= width } ?? railHeroSizes[railHeroSizes.count - 1]
+    }
+
+    static func railHeroWidth(_ text: String, size: CGFloat) -> CGFloat {
+        let face = UIFont.monospacedDigitSystemFont(ofSize: size, weight: .heavy)
+        return (text as NSString).size(withAttributes: [.font: face]).width
+            + PanelMetrics.heroTracking * CGFloat(max(0, text.count - 1))
     }
 
     /// The heavy system type's line, as `CpBeaconView.clockLine` sets it.

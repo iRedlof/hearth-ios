@@ -63,6 +63,8 @@ final class WidgetBudgetRenderTests: XCTestCase {
         // (four keys: Not yet and three lengths), and the failed Accept beside today's card.
         ("chargepoint-card-02-in-line-6levels", "medium"), ("chargepoint-card-02-in-line-4levels", "medium"),
         ("chargepoint-card-16-snooze-asks", "medium"), ("chargepoint-card-14-accept-failed", "medium"),
+        // F-100: the working key (measured with its spinner) and six levels at xxxLarge.
+        ("chargepoint-card-13-accepting", "medium"), ("chargepoint-card-02-in-line-6levels", "medium-xxxl"),
     ]
 
     override func setUp() {
