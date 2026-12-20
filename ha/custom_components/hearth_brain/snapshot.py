@@ -50,8 +50,29 @@ def time_at(snapshot: Mapping[str, Any], *path: str) -> datetime | None:
     return parsed if parsed is not None and parsed.tzinfo is not None else None
 
 
+# The run's phases in the app's own words (HearthCore `cpRailHeadline`, with its hold and done
+# tables `cpLiveHoldStatuses` / `cpLiveDoneStatuses`, and "Charging"), so Home Assistant says what
+# the card says. A state not here (in line: `WAITING`, `IN_QUEUE`, ...) reads as the place in line.
+RUN_PHASE_TEXT: dict[str, str] = {
+    "ACCEPT_PENDING": "You're up",
+    "PASS": "Snoozed",
+    "PENDING_PLUG_IN": "On hold",
+    "DIB_PENDING_PLUG_IN": "On hold",
+    "CHARGING_FAULT": "Not charging",
+    "DIB_PLUG_OUT": "Unplugged",
+    "CHARGING": "Charging",
+    "PENDING_PLUG_OUT": "Complete",
+    "OVER_STAYED": "Overdue",
+}
+
+
 def waitlist_text(snapshot: Mapping[str, Any]) -> str:
-    """`#2 in line`, `In line` (place not read yet) or `Not in line`."""
+    """The run's phase while a run is on (QA-77: `You're up`, `On hold`, `Charging`, ...), else
+    `#2 in line`, `In line` (place not read yet) or `Not in line`."""
+    if flag_at(snapshot, "run", "active") is True:
+        phase = RUN_PHASE_TEXT.get(text_at(snapshot, "run", "state") or "")
+        if phase is not None:
+            return phase
     spot = value_at(snapshot, "spot")
     if not isinstance(spot, Mapping):
         return "Not in line"

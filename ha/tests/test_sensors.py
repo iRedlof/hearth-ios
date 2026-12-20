@@ -154,6 +154,96 @@ async def test_waitlist_state(
     assert state.state == expected
 
 
+_SPOT_2 = {"position": 2, "building": "MG", "chargers": 2, "joinedAt": "x"}
+
+
+def _run(state: Any, *, active: Any = True) -> dict[str, Any]:
+    return {
+        "active": active,
+        "startedAt": "2026-12-08T09:00:00-08:00",
+        "source": "iphone",
+        "state": state,
+        "deadline": None,
+        "auto": True,
+    }
+
+
+@pytest.mark.parametrize(
+    ("run", "spot", "expected"),
+    [
+        # QA-77, the 12-18 run: the state said "#2 in line" during the offer, "In line" while held
+        # and while charging. The run's phase reads in the app's own words.
+        (_run("ACCEPT_PENDING"), _SPOT_2, "You're up"),
+        (_run("PENDING_PLUG_IN"), {**_SPOT_2, "position": None}, "On hold"),
+        (_run("DIB_PENDING_PLUG_IN"), None, "On hold"),
+        (_run("CHARGING"), {**_SPOT_2, "position": None}, "Charging"),
+        (_run("CHARGING"), None, "Charging"),
+        (_run("PASS"), _SPOT_2, "Snoozed"),
+        (_run("CHARGING_FAULT"), None, "Not charging"),
+        (_run("DIB_PLUG_OUT"), None, "Unplugged"),
+        (_run("PENDING_PLUG_OUT"), None, "Complete"),
+        (_run("OVER_STAYED"), None, "Overdue"),
+        # In line, or a state with no words of its own: the place in line, as before.
+        (_run("WAITING"), _SPOT_2, "#2 in line"),
+        (_run("IN_QUEUE"), {**_SPOT_2, "position": None}, "In line"),
+        (_run(None), _SPOT_2, "#2 in line"),
+        (_run("SOMETHING_NEW"), None, "Not in line"),
+        # No run, or a malformed one: the line alone.
+        (_run("CHARGING", active=False), _SPOT_2, "#2 in line"),
+        (_run(3), _SPOT_2, "#2 in line"),
+        (_run("CHARGING", active="yes"), None, "Not in line"),
+    ],
+)
+async def test_waitlist_state_follows_the_runs_phase(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    run: dict[str, Any],
+    spot: dict[str, Any] | None,
+    expected: str,
+) -> None:
+    await set_up(hass, hass_admin_user, aioclient_mock, run=run, spot=spot)
+
+    state = hass.states.get("sensor.hearth_brain_waitlist")
+    assert state is not None
+    assert state.state == expected
+
+
+async def test_waitlist_attribute_names_are_unchanged_by_the_phase(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """QA-77: only the state follows the run; every attribute keeps its name and value."""
+    await set_up(hass, hass_admin_user, aioclient_mock, run=_run("CHARGING"), spot=_SPOT_2)
+
+    state = hass.states.get("sensor.hearth_brain_waitlist")
+    assert state is not None
+    assert state.state == "Charging"
+    assert {
+        key: state.attributes[key]
+        for key in (
+            "position",
+            "building",
+            "chargers",
+            "joined_at",
+            "run_active",
+            "run_state",
+            "run_deadline",
+            "run_source",
+            "run_auto",
+        )
+    } == {
+        "position": 2,
+        "building": "MG",
+        "chargers": 2,
+        "joined_at": "x",
+        "run_active": True,
+        "run_state": "CHARGING",
+        "run_deadline": None,
+        "run_source": "iphone",
+        "run_auto": True,
+    }
+
+
 async def test_signed_out_brain(
     hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
 ) -> None:
