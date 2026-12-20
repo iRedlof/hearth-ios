@@ -113,26 +113,7 @@ final class TapMatrix {
     /// The ChargePoint card: the smallest SpringBoard element holding the stage's site text.
     func cardFrame() -> CGRect? {
         // The stage's site; a card with no place or a notice card titles itself "ChargePoint".
-        for title in [Self.site, "ChargePoint"] {
-            let site = springboard.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
-            if site.exists, site.isHittable, let f = container(of: site, minWidth: 250, maxHeight: 260) { return f }
-        }
-        return nil
-    }
-
-    private func container(of element: XCUIElement, minWidth: CGFloat, maxHeight: CGFloat) -> CGRect? {
-        let point = CGPoint(x: element.frame.midX, y: element.frame.midY)
-        guard let root = try? springboard.snapshot() else { return nil }
-        var best: CGRect?
-        func walk(_ s: XCUIElementSnapshot) {
-            let f = s.frame
-            if f.contains(point), f.width >= minWidth, f.height <= maxHeight, f.height >= 60 {
-                if best == nil || f.width * f.height < best!.width * best!.height { best = f }
-            }
-            s.children.forEach(walk)
-        }
-        walk(root)
-        return best
+        widgetFrame(containing: Self.site) ?? widgetFrame(containing: "ChargePoint")
     }
 
     // MARK: - One case
@@ -567,9 +548,7 @@ final class TapMatrix {
     /// The widget holding `marker`, paging through the Home Screen (at most five pages).
     private func findWidget(marker: String, swipe: Bool = true) -> CGRect? {
         for page in 0..<(swipe ? 6 : 1) {
-            let text = springboard.descendants(matching: .any)
-                .matching(NSPredicate(format: "label CONTAINS[c] %@", marker)).firstMatch
-            if text.exists, text.isHittable, let f = container(of: text, minWidth: 140, maxHeight: 380) { return f }
+            if let f = widgetFrame(containing: marker, prefix: false) { return f }
             guard swipe else { return nil }
             if page < 5 { springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.8) }
         }
@@ -652,23 +631,62 @@ final class TapMatrix {
         static func == (a: Item, b: Item) -> Bool { a.label == b.label && a.isButton == b.isButton }
     }
 
-    /// Every labelled button and text SpringBoard draws inside `frame` (one snapshot).
-    func labels(in frame: CGRect) -> [Item] {
-        guard frame.width > 0, let root = try? springboard.snapshot() else { return [] }
-        var out: [Item] = []
-        func walk(_ s: XCUIElementSnapshot) {
-            let f = s.frame
-            if !s.label.isEmpty, frame.insetBy(dx: -2, dy: -2).contains(CGPoint(x: f.midX, y: f.midY)), f.width < frame.width - 4 || f.height < frame.height - 4 {
-                switch s.elementType {
-                case .button: out.append(Item(label: s.label, isButton: true, frame: f))
-                case .staticText, .image: out.append(Item(label: s.label, isButton: false, frame: f))
-                default: break
+    /// One element of a SpringBoard snapshot, its frame in SCREEN points.
+    struct Node {
+        let type: XCUIElement.ElementType
+        let label: String
+        let identifier: String
+        let frame: CGRect
+        /// The Home Screen widget (an `.icon`) it belongs to, in screen points; nil outside one.
+        let widget: CGRect?
+    }
+
+    /// The snapshot, flattened. A widget's hosted content reports its frames in the widget's own
+    /// space (probe 2026-12-20: the backstop at {0,0} under an icon at (24,88)), so its descendants
+    /// are moved by the icon's origin (content centred in the icon's width, at its top).
+    func nodes() -> [Node] {
+        guard let root = try? springboard.snapshot() else { return [] }
+        var out: [Node] = []
+        func walk(_ s: XCUIElementSnapshot, offset: CGPoint, widget: CGRect?) {
+            var f = s.frame.offsetBy(dx: offset.x, dy: offset.y)
+            var nextOffset = offset, nextWidget = widget
+            if s.elementType == .icon, let first = s.children.first, s.frame.width > 120 {
+                let local = first.frame.minX < s.frame.minX - 1 || first.frame.minY < s.frame.minY - 1
+                if local {
+                    let dx = s.frame.minX + (s.frame.width - first.frame.width) / 2 - first.frame.minX
+                    nextOffset = CGPoint(x: offset.x + dx, y: offset.y + s.frame.minY - first.frame.minY)
                 }
+                let content = CGRect(x: s.frame.minX + (s.frame.width - first.frame.width) / 2, y: s.frame.minY,
+                                     width: first.frame.width, height: first.frame.height)
+                nextWidget = content
+                f = s.frame
             }
-            s.children.forEach(walk)
+            out.append(Node(type: s.elementType, label: s.label, identifier: s.identifier, frame: f, widget: widget))
+            s.children.forEach { walk($0, offset: nextOffset, widget: nextWidget) }
         }
-        walk(root)
+        walk(root, offset: .zero, widget: nil)
         return out
+    }
+
+    /// The Home Screen widget holding a text or button that starts with (or contains) `marker`.
+    func widgetFrame(containing marker: String, prefix: Bool = true) -> CGRect? {
+        nodes().first { n in
+            n.widget != nil && (prefix ? n.label.hasPrefix(marker) : n.label.localizedCaseInsensitiveContains(marker))
+        }?.widget
+    }
+
+    /// Every labelled button and text SpringBoard draws inside `frame` (one snapshot), screen points.
+    func labels(in frame: CGRect) -> [Item] {
+        guard frame.width > 0 else { return [] }
+        return nodes().compactMap { n in
+            guard !n.label.isEmpty, frame.insetBy(dx: -2, dy: -2).contains(CGPoint(x: n.frame.midX, y: n.frame.midY)),
+                  n.frame.width < frame.width - 4 || n.frame.height < frame.height - 4 else { return nil }
+            switch n.type {
+            case .button: return Item(label: n.label, isButton: true, frame: n.frame)
+            case .staticText, .image: return Item(label: n.label, isButton: false, frame: n.frame)
+            default: return nil
+            }
+        }
     }
 
     /// Clock times, countdowns and the "Checked" stamp drift by themselves: compared as shapes.
@@ -677,12 +695,14 @@ final class TapMatrix {
             .sorted()
     }
 
-    private func button(_ label: String, in frame: CGRect) -> XCUIElement? {
-        let matches = springboard.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
-        return matches.first { frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) && $0.isHittable }
+    /// A drawn button by its label inside `frame`: tapped at its centre (snapshot frames, screen points).
+    struct Target { let engine: TapMatrix; let frame: CGRect; func tap() { engine.tap(CGPoint(x: frame.midX, y: frame.midY)) } }
+
+    private func button(_ label: String, in frame: CGRect) -> Target? {
+        labels(in: frame).first { $0.isButton && $0.label == label }.map { Target(engine: self, frame: $0.frame) }
     }
 
-    private func waitButton(_ label: String, in frame: CGRect, timeout: TimeInterval) -> XCUIElement? {
+    private func waitButton(_ label: String, in frame: CGRect, timeout: TimeInterval) -> Target? {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if let b = button(label, in: frame) { return b }
@@ -691,11 +711,9 @@ final class TapMatrix {
         return nil
     }
 
-    private func text(matching pattern: String, in frame: CGRect) -> XCUIElement? {
-        springboard.staticTexts.allElementsBoundByIndex.first {
-            $0.label.range(of: pattern, options: .regularExpression) != nil
-                && frame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
-        }
+    private func text(matching pattern: String, in frame: CGRect) -> Target? {
+        labels(in: frame).first { !$0.isButton && $0.label.range(of: pattern, options: .regularExpression) != nil }
+            .map { Target(engine: self, frame: $0.frame) }
     }
 
     func frontmost() -> String {
@@ -708,7 +726,7 @@ final class TapMatrix {
         springboard.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: p.x, dy: p.y))
     }
 
-    private func tap(_ p: CGPoint) { coordinate(p).tap() }
+    func tap(_ p: CGPoint) { coordinate(p).tap() }
 
     func home() { XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.5) }
 
