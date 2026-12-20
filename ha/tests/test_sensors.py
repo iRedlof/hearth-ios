@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -20,6 +23,7 @@ from custom_components.hearth_brain.const import (
     HEALTH_STATES,
     ISSUE_SECRET_MISMATCH,
 )
+from custom_components.hearth_brain.snapshot import LINE_HEADLINES, RUN_PHASE_TEXT
 
 from .helpers import (
     BRAIN_URL,
@@ -152,6 +156,213 @@ async def test_waitlist_state(
     state = hass.states.get("sensor.hearth_brain_waitlist")
     assert state is not None
     assert state.state == expected
+
+
+_SPOT_2 = {"position": 2, "building": "MG", "chargers": 2, "joinedAt": "x"}
+
+
+def _run(state: Any, *, active: Any = True) -> dict[str, Any]:
+    return {
+        "active": active,
+        "startedAt": "2026-12-08T09:00:00-08:00",
+        "source": "iphone",
+        "state": state,
+        "deadline": None,
+        "auto": True,
+    }
+
+
+@pytest.mark.parametrize(
+    ("run", "spot", "expected"),
+    [
+        # QA-77, the 12-18 run: the state said "#2 in line" during the offer, "In line" while held
+        # and while charging. The run's phase reads in the app's own words.
+        (_run("ACCEPT_PENDING"), _SPOT_2, "You're up"),
+        (_run("PENDING_PLUG_IN"), {**_SPOT_2, "position": None}, "On hold"),
+        (_run("DIB_PENDING_PLUG_IN"), None, "On hold"),
+        (_run("CHARGING"), {**_SPOT_2, "position": None}, "Charging"),
+        (_run("CHARGING"), None, "Charging"),
+        (_run("PASS"), _SPOT_2, "Snoozed"),
+        (_run("CHARGING_FAULT"), None, "Not charging"),
+        (_run("DIB_PLUG_OUT"), None, "Unplugged"),
+        (_run("PENDING_PLUG_OUT"), None, "Complete"),
+        (_run("OVER_STAYED"), None, "Overdue"),
+        # In line, or a state with no words of its own: the place in line, as before.
+        (_run("WAITING"), _SPOT_2, "#2 in line"),
+        (_run("IN_QUEUE"), {**_SPOT_2, "position": None}, "In line"),
+        (_run(None), _SPOT_2, "#2 in line"),
+        (_run("PENDING"), _SPOT_2, "#2 in line"),
+        # A run kept with no place: ChargePoint's own NOT_QUEUED (no words of its own), no spot.
+        (_run("NOT_QUEUED"), None, "Not in line"),
+        # No run, or a malformed one: the line alone.
+        (_run("CHARGING", active=False), _SPOT_2, "#2 in line"),
+        (_run(3), _SPOT_2, "#2 in line"),
+        (_run("CHARGING", active="yes"), None, "Not in line"),
+    ],
+)
+async def test_waitlist_state_follows_the_runs_phase(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    run: dict[str, Any],
+    spot: dict[str, Any] | None,
+    expected: str,
+) -> None:
+    await set_up(hass, hass_admin_user, aioclient_mock, run=run, spot=spot)
+
+    state = hass.states.get("sensor.hearth_brain_waitlist")
+    assert state is not None
+    assert state.state == expected
+
+
+_PHONE_FIXTURES = (
+    Path(__file__).parents[2] / "brain" / "Tests" / "BrainCoreTests" / "Fixtures" / "phone"
+)
+_HEARTHCORE = Path(__file__).parents[2] / "HearthCore" / "Sources" / "HearthCore"
+
+
+async def test_charging_with_no_waitlist_entry_reads_charging(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The brain keeps the run with no waitlist state and no spot while a session is live; the
+    card says "Charging" (HearthCore cpLiveContent), so the sensor does too."""
+    phone = json.loads((_PHONE_FIXTURES / "charging.json").read_text())
+    phone["display"].pop("railHeadline", None)
+    phone["state"]["waitlist"] = {"kind": "notQueued"}
+    await set_up(hass, hass_admin_user, aioclient_mock, run=_run(None), spot=None, phone=phone)
+
+    state = hass.states.get("sensor.hearth_brain_waitlist")
+    assert state is not None
+    assert state.state == "Charging"
+
+
+async def test_charging_with_no_phone_view_still_reads_the_line(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await set_up(hass, hass_admin_user, aioclient_mock, run=_run(None), spot=None, phone=None)
+
+    state = hass.states.get("sensor.hearth_brain_waitlist")
+    assert state is not None
+    assert state.state == "Not in line"
+
+
+async def test_an_excluded_offer_reads_as_the_card_does(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """An offer on an excluded charger, which Auto lets lapse: "Excluded charger", as the card."""
+    phone = {
+        **json.loads((_PHONE_FIXTURES / "accept-pending.json").read_text()),
+        "offerExcluded": True,
+    }
+    await set_up(
+        hass, hass_admin_user, aioclient_mock, run=_run("ACCEPT_PENDING"), spot=_SPOT_2, phone=phone
+    )
+
+    state = hass.states.get("sensor.hearth_brain_waitlist")
+    assert state is not None
+    assert state.state == "Excluded charger"
+
+
+@pytest.mark.parametrize(
+    ("fixture", "spot", "expected"),
+    [
+        ("accept-pending", _SPOT_2, "You're up"),
+        ("pending-plug-in", None, "On hold"),
+        ("charging-fault", None, "Not charging"),
+        ("pass", _SPOT_2, "Snoozed"),
+        ("charging", None, "Charging"),
+        # The card's untimed in-line words ("In line") keep the sensor's place in line.
+        ("waiting-3", {**_SPOT_2, "position": 3}, "#3 in line"),
+    ],
+)
+async def test_the_phone_views_headline_comes_first(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    aioclient_mock: AiohttpClientMocker,
+    fixture: str,
+    spot: dict[str, Any] | None,
+    expected: str,
+) -> None:
+    """The brain's own phone views (its fixtures): the rail's headline, even with no run state."""
+    phone = json.loads((_PHONE_FIXTURES / f"{fixture}.json").read_text())
+    await set_up(hass, hass_admin_user, aioclient_mock, run=_run(None), spot=spot, phone=phone)
+
+    state = hass.states.get("sensor.hearth_brain_waitlist")
+    assert state is not None
+    assert state.state == expected
+
+
+def _swift_table(source: str, name: str) -> dict[str, str]:
+    """`"STATUS": .kind` pairs of one HearthCore dictionary literal."""
+    block = re.search(rf"let {name}: \[String: \w+\] = \[(.*?)\]", source, re.S)
+    assert block is not None, name
+    return dict(re.findall(r'"([A-Z_]+)":\s*\.(\w+)', block.group(1)))
+
+
+def test_every_hearthcore_phase_word_is_the_sensors() -> None:
+    """Drift guard: every status HearthCore's rail headline names (its hold and done tables and
+    its own cases) reads the same words here, so a new hold can't silently miss Home Assistant."""
+    content = (_HEARTHCORE / "CpLiveActivityContent.swift").read_text()
+    mapping = (_HEARTHCORE / "CpSnapshotMapping.swift").read_text()
+    body = re.search(
+        r"func cpRailHeadline\(_ status: String\) -> String\? \{(.*?)\n\}", mapping, re.S
+    )
+    assert body is not None
+    kind_words = dict(re.findall(r'case \.(\w+): return "([^"]+)"', body.group(1)))
+    expected = dict(re.findall(r'case "([A-Z_]+)": return "([^"]+)"', body.group(1)))
+    for table in ("cpLiveHoldStatuses", "cpLiveDoneStatuses"):
+        for status, kind in _swift_table(content, table).items():
+            expected[status] = kind_words[kind]
+    assert len(expected) >= 8
+    expected["CHARGING"] = "Charging"
+    assert {status: RUN_PHASE_TEXT.get(status) for status in expected} == expected
+
+
+def test_the_untimed_in_line_headlines_are_hearthcores() -> None:
+    """Drift guard: LINE_HEADLINES is every word HearthCore's cpUntimedHeadline gives a card in line
+    (all but "Charging", a phase of its own), so a new in-line word keeps the place in line."""
+    mapping = (_HEARTHCORE / "CpSnapshotMapping.swift").read_text()
+    body = re.search(r"func cpUntimedHeadline\(.*?\) -> String\? \{(.*?)\n\}", mapping, re.S)
+    assert body is not None
+    words = set(re.findall(r'return "([^"]+)"', body.group(1)))
+    assert "Charging" in words
+    assert len(words) >= 4
+    assert words - {RUN_PHASE_TEXT["CHARGING"]} == LINE_HEADLINES
+
+
+async def test_waitlist_attribute_names_are_unchanged_by_the_phase(
+    hass: HomeAssistant, hass_admin_user: User, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """QA-77: only the state follows the run; every attribute keeps its name and value."""
+    await set_up(hass, hass_admin_user, aioclient_mock, run=_run("CHARGING"), spot=_SPOT_2)
+
+    state = hass.states.get("sensor.hearth_brain_waitlist")
+    assert state is not None
+    assert state.state == "Charging"
+    assert {
+        key: state.attributes[key]
+        for key in (
+            "position",
+            "building",
+            "chargers",
+            "joined_at",
+            "run_active",
+            "run_state",
+            "run_deadline",
+            "run_source",
+            "run_auto",
+        )
+    } == {
+        "position": 2,
+        "building": "MG",
+        "chargers": 2,
+        "joined_at": "x",
+        "run_active": True,
+        "run_state": "CHARGING",
+        "run_deadline": None,
+        "run_source": "iphone",
+        "run_auto": True,
+    }
 
 
 async def test_signed_out_brain(
