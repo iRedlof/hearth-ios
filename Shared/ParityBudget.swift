@@ -33,12 +33,17 @@ struct ParityBudgetScreen: View {
 
     let id: String
     let slot: Slot
+    /// Fixtures the app has that `ParityCatalog` (also built into the widget extension) doesn't:
+    /// the card's stages (QA-73), asked first.
+    var extra: (@MainActor (String) -> AnyView?)? = nil
     @State private var shown = false
+
+    @MainActor private var fixture: AnyView? { extra?(id) ?? ParityCatalog.view(id) }
     @State private var result = "pending"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if shown, let fixture = ParityCatalog.view(id) {
+            if shown, let fixture {
                 fixture
                     .cardStyle(.default)
                     .environment(\.panelSize, slot == .large ? .large : .medium)
@@ -53,7 +58,7 @@ struct ParityBudgetScreen: View {
         .task {
             // Every fixture is built before the baseline, so only the drawing is counted. An unknown
             // one reports no measurement, so the guard fails instead of passing on an empty screen.
-            guard ParityCatalog.view(id) != nil else { result = "id=\(id) unknown-fixture"; return }
+            guard fixture != nil else { result = "id=\(id) unknown-fixture"; return }
             try? await Task.sleep(for: .milliseconds(500))
             let baseline = Self.peakFootprint()
             let start = Date()

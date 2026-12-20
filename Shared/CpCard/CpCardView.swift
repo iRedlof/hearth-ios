@@ -19,6 +19,13 @@ struct CpCardView: View {
     private var tone: BeaconTone { .orange }
     private var look: BeaconLook { beaconLook(card.surface == .widget ? cardStyle : .default) }
     private var textScale: CGFloat { card.surface == .widget ? look.textScale : 1 }
+    /// Four or more keys stay at the normal card text size (they would not fit a row larger, F-99b);
+    /// fewer keys follow the card's text size.
+    private var keyStyle: CardStyle {
+        guard card.keys.count >= 4, cardStyle.textSize.scale > CardTextSize.normal.scale else { return cardStyle }
+        return CardStyle(background: cardStyle.background, textSize: .normal, smallPrint: cardStyle.smallPrint)
+    }
+    private var keyTextScale: CGFloat { card.surface == .widget ? beaconLook(keyStyle).textScale : 1 }
     private var ink: Color { Color(argb: tone.inkARGB) }
     private var fill: Color { Color(argb: tone.fillARGB) }
     private var surfaceInk: Color { Color(argb: look.ink) }
@@ -28,7 +35,7 @@ struct CpCardView: View {
         GeometryReader { proxy in
             let railWidth = beaconSplit(width: proxy.size.width).rail
             let fit = CpCardFit(card: card, size: proxy.size, railWidth: railWidth, dynamicType: dynamicType,
-                                textScale: textScale)
+                                textScale: textScale, keyTextScale: keyTextScale)
             BeaconTwoPanel { rail(fit) } surface: { surface(fit) }
                 .frame(width: proxy.size.width, height: proxy.size.height)
             .background(CardSurfaceView(look.body))
@@ -70,7 +77,7 @@ struct CpCardView: View {
                 CpLiveAutoPill(autoOn: card.rail.autoOn, ink: ink)
             }
             Spacer().frame(height: PanelMetrics.railGlyphGap * 2)
-            CpFittedWord(fit: fit.word, size: fit.wordSize, ink: ink, textScale: 1, spoken: card.rail.word)
+            CpFittedWord(fit: fit.word, size: fit.wordSize, ink: ink, textScale: textScale, spoken: card.rail.word)
             hero(fit)
             ForEach(Array(fit.strong.enumerated()), id: \.offset) { index, line in
                 CpFittedText(fit: line, token: .footnote, weight: .bold, textScale: textScale,
@@ -139,7 +146,7 @@ struct CpCardView: View {
             CpFittedText(fit: fit.site, token: .cardHeading, weight: .semibold, textScale: textScale, spoken: card.site)
                 .foregroundStyle(surfaceInk)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let checked = card.checked {
+            if let checked = card.checked, fit.showsStamp {
                 CpLiveCheckedStamp(time: checked, ink: surfaceInk.opacity(PanelMetrics.secondaryOpacity))
             }
             if card.surface == .widget {
@@ -174,7 +181,7 @@ struct CpCardView: View {
                             .foregroundStyle(surfaceInk.opacity(0.5))
                             .lineLimit(1).fixedSize()
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .frame(height: fit.floorRowHeight, alignment: .leading)
+                            .frame(height: fit.floorMoreHeight, alignment: .leading)
                             .cpProbeElement("more", more) { Text(more).font(.system(size: fit.floorFont, weight: .semibold)) }
                     }
                 }
@@ -275,6 +282,7 @@ struct CpCardView: View {
             }
         }
         .dynamicTypeSize(...fit.keyType)
+        .cardStyle(keyStyle)
     }
 }
 

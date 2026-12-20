@@ -17,6 +17,8 @@ struct CpCardFit {
 
     // MARK: Body
     let site: CpFittedLine
+    /// The "Checked" stamp beside the site (it gives way before the site's word would break).
+    let showsStamp: Bool
     let showsLabel: Bool
     let label: CpFittedLine?
     let bodyHeroSize: CGFloat
@@ -31,6 +33,8 @@ struct CpCardFit {
     let floorRowHeight: CGFloat
     let floorBar: CGFloat
     let floorFont: CGFloat
+    /// The "+N more levels" line's own height (its text's line, never squeezed to a level row's).
+    let floorMoreHeight: CGFloat
     /// A level row's columns: the level's name, the bar and the count, measured here once so no
     /// row needs a reader of its own.
     let floorLevelWidth: CGFloat
@@ -59,7 +63,9 @@ struct CpCardFit {
     static let trackerGap: CGFloat = 2
     static let floorGap: CGFloat = 6
 
-    init(card: CpCardModel, size: CGSize, railWidth: CGFloat, dynamicType: DynamicTypeSize, textScale: CGFloat) {
+    /// `keyTextScale`: the keys' card text size (four or more keys stay at the normal size, F-99b).
+    init(card: CpCardModel, size: CGSize, railWidth: CGFloat, dynamicType: DynamicTypeSize, textScale: CGFloat,
+         keyTextScale: CGFloat) {
         let measurer = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
         let height = size.height
 
@@ -95,18 +101,28 @@ struct CpCardFit {
         // Body.
         let width = size.width - railWidth - 2 * PanelMetrics.bodyHorizontalPadding
         tracker = CpTrackerFit(width: width)
-        let measure = CpLineMeasure(width: width - Self.stampWidth(card, measurer) - PanelMetrics.headerSpacing
-                                        - (card.surface == .widget ? Self.refreshSize + PanelMetrics.headerSpacing : 0),
-                                    measurer: measurer)
-        site = cpFitLine(card.site, rule: CpLineRule(scales: [1, 0.9, 0.8], wrapLines: 1, cuts: false, mustShow: true),
-                         wrap: measure.wrap(.cardHeading, weight: .semibold))
-            ?? CpFittedLine(lines: [card.site], scale: 0.8)
+        // The "Checked" stamp is drawn at the system caption size, without the card's text size.
+        let stampMeasurer = PanelTextMeasurer(textScale: 1, dynamicType: dynamicType)
+        let refresh = card.surface == .widget ? Self.refreshSize + PanelMetrics.headerSpacing : 0
+        // The header's name as main's header gives way (F-82, F-82a): whole at its steps, else its
+        // leading whole words at the smallest ("Harbor"), and only a single word too long for the
+        // line breaks. Never "…". Before a word breaks, the "Checked" stamp gives way (small print;
+        // VoiceOver still reads it).
+        func siteFit(stamp: Bool) -> CpFittedLine {
+            let room = width - refresh - (stamp ? Self.stampWidth(card, stampMeasurer) + PanelMetrics.headerSpacing : 0)
+            return cpFitShown(card.site, rule: CpLineRule(scales: [1, 0.9, 0.8], wrapLines: 1, cuts: true, mustShow: true),
+                              wrap: CpLineMeasure(width: room, measurer: measurer).wrap(.cardHeading, weight: .semibold))
+        }
+        let withStamp = siteFit(stamp: card.checked != nil)
+        let stampShown = card.checked != nil && withStamp.lines == 1
+        showsStamp = stampShown
+        site = stampShown || card.checked == nil ? withStamp : siteFit(stamp: false)
         let header = max(measurer.lineHeight(token: .cardHeading, weight: .semibold, scale: CGFloat(site.scale)) * CGFloat(site.lines),
-                         card.checked == nil ? 0 : 2 * measurer.lineHeight(token: .caption, weight: .regular) - 2)
+                         stampShown ? 2 * stampMeasurer.lineHeight(token: .caption, weight: .regular) - 2 : 0)
         // Keys: their labels grow to xxLarge, then stop (four stay at their default size).
         let keyCount = card.working == nil ? card.keys.count : 1
         keyType = min(dynamicType, keyCount >= 4 ? .large : .xxLarge)
-        let keyMeasurer = PanelTextMeasurer(textScale: textScale, dynamicType: keyType)
+        let keyMeasurer = PanelTextMeasurer(textScale: keyTextScale, dynamicType: keyType)
         let share = (width - PanelMetrics.keySpacing * CGFloat(max(0, keyCount - 1))) / CGFloat(max(1, keyCount))
             - 2 * PanelMetrics.keyHorizontalPadding
         keys = card.keys.map { key in
@@ -169,6 +185,7 @@ struct CpCardFit {
         var floorRowHeight = floorLine + 1
         var floorBar: CGFloat = 4
         var floorFontUsed = floorFont
+        var moreHeight: CGFloat = 0
         var status: CpFittedLine?
         var statusLine: CpFittedLine?
         switch card.body.kind {
@@ -183,8 +200,10 @@ struct CpCardFit {
             let compactLine = UIFont.systemFont(ofSize: compactFont, weight: .bold).lineHeight.rounded(.up)
             let tiers: [(row: CGFloat, bar: CGFloat, font: CGFloat)] = [
                 (floorLine + 1, 4, floorFont), (floorLine - 1, 3, floorFont), (compactLine - 1.5, 2.5, compactFont)]
+            // The "+N more levels" line at the compact tier's size, on its text's own line.
+            moreHeight = UIFont.systemFont(ofSize: compactFont, weight: .semibold).lineHeight.rounded(.up)
             func fits(_ rows: Int, _ row: CGFloat, more: Bool, label: Bool) -> Bool {
-                CGFloat(rows + (more ? 1 : 0)) * row <= (label ? withLabel : bare)
+                CGFloat(rows) * row + (more ? moreHeight : 0) <= (label ? withLabel : bare)
             }
             let byName = Array(0..<n)
             let byFree = byName.sorted { floors[$0].free != floors[$1].free ? floors[$0].free > floors[$1].free : $0 < $1 }
@@ -268,6 +287,7 @@ struct CpCardFit {
         self.floorRowHeight = floorRowHeight
         self.floorBar = floorBar
         self.floorFont = floorFontUsed
+        floorMoreHeight = moreHeight
         floorLevelWidth = floorFontUsed * 2.3
         floorCountWidth = floorFontUsed * 3.4
         floorBarWidth = max(0, width - floorLevelWidth - floorCountWidth - 2 * Self.floorGap)

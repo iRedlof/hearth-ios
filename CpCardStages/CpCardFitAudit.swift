@@ -91,21 +91,25 @@ struct CpCardFitAuditScreen: View {
             + "first=\((lineFlags.first ?? flags.first)?.line.replacingOccurrences(of: " ", with: "_") ?? "none")"
     }
 
-    /// The negative controls, each built to raise flags: the in-line card with six levels squeezed
-    /// into a slot far too short, and the charging card far too narrow for its level and charger.
+    /// The negative controls, each built to raise flags: the charging card whose site is one word
+    /// far too long for any header (it must show, so only a broken word or a too-wide line can hold
+    /// it: the card's own lines are probed), and a box taller than its room (the overflow check).
     @MainActor static func runControls() -> String {
         let now = Date()
-        let levels = CpCardStageCatalog.levelStages(now: now).first { $0.id.hasSuffix("-6levels") }
-        let charging = CpCardStageCatalog.stages(now: now).first { $0.id == "23-charging" }
-        let controls: [(String, CpCardModel?, CGSize)] = [
-            ("control-levels", levels?.liveCard(now: now), CGSize(width: 374, height: 96)),
-            ("control-charger", charging?.liveCard(now: now), CGSize(width: 170, height: 160)),
+        var charging = CpCardStageCatalog.stages(now: now).first { $0.id == "23-charging" }?.liveCard(now: now)
+        charging?.site = "Supercalifragilisticexpialidociousgaragesupercalifragilistic"
+        let box = VStack { Color.clear.frame(height: 100) }.cpProbeBox("detail")
+            .frame(height: 40).cpProbeBox("detail", room: true)
+        let controls: [(String, AnyView?)] = [
+            ("control-site", charging.map { AnyView(CpCardView(card: $0, drawnFor: now).frame(width: 374, height: 160)) }),
+            ("control-box", AnyView(box)),
         ]
         var flagged: [String] = []
-        for (name, card, size) in controls {
-            guard let card else { flagged.append("\(name):missing"); continue }
-            let seen = layout(card, size: size, style: .default, type: .large, context: name, now: now)
-            flagged.append("\(name):" + Set(seen.flags.map(\.category)).sorted().joined(separator: "+"))
+        for (name, view) in controls {
+            guard let view else { flagged.append("\(name):missing"); continue }
+            let probe = CpLayoutProbe(context: name)
+            _ = ImageRenderer(content: view.environment(\.cpLayoutProbe, probe)).uiImage
+            flagged.append("\(name):" + Set(probe.result().flags.map(\.category)).sorted().joined(separator: "+"))
         }
         return "checked=\(controls.count) controls=\(flagged.joined(separator: ","))"
     }

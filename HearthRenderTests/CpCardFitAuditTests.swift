@@ -38,16 +38,15 @@ final class CpCardFitAuditTests: XCTestCase {
         XCTAssertEqual(Self.value(report, "rail"), 0, report)
     }
 
-    /// The negative controls (`-cpCardFitAuditControl`): the in-line card squeezed into a slot too
-    /// small for its levels, and the charging card too narrow for its level and charger. The audit
-    /// must flag both, so a pass above means it looked at the card.
-    func testTheAuditFlagsTheCardDrawnTooSmall() throws {
+    /// The negative controls (`-cpCardFitAuditControl`): the card with a site that is one word far
+    /// too long for any header (the card's own lines are probed), and a box taller than its room
+    /// (the overflow check fires). The audit must flag both, so a pass above means it looked.
+    func testTheAuditFlagsEachDeliberatelyBrokenControl() throws {
         let report = try Self.run(["-cpCardFitAudit", "-cpCardFitAuditControl"])
         XCTAssertEqual(Self.value(report, "checked"), 2, report)
-        let controls = Self.field(report, "controls")
-        XCTAssertTrue(controls.contains("control-levels:") && !controls.contains("control-levels:,")
-                      && !controls.hasSuffix("control-levels:"), report)
-        XCTAssertTrue(controls.contains("control-charger:") && !controls.hasSuffix("control-charger:"), report)
+        let controls = Self.field(report, "controls").split(separator: ",").map(String.init)
+        XCTAssertTrue(controls.contains { $0.hasPrefix("control-site:") && $0.count > "control-site:".count }, report)
+        XCTAssertTrue(controls.contains("control-box:overflow-detail"), report)
     }
 
     // MARK: The report
