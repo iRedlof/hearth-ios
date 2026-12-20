@@ -82,21 +82,64 @@ import Testing
         #expect(!logs.lines.joined().contains(apiSecret) && !logs.lines.joined().contains(Self.token))
     }
 
+    /// Records the waits, and ends the retries (as the add-on's stop does) at the `stopAt`-th one.
+    final class StoppingNaps: @unchecked Sendable {
+        private let lock = NSLock()
+        private var kept: [Duration] = []
+        let stopAt: Int
+        init(stopAt: Int) { self.stopAt = stopAt }
+        var taken: [Duration] { lock.withLock { kept } }
+        var sleep: SupervisorDiscovery.Sleep {
+            { [self] d in
+                let count = lock.withLock { kept.append(d); return kept.count }
+                if count >= stopAt { throw CancellationError() }
+            }
+        }
+    }
+
+    /// No reply at all (nothing listening, a connection refused): retried with the same backoff.
+    /// Deterministic: the transport fails at once and the naps end the retries at the third, so
+    /// no wall-clock wait is involved (QA-46: it was a real socket polled for 5 s).
     @Test func unreachableSupervisorIsRetriedToo() async throws {
-        let naps = Naps()
+        let naps = StoppingNaps(stopAt: 3)
+        let logs = LogCapture()
+        let attempts = Counter()
+        let secrets = SecretRegistry()
+        await secrets.add(credentials: [apiSecret, Self.token])
+        let discovery = SupervisorDiscovery(
+            endpoint: URL(string: "http://127.0.0.1:9/discovery")!, token: Self.token,
+            payload: .init(host: "abc12345-hearth-brain", port: 8099, secret: apiSecret),
+            log: BrainLog(secrets: secrets, clock: WallClock(), sink: logs.sink),
+            transport: { _ in _ = attempts.next(); throw URLError(.cannotConnectToHost) },
+            sleep: naps.sleep)
+
+        let published = await discovery.publish()
+
+        #expect(published == false, "the stop ends the retries")
+        #expect(attempts.next() == 4, "three attempts, each retried")
+        #expect(naps.taken == [.seconds(1), .seconds(2), .seconds(4)])
+        #expect(logs.lines.filter { $0.contains("not ready") && $0.contains("no reply") }.count == 3, "\(logs.lines)")
+    }
+
+    /// The same over a real socket nobody listens on: one attempt, read as "not ready" (no reply),
+    /// so it is retried. No wall-clock budget: the nap ends it after that one attempt.
+    @Test func aClosedPortReadsAsNotReady() async throws {
+        let naps = StoppingNaps(stopAt: 1)
         let logs = LogCapture()
         let server = try LoopbackHTTPServer { _, _ in .init(status: 200) }
         let port = server.port
         server.stop() // nothing listens there now
-        let (retried, published) = try await withCpHTTP { http in
-            let task = Task { await discovery(port: port, naps: naps, logs: logs, http: http).publish() }
-            let retried = await eventually { naps.taken.count >= 3 }
-            task.cancel()
-            return (retried, await task.value)
+        let published = try await withCpHTTP { http in
+            let secrets = SecretRegistry()
+            await secrets.add(credentials: [apiSecret, Self.token])
+            return await SupervisorDiscovery(
+                endpoint: URL(string: "http://127.0.0.1:\(port)/discovery")!, token: Self.token,
+                payload: .init(host: "abc12345-hearth-brain", port: 8099, secret: apiSecret),
+                log: BrainLog(secrets: secrets, clock: WallClock(), sink: logs.sink),
+                transport: SupervisorDiscovery.transport(over: http), sleep: naps.sleep).publish()
         }
-        #expect(retried)
-        #expect(published == false, "cancellation ends the retries")
-        #expect(naps.taken.prefix(3) == [.seconds(1), .seconds(2), .seconds(4)])
+        #expect(published == false)
+        #expect(naps.taken == [.seconds(1)], "retried: the closed port is no reply, not a refusal")
     }
 
     @Test func backoffIsCapped() {

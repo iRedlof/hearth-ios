@@ -134,7 +134,7 @@ extension AccountRuntime {
     private func leaseAfterArming() async {
         let now = clock.now()
         if reReadOwed {
-            if joinConfirmed { await startProvisionalAutoLease(at: now) }
+            if joinConfirmed { await startProvisionalAutoLease(at: now, preflight: actionPreflight) }
             return
         }
         noteLeaseRead(auto.lastIdentity, at: now)
