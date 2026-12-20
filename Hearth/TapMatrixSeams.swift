@@ -1,6 +1,5 @@
 #if DEBUG
 import SwiftUI
-import WidgetKit
 import HearthKit
 
 /// The tap-matrix release gate's seams (DEBUG only, Simulator only; docs/tap-matrix/).
@@ -44,7 +43,7 @@ enum TapMatrixSeams {
         if arguments.contains(stubOffFlag) {
             defaults?.removeObject(forKey: stubKey)
             do { try HaConfigStore.clear() } catch { NSLog("[TapMatrix] clearing the stub config failed: \(error)") }
-            WidgetCenter.shared.reloadAllTimelines()
+            WidgetReloads.all(.app)
             return
         }
         guard let index = arguments.firstIndex(of: stubFlag), index + 1 < arguments.count else { return }
@@ -62,7 +61,7 @@ enum TapMatrixSeams {
         } catch {
             NSLog("[TapMatrix] saving the stub config failed: \(error)")
         }
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetReloads.all(.app)
         #else
         NSLog("[TapMatrix] seams run on the Simulator only")
         #endif
