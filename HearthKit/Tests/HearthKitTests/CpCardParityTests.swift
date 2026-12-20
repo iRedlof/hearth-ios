@@ -20,7 +20,8 @@ import Testing
     }
 
     static let cases = ["in-line-floors", "blocked", "overdue", "charging", "charging-kw-only", "charging-lapsed",
-                        "charging-lapsed-signed-in"]
+                        "charging-lapsed-signed-in", "charging-unstoppable",
+                        "held-snooze-failed"]
 
     /// The brain's phone view goes through the phone's own read and record; the content the phone
     /// builds from the kept record is the brain's pushed content.
@@ -106,8 +107,14 @@ import Testing
                                  startedHereAt: nil) == .signInLapsed)
         let idle = CpState(signedOut: false, account: cpAccount(hasSession: true, expired: false), location: Self.site,
                            now: nil, waitlist: .notQueued, charging: nil, autoOn: false)
+        var signedInCharging = Self.lapsedCharging()
+        signedInCharging.signedOut = false
+        signedInCharging.account = cpAccount(hasSession: true, expired: false)
+        #expect(cpLiveEndVerdict(state: signedInCharging, stateUpdatedAt: nil, stateCheckedAt: F.t0, shown: shown,
+                                 startedHereAt: nil, signInLapsed: true) == .signInLapsed,
+                "signed in again, still charging, no good read yet")
         #expect(cpLiveEndVerdict(state: idle, stateUpdatedAt: nil, stateCheckedAt: F.t0, shown: shown, startedHereAt: nil,
-                                 signInLapsed: true) == .signInLapsed, "signed in again, no good read yet")
+                                 signInLapsed: true) != .signInLapsed, "the lapse applies only while charging (F-98a)")
         let card = CpLiveCard(id: "a", accountName: nil, content: shown, startedHereAt: nil)
         let plan = cpLiveWakeEnds([card], state: Self.lapsedCharging(), accountName: nil, origin: "", checkedAt: F.t0,
                                   updatedAt: nil, now: F.t0.addingTimeInterval(600))
@@ -125,5 +132,38 @@ import Testing
         let plan = cpLiveWakeEnds([card], state: Self.lapsedCharging(), accountName: nil, origin: "", checkedAt: F.t0,
                                   updatedAt: nil, now: F.t0.addingTimeInterval(CP_LIVE_LAPSE_CAP_SECONDS))
         #expect(plan.ends.map(\.id) == ["a"])
+    }
+}
+
+/// F-98b re-review: past the 60 min cap the end is OWED on every phone path, the foreground's
+/// refresh (`cpLiveOwedEnd`) and a tokenless card's (`cpLiveTokenlessReplacement`) included.
+@Suite struct CpLapseCapPathsTests {
+    typealias F = CpBrainFixture
+
+    @Test func theForegroundEndsALapsedCardAt61Minutes() throws {
+        let state = CpCardParityTests.lapsedCharging()
+        let shown = try #require(cpLiveContent(state, checkedAt: F.t0))
+        let at61 = F.t0.addingTimeInterval(61 * 60)
+        let decided = cpLiveDecide(state, origin: "", current: shown, canStart: true, offerAlert: false,
+                                   checkedAt: F.t0, now: at61)
+        #expect(decided == .end(final: nil), "the read ends it past the cap")
+        #expect(cpLiveOwedEnd(decided, state: state, stateUpdatedAt: nil, stateCheckedAt: F.t0, shown: shown,
+                              startedHereAt: nil, now: at61) == decided, "and that end is owed: it goes")
+        #expect(cpLiveEndVerdict(state: state, stateUpdatedAt: nil, stateCheckedAt: F.t0, shown: shown,
+                                 startedHereAt: nil, now: at61) == .owed)
+        // Before the cap the same read keeps it (lapsed: nothing known).
+        let at30 = F.t0.addingTimeInterval(30 * 60)
+        #expect(cpLiveEndVerdict(state: state, stateUpdatedAt: nil, stateCheckedAt: F.t0, shown: shown,
+                                 startedHereAt: nil, now: at30) == .signInLapsed)
+    }
+
+    @Test func aTokenlessLapsedCardIsEndedAtTheCap() throws {
+        let state = CpCardParityTests.lapsedCharging()
+        let shown = try #require(cpLiveContent(state, checkedAt: F.t0))
+        let at61 = F.t0.addingTimeInterval(61 * 60)
+        #expect(cpLiveTokenlessReplacement(.end(final: nil), state: state, stateUpdatedAt: nil, stateCheckedAt: F.t0,
+                                           shown: shown, now: at61) != nil, "replaced by its end, not left")
+        #expect(cpLiveTokenlessReplacement(.end(final: nil), state: state, stateUpdatedAt: nil, stateCheckedAt: F.t0,
+                                           shown: shown, now: F.t0.addingTimeInterval(600)) == nil, "kept before")
     }
 }

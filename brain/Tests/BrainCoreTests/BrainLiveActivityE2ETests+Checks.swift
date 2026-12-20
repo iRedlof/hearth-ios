@@ -132,6 +132,7 @@ extension LiveE2ERun {
         same.kwh = now.kwh
         same.sessionKw = now.sessionKw
         same.sessionMinutes = now.sessionMinutes
+        same.canStop = now.canStop
         same.portNote = now.portNote
         return same.showsSame(as: now) ? .numbers : .visible
     }

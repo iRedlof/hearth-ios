@@ -130,6 +130,8 @@ import Testing
         charging.sessionKw = 6.6; charging.sessionMinutes = 10
         var later = charging; later.kwh = 3.1; later.sessionKw = 6.2; later.sessionMinutes = 15
         #expect(R.onlyNumbersDiffer(shown: charging, later), "the session's numbers: quiet")
+        var unstoppable = later; unstoppable.canStop = false
+        #expect(R.onlyNumbersDiffer(shown: charging, unstoppable), "whether it can be stopped: quiet too")
         var lapsed = later; lapsed.signInLapsed = true
         #expect(!R.onlyNumbersDiffer(shown: charging, lapsed), "a lapse is visible")
     }
@@ -181,17 +183,18 @@ import Testing
                               bounds: CpBounds(swLat: 0, swLon: 0, neLat: 0, neLon: 0))
         let account = cpAccount(hasSession: true, expired: false)
         let offer = CpOffer(deviceId: 16_235_001, port: 1, charger: "MG - 29 P3", untilMs: 0)
-        func line(_ status: String) -> CpState {
+        func line(_ status: String, snoozes: Int? = nil) -> CpState {
             CpState(signedOut: false, account: account, location: site, now: nil,
                     waitlist: .inLine(place: 3, state: status, stations: 43, offer: offer, auto: true),
                     charging: nil, autoOn: true,
-                    floors: [CpFloor(level: "P2", free: 3, total: 12), CpFloor(level: "P3", free: 0, total: 14)])
+                    floors: [CpFloor(level: "P2", free: 3, total: 12), CpFloor(level: "P3", free: 0, total: 14)],
+                    snoozesLeft: snoozes)
         }
-        func charging(power: Double?, signedOut: Bool = false) -> CpState {
+        func charging(power: Double?, signedOut: Bool = false, canStop: Bool = true) -> CpState {
             CpState(signedOut: signedOut, account: signedOut ? cpAccount(hasSession: false, expired: false) : account,
                     location: site, now: nil, waitlist: .notQueued,
                     charging: CpCharging(sessionId: 7, powerKw: power, energyKwh: 2.5, minutes: power == nil ? nil : 10,
-                                         canStop: true, miles: nil, seconds: nil, vehicle: nil, charger: "MG - 29 P3"),
+                                         canStop: canStop, miles: nil, seconds: nil, vehicle: nil, charger: "MG - 29 P3"),
                     autoOn: false)
         }
         func view(_ state: CpState) -> BrainPhoneView {
@@ -208,6 +211,8 @@ import Testing
             ("charging-kw-only", view(charging(power: nil)).withPower(brainPower, note: nil)),
             ("charging-lapsed", view(charging(power: 6.6, signedOut: true)).withSignInLapsed(true)),
             ("charging-lapsed-signed-in", view(charging(power: 6.6)).withSignInLapsed(true)),
+            ("charging-unstoppable", view(charging(power: 6.6, canStop: false))),
+            ("held-snooze-failed", view(line("PENDING_PLUG_IN", snoozes: 1)).withAutoSnoozeFailed(true)),
         ]
     }
 
@@ -218,7 +223,8 @@ import Testing
         for (name, view) in Self.parityCases() {
             let live = try #require(cpLiveContent(view.state, checkedAt: view.observedAt, updatedAt: view.updatedAt,
                                                   offerExcluded: view.offerExcluded, portNote: view.display.portNote,
-                                                  sessionKw: view.sessionKw, signInLapsed: view.signInLapsed), "\(name)")
+                                                  sessionKw: view.sessionKw, signInLapsed: view.signInLapsed,
+                                                  autoSnoozeFailed: view.autoSnoozeFailed), "\(name)")
             let phone = try JSONSerialization.jsonObject(with: BrainJSON.encoder(timeZone: losAngeles).encode(PhoneJSON(view: view)))
             let liveObject = try JSONSerialization.jsonObject(with: JSONEncoder().encode(live))
             let pair: NSDictionary = ["phone": phone, "live": liveObject]
@@ -230,6 +236,17 @@ import Testing
                 #expect(kept == pair, "\(name): the committed fixture is the brain's")
             }
         }
+    }
+
+    /// F-99a: the brain feeds the one key rule the same input as the phone: "Snooze now" first on
+    /// its card, and the Live Activity says the snooze failed.
+    @Test func aFailedAutoSnoozePutsSnoozeNowFirstOnTheBrainsCardToo() throws {
+        let (_, view) = try #require(Self.parityCases().first { $0.0 == "held-snooze-failed" })
+        #expect(view.display.keys.first?.label == "Snooze now", "\(view.display.keys.map(\.label))")
+        #expect(view.liveContent?.autoSnoozeFailed == true)
+        let phone = try #require(try JSONSerialization.jsonObject(
+            with: BrainJSON.encoder(timeZone: losAngeles).encode(PhoneJSON(view: view))) as? [String: Any])
+        #expect(phone["autoSnoozeFailed"] as? Bool == true)
     }
 
     // MARK: - The phone card

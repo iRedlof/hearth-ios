@@ -91,8 +91,20 @@ extension AccountRuntime {
         // session is the one exception (F-98a): its content, from the last reading and marked
         // `signInLapsed`, is pushed once (then only on a change), so the card says so.
         guard let record = runRecord else { return }
-        // F-98b: the sign-in is lapsed as this push sees it: the warning stays until a good read.
-        if !session.isLive, phoneView(at: clock.now())?.liveContent?.signInLapsed == true { signInLapsedSinceRead = true }
+        // F-98b: the sign-in is lapsed as this push sees it: the warning stays until a good read, and
+        // its start is kept (run.json) so the cap still applies after a restart.
+        if !session.isLive, phoneView(at: clock.now())?.liveContent?.signInLapsed == true {
+            signInLapsedSinceRead = true
+            if record.lapsedSince == nil, pushTrack.shown != nil { // a card shows: its lapse is timed
+                let since = clock.now()
+                _ = await keepRecord(started: record.startedAt) { $0.with(lapsedSince: since) }
+            }
+        }
+        // Restarted while lapsed: no reading to draw from, but the kept start still ends the card at the cap.
+        if !session.isLive, phoneView(at: clock.now()) == nil, let since = runRecord?.lapsedSince {
+            await endLapsedAfterRestart(since: since)
+            return
+        }
         let lapsed = phoneView(at: clock.now())?.signInLapsed == true
         if !session.isLive, phoneView(at: clock.now())?.liveContent?.signInLapsed != true { return }
         guard let device = await runPushDevice(record) else { return }
@@ -115,11 +127,13 @@ extension AccountRuntime {
                                   canStart: true, offerAlert: pending != nil, checkedAt: view.observedAt,
                                   updatedAt: view.updatedAt, offerExcluded: view.offerExcluded,
                                   portNote: view.display.portNote, sessionKw: view.sessionKw,
-                                  signInLapsed: view.signInLapsed, now: now)
+                                  signInLapsed: view.signInLapsed,
+                                  autoSnoozeFailed: view.autoSnoozeFailed, now: now)
         if newToken || force, action == .none,
            let content = cpLiveContent(view.state, origin: origin, checkedAt: view.observedAt, updatedAt: view.updatedAt,
                                        offerExcluded: view.offerExcluded, portNote: view.display.portNote,
-                                       sessionKw: view.sessionKw, signInLapsed: view.signInLapsed, now: now) {
+                                       sessionKw: view.sessionKw, signInLapsed: view.signInLapsed,
+                                  autoSnoozeFailed: view.autoSnoozeFailed, now: now) {
             action = .update(content, alert: false)
         }
         // A new activity, and any push that carries an alert, get a new time: an alert equal to the
@@ -174,6 +188,8 @@ extension AccountRuntime {
                 // F-98b: 60 min lapsed with no good reading; the card goes now (F-68), never kept on old numbers.
                 await log.warning("The sign-in has been lapsed \(Int(CP_LIVE_LAPSE_CAP_SECONDS / 60)) min with no good "
                     + "reading: the Live Activity ends")
+                // Ended: a restart has nothing left to end for this lapse.
+                _ = await keepRecord(started: record.startedAt) { $0.with(lapsedSince: nil) }
             }
             if let shown = pushTrack.shown {
                 if device.activityTokens.isEmpty {
@@ -187,6 +203,21 @@ extension AccountRuntime {
         // An offer the activity could not carry is never lost: it is the alert push.
         if let pending, !carried { await tell(.alert(pending, timeSensitive: true), device.deviceId) }
         await keepLiveStamp(record, at: now)
+    }
+
+    /// F-98b after a restart: the sign-in has stayed lapsed since `since` (kept in run.json) and the
+    /// brain has no reading to draw: at the cap the run's activity is ended (F-68: at once), once.
+    private func endLapsedAfterRestart(since: Date) async {
+        let now = clock.now()
+        guard now.timeIntervalSince(since) >= CP_LIVE_LAPSE_CAP_SECONDS, !pushTrack.endSent,
+              let record = runRecord, record.livePushed, let device = await runPushDevice(record),
+              !device.activityTokens.isEmpty else { return }
+        var content = CpLiveContent(phase: .charging, word: "Charging", site: settings.location?.title ?? "ChargePoint",
+                                    autoOn: false, checkedAt: since)
+        content.signInLapsed = true
+        await log.warning("The sign-in has been lapsed \(Int(CP_LIVE_LAPSE_CAP_SECONDS / 60)) min with no good "
+            + "reading: the Live Activity ends")
+        await sendEnd(content, complete: false, to: device.deviceId)
     }
 
     /// The Live Activity's time, kept in run.json when it runs ahead of the clock (a bump, or two
@@ -238,7 +269,8 @@ extension AccountRuntime {
         guard !device.activityTokens.isEmpty || pushTrack.pushedActivity || record.livePushed else { return }
         let latest = phoneView(at: clock.now()).flatMap {
             cpLiveContent($0.state, checkedAt: $0.observedAt, updatedAt: $0.updatedAt, offerExcluded: $0.offerExcluded,
-                          portNote: $0.display.portNote, sessionKw: $0.sessionKw, signInLapsed: $0.signInLapsed)
+                          portNote: $0.display.portNote, sessionKw: $0.sessionKw, signInLapsed: $0.signInLapsed,
+                          autoSnoozeFailed: $0.autoSnoozeFailed)
         }
         let final = [latest, pushTrack.shown].compactMap { $0 }.first { $0.phase == .done }
         guard let content = final ?? pushTrack.shown ?? latest else { return }
@@ -477,6 +509,8 @@ extension AccountRuntime {
             shown.kwh = content.kwh
             shown.sessionKw = content.sessionKw
             shown.sessionMinutes = content.sessionMinutes
+            // Whether ChargePoint can stop it (F-99a) moves as its detail is read: no reason to wake.
+            shown.canStop = content.canStop
             // A slowdown turning on or off is no mere number: it stays urgent.
             if shown.portNote?.slowed == content.portNote?.slowed { shown.portNote = content.portNote }
         case .inLine:

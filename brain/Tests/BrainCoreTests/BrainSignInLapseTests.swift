@@ -76,18 +76,38 @@ import Testing
         #expect(await Self.ends(h).count == 1, "the card ended with it")
     }
 
-    /// An end owed (a push-started activity left before its token came), then the sign-in lapses and
-    /// the phone registers its token: while lapsed the debt is neither paid nor dropped; after the
-    /// sign-in, the next good reading pays it.
-    @Test func anOwedEndWaitsOutALapseAndIsPaidAfter() async throws {
+    /// A deliberate sign-out with nothing charging (F-98a: the lapse applies only while charging):
+    /// an owed end is paid as before, signed out or not.
+    @Test func signedOutWithNothingChargingAnOwedEndIsPaidAsBefore() async throws {
         let h = try await BrainOwedLiveEndTests.pushStartedThenLeft(try await BrainOwedLiveEndTests.make())
         defer { h.cleanup() }
-        #expect(BrainOwedLiveEndTests.owedExists(h))
         h.stub.setDefault(.userStatus, .http(401, body: ""))
         h.stub.setDefault(.login, .http(401, body: ""))
         await h.runFor(310)
         #expect(await h.runtime.session.isLive == false)
-        // The phone registers its token, and says its activity began before the debt.
+        #expect(await h.runtime.phoneView(at: h.clock.now())?.signInLapsed == false, "not charging: no lapse")
+        try await BrainOwedLiveEndTests.registers(h, startedAt: t0)
+        await h.runFor(60)
+        #expect(await BrainOwedLiveEndTests.ends(h).count == 1, "paid, as before")
+    }
+
+    /// An end owed (a push-started activity left before its token came); the owner charges (no run,
+    /// no token yet, so the debt stands); then the sign-in lapses and the phone registers its token:
+    /// while lapsed and charging the debt is neither paid nor dropped; after the sign-in, the next
+    /// good reading pays it.
+    @Test func anOwedEndWaitsOutALapsedChargeAndIsPaidAfter() async throws {
+        let h = try await BrainOwedLiveEndTests.pushStartedThenLeft(try await BrainOwedLiveEndTests.make())
+        defer { h.cleanup() }
+        #expect(BrainOwedLiveEndTests.owedExists(h))
+        h.stub.setDefault(.userStatus, .http(200, body: BrainLiveReadsTests.chargingInLine))
+        h.stub.setDefault(.chargingDetail, .http(200, body: BrainLiveReadsTests.detail(kwh: 2.5, kw: 6.6)))
+        await h.runFor(310)
+        #expect(BrainOwedLiveEndTests.owedExists(h), "no token yet: the debt stands")
+        h.stub.setDefault(.userStatus, .http(401, body: ""))
+        h.stub.setDefault(.login, .http(401, body: ""))
+        await h.runFor(310)
+        #expect(await h.runtime.session.isLive == false)
+        #expect(await h.runtime.phoneView(at: h.clock.now())?.signInLapsed == true, "charging: lapsed")
         try await BrainOwedLiveEndTests.registers(h, startedAt: t0)
         await h.runFor(600)
         #expect(await BrainOwedLiveEndTests.ends(h).isEmpty, "not paid while lapsed")
@@ -98,5 +118,40 @@ import Testing
         await h.runFor(310)
         #expect(await BrainOwedLiveEndTests.ends(h).count == 1, "paid after the sign-in and a good reading")
         #expect(!BrainOwedLiveEndTests.owedExists(h))
+    }
+
+    /// Only a reading that MAPPED ends the warning: a 200 ChargePoint answers with nothing the
+    /// mapping reads keeps it.
+    @Test func onlyAMappedReadingEndsTheWarning() async throws {
+        let (h, _) = try await Self.chargingThenLapsed()
+        defer { h.cleanup() }
+        #expect(await h.runtime.signInLapsedSinceRead)
+        h.stub.setDefault(.login, StubChargePoint.signInReply(9))
+        h.stub.setDefault(.userStatus, .http(200, body: "not json"))
+        await h.runtime.signInNow(requestId: UUID())
+        await h.runFor(120)
+        #expect(await h.runtime.signInLapsedSinceRead, "a reading that did not map is no good reading")
+        h.stub.setDefault(.userStatus, .http(200, body: BrainLiveReadsTests.chargingInLine))
+        let reads = h.stub.count(.userStatus)
+        await h.runFor(600)
+        #expect(h.stub.count(.userStatus) > reads, "read again")
+        #expect(await h.runtime.signInLapsedSinceRead == false, "a mapped one is: \(h.logs.lines.suffix(6))")
+    }
+
+    /// The lapse's start survives a restart: the restarted brain (no reading, still signed out) ends
+    /// the card at the cap from that start, once, and says why.
+    @Test func theCapStillAppliesAfterARestart() async throws {
+        let (h, _) = try await Self.chargingThenLapsed()
+        defer { h.cleanup() }
+        let since = try #require(await h.runtime.runRecord?.lapsedSince, "the lapse's start is kept")
+        let restarted = try await h.restarted()
+        await restarted.runtime.tick()
+        #expect(await restarted.runtime.runRecord?.lapsedSince == since)
+        let before = await Self.ends(restarted).count
+        await restarted.runFor(CP_LIVE_LAPSE_CAP_SECONDS)
+        let ends = await Self.ends(restarted)
+        #expect(ends.count == before + 1, "ended once after the restart: \(ends.count - before)")
+        #expect(ends.last?.aps["dismissal-date"] as? Int == 0)
+        #expect(restarted.logs.lines.contains { $0.contains("lapsed 60 min with no good reading") })
     }
 }

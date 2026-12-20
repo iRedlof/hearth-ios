@@ -198,7 +198,6 @@ extension AccountRuntime {
             return nil
         }
         freshSessionRefusals = 0
-        signInLapsedSinceRead = false // a good reading (F-98b)
         let now = clock.now()
         var inline: String?
         var placeSkipped = false
@@ -226,7 +225,16 @@ extension AccountRuntime {
         await journalReadingIfChanged(JournalReading(identity: observation?.identity, spot: next))
         auto.pending = observation
         await observePhone(statusJson: body, inline: inline, placeSkipped: placeSkipped)
+        // F-98b: only a reading that mapped is a good one: it ends the lapse's warning (and its kept start).
+        if observation != nil { await endSignInLapse() }
         return observation?.identity
+    }
+
+    /// A good, mapped reading: the lapse's warning goes, and its start is no longer kept (F-98b).
+    func endSignInLapse() async {
+        signInLapsedSinceRead = false
+        guard let record = runRecord, record.lapsedSince != nil else { return }
+        _ = await keepRecord(started: record.startedAt) { $0.with(lapsedSince: nil) }
     }
 
     /// Follows the hold the readings show (`HoldWatch`), and logs once when it ended before its

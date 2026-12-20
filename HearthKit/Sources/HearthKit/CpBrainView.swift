@@ -25,6 +25,8 @@ public struct CpBrainPhoneView: Codable, Sendable, Equatable {
     /// The sign-in lapsed and no good reading since (brain 0.3.40, F-98b: `phone.signInLapsed`): the
     /// phone's own Live Activity update of a charging state carries the warning, as the brain's does.
     public let signInLapsed: Bool?
+    /// Auto's snooze of the hold failed (brain 0.3.40, F-99a: `phone.autoSnoozeFailed`).
+    public let autoSnoozeFailed: Bool?
 
     /// `phone.charging`, the part the phone reads.
     public struct Charging: Codable, Sendable, Equatable {
@@ -34,10 +36,10 @@ public struct CpBrainPhoneView: Codable, Sendable, Equatable {
 
     public init(state: CpState, display: CpSnapshot, observedAt: Date?, updatedAt: Date? = nil,
                 version: Int = Self.supportedVersion, offerExcluded: Bool? = nil, charging: Charging? = nil,
-                signInLapsed: Bool? = nil) {
+                signInLapsed: Bool? = nil, autoSnoozeFailed: Bool? = nil) {
         self.version = version; self.state = state; self.display = display; self.observedAt = observedAt
         self.updatedAt = updatedAt; self.offerExcluded = offerExcluded
-        self.charging = charging; self.signInLapsed = signInLapsed
+        self.charging = charging; self.signInLapsed = signInLapsed; self.autoSnoozeFailed = autoSnoozeFailed
     }
 }
 
@@ -265,6 +267,8 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
     public let sessionKw: Double?
     /// The sign-in lapsed and no good reading since (`CpBrainPhoneView.signInLapsed`, F-98b).
     public let signInLapsed: Bool?
+    /// Auto's snooze of the hold failed (`CpBrainPhoneView.autoSnoozeFailed`, F-99a).
+    public let autoSnoozeFailed: Bool?
 
     /// The brain time the phone's own Live Activity update of this answer carries (its order, and
     /// ActivityKit's `timestamp`): the brain's time for the state (0.3.2), else, from an older
@@ -278,10 +282,11 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
                 plugsCheckedAt: Date? = nil, canStop: Bool? = nil, stopTarget: HaBrainStopTarget? = nil,
                 acceptMode: CpAcceptMode? = nil, liveUpdatedAt: Date? = nil, excludedChargers: [Int64]? = nil,
                 offerExcluded: Bool? = nil, readingAfter: String? = nil, corrected: CpBrainCorrection? = nil,
-                sessionKw: Double? = nil, signInLapsed: Bool? = nil) {
+                sessionKw: Double? = nil, signInLapsed: Bool? = nil, autoSnoozeFailed: Bool? = nil) {
         version = Self.currentVersion
         self.sessionKw = sessionKw
         self.signInLapsed = signInLapsed
+        self.autoSnoozeFailed = autoSnoozeFailed
         self.readingAfter = readingAfter
         self.corrected = corrected
         self.scope = scope; self.brainNow = brainNow; self.state = state; self.display = display
@@ -298,7 +303,8 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
                           requestedAt: requestedAt, receivedAt: receivedAt, failedAt: failedAt, target: target,
                           plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
                           acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt, excludedChargers: ids,
-                          offerExcluded: offerExcluded, sessionKw: sessionKw, signInLapsed: signInLapsed)
+                          offerExcluded: offerExcluded, sessionKw: sessionKw, signInLapsed: signInLapsed,
+                          autoSnoozeFailed: autoSnoozeFailed)
     }
 
     func failed(at date: Date) -> CpBrainViewRecord {
@@ -306,7 +312,8 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
                           requestedAt: requestedAt, receivedAt: receivedAt, failedAt: date, target: target,
                           plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
                           acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt, excludedChargers: excludedChargers,
-                          offerExcluded: offerExcluded, sessionKw: sessionKw, signInLapsed: signInLapsed)
+                          offerExcluded: offerExcluded, sessionKw: sessionKw, signInLapsed: signInLapsed,
+                          autoSnoozeFailed: autoSnoozeFailed)
     }
 
     /// When the widget should next ask: just past the view's deadline when one is coming, the
@@ -419,6 +426,7 @@ public extension CpBrainViewRecord {
         guard let state else { return nil }
         return cpLiveContent(state, origin: origin, checkedAt: observedAt ?? brainNow, updatedAt: liveStateTime,
                              offerExcluded: offerExcluded == true, portNote: display.portNote,
-                             sessionKw: sessionKw, signInLapsed: signInLapsed == true, now: now)
+                             sessionKw: sessionKw, signInLapsed: signInLapsed == true,
+                             autoSnoozeFailed: autoSnoozeFailed == true, now: now)
     }
 }

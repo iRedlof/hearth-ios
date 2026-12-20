@@ -85,14 +85,14 @@ public enum CpBrainRead {
                     target: HaBrainTarget? = nil, canStop: Bool? = nil,
                     stopTarget: HaBrainStopTarget? = nil, liveUpdatedAt: Date? = nil,
                     offerExcluded: Bool? = nil, sessionKw: Double? = nil,
-                    signInLapsed: Bool? = nil) -> CpBrainViewRecord {
+                    signInLapsed: Bool? = nil, autoSnoozeFailed: Bool? = nil) -> CpBrainViewRecord {
             CpBrainViewRecord(scope: scope, brainNow: now, state: state, display: display, observedAt: observedAt,
                               requestedAt: requestedAt, receivedAt: receivedAt, target: target,
                               plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
                               acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt, excludedChargers: excludedChargers,
                               offerExcluded: offerExcluded, readingAfter: CpBrainViewDecoder.readingAfter(data),
                               corrected: CpBrainViewDecoder.corrected(data), sessionKw: sessionKw,
-                              signInLapsed: signInLapsed)
+                              signInLapsed: signInLapsed, autoSnoozeFailed: autoSnoozeFailed)
         }
         let answer: CpBrainViewRecord
         switch CpBrainViewDecoder.decode(data) {
@@ -101,7 +101,8 @@ public enum CpBrainRead {
                             target: CpBrainViewDecoder.target(data), canStop: CpBrainViewDecoder.canStop(data),
                             stopTarget: HaBrainStopTarget(snapshot: data), liveUpdatedAt: view.updatedAt,
                             offerExcluded: view.offerExcluded == true ? true : nil,
-                            sessionKw: view.charging?.kw, signInLapsed: view.signInLapsed == true ? true : nil)
+                            sessionKw: view.charging?.kw, signInLapsed: view.signInLapsed == true ? true : nil,
+                            autoSnoozeFailed: view.autoSnoozeFailed == true ? true : nil)
         case .notReadYet(let now):
             answer = record(now, nil, CpBrainNotice.notReadYet(from: last, checkedAt: receivedAt))
         case .unsupportedVersion(let now):

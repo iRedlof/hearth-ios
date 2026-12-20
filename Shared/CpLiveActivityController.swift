@@ -116,7 +116,8 @@ enum CpLiveActivityController {
                                     checkedAt: record.observedAt ?? record.brainNow,
                                     updatedAt: record.liveStateTime, offerExcluded: record.offerExcluded == true,
                                     portNote: record.display.portNote, sessionKw: record.sessionKw,
-                                    signInLapsed: record.signInLapsed == true))
+                                    signInLapsed: record.signInLapsed == true,
+                                    autoSnoozeFailed: record.autoSnoozeFailed == true))
         }
     }
 
@@ -126,6 +127,8 @@ enum CpLiveActivityController {
         var read = CpLiveRead(state: state, origin: CpSessionStore.encodedActionOrigin(snapshot.renderedOrigin),
                               accountName: try snapshot.displaySnapshot(now: now).accountName,
                               checkedAt: snapshot.reading?.observedAt, updatedAt: nil)
+        // The one source of "Snooze now" first, as the card's (F-99a).
+        read.autoSnoozeFailed = snapshot.autoSnoozeFailed
         // The charging line the brain sends, from the phone's own reading: with the power known,
         // "Charging · 6.6 kW"; with none, nothing, so the activity says "Reading pending" (QA-62).
         read.portNote = state.charging.flatMap { cpChargingPortNote(kw: $0.powerKw, moveBy: nil, slowed: false, otherPortInUse: false) }
@@ -285,7 +288,8 @@ enum CpLiveActivityController {
               read.accountName == accountName else { return nil }
         return cpLiveContent(read.state, origin: read.origin, checkedAt: read.checkedAt, updatedAt: read.updatedAt,
                              offerExcluded: read.offerExcluded, portNote: read.portNote,
-                             sessionKw: read.sessionKw, signInLapsed: read.signInLapsed, now: Date())
+                             sessionKw: read.sessionKw, signInLapsed: read.signInLapsed,
+                             autoSnoozeFailed: read.autoSnoozeFailed, now: Date())
     }
 
     /// The target the activity's keys carry now; nil without an activity.
@@ -313,7 +317,8 @@ enum CpLiveActivityController {
                                                          freshCheckedAt: fresh.checkedAt, freshUpdatedAt: fresh.updatedAt,
                                                          freshOfferExcluded: fresh.offerExcluded,
                                                          freshPortNote: fresh.portNote, freshSessionKw: fresh.sessionKw,
-                                                         freshSignInLapsed: fresh.signInLapsed, now: Date())
+                                                         freshSignInLapsed: fresh.signInLapsed,
+                                                         freshAutoSnoozeFailed: fresh.autoSnoozeFailed, now: Date())
         else { return }
         log.notice("Live Activity follow-up: a newer read landed during the update")
         let kept = keepingWorking(next, over: live.content.state)
@@ -422,7 +427,8 @@ enum CpLiveActivityController {
         let decided = cpLiveDecide(read.state, origin: read.origin, current: live?.content.state,
                                    canStart: canStart, offerAlert: pending != nil, checkedAt: read.checkedAt,
                                    updatedAt: read.updatedAt, offerExcluded: read.offerExcluded, portNote: read.portNote,
-                             sessionKw: read.sessionKw, signInLapsed: read.signInLapsed, now: Date())
+                             sessionKw: read.sessionKw, signInLapsed: read.signInLapsed,
+                             autoSnoozeFailed: read.autoSnoozeFailed, now: Date())
         let action = owedEnd(decided, read: read, live: live)
         if let showing = cpLiveAlreadyShowingRecord(read.state, current: live?.content.state, canStart: canStart, at: Date()) {
             CpLiveDiagnostics.recordStart(showing)
@@ -456,14 +462,16 @@ enum CpLiveActivityController {
     private static func owedEnd(_ action: CpLiveAction, read: CpLiveRead,
                                 live: Activity<CpLiveActivityAttributes>?) -> CpLiveAction {
         let owed = cpLiveOwedEnd(action, state: read.state, stateUpdatedAt: read.updatedAt, stateCheckedAt: read.checkedAt,
-                                 shown: live?.content.state, startedHereAt: live.flatMap { CpLiveStartTimes.time($0.id) })
+                                 shown: live?.content.state, startedHereAt: live.flatMap { CpLiveStartTimes.time($0.id) },
+                                 signInLapsed: read.signInLapsed, now: Date())
         if case .end = action, owed == .none, let live { noteEndNotOwed(live, verdict: verdict(read: read, live: live)) }
         return owed
     }
 
     private static func verdict(read: CpLiveRead, live: Activity<CpLiveActivityAttributes>) -> CpLiveEndVerdict {
         cpLiveEndVerdict(state: read.state, stateUpdatedAt: read.updatedAt, stateCheckedAt: read.checkedAt,
-                         shown: live.content.state, startedHereAt: CpLiveStartTimes.time(live.id))
+                         shown: live.content.state, startedHereAt: CpLiveStartTimes.time(live.id),
+                         signInLapsed: read.signInLapsed, now: Date())
     }
 
     /// An end held back (F-69); a card kept for want of a comparable time is said once per card.
@@ -486,7 +494,8 @@ enum CpLiveActivityController {
                        startedHereAt: CpLiveStartTimes.time($0.id))
         }, state: read.state, accountName: read.accountName, origin: read.origin, checkedAt: read.checkedAt,
            updatedAt: read.updatedAt, offerExcluded: read.offerExcluded, portNote: read.portNote,
-                             sessionKw: read.sessionKw, signInLapsed: read.signInLapsed, now: Date())
+                             sessionKw: read.sessionKw, signInLapsed: read.signInLapsed,
+                             autoSnoozeFailed: read.autoSnoozeFailed, now: Date())
         for id in plan.timeUnknown {
             if let live = shown.first(where: { $0.id == id }) { noteEndNotOwed(live, verdict: .timeUnknown) }
         }
@@ -516,11 +525,13 @@ enum CpLiveActivityController {
         let action = cpLiveDecide(read.state, origin: read.origin, current: current.content.state, canStart: true,
                                   offerAlert: false, checkedAt: read.checkedAt, updatedAt: read.updatedAt,
                                   offerExcluded: read.offerExcluded, portNote: read.portNote,
-                             sessionKw: read.sessionKw, signInLapsed: read.signInLapsed, now: Date())
+                             sessionKw: read.sessionKw, signInLapsed: read.signInLapsed,
+                             autoSnoozeFailed: read.autoSnoozeFailed, now: Date())
         // F-69: a read that would end the tokenless one ends it only when that end is owed; else
         // it stays as it is (a done card it shows still ends: nothing is live).
         guard let replacement = cpLiveTokenlessReplacement(action, state: read.state, stateUpdatedAt: read.updatedAt,
-                                                           stateCheckedAt: read.checkedAt, shown: current.content.state) else {
+                                                           stateCheckedAt: read.checkedAt, shown: current.content.state,
+                                                           signInLapsed: read.signInLapsed, now: Date()) else {
             noteEndNotOwed(current, verdict: verdict(read: read, live: current))
             if let pending { CpNotify.post(title: pending.title, body: pending.body, id: pending.id) }
             return
@@ -572,7 +583,8 @@ enum CpLiveActivityController {
             cpLiveDecide(read.state, origin: read.origin, current: current, canStart: false,
                          offerAlert: false, checkedAt: read.checkedAt, updatedAt: read.updatedAt,
                          offerExcluded: read.offerExcluded, portNote: read.portNote,
-                             sessionKw: read.sessionKw, signInLapsed: read.signInLapsed, now: Date()))
+                             sessionKw: read.sessionKw, signInLapsed: read.signInLapsed,
+                             autoSnoozeFailed: read.autoSnoozeFailed, now: Date()))
         guard case .update(let content, _) = action else {
             CpLiveDiagnostics.record(CpLiveExtensionRecord(outcome: .unchanged, at: now, activitiesSeen: all.count))
             return
@@ -820,6 +832,9 @@ private struct CpLiveRead: Equatable, Sendable {
     /// The sign-in lapsed with no good reading since (brain 0.3.40, F-98b), as the brain's push of
     /// this state. Phone mode: the phone's own signed-out state says it.
     var signInLapsed = false
+    /// Auto's snooze of the hold failed (F-99a, `cpAutoSnoozeFailed`): brain mode the brain's, phone
+    /// mode the phone's own store, the same input the card's "Snooze now" reads.
+    var autoSnoozeFailed = false
 }
 
 /// The widget extension's last Live Activity attempt, the app's last start attempt, and the last

@@ -200,7 +200,7 @@ struct PhoneJSON: Encodable {
 
     private enum CodingKeys: String, CodingKey {
         case version, state, display, observedAt, updatedAt, offerExcluded
-        case offerOtherPort, offerShared, offerKw, charging, zeroIncluded, chargingNumbersUnavailable, signInLapsed
+        case offerOtherPort, offerShared, offerKw, charging, zeroIncluded, chargingNumbersUnavailable, signInLapsed, autoSnoozeFailed
     }
 
     /// `{kw, moveBy, slowed}` while charging (0.3.9): the session's live power (null before a
@@ -239,6 +239,8 @@ struct PhoneJSON: Encodable {
         // 0.3.40 (F-98b): the sign-in lapsed and no good reading since; left out otherwise. The
         // phone's own Live Activity update of a charging state is built with it.
         if view.signInLapsed { try c.encode(true, forKey: .signInLapsed) }
+        // 0.3.40 (F-99a): Auto's snooze of the hold failed; left out otherwise.
+        if view.autoSnoozeFailed { try c.encode(true, forKey: .autoSnoozeFailed) }
     }
 }
 

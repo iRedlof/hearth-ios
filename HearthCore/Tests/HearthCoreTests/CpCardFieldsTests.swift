@@ -290,15 +290,58 @@ import Testing
         #expect(cpRailHeadline("UNKNOWN") == nil, "the widget adds no word for it either")
     }
 
+    // MARK: - canStop (F-99a)
+
+    /// Present (false) only while a session ChargePoint can't stop is live; the card's keys read the
+    /// same `canStop` (Open app instead of Stop).
+    @Test func aSessionThatCantBeStoppedSaysSo() throws {
+        let unstoppable = CpCharging(sessionId: 7, powerKw: 6.6, energyKwh: 3.2, minutes: 42, canStop: false,
+                                     miles: nil, seconds: nil, vehicle: nil, charger: "SEA41 - 29 P3")
+        let content = try #require(cpLiveContent(Self.state(nil, charging: unstoppable)))
+        #expect(content.canStop == false)
+        #expect(try Self.json(content)["canStop"] as? Bool == false)
+        let card = cpSnapshot(Self.state(nil, charging: unstoppable), email: nil, checkedAt: "", now: Self.now)
+        #expect(!card.keys.contains { $0.command == "stop" }, "the card offers no Stop either")
+        let stoppable = try #require(cpLiveContent(Self.state(nil, charging: Self.session)))
+        #expect(try Self.json(stoppable)["canStop"] == nil, "absent when it can be stopped")
+        for status in ["WAITING", "ACCEPT_PENDING", "PENDING_PLUG_OUT"] {
+            #expect(try Self.json(cpLiveContent(Self.state(status)))["canStop"] == nil, "\(status): no session")
+        }
+    }
+
+    // MARK: - autoSnoozeFailed (F-99a)
+
+    /// The one source (`cpAutoSnoozeFailed`) feeds both the card's "Snooze now" first and the Live
+    /// Activity's field: present (true) only on the hold whose snooze failed.
+    @Test func aFailedAutoSnoozeIsSaidOnTheHold() throws {
+        let held = Self.state("PENDING_PLUG_IN")
+        guard case .inLine(_, _, _, let offer?, _) = held.waitlist else { Issue.record("no offer"); return }
+        let armed = cpResumeRun(CpRun(), nil, 0)
+        let failed = cpRecordAutoFailure(armed, "PENDING_PLUG_IN", offer.untilMs, "snooze refused")
+        #expect(cpAutoSnoozeFailed(run: failed, waitlist: held.waitlist))
+        #expect(!cpAutoSnoozeFailed(run: armed, waitlist: held.waitlist), "no failure kept")
+        #expect(!cpAutoSnoozeFailed(run: failed, waitlist: Self.state("WAITING").waitlist), "not that hold")
+        let content = try #require(cpLiveContent(held, autoSnoozeFailed: true))
+        #expect(content.autoSnoozeFailed == true)
+        #expect(try Self.json(content)["autoSnoozeFailed"] as? Bool == true)
+        #expect(try Self.json(cpLiveContent(held))["autoSnoozeFailed"] == nil, "absent otherwise")
+        #expect(try Self.json(cpLiveContent(Self.state("WAITING"), autoSnoozeFailed: true))["autoSnoozeFailed"] == nil,
+                "never outside an offer or a hold")
+        #expect(cpSnoozeNowFirst(cpSnapshot(held, email: nil, checkedAt: "", now: Self.now).keys).first?.label == "Snooze now")
+    }
+
     // MARK: - Old phones, new brains (and the other way)
 
     /// A phone from before 0.3.40 decodes the new payload exactly as before (its ContentState, the
     /// 0.3.39 `CpLiveContent`, mirrored field for field, ignores the new keys); and a new phone
     /// decodes an older brain's payload, with the new fields nil.
-    @Test(arguments: ["WAITING", "BLOCKED", "OVER_STAYED", "CHARGING", "CHARGING-lapsed"])
+    @Test(arguments: ["WAITING", "BLOCKED", "OVER_STAYED", "CHARGING", "CHARGING-lapsed", "CHARGING-unstoppable"])
     func oldPhonesDecodeTheNewContentUnchanged(_ status: String) throws {
         let state = status == "CHARGING" ? Self.state(nil, charging: Self.session)
-            : status == "CHARGING-lapsed" ? Self.state(nil, charging: Self.session, signedOut: true) : Self.state(status)
+            : status == "CHARGING-lapsed" ? Self.state(nil, charging: Self.session, signedOut: true)
+            : status == "CHARGING-unstoppable" ? Self.state(nil, charging: CpCharging(
+                sessionId: 7, powerKw: 6.6, energyKwh: 3.2, minutes: 42, canStop: false, miles: nil, seconds: nil,
+                vehicle: nil, charger: "SEA41 - 29 P3")) : Self.state(status)
         let content = try #require(cpLiveContent(state, origin: "o", checkedAt: Self.now, updatedAt: Self.now))
         let data = try JSONEncoder().encode(content)
         let old = try JSONDecoder().decode(LiveContentBefore040.self, from: data)
@@ -306,10 +349,11 @@ import Testing
         #expect(old.chargers == content.chargers && old.kwh == content.kwh && old.deadline == content.deadline)
         #expect(old.site == content.site && old.origin == content.origin && old.updatedAt == content.updatedAt)
         var bare = try Self.json(content)
-        for key in ["floors", "sessionKw", "sessionMinutes", "doneKind", "lineKind", "signInLapsed"] { bare[key] = nil }
+        for key in ["floors", "sessionKw", "sessionMinutes", "doneKind", "lineKind", "signInLapsed", "canStop", "autoSnoozeFailed"] { bare[key] = nil }
         let again = try JSONDecoder().decode(CpLiveContent.self, from: JSONSerialization.data(withJSONObject: bare))
         #expect(again.phase == content.phase && again.word == content.word)
         #expect(again.floors == nil && again.sessionKw == nil && again.sessionMinutes == nil && again.doneKind == nil)
+        #expect(again.canStop == nil && again.autoSnoozeFailed == nil)
     }
 
     // MARK: - The payload stays inside ActivityKit's limit
@@ -323,7 +367,8 @@ import Testing
                                                  portNote: CpPortNote(String(repeating: "x", count: 60), slowed: true)))
         content.sessionKw = 19.2; content.sessionMinutes = 9999; content.doneKind = CpLiveDoneKind.overdue.rawValue
         content.holdKind = CpLiveHoldKind.notCharging.rawValue; content.offerExcluded = true
-        content.lineKind = CpLiveLineKind.unknown.rawValue; content.signInLapsed = true
+        content.lineKind = CpLiveLineKind.unknown.rawValue; content.signInLapsed = true; content.canStop = false
+        content.autoSnoozeFailed = true
         content.pendingStep = CpLiveStep(kind: "snooze", token: String(repeating: "t", count: 64))
         content.stepUntil = Self.now; content.stepRevision = 99
         content.level = "Level P6 North"; content.charger = "SEA41 - 129 P6"; content.kwh = 99.99

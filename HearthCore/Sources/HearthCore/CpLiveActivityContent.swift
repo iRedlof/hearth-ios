@@ -155,6 +155,14 @@ public struct CpLiveContent: Codable, Sendable, Hashable {
     /// session, from the last reading (its "Checked" time is that read's), with a warning. Present
     /// (true) only then; absent once signed in again, in every other case, and before this field.
     public var signInLapsed: Bool?
+    /// A live session ChargePoint says can't be stopped (F-99a, brain 0.3.40): present (false) only
+    /// then, from the same `CpCharging.canStop` the card's keys read (Stop or Open app), so neither
+    /// surface offers a Stop that would be refused. Absent otherwise, and before this field.
+    public var canStop: Bool?
+    /// Auto's snooze of the hold shown failed (F-99a, brain 0.3.40): present (true) only then, from
+    /// the same `cpAutoSnoozeFailed` that puts "Snooze now" first on the card (`cpSnoozeNowFirst`).
+    /// Absent otherwise, and before this field.
+    public var autoSnoozeFailed: Bool?
 
     /// `holdKind` as this build knows it; nil when absent or not a kind it knows.
     public var hold: CpLiveHoldKind? { holdKind.flatMap(CpLiveHoldKind.init(rawValue:)) }
@@ -405,7 +413,8 @@ public extension CpLiveContent {
 public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date? = nil,
                           updatedAt: Date? = nil, offerExcluded: Bool = false,
                           portNote: CpPortNote? = nil, sessionKw: Double? = nil,
-                          signInLapsed: Bool = false, now: Date? = nil) -> CpLiveContent? {
+                          signInLapsed: Bool = false, autoSnoozeFailed: Bool = false,
+                          now: Date? = nil) -> CpLiveContent? {
     guard let location = state.location else { return nil }
     // Signed out, only a live session is still shown (F-98a), from the last reading, marked.
     let signedOut = state.signedOut || state.account.needsReauth
@@ -456,6 +465,8 @@ public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date
     }
     if phase == .done { content.doneKind = CpLiveDoneKind.of(status: status)?.rawValue }
     if phase == .inLine { content.lineKind = CpLiveLineKind.of(status: status)?.rawValue }
+    if phase == .charging, state.charging?.canStop == false { content.canStop = false }
+    if autoSnoozeFailed, [.offer, .held].contains(phase) { content.autoSnoozeFailed = true }
     if lapsed { content.signInLapsed = true }
     if content.encodedSize > CpLiveContent.payloadBudgetBytes { content.origin = "" }
     return content
