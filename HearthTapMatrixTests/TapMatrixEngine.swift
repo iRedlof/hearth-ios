@@ -47,6 +47,7 @@ final class TapMatrix {
     // MARK: - Running a test method's groups
 
     func run(method: String) {
+        Self.placedThisMethod = false
         let mine = groups.filter { $0["method"] as? String == method }
         XCTAssertFalse(mine.isEmpty, "cases.json has no group for \(method)")
         for group in mine { runGroup(group) }
@@ -75,7 +76,10 @@ final class TapMatrix {
                          locate: @escaping () -> CGRect?) {
         guard seedStage(seed) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
         home()
-        if locate() == nil { place(); seedStage(seed); home() }
+        if waitForCard(locate, timeout: 8) == nil, !Self.placedThisMethod {
+            Self.placedThisMethod = true
+            place(); seedStage(seed); home()
+        }
         guard let frame = waitForCard(locate) else {
             Render.shot("tapmatrix__\(gid)__missing", group: "tap-matrix", reached: gid, shows: "card missing", source: "SpringBoard")
             return record(gid: gid, row: "*", target: "locate", pass: false, detail: "the card isn't on the Home Screen")
@@ -95,8 +99,10 @@ final class TapMatrix {
         }
     }
 
-    private func waitForCard(_ locate: () -> CGRect?) -> CGRect? {
-        let deadline = Date().addingTimeInterval(25)
+    static var placedThisMethod = false
+
+    private func waitForCard(_ locate: () -> CGRect?, timeout: TimeInterval = 25) -> CGRect? {
+        let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if let f = locate() { return f }
             Thread.sleep(forTimeInterval: 1)
@@ -106,9 +112,12 @@ final class TapMatrix {
 
     /// The ChargePoint card: the smallest SpringBoard element holding the stage's site text.
     func cardFrame() -> CGRect? {
-        let site = springboard.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", Self.site)).firstMatch
-        guard site.exists, site.isHittable else { return nil }
-        return container(of: site, minWidth: 250, maxHeight: 260)
+        // The stage's site; a card with no place or a notice card titles itself "ChargePoint".
+        for title in [Self.site, "ChargePoint"] {
+            let site = springboard.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+            if site.exists, site.isHittable, let f = container(of: site, minWidth: 250, maxHeight: 260) { return f }
+        }
+        return nil
     }
 
     private func container(of element: XCUIElement, minWidth: CGFloat, maxHeight: CGFloat) -> CGRect? {
