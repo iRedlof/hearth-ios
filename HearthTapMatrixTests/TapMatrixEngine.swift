@@ -138,9 +138,10 @@ final class TapMatrix {
 
     /// What WidgetKit draws on this page, for a harness fault's evidence.
     func logWidgets(_ why: String) {
-        let widgets = Dictionary(grouping: nodes().filter { $0.widget != nil }, by: { NSCoder.string(for: $0.widget!) })
-        let lines = widgets.map { frame, nodes in "\(frame): " + nodes.prefix(8).map(\.label).filter { !$0.isEmpty }.joined(separator: " | ") }
-        NSLog("TAPMATRIX widgets (%@): %d on this page\n%@", why, widgets.count, lines.joined(separator: "\n"))
+        let icons = springboard.icons.allElementsBoundByIndex.filter { $0.frame.width >= 130 }
+        let texts = springboard.staticTexts.allElementsBoundByIndex.prefix(30).map(\.label)
+        let lines = icons.map { "\(NSCoder.string(for: $0.frame)) \($0.label)" } + ["texts: " + texts.joined(separator: " | ")]
+        NSLog("TAPMATRIX widgets (%@): %d\n%@", why, icons.count, lines.joined(separator: "\n"))
         Render.shot("tapmatrix__widgets__\(Self.slug(why))", group: "tap-matrix", reached: why, shows: lines.joined(separator: "; "),
                     source: "SpringBoard")
     }
@@ -364,6 +365,7 @@ final class TapMatrix {
     /// are tapped where the card's own layout draws them (`beaconSplit`, 160 pt, the key row at the
     /// foot), and what it draws is read as a pixel hash of the key row (the rail's clock ticks).
     private func runLiveActivity(_ group: [String: Any], gid: String, seed: [String: Any]) {
+        scope = nil
         guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
         home(); lockAndWake()
         guard let cell = lockCell() else {
@@ -522,6 +524,7 @@ final class TapMatrix {
     }
 
     private func runIsland(_ group: [String: Any], gid: String, seed: [String: Any]) {
+        scope = nil
         guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
         home()
         let expand = { () -> CGRect? in
@@ -718,16 +721,55 @@ final class TapMatrix {
         return out
     }
 
-    /// The Home Screen widget holding a text or button that starts with (or contains) `marker`.
+    /// The Home Screen widget holding a text that starts with (or contains) `marker`: found by query
+    /// (XCUIElement frames are screen points; the fix lane's CpWidgetTapsTests relies on them), kept
+    /// as the scope `labels(in:)` reads.
     func widgetFrame(containing marker: String, prefix: Bool = true) -> CGRect? {
-        nodes().first { n in
-            n.widget != nil && (prefix ? n.label.hasPrefix(marker) : n.label.localizedCaseInsensitiveContains(marker))
-        }?.widget
+        let predicate = prefix ? NSPredicate(format: "label BEGINSWITH %@", marker)
+                               : NSPredicate(format: "label CONTAINS[c] %@", marker)
+        let text = springboard.staticTexts.matching(predicate).firstMatch
+        guard text.exists else { return nil }
+        let center = CGPoint(x: text.frame.midX, y: text.frame.midY)
+        guard springboard.frame.contains(center) else { return nil }   // on another page
+        let candidates = springboard.icons.allElementsBoundByIndex + springboard.otherElements
+            .matching(NSPredicate(format: "frame.size.width > 130 AND frame.size.height > 100 AND frame.size.height < 420"))
+            .allElementsBoundByIndex
+        let holders = candidates.filter { $0.frame.contains(center) && $0.frame.width >= 130 && $0.frame.height < 420 }
+        guard let best = holders.min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { return nil }
+        scope = best
+        return best.frame
     }
 
-    /// Every labelled button and text SpringBoard draws inside `frame` (one snapshot), screen points.
+    /// The element `labels(in:)` reads (a widget), and its last screen frame.
+    private var scope: XCUIElement?
+
+    /// Every labelled button and text inside `frame`, in screen points. Inside a widget: one snapshot
+    /// of the widget element, its subtree mapped onto the element's screen frame (the snapshot's own
+    /// coordinate space is not the screen's for hosted widget content). Elsewhere: the whole tree.
     func labels(in frame: CGRect) -> [Item] {
         guard frame.width > 0 else { return [] }
+        if let scope, scope.exists, scope.frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: frame.midX, y: frame.midY)),
+           let snap = try? scope.snapshot() {
+            let screen = scope.frame, root = snap.frame
+            let sx = root.width > 0 ? screen.width / root.width : 1, sy = root.height > 0 ? screen.height / root.height : 1
+            func map(_ f: CGRect) -> CGRect {
+                CGRect(x: screen.minX + (f.minX - root.minX) * sx, y: screen.minY + (f.minY - root.minY) * sy,
+                       width: f.width * sx, height: f.height * sy)
+            }
+            var out: [Item] = []
+            func walk(_ n: XCUIElementSnapshot) {
+                if !n.label.isEmpty, n.frame != root {
+                    switch n.elementType {
+                    case .button: out.append(Item(label: n.label, isButton: true, frame: map(n.frame)))
+                    case .staticText, .image: out.append(Item(label: n.label, isButton: false, frame: map(n.frame)))
+                    default: break
+                    }
+                }
+                n.children.forEach(walk)
+            }
+            snap.children.forEach(walk)
+            return out
+        }
         return nodes().compactMap { n in
             guard !n.label.isEmpty, frame.insetBy(dx: -2, dy: -2).contains(CGPoint(x: n.frame.midX, y: n.frame.midY)),
                   n.frame.width < frame.width - 4 || n.frame.height < frame.height - 4 else { return nil }
