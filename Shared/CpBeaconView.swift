@@ -648,21 +648,30 @@ public struct CpBeaconView: View {
 
     /// The key says where it leads: a signed-out or expired card reads "Sign in to ChargePoint",
     /// as Android's key does.
-    private static let actionTitles = ["Open": cpOpenAppKeyLabel, "Sign in": "Sign in to ChargePoint"]
+    private static let signInTitle = "Sign in to ChargePoint"
 
     /// The primary key's route (`cpPrimaryKeyRoute`): what it does, and so what kind of key it is.
     private var primaryRoute: CpKeyRoute {
         cpPrimaryKeyRoute(snap, origin: hasKeyOrigin ? keyOrigin : "", brainMode: CpBrainModeCache.runsChargePoint)
     }
 
-    /// The words the primary key draws.
-    private var primaryTitle: String { Self.actionTitles[snap.actionLabel] ?? snap.actionLabel }
+    /// The primary key's kind: its route on the phone's own path (in brain mode the same sign-in key
+    /// routes to the Hearth Brain page), so its words and short form follow what it does.
+    private var primaryKind: CpKeyRoute { cpPrimaryKeyRoute(snap, origin: keyOrigin, brainMode: false) }
+
+    /// The words the primary key draws, by its kind: ChargePoint's sign-in in full, its app as every
+    /// other key that opens it says, else the card's own action.
+    private var primaryTitle: String {
+        switch primaryKind {
+        case .signIn: Self.signInTitle
+        case .openApp: cpOpenAppKeyLabel
+        default: snap.actionLabel
+        }
+    }
 
     /// The command whose short form the primary key may take: ChargePoint's sign-in, by its kind
     /// (its route on the phone's own path; in brain mode the same key routes to the Hearth Brain page).
-    private var primaryShortCommand: String {
-        cpPrimaryKeyRoute(snap, origin: keyOrigin, brainMode: false) == .signIn ? CpCommandWord.signIn : ""
-    }
+    private var primaryShortCommand: String { primaryKind == .signIn ? CpCommandWord.signIn : "" }
 
     /// The primary key (`cpPrimaryKeyRoute`): Join opens the "Auto-run / Join"
     /// step; Sign in and Choose location open ChargePoint's setup, or in brain mode the Hearth

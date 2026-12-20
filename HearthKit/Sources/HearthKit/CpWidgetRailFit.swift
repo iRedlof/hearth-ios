@@ -322,8 +322,9 @@ private let cpKeyShortForms: [String: String] = ["still": "Charge", "accept": "A
 /// idle. Whether it is running is its state (`cpRunningCommand`), never its words: a running key's
 /// progress copy ("Accepting…") is drawn whole (F-89 item 1, #265 re-review).
 public func cpKeyLabelForms(command: String, label: String, working: Bool) -> [String] {
-    guard !working, let short = cpKeyShortForms[command], short != label else { return [label] }
-    return [label, short]
+    guard !working, let short = cpKeyShortForms[command] else { return [label] }
+    // Its short form once ("Accept" already is it).
+    return [label, short].reduce(into: [String]()) { forms, form in if !forms.contains(form) { forms.append(form) } }
 }
 
 /// A key's label as drawn: each form at each of `scales` on one line, then on `wrapLines` (a key
