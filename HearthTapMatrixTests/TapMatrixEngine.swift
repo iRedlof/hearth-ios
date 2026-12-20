@@ -1,0 +1,755 @@
+import XCTest
+
+/// The tap matrix's engine (docs/tap-matrix/plan.md): it runs `docs/tap-matrix/cases.json` against
+/// the real SpringBoard, WidgetKit and ActivityKit, with every command answered by the loopback stub
+/// (`scripts/tap-matrix/stub_server.py`). For each case it taps, then reads four things: which app
+/// came forward, what the card draws now, what reached the stub (commands, HA services, re-reads)
+/// and which URLs Hearth was asked to open. It never fails the XCTest itself for a product mismatch:
+/// each case's verdict is a `TAPMATRIX-RESULT` line (and a JSONL row) the run's record is built from.
+/// A harness fault (no stub, a widget it can't place) is an XCTest failure.
+@MainActor
+final class TapMatrix {
+    struct Config {
+        let stub: URL
+        let cases: URL
+        let results: URL?
+
+        static func load() -> Config? {
+            let env = ProcessInfo.processInfo.environment
+            guard let stub = env["TAPMATRIX_STUB"].flatMap(URL.init(string:)),
+                  let cases = env["TAPMATRIX_CASES"].map(URL.init(fileURLWithPath:)) else { return nil }
+            return Config(stub: stub, cases: cases, results: env["TAPMATRIX_RESULTS"].map(URL.init(fileURLWithPath:)))
+        }
+    }
+
+    let config: Config
+    let doc: [String: Any]
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    let hearth = XCUIApplication(bundleIdentifier: "com.rohit.hearth")
+    private let others: [(String, XCUIApplication)] = [
+        ("safari", XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")),
+        ("appstore", XCUIApplication(bundleIdentifier: "com.apple.AppStore")),
+    ]
+    private var seedLaunches = 0
+    static let site = "Harbor Garage"
+
+    init(config: Config) throws {
+        self.config = config
+        let data = try Data(contentsOf: config.cases)
+        guard let doc = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw NSError(domain: "TapMatrix", code: 1, userInfo: [NSLocalizedDescriptionKey: "cases.json is not an object"])
+        }
+        self.doc = doc
+    }
+
+    var groups: [[String: Any]] { doc["groups"] as? [[String: Any]] ?? [] }
+
+    // MARK: - Running a test method's groups
+
+    func run(method: String) {
+        let mine = groups.filter { $0["method"] as? String == method }
+        XCTAssertFalse(mine.isEmpty, "cases.json has no group for \(method)")
+        for group in mine { runGroup(group) }
+    }
+
+    private func runGroup(_ group: [String: Any]) {
+        let gid = group["id"] as? String ?? "?"
+        let surface = group["surface"] as? String ?? ""
+        let seed = group["seed"] as? [String: Any] ?? [:]
+        NSLog("TAPMATRIX group %@ (%@)", gid, surface)
+        switch surface {
+        case "cp-widget": runCard(group, gid: gid, seed: seed, place: { self.placeChargePoint() }, locate: { self.cardFrame() })
+        case "cp-lock": runLiveActivity(group, gid: gid, seed: seed)
+        case "cp-island": runIsland(group, gid: gid, seed: seed)
+        case "cp-compact": runCompact(group, gid: gid, seed: seed)
+        case "widget": runWidget(group, gid: gid, seed: seed)
+        case "deeplink": runDeepLinks(group, gid: gid)
+        case "app": runApp(group, gid: gid)
+        default: XCTFail("unknown surface \(surface) in \(gid)")
+        }
+    }
+
+    // MARK: - The ChargePoint card on the Home Screen
+
+    private func runCard(_ group: [String: Any], gid: String, seed: [String: Any], place: () -> Void,
+                         locate: @escaping () -> CGRect?) {
+        guard seedStage(seed) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
+        home()
+        if locate() == nil { place(); seedStage(seed); home() }
+        guard let frame = waitForCard(locate) else {
+            Render.shot("tapmatrix__\(gid)__missing", group: "tap-matrix", reached: gid, shows: "card missing", source: "SpringBoard")
+            return record(gid: gid, row: "*", target: "locate", pass: false, detail: "the card isn't on the Home Screen")
+        }
+        let base = labels(in: frame)
+        let explicit = group["cases"] as? [[String: Any]] ?? []
+        var explicitLabels = Set<String>()
+        for c in explicit {
+            if let target = c["target"] as? [String: Any], target["kind"] as? String == "key", let l = target["label"] as? String {
+                explicitLabels.insert(l)
+            }
+            runCase(c, gid: gid, frame: { locate() ?? frame }, base: base, reseed: { self.seedStage(seed); self.home() })
+        }
+        if let rules = (group["discover"] as? [String: Any])?["rules"] as? [[String: Any]] {
+            discover(rules: rules, gid: gid, frame: { locate() ?? frame }, base: base, skip: explicitLabels,
+                     reseed: { self.seedStage(seed); self.home() })
+        }
+    }
+
+    private func waitForCard(_ locate: () -> CGRect?) -> CGRect? {
+        let deadline = Date().addingTimeInterval(25)
+        while Date() < deadline {
+            if let f = locate() { return f }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        return nil
+    }
+
+    /// The ChargePoint card: the smallest SpringBoard element holding the stage's site text.
+    func cardFrame() -> CGRect? {
+        let site = springboard.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", Self.site)).firstMatch
+        guard site.exists, site.isHittable else { return nil }
+        return container(of: site, minWidth: 250, maxHeight: 260)
+    }
+
+    private func container(of element: XCUIElement, minWidth: CGFloat, maxHeight: CGFloat) -> CGRect? {
+        let point = CGPoint(x: element.frame.midX, y: element.frame.midY)
+        guard let root = try? springboard.snapshot() else { return nil }
+        var best: CGRect?
+        func walk(_ s: XCUIElementSnapshot) {
+            let f = s.frame
+            if f.contains(point), f.width >= minWidth, f.height <= maxHeight, f.height >= 60 {
+                if best == nil || f.width * f.height < best!.width * best!.height { best = f }
+            }
+            s.children.forEach(walk)
+        }
+        walk(root)
+        return best
+    }
+
+    // MARK: - One case
+
+    private func runCase(_ c: [String: Any], gid: String, frame: () -> CGRect, base: [Item], reseed: () -> Void) {
+        let row = c["row"] as? String ?? "?"
+        let target = c["target"] as? [String: Any] ?? [:]
+        let expect = c["expect"] as? [String: Any] ?? [:]
+        ensureBase(frame: frame, base: base, reseed: reseed)
+        let f = frame()
+        let before = labels(in: f)
+        let seq = stubSeq()
+        guard perform(target, frame: f) else {
+            return record(gid: gid, row: row, target: describe(target), pass: false, detail: "target not found on the card")
+        }
+        judge(gid: gid, row: row, target: describe(target), expect: expect, seq: seq, before: before, frame: frame)
+        restore(frame: frame, base: base, reseed: reseed)
+    }
+
+    private func perform(_ target: [String: Any], frame: CGRect) -> Bool {
+        switch target["kind"] as? String {
+        case "key":
+            let label = target["label"] as? String ?? ""
+            guard let el = button(label, in: frame) else { return false }
+            el.tap(); return true
+        case "point":
+            let x = target["x"] as? Double ?? 0.5, y = target["y"] as? Double ?? 0.5
+            tap(CGPoint(x: frame.minX + frame.width * x, y: frame.minY + frame.height * y)); return true
+        case "longpress":
+            coordinate(CGPoint(x: frame.midX, y: frame.midY)).press(forDuration: 1.2); return true
+        case "flow":
+            for step in target["steps"] as? [[String: Any]] ?? [] {
+                if let label = step["tap"] as? String {
+                    guard let el = waitButton(label, in: frame, timeout: 4) else { return false }
+                    el.tap()
+                } else if let wait = step["wait"] as? Double {
+                    Thread.sleep(forTimeInterval: wait)
+                } else if let pattern = step["tapText"] as? String {
+                    guard let el = text(matching: pattern, in: frame) else { return false }
+                    tap(CGPoint(x: el.frame.midX, y: el.frame.midY))
+                } else if let url = step["url"] as? String, let u = URL(string: url) {
+                    XCUIDevice.shared.system.open(u); Thread.sleep(forTimeInterval: 3)
+                } else if let label = step["appTap"] as? String {
+                    let el = hearth.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+                    guard el.waitForExistence(timeout: 6) else { return false }
+                    el.tap()
+                } else if let id = step["appTapId"] as? String {
+                    let el = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier CONTAINS[c] %@ OR label CONTAINS[c] %@", id, id)).firstMatch
+                    guard el.waitForExistence(timeout: 6) else { return false }
+                    el.tap()
+                }
+            }
+            return true
+        case "url":
+            guard let u = (target["url"] as? String).flatMap(URL.init(string:)) else { return false }
+            XCUIDevice.shared.system.open(u); return true
+        default:
+            return false
+        }
+    }
+
+    // MARK: - Discovery: every drawn text and blank point, and every button no explicit case taps
+
+    private func discover(rules: [[String: Any]], gid: String, frame: () -> CGRect, base: [Item],
+                          skip: Set<String>, reseed: () -> Void) {
+        let f = frame()
+        let items = labels(in: f)
+        let railEdge = f.minX + f.width * 0.36
+        var done = Set<String>()
+        for item in items where !item.label.isEmpty {
+            if item.isButton && skip.contains(item.label) { continue }
+            let key = "\(item.isButton ? "b" : "t"):\(item.label)"
+            if done.contains(key) { continue }
+            done.insert(key)
+            let zone = item.frame.midX < railEdge ? "rail" : "body"
+            guard let rule = rules.first(where: { matches($0, item: item, zone: zone) }) else {
+                record(gid: gid, row: item.isButton ? "UNMAPPED-BUTTON" : "UNMAPPED-TEXT", target: item.label, pass: false,
+                       detail: "a drawn \(item.isButton ? "control" : "text") no intent row covers")
+                continue
+            }
+            let row = rule["row"] as? String ?? "?"
+            ensureBase(frame: frame, base: base, reseed: reseed)
+            let now = labels(in: frame())
+            guard let live = now.first(where: { $0.label == item.label && $0.isButton == item.isButton }) else {
+                record(gid: gid, row: row, target: item.label, pass: false, detail: "not drawn after the reset"); continue
+            }
+            let before = now, seq = stubSeq()
+            tap(CGPoint(x: live.frame.midX, y: live.frame.midY))
+            judge(gid: gid, row: row, target: (item.isButton ? "button " : "text ") + item.label,
+                  expect: rule["expect"] as? [String: Any] ?? [:], seq: seq, before: before, frame: frame)
+            restore(frame: frame, base: base, reseed: reseed)
+        }
+        if let blank = rules.first(where: { $0["blank"] as? Bool == true }) {
+            for (i, p) in blankPoints(in: f, items: items).enumerated() {
+                ensureBase(frame: frame, base: base, reseed: reseed)
+                let before = labels(in: frame()), seq = stubSeq()
+                tap(p)
+                judge(gid: gid, row: blank["row"] as? String ?? "?", target: "blank \(i) (\(Int(p.x - f.minX)),\(Int(p.y - f.minY)))",
+                      expect: blank["expect"] as? [String: Any] ?? [:], seq: seq, before: before, frame: frame)
+                restore(frame: frame, base: base, reseed: reseed)
+            }
+        }
+    }
+
+    private func matches(_ rule: [String: Any], item: Item, zone: String) -> Bool {
+        if rule["blank"] as? Bool == true { return false }
+        if let type = rule["type"] as? String, type != (item.isButton ? "button" : "text") { return false }
+        if let z = rule["zone"] as? String, z != zone { return false }
+        if let pattern = rule["match"] as? String {
+            return item.label.range(of: pattern, options: .regularExpression) != nil
+        }
+        return true
+    }
+
+    /// Up to six points on the card that hit no element (inflated by 8 pt), spread over a 6 × 4 grid.
+    private func blankPoints(in f: CGRect, items: [Item]) -> [CGPoint] {
+        var points: [CGPoint] = []
+        for row in 0..<4 {
+            for col in 0..<6 {
+                let p = CGPoint(x: f.minX + f.width * (CGFloat(col) + 0.5) / 6, y: f.minY + f.height * (CGFloat(row) + 0.5) / 4)
+                if !items.contains(where: { $0.frame.insetBy(dx: -8, dy: -8).contains(p) }) { points.append(p) }
+            }
+        }
+        guard points.count > 6 else { return points }
+        let stride = Double(points.count) / 6
+        return (0..<6).map { points[Int(Double($0) * stride)] }
+    }
+
+    // MARK: - Judging
+
+    private func judge(gid: String, row: String, target: String, expect: [String: Any], seq: Int,
+                       before: [Item], frame: () -> CGRect) {
+        let outcome = expect["outcome"] as? String ?? "noop"
+        let window: TimeInterval = outcome == "sends" ? (expect["wait"] as? Double ?? 12) : 4
+        var front = "springboard"
+        let deadline = Date().addingTimeInterval(window)
+        var log = StubLog(entries: [])
+        while Date() < deadline {
+            front = frontmost()
+            log = stubLog(since: seq)
+            if front != "springboard" { break }
+            if outcome == "sends", log.matches(expect) { break }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        if front == "springboard" { Thread.sleep(forTimeInterval: 1.2) }
+        log = stubLog(since: seq)
+        let screen = front == "hearth" ? currentScreen() : nil
+        let after = front == "springboard" ? labels(in: frame()) : []
+        let changed = masked(before) != masked(after)
+        let sent = log.commands.map { $0.0 } + log.services
+        var pass: Bool
+        switch outcome {
+        case "noop": pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && !changed
+        case "reads": pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && log.reads > 0
+        case "step":
+            let any = expect["any"] as? [String] ?? []
+            pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && changed
+                && after.contains { item in any.contains { item.label.contains($0) } }
+        case "closes": pass = front == "springboard" && sent.isEmpty && !after.contains { $0.label == "Not yet" || $0.label == "Cancel" }
+        case "early": pass = front == "springboard" && sent.isEmpty && after.contains { $0.label.contains("Tap again") }
+        case "sends": pass = front == "springboard" && log.matches(expect)
+        case "opensApp", "exception":
+            let want = expect["screen"] as? String ?? ""
+            pass = front == "hearth" && screen == want
+            if pass, let absent = expect["absentText"] as? String {
+                pass = !hearth.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", absent)).firstMatch.exists
+            }
+        case "opensUrl":
+            let want = expect["url"] as? String ?? ""
+            pass = log.opens.contains { $0.hasPrefix(want) } || front == "safari" && want.hasPrefix("https")
+        default: pass = false
+        }
+        let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) reads=\(log.reads) changed=\(changed)"
+        record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome)
+        if !pass {
+            Render.shot("tapmatrix__\(gid)__\(row)__\(Self.slug(target))", group: "tap-matrix", reached: "\(gid) \(target)",
+                        shows: detail, source: "SpringBoard")
+        }
+    }
+
+    private func currentScreen() -> String? {
+        let el = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'screen.'")).firstMatch
+        guard el.waitForExistence(timeout: 3) else { return nil }
+        return String(el.identifier.dropFirst("screen.".count))
+    }
+
+    // MARK: - Reset between cases
+
+    private func ensureBase(frame: () -> CGRect, base: [Item], reseed: () -> Void) {
+        if masked(labels(in: frame())) == masked(base) { return }
+        // A step left open: its own cancel (not a judged tap), then the stage again if needed.
+        for word in ["Not yet", "Cancel"] {
+            if let b = button(word, in: frame()) { b.tap(); Thread.sleep(forTimeInterval: 2.5) }
+        }
+        let deadline = Date().addingTimeInterval(12)
+        while Date() < deadline {
+            if masked(labels(in: frame())) == masked(base) { return }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        reseed()
+    }
+
+    private func restore(frame: () -> CGRect, base: [Item], reseed: () -> Void) {
+        if frontmost() != "springboard" { home() }
+    }
+
+    // MARK: - The Live Activity, the island, the compact island
+
+    private func runLiveActivity(_ group: [String: Any], gid: String, seed: [String: Any]) {
+        guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
+        home(); lockAndWake()
+        let locate = { () -> CGRect? in
+            let site = self.springboard.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", Self.site)).firstMatch
+            guard site.waitForExistence(timeout: 2) else { return nil }
+            return self.container(of: site, minWidth: 250, maxHeight: 240)
+        }
+        guard let frame = locate() else {
+            Render.shot("tapmatrix__\(gid)__no-lock-card", group: "tap-matrix", reached: gid, shows: "no Live Activity on the Lock Screen", source: "SpringBoard")
+            unlock()
+            return record(gid: gid, row: "*", target: "locate", pass: false, detail: "no Live Activity card on the Lock Screen")
+        }
+        let base = labels(in: frame)
+        let reseed = { self.unlock(); self.seedStage(seed, foreground: 5); self.home(); self.lockAndWake() }
+        var explicitLabels = Set<String>()
+        for c in group["cases"] as? [[String: Any]] ?? [] {
+            if let t = c["target"] as? [String: Any], t["kind"] as? String == "key", let l = t["label"] as? String { explicitLabels.insert(l) }
+            runLockCase(c, gid: gid, locate: locate, frame: frame, base: base, reseed: reseed)
+        }
+        if let rules = (group["discover"] as? [String: Any])?["rules"] as? [[String: Any]] {
+            discover(rules: rules, gid: gid, frame: { locate() ?? frame }, base: base, skip: explicitLabels, reseed: reseed)
+        }
+        unlock()
+    }
+
+    private func runLockCase(_ c: [String: Any], gid: String, locate: () -> CGRect?, frame: CGRect, base: [Item],
+                             reseed: () -> Void) {
+        runCase(c, gid: gid, frame: { locate() ?? frame }, base: base, reseed: reseed)
+        if frontmost() != "springboard" { home(); lockAndWake() }
+        if locate() == nil { lockAndWake() }
+    }
+
+    private func runIsland(_ group: [String: Any], gid: String, seed: [String: Any]) {
+        guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
+        home()
+        let expand = { () -> CGRect? in
+            self.home()
+            self.coordinate(self.islandPoint).press(forDuration: 1.2)
+            Thread.sleep(forTimeInterval: 1.2)
+            let site = self.springboard.staticTexts.firstMatch
+            return site.exists ? CGRect(x: 10, y: 10, width: self.springboard.frame.width - 20, height: 210) : nil
+        }
+        guard let frame = expand() else { return record(gid: gid, row: "*", target: "expand", pass: false, detail: "the island didn't expand") }
+        let base = labels(in: frame)
+        let reseed = { self.seedStage(seed, foreground: 5); _ = expand() }
+        for c in group["cases"] as? [[String: Any]] ?? [] {
+            _ = expand()
+            runCase(c, gid: gid, frame: { frame }, base: labels(in: frame), reseed: reseed)
+        }
+        if let rules = (group["discover"] as? [String: Any])?["rules"] as? [[String: Any]] {
+            _ = expand()
+            discover(rules: rules, gid: gid, frame: { frame }, base: base, skip: [], reseed: { _ = expand() })
+        }
+        home()
+    }
+
+    private func runCompact(_ group: [String: Any], gid: String, seed: [String: Any]) {
+        guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
+        let island = CGRect(x: islandPoint.x - 90, y: islandPoint.y - 18, width: 180, height: 36)
+        for c in group["cases"] as? [[String: Any]] ?? [] {
+            home()
+            runCase(c, gid: gid, frame: { island }, base: [], reseed: { self.seedStage(seed, foreground: 5) })
+        }
+        home()
+    }
+
+    var islandPoint: CGPoint { CGPoint(x: springboard.frame.width / 2, y: 30) }
+
+    // MARK: - The other widgets
+
+    private func runWidget(_ group: [String: Any], gid: String, seed: [String: Any]) {
+        let gallery = seed["gallery"] as? String ?? ""
+        let marker = seed["marker"] as? String ?? gallery
+        var widgetSeed: [String: Any] = ["stage": "B-idle"]
+        if let ha = seed["ha"] as? Int { widgetSeed["ha"] = ha }
+        guard seedStage(widgetSeed) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stub not seeded") }
+        home()
+        var frame = findWidget(marker: marker)
+        if frame == nil {
+            TapMatrixPlacement.add(galleryTitle: gallery)
+            home()
+            frame = findWidget(marker: marker)
+        }
+        guard let found = frame else {
+            Render.shot("tapmatrix__\(gid)__missing", group: "tap-matrix", reached: gid, shows: "widget missing", source: "SpringBoard")
+            return record(gid: gid, row: "*", target: "locate \(marker)", pass: false, detail: "the widget isn't on the Home Screen")
+        }
+        let locate = { self.findWidget(marker: marker, swipe: false) ?? found }
+        let base = labels(in: found)
+        for c in group["cases"] as? [[String: Any]] ?? [] {
+            runCase(c, gid: gid, frame: locate, base: base,
+                    reseed: { self.seedStage(widgetSeed); self.home(); _ = self.findWidget(marker: marker) })
+        }
+        if let rules = (group["discover"] as? [String: Any])?["rules"] as? [[String: Any]] {
+            discover(rules: rules, gid: gid, frame: locate, base: base, skip: Set(explicitKeys(group)),
+                     reseed: { self.seedStage(widgetSeed); self.home(); _ = self.findWidget(marker: marker) })
+        }
+    }
+
+    private func explicitKeys(_ group: [String: Any]) -> [String] {
+        (group["cases"] as? [[String: Any]] ?? []).compactMap { c in
+            guard let t = c["target"] as? [String: Any], t["kind"] as? String == "key" else { return nil }
+            return t["label"] as? String
+        }
+    }
+
+    /// The widget holding `marker`, paging through the Home Screen (at most five pages).
+    private func findWidget(marker: String, swipe: Bool = true) -> CGRect? {
+        for page in 0..<(swipe ? 6 : 1) {
+            let text = springboard.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS[c] %@", marker)).firstMatch
+            if text.exists, text.isHittable, let f = container(of: text, minWidth: 140, maxHeight: 380) { return f }
+            guard swipe else { return nil }
+            if page < 5 { springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.8) }
+        }
+        for _ in 0..<6 { springboard.swipeRight(); Thread.sleep(forTimeInterval: 0.4) }
+        return nil
+    }
+
+    // MARK: - Deep links and the app
+
+    private func runDeepLinks(_ group: [String: Any], gid: String) {
+        guard seedStage(["stage": "B-idle"]) else { return }
+        for c in group["cases"] as? [[String: Any]] ?? [] {
+            home()
+            let row = c["row"] as? String ?? "?"
+            let seq = stubSeq()
+            guard perform(c["target"] as? [String: Any] ?? [:], frame: .zero) else {
+                record(gid: gid, row: row, target: "url", pass: false, detail: "no url"); continue
+            }
+            judge(gid: gid, row: row, target: describe(c["target"] as? [String: Any] ?? [:]),
+                  expect: c["expect"] as? [String: Any] ?? [:], seq: seq, before: [], frame: { .zero })
+            hearth.terminate()
+        }
+    }
+
+    private func runApp(_ group: [String: Any], gid: String) {
+        guard seedStage(["stage": "B-idle"]) else { return }
+        for c in group["cases"] as? [[String: Any]] ?? [] {
+            let row = c["row"] as? String ?? "?"
+            _ = Render.launch(["-tapMatrixStub", config.stub.absoluteString], appearance: .dark, demoHouse: false)
+            Thread.sleep(forTimeInterval: 2)
+            let seq = stubSeq()
+            guard perform(c["target"] as? [String: Any] ?? [:], frame: .zero) else {
+                record(gid: gid, row: row, target: describe(c["target"] as? [String: Any] ?? [:]), pass: false,
+                       detail: "the app control wasn't found"); hearth.terminate(); continue
+            }
+            judge(gid: gid, row: row, target: describe(c["target"] as? [String: Any] ?? [:]),
+                  expect: c["expect"] as? [String: Any] ?? [:], seq: seq, before: [], frame: { .zero })
+            hearth.terminate()
+        }
+    }
+
+    // MARK: - Seeding
+
+    /// The stub serves `seed.stage` (and its probe / command mode); then Hearth is opened with the
+    /// stub once, so the app reloads the widgets (and, in a run stage, starts its Live Activity).
+    /// Waits until the widget extension read the stage (its User-Agent in the stub's log).
+    @discardableResult
+    func seedStage(_ seed: [String: Any], foreground: TimeInterval = 2.5) -> Bool {
+        guard let stage = seed["stage"] as? String else { return false }
+        var body: [String: Any] = ["id": stage]
+        if let mode = seed["commandMode"] as? String { body["commandMode"] = mode }
+        body["ha"] = seed["ha"] as? Int ?? 200
+        guard stubPost("/_stub/stage", body) else { return false }
+        _ = stubPost("/_stub/stage", ["probe": seed["probe"] as? Int ?? 200])
+        let seq = stubSeq()
+        seedLaunches += 1
+        let app = Render.launch(["-tapMatrixStub", config.stub.absoluteString], appearance: .dark, demoHouse: false)
+        Thread.sleep(forTimeInterval: foreground)
+        app.terminate()
+        let deadline = Date().addingTimeInterval(25)
+        while Date() < deadline {
+            if stubLog(since: seq).widgetReads > 0 { Thread.sleep(forTimeInterval: 2.5); return true }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        NSLog("TAPMATRIX seed %@: no widget read seen in 25 s (going on)", stage)
+        return true
+    }
+
+    private func placeChargePoint() {
+        TapMatrixPlacement.add(galleryTitle: "ChargePoint")
+    }
+
+    // MARK: - SpringBoard
+
+    struct Item: Hashable {
+        let label: String
+        let isButton: Bool
+        let frame: CGRect
+        func hash(into h: inout Hasher) { h.combine(label); h.combine(isButton) }
+        static func == (a: Item, b: Item) -> Bool { a.label == b.label && a.isButton == b.isButton }
+    }
+
+    /// Every labelled button and text SpringBoard draws inside `frame` (one snapshot).
+    func labels(in frame: CGRect) -> [Item] {
+        guard frame.width > 0, let root = try? springboard.snapshot() else { return [] }
+        var out: [Item] = []
+        func walk(_ s: XCUIElementSnapshot) {
+            let f = s.frame
+            if !s.label.isEmpty, frame.insetBy(dx: -2, dy: -2).contains(CGPoint(x: f.midX, y: f.midY)), f.width < frame.width - 4 || f.height < frame.height - 4 {
+                switch s.elementType {
+                case .button: out.append(Item(label: s.label, isButton: true, frame: f))
+                case .staticText, .image: out.append(Item(label: s.label, isButton: false, frame: f))
+                default: break
+                }
+            }
+            s.children.forEach(walk)
+        }
+        walk(root)
+        return out
+    }
+
+    /// Clock times, countdowns and the "Checked" stamp drift by themselves: compared as shapes.
+    private func masked(_ items: [Item]) -> [String] {
+        items.map { ($0.isButton ? "b:" : "t:") + $0.label.replacingOccurrences(of: "[0-9]", with: "#", options: .regularExpression) }
+            .sorted()
+    }
+
+    private func button(_ label: String, in frame: CGRect) -> XCUIElement? {
+        let matches = springboard.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
+        return matches.first { frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) && $0.isHittable }
+    }
+
+    private func waitButton(_ label: String, in frame: CGRect, timeout: TimeInterval) -> XCUIElement? {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if let b = button(label, in: frame) { return b }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        return nil
+    }
+
+    private func text(matching pattern: String, in frame: CGRect) -> XCUIElement? {
+        springboard.staticTexts.allElementsBoundByIndex.first {
+            $0.label.range(of: pattern, options: .regularExpression) != nil
+                && frame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
+        }
+    }
+
+    func frontmost() -> String {
+        if hearth.state == .runningForeground { return "hearth" }
+        for (name, app) in others where app.state == .runningForeground { return name }
+        return "springboard"
+    }
+
+    private func coordinate(_ p: CGPoint) -> XCUICoordinate {
+        springboard.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: p.x, dy: p.y))
+    }
+
+    private func tap(_ p: CGPoint) { coordinate(p).tap() }
+
+    func home() { XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.5) }
+
+    private func lockAndWake() {
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")); Thread.sleep(forTimeInterval: 1.5)
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")); Thread.sleep(forTimeInterval: 1.5)
+    }
+
+    private func unlock() {
+        XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.2)
+        springboard.swipeUp(); Thread.sleep(forTimeInterval: 1.2)
+    }
+
+    // MARK: - The stub
+
+    struct StubLog {
+        let entries: [[String: Any]]
+        var commands: [(String, Int?)] {
+            entries.compactMap { e in
+                guard e["method"] as? String == "POST", (e["path"] as? String)?.hasSuffix("/phone/command") == true,
+                      let body = e["body"] as? [String: Any], let c = body["command"] as? String else { return nil }
+                return (c, body["minutes"] as? Int)
+            }
+        }
+        var services: [String] {
+            entries.compactMap { e in
+                guard e["method"] as? String == "POST", let p = e["path"] as? String, p.hasPrefix("/api/services/") else { return nil }
+                return p.dropFirst("/api/services/".count).replacingOccurrences(of: "/", with: ".")
+            }
+        }
+        var opens: [String] {
+            entries.compactMap { e in
+                guard e["kind"] as? String == "event", let ev = e["event"] as? [String: Any] else { return nil }
+                return ev["url"] as? String
+            }
+        }
+        var reads: Int {
+            entries.filter { e in
+                e["method"] as? String == "GET" && ((e["path"] as? String)?.contains("/phone/snapshot") == true
+                    || (e["path"] as? String)?.hasPrefix("/api/states") == true)
+            }.count + entries.filter { $0["method"] as? String == "POST" && $0["path"] as? String == "/api/template" }.count
+        }
+        var widgetReads: Int {
+            entries.filter { e in
+                guard e["method"] as? String == "GET", (e["path"] as? String)?.contains("/phone/snapshot") == true else { return false }
+                let ua = ((e["headers"] as? [String: Any])?["User-Agent"] as? String) ?? ""
+                return ua.contains("HearthWidgets")
+            }.count
+        }
+
+        func matches(_ expect: [String: Any]) -> Bool {
+            if let command = expect["command"] as? String {
+                let hits = commands.filter { $0.0 == command && (expect["minutes"] as? Int == nil || $0.1 == expect["minutes"] as? Int) }
+                let want = expect["count"] as? Int ?? 1
+                return hits.count >= want
+            }
+            if let service = expect["service"] as? String {
+                let hits = services.filter { $0.hasPrefix(service) || $0.contains(service) }.count
+                let want = expect["count"] as? Int ?? 1
+                return expect["exact"] as? Bool == true ? hits == want : hits >= want
+            }
+            return false
+        }
+    }
+
+    func stubSeq() -> Int {
+        guard let obj = stubGet("/_stub/log?since=999999999") else { return 0 }
+        return obj["seq"] as? Int ?? 0
+    }
+
+    func stubLog(since seq: Int) -> StubLog {
+        StubLog(entries: stubGet("/_stub/log?since=\(seq)")?["entries"] as? [[String: Any]] ?? [])
+    }
+
+    private func stubGet(_ path: String) -> [String: Any]? {
+        guard let url = URL(string: config.stub.absoluteString + path) else { return nil }
+        return send(URLRequest(url: url))
+    }
+
+    @discardableResult
+    func stubPost(_ path: String, _ body: [String: Any]) -> Bool {
+        guard let url = URL(string: config.stub.absoluteString + path) else { return false }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)   // a literal dictionary: always encodes
+        return send(request) != nil
+    }
+
+    private func send(_ request: URLRequest) -> [String: Any]? {
+        let done = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var result: [String: Any]?
+        URLSession.shared.dataTask(with: request) { data, _, error in
+            if let error { NSLog("TAPMATRIX stub error %@", error.localizedDescription) }
+            if let data { result = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] }
+            done.signal()
+        }.resume()
+        if done.wait(timeout: .now() + 8) == .timedOut { NSLog("TAPMATRIX stub timeout %@", request.url?.path ?? "") }
+        return result
+    }
+
+    // MARK: - Results
+
+    private func record(gid: String, row: String, target: String, pass: Bool, detail: String, outcome: String = "") {
+        let entry: [String: Any] = ["group": gid, "row": row, "target": target, "result": pass ? "passed" : "failed",
+                                    "outcome": outcome, "detail": detail, "at": Date().timeIntervalSince1970]
+        guard let data = try? JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys]),
+              let line = String(data: data, encoding: .utf8) else { return }
+        NSLog("TAPMATRIX-RESULT %@", line)
+        guard let url = config.results else { return }
+        if let handle = try? FileHandle(forWritingTo: url) {
+            defer { try? handle.close() }
+            handle.seekToEndOfFile()
+            handle.write(Data((line + "\n").utf8))
+        } else {
+            do { try Data((line + "\n").utf8).write(to: url) }
+            catch { NSLog("TAPMATRIX results file not writable (%@); the log lines are the record", error.localizedDescription) }
+        }
+    }
+
+    private func describe(_ target: [String: Any]) -> String {
+        switch target["kind"] as? String {
+        case "key": "key \(target["label"] as? String ?? "")"
+        case "flow": "flow " + (target["steps"] as? [[String: Any]] ?? []).map { s in
+            s.map { "\($0.key)=\($0.value)" }.joined() }.joined(separator: " → ")
+        case "url": "url \(target["url"] as? String ?? "")"
+        case "point": "point \(target["x"] ?? 0),\(target["y"] ?? 0)"
+        default: target["kind"] as? String ?? "?"
+        }
+    }
+
+    static func slug(_ s: String) -> String {
+        String(s.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "-" }.prefix(40))
+    }
+}
+
+/// Widget placement from Hearth's page of the gallery (as `HomeWidgetPlacement`, for any title).
+@MainActor enum TapMatrixPlacement {
+    static func add(galleryTitle: String) {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.buttons["Allow"].firstMatch
+        if allow.waitForExistence(timeout: 2) { allow.tap(); Thread.sleep(forTimeInterval: 1) }
+        XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.5)
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)).press(forDuration: 1.6)
+        Thread.sleep(forTimeInterval: 1.0)
+        let edit = springboard.buttons["Edit"].firstMatch
+        if edit.waitForExistence(timeout: 3) { edit.tap(); Thread.sleep(forTimeInterval: 0.8) }
+        for name in ["Add Widget", "Add Widgets", "Add widget"] where springboard.buttons[name].exists {
+            springboard.buttons[name].firstMatch.tap(); break
+        }
+        Thread.sleep(forTimeInterval: 1.5)
+        let search = springboard.searchFields.firstMatch
+        if search.waitForExistence(timeout: 4) { search.tap(); search.typeText("Hearth"); Thread.sleep(forTimeInterval: 1.5) }
+        let hearth = springboard.cells["Hearth"].firstMatch
+        guard hearth.waitForExistence(timeout: 3) else { return XCTFail("Hearth not in the widget gallery") }
+        hearth.tap(); Thread.sleep(forTimeInterval: 1.5)
+        for _ in 0..<16 {
+            let visible = springboard.staticTexts.allElementsBoundByIndex.map(\.label)
+            if visible.contains(where: { $0.caseInsensitiveCompare(galleryTitle) == .orderedSame }) { break }
+            springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.7)
+        }
+        let add = springboard.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Add Widget'")).firstMatch
+        XCTAssertTrue(add.exists, "No Add Widget button in the gallery for \(galleryTitle)")
+        if add.exists { add.tap() }
+        Thread.sleep(forTimeInterval: 1.5)
+        let done = springboard.buttons["Done"].firstMatch
+        if done.exists { done.tap() }
+        Thread.sleep(forTimeInterval: 1.0)
+    }
+}

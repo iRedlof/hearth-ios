@@ -20,6 +20,9 @@ struct HearthApp: App {
         }
         // Render harness (docs/RENDER-HARNESS.md). Inert unless `-demoHouse` is, or was last, passed.
         DemoHouse.prepareLaunch()
+        // The tap matrix's loopback stub (`-tapMatrixStub https://127.0.0.1:<port>`), after the demo
+        // house so a demo sign-out never clears it.
+        TapMatrixSeams.applyLaunchArguments()
         probeSelection = CarRouteProbe.resolveLaunch(arguments: ProcessInfo.processInfo.arguments)
         if case .inactive = probeSelection,
            Self.settingsFixture() == nil,
@@ -40,7 +43,8 @@ struct HearthApp: App {
             case .armed(let run): CarReadingsProbeHost(run: run)
             case .blocked(let reason): CarReadingsProbeBlockedHost(reason: reason)
             case .inactive:
-                if let stage = CpCardStageLiveScreen.launch() { CpCardStageLiveScreen(stageID: stage) }
+                if TapMatrixSeams.exportRequested { TapMatrixExportScreen() }
+                else if let stage = CpCardStageLiveScreen.launch() { CpCardStageLiveScreen(stageID: stage) }
                 else if let stage = CpCardStageWidgetScreen.launch() { CpCardStageWidgetScreen(stageID: stage) }
                 else if let live = CpLiveFixture.launch() { CpLiveActivityFixtureScreen(fixture: live) }
                 else if let state = Self.carReadingsFixture() { CarReadingsFixtureHost(state: state) }
@@ -210,6 +214,9 @@ struct ContentView: View {
             presentCarReadings(request)
         }
         .onOpenURL { url in
+            #if DEBUG
+            TapMatrixSeams.noteOpened(url, via: "onOpenURL")
+            #endif
             // "Open app" on a ChargePoint widget or Live Activity: hand it on to ChargePoint.
             if let targets = cpExternalOpenTargets(for: url) {
                 openFirst(targets)
@@ -320,6 +327,7 @@ struct ContentView: View {
         }
         #endif
         .sheet(item: $presentedSheet) { sheet in
+            Group {
             switch sheet {
             case .reconnect(_, let original):
                 NavigationStack {
@@ -561,6 +569,9 @@ struct ContentView: View {
                 .id(sheet.id)
                 .interactiveDismissDisabled()
             }
+            }
+            // The tap matrix asserts where an allowed app-open lands (never spoken by VoiceOver).
+            .accessibilityIdentifier("screen.\(sheet.screenID)")
         }
     }
 
@@ -635,12 +646,14 @@ struct ContentView: View {
             Text("Controlled Car route fixture · Single-page root")
         } else if let config, config.carReady {
             HomeView(config: config, onRoute: handleHomeRoute, onRefresh: refreshFromHome)
+                .accessibilityIdentifier("screen.home")
         } else {
             SignInView(onSignedIn: {
                 config = HaConfigStore.load()
                 // First sign-in: pick the devices Home Assistant makes clear, confirm the rest.
                 Task { await offerDevicePicksIfNeeded() }
             })
+            .accessibilityIdentifier("screen.sign-in")
         }
     }
 
@@ -827,6 +840,9 @@ private enum HearthSheet: Identifiable {
     case houseConfirm(UUID)
     case devicePicks(UUID)
     case allLights(UUID)
+    /// The sheet's kind, for the tap matrix's landing check (`screen.<kind>`).
+    var screenID: String { String(id.prefix { $0 != ":" }) }
+
     var id: String {
         switch self {
         case .reconnect(let id, _): "reconnect:\(id)"
@@ -1063,6 +1079,9 @@ private final class MockPhase3RuntimeNotSetUp: SettingsRuntime {
 @MainActor
 func openFirst(_ urls: [URL]) {
     guard let url = urls.first else { return }
+    #if DEBUG
+    TapMatrixSeams.noteOpened(url, via: "openFirst")
+    #endif
     UIApplication.shared.open(url, options: [:]) { opened in
         if !opened { Task { @MainActor in openFirst(Array(urls.dropFirst())) } }
     }

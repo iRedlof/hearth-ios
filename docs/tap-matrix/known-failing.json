@@ -1,0 +1,4 @@
+{
+    "note": "Rows that may fail without blocking a release: each needs its bug and the owner ruling that allows shipping with it. Empty: every row must pass (owner HARD RULE, 2026-12-20).",
+    "rows": {}
+}

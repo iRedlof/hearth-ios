@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Writes the tap-matrix pass record `releases/ios/<sha>.json` from one run (scripts/tap-matrix/run.sh).
+
+Inputs: the run's results (TAPMATRIX-RESULT lines, JSONL), cases.json, the compiled intent table and
+the coverage guard's summary. A row passes only when it had at least one case and every case passed;
+a row not automated counts as `notRun` (or `substitute` where cases.json says the substitute is
+approved). `result` is "passed" only with: 0 failed rows, 0 notRun rows, 0 unmapped anchors, 0
+drawn elements no row covers (UNMAPPED-*), 0 harness faults, and failures only on rows listed in
+docs/tap-matrix/known-failing.json (each naming its bug and an owner ruling; empty by default).
+
+The record is never overwritten (an existing file is an error). Standard library only.
+Usage: record.py --sha SHA --results R.jsonl --coverage C.json --out releases/ios/SHA.json
+       [--xcode V] [--runtime V] [--device NAME] [--evidence DIR] [--started ISO] [--configs a,b]
+"""
+import argparse, collections, datetime, hashlib, json, os, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+HARNESS_VERSION = "1"
+
+
+def load_results(path):
+    out = []
+    for line in open(path, encoding="utf-8"):
+        line = line.strip()
+        if "TAPMATRIX-RESULT " in line:
+            line = line.split("TAPMATRIX-RESULT ", 1)[1]
+        if not line.startswith("{"):
+            continue
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    for a in ("--sha", "--results", "--coverage", "--out"):
+        ap.add_argument(a, required=True)
+    for a in ("--xcode", "--runtime", "--device", "--evidence", "--started", "--configs"):
+        ap.add_argument(a, default="")
+    args = ap.parse_args()
+    docs = os.path.join(REPO, "docs", "tap-matrix")
+    table = json.load(open(os.path.join(docs, "intent-table.json"), encoding="utf-8"))["rows"]
+    cases = json.load(open(os.path.join(docs, "cases.json"), encoding="utf-8"))
+    known = json.load(open(os.path.join(docs, "known-failing.json"), encoding="utf-8")).get("rows", {})
+    coverage = json.load(open(args.coverage, encoding="utf-8"))
+    results = load_results(args.results)
+    md = os.path.join(docs, "intent-table.md")
+    by_row = collections.defaultdict(list)
+    harness, unmapped = [], []
+    for r in results:
+        if r.get("row") == "*":
+            harness.append(r)
+        elif str(r.get("row", "")).startswith("UNMAPPED"):
+            unmapped.append(r)
+        else:
+            by_row[r["row"]].append(r)
+    rows, counts = [], collections.Counter()
+    not_auto = cases.get("notAutomated", {})
+    for t in table:
+        rid = t["id"]
+        got = by_row.get(rid, [])
+        if got:
+            failed = [g for g in got if g.get("result") != "passed"]
+            status = "failed" if failed else "passed"
+            entry = {"id": rid, "result": status, "cases": len(got), "failedCases": len(failed)}
+            if failed:
+                entry["first"] = {"target": failed[0].get("target"), "detail": failed[0].get("detail")}
+                if rid in known:
+                    entry["result"] = "knownFailing"; entry["bug"] = known[rid].get("bug")
+        elif rid in not_auto:
+            entry = {"id": rid, "result": "substitute" if not_auto[rid].get("substitute") else "notRun",
+                     "why": not_auto[rid].get("why")}
+        else:
+            entry = {"id": rid, "result": "notRun", "why": "no case ran (a harness gap or a skipped group)"}
+        counts[entry["result"]] += 1
+        rows.append(entry)
+    total_cases = sum(len(v) for v in by_row.values())
+    failed_cases = sum(1 for v in by_row.values() for g in v if g.get("result") != "passed")
+    passed = (counts["failed"] == 0 and counts["notRun"] == 0 and not harness and not unmapped
+              and coverage.get("unmapped", 1) == 0 and not coverage.get("problems"))
+    record = {
+        "sha": args.sha, "result": "passed" if passed else "failed", "runner": "scripts/tap-matrix/run.sh",
+        "harness": HARNESS_VERSION, "startedAt": args.started,
+        "endedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "xcode": args.xcode, "runtime": args.runtime, "device": args.device,
+        "configs": [c for c in args.configs.split(",") if c], "commandSource": "loopback stub (127.0.0.1)",
+        "table": {"path": "docs/tap-matrix/intent-table.md", "sha256": hashlib.sha256(open(md, "rb").read()).hexdigest(),
+                  "rows": len(table)},
+        "coverage": {k: coverage.get(k) for k in ("anchors", "unmapped", "stagesCovered")},
+        "counts": dict(counts),
+        "cases": {"total": total_cases, "passed": total_cases - failed_cases, "failed": failed_cases},
+        "drawnWithoutRow": [{"target": u.get("target"), "group": u.get("group")} for u in unmapped],
+        "harnessFaults": [{"group": h.get("group"), "target": h.get("target"), "detail": h.get("detail")} for h in harness],
+        "rows": rows, "evidence": args.evidence,
+    }
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    fd = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)   # never overwrite a record
+    with os.fdopen(fd, "w") as f:
+        json.dump(record, f, indent=1, sort_keys=True); f.write("\n")
+    print(f"record {args.out}: {record['result']} · rows {dict(counts)} · cases {record['cases']} · "
+          f"unmapped drawn {len(unmapped)} · harness faults {len(harness)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+"""The tap matrix's loopback stub: a fake Home Assistant + Hearth Brain (sandbox phone routes).
+
+Never a real HA, brain or ChargePoint. It binds 127.0.0.1 only, over HTTPS with the run's throwaway
+CA (scripts/tap-matrix/run.sh), and serves what the Simulator's Hearth app and widget extension
+ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
+
+- HA REST, as the DEBUG demo house answers it (`Hearth/DemoHouse/DemoHouseURLProtocol.swift`), from
+  `<data>/ha.json` (written by the app's `-tapMatrixExport`): /api/, /api/config, /api/states[/<id>],
+  /api/template, /api/logbook/…, /api/services/<domain>/<service> (logged: these are the commands),
+  /auth/token.
+- Hearth Brain at /api/hearth_brain/<instance>/phone/…: `snapshot` answers the current stage's
+  snapshot (`<data>/stages/<id>.json`, its times moved to now); `command` answers 202 with the request
+  id, and its request row runs for STUB_DELAY seconds, then finishes. Every other phone route: 200 {}.
+- Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|hang][, "ha": 401]} or {"probe": <http code>} (the brain
+  answers that code, e.g. 403 not allowed, 503 unreachable); POST /_stub/reset; GET /_stub/log
+  [?since=<seq>]; POST /_stub/event (the app's opened-URL notes, `TapMatrixSeams.noteOpened`).
+
+Every request is logged (Authorization redacted) to memory and to --log as JSONL.
+Standard library only; run with `python3 -I`.
+"""
+import argparse, datetime, json, os, re, ssl, sys, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+LOCK = threading.Lock()
+LOG = []
+STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200}
+DELAY = float(os.environ.get("STUB_DELAY", "2"))
+DATA = {"dir": None, "ha": {}}
+LOG_FILE = {"path": None}
+
+
+def now_iso():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def parse_iso(text):
+    try:
+        return datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+ISO = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$")
+
+
+def shift(obj, delta, around):
+    """Every time in the stage (ISO strings, millisecond ints near the export) moves by `delta` s."""
+    if isinstance(obj, dict):
+        return {k: shift(v, delta, around) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [shift(v, delta, around) for v in obj]
+    if isinstance(obj, bool):
+        return obj
+    if isinstance(obj, int) and abs(obj - around * 1000) < 30 * 86400 * 1000:
+        return obj + int(delta * 1000)
+    if isinstance(obj, str) and ISO.match(obj):
+        t = parse_iso(obj)
+        if t is not None:
+            return datetime.datetime.fromtimestamp(t + delta, datetime.timezone.utc) \
+                .isoformat(timespec="seconds").replace("+00:00", "Z")
+    return obj
+
+
+def record(entry):
+    with LOCK:
+        entry["seq"] = len(LOG) + 1
+        entry["t"] = time.time()
+        LOG.append(entry)
+        if LOG_FILE["path"]:
+            with open(LOG_FILE["path"], "a") as f:
+                f.write(json.dumps(entry) + "\n")
+
+
+def load_stage(stage_id):
+    path = os.path.join(DATA["dir"], "stages", f"{stage_id}.json")
+    if not os.path.exists(path):
+        return False
+    snapshot = json.load(open(path))
+    with LOCK:
+        STATE.update(stage=stage_id, snapshot=snapshot, exportNow=parse_iso(snapshot["now"]), probe=200, rows=[],
+                     commandMode="ok", ha=200)
+    return True
+
+
+def current_snapshot():
+    with LOCK:
+        snap, export_now, rows = STATE["snapshot"], STATE["exportNow"], [dict(r) for r in STATE["rows"]]
+    if snap is None:
+        return None
+    delta = time.time() - (export_now or time.time())
+    body = shift(snap, delta, export_now or time.time())
+    body["now"] = now_iso()
+    body["requests"] = rows
+    return body
+
+
+def settle(row, mode):
+    """ok: the row finishes after STUB_DELAY; fail: it fails (ChargePoint refused); hang: it never ends."""
+    if mode == "hang":
+        return
+    time.sleep(DELAY)
+    with LOCK:
+        if mode == "fail":
+            row["outcome"], row["note"] = "failed", "ChargePoint didn't accept it (tap-matrix stub)"
+        else:
+            row["outcome"] = "finished"
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "HearthTapMatrixStub/1"
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, code, obj, content_type="application/json"):
+        data = obj if isinstance(obj, bytes) else (obj.encode() if isinstance(obj, str) else json.dumps(obj).encode())
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(n) if n else b""
+        try:
+            return raw, json.loads(raw) if raw else None
+        except (ValueError, UnicodeDecodeError):
+            return raw, None
+
+    def note(self, raw, parsed):
+        u = urlparse(self.path)
+        headers = {k: ("<redacted>" if k.lower() in ("authorization", "cookie") else v)
+                   for k, v in self.headers.items() if k.lower() in ("authorization", "x-hearth-install", "user-agent")}
+        record({"kind": "request", "method": self.command, "path": u.path, "query": u.query,
+                "body": parsed if parsed is not None else raw[:2000].decode("utf-8", "replace"),
+                "headers": headers})
+
+    def do_GET(self):
+        self.route("GET")
+
+    def do_POST(self):
+        self.route("POST")
+
+    def do_PUT(self):
+        self.route("PUT")
+
+    def do_DELETE(self):
+        self.route("DELETE")
+
+    def route(self, method):
+        u = urlparse(self.path)
+        p = u.path
+        raw, parsed = self.body() if method in ("POST", "PUT") else (b"", None)
+        if p.startswith("/_stub/"):
+            return self.control(method, p, u, parsed)
+        self.note(raw, parsed)
+        with LOCK:
+            ha_code = STATE["ha"]
+        if ha_code != 200 and (p.startswith("/api/") or p == "/auth/token"):
+            # Home Assistant signed out (401) or down (5xx): every HA and brain call says so.
+            return self.reply(ha_code, {"message": f"tap-matrix stub HA {ha_code}"})
+        ha = DATA["ha"]
+        if p == "/api/":
+            return self.reply(200, {"message": "API running."})
+        if p == "/api/config":
+            return self.reply(200, ha.get("config", {}))
+        if p == "/api/states":
+            return self.reply(200, ha.get("states", []))
+        if p.startswith("/api/states/"):
+            eid = p[len("/api/states/"):]
+            for s in ha.get("states", []):
+                if s.get("entity_id") == eid:
+                    return self.reply(200, s)
+            return self.reply(404, {"message": "Entity not found."})
+        if p == "/api/template":
+            tpl = (parsed or {}).get("template", "") if isinstance(parsed, dict) else ""
+            t = ha.get("templates", {})
+            if "_battery_range" in tpl:
+                return self.reply(200, t.get("car", "{}"), "text/plain")
+            if "states.light" in tpl:
+                return self.reply(200, t.get("lights", "{}"), "text/plain")
+            if "device_class == 'battery'" in tpl:
+                return self.reply(200, t.get("battery", "{}"), "text/plain")
+            return self.reply(200, "{}", "text/plain")
+        if p.startswith("/api/logbook/"):
+            return self.reply(200, ha.get("logbook", "[]"))
+        if p.startswith("/api/services/"):
+            return self.reply(200, [])
+        if p == "/auth/token":
+            return self.reply(200, {"access_token": "tap-matrix-stub-token", "expires_in": 1800, "token_type": "Bearer"})
+        m = re.fullmatch(r"/api/hearth_brain/(sandbox|production)/phone/(.+)", p)
+        if m:
+            return self.brain(method, m.group(2), parsed)
+        if p.startswith("/api/hearth_brain/"):
+            return self.reply(404, {"message": "legacy brain route not in the stub"})
+        return self.reply(200, {})
+
+    def brain(self, method, endpoint, parsed):
+        with LOCK:
+            probe = STATE["probe"]
+        if probe != 200:
+            return self.reply(probe, {"error": f"stub-{probe}"})
+        if endpoint == "snapshot" and method == "GET":
+            snap = current_snapshot()
+            if snap is None:
+                return self.reply(503, {"error": "no stage"})
+            return self.reply(200, snap)
+        if endpoint == "command" and method == "POST":
+            rid = (parsed or {}).get("requestId", "")
+            row = {"id": rid, "outcome": "running", "command": (parsed or {}).get("command")}
+            with LOCK:
+                STATE["rows"].append(row)
+                mode = STATE["commandMode"]
+            threading.Thread(target=settle, args=(row, mode), daemon=True).start()
+            return self.reply(202, {"requestId": rid})
+        return self.reply(200, {})
+
+    def control(self, method, p, u, parsed):
+        if p == "/_stub/log":
+            since = int((parse_qs(u.query).get("since") or ["0"])[0])
+            with LOCK:
+                entries = [e for e in LOG if e["seq"] > since]
+                return self.reply(200, {"seq": len(LOG), "stage": STATE["stage"], "entries": entries})
+        if p == "/_stub/reset" and method == "POST":
+            with LOCK:
+                LOG.clear(); STATE["rows"] = []
+            return self.reply(200, {"ok": True})
+        if p == "/_stub/stage" and method == "POST":
+            parsed = parsed or {}
+            if "probe" in parsed:
+                with LOCK:
+                    STATE["probe"] = int(parsed["probe"])
+                record({"kind": "control", "probe": STATE["probe"]})
+                return self.reply(200, {"ok": True})
+            if not load_stage(parsed.get("id", "")):
+                return self.reply(404, {"error": f"no stage {parsed.get('id')}"})
+            if isinstance(parsed.get("ha"), int):
+                with LOCK:
+                    STATE["ha"] = parsed["ha"]
+            if parsed.get("commandMode") in ("ok", "fail", "hang"):
+                with LOCK:
+                    STATE["commandMode"] = parsed["commandMode"]
+            record({"kind": "control", "stage": parsed.get("id"), "commandMode": STATE["commandMode"]})
+            return self.reply(200, {"ok": True, "stage": parsed.get("id")})
+        if p == "/_stub/event" and method == "POST":
+            record({"kind": "event", "event": parsed})
+            return self.reply(200, {"ok": True})
+        if p == "/_stub/health":
+            return self.reply(200, {"ok": True, "stage": STATE["stage"]})
+        return self.reply(404, {"error": "no such control"})
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, required=True)
+    ap.add_argument("--cert", required=True)
+    ap.add_argument("--key", required=True)
+    ap.add_argument("--data", required=True, help="the -tapMatrixExport folder (ha.json, stages/)")
+    ap.add_argument("--log", help="JSONL request log")
+    ap.add_argument("--stage", help="the first stage to serve")
+    args = ap.parse_args()
+    DATA["dir"] = args.data
+    ha_path = os.path.join(args.data, "ha.json")
+    DATA["ha"] = json.load(open(ha_path)) if os.path.exists(ha_path) else {}
+    LOG_FILE["path"] = args.log
+    if args.stage and not load_stage(args.stage):
+        sys.exit(f"stub: no stage {args.stage}")
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)   # loopback only, by construction
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(args.cert, args.key)
+    server.socket = ctx.wrap_socket(server.socket, server_side=True)
+    print(f"stub listening on https://127.0.0.1:{args.port}", flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

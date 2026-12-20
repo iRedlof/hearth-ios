@@ -1,0 +1,2362 @@
+{
+ "rows": [
+  {
+   "context": "",
+   "expected": "acts in place: `CpWidgetRefreshIntent`, a brain re-read (plug check when due). The stamp reads \"Checking\", then the fresh card. No app comes forward.",
+   "flag": "MISMATCH (QA-89, observed live)",
+   "id": "CPW-ALL-REFRESH",
+   "section": "1a. Targets on every run stage",
+   "target": "↻ (header, a11y \"Check again\")",
+   "today": "`Button(intent: CpWidgetRefreshIntent())` CpCardView.swift:229; LiveActivityIntent, `openAppWhenRun=false`. **The owner saw it open the app in TF 101 (QA-89).**"
+  },
+  {
+   "context": "",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-89)",
+   "id": "CPW-ALL-SITE",
+   "section": "1a. Targets on every run stage",
+   "target": "Site name text (\"Harbor Garage\")",
+   "today": "widgetURL → app, CP details"
+  },
+  {
+   "context": "",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-89)",
+   "id": "CPW-ALL-STAMP",
+   "section": "1a. Targets on every run stage",
+   "target": "\"Checked 9:41 AM\" / \"Checking\" stamp",
+   "today": "widgetURL → app"
+  },
+  {
+   "context": "",
+   "expected": "the same as ↻ (it overlays the ↻ button)",
+   "flag": "OK (verify the hit area)",
+   "id": "CPW-ALL-DOT",
+   "section": "1a. Targets on every run stage",
+   "target": "Amber failed-check dot on ↻ (04-offer-check-failed)",
+   "today": "overlay of the ↻ Button"
+  },
+  {
+   "context": "",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-89)",
+   "id": "CPW-ALL-TRACKER",
+   "section": "1a. Targets on every run stage",
+   "target": "Progress tracker (5 circles)",
+   "today": "widgetURL → app"
+  },
+  {
+   "context": "",
+   "expected": "no-op (F-105 Q3: rail, site and account taps do nothing)",
+   "flag": "MISMATCH (QA-89)",
+   "id": "CPW-ALL-RAIL",
+   "section": "1a. Targets on every run stage",
+   "target": "Orange rail: state word, countdown hero, place, unit lines, note, account, Auto dot",
+   "today": "widgetURL → app (the code comment says \"The site, the account and the rail open the ChargePoint details sheet (Android)\")"
+  },
+  {
+   "context": "",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-89)",
+   "id": "CPW-ALL-BODY",
+   "section": "1a. Targets on every run stage",
+   "target": "Body text: levels rows / hero level + charger / status title / \"Go to level\" / port note / excluded warning",
+   "today": "widgetURL → app"
+  },
+  {
+   "context": "",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-89)",
+   "id": "CPW-ALL-CAPTION",
+   "section": "1a. Targets on every run stage",
+   "target": "Caption over the keys (\"Tap Accept now again to confirm\", failure line)",
+   "today": "widgetURL → app"
+  },
+  {
+   "context": "",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-89)",
+   "id": "CPW-ALL-BLANK",
+   "section": "1a. Targets on every run stage",
+   "target": "Every blank point not on a control: gaps between keys, padding, the empty body, the corners. The harness grid-sweeps them.",
+   "today": "widgetURL → app"
+  },
+  {
+   "context": "",
+   "expected": "no-op (busy; F-105 Q11: drawn inert, never falls through)",
+   "flag": "MISMATCH (QA-89)",
+   "id": "CPW-ALL-WORKING",
+   "section": "1a. Targets on every run stage",
+   "target": "The working key while a command runs (\"Accepting…\", spinner)",
+   "today": "drawn as `BeaconPanelKey` with no Button (CpCardView.swift:350), so it falls through to widgetURL → app. `CpConfirmStepView` guards this case (its comment: \"rather than falling through to the widget's link and opening the app\"); the card doesn't."
+  },
+  {
+   "context": "",
+   "expected": "no-op (F-105 Q11)",
+   "flag": "MISMATCH (QA-89)",
+   "id": "CPW-ALL-OFFKEY",
+   "section": "1a. Targets on every run stage",
+   "target": "A key drawn \"off\" (no origin, or another command running: `CpKeyRoute.off`)",
+   "today": "`label()` with no Button (CpCardView.swift:421), so it falls through to widgetURL → app"
+  },
+  {
+   "context": "01-joined-no-place · Leave",
+   "expected": "opens in-widget step \"Leave the waitlist?\" (Not yet / Leave)",
+   "flag": "OK",
+   "id": "CPW-01-LEAVE",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`CpConfirmOpenIntent(.leave)`"
+  },
+  {
+   "context": "02-in-line (+ long-levels, levelStages) · Leave",
+   "expected": "opens in-widget step \"Leave the waitlist?\"",
+   "flag": "OK",
+   "id": "CPW-02-LEAVE",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "same"
+  },
+  {
+   "context": "03-in-line-auto-off · Leave",
+   "expected": "opens in-widget step \"Leave the waitlist?\". The message omits the auto-run sentence.",
+   "flag": "OK",
+   "id": "CPW-03-LEAVE",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "same"
+  },
+  {
+   "context": "02-in-line-leave-asks (+6levels) · Not yet",
+   "expected": "closes the step; the in-line card is back; nothing is sent",
+   "flag": "OK",
+   "id": "CPW-02A-NOTYET",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`CpConfirmCancelIntent`"
+  },
+  {
+   "context": "02-in-line-leave-asks (+6levels) · Leave (alert)",
+   "expected": "acts in place: sends `leave` (≥1.0 s after the step opened). Then \"Leaving…\", then the idle card.",
+   "flag": "OK",
+   "id": "CPW-02A-LEAVE",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`CpConfirmWidgetAnswerIntent` (brain)"
+  },
+  {
+   "context": "04-offer, 06, 09, 04-offer-check-failed · Accept now (Auto on, F-91)",
+   "expected": "opens in-widget step \"Accept HBR7 - 14 P2?\" (Not yet / Accept now)",
+   "flag": "OK",
+   "id": "CPW-04-ACCEPT",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`CpConfirmOpenIntent(.accept)`"
+  },
+  {
+   "context": "04-offer, 06, 09, 04-offer-check-failed · Snooze",
+   "expected": "opens in-widget step \"Snooze for\" (Not yet / 10 min / 30 min / 60 min)",
+   "flag": "OK",
+   "id": "CPW-04-SNOOZE",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`CpConfirmOpenIntent(.snooze)`"
+  },
+  {
+   "context": "05-offer-auto-off · Accept",
+   "expected": "opens in-widget step \"Accept …?\"",
+   "flag": "OK",
+   "id": "CPW-05-ACCEPT",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "same"
+  },
+  {
+   "context": "05-offer-auto-off · Snooze",
+   "expected": "opens in-widget step \"Snooze for\"",
+   "flag": "OK",
+   "id": "CPW-05-SNOOZE",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "same"
+  },
+  {
+   "context": "07-offer-no-snoozes (the owner's TF 101 card) · Accept now",
+   "expected": "opens in-widget step \"Accept …?\"",
+   "flag": "OK (the owner reported every tap opened the app, so verify it live)",
+   "id": "CPW-07-ACCEPT",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "same"
+  },
+  {
+   "context": "07-offer-no-snoozes · Leave",
+   "expected": "opens in-widget step \"Leave the waitlist?\"",
+   "flag": "OK (verify it live)",
+   "id": "CPW-07-LEAVE",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`CpConfirmOpenIntent(.leave)`"
+  },
+  {
+   "context": "08-offer-snoozes-unknown · Accept now",
+   "expected": "opens in-widget step \"Accept …?\"",
+   "flag": "OK",
+   "id": "CPW-08-ACCEPT",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "same"
+  },
+  {
+   "context": "08-offer-snoozes-unknown · second key",
+   "expected": "**Snooze**: opens in-widget step \"Snooze for\" (F-105 Q5; the brain refuses an impossible snooze gracefully)",
+   "flag": "MISMATCH (QA-104)",
+   "id": "CPW-08-SECOND",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "Leave → leave step"
+  },
+  {
+   "context": "10-offer-excluded · Snooze (the only key; no Accept)",
+   "expected": "opens in-widget step \"Snooze for\"",
+   "flag": "OK",
+   "id": "CPW-10-SNOOZE",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`[second]` only"
+  },
+  {
+   "context": "11-accept-asks · Not yet",
+   "expected": "closes the step; nothing is sent",
+   "flag": "OK",
+   "id": "CPW-11-NOTYET",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`CpConfirmCancelIntent`"
+  },
+  {
+   "context": "11-accept-asks · Accept now (answer)",
+   "expected": "acts in place: sends `accept` (≥1.0 s after open). Then \"Accepting…\", then the on-hold card.",
+   "flag": "OK",
+   "id": "CPW-11-ACCEPT",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`CpConfirmWidgetAnswerIntent`"
+  },
+  {
+   "context": "11-accept-asks, tapped <1.0 s after open · Accept now",
+   "expected": "no send. The caption reads \"Tap again\" and the step stays open.",
+   "flag": "OK",
+   "id": "CPW-11-EARLY",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`earlyTapAt` path"
+  },
+  {
+   "context": "12-accept-tap-again · Accept now",
+   "expected": "acts in place: sends `accept`",
+   "flag": "OK",
+   "id": "CPW-12-ACCEPT",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "same"
+  },
+  {
+   "context": "12-accept-tap-again · Not yet",
+   "expected": "closes the step; nothing is sent",
+   "flag": "OK",
+   "id": "CPW-12-NOTYET",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "same"
+  },
+  {
+   "context": "13-accepting · \"Accepting…\" key",
+   "expected": "no-op (see CPW-ALL-WORKING)",
+   "flag": "MISMATCH (QA-89)",
+   "id": "CPW-13-WORKING",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "falls through to widgetURL → app"
+  },
+  {
+   "context": "14-accept-failed · Accept now (retry)",
+   "expected": "acts in place: re-sends `accept` once",
+   "flag": "OK",
+   "id": "CPW-14-RETRY",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`CpConfirmWidgetAnswerIntent`"
+  },
+  {
+   "context": "14-accept-failed · Not yet",
+   "expected": "closes the step; the offer card is back",
+   "flag": "OK",
+   "id": "CPW-14-NOTYET",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`CpConfirmCancelIntent`"
+  },
+  {
+   "context": "15-no-answer · Accept now (retry)",
+   "expected": "acts in place: re-sends `accept` once. Accept is safe to repeat.",
+   "flag": "OK",
+   "id": "CPW-15-RETRY",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "same"
+  },
+  {
+   "context": "15-no-answer · Not yet",
+   "expected": "closes the step",
+   "flag": "OK",
+   "id": "CPW-15-NOTYET",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "same"
+  },
+  {
+   "context": "16-snooze-asks · Not yet",
+   "expected": "closes the step",
+   "flag": "OK",
+   "id": "CPW-16-NOTYET",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "same"
+  },
+  {
+   "context": "16-snooze-asks · 10 min / 30 min / 60 min",
+   "expected": "acts in place: sends `snooze` with 10/30/60 minutes. Then \"Snoozing…\", then the snoozed card.",
+   "flag": "OK",
+   "id": "CPW-16-10",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`CpConfirmWidgetAnswerIntent`"
+  },
+  {
+   "context": "16-snooze-asks · 10 min / 30 min / 60 min",
+   "expected": "acts in place: sends `snooze` with 10/30/60 minutes. Then \"Snoozing…\", then the snoozed card.",
+   "flag": "OK",
+   "id": "CPW-16-30",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`CpConfirmWidgetAnswerIntent`"
+  },
+  {
+   "context": "16-snooze-asks · 10 min / 30 min / 60 min",
+   "expected": "acts in place: sends `snooze` with 10/30/60 minutes. Then \"Snoozing…\", then the snoozed card.",
+   "flag": "OK",
+   "id": "CPW-16-60",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`CpConfirmWidgetAnswerIntent`"
+  },
+  {
+   "context": "17-leave-asks · Not yet",
+   "expected": "closes the step",
+   "flag": "OK",
+   "id": "CPW-17-NOTYET",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "same"
+  },
+  {
+   "context": "17-leave-asks · Leave (alert)",
+   "expected": "acts in place: sends `leave`. Then the idle card.",
+   "flag": "OK",
+   "id": "CPW-17-LEAVE",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "same"
+  },
+  {
+   "context": "18-offer-time-up · Open app",
+   "expected": "opens ChargePoint app **directly**; a Hearth hop only if iOS forces it (F-105 Q1)",
+   "flag": "OK pending probe P7 (the Hearth hop is a bug if avoidable)",
+   "id": "CPW-18-OPEN",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`Link(\"chargepoint://\")`"
+  },
+  {
+   "context": "18-offer-time-up · Leave",
+   "expected": "opens in-widget step \"Leave the waitlist?\"",
+   "flag": "OK",
+   "id": "CPW-18-LEAVE",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`cpElapsedKeys`"
+  },
+  {
+   "context": "19-snoozed · Rejoin",
+   "expected": "opens in-widget step \"Rejoin the line now?\"",
+   "flag": "OK",
+   "id": "CPW-19-REJOIN",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`CpConfirmOpenIntent(.unsnooze)`"
+  },
+  {
+   "context": "19-snoozed · Leave",
+   "expected": "opens in-widget step \"Leave the waitlist?\"",
+   "flag": "OK",
+   "id": "CPW-19-LEAVE",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "same"
+  },
+  {
+   "context": "20-on-hold · Open app",
+   "expected": "opens ChargePoint app directly (F-105 Q1)",
+   "flag": "OK pending probe P7",
+   "id": "CPW-20-OPEN",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "Link"
+  },
+  {
+   "context": "20-on-hold · Snooze",
+   "expected": "opens in-widget step \"Snooze for\"",
+   "flag": "OK",
+   "id": "CPW-20-SNOOZE",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "confirm"
+  },
+  {
+   "context": "21-not-charging · Keep charging (\"Charge\" short form, F-88)",
+   "expected": "acts in place: sends `still` at once, no confirm (F-105 Q6: not destructive)",
+   "flag": "OK",
+   "id": "CPW-21-KEEP",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`CpCommandIntent(\"still\")`: sent at once, no step"
+  },
+  {
+   "context": "21-not-charging · I'm done",
+   "expected": "opens in-widget step (\"I'm done always confirms\", F-85 / F-105 Q6), then sends `done`",
+   "flag": "MISMATCH (QA-110)",
+   "id": "CPW-21-DONE",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`CpCommandIntent(\"done\")`: **sent at once, no confirm**"
+  },
+  {
+   "context": "22-unplugged · Keep charging",
+   "expected": "acts in place: sends `still` at once (F-105 Q6)",
+   "flag": "OK",
+   "id": "CPW-22-KEEP",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "sent at once"
+  },
+  {
+   "context": "22-unplugged · I'm done",
+   "expected": "as CPW-21-DONE",
+   "flag": "MISMATCH (QA-110)",
+   "id": "CPW-22-DONE",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "sent at once"
+  },
+  {
+   "context": "23-charging, 24, 25, 26 · Stop",
+   "expected": "opens in-widget step \"Stop charging?\" (Not yet / Stop)",
+   "flag": "OK",
+   "id": "CPW-23-STOP",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "`CpConfirmOpenIntent(.stop)`"
+  },
+  {
+   "context": "the Stop step open · Stop (alert)",
+   "expected": "acts in place: sends `stop`",
+   "flag": "GAP (no catalog stage with the Stop step open)",
+   "id": "CPW-23-STOPANS",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "answer intent"
+  },
+  {
+   "context": "27-complete · Open app",
+   "expected": "opens ChargePoint app directly (F-105 Q1)",
+   "flag": "OK pending probe P7",
+   "id": "CPW-27-OPEN",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "Link"
+  },
+  {
+   "context": "28-overdue · Open app",
+   "expected": "opens ChargePoint app directly (F-105 Q1)",
+   "flag": "OK pending probe P7",
+   "id": "CPW-28-OPEN",
+   "section": "1b. Keys per run stage (widget)",
+   "target": "",
+   "today": "Link"
+  },
+  {
+   "context": "Offer, deadline unknown (F-99)",
+   "expected": "acts in place: brain re-read (as ↻)",
+   "flag": "GAP",
+   "id": "CPW-X-OFFERNODEADLINE-CHECK",
+   "section": "1c. Run states with no catalog stage yet (fixtures added in Phase 2)",
+   "target": "Check again",
+   "today": "`.checkAgain` → `CpWidgetRefreshIntent`"
+  },
+  {
+   "context": "the same",
+   "expected": "opens in-widget step \"Leave the waitlist?\"",
+   "flag": "GAP",
+   "id": "CPW-X-OFFERNODEADLINE-LEAVE",
+   "section": "1c. Run states with no catalog stage yet (fixtures added in Phase 2)",
+   "target": "Leave",
+   "today": "confirm"
+  },
+  {
+   "context": "Offer or hold, Auto's snooze failed (F-99a)",
+   "expected": "opens in-widget step \"Snooze for\"",
+   "flag": "GAP",
+   "id": "CPW-X-SNOOZENOW",
+   "section": "1c. Run states with no catalog stage yet (fixtures added in Phase 2)",
+   "target": "Snooze now (first key)",
+   "today": "confirm"
+  },
+  {
+   "context": "Charging, sign-in lapsed (F-98a)",
+   "expected": "opens app at the Hearth Brain page (brain mode, `hearth://brain-page` → HA /dashboard/brain)",
+   "flag": "GAP",
+   "id": "CPW-X-LAPSED-SIGNIN",
+   "section": "1c. Run states with no catalog stage yet (fixtures added in Phase 2)",
+   "target": "Sign in",
+   "today": "`Link(cpBrainPageLink)`"
+  },
+  {
+   "context": "the same",
+   "expected": "opens ChargePoint app",
+   "flag": "GAP",
+   "id": "CPW-X-LAPSED-OPEN",
+   "section": "1c. Run states with no catalog stage yet (fixtures added in Phase 2)",
+   "target": "Open app",
+   "today": "Link"
+  },
+  {
+   "context": "Charging, canStop false (F-99a)",
+   "expected": "opens ChargePoint app",
+   "flag": "GAP",
+   "id": "CPW-X-CANSTOPFALSE",
+   "section": "1c. Run states with no catalog stage yet (fixtures added in Phase 2)",
+   "target": "Open app",
+   "today": "Link"
+  },
+  {
+   "context": "Hold time ran out",
+   "expected": "opens ChargePoint app / opens in-widget step Leave",
+   "flag": "GAP",
+   "id": "CPW-X-HOLDUP-OPEN",
+   "section": "1c. Run states with no catalog stage yet (fixtures added in Phase 2)",
+   "target": "Open app / Leave",
+   "today": "`cpElapsedKeys`"
+  },
+  {
+   "context": "Hold time ran out",
+   "expected": "opens ChargePoint app / opens in-widget step Leave",
+   "flag": "GAP",
+   "id": "CPW-X-HOLDUP-LEAVE",
+   "section": "1c. Run states with no catalog stage yet (fixtures added in Phase 2)",
+   "target": "Open app / Leave",
+   "today": "`cpElapsedKeys`"
+  },
+  {
+   "context": "Snooze ended",
+   "expected": "as above",
+   "flag": "GAP",
+   "id": "CPW-X-SNOOZEUP-OPEN",
+   "section": "1c. Run states with no catalog stage yet (fixtures added in Phase 2)",
+   "target": "Open app / Leave",
+   "today": "same"
+  },
+  {
+   "context": "Snooze ended",
+   "expected": "as above",
+   "flag": "GAP",
+   "id": "CPW-X-SNOOZEUP-LEAVE",
+   "section": "1c. Run states with no catalog stage yet (fixtures added in Phase 2)",
+   "target": "Open app / Leave",
+   "today": "same"
+  },
+  {
+   "context": "Not charging / unplugged past the deadline (F-86c)",
+   "expected": "opens ChargePoint app",
+   "flag": "GAP",
+   "id": "CPW-X-PROMPTUP-OPEN",
+   "section": "1c. Run states with no catalog stage yet (fixtures added in Phase 2)",
+   "target": "Open app (only key)",
+   "today": "`cpAskingElapsedKeys`"
+  },
+  {
+   "context": "Keep charging / I'm done tapped just past the deadline (F-86c)",
+   "expected": "not sent: \"… wasn't sent · Check again\", then a refresh. No app.",
+   "flag": "GAP",
+   "id": "CPW-X-LATEDONE",
+   "section": "1c. Run states with no catalog stage yet (fixtures added in Phase 2)",
+   "target": "that key",
+   "today": "runtime"
+  },
+  {
+   "context": "Stop step open: Not yet / Stop",
+   "expected": "closes the step / sends `stop`",
+   "flag": "GAP (= CPW-23-STOPANS)",
+   "id": "CPW-X-STOP-STEP",
+   "section": "1c. Run states with no catalog stage yet (fixtures added in Phase 2)",
+   "target": "each",
+   "today": "intents"
+  },
+  {
+   "context": "Rejoin step open: Not yet / Rejoin",
+   "expected": "closes the step / sends `unsnooze`",
+   "flag": "GAP",
+   "id": "CPW-X-REJOIN-STEP",
+   "section": "1c. Run states with no catalog stage yet (fixtures added in Phase 2)",
+   "target": "each",
+   "today": "intents"
+  },
+  {
+   "context": "Brain unreachable, the last card kept (stale + dot)",
+   "expected": "the same as the live stage, but the runtime refuses a tap on a changed card: an in-place \"not sent\" message. Never the app.",
+   "flag": "GAP",
+   "id": "CPW-X-STALE-KEYS",
+   "section": "1c. Run states with no catalog stage yet (fixtures added in Phase 2)",
+   "target": "any key",
+   "today": "`CpBrainNotice.checkFailed`"
+  },
+  {
+   "context": "In line, pending (before the waitlist opens; lineKind pending, hollow tracker)",
+   "expected": "opens in-widget step \"Leave the waitlist?\"",
+   "flag": "GAP",
+   "id": "CPW-X-PENDING-LEAVE",
+   "section": "1c. Run states with no catalog stage yet (fixtures added in Phase 2)",
+   "target": "Leave",
+   "today": "confirm"
+  },
+  {
+   "context": "ALL Beacon states below",
+   "expected": "acts in place: brain re-read",
+   "flag": "OK (verify, see QA-89)",
+   "id": "CPB-ALL-REFRESH",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "↻ (header)",
+   "today": "`BeaconFreshness.swift:57` `CpWidgetRefreshIntent`"
+  },
+  {
+   "context": "ALL Beacon states",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-89)",
+   "id": "CPB-ALL-TEXT",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Site, account footer, hero (\"78\", \"Sign in\", \"No answer\"), rail lines, floors, setup sentence, \"Checked\" stamp",
+   "today": "widgetURL → app, CP details"
+  },
+  {
+   "context": "ALL Beacon states",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-89)",
+   "id": "CPB-ALL-BLANK",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "every blank point",
+   "today": "widgetURL → app"
+  },
+  {
+   "context": "Placeholder skeleton (F-75, install time)",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-89)",
+   "id": "CPB-PLACEHOLDER",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "anywhere",
+   "today": "widgetURL → app"
+  },
+  {
+   "context": "Idle, not in line (waitlist open)",
+   "expected": "opens in-widget step \"Join the waitlist?\" (Cancel / Auto-run / Join)",
+   "flag": "OK",
+   "id": "CPB-IDLE-JOIN",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Join",
+   "today": "`CpConfirmOpenIntent(.join)`"
+  },
+  {
+   "context": "Idle",
+   "expected": "opens in-widget step \"Start auto-run?\" (Cancel / Join & start auto)",
+   "flag": "OK",
+   "id": "CPB-IDLE-JOINAUTO",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Join + Auto",
+   "today": "`cpJoinAutoKeyRoute` → confirm(.auto, .join)"
+  },
+  {
+   "context": "Idle",
+   "expected": "opens in-widget step \"Start auto-run?\"",
+   "flag": "OK",
+   "id": "CPB-IDLE-PILL",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Auto pill",
+   "today": "`cpAutoPillRoute`"
+  },
+  {
+   "context": "Idle with `showOpen`",
+   "expected": "opens ChargePoint app directly (F-105 Q1)",
+   "flag": "OK pending probe P7",
+   "id": "CPB-IDLE-OPEN",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Open app (narrow key)",
+   "today": "`openKey` Link"
+  },
+  {
+   "context": "Waitlist opens later (\"8:00 AM\" hero)",
+   "expected": "opens in-widget step \"Join the waitlist?\" (F-105 Q7, today's rule: ChargePoint takes a join before the line opens, and the card then shows \"Pending\" in line with Leave). Never the app.",
+   "flag": "OK",
+   "id": "CPB-SOON-JOIN",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Join",
+   "today": "same"
+  },
+  {
+   "context": "In line with Auto paused (a resumable run)",
+   "expected": "opens in-widget step \"Resume auto-run?\"",
+   "flag": "GAP (no fixture)",
+   "id": "CPB-PAUSED-PILL",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Auto pill",
+   "today": "confirm(.auto, .resume)"
+  },
+  {
+   "context": "(Beacon with Auto on)",
+   "expected": "(F-105 Q8) no Auto control on the run card for now; Auto is set at Join. The Beacon pill keeps \"Stop auto-run?\"",
+   "flag": "OK (no change; GAP fixture for the Beacon pill)",
+   "id": "CPB-RUN-PILL",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Auto pill",
+   "today": "confirm(.auto, .pause)"
+  },
+  {
+   "context": "Join step open (`CpConfirmStepView`)",
+   "expected": "closes the step",
+   "flag": "OK",
+   "id": "CPB-JOINSTEP-CANCEL",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Cancel",
+   "today": "`CpConfirmCancelIntent`"
+  },
+  {
+   "context": "Join step",
+   "expected": "acts in place: sends `joinAuto` (set Auto join). Then \"Joining…\", then the in-line card.",
+   "flag": "OK",
+   "id": "CPB-JOINSTEP-AUTORUN",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Auto-run",
+   "today": "`CpConfirmWidgetAnswerIntent`"
+  },
+  {
+   "context": "Join step",
+   "expected": "acts in place: sends `join`",
+   "flag": "OK",
+   "id": "CPB-JOINSTEP-JOIN",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Join (quiet)",
+   "today": "same"
+  },
+  {
+   "context": "Auto step (\"Start / Resume / Stop auto-run?\")",
+   "expected": "acts in place: sends `joinAuto` / `autoOn` / `autoOff`",
+   "flag": "OK",
+   "id": "CPB-AUTOSTEP-GO",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Join & start auto / Resume auto / Stop auto",
+   "today": "same"
+  },
+  {
+   "context": "Auto step",
+   "expected": "closes the step",
+   "flag": "OK",
+   "id": "CPB-AUTOSTEP-CANCEL",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Cancel",
+   "today": "same"
+  },
+  {
+   "context": "Any Beacon step after a choice (\"Joining…\")",
+   "expected": "no-op (busy); the step answers busy",
+   "flag": "OK",
+   "id": "CPB-STEP-LOADING",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "any key",
+   "today": "Button(intent) that refuses (CpConfirmStepView.swift:150)"
+  },
+  {
+   "context": "A step that failed or got no answer",
+   "expected": "re-sends once / closes",
+   "flag": "OK",
+   "id": "CPB-STEP-FAILED",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Try again / Cancel",
+   "today": "intents"
+  },
+  {
+   "context": "Any Beacon step",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-89)",
+   "id": "CPB-STEP-TEXT",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Eyebrow, title, message, the orange top bar, blank",
+   "today": "widgetURL → app"
+  },
+  {
+   "context": "Join step with every charger excluded",
+   "expected": "opens app at Settings › ChargePoint › Excluded chargers (a setup key)",
+   "flag": "OK",
+   "id": "CPB-ZERO-STEP",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Excluded chargers (choice)",
+   "today": "`Link(cpExcludedChargersLink)`"
+  },
+  {
+   "context": "ChargePoint signed out (brain mode)",
+   "expected": "opens app at the Hearth Brain page (HA /dashboard/brain), accepted as an explicit labelled key (F-105 Q9)",
+   "flag": "OK",
+   "id": "CPB-SIGNEDOUT",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Sign in",
+   "today": "`Link(cpBrainPageLink)`"
+  },
+  {
+   "context": "ChargePoint signed out (phone mode, no brain)",
+   "expected": "opens app at ChargePoint sign-in",
+   "flag": "OK",
+   "id": "CPB-SIGNEDOUT-PHONE",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Sign in",
+   "today": "`CpSetupIntent(\"signin\")`, `openAppWhenRun=true`"
+  },
+  {
+   "context": "Signed out",
+   "expected": "opens app at the same sign-in as the key",
+   "flag": "OK",
+   "id": "CPB-SIGNEDOUT-PILL",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Auto pill (`.signin`)",
+   "today": "brainPage / CpSetupIntent"
+  },
+  {
+   "context": "No location (\"Set up\")",
+   "expected": "opens app at the Hearth Brain page (brain) / ChargePoint location (phone)",
+   "flag": "OK",
+   "id": "CPB-SETUP",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Choose location / Set up",
+   "today": "Link / CpSetupIntent(\"location\")"
+  },
+  {
+   "context": "Every charger excluded (brain 0.3.9)",
+   "expected": "opens app at Settings › ChargePoint › Excluded chargers",
+   "flag": "OK",
+   "id": "CPB-ZERO",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Excluded chargers",
+   "today": "Link"
+  },
+  {
+   "context": "Home Assistant signed out",
+   "expected": "opens app at Home (HA sign-in)",
+   "flag": "OK",
+   "id": "CPB-HASIGNIN",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Open Hearth",
+   "today": "`Link(cpHearthHomeLink)`"
+  },
+  {
+   "context": "No account linked to this install",
+   "expected": "opens app at Home → Settings setup",
+   "flag": "OK",
+   "id": "CPB-NOTLINKED",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Open Hearth",
+   "today": "Link"
+  },
+  {
+   "context": "Brain unreachable, no earlier card (\"No answer\")",
+   "expected": "opens ChargePoint app (explicit Open key, F-105 Q1). ↻ re-reads (F-104).",
+   "flag": "OK",
+   "id": "CPB-UNREACH",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Open",
+   "today": "`.open` → Link chargepoint://"
+  },
+  {
+   "context": "Brain refused (\"Not allowed\")",
+   "expected": "opens ChargePoint app (explicit Open key)",
+   "flag": "OK",
+   "id": "CPB-NOTALLOWED",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Open",
+   "today": "same"
+  },
+  {
+   "context": "\"Update Hearth\" / \"Update Hearth Brain\"",
+   "expected": "Update Hearth → opens TestFlight / App Store; Update Hearth Brain → opens app at the Hearth Brain page. **Never** the ChargePoint app (F-105 Q10).",
+   "flag": "MISMATCH (QA-105)",
+   "id": "CPB-UPDATE",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Open",
+   "today": "same"
+  },
+  {
+   "context": "Brain hasn't read yet (\"Waiting\")",
+   "expected": "opens ChargePoint app (explicit Open key)",
+   "flag": "OK",
+   "id": "CPB-WAITING",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Open",
+   "today": "same"
+  },
+  {
+   "context": "Home check card (`CpHomeCheck`)",
+   "expected": "opens ChargePoint app (explicit Open key)",
+   "flag": "OK",
+   "id": "CPB-CHECKING",
+   "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",
+   "target": "Open",
+   "today": "same"
+  },
+  {
+   "context": "ALL LA stages (01–28 + extras)",
+   "expected": "no-op (stays on the Lock Screen)",
+   "flag": "MISMATCH (QA-109)",
+   "id": "LA-ALL-TEXT",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Site, stamp, rail, tracker, body, caption",
+   "today": "widgetURL → app, CP details"
+  },
+  {
+   "context": "ALL LA stages",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-109)",
+   "id": "LA-ALL-BLANK",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "every blank point",
+   "today": "widgetURL → app"
+  },
+  {
+   "context": "13-accepting",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-109)",
+   "id": "LA-ALL-WORKING",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "the working key \"Accepting…\"",
+   "today": "not a Button → widgetURL → app"
+  },
+  {
+   "context": "Any stage with no origin (budget-dropped)",
+   "expected": "no-op: drawn inert, never falls through (F-105 Q11)",
+   "flag": "MISMATCH (QA-109)",
+   "id": "LA-ALL-INERT",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Accept / Snooze / Leave / …",
+   "today": "`.inert` → label only → widgetURL → app"
+  },
+  {
+   "context": "01, 02, 03 (+ long-levels, levelStages)",
+   "expected": "opens in-card step \"Tap Leave again to give up your place\" (Not yet / Leave)",
+   "flag": "OK",
+   "id": "LA-01-LEAVE",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Leave",
+   "today": "`CpLiveConfirmOpenIntent(.leave)`"
+  },
+  {
+   "context": "02-in-line-leave-asks (+6levels)",
+   "expected": "closes the step / sends `leave`",
+   "flag": "OK",
+   "id": "LA-02A-NOTYET",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Not yet / Leave",
+   "today": "`CpLiveConfirmCancelIntent` / `CpConfirmAnswerIntent(.liveActivity)`"
+  },
+  {
+   "context": "02-in-line-leave-asks (+6levels)",
+   "expected": "closes the step / sends `leave`",
+   "flag": "OK",
+   "id": "LA-02A-LEAVE",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Not yet / Leave",
+   "today": "`CpLiveConfirmCancelIntent` / `CpConfirmAnswerIntent(.liveActivity)`"
+  },
+  {
+   "context": "04, 05, 06, 08, 09",
+   "expected": "opens in-card step \"Tap Accept now again to confirm\"",
+   "flag": "OK",
+   "id": "LA-04-ACCEPT",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Accept now / Accept",
+   "today": "`liveAsk(.accept)`"
+  },
+  {
+   "context": "04, 05, 06, 09",
+   "expected": "opens in-card step \"Snooze for how long?\"",
+   "flag": "OK",
+   "id": "LA-04-SNOOZE",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Snooze",
+   "today": "`liveAsk(.snooze)`"
+  },
+  {
+   "context": "07, 08 (see Q5)",
+   "expected": "opens in-card step Leave",
+   "flag": "OK (08: see LA-08-SECOND)",
+   "id": "LA-07-LEAVE",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Leave",
+   "today": "`liveAsk(.leave)`"
+  },
+  {
+   "context": "08-offer-snoozes-unknown",
+   "expected": "**Snooze**: opens in-card step Snooze (F-105 Q5)",
+   "flag": "MISMATCH (QA-104)",
+   "id": "LA-08-SECOND",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "second key",
+   "today": "Leave"
+  },
+  {
+   "context": "10-offer-excluded",
+   "expected": "opens in-card step Snooze",
+   "flag": "OK",
+   "id": "LA-10-SNOOZE",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Snooze",
+   "today": "same"
+  },
+  {
+   "context": "11-accept-asks",
+   "expected": "closes / sends `accept` / \"Tap again\" with nothing sent",
+   "flag": "OK",
+   "id": "LA-11-NOTYET",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Not yet / Accept now / Accept now <1 s",
+   "today": "answer and cancel intents"
+  },
+  {
+   "context": "11-accept-asks",
+   "expected": "closes / sends `accept` / \"Tap again\" with nothing sent",
+   "flag": "OK",
+   "id": "LA-11-ACCEPT",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Not yet / Accept now / Accept now <1 s",
+   "today": "answer and cancel intents"
+  },
+  {
+   "context": "11-accept-asks",
+   "expected": "closes / sends `accept` / \"Tap again\" with nothing sent",
+   "flag": "OK",
+   "id": "LA-11-EARLY",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Not yet / Accept now / Accept now <1 s",
+   "today": "answer and cancel intents"
+  },
+  {
+   "context": "12-accept-tap-again",
+   "expected": "sends `accept` / closes",
+   "flag": "OK",
+   "id": "LA-12-ACCEPT",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "the same",
+   "today": "same"
+  },
+  {
+   "context": "12-accept-tap-again",
+   "expected": "sends `accept` / closes",
+   "flag": "OK",
+   "id": "LA-12-NOTYET",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "the same",
+   "today": "same"
+  },
+  {
+   "context": "14-accept-failed",
+   "expected": "re-sends `accept` / closes",
+   "flag": "OK",
+   "id": "LA-14-RETRY",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Try again (Accept now) / Not yet",
+   "today": "same"
+  },
+  {
+   "context": "14-accept-failed",
+   "expected": "re-sends `accept` / closes",
+   "flag": "OK",
+   "id": "LA-14-NOTYET",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Try again (Accept now) / Not yet",
+   "today": "same"
+  },
+  {
+   "context": "15-no-answer",
+   "expected": "the same",
+   "flag": "OK",
+   "id": "LA-15-RETRY",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "the same",
+   "today": "same"
+  },
+  {
+   "context": "15-no-answer",
+   "expected": "the same",
+   "flag": "OK",
+   "id": "LA-15-NOTYET",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "the same",
+   "today": "same"
+  },
+  {
+   "context": "16-snooze-asks",
+   "expected": "closes / sends `snooze` 10/30/60",
+   "flag": "OK",
+   "id": "LA-16-NOTYET",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "the same",
+   "today": "same"
+  },
+  {
+   "context": "16-snooze-asks",
+   "expected": "closes / sends `snooze` 10/30/60",
+   "flag": "OK",
+   "id": "LA-16-10",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "the same",
+   "today": "same"
+  },
+  {
+   "context": "16-snooze-asks",
+   "expected": "closes / sends `snooze` 10/30/60",
+   "flag": "OK",
+   "id": "LA-16-30",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "the same",
+   "today": "same"
+  },
+  {
+   "context": "16-snooze-asks",
+   "expected": "closes / sends `snooze` 10/30/60",
+   "flag": "OK",
+   "id": "LA-16-60",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "the same",
+   "today": "same"
+  },
+  {
+   "context": "17-leave-asks",
+   "expected": "closes / sends `leave`",
+   "flag": "OK",
+   "id": "LA-17-NOTYET",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "the same",
+   "today": "same"
+  },
+  {
+   "context": "17-leave-asks",
+   "expected": "closes / sends `leave`",
+   "flag": "OK",
+   "id": "LA-17-LEAVE",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "the same",
+   "today": "same"
+  },
+  {
+   "context": "18-offer-time-up",
+   "expected": "opens ChargePoint app / opens in-card step Leave",
+   "flag": "OK",
+   "id": "LA-18-OPEN",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Open app / Leave",
+   "today": "Link / liveAsk"
+  },
+  {
+   "context": "18-offer-time-up",
+   "expected": "opens ChargePoint app / opens in-card step Leave",
+   "flag": "OK",
+   "id": "LA-18-LEAVE",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Open app / Leave",
+   "today": "Link / liveAsk"
+  },
+  {
+   "context": "19-snoozed",
+   "expected": "opens in-card step \"Tap Rejoin again to go back in line\" (F-85), then sends `unsnooze`",
+   "flag": "MISMATCH (QA-109)",
+   "id": "LA-19-REJOIN",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Rejoin",
+   "today": "`.openHearth` → **opens Hearth at CP details**"
+  },
+  {
+   "context": "19-snoozed",
+   "expected": "opens in-card step Leave",
+   "flag": "OK",
+   "id": "LA-19-LEAVE",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Leave",
+   "today": "liveAsk"
+  },
+  {
+   "context": "20-on-hold",
+   "expected": "opens ChargePoint app / opens in-card step Snooze",
+   "flag": "OK",
+   "id": "LA-20-OPEN",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Open app / Snooze",
+   "today": "Link / liveAsk"
+  },
+  {
+   "context": "20-on-hold",
+   "expected": "opens ChargePoint app / opens in-card step Snooze",
+   "flag": "OK",
+   "id": "LA-20-SNOOZE",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Open app / Snooze",
+   "today": "Link / liveAsk"
+  },
+  {
+   "context": "21-not-charging, 22-unplugged",
+   "expected": "acts in place: sends `still` at once (F-105 Q6). Never the app.",
+   "flag": "MISMATCH (QA-109)",
+   "id": "LA-21-KEEP",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Keep charging",
+   "today": "`.openHearth` → **opens Hearth**"
+  },
+  {
+   "context": "21, 22",
+   "expected": "opens in-card step (F-85 \"always needs the confirm\"), then sends `done`",
+   "flag": "MISMATCH (QA-109)",
+   "id": "LA-21-DONE",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "I'm done",
+   "today": "`.openHearth` → **opens Hearth**"
+  },
+  {
+   "context": "23, 24, 25, 26",
+   "expected": "opens in-card step \"Tap Stop again to end charging\", then sends `stop`",
+   "flag": "MISMATCH (QA-109)",
+   "id": "LA-23-STOP",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Stop",
+   "today": "`.openHearth` → **opens Hearth**"
+  },
+  {
+   "context": "27-complete, 28-overdue",
+   "expected": "opens ChargePoint app directly (F-105 Q1)",
+   "flag": "OK pending probe P7",
+   "id": "LA-27-OPEN",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Open app",
+   "today": "Link"
+  },
+  {
+   "context": "Offer, deadline unknown",
+   "expected": "acts in place: a brain re-read / opens in-card step Leave",
+   "flag": "GAP",
+   "id": "LA-X-OFFERNODEADLINE",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Check again / Leave",
+   "today": "`.check` → `CpWidgetRefreshIntent`; liveAsk"
+  },
+  {
+   "context": "Charging, sign-in lapsed",
+   "expected": "opens app at the Hearth Brain page (F-105 Q9)",
+   "flag": "MISMATCH (QA-109: lands on CP details) / GAP",
+   "id": "LA-X-LAPSED-SIGNIN",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Sign in",
+   "today": "`.openHearth` → CP **details** sheet, not sign-in"
+  },
+  {
+   "context": "the same",
+   "expected": "opens ChargePoint app",
+   "flag": "GAP",
+   "id": "LA-X-LAPSED-OPEN",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Open app",
+   "today": "Link"
+  },
+  {
+   "context": "Charging, canStop false",
+   "expected": "opens ChargePoint app",
+   "flag": "GAP",
+   "id": "LA-X-CANSTOPFALSE",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Open app",
+   "today": "Link"
+  },
+  {
+   "context": "Not charging past the deadline",
+   "expected": "opens ChargePoint app",
+   "flag": "GAP",
+   "id": "LA-X-PROMPTUP",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "Open app",
+   "today": "Link"
+  },
+  {
+   "context": "Step expired (stale activity reverts to keys)",
+   "expected": "as the live stage",
+   "flag": "GAP",
+   "id": "LA-X-STALE",
+   "section": "3. ChargePoint Lock Screen Live Activity (`CpLiveActivityWidget` → `CpCardView`, surface .liveActivity)",
+   "target": "the stage's keys",
+   "today": "`cpLiveDrawn(stale:)`"
+  },
+  {
+   "context": "ALL stages",
+   "expected": "no-op (the island stays expanded or collapses; no app)",
+   "flag": "MISMATCH (QA-109), or PLATFORM if the probe (P3) shows iOS overrides a no-op",
+   "id": "DI-X-ALL-TEXT",
+   "section": "4a. Expanded (long-press)",
+   "target": "Mark, clock, leading and trailing text, time bar, lead line, port note, tracker",
+   "today": "widgetURL → app"
+  },
+  {
+   "context": "ALL stages",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-109)",
+   "id": "DI-X-ALL-BLANK",
+   "section": "4a. Expanded (long-press)",
+   "target": "blank",
+   "today": "widgetURL → app"
+  },
+  {
+   "context": "Stages with keys: 04–20 (offer, step, failed, snoozed, held), 21–22, 27–28",
+   "expected": "the same as the matching LA-* row (accept, snooze and leave steps; Open app; Rejoin, Keep, Done, Stop)",
+   "flag": "inherits the LA flags: OK for accept, snooze, leave and Open app; MISMATCH (QA-109) for Rejoin, Keep charging, I'm done and Stop",
+   "id": "DI-X-KEYS",
+   "section": "4a. Expanded (long-press)",
+   "target": "each key",
+   "today": "`CpLiveIslandCardKeys` → `CpCardKeyButton`"
+  },
+  {
+   "context": "01–03",
+   "expected": "no-op anywhere",
+   "flag": "MISMATCH (QA-109)",
+   "id": "DI-X-INLINE",
+   "section": "4a. Expanded (long-press)",
+   "target": "(no keys)",
+   "today": "widgetURL → app"
+  },
+  {
+   "context": "23–26",
+   "expected": "no-op anywhere",
+   "flag": "MISMATCH (QA-109)",
+   "id": "DI-X-CHARGING",
+   "section": "4a. Expanded (long-press)",
+   "target": "(no keys; no Stop on the island, F-101a)",
+   "today": "widgetURL → app"
+  },
+  {
+   "context": "13-accepting",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-109)",
+   "id": "DI-X-WORKING",
+   "section": "4a. Expanded (long-press)",
+   "target": "the working word",
+   "today": "not a Button → app"
+  },
+  {
+   "context": "12-accept-tap-again",
+   "expected": "as LA-12",
+   "flag": "OK",
+   "id": "DI-X-TAPAGAIN",
+   "section": "4a. Expanded (long-press)",
+   "target": "\"Tap again\" caption, then the keys",
+   "today": "same"
+  },
+  {
+   "context": "ALL stages",
+   "expected": "**EXCEPTION (F-105 Q2, iOS-imposed):** opens app at the ChargePoint details sheet. The harness asserts the landing (`screen.cp-details`).",
+   "flag": "EXCEPTION (assert landing)",
+   "id": "DI-C-TAP",
+   "section": "4b. Compact and minimal",
+   "target": "Compact leading or trailing (mark, clock or place), minimal",
+   "today": "widgetURL(cpDetailsLink)"
+  },
+  {
+   "context": "ALL stages",
+   "expected": "expands the island (a system gesture); no app",
+   "flag": "OK",
+   "id": "DI-C-LONGPRESS",
+   "section": "4b. Compact and minimal",
+   "target": "long-press",
+   "today": "system"
+  },
+  {
+   "context": "ChargePoint **small** home widget (Train 3; `mock/small-cp-home` only)",
+   "expected": "the same vocabulary as §1",
+   "flag": "N/A. The guard fails the build the day the family appears without rows.",
+   "id": "CPS-ALL",
+   "section": "5. ChargePoint surfaces not shipped on main",
+   "target": "every key, ↻ and blank",
+   "today": "not in `WidgetPreviewKind.chargepoint.supportedFamilies` (`[.medium]`)"
+  },
+  {
+   "context": "ChargePoint **Lock Screen accessories** (F-97: \"follow once QA-52 is done\"; a new HearthLockWidgets extension, F-74)",
+   "expected": "**EXCEPTION (F-105 Q4, iOS-imposed):** a tap opens app at the ChargePoint details sheet. The harness asserts the landing once these ship.",
+   "flag": "EXCEPTION (not shipped)",
+   "id": "CPL-RECT",
+   "section": "5. ChargePoint surfaces not shipped on main",
+   "target": "whole accessory",
+   "today": "not shipped"
+  },
+  {
+   "context": "ChargePoint **Lock Screen accessories** (F-97: \"follow once QA-52 is done\"; a new HearthLockWidgets extension, F-74)",
+   "expected": "**EXCEPTION (F-105 Q4, iOS-imposed):** a tap opens app at the ChargePoint details sheet. The harness asserts the landing once these ship.",
+   "flag": "EXCEPTION (not shipped)",
+   "id": "CPL-CIRC",
+   "section": "5. ChargePoint surfaces not shipped on main",
+   "target": "whole accessory",
+   "today": "not shipped"
+  },
+  {
+   "context": "ChargePoint **Lock Screen accessories** (F-97: \"follow once QA-52 is done\"; a new HearthLockWidgets extension, F-74)",
+   "expected": "**EXCEPTION (F-105 Q4, iOS-imposed):** a tap opens app at the ChargePoint details sheet. The harness asserts the landing once these ship.",
+   "flag": "EXCEPTION (not shipped)",
+   "id": "CPL-INLINE",
+   "section": "5. ChargePoint surfaces not shipped on main",
+   "target": "whole accessory",
+   "today": "not shipped"
+  },
+  {
+   "context": "Car, Alarm, Thermostat (medium), Batteries, Activity, Lights, Quick, Favourites",
+   "expected": "acts in place: `WidgetRefreshIntent(kind)`, a reload with no service call",
+   "flag": "OK",
+   "id": "W-ALL-REFRESH",
+   "section": "6a. Targets every non-ChargePoint widget shares",
+   "target": "↻",
+   "today": "`BeaconFreshness.swift:59`"
+  },
+  {
+   "context": "Thermostat medium with `evidence.origin == nil`",
+   "expected": "acts in place (re-read)",
+   "flag": "MISMATCH (QA-94)",
+   "id": "W-THERMO-REFRESH-NOORIGIN",
+   "section": "6a. Targets every non-ChargePoint widget shares",
+   "target": "↻ (drawn)",
+   "today": "not a control, so it falls through to widgetURL → readings"
+  },
+  {
+   "context": "Alarm, Batteries, Activity, Lights, Quick, Favourites",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-94)",
+   "id": "W-ALL-BLANK",
+   "section": "6a. Targets every non-ChargePoint widget shares",
+   "target": "every blank point, header title, rail, row text",
+   "today": "iOS opens Hearth at its last screen"
+  },
+  {
+   "context": "Car",
+   "expected": "no-op (F-105 Q13). Readings are reached through the new \"Readings ›\" title link, W-CAR-TITLE.",
+   "flag": "MISMATCH (QA-94)",
+   "id": "W-CAR-BLANK",
+   "section": "6a. Targets every non-ChargePoint widget shares",
+   "target": "rail, photo, charge bar, header, \"Open · Details\"",
+   "today": "widgetURL → Car readings"
+  },
+  {
+   "context": "Thermostat medium and small",
+   "expected": "no-op (F-105 Q13). Readings are reached through W-THERMO-TITLE.",
+   "flag": "MISMATCH (QA-94)",
+   "id": "W-THERMO-BLANK",
+   "section": "6a. Targets every non-ChargePoint widget shares",
+   "target": "rail, header, setpoint text, \"Off / Choose a mode\" well",
+   "today": "widgetURL → Thermostat readings"
+  },
+  {
+   "context": "every widget's placeholder or skeleton",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-94)",
+   "id": "W-ALL-PLACEHOLDER",
+   "section": "6a. Targets every non-ChargePoint widget shares",
+   "target": "anywhere",
+   "today": "no widgetURL (Car and Thermostat are `.inert`), so it opens Hearth at its last screen. Alarm ↻ is live even here (no `interactionsEnabled` gate)."
+  },
+  {
+   "context": "every widget, an in-progress or held label (\"Working…\", \"Locking…\", \"Opening… N s\" with no Stop, \"Still locking\", a dimmed key)",
+   "expected": "no-op (busy)",
+   "flag": "MISMATCH (QA-94)",
+   "id": "W-ALL-WORKING",
+   "section": "6a. Targets every non-ChargePoint widget shares",
+   "target": "that label",
+   "today": "label only, so it falls through: Alarm → app last screen; compact Thermostat → readings"
+  },
+  {
+   "context": "Thermostat −/+ while pending or stale; Lights pager ▲/▼ at the first or last page",
+   "expected": "no-op",
+   "flag": "measured in probe P6, then expected no-op",
+   "id": "W-ALL-DISABLED",
+   "section": "6a. Targets every non-ChargePoint widget shares",
+   "target": "the disabled Button",
+   "today": "unknown (`.disabled` Button(intent:)); the harness decides"
+  },
+  {
+   "context": "Car, Alarm, Thermostat \"Tap to connect\" / \"Tap to choose\" rails; Quick's \"Tap to run\" rail; compact Thermostat's \"Tap to connect\" message card",
+   "expected": "no-op (F-104: whole-card taps never open setup), and the words must not promise a tap; the compact Thermostat gets a real setup key",
+   "flag": "MISMATCH (QA-95)",
+   "id": "W-ALL-TAPTO",
+   "section": "6a. Targets every non-ChargePoint widget shares",
+   "target": "the rail words that promise a tap",
+   "today": "Car and Thermostat → readings (wrong screen); Alarm → app last screen; compact Thermostat has no setup key at all"
+  },
+  {
+   "context": "every widget: Connect / Sign in / Choose … / Open Settings (`BeaconPanelPrompt.swift:38`, the recovery keys)",
+   "expected": "Sign in → opens app at **SignInView** (the label's effect); Connect → the HA page; Choose… / Open Settings → the widget's page (the Car \"Open Settings\" is an explicit labelled key and may open Settings, Android ruling)",
+   "flag": "MISMATCH for Sign in (QA-96); OK for the rest",
+   "id": "W-ALL-SETUP",
+   "section": "6a. Targets every non-ChargePoint widget shares",
+   "target": "the key",
+   "today": "`HaSetupIntent` (`openAppWhenRun`) → HA page or widget page. **Sign in lands on the HA page, not the sign-in sheet** (`HearthApp.swift:277`)."
+  },
+  {
+   "context": "Favourites, Quick \"+N more\"",
+   "expected": "no-op: \"+N more\" becomes text (F-104a)",
+   "flag": "MISMATCH (QA-94)",
+   "id": "W-ALL-MORE",
+   "section": "6a. Targets every non-ChargePoint widget shares",
+   "target": "the key",
+   "today": "`HaSetupIntent` → widget page"
+  },
+  {
+   "context": "Car · normal, stale, warnings",
+   "expected": "opens the Tesla app (explicit, like ChargePoint's Open app)",
+   "flag": "OK",
+   "id": "W-CAR-TESLA",
+   "section": "6b. Widget-specific controls",
+   "target": "Open Tesla",
+   "today": "`Link(\"tesla://\")`, by way of Hearth"
+  },
+  {
+   "context": "Car · text ≥ xxxLarge",
+   "expected": "opens app at Car readings (an explicit key)",
+   "flag": "OK",
+   "id": "W-CAR-XXXL",
+   "section": "6b. Widget-specific controls",
+   "target": "Readings / Details key",
+   "today": "`Link(carReadingsURL)`"
+  },
+  {
+   "context": "Car · text ≥ xxxLarge",
+   "expected": "↻, Open Tesla and the setup key all survive the largest text sizes (F-105 Q15)",
+   "flag": "MISMATCH (QA-97)",
+   "id": "W-CAR-XXXL-REFRESH",
+   "section": "6b. Widget-specific controls",
+   "target": "(no ↻, no Open Tesla, no setup key in this layout)",
+   "today": "layout gap"
+  },
+  {
+   "context": "Car · normal",
+   "expected": "opens app at Car readings",
+   "flag": "MISMATCH (QA-94)",
+   "id": "W-CAR-TITLE",
+   "section": "6b. Widget-specific controls",
+   "target": "\"Readings ›\" title link (new, F-104a)",
+   "today": "not built (whole-card widgetURL today)"
+  },
+  {
+   "context": "Car · needs settings",
+   "expected": "opens app at the Car widget page (an explicit labelled key; Android ruling)",
+   "flag": "OK",
+   "id": "W-CAR-SETTINGS",
+   "section": "6b. Widget-specific controls",
+   "target": "Open Settings",
+   "today": "`HaSetupIntent`"
+  },
+  {
+   "context": "Alarm · disarmed",
+   "expected": "acts in place: sends `alarm_arm_home` / `alarm_arm_away` (to the stub HA)",
+   "flag": "OK",
+   "id": "W-ALARM-ARM",
+   "section": "6b. Widget-specific controls",
+   "target": "Arm home / Arm away",
+   "today": "`AlarmControlIntent`"
+  },
+  {
+   "context": "Alarm · armed, triggered or pending",
+   "expected": "acts in place: sends `alarm_disarm`. Device auth only when the phone is locked. Never the app.",
+   "flag": "OK",
+   "id": "W-ALARM-DISARM",
+   "section": "6b. Widget-specific controls",
+   "target": "Disarm",
+   "today": "`AlarmGatedIntent` (`.requiresAuthentication`)"
+  },
+  {
+   "context": "Alarm · \"Didn't arm · Try again\"",
+   "expected": "acts in place: re-sends the same mode once",
+   "flag": "OK",
+   "id": "W-ALARM-RETRY",
+   "section": "6b. Widget-specific controls",
+   "target": "Try again",
+   "today": "same intent"
+  },
+  {
+   "context": "Alarm · unknown, not sent, unreachable",
+   "expected": "acts in place: re-read only",
+   "flag": "OK",
+   "id": "W-ALARM-CHECK",
+   "section": "6b. Widget-specific controls",
+   "target": "Check again",
+   "today": "`WidgetRefreshIntent`"
+  },
+  {
+   "context": "Alarm · no door chosen",
+   "expected": "opens app at the Alarm widget page (setup)",
+   "flag": "OK",
+   "id": "W-ALARM-NODOOR",
+   "section": "6b. Widget-specific controls",
+   "target": "\"No door selected\" well",
+   "today": "`HaSetupIntent`"
+  },
+  {
+   "context": "Alarm door · unlocked",
+   "expected": "acts in place: `lock.lock`",
+   "flag": "OK",
+   "id": "W-LOCK-LOCK",
+   "section": "6b. Widget-specific controls",
+   "target": "Lock",
+   "today": "`AlarmControlIntent(\"lock\")`"
+  },
+  {
+   "context": "Alarm door · locked",
+   "expected": "acts in place: `lock.unlock`, with device auth if locked",
+   "flag": "OK",
+   "id": "W-LOCK-UNLOCK",
+   "section": "6b. Widget-specific controls",
+   "target": "Unlock",
+   "today": "`AlarmGatedIntent`"
+  },
+  {
+   "context": "door · held, no answer",
+   "expected": "acts in place: re-read only, never re-sends",
+   "flag": "OK",
+   "id": "W-LOCK-CHECK",
+   "section": "6b. Widget-specific controls",
+   "target": "Check again",
+   "today": "`LockCheckAgainIntent`"
+  },
+  {
+   "context": "door · held, failed",
+   "expected": "acts in place: re-sends once (Unlock with the jammed-retry flag)",
+   "flag": "OK",
+   "id": "W-LOCK-RETRY",
+   "section": "6b. Widget-specific controls",
+   "target": "Try again",
+   "today": "intents"
+  },
+  {
+   "context": "Garage · closed",
+   "expected": "acts in place: `cover.open_cover`, with device auth",
+   "flag": "OK",
+   "id": "W-GARAGE-OPEN",
+   "section": "6b. Widget-specific controls",
+   "target": "Open",
+   "today": "`DoorActionIntent`"
+  },
+  {
+   "context": "Garage · moving, has Stop",
+   "expected": "acts in place: `cover.stop_cover`",
+   "flag": "OK",
+   "id": "W-GARAGE-STOP",
+   "section": "6b. Widget-specific controls",
+   "target": "Stop",
+   "today": "same"
+  },
+  {
+   "context": "Garage · open",
+   "expected": "acts in place: `cover.close_cover`, no auth (owner ruling)",
+   "flag": "OK",
+   "id": "W-GARAGE-CLOSE",
+   "section": "6b. Widget-specific controls",
+   "target": "Close",
+   "today": "`DoorCloseIntent`"
+  },
+  {
+   "context": "Garage · held (\"No answer…\" / \"wasn't sent · Check again\")",
+   "expected": "acts in place: re-read only",
+   "flag": "OK",
+   "id": "W-GARAGE-CHECK",
+   "section": "6b. Widget-specific controls",
+   "target": "Check again",
+   "today": "`DoorCheckAgainIntent`"
+  },
+  {
+   "context": "Alarm",
+   "expected": "opens app at the alarm's details",
+   "flag": "GAP (needs a page first)",
+   "id": "W-ALARM-TITLE",
+   "section": "6b. Widget-specific controls",
+   "target": "\"Readings ›\" title link, where a details page exists (F-104a)",
+   "today": "not built; Alarm has no details page today"
+  },
+  {
+   "context": "(Android Doors routine Run / ×)",
+   "expected": "acts in place or via a confirm step; × dismisses (Android ruling)",
+   "flag": "N/A on iOS",
+   "id": "W-DOORS-RUN",
+   "section": "6b. Widget-specific controls",
+   "target": "—",
+   "today": "no iOS Doors widget"
+  },
+  {
+   "context": "Thermostat medium and small · normal",
+   "expected": "acts in place: `climate.set_temperature`, coalesced after 0.8 s; \"→ 71°\" pending",
+   "flag": "OK",
+   "id": "W-THERMO-STEP",
+   "section": "6b. Widget-specific controls",
+   "target": "− / +",
+   "today": "`ClimateSetpointIntent`"
+  },
+  {
+   "context": "Thermostat medium · normal",
+   "expected": "opens in-widget step (the chip row turns into choices)",
+   "flag": "OK",
+   "id": "W-THERMO-PICK",
+   "section": "6b. Widget-specific controls",
+   "target": "Mode / Fan",
+   "today": "`ClimateInlinePickerIntent`"
+  },
+  {
+   "context": "Thermostat medium · choices open",
+   "expected": "acts in place: `set_hvac_mode` / `set_fan_mode`",
+   "flag": "OK",
+   "id": "W-THERMO-CHOICE",
+   "section": "6b. Widget-specific controls",
+   "target": "each option",
+   "today": "`ClimateInlineChoiceIntent`"
+  },
+  {
+   "context": "Thermostat medium",
+   "expected": "acts in place: `button.press` on the resume button",
+   "flag": "OK",
+   "id": "W-THERMO-RESUME",
+   "section": "6b. Widget-specific controls",
+   "target": "Resume",
+   "today": "`ClimateSetpointIntent(\"resume\")`"
+  },
+  {
+   "context": "Thermostat small",
+   "expected": "acts in place: `set_hvac_mode`",
+   "flag": "OK",
+   "id": "W-THERMO-MODEKEY",
+   "section": "6b. Widget-specific controls",
+   "target": "Heat / Cool / Off",
+   "today": "`ClimateModeIntent`"
+  },
+  {
+   "context": "Thermostat small · the lit (current) mode key",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-94)",
+   "id": "W-THERMO-LITKEY",
+   "section": "6b. Widget-specific controls",
+   "target": "that key",
+   "today": "not a button → readings"
+  },
+  {
+   "context": "Thermostat medium · text ≥ xxxLarge",
+   "expected": "opens app at Thermostat readings (explicit)",
+   "flag": "OK",
+   "id": "W-THERMO-XXXL",
+   "section": "6b. Widget-specific controls",
+   "target": "Open key / chevron",
+   "today": "`Link`"
+  },
+  {
+   "context": "Thermostat medium and small",
+   "expected": "opens app at Thermostat readings",
+   "flag": "MISMATCH (QA-94)",
+   "id": "W-THERMO-TITLE",
+   "section": "6b. Widget-specific controls",
+   "target": "\"Readings ›\" title link (new, F-104a)",
+   "today": "not built (whole-card widgetURL today)"
+  },
+  {
+   "context": "Thermostat · \"Update failed · Try again\" (ClimateOperation.swift:64)",
+   "expected": "if it's a key: re-sends once (F-62); as text: no-op. Android's \"Check\" key reads in place; iOS has no Check key.",
+   "flag": "MISMATCH (QA-94)",
+   "id": "W-THERMO-FAILED",
+   "section": "6b. Widget-specific controls",
+   "target": "the words \"Try again\"",
+   "today": "rail text → readings"
+  },
+  {
+   "context": "Lights · normal",
+   "expected": "acts in place: explicit `light.turn_on` / `turn_off` (F-65)",
+   "flag": "OK",
+   "id": "W-LIGHTS-TILE",
+   "section": "6b. Widget-specific controls",
+   "target": "a light tile",
+   "today": "`LightToggleIntent`"
+  },
+  {
+   "context": "Lights · \"Turning on…\"",
+   "expected": "no-op: a tap while pending is ignored (F-105 Q16)",
+   "flag": "MISMATCH (QA-98)",
+   "id": "W-LIGHTS-TILE-PENDING",
+   "section": "6b. Widget-specific controls",
+   "target": "the same tile",
+   "today": "**sends the same direction again**"
+  },
+  {
+   "context": "Lights · unreachable",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-94)",
+   "id": "W-LIGHTS-UNAVAIL",
+   "section": "6b. Widget-specific controls",
+   "target": "an \"Unavailable\" tile",
+   "today": "label → app last screen"
+  },
+  {
+   "context": "Lights · several pages",
+   "expected": "acts in place: page change (no HA call)",
+   "flag": "OK",
+   "id": "W-LIGHTS-PAGE",
+   "section": "6b. Widget-specific controls",
+   "target": "▲ / ▼",
+   "today": "`LightsPageIntent`"
+  },
+  {
+   "context": "Lights",
+   "expected": "opens app at All Lights (an explicit labelled \"›\" link, F-104a)",
+   "flag": "OK",
+   "id": "W-LIGHTS-TITLE",
+   "section": "6b. Widget-specific controls",
+   "target": "\"Lights ›\" title",
+   "today": "`Link(hearth://lights)`"
+  },
+  {
+   "context": "Favourites · normal",
+   "expected": "acts in place: `<domain>.turn_on` / `turn_off`",
+   "flag": "OK",
+   "id": "W-FAV-TILE",
+   "section": "6b. Widget-specific controls",
+   "target": "a tile",
+   "today": "`FavToggleIntent`"
+  },
+  {
+   "context": "Quick · normal",
+   "expected": "acts in place: `script.turn_on`; F-61 \"Didn't run\" / \"Not confirmed\"",
+   "flag": "OK",
+   "id": "W-QUICK-TILE",
+   "section": "6b. Widget-specific controls",
+   "target": "a tile",
+   "today": "`QuickRunIntent`"
+  },
+  {
+   "context": "Favourites, Quick · unreachable",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-94)",
+   "id": "W-TILE-UNAVAIL",
+   "section": "6b. Widget-specific controls",
+   "target": "an \"Unavailable\" tile",
+   "today": "label → app last screen"
+  },
+  {
+   "context": "Activity · normal",
+   "expected": "no-op (read-only widget)",
+   "flag": "MISMATCH (QA-94)",
+   "id": "W-ACTIVITY-ROWS",
+   "section": "6b. Widget-specific controls",
+   "target": "rows, rail, \"+N more\"",
+   "today": "app last screen"
+  },
+  {
+   "context": "Batteries · normal",
+   "expected": "no-op",
+   "flag": "MISMATCH (QA-94)",
+   "id": "W-BATTERY-ROWS",
+   "section": "6b. Widget-specific controls",
+   "target": "rows, rail",
+   "today": "app last screen"
+  },
+  {
+   "context": "accessoryRectangular",
+   "expected": "**EXCEPTION (F-105 Q4, iOS-imposed):** opens app at Thermostat readings. The harness asserts the landing (`screen.thermostat-readings`).",
+   "flag": "EXCEPTION (assert landing)",
+   "id": "W-THERMO-LOCKRECT",
+   "section": "6c. Thermostat on the Lock Screen (the only accessories shipped)",
+   "target": "anywhere",
+   "today": "`widgetURL` HearthWidgetBundle.swift:613"
+  },
+  {
+   "context": "accessoryCircular",
+   "expected": "**EXCEPTION (F-105 Q4):** opens app at Thermostat readings, landing asserted",
+   "flag": "EXCEPTION (assert landing)",
+   "id": "W-THERMO-LOCKCIRC",
+   "section": "6c. Thermostat on the Lock Screen (the only accessories shipped)",
+   "target": "anywhere",
+   "today": "the same"
+  },
+  {
+   "context": "ReadableConceptWidget",
+   "expected": "no-op",
+   "flag": "N/A (DEBUG). Excluded from the gate.",
+   "id": "W-DBG-READABLE",
+   "section": "6d. DEBUG-only widgets (not in Release)",
+   "target": "anywhere",
+   "today": "`allowsHitTesting(false)` → app last screen"
+  },
+  {
+   "context": "CarReadingsRouteProbeWidget A/B",
+   "expected": "as the Car rows (its ↻ reloads the **Car** kind, not its own)",
+   "flag": "N/A (DEBUG)",
+   "id": "W-DBG-CARPROBE",
+   "section": "6d. DEBUG-only widgets (not in Release)",
+   "target": "the same as Car",
+   "today": "—"
+  },
+  {
+   "context": "`chargepoint://` (Open app)",
+   "expected": "the ChargePoint app opens **directly**; a Hearth hop only if iOS forces it (F-105 Q1); App Store if it isn't installed",
+   "flag": "probe P7 → MISMATCH if the hop is avoidable",
+   "id": "DL-CPOPEN",
+   "section": "7. Deep links: where an allowed app-open must land",
+   "target": "",
+   "today": "Hearth comes forward first and hands it on (`openFirst([url, App Store])`, :214). There's a visible hop through Hearth."
+  },
+  {
+   "context": "`tesla://` (Open Tesla)",
+   "expected": "the Tesla app opens directly (F-105 Q1)",
+   "flag": "probe P7",
+   "id": "DL-TESLA",
+   "section": "7. Deep links: where an allowed app-open must land",
+   "target": "",
+   "today": "the same hop through Hearth"
+  },
+  {
+   "context": "`hearth://chargepoint-details`",
+   "expected": "the ChargePoint details sheet",
+   "flag": "MISMATCH (QA-101)",
+   "id": "DL-DETAILS",
+   "section": "7. Deep links: where an allowed app-open must land",
+   "target": "",
+   "today": ":230, `CpDetailsSheet`. With no cached view, even in brain mode, it says \"ChargePoint isn't set up on this iPhone yet.\""
+  },
+  {
+   "context": "`hearth://chargepoint-excluded`",
+   "expected": "Settings › ChargePoint › Excluded chargers",
+   "flag": "MISMATCH (QA-101)",
+   "id": "DL-EXCLUDED",
+   "section": "7. Deep links: where an allowed app-open must land",
+   "target": "",
+   "today": "brain mode: it pushes only if bound with the list loaded; phone mode: the route is ignored and the plain page shows"
+  },
+  {
+   "context": "`hearth://brain-page`",
+   "expected": "HA `/dashboard/brain` (Safari)",
+   "flag": "MISMATCH (QA-101)",
+   "id": "DL-BRAIN",
+   "section": "7. Deep links: where an allowed app-open must land",
+   "target": "",
+   "today": ":243 opens it from the stored config. With no config, **nothing happens** (Hearth comes forward with no feedback)."
+  },
+  {
+   "context": "`hearth://home` (Open Hearth, the HA sign-in and not-linked cards)",
+   "expected": "the HA sign-in (signed out) / Settings › ChargePoint setup (not linked)",
+   "flag": "MISMATCH (QA-101)",
+   "id": "DL-HOME",
+   "section": "7. Deep links: where an allowed app-open must land",
+   "target": "",
+   "today": "matches nothing; Hearth comes forward on its last screen. That's right for signed out (the root is SignInView) and wrong for not linked."
+  },
+  {
+   "context": "`hearth://lights`",
+   "expected": "All Lights",
+   "flag": "OK",
+   "id": "DL-LIGHTS",
+   "section": "7. Deep links: where an allowed app-open must land",
+   "target": "",
+   "today": ":224"
+  },
+  {
+   "context": "`hearth://thermostat-readings/<id>` and `/unavailable`",
+   "expected": "Thermostat readings",
+   "flag": "MISMATCH (QA-102)",
+   "id": "DL-THERMO",
+   "section": "7. Deep links: where an allowed app-open must land",
+   "target": "",
+   "today": ":247. The unavailable text says \"Open Hearth's **Live tab**\", a tab that no longer exists (`Shared/ThermostatNavigation.swift:53`)."
+  },
+  {
+   "context": "`hearth://car-readings/<id>` and `/unavailable`",
+   "expected": "Car readings",
+   "flag": "OK",
+   "id": "DL-CAR",
+   "section": "7. Deep links: where an allowed app-open must land",
+   "target": "",
+   "today": ":251"
+  },
+  {
+   "context": "`HaSetupIntent` (widget setup keys)",
+   "expected": "Sign in → the sign-in sheet; Connect → the HA page; Choose / Open Settings → the widget page, scrolled to Uses",
+   "flag": "MISMATCH (QA-96)",
+   "id": "DL-HASETUP",
+   "section": "7. Deep links: where an allowed app-open must land",
+   "target": "",
+   "today": "`.signIn` → the HA page (:277)"
+  },
+  {
+   "context": "`CpSetupIntent` (phone-mode Sign in / Choose location)",
+   "expected": "the ChargePoint sign-in / location",
+   "flag": "OK",
+   "id": "DL-CPSETUP",
+   "section": "7. Deep links: where an allowed app-open must land",
+   "target": "",
+   "today": ":193, the ChargePoint page with a route (phone mode only)"
+  },
+  {
+   "context": "`hearth://chargepoint/<kind>?origin=…` (legacy, no widget emits it now)",
+   "expected": "the confirm sheet. A choice sends and **shows the result**.",
+   "flag": "MISMATCH (QA-101, legacy)",
+   "id": "DL-CONFIRM",
+   "section": "7. Deep links: where an allowed app-open must land",
+   "target": "",
+   "today": "`CpConfirmSheet`. The send result is thrown away (`Task { await … }` :426), so there's no feedback."
+  },
+  {
+   "context": "SignInView (HA not ready)",
+   "expected": "HA web sign-in (`ASWebAuthenticationSession`); on success Home, plus device picks if a slot is open",
+   "flag": "OK (the web auth itself can't be automated: substitute in plan §6)",
+   "id": "APP-SIGNIN-GO",
+   "section": "8. The app's main screens and sheets",
+   "target": "Sign in / a discovered server",
+   "today": "as expected"
+  },
+  {
+   "context": "Home",
+   "expected": "brain plug refresh + reload",
+   "flag": "OK",
+   "id": "APP-HOME-PULL",
+   "section": "8. The app's main screens and sheets",
+   "target": "pull to refresh",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · HA needs sign-in",
+   "expected": "the HA sign-in",
+   "flag": "MISMATCH (QA-96)",
+   "id": "APP-HOME-BANNER",
+   "section": "8. The app's main screens and sheets",
+   "target": "SignInBanner",
+   "today": "→ the HA page (one tap short)"
+  },
+  {
+   "context": "Home · first run",
+   "expected": "only the current step row is tappable (F-104); it opens the HA page / device picks / the how-to",
+   "flag": "MISMATCH (QA-103)",
+   "id": "APP-HOME-GETSTARTED",
+   "section": "8. The app's main screens and sheets",
+   "target": "Get-started steps",
+   "today": "as expected"
+  },
+  {
+   "context": "Home",
+   "expected": "AddWidgetGallery",
+   "flag": "OK",
+   "id": "APP-HOME-ADD",
+   "section": "8. The app's main screens and sheets",
+   "target": "\"+\" and the strip's Add tile",
+   "today": "as expected"
+  },
+  {
+   "context": "Home",
+   "expected": "that widget's page",
+   "flag": "OK",
+   "id": "APP-HOME-STRIP",
+   "section": "8. The app's main screens and sheets",
+   "target": "a strip tile",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Connections",
+   "expected": "the HA page / the ChargePoint page",
+   "flag": "OK",
+   "id": "APP-HOME-CONN",
+   "section": "8. The app's main screens and sheets",
+   "target": "HA row / ChargePoint row",
+   "today": "as expected"
+  },
+  {
+   "context": "Home · Every day",
+   "expected": "inert (dimmed rows do nothing) until HA is set up (F-105 Q17)",
+   "flag": "MISMATCH (QA-99)",
+   "id": "APP-HOME-EVERYDAY",
+   "section": "8. The app's main screens and sheets",
+   "target": "Goodnight, Routines, Leave-by, Travel days, Safety alerts",
+   "today": "dimmed but tappable"
+  },
+  {
+   "context": "Home · Look",
+   "expected": "CardStylePage",
+   "flag": "OK",
+   "id": "APP-HOME-LOOK",
+   "section": "8. The app's main screens and sheets",
+   "target": "Card style",
+   "today": "as expected"
+  },
+  {
+   "context": "Home footer (TestFlight build)",
+   "expected": "the TestFlight link",
+   "flag": "OK",
+   "id": "APP-HOME-UPDATE",
+   "section": "8. The app's main screens and sheets",
+   "target": "Check for updates",
+   "today": "as expected"
+  },
+  {
+   "context": "any toast",
+   "expected": "dismisses it",
+   "flag": "OK",
+   "id": "APP-HOME-TOAST",
+   "section": "8. The app's main screens and sheets",
+   "target": "OK",
+   "today": "as expected"
+  },
+  {
+   "context": "HomeAssistantPage",
+   "expected": "each does what its words say; Sign out asks first",
+   "flag": "OK",
+   "id": "APP-HA-*",
+   "section": "8. The app's main screens and sheets",
+   "target": "Web address, sign-in row, Sign out (asks first), hero key (Check connection / Sign in again / Connect / Try again)",
+   "today": "as expected"
+  },
+  {
+   "context": "ChargePointPage",
+   "expected": "CpHelpSheet (Copy diagnostics, Share)",
+   "flag": "OK",
+   "id": "APP-CP-HELP",
+   "section": "8. The app's main screens and sheets",
+   "target": "? help",
+   "today": "as expected"
+  },
+  {
+   "context": "ChargePointPage · brain mode",
+   "expected": "Safari at HA /dashboard/brain",
+   "flag": "OK",
+   "id": "APP-CP-BRAINPAGE",
+   "section": "8. The app's main screens and sheets",
+   "target": "Hearth Brain page",
+   "today": "as expected"
+  },
+  {
+   "context": "ChargePointPage · brain unreachable",
+   "expected": "the ChargePoint app",
+   "flag": "OK",
+   "id": "APP-CP-OPENCP",
+   "section": "8. The app's main screens and sheets",
+   "target": "Open ChargePoint app",
+   "today": "as expected"
+  },
+  {
+   "context": "ChargePointPage · phone mode",
+   "expected": "each opens its sheet or performs it (the Auto switch sends `auto…` to the stub)",
+   "flag": "OK (sign-in web flow: substitute)",
+   "id": "APP-CP-PHONE-*",
+   "section": "8. The app's main screens and sheets",
+   "target": "Sign in, Sign in again, Place, Account (sign out), Auto switch, Commute, Alerts, Accept offers, Faster offers, Shortcut guide, the plug-holds-snooze switch, Open Settings (Live Activities off)",
+   "today": "as expected; **CpSignInView refuses in Debug and on the Simulator**"
+  },
+  {
+   "context": "CpBrainAccountSection · unbound / bound / failed / paused",
+   "expected": "each opens its sheet or sends its brain call to the stub",
+   "flag": "OK",
+   "id": "APP-CPB-*",
+   "section": "8. The app's main screens and sheets",
+   "target": "Set up, Pick, Sign-in, Place, Avoid shared, Excluded chargers (per-charger switches), Watch-only (turning off asks first), Auto switch, Accept offers, Alerts, Retry",
+   "today": "as expected"
+  },
+  {
+   "context": "CpDetailsSheet",
+   "expected": "the ChargePoint page",
+   "flag": "OK",
+   "id": "APP-CPDETAILS",
+   "section": "8. The app's main screens and sheets",
+   "target": "ChargePoint settings",
+   "today": "as expected"
+  },
+  {
+   "context": "WidgetPage (each kind)",
+   "expected": "each opens its picker or sheet",
+   "flag": "OK",
+   "id": "APP-WIDGETPAGE-*",
+   "section": "8. The app's main screens and sheets",
+   "target": "rename, Add / Remove, every Uses row → its picker, hidden lights, the ChargePoint rows, Disarm & unlock switch (biometric), Goodnight key, Card style",
+   "today": "as expected"
+  },
+  {
+   "context": "AddWidgetGallery",
+   "expected": "the widget page / the HA page",
+   "flag": "OK",
+   "id": "APP-GALLERY",
+   "section": "8. The app's main screens and sheets",
+   "target": "a tile / Connect",
+   "today": "as expected"
+  },
+  {
+   "context": "CardStylePage",
+   "expected": "the preview changes and the widgets reload",
+   "flag": "OK",
+   "id": "APP-CARDSTYLE",
+   "section": "8. The app's main screens and sheets",
+   "target": "chips, pickers, switch, swatches",
+   "today": "as expected"
+  },
+  {
+   "context": "AllLightsScreen",
+   "expected": "acts: explicit turn_on / turn_off to the stub HA",
+   "flag": "OK",
+   "id": "APP-LIGHTS",
+   "section": "8. The app's main screens and sheets",
+   "target": "All off, per-row switch and brightness, the Hidden section",
+   "today": "as expected"
+  },
+  {
+   "context": "HiddenLightsPage",
+   "expected": "local visibility only, never a service call",
+   "flag": "OK",
+   "id": "APP-HIDDEN",
+   "section": "8. The app's main screens and sheets",
+   "target": "per-light switch",
+   "today": "as expected"
+  },
+  {
+   "context": "ThermostatControlsScreen",
+   "expected": "act on the stub HA; Sign in again → SignInView, then back to the thermostat",
+   "flag": "OK",
+   "id": "APP-THERMO",
+   "section": "8. The app's main screens and sheets",
+   "target": "Lower / Raise, Mode / Fan picker, Resume, Refresh, Sign in again",
+   "today": "as expected"
+  },
+  {
+   "context": "ThermostatControlsScreen",
+   "expected": "the Thermostat widget page",
+   "flag": "MISMATCH (QA-102)",
+   "id": "APP-THERMO-SETTINGS",
+   "section": "8. The app's main screens and sheets",
+   "target": "Open Settings",
+   "today": "**dismisses to Home** (:345)"
+  },
+  {
+   "context": "CarReadingsScreen",
+   "expected": "each as its words; Open Tesla → the Tesla app or a failure alert",
+   "flag": "OK",
+   "id": "APP-CAR",
+   "section": "8. The app's main screens and sheets",
+   "target": "Refresh, Open Tesla, Refresh widget, Sign in again, Connect Home Assistant, Widget settings",
+   "today": "as expected"
+  },
+  {
+   "context": "Goodnight, Routines, Leave-by, Travel days, Safety alerts, Morning commute, ChargePoint alerts",
+   "expected": "each as its words",
+   "flag": "OK",
+   "id": "APP-EVERYDAY-*",
+   "section": "8. The app's main screens and sheets",
+   "target": "switches (with permission asks), pickers, confirms",
+   "today": "as expected"
+  },
+  {
+   "context": "DevicePicksSheet",
+   "expected": "as its words; the sheet can't be swiped away",
+   "flag": "OK",
+   "id": "APP-PICKS",
+   "section": "8. The app's main screens and sheets",
+   "target": "toggles, Use these / Done / Skip / Try again",
+   "today": "as expected"
+  },
+  {
+   "context": "HouseConfirmSheet",
+   "expected": "Confirm actually sends the listed actions (F-105 Q18)",
+   "flag": "MISMATCH (QA-100, latent: DEBUG-only presenter today)",
+   "id": "APP-HOUSECONFIRM",
+   "section": "8. The app's main screens and sheets",
+   "target": "Confirm",
+   "today": "dismiss only"
+  },
+  {
+   "context": "AddressSheet, Rename, the ChargePoint name field, the brain sign-in sheet",
+   "expected": "asks \"Discard changes?\" (F-104)",
+   "flag": "MISMATCH (QA-103)",
+   "id": "APP-TEXT-DISCARD",
+   "section": "8. The app's main screens and sheets",
+   "target": "Cancel / swipe down with the text changed",
+   "today": "dismisses with no prompt"
+  },
+  {
+   "context": "WidgetPage",
+   "expected": "the label matches the effect: it's a how-to, so label it as help (mirror of Android QA-93)",
+   "flag": "MISMATCH (QA-103)",
+   "id": "APP-WIDGET-REMOVE",
+   "section": "8. The app's main screens and sheets",
+   "target": "\"Remove from home screen\"",
+   "today": "opens a how-to sheet"
+  },
+  {
+   "context": "GoodnightPage · no Alarm widget",
+   "expected": "the label matches the effect",
+   "flag": "MISMATCH (QA-103)",
+   "id": "APP-GOODNIGHT-ADDALARM",
+   "section": "8. The app's main screens and sheets",
+   "target": "\"Add Alarm\"",
+   "today": "opens the HA page"
+  },
+  {
+   "context": "CpExcludedChargersPage with unsaved switches",
+   "expected": "asks \"Discard changes?\"",
+   "flag": "MISMATCH (QA-103)",
+   "id": "APP-CPEXCLUDED-BACK",
+   "section": "8. The app's main screens and sheets",
+   "target": "Back",
+   "today": "drops them silently"
+  },
+  {
+   "context": "every app button",
+   "expected": "its label matches its effect (Android ruling, F-104)",
+   "flag": "—",
+   "id": "APP-LABELS",
+   "section": "8. The app's main screens and sheets",
+   "target": "each",
+   "today": "covered row by row above"
+  },
+  {
+   "context": "a Hearth Brain ChargePoint alert",
+   "expected": "opens app at the ChargePoint page (the relevant card, F-104)",
+   "flag": "OK",
+   "id": "N-CP-BRAIN",
+   "section": "8. The app's main screens and sheets",
+   "target": "body tap",
+   "today": "CpPushCenter.swift:481 → CpPageRequest"
+  },
+  {
+   "context": "a phone-made ChargePoint notification (phone mode)",
+   "expected": "opens app at the ChargePoint page",
+   "flag": "MISMATCH (QA-106)",
+   "id": "N-CP-LOCAL",
+   "section": "8. The app's main screens and sheets",
+   "target": "body tap",
+   "today": "no content target (`opensChargePoint` requires pushed) → last screen"
+  },
+  {
+   "context": "a safety alert (lock, garage)",
+   "expected": "opens Hearth. iOS has no \"Open Hearth\" action, so Android QA-92's mislabel doesn't exist here.",
+   "flag": "OK",
+   "id": "N-SAFETY",
+   "section": "8. The app's main screens and sheets",
+   "target": "body tap",
+   "today": "Hearth opens"
+  }
+ ]
+}
