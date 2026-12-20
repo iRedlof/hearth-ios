@@ -30,7 +30,7 @@ while [ $# -gt 0 ]; do
 done
 # Review item 3: a gating (recorded) run takes no debug or tracing modes. --only, --no-build and every
 # override env (slots, list top, device, stub delay) change what or how it tests, so they refuse.
-overrides="$(env | grep -E '^(TAPMATRIX_SLOT_|TAPMATRIX_LOCK_LIST_TOP|TAPMATRIX_DEVICE|STUB_DELAY|TAPMATRIX_ONLY)' | cut -d= -f1 | tr '\n' ' ')"
+overrides="$(env | { grep -E '^(TAPMATRIX_SLOT_|TAPMATRIX_LOCK_LIST_TOP|TAPMATRIX_DEVICE|STUB_DELAY|TAPMATRIX_ONLY)' || true; } | cut -d= -f1 | tr '\n' ' ')"
 if [ "$record" = 1 ] && { [ -n "$only" ] || [ "$build" = 0 ] || [ -n "$overrides" ]; }; then
   echo "run.sh: a recorded run is a clean run: no --only, no --no-build, no overrides (${overrides:-none}); use --no-record to try"; exit 2
 fi
