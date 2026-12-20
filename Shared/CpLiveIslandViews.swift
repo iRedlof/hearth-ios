@@ -239,18 +239,8 @@ struct CpLiveExpandedBottom: View {
             if content.islandRunsClock(now: drawnFor ?? Date()), let deadline = content.deadline {
                 CpLiveTimeBar(deadline: deadline, drawnFor: drawnFor)
             }
-            // In line and charging, the card's tracker takes the lead line's place (the island has
-            // no room for both beside the card's keys within its 160 pt); VoiceOver still reads the
-            // lead. Else the lead; the step's "Tap again" caption takes its place (QA-61, QA-63).
-            if let tracker = Self.tracker(content) {
-                GeometryReader { proxy in
-                    CpCardTracker(state: tracker, fit: CpTrackerFit(width: proxy.size.width, scale: Self.trackerScale),
-                                  look: beaconLook(.default), accentARGB: BeaconTone.orange.fillARGB)
-                }
-                .frame(height: CpTrackerFit(width: 0, scale: Self.trackerScale).height)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(Self.lead(content, now: drawnFor ?? Date()))
-            } else if cpLiveIslandShowsLead(content) {
+            // The step's "Tap again" caption takes this line's place (QA-61, QA-63).
+            if cpLiveIslandShowsLead(content) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     // The lead (what the clock is for, the snooze note) keeps its width first; the aside
                     // beside it shrinks and truncates before the lead loses a word.
@@ -265,9 +255,18 @@ struct CpLiveExpandedBottom: View {
             // pending"), under the lead as on the Lock Screen; left out under a time bar and keys,
             // where the 160 pt island would clip the keys.
             if cpLiveIslandShowsDetail(content), let note = cpLiveDetailNote(content) {
-                CpLiveIslandPortNote(note: note, lines: cpLiveIslandNoteLines(content))
+                // Beside the tracker, one line (it shrinks first), so the approved layout fits.
+                CpLiveIslandPortNote(note: note, lines: Self.tracker(content) == nil ? cpLiveIslandNoteLines(content) : 1)
             }
-            // The card's keys and routes (F-101: one key rule), or a running command's word.
+            // In line and charging (F-101a, as approved): the card's tracker, no keys.
+            if let tracker = Self.tracker(content) {
+                GeometryReader { proxy in
+                    CpCardTracker(state: tracker, fit: CpTrackerFit(width: proxy.size.width, scale: Self.trackerScale),
+                                  look: beaconLook(.default), accentARGB: BeaconTone.orange.fillARGB)
+                }
+                .frame(height: CpTrackerFit(width: 0, scale: Self.trackerScale).height)
+            }
+            // Where the island shows keys, the card's keys and routes (F-101: one key rule).
             CpLiveIslandCardKeys(content: content, now: drawnFor ?? Date())
         }
         .frame(maxWidth: .infinity)
@@ -277,11 +276,9 @@ struct CpLiveExpandedBottom: View {
 
     static let trackerScale: CGFloat = 0.62
 
-    /// The island's tracker, in the lead line's place: in line, or charging with no detail line.
-    /// Beside the card's keys (Stop) the island holds the tracker or the speed line, not both,
-    /// within its 160 pt: the speed line stays (it says what the charge is doing); none else.
+    /// The island's tracker (F-101a, as approved): in line and charging, where it shows no keys.
     static func tracker(_ content: CpLiveContent) -> CpTrackerState? {
-        guard content.phase == .inLine || (content.phase == .charging && !cpLiveIslandShowsDetail(content)) else { return nil }
+        guard content.phase == .inLine || content.phase == .charging, !cpLiveIslandDrawsKeys(content) else { return nil }
         return cpTracker(phase: content.phase, hold: content.hold, line: content.line,
                          signInLapsed: content.signInLapsed == true, elapsed: false, overdue: false)
     }
@@ -354,14 +351,27 @@ struct CpLiveIslandCardKeys: View {
     let now: Date
 
     var body: some View {
-        let island = cpLiveIslandKeys(content, now: now)
-        if let working = island.working {
-            CpLiveIslandKey(title: working, main: false)
-        } else if !island.keys.isEmpty {
-            let main = island.keys.firstIndex { $0.style != .plain }
-            HStack(spacing: PanelMetrics.keySpacing) {
-                ForEach(Array(island.keys.enumerated()), id: \.offset) { index, key in
-                    CpCardKeyButton(action: key.action) { CpLiveIslandKey(title: key.title, main: index == main) }
+        if cpLiveIslandDrawsKeys(content) {
+            let island = cpLiveIslandKeys(content, now: now)
+            if let working = island.working {
+                CpLiveIslandKey(title: working, main: false)
+            } else if !island.keys.isEmpty {
+                let main = island.keys.firstIndex { $0.style != .plain }
+                VStack(alignment: .leading, spacing: 2) {
+                    // An early tap: "Tap again" over the keys, in ChargePoint's orange (QA-61).
+                    if let caption = cpLiveIslandCaption(content) {
+                        Text(caption).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
+                            .foregroundStyle(CpLiveIsland.orange)
+                    }
+                    HStack(spacing: PanelMetrics.keySpacing) {
+                        // A failed or unanswered step: its words keep their width beside its keys (QA-63).
+                        if let failure = cpLiveIslandFailure(content) {
+                            CpLiveIslandKey(title: failure, main: false).fixedSize(horizontal: true, vertical: false)
+                        }
+                        ForEach(Array(island.keys.enumerated()), id: \.offset) { index, key in
+                            CpCardKeyButton(action: key.action) { CpLiveIslandKey(title: key.title, main: index == main) }
+                        }
+                    }
                 }
             }
         }

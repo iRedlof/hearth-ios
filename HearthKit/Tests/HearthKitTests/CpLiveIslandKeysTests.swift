@@ -42,6 +42,39 @@ struct CpLiveIslandKeysTests {
         #expect(island.working == card.working?.title, "\(name)")
     }
 
+    @Test("F-101a: the island draws keys only in the timed and ask stages, as approved")
+    func whereKeysShow() throws {
+        func draws(_ s: CpState) throws -> Bool { cpLiveIslandDrawsKeys(try #require(Self.content(s))) }
+        #expect(try !draws(S.state("WAITING")), "in line: the tracker and the lead, no Leave")
+        #expect(try !draws(S.state("CHARGING", charging: S.session)), "charging: the tracker and its facts, no Stop")
+        #expect(try draws(S.state("ACCEPT_PENDING")))
+        #expect(try draws(S.state("PENDING_PLUG_IN")))
+        #expect(try draws(S.state("OVER_STAYED", until: -60)))
+        let offer = try #require(Self.content(S.state("ACCEPT_PENDING")))
+        let asked = cpLiveStepContent(shown: offer, stored: nil, step: CpLiveStep(kind: "snooze", token: "t"),
+                                      origin: "origin-x", until: Self.now.addingTimeInterval(20))
+        #expect(asked.pendingStep != nil && cpLiveIslandDrawsKeys(asked), "an ask shows its keys")
+    }
+
+    @Test("The ask's Tap again and a failed step's reason, on the island")
+    func stepCaptions() throws {
+        let shown = try #require(Self.content(S.state("ACCEPT_PENDING")))
+        let asked = cpLiveStepContent(shown: shown, stored: nil, step: CpLiveStep(kind: "accept", token: "t"),
+                                      origin: "origin-x", until: Self.now.addingTimeInterval(20))
+        let early = try #require(cpLiveEarlyTapContent(shown: asked, token: "t"))
+        #expect(cpLiveIslandCaption(early) == cpConfirmTapAgainTitle)
+        #expect(cpLiveIslandKeys(early, now: Self.now).keys == CpCardModel.live(early, account: nil, now: Self.now).keys)
+        let working = try #require(cpLiveWorkingContent(shown: shown, stored: nil, answer: "perform:accept", origin: "origin-x",
+                                                        token: "t", until: Self.now.addingTimeInterval(20)))
+        let failed = try #require(cpLiveFailedContent(shown: working, answer: "perform:accept", token: "t",
+                                                      until: Self.now.addingTimeInterval(20)))
+        #expect(cpLiveIslandFailure(failed) == cpLiveFailedButtons(failed)?.title)
+        #expect(cpLiveIslandKeys(failed, now: Self.now).keys == CpCardModel.live(failed, account: nil, now: Self.now).keys)
+        var unanswered = working
+        unanswered.pendingStep = cpLiveNoAnswerStep(try #require(working.pendingStep))
+        #expect(cpLiveIslandFailure(unanswered) == cpLiveNoAnswerTitle)
+    }
+
     @Test("The rules the island used to miss")
     func theRulesItMissed() throws {
         func titles(_ s: CpState, _ failed: Bool = false) throws -> [String] {

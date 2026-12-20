@@ -54,12 +54,25 @@ public func cpLiveIslandShowsDetail(_ content: CpLiveContent) -> Bool {
     cpLiveDetailNote(content) != nil && !(content.isTimed && cpLiveIslandHasKeys(content))
 }
 
-/// Whether the island draws a key row: the card's keys (F-101: the island's keys are the card's),
-/// or a running command's word.
+/// Whether the island draws a key row at all (F-101a, as approved): in the timed stages and while
+/// a key's step is open; never in line or charging, where the tracker and the facts show.
+public func cpLiveIslandDrawsKeys(_ content: CpLiveContent) -> Bool {
+    content.pendingStep != nil || (content.phase != .inLine && content.phase != .charging)
+}
+
+/// Whether the island draws a key row: where it shows keys (`cpLiveIslandDrawsKeys`), the card's
+/// keys (F-101: which keys and routes are the card's), or a running command's word.
 public func cpLiveIslandHasKeys(_ content: CpLiveContent, now: Date = Date()) -> Bool {
+    guard cpLiveIslandDrawsKeys(content) else { return false }
     let island = cpLiveIslandKeys(content, now: now)
     return island.working != nil || !island.keys.isEmpty
 }
+
+/// The line over the island's keys: an early tap's "Tap again" (QA-61).
+public func cpLiveIslandCaption(_ content: CpLiveContent) -> String? { cpLiveStepCaption(content) }
+
+/// A failed or unanswered step's words beside its keys ("Couldn't accept", "No answer").
+public func cpLiveIslandFailure(_ content: CpLiveContent) -> String? { cpLiveFailedButtons(content)?.title }
 
 /// The expanded island's detail line: two lines only with no keys (a charging card's "Charging
 /// numbers unavailable from ChargePoint · move by …"); beside keys one, as an offer, hold or done
