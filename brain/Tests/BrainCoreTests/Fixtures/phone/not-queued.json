@@ -15,9 +15,11 @@
     ],
     "goToLabel" : "Go to level",
     "goToLabelIsStatus" : false,
+    "heroKind" : "count",
     "keys" : [
 
     ],
+    "primaryAction" : "join",
     "railNotes" : [
 
     ],

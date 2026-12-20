@@ -21,10 +21,12 @@ public enum CpLiveAction: Equatable, Sendable {
 /// person's to tap.
 public func cpLiveShouldStart(_ state: CpState) -> Bool {
     guard case .inLine = state.waitlist else { return false }
-    return cpLiveContent(state) != nil
+    // A lapsed sign-in keeps a showing activity (F-98a), but never starts one on old numbers.
+    return cpLiveContent(state).map { $0.signInLapsed != true } ?? false
 }
 
-/// End the activity: left the line, charged and gone, or signed out.
+/// End the activity: left the line, charged and gone, or signed out (but a live session stays,
+/// marked `signInLapsed`, F-98a).
 public func cpLiveShouldEnd(_ state: CpState) -> Bool { cpLiveContent(state) == nil }
 
 /// The activity's next step.

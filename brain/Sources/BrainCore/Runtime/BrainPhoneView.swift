@@ -202,8 +202,13 @@ public struct BrainPhoneView: Sendable, Equatable {
 
     /// The Live Activity content of this view, without the keys' origin or a time (what `LiveRevision` orders).
     var liveContent: CpLiveContent? {
-        cpLiveContent(state, checkedAt: observedAt, offerExcluded: offerExcluded, portNote: display.portNote)
+        cpLiveContent(state, checkedAt: observedAt, offerExcluded: offerExcluded, portNote: display.portNote,
+                      sessionKw: sessionKw)
     }
+
+    /// The session's power the brain read itself (0.3.9, `chargingPower`): the Live Activity's
+    /// `sessionKw` when ChargePoint's own reading has none (QA-73).
+    var sessionKw: Double? { chargingPower?.kw }
 
     /// This view when its offer is at one of `excluded` and Auto is on (`autoOn`): Auto lets it
     /// lapse, so the card invites no Accept and says "Excluded charger · letting it lapse"; the
@@ -254,6 +259,7 @@ public struct BrainPhoneView: Sendable, Equatable {
         copy.display.actionLabel = cpExcludedChargersActionLabel
         copy.display.statusLine = cpZeroIncludedLine
         copy.display.keys.removeAll { $0.command == "join" }
+        copy.display.setPrimaryAction(.excludedChargers) // QA-73: the one action, by kind
         if copy.display.autoControl == .join { copy.display.autoControl = .disabled }
         return copy
     }

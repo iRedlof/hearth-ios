@@ -26,7 +26,8 @@ extension AccountRuntime {
                 continue // no reading yet: nothing proves the token is the old activity's
             }
             let live = cpLiveContent(view.state, checkedAt: view.observedAt, updatedAt: view.updatedAt,
-                                     offerExcluded: view.offerExcluded, portNote: view.display.portNote)
+                                     offerExcluded: view.offerExcluded, portNote: view.display.portNote,
+                                     sessionKw: view.sessionKw)
                 .map { $0.phase != .done } ?? false
             let newerStart = device.activityStartedAt.map { $0 >= debt.at } ?? false
             if let record = runRecord, record.deviceId != debt.deviceId {

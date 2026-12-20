@@ -123,14 +123,105 @@ import Testing
         #expect(absent.done == nil, "absent stays absent (an older brain)")
     }
 
+    // MARK: - lineKind (F-98a)
+
+    @Test(arguments: [("PENDING", "pending"), ("BLOCKED", "blocked"), ("UNKNOWN", "unknown")])
+    func eachOtherLineSaysWhichItIs(_ status: String, _ kind: String) throws {
+        let content = try #require(cpLiveContent(status == "PENDING" ? Self.card("PENDING") : Self.state(status)))
+        #expect(content.phase == .inLine, "\(status)")
+        #expect(try Self.json(content)["lineKind"] as? String == kind)
+        #expect(content.line?.rawValue == kind)
+    }
+
+    @Test func plainWaitingHasNoLineKind() throws {
+        let content = try #require(cpLiveContent(Self.state("WAITING")))
+        #expect(content.phase == .inLine)
+        #expect(try Self.json(content)["lineKind"] == nil, "absent, not null")
+        #expect(content.line == nil)
+    }
+
+    @Test(arguments: ["ACCEPT_PENDING", "PENDING_PLUG_IN", "PASS", "PENDING_PLUG_OUT", "CHARGING_FAULT"])
+    func noOtherPhaseHasALineKind(_ status: String) throws {
+        #expect(try Self.json(cpLiveContent(Self.state(status)))["lineKind"] == nil, "\(status)")
+    }
+
+    /// One table, read by both the kind and nothing else that could drift: every in-line status
+    /// but WAITING is in it, and every status in it is in line.
+    @Test func everyLineKindComesFromTheOneTable() throws {
+        #expect(Set(cpLiveLineStatuses.keys) == ["PENDING", "BLOCKED", "UNKNOWN"])
+        for (status, kind) in cpLiveLineStatuses {
+            #expect(cpLivePhase(status: status, charging: false) == .inLine, "\(status)")
+            #expect(CpLiveLineKind.of(status: status) == kind)
+        }
+        #expect(CpLiveLineKind.of(status: "WAITING") == nil)
+    }
+
+    @Test func anUnknownLineKindReadsAsPlainInLine() throws {
+        var object = try Self.json(cpLiveContent(Self.state("BLOCKED")))
+        object["lineKind"] = "somethingNew"
+        let decoded = try JSONDecoder().decode(CpLiveContent.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(decoded.phase == .inLine && decoded.line == nil, "plain in line")
+    }
+
+    // MARK: - signInLapsed (F-98a)
+
+    /// Charging when the sign-in lapses: the content is still built (Charging, with the warning),
+    /// from the last reading, its "Checked" time the last good read's. Signed in again: absent.
+    @Test func chargingWithTheSignInLapsedStillShowsTheSession() throws {
+        let checked = Self.now.addingTimeInterval(-600)
+        let lapsed = try #require(cpLiveContent(Self.state(nil, charging: Self.session, signedOut: true),
+                                                checkedAt: checked, updatedAt: Self.now))
+        #expect(lapsed.phase == .charging)
+        #expect(lapsed.signInLapsed == true)
+        #expect(lapsed.kwh == 3.2 && lapsed.sessionKw == 6.6, "the last known numbers")
+        #expect(lapsed.checkedAt == checked, "stamped with the last good read, never as fresh")
+        #expect(try Self.json(lapsed)["signInLapsed"] as? Bool == true)
+        let restored = try #require(cpLiveContent(Self.state(nil, charging: Self.session), checkedAt: Self.now))
+        #expect(restored.signInLapsed == nil)
+        #expect(try Self.json(restored)["signInLapsed"] == nil, "absent once signed in again")
+        #expect(!restored.showsSame(as: lapsed), "each transition is a change (one update each way)")
+        // The same lapsed state again draws the same: no update for it.
+        let again = try #require(cpLiveContent(Self.state(nil, charging: Self.session, signedOut: true),
+                                               checkedAt: checked, updatedAt: Self.now))
+        #expect(again.showsSame(as: lapsed))
+    }
+
+    /// Only charging survives a lapsed sign-in: every other phase still shows nothing (as before).
+    @Test(arguments: ["WAITING", "ACCEPT_PENDING", "PENDING_PLUG_IN", "PENDING_PLUG_OUT"])
+    func noOtherPhaseIsShownSignedOut(_ status: String) throws {
+        #expect(cpLiveContent(Self.state(status, signedOut: true)) == nil, "\(status)")
+    }
+
+    /// The decision follows: charging → lapsed is one update (not an end), lapsed again is none,
+    /// and signed in again is one update.
+    @Test func theActivityIsUpdatedOnceEachWayNotEnded() throws {
+        let checked = Self.now.addingTimeInterval(-600)
+        let live = try #require(cpLiveContent(Self.state(nil, charging: Self.session), checkedAt: checked))
+        let lapsedState = Self.state(nil, charging: Self.session, signedOut: true)
+        guard case .update(let lapsed, _) = cpLiveDecide(lapsedState, origin: "", current: live, canStart: true,
+                                                          offerAlert: false, checkedAt: checked) else {
+            Issue.record("a lapse updates the activity"); return
+        }
+        #expect(lapsed.signInLapsed == true)
+        #expect(cpLiveDecide(lapsedState, origin: "", current: lapsed, canStart: true, offerAlert: false,
+                             checkedAt: checked) == .none, "no further update while nothing changes")
+        guard case .update(let back, _) = cpLiveDecide(Self.state(nil, charging: Self.session), origin: "",
+                                                        current: lapsed, canStart: true, offerAlert: false,
+                                                        checkedAt: Self.now) else {
+            Issue.record("signed in again updates it"); return
+        }
+        #expect(back.signInLapsed == nil)
+    }
+
     // MARK: - Old phones, new brains (and the other way)
 
     /// A phone from before 0.3.40 decodes the new payload exactly as before (its ContentState, the
     /// 0.3.39 `CpLiveContent`, mirrored field for field, ignores the new keys); and a new phone
     /// decodes an older brain's payload, with the new fields nil.
-    @Test(arguments: ["WAITING", "OVER_STAYED", "CHARGING"])
+    @Test(arguments: ["WAITING", "BLOCKED", "OVER_STAYED", "CHARGING", "CHARGING-lapsed"])
     func oldPhonesDecodeTheNewContentUnchanged(_ status: String) throws {
-        let state = status == "CHARGING" ? Self.state(nil, charging: Self.session) : Self.state(status)
+        let state = status == "CHARGING" ? Self.state(nil, charging: Self.session)
+            : status == "CHARGING-lapsed" ? Self.state(nil, charging: Self.session, signedOut: true) : Self.state(status)
         let content = try #require(cpLiveContent(state, origin: "o", checkedAt: Self.now, updatedAt: Self.now))
         let data = try JSONEncoder().encode(content)
         let old = try JSONDecoder().decode(LiveContentBefore040.self, from: data)
@@ -138,7 +229,7 @@ import Testing
         #expect(old.chargers == content.chargers && old.kwh == content.kwh && old.deadline == content.deadline)
         #expect(old.site == content.site && old.origin == content.origin && old.updatedAt == content.updatedAt)
         var bare = try Self.json(content)
-        for key in ["floors", "sessionKw", "sessionMinutes", "doneKind"] { bare[key] = nil }
+        for key in ["floors", "sessionKw", "sessionMinutes", "doneKind", "lineKind", "signInLapsed"] { bare[key] = nil }
         let again = try JSONDecoder().decode(CpLiveContent.self, from: JSONSerialization.data(withJSONObject: bare))
         #expect(again.phase == content.phase && again.word == content.word)
         #expect(again.floors == nil && again.sessionKw == nil && again.sessionMinutes == nil && again.doneKind == nil)
@@ -155,6 +246,7 @@ import Testing
                                                  portNote: CpPortNote(String(repeating: "x", count: 60), slowed: true)))
         content.sessionKw = 19.2; content.sessionMinutes = 9999; content.doneKind = CpLiveDoneKind.overdue.rawValue
         content.holdKind = CpLiveHoldKind.notCharging.rawValue; content.offerExcluded = true
+        content.lineKind = CpLiveLineKind.unknown.rawValue; content.signInLapsed = true
         content.pendingStep = CpLiveStep(kind: "snooze", token: String(repeating: "t", count: 64))
         content.stepUntil = Self.now; content.stepRevision = 99
         content.level = "Level P6 North"; content.charger = "SEA41 - 129 P6"; content.kwh = 99.99

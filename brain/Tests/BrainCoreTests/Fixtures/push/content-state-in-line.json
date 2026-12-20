@@ -1,0 +1,14 @@
+{
+  "autoOn": true,
+  "chargers": 43,
+  "floors": [
+    { "free": 3, "level": "P2", "total": 12 },
+    { "free": 0, "level": "P3", "total": 14 }
+  ],
+  "lineKind": "blocked",
+  "origin": "",
+  "phase": "in_line",
+  "place": 3,
+  "site": "Building 3",
+  "word": "In line"
+}

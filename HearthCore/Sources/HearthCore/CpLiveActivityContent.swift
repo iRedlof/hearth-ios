@@ -52,6 +52,27 @@ public let cpLiveDoneStatuses: [String: CpLiveDoneKind] = [
     "OVER_STAYED": .overdue,
 ]
 
+/// Which line an `.inLine` activity shows when it is not plain WAITING (QA-73, F-98a): the same
+/// status that picks the card's words ("Pending", "Blocked").
+public enum CpLiveLineKind: String, Codable, Sendable, CaseIterable {
+    /// PENDING: the waitlist has not opened yet.
+    case pending
+    /// BLOCKED: ChargePoint says the account can't queue now.
+    case blocked
+    /// UNKNOWN: a queue phase this build does not know.
+    case unknown
+
+    /// The kind for a waitlist `status` (nil for plain WAITING and every state not in line).
+    public static func of(status: String) -> CpLiveLineKind? { cpLiveLineStatuses[status] }
+}
+
+/// The ONE table of the in-line statuses that are not plain WAITING, and which line each is.
+public let cpLiveLineStatuses: [String: CpLiveLineKind] = [
+    "PENDING": .pending,
+    "BLOCKED": .blocked,
+    "UNKNOWN": .unknown,
+]
+
 /// One key on the activity. The command is the existing ChargePoint command name.
 public struct CpLiveKey: Sendable, Equatable, Hashable {
     public let command: String
@@ -126,9 +147,19 @@ public struct CpLiveContent: Codable, Sendable, Hashable {
     /// "complete" | "overdue". Absent (not null) in every other phase, and in content sent before
     /// this field. Kept a string, as `holdKind`; read it through `done`.
     public var doneKind: String?
+    /// Which line an `.inLine` activity shows (QA-73, F-98a, brain 0.3.40): `CpLiveLineKind`'s raw
+    /// value, "pending" | "blocked" | "unknown". Absent (not null) for plain WAITING, in every other
+    /// phase, and in content sent before this field. Read it through `line`.
+    public var lineKind: String?
+    /// The sign-in lapsed while charging (QA-73, F-98a, brain 0.3.40): the activity still shows the
+    /// session, from the last reading (its "Checked" time is that read's), with a warning. Present
+    /// (true) only then; absent once signed in again, in every other case, and before this field.
+    public var signInLapsed: Bool?
 
     /// `holdKind` as this build knows it; nil when absent or not a kind it knows.
     public var hold: CpLiveHoldKind? { holdKind.flatMap(CpLiveHoldKind.init(rawValue:)) }
+    /// `lineKind` as this build reads it: nil for plain in line, absent or a value it does not know.
+    public var line: CpLiveLineKind? { lineKind.flatMap(CpLiveLineKind.init(rawValue:)) }
     /// `doneKind` as this build reads it: nil when absent (a brain before 0.3.40, or not done); a
     /// value it does not know (a later brain) reads as `.complete`, the plain done state.
     public var done: CpLiveDoneKind? { doneKind.map { CpLiveDoneKind(rawValue: $0) ?? .complete } }
@@ -363,14 +394,17 @@ public extension CpLiveContent {
 // MARK: - From the ChargePoint state
 
 /// The activity's content for a core state, or nil when there is nothing to show (not in line,
-/// not charging, signed out, no site). `sessionKw`: the session's power the caller read itself
+/// not charging, no site; signed out, anything but a live session, which is shown from its last
+/// reading with `signInLapsed`, F-98a). `sessionKw`: the session's power the caller read itself
 /// (Hearth Brain's session read), used when ChargePoint's reading has none. `origin` is the encoded rendered origin; it is dropped
 /// when it would take the payload past its budget, which leaves the keys inert. `checkedAt` is
 /// the stored reading's time (`CpStoreSnapshot.reading?.observedAt`).
 public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date? = nil,
                           updatedAt: Date? = nil, offerExcluded: Bool = false,
                           portNote: CpPortNote? = nil, sessionKw: Double? = nil) -> CpLiveContent? {
-    guard !state.signedOut, !state.account.needsReauth, let location = state.location else { return nil }
+    guard let location = state.location else { return nil }
+    // Signed out, only a live session is still shown (F-98a), from the last reading, marked.
+    let lapsed = state.signedOut || state.account.needsReauth
     let status: String
     let place: Int?
     let offer: CpOffer?
@@ -381,6 +415,7 @@ public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date
         status = "CHARGING"; place = nil; offer = nil
     }
     let phase = cpLivePhase(status: status, charging: state.charging != nil)
+    if lapsed, phase != .charging { return nil }
     var stations: Int?
     if case let .inLine(_, _, count, _, _) = state.waitlist, count > 0 { stations = count }
     let chargerName = state.charging?.charger ?? offer?.charger
@@ -412,6 +447,8 @@ public func cpLiveContent(_ state: CpState, origin: String = "", checkedAt: Date
         content.sessionMinutes = state.charging?.minutes
     }
     if phase == .done { content.doneKind = CpLiveDoneKind.of(status: status)?.rawValue }
+    if phase == .inLine { content.lineKind = CpLiveLineKind.of(status: status)?.rawValue }
+    if lapsed { content.signInLapsed = true }
     if content.encodedSize > CpLiveContent.payloadBudgetBytes { content.origin = "" }
     return content
 }

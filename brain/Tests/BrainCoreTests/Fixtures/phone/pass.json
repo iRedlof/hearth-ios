@@ -25,6 +25,7 @@
     ],
     "goToLabel" : "Go to level",
     "goToLabelIsStatus" : false,
+    "heroKind" : "words",
     "keys" : [
       {
         "command" : "unsnooze",
