@@ -516,6 +516,11 @@ final class TapMatrixTests: XCTestCase {{
         try TapMatrix(config: config).run(method: method)
     }}
 
+    /// The locator rule (review): a locator that matches more than one element is an error.
+    func testResolverRefusesAmbiguity() {{
+        XCTAssertNil(TapMatrix.resolverSelfTest())
+    }}
+
 {funcs}
 }}
 """

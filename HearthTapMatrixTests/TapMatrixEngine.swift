@@ -48,6 +48,9 @@ final class TapMatrix {
 
     func run(method: String) {
         Self.placedThisMethod = false
+        if let fault = Self.resolverSelfTest() {
+            record(gid: method, row: "*", target: "resolver self-test", pass: false, detail: fault); return
+        }
         let mine = groups.filter { $0["method"] as? String == method }
         XCTAssertFalse(mine.isEmpty, "cases.json has no group for \(method)")
         for group in mine { runGroup(group) }
@@ -161,8 +164,10 @@ final class TapMatrix {
         let f = frame()
         let before = bodyHash(f)
         let seq = stubSeq()
+        lastAmbiguity = nil
         guard perform(target, frame: f) else {
-            return record(gid: gid, row: row, target: describe(target), pass: false, detail: "target not found on the card")
+            return record(gid: gid, row: row, target: describe(target), pass: false,
+                          detail: lastAmbiguity ?? "target not found on the card")
         }
         judge(gid: gid, row: row, target: describe(target), expect: expect, seq: seq, before: before, frame: frame)
         restore(frame: frame, base: base, reseed: reseed)
@@ -192,8 +197,19 @@ final class TapMatrix {
                 } else if let url = step["url"] as? String, let u = URL(string: url) {
                     XCUIDevice.shared.system.open(u); Thread.sleep(forTimeInterval: 3)
                 } else if let label = step["appTap"] as? String {
-                    let el = hearth.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
-                    guard el.waitForExistence(timeout: 6) else { return false }
+                    // The topmost layer first: a presented sheet's own controls, else the page's. More
+                    // than one hittable match in that layer is ambiguous, never "the first".
+                    let sheet = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'screen.' AND NOT (identifier == 'screen.home')")).firstMatch
+                    let scope: XCUIElement = sheet.exists ? sheet : hearth
+                    let query = scope.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label))
+                    guard query.firstMatch.waitForExistence(timeout: 6) else { return false }
+                    var hittable: [XCUIElement] = []
+                    for i in 0..<min(query.count, 12) {
+                        let el = query.element(boundBy: i)
+                        if el.exists, el.isHittable { hittable.append(el) }
+                    }
+                    if hittable.count > 1 { lastAmbiguity = "AMBIGUOUS: \(hittable.count) hittable '\(label)' in the top layer"; return false }
+                    guard let el = hittable.first else { return false }
                     el.tap()
                 } else if let id = step["appTapId"] as? String {
                     let el = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier CONTAINS[c] %@ OR label CONTAINS[c] %@", id, id)).firstMatch
@@ -226,6 +242,12 @@ final class TapMatrix {
             let key = "\(item.isButton ? "b" : "t"):\(item.label)"
             if done.contains(key) { continue }
             done.insert(key)
+            let twins = items.filter { $0.label == item.label && $0.isButton == item.isButton }.count
+            if twins > 1 {
+                record(gid: gid, row: "AMBIGUOUS", target: item.label, pass: false,
+                       detail: "AMBIGUOUS: \(twins) \(item.isButton ? "buttons" : "texts") '\(item.label)' in one card: no single target to judge")
+                continue
+            }
             let zone = item.frame.midX < railEdge ? "rail" : "body"
             guard let rule = rules.first(where: { matches($0, item: item, zone: zone) }) else {
                 record(gid: gid, row: item.isButton ? "UNMAPPED-BUTTON" : "UNMAPPED-TEXT", target: item.label, pass: false,
@@ -234,11 +256,11 @@ final class TapMatrix {
             }
             let row = rule["row"] as? String ?? "?"
             ensureBase(frame: frame, base: base, reseed: reseed)
-            guard let el = element(item.label, button: item.isButton) else {
-                record(gid: gid, row: row, target: item.label, pass: false, detail: "not drawn after the reset"); continue
+            guard case .one(let f) = Self.resolve(item.label, button: item.isButton, in: labels(in: frame())) else {
+                record(gid: gid, row: row, target: item.label, pass: false, detail: "not drawn (once) after the reset"); continue
             }
             let before = bodyHash(frame()), seq = stubSeq()
-            el.tap()
+            tap(CGPoint(x: f.midX, y: f.midY))
             judge(gid: gid, row: row, target: (item.isButton ? "button " : "text ") + item.label,
                   expect: rule["expect"] as? [String: Any] ?? [:], seq: seq, before: before, frame: frame)
             restore(frame: frame, base: base, reseed: reseed)
@@ -308,9 +330,14 @@ final class TapMatrix {
         case "step":
             // Every word the step draws (its caption and answers), not one of a generic list.
             let all = expect["all"] as? [String] ?? []
-            let words = all.isEmpty ? (expect["changedOnly"] as? Bool == true) : drawnAll(all)
+            // In the card's own scope (a "Not yet" on another widget is not this step's).
+            let scoped = labels(in: frame()).map(\.label)
+            let words = all.isEmpty ? (expect["changedOnly"] as? Bool == true)
+                : (scoped.isEmpty ? drawnAll(all) : all.allSatisfy { w in scoped.contains(w) })
             pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && (changed || before.isEmpty) && words
-        case "closes": pass = front == "springboard" && sent.isEmpty && !drawn(["Not yet", "Cancel"])
+        case "closes":
+            let scoped = labels(in: frame()).map(\.label)
+            pass = front == "springboard" && sent.isEmpty && !scoped.contains("Not yet") && !scoped.contains("Cancel")
         case "early": pass = front == "springboard" && sent.isEmpty && drawn(["Tap again"], contains: true)
         case "sends": pass = front == "springboard" && log.matches(expect)
         case "opensApp", "exception":
@@ -346,13 +373,13 @@ final class TapMatrix {
 
     private func ensureBase(frame: () -> CGRect, base: String, reseed: () -> Void) {
         if base.isEmpty {   // no pixel base (the island): close any open step by its own cancel
-            for word in ["Not yet", "Cancel"] { if let b = element(word, button: true) { b.tap(); Thread.sleep(forTimeInterval: 1.5) } }
+            for word in ["Not yet", "Cancel"] { if let b = button(word, in: frame()) { b.tap(); Thread.sleep(forTimeInterval: 1.5) } }
             return
         }
         if bodyHash(frame()) == base { return }
         // A step left open: its own cancel (not a judged tap), then the stage again if needed.
         for word in ["Not yet", "Cancel"] {
-            if let b = element(word, button: true) { b.tap(); Thread.sleep(forTimeInterval: 2.5) }
+            if let b = button(word, in: frame()) { b.tap(); Thread.sleep(forTimeInterval: 2.5) }
         }
         let deadline = Date().addingTimeInterval(12)
         while Date() < deadline {
@@ -805,6 +832,32 @@ final class TapMatrix {
         }
     }
 
+    /// How a locator resolved: exactly one element, none, or several (review: a locator that matches
+    /// more than one element is an ERROR, never "the first match").
+    enum Resolution: Equatable { case one(CGRect), none, ambiguous(Int) }
+
+    /// Resolves `label` among `items` (one scope: one card, one island): exactly one element of that
+    /// kind, else none or ambiguous. Pure, so it is tested (`resolverSelfTest`).
+    static func resolve(_ label: String, button: Bool, in items: [Item]) -> Resolution {
+        let hits = items.filter { $0.label == label && $0.isButton == button }
+        switch hits.count {
+        case 0: return .none
+        case 1: return .one(hits[0].frame)
+        default: return .ambiguous(hits.count)
+        }
+    }
+
+    /// The resolver's own test: run at the start of every method (a harness fault if it fails).
+    static func resolverSelfTest() -> String? {
+        let a = Item(label: "Leave", isButton: true, frame: CGRect(x: 0, y: 0, width: 10, height: 10))
+        let b = Item(label: "Leave", isButton: true, frame: CGRect(x: 20, y: 0, width: 10, height: 10))
+        let t = Item(label: "Leave", isButton: false, frame: CGRect(x: 40, y: 0, width: 10, height: 10))
+        guard resolve("Leave", button: true, in: [a, b]) == .ambiguous(2) else { return "two matches did not refuse" }
+        guard resolve("Leave", button: true, in: [a, t]) == .one(a.frame) else { return "a button and a text with one label are not one button" }
+        guard resolve("Stop", button: true, in: [a]) == .none else { return "a missing label resolved" }
+        return nil
+    }
+
     /// A drawn control or text. Tapped through XCUIElement (XCTest computes the real hit point: a
     /// widget's hosted content reports its frames in its own space), else at its frame's centre.
     @MainActor struct Target {
@@ -820,9 +873,15 @@ final class TapMatrix {
         return el.exists ? el : nil
     }
 
+    /// The last locator that matched several elements (recorded by the case that used it).
+    private var lastAmbiguity: String?
+
     private func button(_ label: String, in frame: CGRect) -> Target? {
-        labels(in: frame).first { $0.isButton && $0.label == label }
-            .map { Target(engine: self, frame: $0.frame, element: element(label, button: true)) }
+        switch Self.resolve(label, button: true, in: labels(in: frame)) {
+        case .one(let f): return Target(engine: self, frame: f)
+        case .ambiguous(let n): lastAmbiguity = "AMBIGUOUS: \(n) buttons '\(label)' in one card"; return nil
+        case .none: return nil
+        }
     }
 
     private func waitButton(_ label: String, in frame: CGRect, timeout: TimeInterval) -> Target? {
@@ -835,8 +894,9 @@ final class TapMatrix {
     }
 
     private func text(matching pattern: String, in frame: CGRect) -> Target? {
-        labels(in: frame).first { !$0.isButton && $0.label.range(of: pattern, options: .regularExpression) != nil }
-            .map { Target(engine: self, frame: $0.frame, element: element($0.label, button: false)) }
+        let hits = labels(in: frame).filter { !$0.isButton && $0.label.range(of: pattern, options: .regularExpression) != nil }
+        if hits.count > 1 { lastAmbiguity = "AMBIGUOUS: \(hits.count) texts match /\(pattern)/ in one card"; return nil }
+        return hits.first.map { Target(engine: self, frame: $0.frame) }
     }
 
     func frontmost() -> String {
