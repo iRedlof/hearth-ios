@@ -170,13 +170,13 @@ struct CpTrackerBadgeColours: Equatable {
     /// styles), its glyph in the run colour (amber for a question or a warning); a glyph too close
     /// to its fill takes the card's ink, else white.
     static func of(_ marker: CpTrackerMarker, look: BeaconLook, accentARGB: UInt32) -> CpTrackerBadgeColours {
-        let circle = marker == .overdue ? CpCardTracker.overdueARGB : accentARGB
+        let circle = marker == .overdue ? CpTrackerPalette.overdueARGB : accentARGB
         let white: UInt32 = 0xFFFFFFFF
         let fills = marker == .overdue ? [white, opaque(look.body.baseARGB), opaque(look.ink)]
                                        : [opaque(look.body.baseARGB), opaque(look.ink), white]
         let fill = fills.first { WcagContrast.ratio($0, circle) >= least } ?? fills.max { WcagContrast.ratio($0, circle) < WcagContrast.ratio($1, circle) }!
         let wanted: UInt32 = switch marker {
-        case .overdue: CpCardTracker.overdueARGB
+        case .overdue: CpTrackerPalette.overdueARGB
         case .attention, .warning: look.heat
         case .snoozed, .expired: accentARGB
         }
@@ -202,8 +202,6 @@ struct CpCardTracker: View {
     var monochrome = false
 
     private var ink: Color { Color(argb: look.ink) }
-    /// Overdue's red (`CpTrackerPalette`), for the badge's colours.
-    static let overdueARGB: UInt32 = CpTrackerPalette.overdueARGB
     /// A milestone ahead: the chip's faint fill.
     private var aheadFill: Color { Color(argb: look.chipFaint) }
     private var accent: Color { Color(argb: accentARGB) }

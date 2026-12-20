@@ -63,6 +63,8 @@ final class CpCardFitAuditTests: XCTestCase {
         // (BeaconTone.orange.fillARGB), as is its current node; at Done every node is; on overdue
         // the done nodes stay orange and the current Done node is the overdue red; every filled
         // node's glyph is white. Each value is the largest channel distance (0–255) from it.
+        // Every filled node read: charging 4, Done 5, overdue 5, on each of the two looks.
+        XCTAssertEqual(Self.value(report, "trackerSamples"), 28, report)
         XCTAssertEqual(Self.value(report, "trackerDoneSamples"), 6, report)
         for field in ["trackerDoneDelta", "trackerCurrentDelta", "trackerDoneRunDelta", "trackerOverdueDoneDelta",
                       "trackerOverdueCurrentDelta", "trackerGlyphDelta"] {

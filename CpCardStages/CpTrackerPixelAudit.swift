@@ -25,7 +25,8 @@ import HearthKit
     }
 
     /// The report's fields: the largest channel distance of every sampled colour from what the
-    /// palette says, per group, and how many done nodes were read.
+    /// palette says, per group, how many filled nodes were read in all (a node with no clear
+    /// spot to read is left out, so the count shows it), and how many of charging's done nodes.
     static func report() -> String {
         let orange = BeaconTone.orange.fillARGB, red = CpTrackerPalette.overdueARGB, white: UInt32 = 0xFFFFFFFF
         let charging = looks.flatMap { samples(CpTrackerState(current: .charging, marker: nil), look: $0) }
@@ -37,7 +38,7 @@ import HearthKit
             list.map { distance($0[keyPath: colour], wanted) }.max() ?? 255
         }
         let hex = chargingDone.map { String(format: "%06X", $0.fill & 0xFFFFFF) }.joined(separator: "/")
-        return "trackerDoneSamples=\(chargingDone.count) trackerDoneFill=\(hex.isEmpty ? "none" : hex) "
+        return "trackerSamples=\(filled.count) trackerDoneSamples=\(chargingDone.count) trackerDoneFill=\(hex.isEmpty ? "none" : hex) "
             + "trackerDoneDelta=\(worst(chargingDone, \.fill, orange)) "
             + "trackerCurrentDelta=\(worst(charging.filter { $0.node == .current }, \.fill, orange)) "
             + "trackerDoneRunDelta=\(worst(done, \.fill, orange)) "
@@ -59,9 +60,12 @@ import HearthKit
             let size = node == .current ? fit.current : fit.node
             let centre = fit.centre(milestone.rawValue)
             let ink = CpTrackerBadgePlacement.glyph(milestone, current: size)
+            // The badge's scale as the view draws it (`CpCardTracker.badge`).
+            let badgeScale = fit.current / 26
             let badge = node == .current && state.marker != nil
-                ? CpTrackerBadgePlacement.centre(milestone, current: fit.current, scale: 1) : nil
-            guard let spot = fillSpot(radius: size / 2, ink: ink, badge: badge, track: fit.track) else { return nil }
+                ? CpTrackerBadgePlacement.centre(milestone, current: fit.current, scale: badgeScale) : nil
+            guard let spot = fillSpot(radius: size / 2, ink: ink, badge: badge, badgeScale: badgeScale,
+                                      track: fit.track) else { return nil }
             let fill = pixels.at(x: (centre.x + spot.x) * scale, y: (centre.y + spot.y) * scale)
             let glyph = pixels.brightest(in: ink.offsetBy(dx: centre.x, dy: centre.y), scale: scale)
             return Sample(node: node, fill: fill, glyph: glyph)
@@ -71,9 +75,10 @@ import HearthKit
     /// A point inside the circle of `radius` (from its centre) clear of the glyph's ink, of the
     /// badge's disk and of the `track` band through the centre (seen through a node that isn't
     /// opaque), mirrored top to bottom too, so the point holds however the bitmap's rows run.
-    static func fillSpot(radius: CGFloat, ink: CGRect, badge: CGPoint?, track: CGFloat) -> CGPoint? {
+    static func fillSpot(radius: CGFloat, ink: CGRect, badge: CGPoint?, badgeScale: CGFloat,
+                         track: CGFloat) -> CGPoint? {
         let clearInk = ink.insetBy(dx: -inkMargin, dy: -inkMargin)
-        let badgeReach = CpTrackerBadgePlacement.disk(scale: 1) / 2 + inkMargin
+        let badgeReach = CpTrackerBadgePlacement.disk(scale: badgeScale) / 2 + inkMargin
         for fraction in stride(from: CGFloat(0.8), through: 0.45, by: -0.05) {
             for degrees in stride(from: CGFloat(180), through: 540, by: 15) {
                 let angle = degrees * .pi / 180
