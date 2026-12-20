@@ -84,7 +84,7 @@ final class TapMatrix {
             Render.shot("tapmatrix__\(gid)__missing", group: "tap-matrix", reached: gid, shows: "card missing", source: "SpringBoard")
             return record(gid: gid, row: "*", target: "locate", pass: false, detail: "the card isn't on the Home Screen")
         }
-        let base = labels(in: frame)
+        let base = bodyHash(frame)
         let explicit = group["cases"] as? [[String: Any]] ?? []
         var explicitLabels = Set<String>()
         // One frame for the group: re-located only after a case brought an app forward.
@@ -150,13 +150,13 @@ final class TapMatrix {
 
     // MARK: - One case
 
-    private func runCase(_ c: [String: Any], gid: String, frame: () -> CGRect, base: [Item], reseed: () -> Void) {
+    private func runCase(_ c: [String: Any], gid: String, frame: () -> CGRect, base: String, reseed: () -> Void) {
         let row = c["row"] as? String ?? "?"
         let target = c["target"] as? [String: Any] ?? [:]
         let expect = c["expect"] as? [String: Any] ?? [:]
         ensureBase(frame: frame, base: base, reseed: reseed)
         let f = frame()
-        let before = labels(in: f)
+        let before = bodyHash(f)
         let seq = stubSeq()
         guard perform(target, frame: f) else {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "target not found on the card")
@@ -209,7 +209,7 @@ final class TapMatrix {
 
     // MARK: - Discovery: every drawn text and blank point, and every button no explicit case taps
 
-    private func discover(rules: [[String: Any]], gid: String, frame: () -> CGRect, base: [Item],
+    private func discover(rules: [[String: Any]], gid: String, frame: () -> CGRect, base: String,
                           skip: Set<String>, reseed: () -> Void) {
         let f = frame()
         let items = labels(in: f)
@@ -231,12 +231,11 @@ final class TapMatrix {
             }
             let row = rule["row"] as? String ?? "?"
             ensureBase(frame: frame, base: base, reseed: reseed)
-            let now = labels(in: frame())
-            guard let live = now.first(where: { $0.label == item.label && $0.isButton == item.isButton }) else {
+            guard let el = element(item.label, button: item.isButton) else {
                 record(gid: gid, row: row, target: item.label, pass: false, detail: "not drawn after the reset"); continue
             }
-            let before = now, seq = stubSeq()
-            Target(engine: self, frame: live.frame, element: element(live.label, button: live.isButton)).tap()
+            let before = bodyHash(frame()), seq = stubSeq()
+            el.tap()
             judge(gid: gid, row: row, target: (item.isButton ? "button " : "text ") + item.label,
                   expect: rule["expect"] as? [String: Any] ?? [:], seq: seq, before: before, frame: frame)
             restore(frame: frame, base: base, reseed: reseed)
@@ -244,7 +243,7 @@ final class TapMatrix {
         if let blank = rules.first(where: { $0["blank"] as? Bool == true }) {
             for (i, p) in blankPoints(in: f, items: items).enumerated() {
                 ensureBase(frame: frame, base: base, reseed: reseed)
-                let before = labels(in: frame()), seq = stubSeq()
+                let before = bodyHash(frame()), seq = stubSeq()
                 tap(p)
                 judge(gid: gid, row: blank["row"] as? String ?? "?", target: "blank \(i) (\(Int(p.x - f.minX)),\(Int(p.y - f.minY)))",
                       expect: blank["expect"] as? [String: Any] ?? [:], seq: seq, before: before, frame: frame)
@@ -280,7 +279,7 @@ final class TapMatrix {
     // MARK: - Judging
 
     private func judge(gid: String, row: String, target: String, expect: [String: Any], seq: Int,
-                       before: [Item], frame: () -> CGRect) {
+                       before: String, frame: () -> CGRect) {
         let outcome = expect["outcome"] as? String ?? "noop"
         let window: TimeInterval = outcome == "sends" ? (expect["wait"] as? Double ?? 12) : 4
         var front = "springboard"
@@ -296,8 +295,8 @@ final class TapMatrix {
         if front == "springboard" { Thread.sleep(forTimeInterval: 1.2) }
         log = stubLog(since: seq)
         let screen = front == "hearth" ? currentScreen() : nil
-        let after = front == "springboard" ? labels(in: frame()) : []
-        let changed = masked(before) != masked(after)
+        let after = front == "springboard" ? bodyHash(frame()) : ""
+        let changed = !before.isEmpty && after != before
         let sent = log.commands.map { $0.0 } + log.services
         var pass: Bool
         switch outcome {
@@ -305,10 +304,9 @@ final class TapMatrix {
         case "reads": pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && log.reads > 0
         case "step":
             let any = expect["any"] as? [String] ?? []
-            pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && changed
-                && after.contains { item in any.contains { item.label.contains($0) } }
-        case "closes": pass = front == "springboard" && sent.isEmpty && !after.contains { $0.label == "Not yet" || $0.label == "Cancel" }
-        case "early": pass = front == "springboard" && sent.isEmpty && after.contains { $0.label.contains("Tap again") }
+            pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && (changed || before.isEmpty) && drawn(any)
+        case "closes": pass = front == "springboard" && sent.isEmpty && !drawn(["Not yet", "Cancel"])
+        case "early": pass = front == "springboard" && sent.isEmpty && drawn(["Tap again"], contains: true)
         case "sends": pass = front == "springboard" && log.matches(expect)
         case "opensApp", "exception":
             let want = expect["screen"] as? String ?? ""
@@ -337,24 +335,43 @@ final class TapMatrix {
 
     // MARK: - Reset between cases
 
-    private func ensureBase(frame: () -> CGRect, base: [Item], reseed: () -> Void) {
-        if masked(labels(in: frame())) == masked(base) { return }
+    private func ensureBase(frame: () -> CGRect, base: String, reseed: () -> Void) {
+        if base.isEmpty {   // no pixel base (the island): close any open step by its own cancel
+            for word in ["Not yet", "Cancel"] { if let b = element(word, button: true) { b.tap(); Thread.sleep(forTimeInterval: 1.5) } }
+            return
+        }
+        if bodyHash(frame()) == base { return }
         // A step left open: its own cancel (not a judged tap), then the stage again if needed.
         for word in ["Not yet", "Cancel"] {
-            if let b = button(word, in: frame()) { b.tap(); Thread.sleep(forTimeInterval: 2.5) }
+            if let b = element(word, button: true) { b.tap(); Thread.sleep(forTimeInterval: 2.5) }
         }
         let deadline = Date().addingTimeInterval(12)
         while Date() < deadline {
-            if masked(labels(in: frame())) == masked(base) { return }
+            if bodyHash(frame()) == base { return }
             Thread.sleep(forTimeInterval: 1)
         }
         reseed()
     }
 
+    /// Whether any of `labels` is drawn (by query: a label that exists anywhere on screen).
+    func drawn(_ labels: [String], contains: Bool = false) -> Bool {
+        let format = contains ? "label CONTAINS %@" : "label == %@"
+        return labels.contains { springboard.descendants(matching: .any).matching(NSPredicate(format: format, $0)).firstMatch.exists }
+    }
+
+    /// The card's body, as pixels: right of the rail (its clock ticks) and under the header (its
+    /// "Checked" stamp), so only a real redraw (a step, a working key, a new stage) changes it.
+    func bodyHash(_ card: CGRect) -> String {
+        guard card.width > 0 else { return "" }
+        let rail = card.width * 0.38
+        return regionHash(CGRect(x: card.minX + rail, y: card.minY + 30, width: card.width - rail - 4, height: card.height - 34))
+    }
+
+    private var widgetFamily = "medium"
     private var cardCache: CGRect?
     private var cardRelocate: (() -> CGRect?)?
 
-    private func restore(frame: () -> CGRect, base: [Item], reseed: () -> Void) {
+    private func restore(frame: () -> CGRect, base: String, reseed: () -> Void) {
         if frontmost() != "springboard" {
             home()
             if let relocate = cardRelocate, let f = relocate() { cardCache = f }
@@ -367,7 +384,6 @@ final class TapMatrix {
     /// are tapped where the card's own layout draws them (`beaconSplit`, 160 pt, the key row at the
     /// foot), and what it draws is read as a pixel hash of the key row (the rail's clock ticks).
     private func runLiveActivity(_ group: [String: Any], gid: String, seed: [String: Any]) {
-        scope = nil
         guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
         home(); lockAndWake()
         guard let cell = lockCell() else {
@@ -526,7 +542,6 @@ final class TapMatrix {
     }
 
     private func runIsland(_ group: [String: Any], gid: String, seed: [String: Any]) {
-        scope = nil
         guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
         home()
         let expand = { () -> CGRect? in
@@ -537,11 +552,12 @@ final class TapMatrix {
             return site.exists ? CGRect(x: 10, y: 10, width: self.springboard.frame.width - 20, height: 210) : nil
         }
         guard let frame = expand() else { return record(gid: gid, row: "*", target: "expand", pass: false, detail: "the island didn't expand") }
-        let base = labels(in: frame)
+        // The island animates (its time bar), so no pixel base: steps are judged by their drawn words.
+        let base = ""
         let reseed = { self.seedStage(seed, foreground: 5); _ = expand() }
         for c in group["cases"] as? [[String: Any]] ?? [] {
             _ = expand()
-            runCase(c, gid: gid, frame: { frame }, base: labels(in: frame), reseed: reseed)
+            runCase(c, gid: gid, frame: { frame }, base: "", reseed: reseed)
         }
         if let rules = (group["discover"] as? [String: Any])?["rules"] as? [[String: Any]] {
             _ = expand()
@@ -555,7 +571,7 @@ final class TapMatrix {
         let island = CGRect(x: islandPoint.x - 90, y: islandPoint.y - 18, width: 180, height: 36)
         for c in group["cases"] as? [[String: Any]] ?? [] {
             home()
-            runCase(c, gid: gid, frame: { island }, base: [], reseed: { self.seedStage(seed, foreground: 5) })
+            runCase(c, gid: gid, frame: { island }, base: "", reseed: { self.seedStage(seed, foreground: 5) })
         }
         home()
     }
@@ -566,6 +582,7 @@ final class TapMatrix {
 
     private func runWidget(_ group: [String: Any], gid: String, seed: [String: Any]) {
         let gallery = seed["gallery"] as? String ?? ""
+        widgetFamily = seed["family"] as? String ?? "medium"
         let marker = seed["marker"] as? String ?? gallery
         var widgetSeed: [String: Any] = ["stage": "B-idle"]
         if let ha = seed["ha"] as? Int { widgetSeed["ha"] = ha }
@@ -582,7 +599,7 @@ final class TapMatrix {
             return record(gid: gid, row: "*", target: "locate \(marker)", pass: false, detail: "the widget isn't on the Home Screen")
         }
         let locate = { self.findWidget(marker: marker, swipe: false) ?? found }
-        let base = labels(in: found)
+        let base = bodyHash(found)
         for c in group["cases"] as? [[String: Any]] ?? [] {
             runCase(c, gid: gid, frame: locate, base: base,
                     reseed: { self.seedStage(widgetSeed); self.home(); _ = self.findWidget(marker: marker) })
@@ -603,7 +620,7 @@ final class TapMatrix {
     /// The widget holding `marker`, paging through the Home Screen (at most five pages).
     private func findWidget(marker: String, swipe: Bool = true) -> CGRect? {
         for page in 0..<(swipe ? 6 : 1) {
-            if let f = widgetFrame(containing: marker, prefix: false) { return f }
+            if let f = widgetFrame(containing: marker, prefix: false, family: widgetFamily) { return f }
             guard swipe else { return nil }
             if page < 5 { springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.8) }
         }
@@ -623,7 +640,7 @@ final class TapMatrix {
                 record(gid: gid, row: row, target: "url", pass: false, detail: "no url"); continue
             }
             judge(gid: gid, row: row, target: describe(c["target"] as? [String: Any] ?? [:]),
-                  expect: c["expect"] as? [String: Any] ?? [:], seq: seq, before: [], frame: { .zero })
+                  expect: c["expect"] as? [String: Any] ?? [:], seq: seq, before: "", frame: { .zero })
             hearth.terminate()
         }
     }
@@ -640,7 +657,7 @@ final class TapMatrix {
                        detail: "the app control wasn't found"); hearth.terminate(); continue
             }
             judge(gid: gid, row: row, target: describe(c["target"] as? [String: Any] ?? [:]),
-                  expect: c["expect"] as? [String: Any] ?? [:], seq: seq, before: [], frame: { .zero })
+                  expect: c["expect"] as? [String: Any] ?? [:], seq: seq, before: "", frame: { .zero })
             hearth.terminate()
         }
     }
@@ -723,70 +740,60 @@ final class TapMatrix {
         return out
     }
 
-    /// The Home Screen widget holding a text that starts with (or contains) `marker`: found by query
-    /// (XCUIElement frames are screen points; the fix lane's CpWidgetTapsTests relies on them), kept
-    /// as the scope `labels(in:)` reads.
-    func widgetFrame(containing marker: String, prefix: Bool = true) -> CGRect? {
+    /// The Home Screen widget holding a text that starts with (or contains) `marker`. The text is
+    /// found by query (its frame is screen-true: the fix lane's CpWidgetTapsTests relies on it); the
+    /// widget is the Home Screen slot it sits in (queries can't reach the hosted widget's container,
+    /// and SpringBoard's snapshot drops hosted content while it redraws). Slots: iPhone 17 Pro,
+    /// measured 2026-12-20 (medium 349.67 x 164.33 at x 26.17, rows every 200.67 pt from y 90);
+    /// TAPMATRIX_SLOT_* override them.
+    func widgetFrame(containing marker: String, prefix: Bool = true, family: String = "medium") -> CGRect? {
         let predicate = prefix ? NSPredicate(format: "label BEGINSWITH %@", marker)
                                : NSPredicate(format: "label CONTAINS[c] %@", marker)
-        // One query, no enumeration (enumerating elements by index races a redrawing Home Screen and
-        // XCTest stops the test): the widget icon whose subtree holds the marker text.
-        let icon = springboard.icons.containing(predicate).firstMatch
-        guard icon.exists else { return nil }
-        let f = icon.frame
-        guard f.width >= 130, f.height < 420, springboard.frame.contains(CGPoint(x: f.midX, y: f.midY)) else { return nil }
-        scope = icon
-        return f
+        let text = springboard.descendants(matching: .any).matching(predicate).firstMatch
+        guard text.exists else { return nil }
+        let t = text.frame
+        guard t.width > 0, springboard.frame.contains(CGPoint(x: t.midX, y: t.midY)) else { return nil }
+        return Self.slot(around: t, family: family)
     }
 
-    /// The element `labels(in:)` reads (a widget), and its last screen frame.
-    private var scope: XCUIElement?
+    static func slot(around t: CGRect, family: String) -> CGRect {
+        let env = ProcessInfo.processInfo.environment
+        func v(_ k: String, _ d: CGFloat) -> CGFloat { CGFloat(Double(env["TAPMATRIX_SLOT_\(k)"] ?? "") ?? Double(d)) }
+        let x0 = v("X", 26.17), top = v("TOP", 90), pitch = v("PITCH", 200.67), mediumW = v("MEDIUM_W", 349.67),
+            smallW = v("SMALL_W", 164.33), h = v("H", 164.33), largeH = v("LARGE_H", 365)
+        let row = max(0, floor((t.midY - top) / pitch))
+        let y = top + row * pitch
+        switch family {
+        case "small":
+            let x = t.midX < x0 + smallW + 10 ? x0 : x0 + mediumW - smallW
+            return CGRect(x: x, y: y, width: smallW, height: h)
+        case "large":
+            return CGRect(x: x0, y: y, width: mediumW, height: largeH)
+        default:
+            return CGRect(x: x0, y: y, width: mediumW, height: h)
+        }
+    }
 
-    /// Every labelled button and text inside `frame`, in screen points. Inside a widget: one snapshot
-    /// of the widget element, its subtree mapped onto the element's screen frame (the snapshot's own
-    /// coordinate space is not the screen's for hosted widget content). Elsewhere: the whole tree.
+    /// Every labelled button and text inside `frame`, in screen points, by query: `count`, then each
+    /// element checked with `exists` before it is read (a redrawing Home Screen must not stop the test).
     func labels(in frame: CGRect) -> [Item] {
         guard frame.width > 0 else { return [] }
-        if let scope, scope.exists, scope.frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: frame.midX, y: frame.midY)),
-           let snap = try? scope.snapshot() {
-            let screen = scope.frame, root = snap.frame
-            let sx = root.width > 0 ? screen.width / root.width : 1, sy = root.height > 0 ? screen.height / root.height : 1
-            func map(_ f: CGRect) -> CGRect {
-                CGRect(x: screen.minX + (f.minX - root.minX) * sx, y: screen.minY + (f.minY - root.minY) * sy,
-                       width: f.width * sx, height: f.height * sy)
-            }
-            var out: [Item] = []
-            func walk(_ n: XCUIElementSnapshot) {
-                if !n.label.isEmpty, n.frame != root {
-                    switch n.elementType {
-                    case .button: out.append(Item(label: n.label, isButton: true, frame: map(n.frame)))
-                    case .staticText, .image: out.append(Item(label: n.label, isButton: false, frame: map(n.frame)))
-                    default: break
-                    }
-                }
-                n.children.forEach(walk)
-            }
-            snap.children.forEach(walk)
-            return out
-        }
-        return nodes().compactMap { n in
-            guard !n.label.isEmpty, frame.insetBy(dx: -2, dy: -2).contains(CGPoint(x: n.frame.midX, y: n.frame.midY)),
-                  n.frame.width < frame.width - 4 || n.frame.height < frame.height - 4 else { return nil }
-            switch n.type {
-            case .button: return Item(label: n.label, isButton: true, frame: n.frame)
-            case .staticText, .image: return Item(label: n.label, isButton: false, frame: n.frame)
-            default: return nil
+        var out: [Item] = []
+        for (query, isButton) in [(springboard.buttons, true), (springboard.staticTexts, false)] {
+            let n = query.count
+            for i in 0..<min(n, 120) {
+                let el = query.element(boundBy: i)
+                guard el.exists else { continue }
+                let f = el.frame
+                guard f.width > 0, frame.insetBy(dx: -2, dy: -2).contains(CGPoint(x: f.midX, y: f.midY)) else { continue }
+                let label = el.label
+                guard !label.isEmpty else { continue }
+                out.append(Item(label: label, isButton: isButton, frame: f))
             }
         }
+        return out
     }
 
-    /// Clock times, countdowns and the "Checked" stamp drift by themselves: compared as shapes.
-    private func masked(_ items: [Item]) -> [String] {
-        items.map { ($0.isButton ? "b:" : "t:") + $0.label.replacingOccurrences(of: "[0-9]", with: "#", options: .regularExpression) }
-            .sorted()
-    }
-
-    /// A drawn button by its label inside `frame`: tapped at its centre (snapshot frames, screen points).
     /// A drawn control or text. Tapped through XCUIElement (XCTest computes the real hit point: a
     /// widget's hosted content reports its frames in its own space), else at its frame's centre.
     @MainActor struct Target {
