@@ -12,16 +12,21 @@ struct CpCommandIntent: LiveActivityIntent {
 
     @Parameter(title: "Command") var command: String
     @Parameter(title: "Rendered origin", default: "") var origin: String
+    /// The surface the key is on: the widget's keys (`CpBeaconView`, the one card), or the Live
+    /// Activity's Keep charging (QA-109, F-105 Q6). Older widget entries carry none: the widget.
+    @Parameter(title: "Surface", default: "widget") var surface: String
 
     init() {}
-    init(_ command: String, origin: String) { self.command = command; self.origin = origin }
+    init(_ command: String, origin: String, surface: CpConfirmSurface = .widget) {
+        self.command = command; self.origin = origin; self.surface = surface.rawValue
+    }
 
     @MainActor
     func perform() async throws -> some IntentResult {
         // QA-49: after this run's own work, the app's process ends an activity whose run is over.
         defer { CpLiveWake.start(.intent) }
-        // Drawn only on the widget's keys (`CpBeaconView`).
-        await CpWidgetOperation.perform(command, origin: origin, via: .widget)
+        let via: HaBrainCommandVia = surface == CpConfirmSurface.liveActivity.rawValue ? .liveActivity : .widget
+        await CpWidgetOperation.perform(command, origin: origin, via: via)
         return .result()
     }
 }

@@ -404,8 +404,10 @@ struct CpCardKeyButton<Label: View>: View {
             routed(route, origin: origin)
         case .openApp:
             Link(destination: URL(string: "chargepoint://")!) { label() }.accessibilityLabel(cpOpenAppKeySpokenLabel)
-        case .openHearth:
-            Link(destination: cpDetailsLink) { label() }
+        case .liveCommand(let command, let origin):
+            Button(intent: CpCommandIntent(command, origin: origin, surface: .liveActivity)) { label() }.buttonStyle(.plain)
+        case .brainPage:
+            Link(destination: cpBrainPageLink) { label() }
         case .check:
             Button(intent: CpWidgetRefreshIntent()) { label() }.buttonStyle(.plain)
         case .inert:

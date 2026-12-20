@@ -62,6 +62,9 @@ import HearthKit
                      onSent: @escaping @Sendable () async -> Void = {}) async -> CpBrainCommandResult? {
         switch step {
         case .perform(let name, let minutes):
+            // The Live Activity's Stop: its origin names no session; the kept answer's (QA-109).
+            let origin = name == "stop" && via == .liveActivity
+                ? CpBrainCard.stopOrigin(origin, record: CpBrainViewCache.current()) : origin
             return await CpWidgetOperation.perform(name, origin: origin, snoozeMinutes: minutes, via: via,
                                                    requestIds: requestIds, onSent: onSent)
         case .setAuto(let mode):

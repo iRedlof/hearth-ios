@@ -71,9 +71,11 @@ struct CpWidgetKeyRouteTests {
         #expect(cpPrimaryKeyRoute(stale, origin: origin, brainMode: false) == .signIn)
     }
 
-    @Test(arguments: ["still", "done"])
-    func keepChargingAndImDoneStayDirect(command: String) {
-        #expect(cpKeyRoute(command, in: Self.offer, origin: Self.origin) == .command(command))
+    /// Keep charging is sent at once (F-105 Q6); I'm done always asks first (F-85, QA-110), unlike
+    /// Android's widget.
+    @Test func keepChargingStaysDirectAndImDoneAsks() {
+        #expect(cpKeyRoute("still", in: Self.offer, origin: Self.origin) == .command("still"))
+        #expect(Self.request(cpKeyRoute("done", in: Self.offer, origin: Self.origin))?.kind == .done)
     }
 
     @Test func joinOpensTheJoinSheetAndJoinWithAutoTheStartSheet() throws {

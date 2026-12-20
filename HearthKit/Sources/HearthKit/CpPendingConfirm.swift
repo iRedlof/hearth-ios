@@ -393,12 +393,15 @@ public func cpPendingConfirmSendingButtons(_ record: CpPendingConfirm, phase: Cp
     }
 }
 
+/// The steps the Live Activity asks in its row (QA-109, F-85).
+let cpLiveStepKinds: Set<CpConfirmKind> = [.accept, .snooze, .leave, .unsnooze, .stop, .done]
+
 /// The buttons of the step `content` carries (`CpLiveContent.pendingStep`), with its token; nil when
 /// it carries none, or one the activity cannot ask (no origin, an unknown key). The words are the
 /// sheet's; only the buttons are drawn.
 public func cpLiveStepButtons(_ content: CpLiveContent) -> (token: String, buttons: [CpPendingConfirmButton])? {
     guard let step = content.pendingStep, let kind = CpConfirmKind(rawValue: cpLiveStepKind(step)),
-          [.accept, .snooze, .leave].contains(kind),
+          cpLiveStepKinds.contains(kind),
           let request = CpConfirmRequest(kind: kind, origin: content.origin, autoMode: nil) else { return nil }
     let words = cpConfirmContent(request, context: CpConfirmContext(site: content.site, address: "", chargers: 0,
                                  snoozesLeft: content.snoozesLeft, autoArmed: content.autoOn, charger: content.charger),
