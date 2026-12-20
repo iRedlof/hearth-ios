@@ -59,12 +59,6 @@ extension AccountRuntime {
     }
 
     /// Whether the brain would act on this account's offers and holds now, on its latest reading.
-    ///
-    /// F-90a: at a joinAuto's provisional lease that reading is the join's own preflight, taken
-    /// before the join, so it no longer describes the queue. That is safe: the join's preflight
-    /// requires NOT_QUEUED with no session (`cpPermits(.join)`), whose empty stations pass the
-    /// location rule, and the join itself targets only the saved site's chargers (`joinLocation`),
-    /// so the place a confirmed join made is at the saved site. The confirm re-read replaces it.
     func autoWouldAct(at now: Date) async -> Bool {
         await autoWouldActSkip(auto.lastIdentity, at: now) == nil
     }
@@ -75,10 +69,22 @@ extension AccountRuntime {
     /// location) never publishes an owner, not even until the "didn't take" correction ends its run.
     /// F-90a: a joinAuto's provisional lease stands without that reading (the join's confirmed
     /// reply stands in for it until the confirm re-read; `startProvisionalAutoLease`).
+    ///
+    /// F-90b: a provisional lease is decided on the join's own preflight reading
+    /// (`provisionalIdentity`), not the brain's latest: the sandbox reads nothing without a run, so
+    /// at a joinAuto it may have no reading of its own (0.3.38 live: no owner until the re-read).
     func autoLeaseMayStand(at now: Date) async -> Bool {
+        if autoLeaseProvisional {
+            // The join's preflight was taken before the join, so it no longer describes the queue.
+            // That is safe: it is NOT_QUEUED with no session (`cpPermits(.join)`), whose empty
+            // stations pass the location rule, and the join targets only the saved site's chargers
+            // (`joinLocation`), so the place a confirmed join made is at the saved site. The
+            // confirm re-read replaces it.
+            guard await autoWouldActSkip(provisionalIdentity, at: now) == nil else { return false }
+            return !(await autoLeaseHeld(at: now))
+        }
         let onTheLine = auto.lastIdentity.map { $0.queued || Self.charging($0) } ?? false
-        guard onTheLine || autoLeaseProvisional else { return false }
-        guard await autoWouldAct(at: now) else { return false }
+        guard onTheLine, await autoWouldAct(at: now) else { return false }
         return !(await autoLeaseHeld(at: now))
     }
 
@@ -94,14 +100,22 @@ extension AccountRuntime {
     /// on, for 30 s at most; and every other rule still holds (Auto would act, no DataDome hold).
     /// The dangerous direction, an owner while the brain would not act on an offer, cannot arise:
     /// Auto's steps (`autoWouldActSkip`) are unchanged and need a reading at the saved site.
-    func startProvisionalAutoLease(at now: Date) async {
+    ///
+    /// F-90b: `preflight` is the join's own preflight reading (NOT_QUEUED with no session, by
+    /// `cpPermits(.join)`), the one the act already keeps. It decides the provisional owner until
+    /// the confirm re-read replaces it, and is never stored as the brain's latest reading, so Auto's
+    /// steps and what they read are unchanged. No preflight reading: nothing provisional.
+    func startProvisionalAutoLease(at now: Date, preflight: CpObservedIdentity?) async {
+        guard let preflight else { return }
         autoLeaseProvisional = true
+        provisionalIdentity = preflight
         if await autoLeaseMayStand(at: now) {
             let until = now + AutoLeasePolicy.provisional
             autoLeaseUntil = until
             watchProvisionalExpiry(until)
         } else {
             autoLeaseProvisional = false
+            provisionalIdentity = nil
             autoLeaseUntil = nil
         }
         await announceAutoLeaseIfChanged()
@@ -131,6 +145,7 @@ extension AccountRuntime {
         provisionalExpiry = nil
         guard autoLeaseProvisional else { return }
         autoLeaseProvisional = false
+        provisionalIdentity = nil
         autoLeaseUntil = nil
         await announceAutoLeaseIfChanged()
     }
@@ -160,6 +175,7 @@ extension AccountRuntime {
     func renewAutoLease(at now: Date) async {
         if autoLeaseProvisional { // a read replaces a provisional lease (F-90a)
             autoLeaseProvisional = false
+            provisionalIdentity = nil
             provisionalExpiry?.cancel()
             provisionalExpiry = nil
         }
@@ -193,6 +209,7 @@ extension AccountRuntime {
         autoLeaseUntil = nil
         autoLeaseCandidate = nil
         autoLeaseProvisional = false
+        provisionalIdentity = nil
         provisionalExpiry?.cancel()
         provisionalExpiry = nil
     }

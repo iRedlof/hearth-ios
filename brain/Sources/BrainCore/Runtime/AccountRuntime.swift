@@ -128,6 +128,9 @@ public actor AccountRuntime {
     /// The lease standing is a joinAuto's provisional one, which no reading bears out yet (F-90a,
     /// `startProvisionalAutoLease`); the next map read replaces it.
     var autoLeaseProvisional = false
+    /// The reading a provisional lease is decided on: the join's own preflight (F-90b). Never the
+    /// brain's latest reading (`auto.lastIdentity`), which it does not change.
+    var provisionalIdentity: CpObservedIdentity?
     /// Ends a provisional lease that runs out with no read replacing it (`expireProvisionalAutoLease`).
     var provisionalExpiry: Task<Void, Never>?
     /// This act's join was confirmed by ChargePoint's reply itself (F-87: a 2xx that is neither a

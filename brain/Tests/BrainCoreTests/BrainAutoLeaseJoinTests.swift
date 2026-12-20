@@ -26,6 +26,121 @@ import Testing
         return h
     }
 
+    /// The sandbox, signed in, with no run: it makes no read without one, so at a joinAuto the
+    /// brain has NO reading of its own (the gap the 0.3.38 live run fell into; every other harness
+    /// ticks a read before the join). Watch-only off, the saved site set.
+    static func idleSandbox() async throws -> RuntimeHarness {
+        let h = try await RuntimeHarness.make(role: .sandbox, runCadence: .production)
+        h.stub.confirmActions()
+        await h.runtime.tick()
+        await h.runtime.signInNow(requestId: UUID())
+        try await h.runtime.setWatchOnly(false)
+        var settings = await h.runtime.settings
+        settings.location = BrainActionsTests.location
+        try await h.runtime.saveSettings(settings)
+        BrainAutoLeaseTests.ticking(h)
+        return h
+    }
+
+    // MARK: - F-90b: the provisional owner is decided on the join's own preflight reading
+
+    /// No reading of the brain's own before the join (the sandbox): the join's preflight reading
+    /// decides the provisional owner, published at the row's end, before the re-read, and
+    /// announced. That reading is NOT stored as the brain's latest.
+    @Test func withNoReadingOfItsOwnTheJoinsPreflightDecidesTheProvisionalOwner() async throws {
+        let h = try await Self.idleSandbox()
+        defer { h.cleanup() }
+        h.stub.setDefault(.join, .http(200, body: ""))
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        #expect(await h.runtime.auto.lastIdentity == nil, "the gap: no reading before the join")
+        let before = h.stub.count(.userStatus)
+        let rowEnd = await Self.watchRowEnd(h)
+        let latestAtRowEnd = LatestReading()
+        let runtime = h.runtime, clock = h.clock, stub = h.stub, events = h.leaseEvents
+        await h.runtime.setAfterFinishHook { _ in
+            let s = await runtime.summaryParts().status
+            rowEnd.keep(s, clock.now(), stub.count(.userStatus), events.owners)
+            latestAtRowEnd.keep(await runtime.auto.lastIdentity == nil)
+        }
+        let row = try await h.command(.joinAuto)
+        #expect(row.outcome == "finished", "\(row.note)")
+        let seen = try #require(rowEnd.seen)
+        #expect(seen.reads == before + 1, "only the preflight: the re-read not yet made")
+        #expect(BrainAutoLeaseTests.owned(seen.status, at: seen.at), "the owner at the row's end")
+        let provisional = try #require(seen.status.autoLeaseUntil)
+        #expect(abs(provisional.timeIntervalSince(seen.at) - AutoLeasePolicy.provisional) < 2, "provisional")
+        #expect(seen.owners == [true], "announced at once")
+        #expect(latestAtRowEnd.wasNil == true, "the preflight is not stored as the brain's latest reading")
+        // After the act: the confirm re-read renews it.
+        let next = try #require(await h.runtime.schedule?.nextMap)
+        let lease = try #require(await Self.status(h).autoLeaseUntil)
+        #expect(abs(lease.timeIntervalSince(next + BrainAutoLeaseTests.grace)) < 1)
+        #expect(h.leaseEvents.owners == [true])
+    }
+
+    /// Production, with a reading of its own before the join: unchanged (the provisional owner at
+    /// the row's end, as 0.3.38).
+    @Test func withAReadingOfItsOwnTheProvisionalOwnerIsUnchanged() async throws {
+        let h = try await Self.idle()
+        defer { h.cleanup() }
+        h.stub.setDefault(.join, .http(200, body: ""))
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        #expect(await h.runtime.auto.lastIdentity != nil)
+        let rowEnd = await Self.watchRowEnd(h)
+        _ = try await h.command(.joinAuto)
+        let seen = try #require(rowEnd.seen)
+        #expect(BrainAutoLeaseTests.owned(seen.status, at: seen.at))
+        #expect(seen.owners == [true])
+    }
+
+    /// The preflight reading fails the rules (a DataDome hold on the gate): no provisional owner,
+    /// on the sandbox (no reading of its own) and on production alike.
+    @Test(arguments: [BrainRole.sandbox, .production]) func aHeldJoinGetsNoProvisionalOwner(_ role: BrainRole) async throws {
+        let clock = ManualClock(t0)
+        let gate = GateFixture.gate(clock: clock)
+        let h: RuntimeHarness
+        if role == .sandbox {
+            h = try await RuntimeHarness.make(role: .sandbox, admission: gate, clock: clock, runCadence: .production)
+            h.stub.confirmActions()
+            await h.runtime.tick()
+            await h.runtime.signInNow(requestId: UUID())
+            try await h.runtime.setWatchOnly(false)
+            var settings = await h.runtime.settings
+            settings.location = BrainActionsTests.location
+            try await h.runtime.saveSettings(settings)
+        } else {
+            h = try await RuntimeHarness.auto(run: false, runCadence: .production, clock: clock, admission: gate)
+        }
+        defer { h.cleanup() }
+        h.stub.setDefault(.join, .http(200, body: ""))
+        h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
+        h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
+        let other = GateStub()
+        other.answer(.dataDome, for: GateFixture.b) // another account's 403 holds the IP
+        _ = try? await gateCall(gate, other, GateFixture.b, lane: .background)
+        #expect(await gate.ipHold != nil)
+        let rowEnd = await Self.watchRowEnd(h)
+        _ = try await h.command(.joinAuto)
+        if let seen = rowEnd.seen {
+            #expect(!seen.status.autoOwner && seen.owners.isEmpty, "\(role): no provisional owner in a hold")
+        }
+        #expect(!(await Self.status(h).autoOwner))
+        #expect(h.leaseEvents.owners.isEmpty, "\(role): \(h.leaseEvents.owners)")
+    }
+
+    /// No preflight reading at all: nothing provisional.
+    @Test func noPreflightReadingNoProvisionalOwner() async throws {
+        let h = try await BrainAutoLeaseTests.autoRun()
+        defer { h.cleanup() }
+        _ = try await h.command(.autoOff)
+        let owners = h.leaseEvents.owners
+        await h.runtime.startProvisionalAutoLease(at: h.clock.now(), preflight: nil)
+        #expect(!(await Self.status(h).autoOwner))
+        #expect(h.leaseEvents.owners == owners, "nothing announced")
+    }
+
     // MARK: - F-90a: a provisional owner the moment the join is confirmed
 
     /// What the row's end saw (`setAfterFinishHook`: the row is done, the confirm re-read not yet
@@ -299,6 +414,14 @@ import Testing
         #expect(await eventually { logs.lines.count == 1 }, "its failure is logged once it ends")
         #expect(logs.lines.first?.contains("did not reach Home Assistant") == true, "\(logs.lines)")
     }
+}
+
+/// Whether the brain's latest reading was still none when sampled.
+final class LatestReading: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: Bool?
+    var wasNil: Bool? { lock.withLock { kept } }
+    func keep(_ isNil: Bool) { lock.withLock { kept = isNil } }
 }
 
 /// A transport that does not answer until released.
