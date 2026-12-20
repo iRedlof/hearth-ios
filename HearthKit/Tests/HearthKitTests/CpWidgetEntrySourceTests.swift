@@ -54,6 +54,20 @@ struct CpWidgetEntrySourceTests {
         }
     }
 
+    @Test("A fetched entry's snapshot and stage come from one read (#278 review)")
+    func fetchedEntryIsOneRead() throws {
+        let source = try Self.bundle()
+        let fetch = try #require(source.range(of: "private static func fetchReporting("))
+        let body = source[fetch.upperBound...].prefix(900)
+        #expect(body.contains("CpCardSource.widgetEntry("), "the fetch's own read gives the stage")
+        // No stage read apart from its snapshot: only the kept entry, a later entry's own stored
+        // reading, or the brain answer its snapshot was drawn from.
+        for call in source.components(separatedBy: "widgetStage(").dropFirst() {
+            #expect(call.hasPrefix("snap, stored: stored)") || call.hasPrefix("snap, record: record)"),
+                    "a stage read on its own: widgetStage(\(call.prefix(40))")
+        }
+    }
+
     @Test("Nothing in the widget's provider reads the state while the card draws")
     func noDrawTimeStateRead() throws {
         let source = try Self.bundle()

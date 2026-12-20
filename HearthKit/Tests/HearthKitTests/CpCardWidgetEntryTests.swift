@@ -103,7 +103,7 @@ struct CpCardWidgetEntryTests {
         #expect(loading.working != nil && loading.freshness.checking)
     }
 
-    @Test("The last check failed, kept data shown: the amber dot; a setup card never has one")
+    @Test("The last check failed, kept data shown: the amber dot")
     func checkFailed() throws {
         let s = CpCardSurfaceParityTests.state("WAITING")
         var snap = Self.snap(s)
@@ -111,9 +111,6 @@ struct CpCardWidgetEntryTests {
         let card = try #require(CpCardModel.widget(snap, stage: Self.stage(s), now: Self.now))
         #expect(card.freshness.checkFailed && card.freshness.showsCheckFailed)
         #expect(card.stampWord == "Checked")
-        snap.setupSentence = "Choose a site"
-        let setup = try #require(CpCardModel.widget(snap, stage: Self.stage(s), now: Self.now))
-        #expect(!setup.freshness.checkFailed)
     }
 
     @Test("The Live Activity has no ↻: its card is always settled")

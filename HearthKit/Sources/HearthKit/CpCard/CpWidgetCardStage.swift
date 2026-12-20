@@ -45,3 +45,53 @@ public extension CpWidgetCardStage {
                                         keyOrigin: "", brainMode: false))
     }
 }
+
+// MARK: - Where a stage comes from (one read, #278 review)
+
+public extension CpWidgetCardStage {
+    /// From a brain read: its own state and its own answer's facts (`CpBrainReadResult.record`),
+    /// never a second read of the cache, which a later write may have changed.
+    static func brain(_ read: CpBrainReadResult, keyOrigin: String) -> CpWidgetCardStage {
+        CpWidgetCardStage(state: read.state, sessionKw: read.record?.sessionKw,
+                          autoSnoozeFailed: read.record?.autoSnoozeFailed == true,
+                          signInLapsed: read.record?.signInLapsed == true, keyOrigin: keyOrigin, brainMode: true)
+    }
+
+    /// From a kept brain answer (an entry drawn without reading the brain again).
+    static func brain(_ record: CpBrainViewRecord, keyOrigin: String) -> CpWidgetCardStage {
+        CpWidgetCardStage(state: record.state, sessionKw: record.sessionKw,
+                          autoSnoozeFailed: record.autoSnoozeFailed == true, signInLapsed: record.signInLapsed == true,
+                          keyOrigin: keyOrigin, brainMode: true)
+    }
+
+    /// From the phone's stored reading: its state (none: the Beacon card) and Auto's failed snooze.
+    static func phone(_ stored: CpStoreSnapshot, keyOrigin: String) -> CpWidgetCardStage {
+        let state: CpState?
+        do { state = try stored.viewState } catch { state = nil }   // no view state: the Beacon card
+        return CpWidgetCardStage(state: state, sessionKw: nil, autoSnoozeFailed: stored.autoSnoozeFailed,
+                                 signInLapsed: false, keyOrigin: keyOrigin, brainMode: false)
+    }
+}
+
+/// A fetched widget entry's snapshot and stage, from ONE read (#278 review, F-99a / F-101): a write
+/// landing between the fetch and the stage can never pair one answer's snapshot (its keys' origin)
+/// with another's state.
+public enum CpWidgetEntryRead {
+    /// `snapshot`, `storeFailed`, `brain`: the fetch's (`CpLiveSnapshot.fetchReporting`). Brain mode
+    /// (`brain` set): the stage from that read itself. Phone mode: the store read once (`readStore`)
+    /// for both, the snapshot being its display as the fetch's own is (`CpOwnedRuntime.refresh`).
+    /// A store that couldn't be read: the fetch's card, with no stage (the Beacon card).
+    public static func entry(snapshot: CpSnapshot, storeFailed: Bool, brain: CpBrainReadResult?, now: Date,
+                             readStore: () throws -> CpStoreSnapshot,
+                             keyOrigin: (CpSnapshot) -> String) -> (snap: CpSnapshot, stage: CpWidgetCardStage?) {
+        if storeFailed { return (snapshot, nil) }
+        if let brain { return (snapshot, .brain(brain, keyOrigin: keyOrigin(snapshot))) }
+        do {
+            let stored = try readStore()
+            let snap = try stored.displaySnapshot(now: now)
+            return (snap, .phone(stored, keyOrigin: keyOrigin(snap)))
+        } catch {
+            return (snapshot, nil)   // unreadable now: the fetch's card as it was, the Beacon card
+        }
+    }
+}

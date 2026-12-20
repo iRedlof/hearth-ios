@@ -664,9 +664,9 @@ struct CpProvider: TimelineProvider {
         if let staged = CpWidgetStageSeam.entries(now: .now).first { completion(staged); return }
         #endif
         Task {
-            let snap = await CpProvider.fetch(advanceAuto: false)
-            completion(CpEntry(date: .now, snap: snap, elapsed: CpProvider.elapsedKind(at: .now),
-                               running: CpProvider.runningCommand(at: .now), stage: CpProvider.stage(snap, now: .now)))
+            let fetched = await CpProvider.fetchReporting(advanceAuto: false)
+            completion(CpEntry(date: .now, snap: fetched.snap, elapsed: CpProvider.elapsedKind(at: .now),
+                               running: CpProvider.runningCommand(at: .now), stage: fetched.stage))
         }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<CpEntry>) -> Void) {
@@ -687,8 +687,7 @@ struct CpProvider: TimelineProvider {
                                  nextReload: drawn.reload, closing: confirm.closing)
                 return
             }
-            let (snap, unread) = await CpProvider.fetchReporting()
-            let stage = CpProvider.stage(snap, now: .now)   // read once, never while it draws
+            let (snap, unread, stage) = await CpProvider.fetchReporting()   // one read, never while it draws
             let entries = [CpEntry(date: .now, snap: snap, elapsed: CpProvider.elapsedKind(at: .now),
                                    running: CpProvider.runningCommand(at: .now), stage: stage)] + CpProvider.laterEntries()
             // A card that could not be read is read again soon, not at the idle pace (QA-09).
@@ -725,21 +724,6 @@ struct CpProvider: TimelineProvider {
         return CpCardSource.runningCommand(now: date)
     }
 
-    /// The stage an entry for `snap` carries (`CpCardSource.widgetStage`): the brain's last answer
-    /// in brain mode, else the phone's stored reading; nil when there is none (drawn as `noView`
-    /// in the diagnostics, and as the Beacon card). Nil for a parity fixture, which draws itself.
-    static func stage(_ snap: CpSnapshot, now: Date) -> CpWidgetCardStage? {
-        parityFree(CpCardSource.widgetStage(snap, now: now))
-    }
-
-    /// No stage while a parity fixture draws the widget (DEBUG).
-    private static func parityFree(_ stage: CpWidgetCardStage?) -> CpWidgetCardStage? {
-        #if DEBUG
-        if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return nil }
-        #endif
-        return stage
-    }
-
     /// A key's step is open (`CpPendingConfirmStore`): it is drawn at once, with no ChargePoint or
     /// Hearth Brain read first, and the card it covered comes back at its expiry; the reload asked
     /// for then reads the card afresh. A step whose captured target is no longer the kept card's
@@ -772,9 +756,8 @@ struct CpProvider: TimelineProvider {
         }
         // The card the step asks over, and after it, with the one card's stage (QA-73 PR 5).
         let card: CpSnapshot, stage: CpWidgetCardStage?
-        if let kept { (card, stage) = (kept.snap, Self.parityFree(kept.stage)) } else {
-            card = await fetch()
-            stage = Self.stage(card, now: now)
+        if let kept { (card, stage) = (kept.snap, kept.stage) } else {
+            (card, _, stage) = await fetchReporting()
         }
         let phase = CpPendingConfirmStore.phase(step, now: now)
         let closing = CpConfirmClosing.drawn(sending: step.sending, phase: phase, stepShown: true)
@@ -866,14 +849,17 @@ struct CpProvider: TimelineProvider {
         await fetchReporting(advanceAuto: advanceAuto).snap
     }
 
-    /// The card, and whether it is the one drawn when nothing could be read.
-    private static func fetchReporting(advanceAuto: Bool = true) async -> (snap: CpSnapshot, unread: Bool) {
+    /// The card, whether it is the one drawn when nothing could be read, and the stage the one card
+    /// draws it from, both from one read (`CpCardSource.widgetEntry`, #278 review).
+    private static func fetchReporting(advanceAuto: Bool = true)
+        async -> (snap: CpSnapshot, unread: Bool, stage: CpWidgetCardStage?) {
         #if DEBUG
-        if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return (.sample, false) }
+        if ParityCatalog.activeWidgetID(prefix: "chargepoint") != nil { return (.sample, false, nil) }
         #endif
         // iOS schedules refreshes at its discretion; Auto remains best-effort.
         let result = await CpLiveSnapshot.fetchReporting(advanceAuto: advanceAuto)
-        return (result.snapshot, result.storeFailed)
+        let entry = CpCardSource.widgetEntry((result.snapshot, result.storeFailed, result.brain))
+        return (entry.snap, result.storeFailed, entry.stage)
     }
 }
 
@@ -887,10 +873,11 @@ extension CpWidgetStageSeam {
         return [CpEntry(date: now, snap: seam.snap, confirm: seam.confirm, confirmPhase: seam.phase, stage: seam.stage)]
     }
 
-    /// The seeded stage's timeline (it changes only when the app seeds another); nil when none.
+    /// The seeded stage's timeline, until the seed lapses (then the live card is read again); nil
+    /// when none.
     static func timeline(now: Date) -> Timeline<CpEntry>? {
-        let entries = entries(now: now)
-        return entries.isEmpty ? nil : Timeline(entries: entries, policy: .never)
+        guard let seam = load(now: now) else { return nil }
+        return Timeline(entries: entries(now: now), policy: .after(seam.until))
     }
 }
 #endif

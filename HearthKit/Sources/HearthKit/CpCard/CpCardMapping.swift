@@ -51,7 +51,9 @@ public extension CpCardModel {
                        signInLapsed: Bool = false, confirm: CpPendingConfirm? = nil,
                        confirmPhase: CpConfirmSendPhase? = nil, keyOrigin: String,
                        brainMode: Bool, now: Date) -> CpCardModel? {
-        guard let state,
+        // A notice or a setup card (by its sentence's presence) is drawn as itself, never as the
+        // run card of a state it kept (#278 review: Home Assistant signed out while in line).
+        guard snap.setupSentence == nil, let state,
               let c = cpLiveContent(state, offerExcluded: snap.offerExcluded == true, portNote: snap.portNote,
                                     sessionKw: sessionKw, signInLapsed: signInLapsed,
                                     autoSnoozeFailed: autoSnoozeFailed, now: now) else { return nil }

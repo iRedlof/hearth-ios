@@ -115,34 +115,24 @@ import HearthKit
         }
     }
 
-    /// QA-73 PR 5: the stage a widget timeline entry carries for the one card, read when the entry
-    /// is made (never while it draws): Hearth Brain's kept answer in brain mode, else the phone's
-    /// stored reading. Nil when there is none: the entry draws as the Beacon card.
-    nonisolated static func widgetStage(_ snap: CpSnapshot, now: Date = .now) -> CpWidgetCardStage? {
-        if CpBrainModeCache.runsChargePoint {
-            return CpBrainViewCache.current().map { widgetStage(snap, record: $0) }
-        }
-        do {
-            return widgetStage(snap, stored: try CpSessionStore.repository().store.snapshot(now: now))
-        } catch {
-            return nil   // no stored state: the entry's snapshot already says so (the Beacon card)
-        }
+    /// QA-73 PR 5 (#278 review): a fetched widget entry's snapshot and stage from ONE read
+    /// (`CpWidgetEntryRead`): brain mode the fetch's own read; phone mode the store read once for
+    /// both. Never a second read that a write landing after the fetch could have changed.
+    nonisolated static func widgetEntry(_ fetched: (snapshot: CpSnapshot, storeFailed: Bool, brain: CpBrainReadResult?),
+                                        now: Date = .now) -> (snap: CpSnapshot, stage: CpWidgetCardStage?) {
+        CpWidgetEntryRead.entry(snapshot: fetched.snapshot, storeFailed: fetched.storeFailed, brain: fetched.brain,
+                                now: now, readStore: { try CpSessionStore.repository().store.snapshot(now: now) },
+                                keyOrigin: keyOrigin)
     }
 
-    /// The stage from Hearth Brain's answer: its state and its own facts beside it (the session's
-    /// power, Auto's failed snooze, a lapsed sign-in), as its Live Activity push has them (F-98b).
+    /// The stage from a kept brain answer (its state and its own facts, F-98b).
     nonisolated static func widgetStage(_ snap: CpSnapshot, record: CpBrainViewRecord) -> CpWidgetCardStage {
-        CpWidgetCardStage(state: record.state, sessionKw: record.sessionKw,
-                          autoSnoozeFailed: record.autoSnoozeFailed == true, signInLapsed: record.signInLapsed == true,
-                          keyOrigin: keyOrigin(snap), brainMode: true)
+        .brain(record, keyOrigin: keyOrigin(snap))
     }
 
     /// The stage from the phone's stored reading (its state, and Auto's failed snooze, F-99a).
     nonisolated static func widgetStage(_ snap: CpSnapshot, stored: CpStoreSnapshot) -> CpWidgetCardStage {
-        let state: CpState?
-        do { state = try stored.viewState } catch { state = nil }   // no view state: the Beacon card
-        return CpWidgetCardStage(state: state, sessionKw: nil, autoSnoozeFailed: stored.autoSnoozeFailed,
-                                 signInLapsed: false, keyOrigin: keyOrigin(snap), brainMode: false)
+        .phone(stored, keyOrigin: keyOrigin(snap))
     }
 
     /// The target a card's keys send (`CpBeaconView.keyOrigin`): the phone's encoded rendered
