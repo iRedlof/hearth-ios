@@ -101,8 +101,9 @@ struct ParityWidgetSelection: Sendable {
         all().first { $0.0 == id }?.1
     }
 
-    /// The ChargePoint Live Activity's Lock Screen card for the memory guard (QA-63 review): the
-    /// tightest stage, an early tap on Accept ("Tap again") over an offer with its speed line.
+    /// The ChargePoint Live Activity's Lock Screen card for the memory guard (QA-63 review, the one
+    /// card since QA-73 PR 4): the tightest stage, an early tap on Accept ("Tap again") over an
+    /// offer with its speed line.
     static func liveActivity() -> [(String, AnyView)] {
         let now = Date()
         let offer = CpOffer(deviceId: 1, port: 1, charger: "HBR7 - 14 P2",
@@ -124,12 +125,14 @@ struct ParityWidgetSelection: Sendable {
                                     now: nil, waitlist: .notQueued, charging: session, autoOn: true, snoozesLeft: 1)
         let unavailable = CpPortNote("Charging numbers unavailable from ChargePoint · move\u{00A0}by\u{00A0}2:20\u{00A0}AM", slowed: false)
         let charging = cpLiveContent(chargingState, origin: "budget-fixture", checkedAt: now, portNote: unavailable)
-        return [("cp-live-lock-tap-again", AnyView(
-            CpLiveLockScreenView(content: early, accountName: "alex", drawnFor: now)
-                .background(Color(argb: BeaconSurfaceColors.graphiteARGB))))]
-            + (charging.map { [("cp-live-lock-charging-unavailable", AnyView(
-                CpLiveLockScreenView(content: $0, accountName: "alex", drawnFor: now)
-                    .background(Color(argb: BeaconSurfaceColors.graphiteARGB))))] } ?? [])
+        // QA-73 PR 4: the Lock Screen draws the one card (`CpCardView`), as the Live Activity does.
+        func card(_ content: CpLiveContent) -> AnyView {
+            AnyView(CpCardView(card: CpCardModel.live(content, account: "alex", now: now), drawnFor: now)
+                .frame(height: CpLiveLockScreenView.height)
+                .background(Color(argb: BeaconSurfaceColors.graphiteARGB)))
+        }
+        return [("cp-live-lock-tap-again", card(early))]
+            + (charging.map { [("cp-live-lock-charging-unavailable", card($0))] } ?? [])
     }
 
     static func all() -> [(String, AnyView)] {

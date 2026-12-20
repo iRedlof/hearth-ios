@@ -126,3 +126,10 @@ private func liveAction(_ command: String, content: CpLiveContent) -> CpCardKeyA
     default: return .openHearth
     }
 }
+
+/// The island's keys (F-101): the card's own, words and routes alike, from the one key rule
+/// (`cpCardCommands`, `liveAction`), never the content's `keys`; a running command's word instead.
+public func cpLiveIslandKeys(_ c: CpLiveContent, now: Date) -> (working: String?, keys: [CpCardKey]) {
+    let card = CpCardModel.live(c, account: nil, now: now)
+    return (card.working?.title, card.keys)
+}

@@ -182,7 +182,9 @@ final class CpLiveStageFitTests: XCTestCase {
     func testTheIslandNoteTakesTwoLinesOnlyWithNoKeys() throws {
         let unavailable = CpPortNote("Charging numbers unavailable from ChargePoint · move by 2:20 AM", slowed: false)
         let charging = try content(state(nil, charging: session(kwh: nil, kw: nil)), portNote: unavailable)
+        // QA-73 F-101a: the island shows no keys while charging (as approved), so two lines.
         XCTAssertTrue(charging.keys.isEmpty)
+        XCTAssertFalse(cpLiveIslandHasKeys(charging))
         XCTAssertEqual(cpLiveIslandNoteLines(charging), 2)
         var untimedOffer = try content(state("ACCEPT_PENDING"), portNote: CpPortNote("Other port free · full 6.6 kW", slowed: false))
         untimedOffer.deadline = nil

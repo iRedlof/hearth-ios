@@ -127,6 +127,11 @@ struct CpCardView: View {
         }
     }
 
+    private var isCountdown: Bool {
+        if case .countdown = card.rail.hero { return true }
+        return false
+    }
+
     @ViewBuilder private func hero(_ fit: CpCardFit) -> some View {
         Group {
             if case .countdown(let deadline) = card.rail.hero {
@@ -147,7 +152,11 @@ struct CpCardView: View {
         // At the size the fit measured for the rail (no shrink to fit), and probed against it.
         .font(.system(size: fit.heroSize, weight: .heavy)).monospacedDigit()
         .tracking(PanelMetrics.heroTracking)
-        .foregroundStyle(ink).lineLimit(1).fixedSize()
+        .foregroundStyle(ink).lineLimit(1)
+        // A countdown at the width measured for its widest digits: WidgetKit sizes a timer text to
+        // its longest form, so a fixed-size one would draw the Live Activity blank (QA-73 PR 4).
+        .frame(width: isCountdown ? fit.heroWidth : nil, alignment: .leading)
+        .fixedSize(horizontal: !isCountdown, vertical: false)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cpProbeElement("railHero", CpCardFit.railHeroText(card)) {
             Text(CpCardFit.railHeroText(card)).font(.system(size: fit.heroSize, weight: .heavy)).monospacedDigit()

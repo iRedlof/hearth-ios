@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import HearthKit
 
 /// The ChargePoint Live Activity in the Dynamic Island (the approved Option A, "Timer"). The
@@ -100,10 +101,13 @@ struct CpLiveCompactTrailing: View {
     var drawnFor: Date? = nil
     var body: some View {
         Group {
-            if content.isTimed, let deadline = content.deadline {
+            if content.islandRunsClock(now: drawnFor ?? Date()), let deadline = content.deadline {
                 // A timer's text is as wide as its longest value; the frame keeps it to "28:07".
                 CpLiveClock(deadline: deadline, drawnFor: drawnFor)
                     .multilineTextAlignment(.trailing).frame(width: Self.clockWidth, alignment: .trailing)
+            } else if cpCardPastMoveBy(content, now: drawnFor ?? Date()) {
+                // Past its move-by (F-86b): Now, as the card says, never "0:00".
+                Text("Now")
             } else if content.phase == .charging, let kwh = content.hero {
                 // The energy, its unit set small so the number reads first.
                 Text(kwh) + Text("\u{2009}kWh").font(.system(size: Self.unitSize, weight: .bold))
@@ -134,7 +138,7 @@ struct CpLiveMinimal: View {
     /// system draws in the island, at the fraction left at `drawnFor`.
     var staticRing = false
     var body: some View {
-        if content.isTimed, let deadline = content.deadline {
+        if content.islandRunsClock(now: drawnFor ?? Date()), let deadline = content.deadline {
             let now = drawnFor ?? Date()
             if staticRing {
                 let left = cpLiveTimeLeft(until: deadline, now: now)
@@ -178,8 +182,10 @@ struct CpLiveExpandedLeading: View {
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
             Group {
-                if content.isTimed, let deadline = content.deadline {
+                if content.islandRunsClock(now: drawnFor ?? Date()), let deadline = content.deadline {
                     CpLiveClock(deadline: deadline, drawnFor: drawnFor)
+                } else if cpCardPastMoveBy(content, now: drawnFor ?? Date()) {
+                    Text("Now")
                 } else if let hero = cpLiveHero(content) {
                     Text(hero)
                 }
@@ -230,7 +236,7 @@ struct CpLiveExpandedBottom: View {
 
     var body: some View {
         VStack(spacing: CpLiveIsland.bottomSpacing) {
-            if content.isTimed, let deadline = content.deadline {
+            if content.islandRunsClock(now: drawnFor ?? Date()), let deadline = content.deadline {
                 CpLiveTimeBar(deadline: deadline, drawnFor: drawnFor)
             }
             // The step's "Tap again" caption takes this line's place (QA-61, QA-63).
@@ -238,7 +244,7 @@ struct CpLiveExpandedBottom: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     // The lead (what the clock is for, the snooze note) keeps its width first; the aside
                     // beside it shrinks and truncates before the lead loses a word.
-                    Text(cpLiveIslandLeadLine(content)).font(.system(size: 13, weight: .semibold)).foregroundStyle(CpLiveIsland.ink)
+                    Text(Self.lead(content, now: drawnFor ?? Date())).font(.system(size: 13, weight: .semibold)).foregroundStyle(CpLiveIsland.ink)
                         .lineLimit(1).minimumScaleFactor(CpLiveIsland.lineShrink).layoutPriority(1)
                     Spacer(minLength: 4)
                     Text(content.islandAside).font(.system(size: 13, weight: .medium))
@@ -249,13 +255,37 @@ struct CpLiveExpandedBottom: View {
             // pending"), under the lead as on the Lock Screen; left out under a time bar and keys,
             // where the 160 pt island would clip the keys.
             if cpLiveIslandShowsDetail(content), let note = cpLiveDetailNote(content) {
-                CpLiveIslandPortNote(note: note, lines: cpLiveIslandNoteLines(content))
+                // Beside the tracker, one line (it shrinks first), so the approved layout fits.
+                CpLiveIslandPortNote(note: note, lines: Self.tracker(content) == nil ? cpLiveIslandNoteLines(content) : 1)
             }
-            if !content.keys.isEmpty { CpLiveKeyRow(content: content, style: .island) }
+            // In line and charging (F-101a, as approved): the card's tracker, no keys.
+            if let tracker = Self.tracker(content) {
+                GeometryReader { proxy in
+                    CpCardTracker(state: tracker, fit: CpTrackerFit(width: proxy.size.width, scale: Self.trackerScale),
+                                  look: beaconLook(.default), accentARGB: BeaconTone.orange.fillARGB)
+                }
+                .frame(height: CpTrackerFit(width: 0, scale: Self.trackerScale).height)
+            }
+            // Where the island shows keys, the card's keys and routes (F-101: one key rule).
+            CpLiveIslandCardKeys(content: content, now: drawnFor ?? Date())
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, CpLiveIsland.bottomCornerInset)
         .padding(.bottom, CpLiveIsland.bottomLift)
+    }
+
+    static let trackerScale: CGFloat = 0.62
+
+    /// The island's tracker (F-101a, as approved): in line and charging, where it shows no keys.
+    static func tracker(_ content: CpLiveContent) -> CpTrackerState? {
+        guard content.phase == .inLine || content.phase == .charging, !cpLiveIslandDrawsKeys(content) else { return nil }
+        return cpTracker(phase: content.phase, hold: content.hold, line: content.line,
+                         signInLapsed: content.signInLapsed == true, elapsed: false, overdue: false)
+    }
+
+    /// The bottom's lead: past its move-by, "to move · Past move-by" (F-86b), never a "By …" time.
+    static func lead(_ content: CpLiveContent, now: Date) -> String {
+        cpCardPastMoveBy(content, now: now) ? "to move · \(cpCardPastMoveByLine)" : cpLiveIslandLeadLine(content)
     }
 }
 
@@ -306,5 +336,44 @@ struct CpLiveIslandKey: View {
             .background(main ? CpLiveIsland.orange : CpLiveIsland.raised,
                         in: RoundedRectangle(cornerRadius: CpLiveIsland.keyRadius, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: CpLiveIsland.keyRadius, style: .continuous))
+    }
+}
+
+extension CpLiveContent {
+    /// Whether the island runs a clock: a timed stage, not past its move-by (F-86b: Now instead).
+    func islandRunsClock(now: Date) -> Bool { isTimed && deadline != nil && !cpCardPastMoveBy(self, now: now) }
+}
+
+/// The island's key row: the card's keys and routes (`cpLiveIslandKeys`, F-101), drawn as the
+/// island's keys; a running command's word alone.
+struct CpLiveIslandCardKeys: View {
+    let content: CpLiveContent
+    let now: Date
+
+    var body: some View {
+        if cpLiveIslandDrawsKeys(content) {
+            let island = cpLiveIslandKeys(content, now: now)
+            if let working = island.working {
+                CpLiveIslandKey(title: working, main: false)
+            } else if !island.keys.isEmpty {
+                let main = island.keys.firstIndex { $0.style != .plain }
+                VStack(alignment: .leading, spacing: 2) {
+                    // An early tap: "Tap again" over the keys, in ChargePoint's orange (QA-61).
+                    if let caption = cpLiveIslandCaption(content) {
+                        Text(caption).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
+                            .foregroundStyle(CpLiveIsland.orange)
+                    }
+                    HStack(spacing: PanelMetrics.keySpacing) {
+                        // A failed or unanswered step: its words keep their width beside its keys (QA-63).
+                        if let failure = cpLiveIslandFailure(content) {
+                            CpLiveIslandKey(title: failure, main: false).fixedSize(horizontal: true, vertical: false)
+                        }
+                        ForEach(Array(island.keys.enumerated()), id: \.offset) { index, key in
+                            CpCardKeyButton(action: key.action) { CpLiveIslandKey(title: key.title, main: index == main) }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

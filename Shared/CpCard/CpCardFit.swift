@@ -11,6 +11,8 @@ struct CpCardFit {
     let word: CpFittedLine
     let wordSize: CGFloat
     let heroSize: CGFloat
+    /// The hero's drawn width at `heroSize` (a countdown is framed to it).
+    let heroWidth: CGFloat
     let strong: [CpFittedLine]
     let note: CpFittedLine?
     let account: CpFittedLine?
@@ -88,6 +90,7 @@ struct CpCardFit {
         wordSize = Self.wordBase
         let railWidthInside = railWidth - 2 * PanelMetrics.railHorizontalPadding
         heroSize = Self.railHeroSize(Self.railHeroText(card), width: railWidthInside)
+        heroWidth = Self.railHeroWidth(Self.railHeroText(card), size: heroSize).rounded(.up)
         let railRoom = height - 2 * PanelMetrics.railVerticalPadding
         var used = Self.pillHeight + PanelMetrics.railGlyphGap * 2
             + Self.systemLineHeight(Self.wordBase * CGFloat(word.scale), heavy: true) * CGFloat(word.lines)
