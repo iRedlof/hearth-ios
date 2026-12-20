@@ -216,6 +216,8 @@ struct CpCardView: View {
             if let checked = card.checked, fit.showsStamp {
                 CpLiveCheckedStamp(time: checked, ink: surfaceInk.opacity(PanelMetrics.secondaryOpacity),
                                    word: card.stampWord)
+                    // iOS's own waiting look from a ↻ tap until the fresh reading lands.
+                    .invalidatableContent(card.surface == .widget)
             }
             if card.surface == .widget { refresh }
         }
@@ -225,13 +227,19 @@ struct CpCardView: View {
     /// header's states (`BeaconPanelHeader.freshness`): dimmed while a command of the card's own
     /// runs, the amber dot when the last check failed, and iOS's own waiting look from the tap
     /// until the fresh reading lands (`invalidatableContent`).
+    ///
+    /// The waiting look is the stamp's (`header`), never in this label: with `invalidatableContent`
+    /// as the label's outermost modifier WidgetKit kept no control here, so a tap on the ↻ fell
+    /// through to the card's `widgetURL`, opened Hearth and read nothing (F-103, TestFlight 101);
+    /// anywhere in the label it loses the tap to the widget's full-bleed control under the card
+    /// (`CpWidgetTapCatcher`). Both proved on the Simulator's Home Screen (`CpWidgetTapsTests`).
     private var refresh: some View {
         Button(intent: CpWidgetRefreshIntent()) {
             Image(systemName: "arrow.clockwise").font(.system(size: 12, weight: .bold))
                 .foregroundStyle(surfaceInk.opacity(card.freshness.checking ? PanelMetrics.reloadInFlightOpacity : 1))
                 .frame(width: CpCardFit.refreshSize, height: CpCardFit.refreshSize)
                 .background(surfaceInk.opacity(0.14), in: Circle())
-                .invalidatableContent()
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Check again")

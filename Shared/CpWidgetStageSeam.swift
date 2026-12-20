@@ -17,8 +17,14 @@ struct CpWidgetStageSeam: Codable, Equatable {
     /// The step's send phase, worded for the seed (`loading`, `noAnswer`, `failed:<why>`); nil: it asks.
     var phaseWire: String?
     let until: Date
+    /// A stand-in target for the card's keys (`-cpCardWidgetStageOrigin`, F-103's tap proof), so they
+    /// are live controls as on a real card; nil: none (the keys draw but are off). No store holds it,
+    /// so a key's step opens in the widget but nothing is ever sent.
+    var keyOrigin: String? = nil
 
     static let lifetime: TimeInterval = 30 * 60
+    /// The stand-in key target `-cpCardWidgetStageOrigin` seeds.
+    static let standInOrigin = "cp-widget-stage-fixture-origin"
     private static let key = "cp.debug.widgetStage"
     private static let log = Logger(subsystem: "com.rohit.hearth", category: "CpWidgetStageSeam")
     private static var defaults: UserDefaults? { UserDefaults(suiteName: HaConfigStore.appGroup) }
@@ -26,8 +32,8 @@ struct CpWidgetStageSeam: Codable, Equatable {
     /// The stage the widget draws: the seed's state, with no brain or store facts beside it, as
     /// the stage catalog's (`CpCardStage.widgetStage`).
     var stage: CpWidgetCardStage {
-        CpWidgetCardStage(state: state, sessionKw: nil, autoSnoozeFailed: false, signInLapsed: false, keyOrigin: "",
-                          brainMode: true)
+        CpWidgetCardStage(state: state, sessionKw: nil, autoSnoozeFailed: false, signInLapsed: false,
+                          keyOrigin: keyOrigin ?? "", brainMode: true)
     }
 
     /// The step's send phase as seeded.

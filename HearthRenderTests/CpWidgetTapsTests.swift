@@ -1,0 +1,155 @@
+import XCTest
+
+/// F-103's proof: a tap anywhere on the Home Screen ChargePoint widget stays on the Home Screen.
+/// Its ↻ and its keys act in place; a blank area or its text does nothing; only an explicit key
+/// (Open app, sign-in, setup) or the Hearth icon opens an app. The real widget, drawn by WidgetKit
+/// from a seeded card stage (`-cpCardWidgetStage`, DEBUG: `CpWidgetStageSeam`), with a stand-in
+/// key origin (`-cpCardWidgetStageOrigin`) so its keys are live as on a real card (the seam's own
+/// keys carry none). A fixture's origin is held by no store, so a key's step opens but nothing is
+/// ever sent. Run on its own with `-only-testing`; the shots land in `Documents/renders`.
+@MainActor
+final class CpWidgetTapsTests: XCTestCase {
+    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    private let hearth = XCUIApplication(bundleIdentifier: "com.rohit.hearth")
+    /// How long a tap is given to bring an app forward (a Link or `widgetURL` does it in under 1s).
+    private let opensWithin: TimeInterval = 4
+
+    override func setUp() {
+        continueAfterFailure = true
+        Render.beginTest()
+    }
+
+    func testEveryTapOnTheOfferCardStaysOnTheHomeScreen() {
+        let placed = showWidget("04-offer")
+        Render.shot("taps__04-offer__before", group: "cp-widget-taps", reached: "-cpCardWidgetStage 04-offer",
+                    shows: "the offer card on the Home Screen", source: "WidgetKit")
+        let site = springboard.staticTexts.matching(siteLabel()).firstMatch
+        let refresh = springboard.buttons["Check again"].firstMatch
+        let label = springboard.staticTexts["Go to level"].firstMatch
+        guard site.waitForExistence(timeout: 6), refresh.exists, label.exists else {
+            XCTFail("the offer card isn't on the Home Screen")
+            return finish(removing: placed)
+        }
+        // A blank area of the body (under the ↻, beside the level label), the site's text, the rail.
+        tapStays("blank-body", at: CGPoint(x: refresh.frame.midX, y: label.frame.midY))
+        tapStays("site-text", element: site)
+        tapStays("rail", at: CGPoint(x: site.frame.minX - 60, y: label.frame.midY))
+        refreshes("refresh")
+        tapStays("snooze", element: key("Snooze"))
+        reseed("04-offer")
+        tapStays("accept-now", element: key("Accept now"))
+        // The owner's card (F-103, live 2026-12-20): an offer with Auto on and no snooze left.
+        reseed("07-offer-no-snoozes")
+        tapStays("no-snoozes__leave", element: key("Leave"))
+        reseed("07-offer-no-snoozes")
+        refreshes("no-snoozes__refresh")
+        tapStays("no-snoozes__accept-now", element: key("Accept now"))
+        finish(removing: placed)
+    }
+
+    /// The Beacon card the widget draws for a state the one card doesn't show (idle: Join), and an
+    /// open step's question over it (`CpConfirmStepView`), lie on the same catcher.
+    func testEveryTapOnTheBeaconCardStaysOnTheHomeScreen() {
+        let placed = showWidget("beacon:available")
+        let site = springboard.staticTexts.matching(siteLabel(Self.beaconSite)).firstMatch
+        let refresh = springboard.buttons["Check again"].firstMatch
+        guard site.waitForExistence(timeout: 6), refresh.exists else {
+            XCTFail("the Beacon card isn't on the Home Screen")
+            return finish(removing: placed)
+        }
+        Render.shot("taps__beacon__before", group: "cp-widget-taps", reached: "-cpCardWidgetStage beacon:available",
+                    shows: "the idle Beacon card on the Home Screen", source: "WidgetKit")
+        tapStays("beacon__site-text", element: site)
+        tapStays("beacon__blank-body", at: CGPoint(x: refresh.frame.midX, y: refresh.frame.maxY + 40))
+        tapStays("beacon__rail", at: CGPoint(x: site.frame.minX - 60, y: refresh.frame.maxY + 40))
+        refreshes("beacon__refresh")
+        tapStays("beacon__join", element: key("Join"))
+        reseed("beacon-step:available")
+        tapStays("beacon-step__not-yet", element: key("Not yet"))
+        finish(removing: placed)
+    }
+
+    // MARK: Steps
+
+    static let site = "Harbor Garage"
+    static let beaconSite = "Amazon Day 1"
+
+    private func siteLabel(_ site: String = CpWidgetTapsTests.site) -> NSPredicate {
+        NSPredicate(format: "label CONTAINS %@", site)
+    }
+
+    /// The ↻: stays on the Home Screen, and its refresh runs, in Hearth's process in the background
+    /// (a LiveActivityIntent): a ↻ whose tap fell to the card would run nothing there.
+    private func refreshes(_ name: String) {
+        hearth.terminate()
+        tapStays(name, element: springboard.buttons["Check again"].firstMatch)
+        let ran = hearth.wait(for: .runningBackground, timeout: 6) || hearth.state == .runningBackgroundSuspended
+        NSLog("CPTAP %@ refreshRan=%@", name, ran ? "yes" : "no")
+        XCTAssertTrue(ran, "\(name): the ↻ ran no refresh (the tap fell to the card)")
+    }
+
+    private func key(_ title: String) -> XCUIElement {
+        springboard.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+    }
+
+    private func tapStays(_ name: String, element: XCUIElement) {
+        guard element.waitForExistence(timeout: 4) else { return XCTFail("\(name): not on the widget") }
+        tapStays(name) { element.tap() }
+    }
+
+    private func tapStays(_ name: String, at point: CGPoint) {
+        tapStays(name) {
+            springboard.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: point.x, dy: point.y)).tap()
+        }
+    }
+
+    /// Taps, then says whether Hearth came forward within `opensWithin`; shot either way.
+    private func tapStays(_ name: String, tap: () -> Void) {
+        tap()
+        let opened = hearth.wait(for: .runningForeground, timeout: opensWithin)
+        Render.settle(1.5)
+        Render.shot("taps__\(name)__after", group: "cp-widget-taps", reached: "tap \(name)",
+                    shows: opened ? "Hearth came forward" : "still the Home Screen", source: "WidgetKit")
+        NSLog("CPTAP %@ opened=%@ hearthState=%d", name, opened ? "yes" : "no", hearth.state.rawValue)
+        XCTAssertFalse(opened, "\(name): the tap opened Hearth")
+        if opened { home() }
+    }
+
+    /// The stage seeded again (a key's tap opened its step over the last one).
+    private func reseed(_ stage: String) {
+        seed(stage)
+        home()
+    }
+
+    private func showWidget(_ stage: String) -> Bool {
+        seed(stage)
+        home()
+        let others = [Self.site, Self.beaconSite].map { springboard.staticTexts.matching(siteLabel($0)).firstMatch }
+        guard !others.contains(where: { $0.waitForExistence(timeout: 2) }) else { return false }
+        HomeWidgetPlacement.add(galleryTitle: "ChargePoint")
+        home()
+        return true
+    }
+
+    private func seed(_ stage: String) {
+        let app = Render.launch(["-cpCardWidgetStage", stage, "-cpCardWidgetStageOrigin"], appearance: .dark,
+                                demoHouse: false)
+        let status = app.staticTexts["cp-card-widget-stage"]
+        XCTAssertTrue(status.waitForExistence(timeout: 15), "\(stage): no seeding screen")
+        let seeded = NSPredicate(format: "label BEGINSWITH 'cp-card-widget-stage seeded' OR label BEGINSWITH 'cp-card-widget-stage cleared'")
+        XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: seeded, object: status)], timeout: 15)
+        app.terminate()
+    }
+
+    private func home() {
+        XCUIDevice.shared.press(.home)
+        Render.settle(4)
+    }
+
+    private func finish(removing placed: Bool) {
+        seed("clear")
+        if placed { HomeWidgetPlacement.removeChargePoint() }
+        XCUIDevice.shared.press(.home)
+    }
+}

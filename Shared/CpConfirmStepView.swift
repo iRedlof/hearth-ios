@@ -37,12 +37,14 @@ struct CpConfirmStepView: View {
                 question(messageLines: 0)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // While a choice's intent waits for the brain (a fast command, up to 6 s), WidgetKit
+            // draws no new entry; the system's own pending look on the question shows it is working.
+            // Never on the keys: a key holding invalidatable content loses its tap to the widget's
+            // full-bleed control under it (`CpWidgetTapCatcher`, F-103).
+            .invalidatableContent()
             HStack(spacing: PanelMetrics.keySpacing) {
                 ForEach(buttons, id: \.title) { button in key(button) }
             }
-            // While a choice's intent waits for the brain (a fast command, up to 6 s), WidgetKit
-            // draws no new entry; the system's own pending look shows the keys are working.
-            .invalidatableContent()
         }
         .padding(.horizontal, Self.sidePadding)
         .padding(.top, Self.topPadding).padding(.bottom, PanelMetrics.bodyBottomPadding)
