@@ -33,6 +33,33 @@ enum LAStageCatalog {
         }
     }
 
+    /// The owner's question (2026-12-19): the in-line stages with 1, 3, 4, 5 and 6 parking levels,
+    /// realistic counts (the real garage has P2–P6). Ids: `<stage>-<n>levels`.
+    static let levelCounts = [1, 3, 4, 5, 6]
+    static let levelSet = [CpFloor(level: "P1", free: 3, total: 12), CpFloor(level: "P2", free: 12, total: 14),
+                           CpFloor(level: "P3", free: 17, total: 18), CpFloor(level: "P4", free: 15, total: 22),
+                           CpFloor(level: "P5", free: 22, total: 22), CpFloor(level: "P6", free: 10, total: 10)]
+
+    static func levels(_ n: Int) -> [CpFloor] {
+        switch n {
+        case 1: [levelSet[1]]
+        case 6: levelSet
+        default: Array(levelSet[1...n])
+        }
+    }
+
+    static func levelStages(now: Date) -> [LAStage] {
+        LAStageInputs.all(now: now).prefix(3).flatMap { input in
+            levelCounts.map { n in
+                var s = input.state
+                s.floors = levels(n)
+                let variant = LAStageInput(id: "\(input.id)-\(n)levels", title: input.title, caption: input.caption, state: s)
+                let card = LAStageInputs.homeCard(variant, now: now)
+                return LAStage(input: variant, content: live(variant, now: now), card: card)
+            }
+        }
+    }
+
     private static func live(_ input: LAStageInput, now: Date) -> CpLiveContent {
         guard let base = cpLiveContent(input.state, origin: origin, checkedAt: now.addingTimeInterval(-LAStageInputs.readAge),
                                        offerExcluded: input.excluded, portNote: input.portNote) else {

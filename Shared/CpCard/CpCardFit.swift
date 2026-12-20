@@ -24,6 +24,13 @@ struct CpCardFit {
     let heroBeside: Bool
     let showsDetail: Bool
     let floorRows: Int
+    /// The levels drawn, in order: every level by name while all fit, else the most free first.
+    let floorOrder: [Int]
+    /// Levels left out ("+2 more levels"), 0: none.
+    let floorsMore: Int
+    let floorRowHeight: CGFloat
+    let floorBar: CGFloat
+    let floorFont: CGFloat
     let status: CpFittedLine?
     let statusLine: CpFittedLine?
     let noteLayout: (lines: Int, shrink: CGFloat)?
@@ -39,7 +46,6 @@ struct CpCardFit {
     static let wordBase: CGFloat = PanelRailFit.choices[3].wordSize
     static let clockSize: CGFloat = 24
     static let heroSizes: [CGFloat] = [48, 44, 40, 36, 32, 28, 24, 22, 20]
-    static let floorRowHeight: CGFloat = 12
     static let keyGap: CGFloat = 4
     static let captionGap: CGFloat = 2
     static let refreshSize: CGFloat = 26
@@ -148,13 +154,53 @@ struct CpCardFit {
         var beside = false
         var showsDetail = false
         var floorRows = 0
+        var floorOrder: [Int] = []
+        var floorsMore = 0
+        // The level rows' type grows with the text to xxLarge; a row is that line, or a point
+        // more with the roomier bar.
+        let floorFont = UIFontMetrics(forTextStyle: .caption2).scaledValue(for: 10.5,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(min(dynamicType, .xxLarge))))
+        let floorLine = UIFont.systemFont(ofSize: floorFont, weight: .bold).lineHeight.rounded(.up)
+        var floorRowHeight = floorLine + 1
+        var floorBar: CGFloat = 4
+        var floorFontUsed = floorFont
         var status: CpFittedLine?
         var statusLine: CpFittedLine?
         switch card.body.kind {
         case .floors(let floors):
-            if room - labelHeight < Self.floorRowHeight * 2 { showsLabel = false }
-            let left = room - (showsLabel ? labelHeight : 0)
-            floorRows = max(0, min(floors.count, Int(left / Self.floorRowHeight)))
+            // Every level while they fit: roomy rows, then tight rows (thinner bar, no gap), then
+            // without the label. Else the most free levels that fit, and one muted "+N more
+            // levels" line. The header, the tracker and Leave never give way.
+            let n = floors.count
+            let withLabel = room - (labelLine == nil ? 0 : labelHeight), bare = room
+            // Three row sizes: roomy, tight (thinner bar, no gap), compact (a size smaller still).
+            let compactFont = (floorFont * 0.86).rounded(.down)
+            let compactLine = UIFont.systemFont(ofSize: compactFont, weight: .bold).lineHeight.rounded(.up)
+            let tiers: [(row: CGFloat, bar: CGFloat, font: CGFloat)] = [
+                (floorLine + 1, 4, floorFont), (floorLine - 1, 3, floorFont), (compactLine - 1.5, 2.5, compactFont)]
+            func fits(_ rows: Int, _ row: CGFloat, more: Bool, label: Bool) -> Bool {
+                CGFloat(rows + (more ? 1 : 0)) * row <= (label ? withLabel : bare)
+            }
+            let byName = Array(0..<n)
+            let byFree = byName.sorted { floors[$0].free != floors[$1].free ? floors[$0].free > floors[$1].free : $0 < $1 }
+            var placed = false
+            for tier in tiers where !placed {
+                for label in [true, false] where !placed && (!label || labelLine != nil) && fits(n, tier.row, more: false, label: label) {
+                    floorRowHeight = tier.row; floorBar = tier.bar; floorFontUsed = tier.font
+                    floorOrder = byName; showsLabel = label; placed = true
+                }
+            }
+            if !placed {
+                // The most free levels that fit, and one muted line for the rest.
+                let tier = tiers[2]
+                floorRowHeight = tier.row; floorBar = tier.bar; floorFontUsed = tier.font
+                showsLabel = false
+                var k = n - 1
+                while k > 1, !fits(k, tier.row, more: true, label: false) { k -= 1 }
+                floorOrder = Array(byFree.prefix(max(1, k)))
+                floorsMore = n - floorOrder.count
+            }
+            floorRows = floorOrder.count
         case .status(let title, let line):
             // Two lines while the room holds them, else one (at the largest text).
             let titleLine = measurer.lineHeight(token: .cardHeading, weight: .heavy)
@@ -212,6 +258,11 @@ struct CpCardFit {
         heroBeside = beside
         self.showsDetail = showsDetail
         self.floorRows = floorRows
+        self.floorOrder = floorOrder
+        self.floorsMore = floorsMore
+        self.floorRowHeight = floorRowHeight
+        self.floorBar = floorBar
+        self.floorFont = floorFontUsed
         self.status = status
         self.statusLine = statusLine
         if case .hero = card.body.kind {} else if noteLayout != nil, room - labelHeight < noteHeight { noteLayout = nil }

@@ -245,7 +245,7 @@ struct ParityWidgetSelection: Sendable {
         #if DEBUG
         // The 28 stages of the card-unify story (masked: Harbor Garage, HBR7-14, alex), for a real
         // Home Screen widget: `chargepoint-proto-<stage id>`.
-        let stages: [(String, AnyView)] = LAStageCatalog.stages(now: now).map { stage in
+        let stages: [(String, AnyView)] = (LAStageCatalog.stages(now: now) + LAStageCatalog.levelStages(now: now)).map { stage in
             let card = CpCardModel.widget(stage.card, state: stage.input.state, confirm: stage.confirm?.step,
                                           confirmPhase: stage.confirm?.phase,
                                           elapsed: cpElapsedKind(stage.input.state, now: now),

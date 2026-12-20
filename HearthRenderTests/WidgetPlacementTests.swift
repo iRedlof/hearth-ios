@@ -11,6 +11,10 @@ final class WidgetPlacementTests: XCTestCase {
     /// QA-73 prototype: the ChargePoint widget drawn from a card-unify stage's fixture (fake, masked
     /// data; `-cpProtoStage` skips the app's push set-up and reads nothing).
     func testPlaceChargePointProtoWidget() { place(launchArguments: ["-cpProtoStage", "04-offer"], galleryTitle: "ChargePoint") }
+    /// The same, in line with the real garage's five parking levels.
+    func testPlaceChargePointProtoWidgetFiveLevels() {
+        place(launchArguments: ["-cpProtoStage", "02-in-line-5levels"], galleryTitle: "ChargePoint")
+    }
 
     /// The Home Alarm card (garage and front door), live from the account the simulator holds
     /// (the demo Home Assistant for the progress verification), for `ProgressVerifyTests`.

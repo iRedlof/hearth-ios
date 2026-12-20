@@ -97,6 +97,28 @@ def shots():
     return f'<section><h2>Real Simulator screenshots</h2><div class="grid">{"".join(figs)}</div></section>'
 
 
+def levels_section():
+    """The in-line stages with 1, 3, 4, 5 and 6 parking levels (owner's question)."""
+    rows = []
+    for sid, title in (("01-joined-no-place", "Joined, no place yet"), ("02-in-line", "In line"),
+                       ("03-in-line-auto-off", "In line, Auto off")):
+        for n in (1, 3, 4, 5, 6):
+            cells = [img("proposed", f"levels__{sid}-{n}levels", s, t, f"{label}")
+                     for s, t, label in (("lock", "dark__default", "Card · default"), ("lock", "dark__xxxl", "Card · xxxLarge"),
+                                         ("widget-medium", "dark__default", "Widget · default"),
+                                         ("widget-medium", "dark__xxxl", "Widget · xxxLarge"))]
+            rows.append(f'<h4>{E(title)} · {n} level{"s" if n > 1 else ""}</h4><div class="grid">{"".join(cells)}</div>')
+    shot = ""
+    if SHOTS and os.path.exists(os.path.join(SHOTS, "home-02-in-line-5levels.png")):
+        shot = ('<h4>Real Simulator Home Screen · 5 levels</h4><figure><img loading="lazy" '
+                'src="sim/home-02-in-line-5levels.png" width="300" alt=""></figure>')
+    return f"""<section id="levels"><h2>Parking levels: 1 / 3 / 4 / 5 / 6</h2>
+<p class="cap">Every level is a row while they fit; the rows tighten (thinner bar, no gap) to keep them all. When they
+don't all fit (6 levels, or larger text) the levels with the most free chargers come first, as many as fit, and one muted
+line says how many more (“+2 more levels”). Never “…”, never a cut row; the header, the tracker and Leave never give way.
+Counts: P1 3/12, P2 12/14, P3 17/18, P4 15/22, P5 22/22, P6 10/10.</p>{shot}{"".join(rows)}</section>"""
+
+
 toc = " · ".join(f'<a href="#s{i + 1}">{i + 1}</a>' for i in range(len(manifest)))
 CSS = """
 body { margin: 0; background: #f4f4f6; color: #1c1c1e; font: 15px/1.45 -apple-system, system-ui, sans-serif; }
@@ -124,6 +146,7 @@ under the header: a thick track with an icon at each step (queue, bell, plug, bo
 the current one orange and larger with its side-state badge, future ones outlined. No tracker text (the rail says the
 state; VoiceOver hears “Step 2 of 5, Your turn”). Plus #243's Lock Screen widgets with their own tracker.</p>
 <p>Stages: {toc}</p></div>
+{levels_section()}
 {shots()}
 {"".join(section(i + 1, s) for i, s in enumerate(manifest))}
 </main></body></html>"""

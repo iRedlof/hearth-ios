@@ -150,10 +150,17 @@ struct CpCardView: View {
             }
             switch card.body.kind {
             case .floors(let floors):
-                VStack(alignment: .leading, spacing: 1) {
-                    ForEach(Array(floors.prefix(fit.floorRows)), id: \.level) { floorRow($0) }
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(fit.floorOrder, id: \.self) { floorRow(floors[$0], fit: fit) }
+                    if fit.floorsMore > 0 {
+                        Text("+\(fit.floorsMore) more level\(fit.floorsMore == 1 ? "" : "s")")
+                            .font(.system(size: fit.floorFont, weight: .semibold))
+                            .foregroundStyle(surfaceInk.opacity(0.5))
+                            .lineLimit(1).fixedSize()
+                            .frame(height: fit.floorRowHeight, alignment: .leading)
+                    }
                 }
-                .padding(.top, 2)
+                .padding(.top, 1)
             case .hero(let hero, let detail) where fit.bodyHeroSize > 0:
                 if fit.heroBeside, let detail {
                     HStack(alignment: .firstTextBaseline, spacing: CpBodyFit.levelGap) {
@@ -192,21 +199,22 @@ struct CpCardView: View {
         }
     }
 
-    private func floorRow(_ floor: CpFloor) -> some View {
+    private func floorRow(_ floor: CpFloor, fit: CpCardFit) -> some View {
         HStack(spacing: 6) {
-            Text(floor.level).font(.system(size: 10.5, weight: .bold)).frame(width: 22, alignment: .leading)
+            Text(floor.level).font(.system(size: fit.floorFont, weight: .bold)).lineLimit(1).fixedSize()
+                .frame(width: fit.floorFont * 2.3, alignment: .leading)
             GeometryReader { bar in
                 ZStack(alignment: .leading) {
                     Capsule().fill(surfaceInk.opacity(0.16))
                     Capsule().fill(fill).frame(width: bar.size.width * CGFloat(floor.free) / CGFloat(max(1, floor.total)))
                 }
             }
-            .frame(height: 4)
-            Text("\(floor.free)/\(floor.total)").font(.system(size: 10.5)).monospacedDigit()
-                .frame(width: 34, alignment: .trailing)
+            .frame(height: fit.floorBar)
+            Text("\(floor.free)/\(floor.total)").font(.system(size: fit.floorFont)).monospacedDigit().lineLimit(1).fixedSize()
+                .frame(width: fit.floorFont * 3.4, alignment: .trailing)
         }
         .foregroundStyle(surfaceInk)
-        .frame(height: CpCardFit.floorRowHeight - 1)
+        .frame(height: fit.floorRowHeight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(floor.level), \(floor.free) of \(floor.total) free")
     }

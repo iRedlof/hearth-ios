@@ -77,6 +77,17 @@ enum LAStageRenderer {
         } catch {
             failures.append("manifest.json: \(error)")
         }
+        // The parking-level matrix: the in-line stages with 1, 3, 4, 5 and 6 levels, card and widget.
+        for stage in LAStageCatalog.levelStages(now: now) {
+            for surface in [Surface.lock, .widgetMedium] {
+                for xxxl in [false, true] {
+                    let file = "levels__\(stage.id)__\(surface.rawValue)__dark__\(xxxl ? "xxxl" : "default").png"
+                    let drawn = view(surface, stage, now: now, dark: true)
+                        .environment(\.dynamicTypeSize, xxxl ? .xxxLarge : .large)
+                    if write(drawn, to: dir.appendingPathComponent(file)) == nil { failures.append(file) }
+                }
+            }
+        }
         let status = failures.isEmpty ? "la-stages-done count=\(manifest.count)"
                                       : "la-stages-failed \(failures.joined(separator: ","))"
         do { try status.write(to: dir.appendingPathComponent("status.txt"), atomically: true, encoding: .utf8) } catch {

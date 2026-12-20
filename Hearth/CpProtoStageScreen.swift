@@ -27,7 +27,8 @@ struct CpProtoStageScreen: View {
 
     private func start() async -> String {
         let now = Date()
-        guard let stage = LAStageCatalog.stages(now: now).first(where: { $0.id == stageID }) else {
+        guard let stage = (LAStageCatalog.stages(now: now) + LAStageCatalog.levelStages(now: now))
+            .first(where: { $0.id == stageID }) else {
             return "cp-proto-stage unknown \(stageID)"
         }
         for activity in Activity<CpLiveActivityAttributes>.activities {
