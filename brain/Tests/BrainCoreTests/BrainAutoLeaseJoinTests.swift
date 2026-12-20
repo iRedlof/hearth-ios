@@ -95,11 +95,12 @@ import Testing
         #expect(seen.owners == [true])
     }
 
-    /// The preflight reading fails the rules (a DataDome hold on the gate): no provisional owner,
-    /// on the sandbox (no reading of its own) and on production alike.
+    /// The preflight reading fails the rules (a DataDome hold on the gate): no provisional owner.
+    /// The sandbox (no reading of its own, a sandbox gate) holds on production's relayed hold
+    /// (M3, `applyRelayedHold`); production on its own hold (another account's 403).
     @Test(arguments: [BrainRole.sandbox, .production]) func aHeldJoinGetsNoProvisionalOwner(_ role: BrainRole) async throws {
         let clock = ManualClock(t0)
-        let gate = GateFixture.gate(clock: clock)
+        let gate = GateFixture.gate(role, clock: clock)
         let h: RuntimeHarness
         if role == .sandbox {
             h = try await RuntimeHarness.make(role: .sandbox, admission: gate, clock: clock, runCadence: .production)
@@ -117,15 +118,20 @@ import Testing
         h.stub.setDefault(.join, .http(200, body: ""))
         h.stub.script(.userStatus, [.http(200, body: StubBodies.idle)])
         h.stub.setDefault(.userStatus, .http(200, body: StubActionBodies.waiting))
-        let other = GateStub()
-        other.answer(.dataDome, for: GateFixture.b) // another account's 403 holds the IP
-        _ = try? await gateCall(gate, other, GateFixture.b, lane: .background)
-        #expect(await gate.ipHold != nil)
-        let rowEnd = await Self.watchRowEnd(h)
-        _ = try await h.command(.joinAuto)
-        if let seen = rowEnd.seen {
-            #expect(!seen.status.autoOwner && seen.owners.isEmpty, "\(role): no provisional owner in a hold")
+        if role == .sandbox {
+            await gate.applyRelayedHold(IpHold(until: clock.now() + 600, cause: IpHold.dataDome, source: .production))
+        } else {
+            let other = GateStub()
+            other.answer(.dataDome, for: GateFixture.b) // another account's 403 holds the IP
+            _ = try? await gateCall(gate, other, GateFixture.b, lane: .background)
         }
+        #expect(await gate.ipHold != nil, "\(role): held")
+        let rowEnd = await Self.watchRowEnd(h)
+        let row = try await h.command(.joinAuto)
+        #expect(row.outcome == "finished", "\(role): the join itself went through: \(row.note)")
+        #expect(h.stub.count(.join) == 1, "\(role): one join")
+        let seen = try #require(rowEnd.seen, "\(role): the row's end was seen")
+        #expect(!seen.status.autoOwner && seen.owners.isEmpty, "\(role): no provisional owner in a hold")
         #expect(!(await Self.status(h).autoOwner))
         #expect(h.leaseEvents.owners.isEmpty, "\(role): \(h.leaseEvents.owners)")
     }
