@@ -14,7 +14,12 @@ public struct CpStat: Sendable, Equatable, Codable {
 public struct CpPortNote: Sendable, Hashable, Codable {
     public let text: String
     public let slowed: Bool
-    public init(_ text: String, slowed: Bool) { self.text = text; self.slowed = slowed }
+    /// F-66 (Hearth Brain 0.3.41): the session is not drawing power (`cpNotDrawingPortNote`). On the
+    /// wire only when true; nil for every other line, and from an older brain.
+    public let notDrawing: Bool?
+    public init(_ text: String, slowed: Bool, notDrawing: Bool? = nil) {
+        self.text = text; self.slowed = slowed; self.notDrawing = notDrawing
+    }
 }
 
 /// Every charger at the saved site is excluded (brain 0.3.9): nothing to join. The card's status

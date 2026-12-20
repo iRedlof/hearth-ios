@@ -69,7 +69,7 @@ public let CP_NOT_DRAWING_SECONDS: TimeInterval = 5 * 60
 /// F-66's line: "Not drawing power · 0 kW", with " · move by 2:15 PM" as on the charging line when
 /// the site's limit is known. Never "car full": it could be a pause or a schedule.
 public func cpNotDrawingPortNote(moveBy: String?) -> CpPortNote {
-    CpPortNote("Not drawing power · 0 kW\(cpMoveByPart(moveBy))", slowed: false)
+    CpPortNote("Not drawing power · 0 kW\(cpMoveByPart(moveBy))", slowed: false, notDrawing: true)
 }
 
 /// " · move by 2:15 PM" (no-break spaces inside it), or nothing with no time.

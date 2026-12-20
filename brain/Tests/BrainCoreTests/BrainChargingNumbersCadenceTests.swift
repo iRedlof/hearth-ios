@@ -85,6 +85,8 @@ import Testing
 
     /// QA-42's window: the car full at 0.00 kW and the kWh flat on every read. Nothing the owner sees
     /// changes, so only the "Checked" refresh goes, every `PushPolicy.refreshAfter` (10 min), at 5.
+    /// 0.3.41 (F-66): once, after 5 min at 0 kW, the line turns "Not drawing power · 0 kW": that one
+    /// visible change goes at 10, and the refreshes go on from it.
     @Test func flatNumbersSendOnlyTheTenMinuteCheckedRefresh() async throws {
         let energy = Energy()
         energy.set(22.602306)
@@ -97,7 +99,8 @@ import Testing
         for (a, b) in zip(pushes, pushes.dropFirst()) {
             #expect(abs(b.at.timeIntervalSince(a.at) - PushPolicy.refreshAfter) <= 180)
         }
-        #expect(pushes.allSatisfy { $0.priority == "5" })
+        #expect(pushes.filter { $0.priority == "10" }.count == 1, "F-66's one change: \(pushes.map(\.priority))")
+        #expect(pushes.dropFirst().allSatisfy { $0.priority == "5" }, "then only the refreshes")
         #expect(PushPolicy.refreshAfter == 600, "pinned: the Checked-only refresh is every 10 min")
     }
 

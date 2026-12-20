@@ -97,7 +97,8 @@ enum PowerRules {
         var sawHigh = false
         var runStart: Date?
         for sample in window {
-            if sample.kw <= slowTo {
+            // F-66: 0 kW is not drawing, never slowed (#279 review: "Charging slowed to 0 kW").
+            if sample.kw <= slowTo, tenths(sample.kw) > 0 {
                 guard sawHigh else { continue }
                 let begun = runStart ?? sample.at
                 runStart = begun
@@ -135,10 +136,25 @@ enum PowerRules {
         return Array(byTime.values.sorted { $0.at < $1.at }.suffix(maxSamples))
     }
 
+    /// F-66's way back (#279 review): a session not drawing power is drawing again only once the
+    /// read's own power has been above 0 this long, so a car topping up for a few minutes while it
+    /// holds the charger never flaps the card, the Live Activity or the widget.
+    static let drawingAgainFor: TimeInterval = 5 * 60
+
     /// F-66: when the session stopped drawing, while it has drawn 0 kW (as shown, to a tenth) for
     /// `CP_NOT_DRAWING_SECONDS` by `now` (the read's time: ChargePoint may answer the same detail
     /// read after read), after energy was delivered (a drawing sample, or energy added). Else nil.
-    static func notDrawingSince(_ samples: [PowerSample], kw: Double?, energyKwh: Double?, at now: Date) -> Date? {
+    /// `was`: the stop already followed; it stands until the power has been above 0 for
+    /// `drawingAgainFor` (a reply with no power changes nothing).
+    static func notDrawingSince(_ samples: [PowerSample], kw: Double?, energyKwh: Double?, at now: Date,
+                                was: Date? = nil) -> Date? {
+        if let was {
+            guard let kw, tenths(kw) > 0 else { return was }
+            // Drawing since the first sample after the last one at 0 kW.
+            let lastStopped = samples.lastIndex { tenths($0.kw) == 0 }
+            let from = lastStopped.map { $0 + 1 < samples.count ? samples[$0 + 1].at : now } ?? samples.first?.at ?? now
+            return now.timeIntervalSince(from) >= drawingAgainFor ? nil : was
+        }
         guard let kw, tenths(kw) == 0, let last = samples.last, tenths(last.kw) == 0 else { return nil }
         let lastDrawing = samples.lastIndex { tenths($0.kw) > 0 }
         guard lastDrawing != nil || (energyKwh ?? 0) > 0 else { return nil }

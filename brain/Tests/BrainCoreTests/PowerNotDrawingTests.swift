@@ -41,6 +41,44 @@ import Testing
         #expect(PowerRules.notDrawingSince(trickle, kw: 0.04, energyKwh: 4.5, at: t0 + 360) == t0 + 60, "shown as 0 kW")
     }
 
+    @Test func itEndsOnlyAfterDrawingAgainForFiveMinutes() {
+        let since = t0 + 120
+        let topUp = Self.samples([(0, 6.6), (120, 0), (600, 0), (660, 1.0), (750, 1.0)])
+        #expect(PowerRules.notDrawingSince(topUp, kw: 1.0, energyKwh: 4.5, at: t0 + 750, was: since) == since,
+                "1.5 min at 1 kW: still not drawing")
+        let back = Self.samples([(0, 6.6), (120, 0), (600, 0), (660, 6.6), (960, 6.6)])
+        #expect(PowerRules.notDrawingSince(back, kw: 6.6, energyKwh: 4.5, at: t0 + 959, was: since) == since)
+        #expect(PowerRules.notDrawingSince(back, kw: 6.6, energyKwh: 4.5, at: t0 + 960, was: since) == nil,
+                "5 min drawing again")
+        #expect(PowerRules.drawingAgainFor == 300)
+        // The same detail read again: its time on, so a steady draw ends it too.
+        let same = Self.samples([(0, 6.6), (120, 0), (600, 0), (660, 6.6)])
+        #expect(PowerRules.notDrawingSince(same, kw: 6.6, energyKwh: 4.5, at: t0 + 960, was: since) == nil)
+        #expect(PowerRules.notDrawingSince(same, kw: nil, energyKwh: 4.5, at: t0 + 960, was: since) == since,
+                "no power in the reply: unchanged")
+    }
+
+    @Test func zeroKilowattsIsNeverASlowdown() {
+        let stop = Self.samples([(0, 6.6), (60, 6.6), (120, 0), (180, 0), (240, 0), (300, 0), (360, 0)])
+        #expect(PowerRules.slowdown(stop, start: t0) == nil, "a stop is not drawing, never slowed")
+        let slowThenStop = Self.samples([(0, 6.6), (60, 3.3), (120, 3.3), (180, 0), (240, 0), (300, 0)])
+        #expect(PowerRules.slowdown(slowThenStop, start: t0) == nil, "2 min at 3.3 kW, then a stop")
+        let slow = Self.samples([(0, 6.6), (60, 3.3), (120, 3.3), (180, 3.3), (240, 3.3)])
+        #expect(PowerRules.slowdown(slow, start: t0) == PowerSample(at: t0 + 240, kw: 3.3))
+    }
+
+    @Test func aStopIsNeverToldAsASlowdown() async throws {
+        let h = try await P.charging(shared: [AvoidSharedTests.shared])
+        defer { h.cleanup() }
+        let points: [(TimeInterval, Double)] = stride(from: 0.0, through: 1800, by: 60).map { ($0, $0 < 600 ? 6.6 : 0) }
+        h.stub.setDefault(.chargingDetail, .http(200, body: Self.detail(now: h.clock.now(), elapsed: 1800, kw: 0,
+                                                                         points: points)))
+        await h.runFor(600)
+        #expect(!h.logs.lines.contains { $0.contains("Charging alert: Charging slowed") }, "\(h.logs.lines.suffix(5))")
+        let view = try #require(await h.runtime.phoneView(at: h.clock.now()))
+        #expect(view.chargingPower?.slowed == false && view.chargingPower?.notDrawing == true)
+    }
+
     // MARK: - The runtime
 
     /// A session detail at `now`, `elapsed` seconds in, at `kw` now, with the series `points`.
@@ -67,12 +105,17 @@ import Testing
                                                                          points: points)))
         await h.runFor(31)
         let view = try #require(await h.runtime.phoneView(at: h.clock.now()))
-        #expect(view.display.portNote == CpPortNote("Not drawing power · 0 kW · \(Self.moveBy(view))", slowed: false))
+        #expect(view.display.portNote == CpPortNote("Not drawing power · 0 kW · \(Self.moveBy(view))", slowed: false,
+                                                     notDrawing: true))
+        #expect(view.chargingPower?.notDrawing == true)
         #expect(view.chargingPower?.kw == 0)
         let phone = try #require(try await AvoidSharedTests.snapshotJSON(h)["phone"] as? [String: Any])
         let display = try #require(phone["display"] as? [String: Any])
         let note = try #require(display["portNote"] as? [String: Any], "\(display.keys.sorted())")
         #expect((note["text"] as? String)?.hasPrefix("Not drawing power · 0 kW") == true)
+        #expect(note["notDrawing"] as? Bool == true)
+        let charging = try #require(phone["charging"] as? [String: Any])
+        #expect(charging["notDrawing"] as? Bool == true)
         let said = h.logs.lines.filter { $0.contains("Not drawing power") }
         #expect(said.count == 1, "\(said)")
     }
@@ -106,6 +149,9 @@ import Testing
         h.stub.setDefault(.chargingDetail, .http(200, body: Self.detail(now: h.clock.now(), elapsed: 3900, kw: 6.6,
                                                                          points: points + [(3900, 6.6)])))
         await h.runFor(160)
+        let early = try #require(await h.runtime.phoneView(at: h.clock.now()))
+        #expect(early.display.portNote?.text.hasPrefix("Not drawing power") == true, "under 5 min drawing again")
+        await h.runFor(300)
         let view = try #require(await h.runtime.phoneView(at: h.clock.now()))
         #expect(view.display.portNote?.text.hasPrefix("Charging · 6.6 kW") == true,
                 "\(String(describing: view.display.portNote))")

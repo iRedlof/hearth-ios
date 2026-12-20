@@ -28,6 +28,9 @@ struct WidgetMoment: Sendable, Equatable {
     /// one (never its kW, which moves every read), and every charger excluded.
     var offerNote: CpPortNote?
     var slowed = false
+    /// 0.3.41 (F-66): the session is not drawing power. It takes the place of `slowed` (false while
+    /// it holds), so a stop and its end are each one moment, whatever the slowdown does meanwhile.
+    var notDrawing = false
     var zeroIncluded = false
     /// The place in line, while in line and known.
     var place: Int?
@@ -35,7 +38,8 @@ struct WidgetMoment: Sendable, Equatable {
     init(_ view: BrainPhoneView) {
         self.init(view.state)
         if view.state.charging == nil { offerNote = view.display.portNote }
-        slowed = view.chargingPower?.slowed ?? false
+        notDrawing = view.chargingPower?.notDrawing ?? false
+        slowed = !notDrawing && (view.chargingPower?.slowed ?? false)
         zeroIncluded = view.zeroIncluded
     }
 

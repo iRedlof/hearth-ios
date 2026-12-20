@@ -59,9 +59,10 @@ extension AccountRuntime {
     }
 
     /// F-66, at every read (the same detail may come again): the session not drawing power, said
-    /// once when it starts and once when it draws again.
+    /// once when it starts and once when it draws again (`PowerRules.drawingAgainFor`).
     private func noteNotDrawing(at readAt: Date) async {
-        let since = PowerRules.notDrawingSince(power.samples, kw: power.kw, energyKwh: power.energyKwh, at: readAt)
+        let since = PowerRules.notDrawingSince(power.samples, kw: power.kw, energyKwh: power.energyKwh, at: readAt,
+                                               was: power.notDrawingSince)
         defer { power.notDrawingSince = since }
         switch (power.notDrawingSince, since) {
         case (nil, let since?):
@@ -166,9 +167,11 @@ extension AccountRuntime {
         if let charging = view.state.charging {
             let same = power.sessionId == charging.sessionId
             let kw = charging.powerKw ?? (same ? power.kw : nil)
-            // F-66: 0 kW for 5 min after energy was delivered is not drawing power, never "slowed".
-            let notDrawing = same && power.notDrawingSince != nil && kw.map(PowerRules.tenths) == 0
-            let slowed = same && power.showsSlowed && !notDrawing
+            // F-66: 0 kW for 5 min after energy was delivered is not drawing power, until it has drawn
+            // again for 5 min. Its own field: `slowed` is the session's as before (#279 review), so a
+            // stop never flips it; the line and the widget's moment take not drawing first.
+            let notDrawing = same && power.notDrawingSince != nil
+            let slowed = same && power.showsSlowed
             let moveBy = same ? power.moveBy.flatMap { $0 > now ? $0 : nil } : nil
             let moveByText = moveBy.map { ActionAlerts.clockTime($0, in: config.timeZone) }
             let otherInUse = same && power.otherInUse == true
@@ -181,7 +184,8 @@ extension AccountRuntime {
                 : notDrawing ? cpNotDrawingPortNote(moveBy: moveByText)
                 : cpChargingPortNote(kw: kw, moveBy: moveByText, slowed: slowed, otherPortInUse: otherInUse)
             return view.withPower(ChargingPower(kw: kw, moveBy: moveBy, slowed: slowed,
-                                                slowedKw: slowed ? power.slowed?.kw : nil), note: line)
+                                                slowedKw: slowed ? power.slowed?.kw : nil, notDrawing: notDrawing),
+                                  note: line)
                 .withNumbersUnavailable(unavailable)
         }
         guard case let .inLine(_, "ACCEPT_PENDING", _, offer?, _) = view.state.waitlist, !view.offerExcluded,
