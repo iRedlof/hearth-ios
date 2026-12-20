@@ -82,18 +82,20 @@ public enum CpWidgetEntryRead {
     /// for both, the snapshot being its display as the fetch's own is (`CpOwnedRuntime.refresh`).
     /// A store that couldn't be read: the fetch's card (already the unavailable one), with no stage;
     /// a store the fetch read but this read can't: `unavailable`, never a run card with no stage,
-    /// which only the one card draws (QA-73 PR 6).
+    /// which only the one card draws (QA-73 PR 6), and `fellBack` says so (#282 review): the widget
+    /// then reads again at the failure pace and logs a failed read, as for the fetch's own failure.
     public static func entry(snapshot: CpSnapshot, storeFailed: Bool, brain: CpBrainReadResult?, now: Date,
                              unavailable: CpSnapshot, readStore: () throws -> CpStoreSnapshot,
-                             keyOrigin: (CpSnapshot) -> String) -> (snap: CpSnapshot, stage: CpWidgetCardStage?) {
-        if storeFailed { return (snapshot, nil) }
-        if let brain { return (snapshot, .brain(brain, keyOrigin: keyOrigin(snapshot))) }
+                             keyOrigin: (CpSnapshot) -> String)
+        -> (snap: CpSnapshot, stage: CpWidgetCardStage?, fellBack: Bool) {
+        if storeFailed { return (snapshot, nil, false) }
+        if let brain { return (snapshot, .brain(brain, keyOrigin: keyOrigin(snapshot)), false) }
         do {
             let stored = try readStore()
             let snap = try stored.displaySnapshot(now: now)
-            return (snap, .phone(stored, keyOrigin: keyOrigin(snap)))
+            return (snap, .phone(stored, keyOrigin: keyOrigin(snap)), false)
         } catch {
-            return (unavailable, nil)   // unreadable now: the store's unavailable card
+            return (unavailable, nil, true)   // unreadable now: the store's unavailable card, reported
         }
     }
 }

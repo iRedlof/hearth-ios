@@ -34,6 +34,7 @@ final class CpWidgetEntryReadTests: XCTestCase {
                                             readStore: { XCTFail("brain mode never reads the phone's store"); throw CpTestStop() },
                                             keyOrigin: { $0.brainOrigin ?? "" })
         XCTAssertEqual(entry.snap, snap)
+        XCTAssertFalse(entry.fellBack)
         XCTAssertEqual(entry.stage?.state, Self.inLine, "the read's own state, never the later write's")
         XCTAssertEqual(entry.stage?.keyOrigin, snap.brainOrigin, "the keys carry the snapshot's own origin")
         let card = try XCTUnwrap(CpCardModel.widget(entry.snap, stage: entry.stage, now: F.t0))
@@ -64,6 +65,7 @@ final class CpWidgetEntryReadTests: XCTestCase {
         let entry = CpWidgetEntryRead.entry(snapshot: fetched, storeFailed: false, brain: nil, now: F.t0, unavailable: Self.unavailable,
                                             readStore: { reads += 1; return after }, keyOrigin: { _ in "o" })
         XCTAssertEqual(reads, 1, "one read")
+        XCTAssertFalse(entry.fellBack)
         XCTAssertEqual(entry.snap, try after.displaySnapshot(now: F.t0), "the read's snapshot, not the fetch's older one")
         XCTAssertEqual(entry.stage?.state, try after.viewState)
         let card = try XCTUnwrap(CpCardModel.widget(entry.snap, stage: entry.stage, now: F.t0))
@@ -91,10 +93,14 @@ final class CpWidgetEntryReadTests: XCTestCase {
                                              keyOrigin: { _ in "o" })
         XCTAssertEqual(failed.snap, unavailable)
         XCTAssertNil(failed.stage)
+        XCTAssertFalse(failed.fellBack, "the fetch's own failure, already reported by it")
         let unreadable = CpWidgetEntryRead.entry(snapshot: unavailable, storeFailed: false, brain: nil, now: F.t0, unavailable: Self.unavailable,
                                                  readStore: { throw CpTestStop() }, keyOrigin: { _ in "o" })
         XCTAssertEqual(unreadable.snap, Self.unavailable, "a read that fails draws the unavailable card, never a run card with no stage")
         XCTAssertNil(unreadable.stage)
+        // #282 review: the fall back is reported, so the widget reads again at the failure pace
+        // and its diagnostics log a failed read, not a good one.
+        XCTAssertTrue(unreadable.fellBack, "the entry's own read failed: reported as unread")
     }
 
     /// The phone's own stored state for a signed-in account that read `state`.

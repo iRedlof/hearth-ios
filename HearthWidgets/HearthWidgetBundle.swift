@@ -846,7 +846,10 @@ struct CpProvider: TimelineProvider {
         // iOS schedules refreshes at its discretion; Auto remains best-effort.
         let result = await CpLiveSnapshot.fetchReporting(advanceAuto: advanceAuto)
         let entry = CpCardSource.widgetEntry((result.snapshot, result.storeFailed, result.brain))
-        return (entry.snap, result.storeFailed, entry.stage)
+        // The entry's own read failing (its unavailable card) is unread too: read again at the
+        // failure pace, and logged as a failed read (#282 review).
+        if entry.fellBack { cpTimelineLog.notice("timeline: the store read failed after the fetch; unavailable card") }
+        return (entry.snap, result.storeFailed || entry.fellBack, entry.stage)
     }
 }
 

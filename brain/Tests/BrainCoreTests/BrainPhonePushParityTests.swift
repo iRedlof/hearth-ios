@@ -27,6 +27,23 @@ import Testing
         return kept
     }
 
+    /// Every worded clock time ("9:15 AM") masked, recursively.
+    static func zoneFree(_ value: Any) -> Any {
+        switch value {
+        case let dictionary as [String: Any]: return dictionary.mapValues(zoneFree)
+        case let array as [Any]: return array.map(zoneFree)
+        case let text as String:
+            return text.replacingOccurrences(of: #"\d{1,2}:\d{2} ?(AM|PM)"#, with: "<time>", options: .regularExpression)
+        default: return value
+        }
+    }
+
+    @Test func aWordedTimeIsMaskedWhateverTheZone() {
+        #expect(Self.zoneFree("Accept by 9:15 AM · 2 snoozes left") as? String == "Accept by <time> · 2 snoozes left")
+        #expect(Self.zoneFree("5:00 PM") as? String == Self.zoneFree("9:00 AM") as? String)
+        #expect(Self.zoneFree("place in line") as? String == "place in line")
+    }
+
     @Test func theBrainsRealPushesAndSnapshotsAreTheParityFixtures() async throws {
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/phone-push")
         let write = ProcessInfo.processInfo.environment["BRAIN_WRITE_PHONE_PUSH"] == "1"
@@ -49,15 +66,20 @@ import Testing
             #expect(after == before + (waits ? 1 : 0), "\(name): its one push (\(before) → \(after))")
             let live = try #require(push.aps["content-state"] as? [String: Any], "\(name)")
             let snapshot = Self.kept(try await PhoneStub.snapshotObject(h))
-            let pair: NSDictionary = ["scope": PushFixtures.scope, "snapshot": snapshot, "live": live]
+            let pair: [String: Any] = ["scope": PushFixtures.scope, "snapshot": snapshot, "live": live]
             origins.insert(live["origin"] as? String ?? "")
             let url = folder.appendingPathComponent("\(name).json")
             if write {
                 try JSONSerialization.data(withJSONObject: pair, options: [.prettyPrinted, .sortedKeys]).write(to: url)
             } else {
-                let committed = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? NSDictionary,
+                let committed = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any],
                                              "\(name)")
-                #expect(committed == pair, "\(name): the committed fixture is the brain's real push")
+                // The card's words show clock times in the machine's zone ("Checked 9:00 AM" written
+                // on a Mac in Los Angeles, "5:00 PM" on CI in UTC): compared with each time masked.
+                // The pushed content carries dates, never worded times, so it is compared whole.
+                let kept = try #require(Self.zoneFree(committed) as? [String: Any]), fresh = try #require(Self.zoneFree(pair) as? [String: Any])
+                #expect(NSDictionary(dictionary: kept) == NSDictionary(dictionary: fresh),
+                        "\(name): the committed fixture is the brain's real push")
             }
         }
         #expect(origins.contains { !$0.isEmpty }, "a real push carries a real origin: \(origins)")

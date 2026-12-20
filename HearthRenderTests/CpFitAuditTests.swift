@@ -9,7 +9,8 @@ import XCTest
 /// function word, and any body middle whose content is taller than its room (the detail running
 /// onto the keys). The whole rail and body may still overflow on the smallest widget at the largest
 /// text, as they do on main: never more often than main's own count (same audit, main f785c1e with
-/// the same box probes, 2026-12-19: rail 53, body 33 of the 1,728 layouts of the fixtures main has).
+/// the same box probes, 2026-12-19: rail 53, body 33 of the 1,728 layouts of the fixtures main had;
+/// with only the Beacon cards left, QA-73 PR 6: rail 0, body 12 of 360).
 @MainActor
 final class CpFitAuditTests: XCTestCase {
     func testEveryChargePointLineFitsTheFrameItIsDrawnIn() throws {
@@ -31,6 +32,9 @@ final class CpFitAuditTests: XCTestCase {
         // or a key lost is a failure.
         let fixtures = Self.value(report, "fixtures")
         XCTAssertGreaterThanOrEqual(fixtures, Self.leastFixtures, report)
+        // Exactly the cards the one card doesn't show, and no run state among them (#282 review).
+        XCTAssertEqual(Set((Self.field(report, "beaconIds") ?? "").split(separator: ",").map(String.init)), Self.beaconIds, report)
+        XCTAssertEqual(Self.value(report, "runStates"), 0, report)
         XCTAssertEqual(Self.field(report, "grid"), "\(Self.widths)x\(Self.cardTextSizes)x\(Self.dynamicTypeSizes)", report)
         let layouts = fixtures * Self.widths * Self.cardTextSizes * Self.dynamicTypeSizes
         XCTAssertEqual(Self.value(report, "checked"), layouts, report)
@@ -47,8 +51,8 @@ final class CpFitAuditTests: XCTestCase {
         XCTAssertEqual(Self.value(report, "lines"), kinds.values.reduce(0, +), report)
         XCTAssertEqual(Self.value(report, "lineFlags"), 0, report)
         XCTAssertEqual(Self.value(report, "detail"), 0, report)
-        XCTAssertLessThanOrEqual(Self.value(report, "rail"), Self.mainRailOverflows, report)
-        XCTAssertLessThanOrEqual(Self.value(report, "body"), Self.mainBodyOverflows, report)
+        XCTAssertLessThanOrEqual(Self.value(report, "rail"), Self.railOverflowCeiling, report)
+        XCTAssertLessThanOrEqual(Self.value(report, "body"), Self.bodyOverflowCeiling, report)
         app.terminate()
     }
 
@@ -84,6 +88,9 @@ final class CpFitAuditTests: XCTestCase {
     /// (available, signed out, no site, can't join; a failed check and before a reading while
     /// idle; the brain's available, signed out and no site) and the audit's plugs-only card.
     private static let leastFixtures = 10
+    static let beaconIds: Set<String> = ["available", "signed_out", "no_location", "cant_join", "live_check_failed",
+                                         "live_before_reading", "brain_available", "brain_signed_out",
+                                         "brain_no_location", "audit-available"]
 
     private static func field(_ report: String, _ key: String) -> String? {
         report.split(separator: " ").first { $0.hasPrefix(key + "=") }.map { String($0.dropFirst(key.count + 1)) }
@@ -96,8 +103,11 @@ final class CpFitAuditTests: XCTestCase {
         }, uniquingKeysWith: +)
     }
 
-    private static let mainRailOverflows = 53
-    private static let mainBodyOverflows = 33
+    /// The Beacon cards' whole rail and body overflows, measured on this branch (QA-73 PR 6, #282:
+    /// 10 fixtures, 360 layouts): rail 0, body 12, all on the smallest widget at the largest text.
+    /// Main's 53 / 33 counted the run states too, now the one card's.
+    private static let railOverflowCeiling = 0
+    private static let bodyOverflowCeiling = 12
 
     private static func value(_ report: String, _ key: String) -> Int {
         report.split(separator: " ").first { $0.hasPrefix(key + "=") }.flatMap { Int($0.dropFirst(key.count + 1)) } ?? -1

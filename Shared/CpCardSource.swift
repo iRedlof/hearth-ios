@@ -112,7 +112,7 @@ import HearthKit
     /// (`CpWidgetEntryRead`): brain mode the fetch's own read; phone mode the store read once for
     /// both. Never a second read that a write landing after the fetch could have changed.
     nonisolated static func widgetEntry(_ fetched: (snapshot: CpSnapshot, storeFailed: Bool, brain: CpBrainReadResult?),
-                                        now: Date = .now) -> (snap: CpSnapshot, stage: CpWidgetCardStage?) {
+                                        now: Date = .now) -> (snap: CpSnapshot, stage: CpWidgetCardStage?, fellBack: Bool) {
         CpWidgetEntryRead.entry(snapshot: fetched.snapshot, storeFailed: fetched.storeFailed, brain: fetched.brain,
                                 now: now, unavailable: CpSessionStore.unavailableSnapshot,
                                 readStore: { try CpSessionStore.repository().store.snapshot(now: now) },

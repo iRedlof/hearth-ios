@@ -60,6 +60,8 @@ struct CpWidgetEntrySourceTests {
         let fetch = try #require(source.range(of: "private static func fetchReporting("))
         let body = source[fetch.upperBound...].prefix(900)
         #expect(body.contains("CpCardSource.widgetEntry("), "the fetch's own read gives the stage")
+        #expect(body.contains("result.storeFailed || entry.fellBack"),
+                "the entry's own failed read is unread too: the failure pace, a failed read logged (#282 review)")
         // No stage read apart from its snapshot: only the kept entry, a later entry's own stored
         // reading, or the brain answer its snapshot was drawn from.
         for call in source.components(separatedBy: "widgetStage(").dropFirst() {

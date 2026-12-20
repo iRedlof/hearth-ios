@@ -47,10 +47,22 @@ import Testing
         .appendingPathComponent("brain/Tests/BrainCoreTests/Fixtures/phone-push", isDirectory: true)
     static let pushCases = ["in-line", "offer", "charging"]
 
+    /// The older (`phone-live`) fixtures carry no target, so neither side's keys have an origin; for
+    /// their keys' routes and the reroute check, both sides get this one route-only origin (#282
+    /// review). The real origin is compared by the `phone-push` cases, never set there.
+    static let routeOnlyOrigin = "route-only-fixture"
+
+    /// The stages whose drawn keys ask in the row (`liveAsk`), so the reroute check runs on them.
+    /// (Overdue and charging have none to reroute: Open app; Stop opens Hearth.)
+    static let asking: Set<String> = ["in-line-floors", "blocked", "held-snooze-failed", "in-line", "offer"]
+
     /// The brain's pushed content and the phone's local start from the same answer, each with its
     /// OWN origin: the push's as the brain sent it, the phone's as its controller gives its keys
-    /// (`CpBrainCard.keyOrigin(record) ?? ""`). Never one origin set on both sides (QA-84).
-    static func pushedAndLocal(_ name: String) async throws -> (pushed: CpLiveContent, local: CpLiveContent) {
+    /// (`CpBrainCard.keyOrigin(record) ?? ""`). Never one origin set on both sides (QA-84), except
+    /// the explicit route-only origin of the older fixtures, which have none. `drawnAt`: the real
+    /// push's own time (its offer still running), else the fixtures' `t0`.
+    static func pushedAndLocal(_ name: String) async throws
+        -> (pushed: CpLiveContent, local: CpLiveContent, drawnAt: Date) {
         let real = Self.pushCases.contains(name)
         let url = (real ? Self.pushFolder : Self.folder).appendingPathComponent("\(name).json")
         let pair = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
@@ -62,14 +74,19 @@ import Testing
                         : try F.brainBody(now: F.t0, phone: try #require(pair["phone"]))
         _ = await CpBrainRead.read(scope: scope, store: store, since: nil, clock: { F.t0 }, snapshotJson: { body })
         let record = try #require(store.current(scope: scope, since: nil), "\(name)")
-        let local = try #require(record.liveContent(origin: CpBrainCard.keyOrigin(record) ?? ""), "\(name)")
-        return (pushed, local)
+        var local = try #require(record.liveContent(origin: CpBrainCard.keyOrigin(record) ?? ""), "\(name)")
+        guard !real else { return (pushed, local, try #require(pushed.updatedAt, "\(name): pushed at")) }
+        #expect(pushed.origin.isEmpty && local.origin.isEmpty, "\(name): an older fixture has no origin")
+        var routed = pushed
+        routed.origin = Self.routeOnlyOrigin
+        local.origin = Self.routeOnlyOrigin
+        return (routed, local, F.t0)
     }
 
     /// QA-84: the phone builds exactly what the brain pushed, its key origin compared as sent.
     @Test(arguments: Self.pushCases)
     func thePhoneBuildsTheBrainsRealPushOriginAndAll(_ name: String) async throws {
-        let (pushed, local) = try await Self.pushedAndLocal(name)
+        let (pushed, local, _) = try await Self.pushedAndLocal(name)
         #expect(!pushed.origin.isEmpty, "\(name): a real push names its target")
         #expect(local.origin == pushed.origin, "\(name): the phone's keys go where the brain's do")
         #expect(local == pushed, "\(name): the phone's content is the brain's push\nLOCAL \(local)\nPUSHED \(pushed)")
@@ -81,14 +98,15 @@ import Testing
 
     /// QA-73 PR 4 (F-101): the Live Activity draws `CpCardView` from its content, so the brain's
     /// push and the phone's local start must draw the same card, keys and routes included: fresh,
-    /// an hour on (what ran out), and stale (`cpLiveDrawn`).
+    /// an hour on (what ran out), and stale (`cpLiveDrawn`). A real push is drawn at its own time
+    /// (its offer still running) as well as at the fixtures' `t0`.
     @Test(arguments: Self.cases + Self.pushCases)
     func thePushedContentDrawsTheSameCardAsALocalStart(_ name: String) async throws {
-        let (pushed, local) = try await Self.pushedAndLocal(name)
-        for now in [F.t0, F.t0.addingTimeInterval(3600)] {
+        let (pushed, local, drawnAt) = try await Self.pushedAndLocal(name)
+        for now in Set([drawnAt, drawnAt.addingTimeInterval(3600), F.t0, F.t0.addingTimeInterval(3600)]).sorted() {
             for stale in [false, true] {
                 let a = Self.card(pushed, at: now, stale: stale), b = Self.card(local, at: now, stale: stale)
-                #expect(a == b, "\(name) at +\(Int(now.timeIntervalSince(F.t0)))s stale \(stale)")
+                #expect(a == b, "\(name) at \(now) stale \(stale)")
                 #expect(a.keys.map(\.action) == b.keys.map(\.action), "\(name): the keys' routes")
             }
         }
@@ -98,20 +116,32 @@ import Testing
     /// where its keys go (its origin, for a stage whose keys ask), is no longer the local start's card.
     @Test(arguments: Self.cases + Self.pushCases)
     func theParityFailsWhenOneSideDiffers(_ name: String) async throws {
-        let (pushed, local) = try await Self.pushedAndLocal(name)
+        let (pushed, local, at) = try await Self.pushedAndLocal(name)
         let origin = local.origin
         var moved = pushed
         moved.site = "Somewhere else"
-        #expect(Self.card(moved, at: F.t0, stale: false) != Self.card(local, at: F.t0, stale: false), "\(name): site")
-        let asks = Self.card(local, at: F.t0, stale: false).keys.contains {
+        #expect(Self.card(moved, at: at, stale: false) != Self.card(local, at: at, stale: false), "\(name): site")
+        let asks = Self.card(local, at: at, stale: false).keys.contains {
             if case .liveAsk(_, let o) = $0.action { return o == origin }
             return false
         }
-        if name == "offer" { #expect(asks, "the real offer's keys ask, so its origin is checked") }
+        #expect(asks == Self.asking.contains(name), "\(name): its keys ask (\(asks)), so its reroute is checked")
         if asks {
             var rerouted = pushed
             rerouted.origin = origin + "-other"
-            #expect(Self.card(rerouted, at: F.t0, stale: false) != Self.card(local, at: F.t0, stale: false), "\(name): origin")
+            #expect(Self.card(rerouted, at: at, stale: false) != Self.card(local, at: at, stale: false), "\(name): origin")
+        }
+    }
+
+    /// #282 review: the real offer, drawn while it runs (at its push's own time): Accept asks in
+    /// the row with the PUSHED origin, on the pushed card and on the phone's local start alike.
+    @Test func theRealOffersAcceptGoesToThePushedOrigin() async throws {
+        let (pushed, local, at) = try await Self.pushedAndLocal("offer")
+        for content in [pushed, local] {
+            let card = Self.card(content, at: at, stale: false)
+            #expect(card.elapsed == nil, "drawn before its deadline")
+            #expect(card.keys.contains { $0.action == .liveAsk(.accept, origin: pushed.origin) },
+                    "Accept goes to \(pushed.origin): \(card.keys.map(\.action))")
         }
     }
 

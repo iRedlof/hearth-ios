@@ -325,7 +325,11 @@ struct CpFitAuditScreen: View {
         let lineFlags = flags.filter { !$0.category.hasPrefix("overflow-") }
         let perKind = kinds.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ",")
         let grid = "\(sizes.count)x\(CardTextSize.allCases.count)x\(dynamicTypes.count)"
-        return "checked=\(checked) fixtures=\(fixtures.count) grid=\(grid) keysPerGrid=\(keysPerGrid) "
+        // #282 review: which fixtures are the Beacon card's, and none of them a run state (a
+        // deadline, a level or charger to go to, charging stats): one slipping back here goes red.
+        let ids = fixtures.map(\.id).sorted().joined(separator: ",")
+        let runStates = fixtures.filter { $0.card.deadline != nil || $0.card.goTo != nil || !$0.card.stats.isEmpty }.count
+        return "checked=\(checked) fixtures=\(fixtures.count) beaconIds=\(ids) runStates=\(runStates) grid=\(grid) keysPerGrid=\(keysPerGrid) "
             + "structure=\(layoutMismatches) lines=\(lines) kinds=\(perKind) lineFlags=\(lineFlags.count) "
             + "detail=\(count("detail")) rail=\(count("rail")) body=\(count("body")) "
             + "first=\(lineFlags.first?.line ?? flags.first?.line ?? "none")"
