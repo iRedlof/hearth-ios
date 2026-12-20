@@ -105,6 +105,21 @@ import Testing
         #expect(h.logs.lines.filter { $0.contains("Station details wanted by the dashboard") }.count == 1)
     }
 
+    /// Concurrent page reads (the phone and the dashboard at once) open ONE window.
+    @Test func concurrentStationsReadsJournalOneWindow() async throws {
+        let h = try await StationInfoTests.harness(avoid: false)
+        defer { h.cleanup() }
+        let runtime = h.runtime
+        await withTaskGroup(of: Void.self) { group in
+            for n in 0..<8 {
+                group.addTask { _ = await runtime.locationStations(wantedBy: n % 2 == 0 ? .phone : .dashboard) }
+            }
+        }
+        let lines = await Self.lines(h)
+        #expect(Self.wanted(lines).count == 1, "\(Self.wanted(lines))")
+        #expect(h.logs.lines.filter { $0.contains("Station details wanted by") }.count == 1)
+    }
+
     @Test func aStationsReadWithNoLocationJournalsNothing() async throws {
         let h = try await RuntimeHarness.auto(run: false)
         defer { h.cleanup() }

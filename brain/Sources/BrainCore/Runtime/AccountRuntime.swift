@@ -164,6 +164,10 @@ public actor AccountRuntime {
     var runEndReason: String?
     /// QA-74: a joinAuto is arming the run its join starts, so that run's start line waits for its
     /// Auto (`holdingRunStart`), and the run it started, while its line waits (`heldRunStart`).
+    /// Memory only, on purpose: the hold lasts one act (the join's row, then Auto on, no ChargePoint
+    /// call between them). A crash inside it loses only that run's `run` journal line; the run
+    /// itself is in run.json, and its request, Auto and log lines are kept. Persisting it would add
+    /// a file write to every joinAuto for that window.
     var holdingRunStart = false
     var heldRunStart: RunRecord?
     /// What the journal last logged of the readings (`JournalReading`).
