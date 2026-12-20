@@ -18,6 +18,9 @@ struct CpLayoutCopyGuardTests {
         "Shared/CpPortNoteLine.swift", "Shared/Panels/BeaconPanelKey.swift", "Shared/Panels/BeaconPanelHeader.swift",
         "HearthKit/Sources/HearthKit/CpWidgetRailFit.swift", "HearthKit/Sources/HearthKit/CpRunningCommand.swift",
         "HearthKit/Sources/HearthKit/CpLiveStageFit.swift", "HearthKit/Sources/HearthKit/CpWidgetKeys.swift",
+        // QA-73 / F-97: the one card's model, its two mappings and the Lock Screen's words.
+        "HearthKit/Sources/HearthKit/CpCard/CpCardModel.swift", "HearthKit/Sources/HearthKit/CpCard/CpCardMapping.swift",
+        "HearthKit/Sources/HearthKit/CpCard/CpLockAccessoryCopy.swift",
     ]
 
     /// `Shared/CpLive*` / `Shared/CpBeacon*` files that draw nothing; every other one is a layout file.
