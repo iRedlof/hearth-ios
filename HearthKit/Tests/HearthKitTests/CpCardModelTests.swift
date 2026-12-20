@@ -105,20 +105,6 @@ struct CpCardModelTests {
         #expect(card.rail.note == "1 snooze left")
     }
 
-    @Test("The widget maps into the same card as the Live Activity for the same state",
-          arguments: ["WAITING", "ACCEPT_PENDING", "PASS", "CHARGING_FAULT", "PENDING_PLUG_OUT", "OVER_STAYED"])
-    func widgetMatchesLive(status: String) {
-        let s = Self.state(status, until: status == "OVER_STAYED" ? -60 : 600)
-        let snap = cpSnapshot(s, email: "alex@example.com", checkedAt: "7:39 AM", now: Self.now)
-        let widget = CpCardModel.widget(snap, state: s, keyOrigin: "", brainMode: true, now: Self.now)!
-        let live = Self.live(s)
-        #expect(widget.rail.word == live.rail.word)
-        #expect(widget.rail.hero == live.rail.hero)
-        #expect(widget.body == live.body)
-        #expect(widget.keys.map(\.title) == live.keys.map(\.title))
-        #expect(widget.tracker == live.tracker)
-    }
-
     @Test("The Lock Screen words keep AM/PM (F-94) and the snoozed marker")
     func lockCopy() {
         let snoozed = CpLockAccessoryCopy(card: Self.live(Self.state("PASS", until: 600)), now: Self.now)
@@ -207,13 +193,14 @@ struct CpCardModelTests {
         #expect(card.body.kind == .hero("P2", detail: "HBR7-14"))
     }
 
-    @Test("No done kind: complete")
+    @Test("No done kind (an older brain's push), at a realistic past move-by: no marker it can't know, no past countdown")
     func noDoneKindFallsBack() {
-        var c = Self.content(Self.state("OVER_STAYED", until: 600))
+        var c = Self.content(Self.state("OVER_STAYED", until: -60))
         c.doneKind = nil
         let card = CpCardModel.live(c, account: nil, now: Self.now)
-        #expect(card.tracker == CpTrackerState(current: .done, marker: nil))
-        #expect(card.rail.hero != .text("Now"))
+        #expect(card.tracker == CpTrackerState(current: .done, marker: nil), "never overdue nor complete from absence")
+        #expect(card.rail.hero == .text("Now"))
+        #expect(card.rail.note == "Past move-by")
     }
 
     // MARK: F-98: the tracker for every state iOS can produce (the same on Android)
@@ -232,11 +219,10 @@ struct CpCardModelTests {
     }
 
     @Test("UNKNOWN: no tracker", arguments: [true, false])
-    func unknownHasNoTracker(widget: Bool) {
-        if let card = Self.card(Self.state("UNKNOWN"), widget: widget) {
-            #expect(card.tracker == nil)
-            #expect(!card.spoken.contains("Step "))
-        }
+    func unknownHasNoTracker(widget: Bool) throws {
+        let card = try #require(Self.card(Self.state("UNKNOWN"), widget: widget))
+        #expect(card.tracker == nil)
+        #expect(!card.spoken.contains("Step "))
     }
 
     @Test("BLOCKED: In line with the warning badge", arguments: [true, false])
@@ -255,6 +241,13 @@ struct CpCardModelTests {
         #expect(CpCardModel.live(c, account: nil, now: Self.now).tracker == CpTrackerState(current: .charging, marker: nil))
     }
 
+    @Test("The widget: charging with the sign-in lapsed shows Charging with the warning badge")
+    func widgetLapsedWarns() throws {
+        let s = CpCardSurfaceParityTests.state("CHARGING", charging: Self.session, signedOut: true)
+        let card = try #require(Self.card(s, widget: true))
+        #expect(card.tracker == CpTrackerState(current: .charging, marker: .warning))
+    }
+
     @Test("The line kind is typed: absent or unknown is plain In line")
     func lineKindTyped() {
         var c = Self.content(Self.state("WAITING"))
@@ -267,7 +260,7 @@ struct CpCardModelTests {
         guard widget else { return cpLiveContent(s, origin: "fixture", checkedAt: now).map {
             CpCardModel.live($0, account: nil, now: now) } }
         let snap = cpSnapshot(s, email: "alex@example.com", checkedAt: "7:39 AM", now: now)
-        return CpCardModel.widget(snap, state: s, keyOrigin: "", brainMode: true, now: now)
+        return CpCardModel.widget(snap, state: s, sessionKw: nil, keyOrigin: "", brainMode: true, now: now)
     }
 
     // MARK: Structure, not words

@@ -18,10 +18,12 @@ struct CpLayoutCopyGuardTests {
         "Shared/CpPortNoteLine.swift", "Shared/Panels/BeaconPanelKey.swift", "Shared/Panels/BeaconPanelHeader.swift",
         "HearthKit/Sources/HearthKit/CpWidgetRailFit.swift", "HearthKit/Sources/HearthKit/CpRunningCommand.swift",
         "HearthKit/Sources/HearthKit/CpLiveStageFit.swift", "HearthKit/Sources/HearthKit/CpWidgetKeys.swift",
-        // QA-73 / F-97: the one card's model, its two mappings and the Lock Screen's words.
-        "HearthKit/Sources/HearthKit/CpCard/CpCardModel.swift", "HearthKit/Sources/HearthKit/CpCard/CpCardMapping.swift",
-        "HearthKit/Sources/HearthKit/CpCard/CpLockAccessoryCopy.swift",
     ]
+
+    /// Directories whose every Swift file, at any depth, is layout code (QA-73 / F-99): the one
+    /// card's model, mappings and Lock Screen words, and its views (PR 3), so a new file in them is
+    /// covered without being named. A directory not there yet is skipped.
+    static let layoutDirectories = ["HearthKit/Sources/HearthKit/CpCard", "Shared/CpCard"]
 
     /// `Shared/CpLive*` / `Shared/CpBeacon*` files that draw nothing; every other one is a layout file.
     static let notLayout: [String: String] = [
@@ -41,7 +43,18 @@ struct CpLayoutCopyGuardTests {
         let family = try FileManager.default.contentsOfDirectory(atPath: shared.path).filter {
             ($0.hasPrefix("CpLive") || $0.hasPrefix("CpBeacon")) && $0.hasSuffix(".swift") && notLayout[$0] == nil
         }
-        return family.sorted().map { "Shared/\($0)" } + namedLayoutFiles
+        return family.sorted().map { "Shared/\($0)" } + namedLayoutFiles + (try directoryFiles())
+    }
+
+    /// Every Swift file under `layoutDirectories`, as a path from the repository's root.
+    static func directoryFiles() throws -> [String] {
+        try layoutDirectories.flatMap { directory -> [String] in
+            let base = root.appendingPathComponent(directory)
+            guard FileManager.default.fileExists(atPath: base.path) else { return [] }
+            let files = FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil)?
+                .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" } ?? []
+            return files.map { directory + $0.standardizedFileURL.path.dropFirst(base.standardizedFileURL.path.count) }.sorted()
+        }
     }
 
     // MARK: The legitimate ones
@@ -60,24 +73,44 @@ struct CpLayoutCopyGuardTests {
          "QA-73: the hero's character class (a count in digits, a word in words), not its words; a structured hero kind is a HearthCore field"),
         ("Shared/CpBeaconView.swift", #"} else if snap.bigAnswer.contains(where: \.isLetter) {"#, 1,
          "QA-73: the hero's character class (a time in digits, \"Done charging\" in words), not its words; a structured hero kind is a HearthCore field"),
+        ("Shared/CpBeaconView.swift", #"if let clock = snap.clockText, clock.contains(where: \.isLetter) { word(clock, size: underWord) }"#, 1,
+         "QA-73: the clock's character class (\"Now\" in words, a time in digits), not its words; there before F-99 and found by its bound-name rule; retires in PR 6 with CpBeaconView's run-state paths"),
     ]
 
     // MARK: The detector
 
     /// A copy-bearing field's name.
-    static let field = #"(?:label|actionLabel|title|text|caption|headline|sub|account|bigAnswer|[a-z][A-Za-z0-9]*(?:Label|Title|Text|Caption|Headline))"#
+    static let field = #"(?:label|actionLabel|title|text|caption|headline|sub|account|bigAnswer|note|word|hero|bodyHero|noteLine|strong|[a-z][A-Za-z0-9]*(?:Label|Title|Text|Caption|Headline))"#
+
+    /// A comparison that reads words: `==` / `!=` with anything but `nil` or a bare enum case
+    /// (`rail.hero == .noNumber` is structure; `.text("Now")` carries words, so it is a read).
+    static let compares = #"(?:==|!=)(?!\s*nil\b)(?!\s*\.[a-z]\w*\b(?!\s*\())"#
+
+    /// The ways a string's words are tested.
+    static let wordTests = "hasPrefix|hasSuffix|contains|starts|range|firstRange|compare|caseInsensitiveCompare|localizedCaseInsensitiveContains|localizedStandardContains"
+
+    /// A field turned into other words before it is read: `word.lowercased() == …`,
+    /// `title.trimmingCharacters(in: .whitespaces).hasSuffix(…)`.
+    static let transforms = #"(?:lowercased|uppercased|capitalized|localizedLowercase|localizedUppercase|localizedCapitalized|trimmingCharacters|folding|replacingOccurrences|description)\b(?:\([^()]*(?:\([^()]*\)[^()]*)*\))?\??"#
 
     /// The ways a layout decision reads a field's words.
     static let patterns: [String] = [
         // A member compared: `snap.actionLabel == …`, `… != key.label` (never `== nil`: presence).
-        #"\.\#(field)\b(?!\s*\()\s*(?:==|!=)(?!\s*nil\b)"#,
+        #"\.\#(field)\b(?!\s*\()\s*\#(compares)"#,
         #"(?<!\bnil)\s(?:==|!=)\s*[\w$.]*\.\#(field)\b(?!\s*\()"#,
         // A bare field compared with anything: `label == "S"`, `forms.idle == label`,
         // `title != cpOpenAppKeyLabel` (not `text.split(…)`, a member of it).
-        #"(?<![\w.$])\#(field)\b\s*(?:==|!=)(?!\s*nil\b)"#,
+        #"(?<![\w.$])\#(field)\b\s*\#(compares)"#,
         #"(?<!\bnil)\s(?:==|!=)\s*\#(field)\b(?!\s*[(.])"#,
         // A field's words tested: `.hasSuffix(…)`, `.contains(…)`, `.starts(with:)`, `.range(of:)`.
-        #"\b\#(field)\s*\.\s*(?:hasPrefix|hasSuffix|contains|starts|range|firstRange|compare|caseInsensitiveCompare|localizedCaseInsensitiveContains|localizedStandardContains)\s*\("#,
+        // (also through optional chaining: `note?.hasSuffix(…)`).
+        #"\b\#(field)\s*\??\s*\.\s*(?:\#(wordTests))\s*\("#,
+        // A field transformed, then compared or tested: `word.lowercased() == …`.
+        #"\b\#(field)\b\??(?:\.\s*\#(transforms))+\s*(?:\#(compares)|\.\s*(?:\#(wordTests))\s*\()"#,
+        // A field bound to a name that is then tested: `if let kw = rail.note, kw.hasSuffix(…)`.
+        #"\blet\s+(\w+)\s*=\s*[\w$.?]*\b\#(field)\b[^,{]*,\s*\1\s*\??\s*\.\s*(?:\#(wordTests))\s*\("#,
+        // A pattern match on a field's words: `if case "Overdue" = c.word`, `case "Join"? = label`.
+        #"\bcase\s+"[^"]*"\??\s*=\s*[\w$.?]*\b\#(field)\b"#,
         // A field as the thing looked for: `.contains(snap.actionLabel)`, `.starts(with: label)`.
         #"\.(?:contains|hasPrefix|hasSuffix|starts|firstIndex|lastIndex|firstRange|range)\(\s*(?:with:\s*|of:\s*)?[\w$.]*\b\#(field)\b\s*\)"#,
         // Fields mapped out and searched: `keys.map(\.label).contains(…)`.
@@ -156,6 +189,26 @@ struct CpLayoutCopyGuardTests {
         #"if snap.keys.map(\.label).contains("Accept") { }"#,
         // After a string holding "//": the rest of the line is still read.
         #"Link(destination: URL(string: "chargepoint://")!) { if snap.actionLabel == "Open" { } }"#,
+        // #274 review (F-99): the card's own copy fields.
+        #"if let kw = card.rail.note, kw.hasSuffix("kW now") { }"#,
+        #"if rail.note == "Past move-by" { }"#,
+        #"if c.word == "In line" { }"#,
+        ##"if case .text(let text) = card.rail.hero, text.hasPrefix("#") { }"##,
+        ##"if hero.hasPrefix("#") { }"##,
+        #"if c.bodyHero == "43" { }"#,
+        #"if c.noteLine != "Place kept" { }"#,
+        #"if rail.strong.contains("to move") { }"#,
+        #"switch rail.note { default: break }"#,
+        #"let unit = units[c.word] ?? """#,
+        // Optional chaining, a transformed field, and a pattern match on a field.
+        #"if card.rail.note?.hasSuffix("kW now") == true { }"#,
+        #"if note?.hasPrefix("Past") == true { }"#,
+        #"if c.word.lowercased() == "in line" { }"#,
+        #"if snap.actionLabel.uppercased() != "JOIN" { }"#,
+        #"if title.trimmingCharacters(in: .whitespaces).hasSuffix("now") { }"#,
+        #"if case "Overdue" = c.word { }"#,
+        #"if case "Join"? = snap.actionLabel { }"#,
+        #"guard case "Now" = rail.hero else { return }"#,
     ])
     func guardCatches(line: String) {
         #expect(!Self.flagged(line).isEmpty, "not caught: \(line)")
@@ -169,6 +222,14 @@ struct CpLayoutCopyGuardTests {
         #"let label = fit.key(command: key.command, label: key.label, working: key.command == runningCommand, of: 2)"#,
         #".accessibilityLabel(snap.statusDescription ?? snap.sub)"#,
         #"let url = "a == b // not a comment" + other"#,
+        // Presence, structure and building words are not reads.
+        #"if card.rail.note == nil { }"#,
+        #"if rail.hero == .noNumber { }"#,
+        #"rail.note = c.sessionKw.map { "\(cpKwText($0)) kW now" } ?? cpLiveReadingPendingLine"#,
+        #"let words = word.lowercased()"#,
+        #"if case .countdown(let date) = rail.hero { }"#,
+        #"if case .floors(let floors) = body.kind { }"#,
+        #"parts += rail.strong"#,
     ])
     func guardPasses(line: String) {
         #expect(Self.flagged(line).isEmpty, "flagged: \(line)")
@@ -183,6 +244,18 @@ struct CpLayoutCopyGuardTests {
         #expect(files.contains("Shared/CpLiveLockScreenView.swift"))
         #expect(files.contains("Shared/CpBeaconView.swift"))
         #expect(files.contains("Shared/CpBeaconFit.swift"))
+    }
+
+    @Test("The card's directories are covered whole: every file in them, named or not (F-99)")
+    func layoutDirectoriesAreCovered() throws {
+        let files = try Self.layoutFiles()
+        for file in ["CpCardModel.swift", "CpCardMapping.swift", "CpLockAccessoryCopy.swift"] {
+            #expect(files.contains("HearthKit/Sources/HearthKit/CpCard/\(file)"), "\(file) not covered")
+        }
+        let onDisk = try FileManager.default.contentsOfDirectory(
+            atPath: Self.root.appendingPathComponent("HearthKit/Sources/HearthKit/CpCard").path).filter { $0.hasSuffix(".swift") }
+        #expect(onDisk.allSatisfy { files.contains("HearthKit/Sources/HearthKit/CpCard/\($0)") })
+        #expect(!Self.namedLayoutFiles.contains { $0.contains("/CpCard/") }, "covered by directory, never by name")
     }
 
     @Test("No layout file reads display copy, beyond the allowed")
