@@ -4,7 +4,8 @@ import Testing
 
 /// QA-73 / F-97: the one ChargePoint card's rules, the same for the Live Activity and the widget.
 /// Ported from the prototype (`proto/qa73-unified-card` @487835e), with brain 0.3.40's structured
-/// fields (`floors`, `sessionKw`, `sessionMinutes`, `doneKind`) in place of its fakes and word reads.
+/// fields (`floors`, `sessionKw`, `sessionMinutes`, `doneKind`, and F-98's `lineKind`, `signInLapsed`)
+/// in place of its fakes and word reads.
 @Suite("ChargePoint unified card")
 struct CpCardModelTests {
     static let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -205,6 +206,60 @@ struct CpCardModelTests {
         let card = CpCardModel.live(c, account: nil, now: Self.now)
         #expect(card.tracker == CpTrackerState(current: .done, marker: nil))
         #expect(card.rail.hero != .text("Now"))
+    }
+
+    // MARK: F-98: the tracker for every state iOS can produce (the same on Android)
+
+    @Test("Waitlist pending: every circle hollow", arguments: [true, false])
+    func pendingIsHollow(widget: Bool) {
+        let card = Self.card(Self.state("PENDING"), widget: widget)
+        #expect(card?.tracker == CpTrackerState(current: nil, marker: nil))
+        #expect(card?.tracker?.spoken == "Not started")
+    }
+
+    @Test("Not joined: every circle hollow")
+    func notJoinedIsHollow() {
+        // No card draws not-joined yet (idle is CpBeaconView's); its tracker, when one is drawn, is hollow.
+        #expect(cpTrackerNotJoined == CpTrackerState(current: nil, marker: nil))
+    }
+
+    @Test("UNKNOWN: no tracker", arguments: [true, false])
+    func unknownHasNoTracker(widget: Bool) {
+        if let card = Self.card(Self.state("UNKNOWN"), widget: widget) {
+            #expect(card.tracker == nil)
+            #expect(!card.spoken.contains("Step "))
+        }
+    }
+
+    @Test("BLOCKED: In line with the warning badge", arguments: [true, false])
+    func blockedWarns(widget: Bool) {
+        let card = Self.card(Self.state("BLOCKED"), widget: widget)
+        #expect(card?.tracker == CpTrackerState(current: .inLine, marker: .warning))
+        #expect(card?.tracker?.spoken.hasSuffix(", needs attention") == true)
+    }
+
+    @Test("Charging with the sign-in lapsed: Charging with the warning badge")
+    func chargingSignInLapsedWarns() {
+        var c = Self.content(Self.state("CHARGING", charging: Self.session))
+        c.signInLapsed = true
+        #expect(CpCardModel.live(c, account: nil, now: Self.now).tracker == CpTrackerState(current: .charging, marker: .warning))
+        c.signInLapsed = nil
+        #expect(CpCardModel.live(c, account: nil, now: Self.now).tracker == CpTrackerState(current: .charging, marker: nil))
+    }
+
+    @Test("The line kind is typed: absent or unknown is plain In line")
+    func lineKindTyped() {
+        var c = Self.content(Self.state("WAITING"))
+        #expect(c.lineKind == nil)
+        c.lineKind = "somethingNew"
+        #expect(CpCardModel.live(c, account: nil, now: Self.now).tracker == CpTrackerState(current: .inLine, marker: nil))
+    }
+
+    static func card(_ s: CpState, widget: Bool) -> CpCardModel? {
+        guard widget else { return cpLiveContent(s, origin: "fixture", checkedAt: now).map {
+            CpCardModel.live($0, account: nil, now: now) } }
+        let snap = cpSnapshot(s, email: "alex@example.com", checkedAt: "7:39 AM", now: now)
+        return CpCardModel.widget(snap, state: s, keyOrigin: "", brainMode: true, now: now)
     }
 
     // MARK: Structure, not words
