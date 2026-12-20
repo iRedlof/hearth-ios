@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // MARK: - QA-73 / F-97: ONE ChargePoint card for the Lock Screen Live Activity and the widget
 //
@@ -163,6 +164,8 @@ public enum CpCardKeyAction: Equatable, Sendable {
     case openApp
     /// Hearth's ChargePoint page (`cpDetailsLink`): a Live Activity key with no step of its own yet.
     case openHearth
+    /// Check ChargePoint now (the Live Activity's check; the widget's is `.widgetRoute(.checkAgain, …)`).
+    case check
     case inert
 }
 
@@ -205,15 +208,16 @@ public struct CpCardModel: Equatable, Sendable {
     public var phase: CpLivePhase
     public var elapsed: CpElapsedKind?
     public var deadline: Date?
+    /// The offer is at an excluded charger and Auto lets it lapse (brain 0.3.7): the flag the
+    /// accessories read, never the body's warning words.
+    public var offerExcluded: Bool
 
     /// The whole card in one sentence for VoiceOver, every line whole (F-89 item 5).
     public var spoken: String {
         var parts: [String] = [rail.word]
-        switch rail.hero {
-        case .countdown(let date): parts.append("Until \(HearthTimeFormatter.shortTime(date))")
-        case .text(let words): parts.append(words)
-        case .noNumber, .none: break
-        }
+        // The dash and no hero say nothing.
+        if case .countdown(let date) = rail.hero { parts.append("Until \(HearthTimeFormatter.shortTime(date))") }
+        if case .text(let words) = rail.hero { parts.append(words) }
         parts += rail.strong
         if let note = rail.note { parts.append(note) }
         parts.append(site)
@@ -237,8 +241,12 @@ public struct CpCardModel: Equatable, Sendable {
 
 // MARK: One vocabulary
 
-/// Every key's words, on both surfaces (F-88, F-91).
-public func cpCardKeyTitle(_ command: String, autoOn: Bool) -> String {
+/// The sign-in key's command (charging with the sign-in lapsed, F-98a).
+public let cpCardSignInCommand = "signIn"
+
+/// Every key's words, on both surfaces (F-88, F-91), from the vocabulary only: nil for a command
+/// it doesn't know, which then draws no key (F-99), never a word made from the command's name.
+public func cpCardKeyTitle(_ command: String, autoOn: Bool) -> String? {
     switch command {
     // F-91: Auto would accept later, so tapping accepts before it does.
     case "accept": autoOn ? "Accept now" : "Accept"
@@ -249,7 +257,23 @@ public func cpCardKeyTitle(_ command: String, autoOn: Bool) -> String {
     case "done": "I'm done"
     case "stop": "Stop"
     case "open": cpOpenAppKeyLabel
-    default: command.prefix(1).uppercased() + command.dropFirst()
+    case cpCheckAgainCommand: "Check again"
+    case cpCardSignInCommand: "Sign in"
+    default: nil
+    }
+}
+
+private let cpCardLogger = Logger(subsystem: "com.rohit.hearth", category: "CpCard")
+
+/// The keys for `commands`, in order, each in the vocabulary's words and with its surface's
+/// `action`; a command outside the vocabulary draws no key, and says so in the log.
+func cpCardKeys(_ commands: [String], autoOn: Bool, action: (String) -> CpCardKeyAction) -> [CpCardKey] {
+    commands.compactMap { command in
+        guard let title = cpCardKeyTitle(command, autoOn: autoOn) else {
+            cpCardLogger.error("no key for unknown command \(command, privacy: .public)")
+            return nil
+        }
+        return CpCardKey(title: title, command: command, style: .orange, action: action(command))
     }
 }
 
@@ -272,7 +296,8 @@ func cpCardStepKeys(_ buttons: [CpPendingConfirmButton], autoOn: Bool,
             return CpCardKey(title: button.title, command: "", style: button.destructive ? .alert : .orange,
                              action: action(button))
         }
-        return CpCardKey(title: cpCardKeyTitle(command, autoOn: autoOn), command: command,
+        // (In the vocabulary by the guard above; the step's own words if that ever changes.)
+        return CpCardKey(title: cpCardKeyTitle(command, autoOn: autoOn) ?? button.title, command: command,
                          style: button.destructive ? .alert : .orange, action: action(button))
     }
     return cancel + choices
@@ -284,7 +309,7 @@ public let cpCardNotYet = "Not yet"
 /// The question over a step's keys (the card stays visible).
 func cpCardStepCaption(_ kind: CpConfirmKind, autoOn: Bool) -> String {
     switch kind {
-    case .accept: "Tap \(cpCardKeyTitle("accept", autoOn: autoOn)) again to confirm"
+    case .accept: "Tap \(cpCardKeyTitle("accept", autoOn: autoOn) ?? "Accept") again to confirm"
     case .snooze: "Snooze for how long?"
     case .leave: "Tap Leave again to give up your place"
     case .unsnooze: "Tap Rejoin again to go back in line"
@@ -303,7 +328,11 @@ func cpCardFailedCaption(_ step: CpConfirmStep) -> String { "\(cpConfirmFailedTi
 /// same content from the state its snapshot was drawn from: `CpCardModel.widget`).
 func cpCardBase(_ c: CpLiveContent, surface: CpCardSurface, account: String?, elapsed: CpElapsedKind?,
                 now: Date) -> CpCardModel {
+    // The done kind from the content (brain 0.3.40, or the phone's own `cpLiveContent`, which takes
+    // it from the status code through HearthCore's one table); absent (an older brain's push), no
+    // kind is claimed: no overdue marker, and past its move-by the F-86b rail all the same.
     let overdue = c.done == .overdue
+    let pastMoveBy = c.phase == .done && (overdue || (c.deadline.map { $0 <= now } ?? false))
     let asking = c.hold == .notCharging || c.hold == .unplugged
     var rail = CpCardRail(word: c.word, autoOn: c.autoOn, hero: .none, strong: [], note: c.noteLine, account: account,
                           place: c.phase == .inLine ? c.place : nil,
@@ -340,10 +369,11 @@ func cpCardBase(_ c: CpLiveContent, surface: CpCardSurface, account: String?, el
             let length = c.kwh == nil ? nil : c.sessionMinutes.map(cpCardSessionLength)
             body.kind = .hero(level, detail: [charger, length].compactMap { $0 }.joined(separator: " · "))
         }
-    case .done where overdue:
+    case .done where pastMoveBy:
+        // F-86b: past its move-by, no clock and no "By …", only "Past move-by".
         rail.hero = .text("Now")
         rail.strong = ["to move"]
-        rail.note = "Past move-by"
+        rail.note = cpCardPastMoveByLine
     default: break
     }
     if let elapsed {
@@ -357,24 +387,34 @@ func cpCardBase(_ c: CpLiveContent, surface: CpCardSurface, account: String?, el
     let tracker = cpTracker(phase: c.phase, hold: c.hold, line: c.line,
                             signInLapsed: c.signInLapsed == true, elapsed: elapsed != nil, overdue: overdue)
     return CpCardModel(surface: surface, site: c.site, checked: c.checkedTime, rail: rail, body: body, caption: nil,
-                       keys: [], working: nil, tracker: tracker, phase: c.phase, elapsed: elapsed, deadline: c.deadline)
+                       keys: [], working: nil, tracker: tracker, phase: c.phase, elapsed: elapsed, deadline: c.deadline,
+                       offerExcluded: c.offerExcluded == true)
 }
+
+/// The rail's line for a move state past its move-by (F-86b, HearthCore's `cpPastMoveByLine`).
+public let cpCardPastMoveByLine = "Past move-by"
 
 /// A session's length: "1h 05m".
 func cpCardSessionLength(_ minutes: Int) -> String { String(format: "%dh %02dm", minutes / 60, minutes % 60) }
 
-/// The commands a stage offers, the same on both surfaces.
-func cpCardCommands(_ c: CpLiveContent, elapsed: CpElapsedKind?) -> [String] {
+/// The commands a stage offers: the ONE key rule both mappings use, over structured state only, so
+/// both surfaces' keys are the same by construction (F-99). `canStop`: the session can be stopped
+/// here (`CpCharging.canStop`); nil when the surface doesn't know, which keeps Stop.
+func cpCardCommands(_ c: CpLiveContent, elapsed: CpElapsedKind?, canStop: Bool?) -> [String] {
+    // F-98a: charging with the sign-in lapsed: sign in again, and ChargePoint's app meanwhile.
+    if c.signInLapsed == true { return [cpCardSignInCommand, "open"] }
     if let elapsed { return elapsed.keys.map(\.command) }
     let second = (c.snoozesLeft ?? 0) > 0 ? "snooze" : "leave"
     switch c.phase {
     case .inLine: return ["leave"]
+    // An offer whose deadline is unknown: a fresh check, not an Accept that may be stale.
+    case .offer where c.deadline == nil: return [cpCheckAgainCommand, "leave"]
     case .offer: return c.offerExcluded == true ? [second] : ["accept", second]
     case .held:
         if c.hold == .notCharging || c.hold == .unplugged { return ["still", "done"] }
         return ["open", second]
     case .snoozed: return ["unsnooze", "leave"]
-    case .charging: return ["stop"]
+    case .charging: return [canStop == false ? "open" : "stop"]
     case .done: return ["open"]
     }
 }

@@ -46,6 +46,9 @@ public extension CpLockAccessoryCopy {
         let hero: String? = { if case .hero(let text, let detail) = card.body.kind {
             return [text, detail].compactMap { $0 }.joined(separator: " · ") }; return nil }()
         let place = card.rail.place.map { "#\($0)" }
+        // Past its move-by (or overdue): the F-86b words, never a clock.
+        let pastMoveBy = card.phase == .done
+            && (tracker?.marker == .overdue || (card.deadline.map { $0 <= now } ?? false))
         var body: [String], sub: [String], centre: String, unit: String, symbol = false
         switch (card.phase, card.elapsed) {
         case (_, let elapsed?):
@@ -58,7 +61,7 @@ public extension CpLockAccessoryCopy {
             sub = [(card.rail.autoOn ? "Auto on · " : "") + chargers, chargers]
             if let place { centre = place } else { centre = "hourglass"; symbol = true }
             unit = "LINE"
-        case (.offer, _) where card.body.warning != nil:
+        case (.offer, _) where card.offerExcluded:
             body = ["Letting it lapse"]; sub = ["Excluded charger"]; centre = "xmark"; unit = "SKIP"; symbol = true
         case (.offer, _):
             body = ["Accept by \(time ?? "")", "Accept now"]
@@ -80,12 +83,18 @@ public extension CpLockAccessoryCopy {
                 body = ["\(cpKwText(kw)) kW"]
                 sub = ["\(kwh) kWh added", "\(kwh) kWh"]
                 centre = kwh; unit = "kWh"
+            } else if let kw = card.rail.sessionKw {
+                // The power known, the energy not yet.
+                body = ["\(cpKwText(kw)) kW"]; sub = [cpLiveReadingPendingLine]
+                centre = "bolt.fill"; unit = "kW"; symbol = true
             } else {
                 body = ["Charging"]; sub = [card.body.note == nil ? cpLiveReadingPendingLine : "Numbers unavailable"]
                 centre = "bolt.fill"; unit = card.body.note == nil ? "kWh" : "N/A"; symbol = true
             }
-        case (.done, _) where tracker?.marker == .overdue:
-            body = ["Overdue · Now", "Overdue"]; sub = ["Past move-by"]
+        case (.done, _) where pastMoveBy:
+            // F-86b: past its move-by, the done state's own word ("Complete", "Overdue") and Now,
+            // never a clock or "0 min".
+            body = ["\(card.rail.word) · Now", card.rail.word]; sub = [cpCardPastMoveByLine]
             centre = "exclamationmark"; unit = "NOW"; symbol = true
         case (.done, _):
             body = ["Move by \(time ?? "")", "Move car"]
@@ -96,7 +105,7 @@ public extension CpLockAccessoryCopy {
         let milestone = tracker?.current?.title ?? card.rail.word
         let side = tracker?.marker.map(\.spoken)
         let timed = left != nil && card.elapsed == nil && tracker?.marker == nil && card.phase != .inLine
-            && card.phase != .charging
+            && card.phase != .charging && !pastMoveBy
         let step = tracker?.current.map { "\($0.rawValue + 1) of \(CpTrackerMilestone.allCases.count)" }
         let state = side ?? (timed ? "\(left ?? 0) min" : step)
         self.init(title: milestone.uppercased(), markerSymbol: cpLockMarkerSymbol(tracker?.marker),

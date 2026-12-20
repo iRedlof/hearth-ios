@@ -25,6 +25,11 @@ struct CpCardSurfaceParityTests {
 
     static let session = CpCharging(sessionId: 7, powerKw: 6.6, energyKwh: 3.2, minutes: 65, canStop: true)
 
+    static let cantStop = "charging, can't stop here"
+    /// The Live Activity's content carries no `canStop` yet (a HearthCore field, #273): its key is
+    /// Stop where the widget's is Open app. Fails, as a known issue must, once the field lands.
+    static let cantStopIssue: Comment = "QA-73 F-99: CpLiveContent has no canStop (HearthCore, #273)"
+
     /// The Live Activity's card, from its content alone.
     static func live(_ s: CpState, sessionKw: Double? = nil) -> CpCardModel? {
         cpLiveContent(s, origin: "fixture", checkedAt: now, sessionKw: sessionKw).map {
@@ -75,7 +80,7 @@ struct CpCardSurfaceParityTests {
         ("unplugged", state("DIB_PLUG_OUT"), nil),
         ("unplugged, time ran out", state("DIB_PLUG_OUT", until: -30), nil),
         ("charging", state("CHARGING", charging: session), nil),
-        ("charging, can't stop here",
+        (cantStop,
          state("CHARGING", charging: CpCharging(sessionId: 7, powerKw: 6.6, energyKwh: 3.2, minutes: 65, canStop: false)), nil),
         ("charging, kW only", state("CHARGING", charging: CpCharging(sessionId: 7, powerKw: nil, energyKwh: nil, minutes: nil,
                                                                      canStop: true)), 7.2),
@@ -91,7 +96,8 @@ struct CpCardSurfaceParityTests {
         let stage = Self.stages[index]
         let live = try #require(Self.live(stage.state, sessionKw: stage.sessionKw), "\(stage.name): no Live Activity card")
         let widget = try #require(Self.widget(stage.state, sessionKw: stage.sessionKw), "\(stage.name): no widget card")
-        #expect(Face(widget) == Face(live), "\(stage.name)")
+        guard stage.name == Self.cantStop else { return #expect(Face(widget) == Face(live), "\(stage.name)") }
+        withKnownIssue(Self.cantStopIssue) { #expect(Face(widget) == Face(live), "\(stage.name)") }
     }
 
     // MARK: One key function (F-99)
@@ -112,7 +118,7 @@ struct CpCardSurfaceParityTests {
         let keys = Self.keys(Self.state("CHARGING", charging: CpCharging(sessionId: 7, powerKw: 6.6, energyKwh: 3.2,
                                                                          minutes: 65, canStop: false)))
         #expect(keys.widget == [cpOpenAppKeyLabel])
-        #expect(keys.live == [cpOpenAppKeyLabel])
+        withKnownIssue(Self.cantStopIssue) { #expect(keys.live == [cpOpenAppKeyLabel]) }
     }
 
     @Test("An offer whose deadline is unknown: Check again and Leave, on both")

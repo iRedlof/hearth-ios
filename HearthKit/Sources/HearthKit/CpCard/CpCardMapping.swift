@@ -4,14 +4,13 @@ import Foundation
 
 public extension CpCardModel {
     /// The Live Activity's card: its content as drawn (`cpLiveDrawn`, so a step, a working or a
-    /// failed step is in it), the account from its attributes, at `now`.
-    static func live(_ c: CpLiveContent, account: String?, now: Date, stale: Bool = false) -> CpCardModel {
-        let elapsed = stale || (c.deadline.map { $0 <= now } ?? false) ? cpCardElapsed(c, now: now) : nil
+    /// failed step is in it), the account from its attributes, at `now`. The content carries no
+    /// `canStop`, so a session's key is Stop (as today's Live Activity).
+    static func live(_ c: CpLiveContent, account: String?, now: Date) -> CpCardModel {
+        let elapsed = cpCardElapsed(c, now: now)
         var card = cpCardBase(c, surface: .liveActivity, account: account, elapsed: elapsed, now: now)
-        card.keys = cpCardCommands(c, elapsed: elapsed).map { command in
-            CpCardKey(title: cpCardKeyTitle(command, autoOn: c.autoOn), command: command,
-                      style: .orange,
-                      action: liveAction(command, content: c))
+        card.keys = cpCardKeys(cpCardCommands(c, elapsed: elapsed, canStop: nil), autoOn: c.autoOn) {
+            liveAction($0, content: c)
         }
         if let working = cpLiveWorkingLabel(c) {
             card.working = CpCardWorking(title: working, ring: c.stepUntil.map { cpConfirmLoadingRing(until: $0) })
@@ -40,24 +39,23 @@ public extension CpCardModel {
         return card
     }
 
-    /// The widget's card: the content its state makes (the same structure the Live Activity has),
-    /// overlaid with the snapshot's own facts: its keys and their routes, the running command, the
-    /// account, the "Checked" time, the speed line, what ran out, and an open step. The floors and
-    /// the session's numbers come with the content (`cpLiveContent`, brain 0.3.40's fields).
+    /// The widget's card: the content its state makes (`cpLiveContent`, the same structure and the
+    /// same rules as the Live Activity's: its keys, what ran out, brain 0.3.40's fields), with the
+    /// snapshot's own facts over it: the keys' routes, the running command, the account, the
+    /// "Checked" time, its status line and an open step. `sessionKw`: the session's power the brain
+    /// read itself, when ChargePoint's reading has none (as the brain's own push, F-98b).
     /// Nil when the state is not one the card shows (signed out, idle, no site): `CpBeaconView` then.
-    static func widget(_ snap: CpSnapshot, state: CpState?, confirm: CpPendingConfirm? = nil,
-                       confirmPhase: CpConfirmSendPhase? = nil, elapsed: CpElapsedKind? = nil,
-                       keyOrigin: String, brainMode: Bool, now: Date) -> CpCardModel? {
-        guard let state, snap.setupSentence == nil,
-              var c = cpLiveContent(state, offerExcluded: snap.offerExcluded == true, portNote: snap.portNote) else { return nil }
-        c.site = snap.site.isEmpty ? c.site : snap.site
-        c.autoOn = snap.autoOn
+    static func widget(_ snap: CpSnapshot, state: CpState?, sessionKw: Double?, confirm: CpPendingConfirm? = nil,
+                       confirmPhase: CpConfirmSendPhase? = nil, keyOrigin: String, brainMode: Bool,
+                       now: Date) -> CpCardModel? {
+        guard let state,
+              let c = cpLiveContent(state, offerExcluded: snap.offerExcluded == true, portNote: snap.portNote,
+                                    sessionKw: sessionKw) else { return nil }
+        let elapsed = cpCardElapsed(c, now: now)
         var card = cpCardBase(c, surface: .widget, account: snap.accountName, elapsed: elapsed, now: now)
         card.checked = snap.checkedAt.isEmpty ? nil : snap.checkedAt
-        let commands = snap.keys.isEmpty ? cpCardCommands(c, elapsed: elapsed) : snap.keys.map(\.command)
-        card.keys = commands.map { command in
-            CpCardKey(title: cpCardKeyTitle(command, autoOn: c.autoOn), command: command, style: .orange,
-                      action: .widgetRoute(cpKeyRoute(command, in: snap, origin: keyOrigin), origin: keyOrigin))
+        card.keys = cpCardKeys(cpCardCommands(c, elapsed: elapsed, canStop: state.charging?.canStop), autoOn: c.autoOn) {
+            .widgetRoute(widgetRoute($0, snap: snap, origin: keyOrigin, brainMode: brainMode), origin: keyOrigin)
         }
         if snap.working, let line = snap.statusLine {
             // A command on the card ("Accepting…"): its key alone, never twice, never in the header.
@@ -106,10 +104,19 @@ public extension CpCardModel {
     }
 }
 
-/// A Live Activity key: Accept, Snooze, Leave, Rejoin and Stop ask in the row; Open app opens
-/// ChargePoint; Keep charging and I'm done open Hearth's page (their Live Activity step is F-85's).
+/// A widget key's route: Sign in to the phone's sign-in (Hearth Brain's page in brain mode), every
+/// other one as `CpBeaconView` routes it (`cpKeyRoute`).
+private func widgetRoute(_ command: String, snap: CpSnapshot, origin: String, brainMode: Bool) -> CpKeyRoute {
+    command == cpCardSignInCommand ? (brainMode ? .brainPage : .signIn) : cpKeyRoute(command, in: snap, origin: origin)
+}
+
+/// A Live Activity key: Accept, Snooze and Leave ask in the row (`liveAsk`); Open app opens
+/// ChargePoint; Check again checks now; Sign in, Rejoin, Stop, Keep charging and I'm done open
+/// Hearth's ChargePoint page until their Live Activity steps exist (F-85). With no origin (dropped
+/// past the payload's budget) every key but Open app and Check again is inert.
 private func liveAction(_ command: String, content: CpLiveContent) -> CpCardKeyAction {
     if command == "open" { return .openApp }
+    if command == cpCheckAgainCommand { return .check }
     guard !content.origin.isEmpty else { return .inert }
     switch command {
     case "accept": return .liveAsk(.accept, origin: content.origin)
