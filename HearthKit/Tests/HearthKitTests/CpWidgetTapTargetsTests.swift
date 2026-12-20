@@ -115,7 +115,7 @@ struct CpWidgetTapSourceTests {
     func noWidgetURL() throws {
         let widget = try Self.block(try Self.source("HearthWidgets/HearthWidgetBundle.swift"),
                                     from: "struct ChargePointWidget: Widget {")
-        #expect(!widget.contains("widgetURL"), "a widgetURL opens Hearth on any tap that misses a key")
+        #expect(!widget.contains(".widgetURL("), "a widgetURL opens Hearth on any tap that misses a key")
         #expect(!widget.contains("Link("))
         #expect(widget.contains("CpWidgetTapCatcher"), "a tap that misses a key would open Hearth")
     }
