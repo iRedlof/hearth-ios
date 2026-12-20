@@ -412,39 +412,6 @@
   "Shared/CpLiveIslandViews.swift::CpLiveIslandCardKeys.body::key-face::CpLiveIslandKey#2": [
    "DI-X-KEYS"
   ],
-  "Shared/CpLiveLockScreenView.swift::CpLiveKeyRow.button::button-intent::CpLiveConfirmOpenIntent": [
-   "LA-ALL-INERT"
-  ],
-  "Shared/CpLiveLockScreenView.swift::CpLiveKeyRow.button::link::URL(string: \"chargepoint://\")!": [
-   "LA-ALL-INERT"
-  ],
-  "Shared/CpLiveLockScreenView.swift::CpLiveKeyRow.face::key-face::BeaconPanelKey": [
-   "LA-ALL-INERT"
-  ],
-  "Shared/CpLiveLockScreenView.swift::CpLiveKeyRow.face::key-face::CpLiveIslandKey": [
-   "LA-ALL-INERT"
-  ],
-  "Shared/CpLiveLockScreenView.swift::CpLiveKeyRow.stepButton::button-intent::CpConfirmAnswerIntent": [
-   "LA-ALL-INERT"
-  ],
-  "Shared/CpLiveLockScreenView.swift::CpLiveKeyRow.stepButton::button-intent::CpLiveConfirmCancelIntent": [
-   "LA-ALL-INERT"
-  ],
-  "Shared/CpLiveLockScreenView.swift::CpLiveKeyRow.stepButton::link::cpExcludedChargersLink": [
-   "LA-ALL-INERT"
-  ],
-  "Shared/CpLiveLockScreenView.swift::CpLiveKeyRow.stepFace::key-face::CpConfirmStepKey": [
-   "LA-ALL-INERT"
-  ],
-  "Shared/CpLiveLockScreenView.swift::CpLiveKeyRow.stepFace::key-face::CpLiveIslandKey": [
-   "LA-ALL-INERT"
-  ],
-  "Shared/CpLiveLockScreenView.swift::CpLiveKeyRow.workingFace::key-face::BeaconPanelKey": [
-   "LA-ALL-INERT"
-  ],
-  "Shared/CpLiveLockScreenView.swift::CpLiveKeyRow.workingFace::key-face::CpLiveIslandKey": [
-   "LA-ALL-INERT"
-  ],
   "Shared/Panels/BeaconPanelMore.swift::BeaconPanelMore.body::button-intent::HaSetupIntent": [
    "W-ALL-MORE"
   ],
