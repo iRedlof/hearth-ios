@@ -131,7 +131,7 @@ import Testing
         var later = charging; later.kwh = 3.1; later.sessionKw = 6.2; later.sessionMinutes = 15
         #expect(R.onlyNumbersDiffer(shown: charging, later), "the session's numbers: quiet")
         var unstoppable = later; unstoppable.canStop = false
-        #expect(R.onlyNumbersDiffer(shown: charging, unstoppable), "whether it can be stopped: quiet too")
+        #expect(!R.onlyNumbersDiffer(shown: charging, unstoppable), "Stop ↔ Open app is a key change: visible (F-99a)")
         var lapsed = later; lapsed.signInLapsed = true
         #expect(!R.onlyNumbersDiffer(shown: charging, lapsed), "a lapse is visible")
     }

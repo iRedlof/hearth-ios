@@ -138,20 +138,32 @@ import Testing
         #expect(await h.runtime.signInLapsedSinceRead == false, "a mapped one is: \(h.logs.lines.suffix(6))")
     }
 
-    /// The lapse's start survives a restart: the restarted brain (no reading, still signed out) ends
-    /// the card at the cap from that start, once, and says why.
-    @Test func theCapStillAppliesAfterARestart() async throws {
-        let (h, _) = try await Self.chargingThenLapsed()
+    /// The lapse survives a restart, counted from the LAST GOOD READ (kept in run.json): the
+    /// restarted brain (no reading, still signed out) ends the card at that read + 60 min, once, says
+    /// why, and clears the kept time, so a second restart sends no other end.
+    @Test func theCapStillAppliesAfterARestartFromTheLastGoodRead() async throws {
+        let (h, checked) = try await Self.chargingThenLapsed()
         defer { h.cleanup() }
-        let since = try #require(await h.runtime.runRecord?.lapsedSince, "the lapse's start is kept")
+        let lastGood = Date(timeIntervalSinceReferenceDate: checked)
+        let kept = try #require(await h.runtime.runRecord?.lapseCheckedAt, "the last good read is kept")
+        #expect(abs(kept.timeIntervalSince(lastGood)) < 1, "the last good read, not when the lapse was seen")
         let restarted = try await h.restarted()
         await restarted.runtime.tick()
-        #expect(await restarted.runtime.runRecord?.lapsedSince == since)
-        let before = await Self.ends(restarted).count
-        await restarted.runFor(CP_LIVE_LAPSE_CAP_SECONDS)
+        #expect(await restarted.runtime.runRecord?.lapseCheckedAt == kept)
+        // Just before the cap from the last good read: not yet.
+        let early = lastGood.addingTimeInterval(CP_LIVE_LAPSE_CAP_SECONDS - 30).timeIntervalSince(restarted.clock.now())
+        await restarted.runFor(early)
+        #expect(await Self.ends(restarted).isEmpty, "not before the cap")
+        await restarted.runFor(60)
         let ends = await Self.ends(restarted)
-        #expect(ends.count == before + 1, "ended once after the restart: \(ends.count - before)")
+        #expect(ends.count == 1, "ended at the last good read + 60 min: \(ends.count)")
         #expect(ends.last?.aps["dismissal-date"] as? Int == 0)
         #expect(restarted.logs.lines.contains { $0.contains("lapsed 60 min with no good reading") })
+        #expect(await restarted.runtime.runRecord?.lapseCheckedAt == nil, "cleared once ended")
+        // A second restart, still signed out: no other end.
+        let again = try await restarted.restarted()
+        await again.runtime.tick()
+        await again.runFor(CP_LIVE_LAPSE_CAP_SECONDS)
+        #expect(await Self.ends(again).isEmpty, "never a second end")
     }
 }

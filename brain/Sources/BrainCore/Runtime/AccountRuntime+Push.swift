@@ -92,16 +92,16 @@ extension AccountRuntime {
         // `signInLapsed`, is pushed once (then only on a change), so the card says so.
         guard let record = runRecord else { return }
         // F-98b: the sign-in is lapsed as this push sees it: the warning stays until a good read, and
-        // its start is kept (run.json) so the cap still applies after a restart.
-        if !session.isLive, phoneView(at: clock.now())?.liveContent?.signInLapsed == true {
+        // the last good read's time is kept (run.json) so the cap counts from it after a restart too.
+        if !session.isLive, let lapsedView = phoneView(at: clock.now()), lapsedView.liveContent?.signInLapsed == true {
             signInLapsedSinceRead = true
-            if record.lapsedSince == nil, pushTrack.shown != nil { // a card shows: its lapse is timed
-                let since = clock.now()
-                _ = await keepRecord(started: record.startedAt) { $0.with(lapsedSince: since) }
+            if record.lapseCheckedAt == nil, pushTrack.shown != nil { // a card shows: its lapse is timed
+                let since = lapsedView.observedAt
+                _ = await keepRecord(started: record.startedAt) { $0.with(lapseCheckedAt: since) }
             }
         }
-        // Restarted while lapsed: no reading to draw from, but the kept start still ends the card at the cap.
-        if !session.isLive, phoneView(at: clock.now()) == nil, let since = runRecord?.lapsedSince {
+        // Restarted while lapsed: no reading to draw from, but the kept last good read still ends the card at the cap.
+        if !session.isLive, phoneView(at: clock.now()) == nil, let since = runRecord?.lapseCheckedAt {
             await endLapsedAfterRestart(since: since)
             return
         }
@@ -189,7 +189,7 @@ extension AccountRuntime {
                 await log.warning("The sign-in has been lapsed \(Int(CP_LIVE_LAPSE_CAP_SECONDS / 60)) min with no good "
                     + "reading: the Live Activity ends")
                 // Ended: a restart has nothing left to end for this lapse.
-                _ = await keepRecord(started: record.startedAt) { $0.with(lapsedSince: nil) }
+                _ = await keepRecord(started: record.startedAt) { $0.with(lapseCheckedAt: nil) }
             }
             if let shown = pushTrack.shown {
                 if device.activityTokens.isEmpty {
@@ -205,8 +205,10 @@ extension AccountRuntime {
         await keepLiveStamp(record, at: now)
     }
 
-    /// F-98b after a restart: the sign-in has stayed lapsed since `since` (kept in run.json) and the
-    /// brain has no reading to draw: at the cap the run's activity is ended (F-68: at once), once.
+    /// F-98b after a restart: the sign-in has stayed lapsed, with no good reading since `since` (the
+    /// last good read, kept in run.json), and the brain has no reading to draw: at the cap the run's
+    /// activity is ended (F-68: at once), once, and the kept time is cleared, so a second restart
+    /// never sends another end (to a newer activity).
     private func endLapsedAfterRestart(since: Date) async {
         let now = clock.now()
         guard now.timeIntervalSince(since) >= CP_LIVE_LAPSE_CAP_SECONDS, !pushTrack.endSent,
@@ -218,6 +220,7 @@ extension AccountRuntime {
         await log.warning("The sign-in has been lapsed \(Int(CP_LIVE_LAPSE_CAP_SECONDS / 60)) min with no good "
             + "reading: the Live Activity ends")
         await sendEnd(content, complete: false, to: device.deviceId)
+        _ = await keepRecord(started: record.startedAt) { $0.with(lapseCheckedAt: nil) }
     }
 
     /// The Live Activity's time, kept in run.json when it runs ahead of the clock (a bump, or two
@@ -509,8 +512,7 @@ extension AccountRuntime {
             shown.kwh = content.kwh
             shown.sessionKw = content.sessionKw
             shown.sessionMinutes = content.sessionMinutes
-            // Whether ChargePoint can stop it (F-99a) moves as its detail is read: no reason to wake.
-            shown.canStop = content.canStop
+            // `canStop` is NOT a number: Stop ↔ Open app is a key change, sent at once (F-99a).
             // A slowdown turning on or off is no mere number: it stays urgent.
             if shown.portNote?.slowed == content.portNote?.slowed { shown.portNote = content.portNote }
         case .inLine:

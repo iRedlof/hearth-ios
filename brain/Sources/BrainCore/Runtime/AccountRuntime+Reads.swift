@@ -233,8 +233,8 @@ extension AccountRuntime {
     /// A good, mapped reading: the lapse's warning goes, and its start is no longer kept (F-98b).
     func endSignInLapse() async {
         signInLapsedSinceRead = false
-        guard let record = runRecord, record.lapsedSince != nil else { return }
-        _ = await keepRecord(started: record.startedAt) { $0.with(lapsedSince: nil) }
+        guard let record = runRecord, record.lapseCheckedAt != nil else { return }
+        _ = await keepRecord(started: record.startedAt) { $0.with(lapseCheckedAt: nil) }
     }
 
     /// Follows the hold the readings show (`HoldWatch`), and logs once when it ended before its

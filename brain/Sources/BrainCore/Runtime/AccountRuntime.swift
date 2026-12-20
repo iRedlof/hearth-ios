@@ -480,8 +480,8 @@ public actor AccountRuntime {
             let cap = checked.addingTimeInterval(CP_LIVE_LAPSE_CAP_SECONDS)
             if cap > now { due.append(cap) }
         }
-        // ...and after a restart, from the kept lapse start (run.json).
-        if !session.isLive, !pushTrack.endSent, let since = runRecord?.lapsedSince {
+        // ...and after a restart, from the kept last good read (run.json).
+        if !session.isLive, !pushTrack.endSent, let since = runRecord?.lapseCheckedAt {
             let cap = since.addingTimeInterval(CP_LIVE_LAPSE_CAP_SECONDS)
             if cap > now { due.append(cap) }
         }
