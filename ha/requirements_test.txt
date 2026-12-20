@@ -6,3 +6,6 @@ pytest-homeassistant-custom-component==0.13.375
 ruff==0.17.6
 mypy==2.4.1
 pytest-cov==7.1.0
+# habluetooth 10.0.0 (2026-12-20, transitive) removed habluetooth.util.recover_adapter, which the
+# Home Assistant test fixtures still patch; pin below 10 until the fixtures catch up.
+habluetooth<10
