@@ -696,7 +696,7 @@ final class TapMatrix {
     }
 
     /// A drawn button by its label inside `frame`: tapped at its centre (snapshot frames, screen points).
-    struct Target { let engine: TapMatrix; let frame: CGRect; func tap() { engine.tap(CGPoint(x: frame.midX, y: frame.midY)) } }
+    @MainActor struct Target { let engine: TapMatrix; let frame: CGRect; func tap() { engine.tap(CGPoint(x: frame.midX, y: frame.midY)) } }
 
     private func button(_ label: String, in frame: CGRect) -> Target? {
         labels(in: frame).first { $0.isButton && $0.label == label }.map { Target(engine: self, frame: $0.frame) }
