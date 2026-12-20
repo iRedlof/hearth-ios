@@ -113,7 +113,24 @@ final class TapMatrix {
     /// The ChargePoint card: the smallest SpringBoard element holding the stage's site text.
     func cardFrame() -> CGRect? {
         // The stage's site; a card with no place or a notice card titles itself "ChargePoint".
-        widgetFrame(containing: Self.site) ?? widgetFrame(containing: "ChargePoint")
+        // Placement can put the widget on any Home Screen page: page through them (from the first).
+        if let f = widgetFrame(containing: Self.site) ?? widgetFrame(containing: "ChargePoint") { return f }
+        for _ in 0..<5 { springboard.swipeRight(); Thread.sleep(forTimeInterval: 0.3) }
+        for page in 0..<5 {
+            if let f = widgetFrame(containing: Self.site) ?? widgetFrame(containing: "ChargePoint") { return f }
+            if page < 4 { springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.8) }
+        }
+        logWidgets("ChargePoint card not found")
+        return nil
+    }
+
+    /// What WidgetKit draws on this page, for a harness fault's evidence.
+    func logWidgets(_ why: String) {
+        let widgets = Dictionary(grouping: nodes().filter { $0.widget != nil }, by: { NSCoder.string(for: $0.widget!) })
+        let lines = widgets.map { frame, nodes in "\(frame): " + nodes.prefix(8).map(\.label).filter { !$0.isEmpty }.joined(separator: " | ") }
+        NSLog("TAPMATRIX widgets (%@): %d on this page\n%@", why, widgets.count, lines.joined(separator: "\n"))
+        Render.shot("tapmatrix__widgets__\(Self.slug(why))", group: "tap-matrix", reached: why, shows: lines.joined(separator: "; "),
+                    source: "SpringBoard")
     }
 
     // MARK: - One case
@@ -899,7 +916,7 @@ final class TapMatrix {
         hearth.tap(); Thread.sleep(forTimeInterval: 1.5)
         for _ in 0..<16 {
             let visible = springboard.staticTexts.allElementsBoundByIndex.map(\.label)
-            if visible.contains(where: { $0.caseInsensitiveCompare(galleryTitle) == .orderedSame }) { break }
+            if visible.contains(where: { $0.localizedCaseInsensitiveContains(galleryTitle) }) { break }
             springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.7)
         }
         let add = springboard.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Add Widget'")).firstMatch
@@ -908,6 +925,8 @@ final class TapMatrix {
         Thread.sleep(forTimeInterval: 1.5)
         let done = springboard.buttons["Done"].firstMatch
         if done.exists { done.tap() }
-        Thread.sleep(forTimeInterval: 1.0)
+        Thread.sleep(forTimeInterval: 1.5)
+        Render.shot("tapmatrix__placed__\(TapMatrix.slug(galleryTitle))", group: "tap-matrix", reached: "placed \(galleryTitle)",
+                    shows: "the Home Screen after adding the widget", source: "SpringBoard")
     }
 }
