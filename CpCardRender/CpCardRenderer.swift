@@ -107,7 +107,7 @@ enum CpCardRenderer {
     /// The Lock Screen card: the one card from the Live Activity's content, in ActivityKit's slot.
     private static func lock(_ stage: CpCardStage, now: Date) -> some View {
         CpCardView(card: stage.liveCard(now: now), drawnFor: now)
-            .frame(width: cardWidth, height: CpLiveLockScreenView.height)
+            .frame(width: cardWidth, height: CpCardView.lockScreenHeight)
             .background(Color(argb: BeaconSurfaceColors.graphiteARGB))
             .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
     }

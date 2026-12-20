@@ -286,7 +286,7 @@ struct CpCardFit {
             }
             showsLabel = false
         case .hero(let hero, let detail):
-            let fits = { (size: CGFloat) in CpLiveMiddleFit.heroWidth(hero, size: size) <= width }
+            let fits = { (size: CGFloat) in CpCardHeroMeasure.width(hero, size: size) <= width }
             // Charging: the charger beside the level, so the speed line keeps two rows.
             let besideFirst = card.phase == .charging && detail != nil
             func try_(_ labelOn: Bool, _ detailOn: Bool, _ noteOn: Bool, _ besideOn: Bool) -> CGFloat? {
@@ -390,7 +390,7 @@ struct CpCardFit {
     }
 
     static func besideFits(_ hero: String, _ detail: String, size: CGFloat, width: CGFloat, _ m: PanelTextMeasurer) -> Bool {
-        CpLiveMiddleFit.heroWidth(hero, size: size) + CpBodyFit.levelGap + m.width(detail, token: .callout, weight: .bold) <= width
+        CpCardHeroMeasure.width(hero, size: size) + CpBodyFit.levelGap + m.width(detail, token: .callout, weight: .bold) <= width
     }
 
     /// The "Checked" stamp's width (two short lines, the time the wider).

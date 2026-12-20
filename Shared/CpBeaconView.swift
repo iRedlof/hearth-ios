@@ -2,27 +2,21 @@ import SwiftUI
 import AppIntents
 import HearthKit
 
-/// The ChargePoint Beacon card, ported from the Android `ChargePointWidget`. Unlike the other widgets,
-/// its rail is a FIXED brand orange. Left: the brand mark, the Auto-waitlist pill, and the hero "answer"
-/// (plugs free / "Sign in" / "#3" / "Charging"); right: the site, account, plugs-free, and the action.
-/// Uses the production snapshot mapper for state-specific commands, countdowns and Auto controls.
+/// The ChargePoint Beacon card, ported from the Android `ChargePointWidget`, for the cards the one
+/// card doesn't show (QA-73 PR 6): idle with its plugs and Join, signed out, no site, a brain
+/// notice, the unavailable store. Every run state (in line, an offer, a hold, charging, done) is the
+/// one card's (`CpCardView`, drawn through `CpWidgetEntryBody`). Its rail is a FIXED brand orange.
+/// Left: the brand mark, the Auto-waitlist pill and the hero answer (plugs free / "Sign in");
+/// right: the site, the floors or plugs line, and the action.
 public struct CpBeaconView: View {
     public let snap: CpSnapshot
-    /// The moment this drawing is for. A widget draws its later timeline entries ahead of time,
-    /// so each one's countdown must start from its own entry date, not from when it was drawn.
-    /// Nil in the app, where the view is drawn as it is shown.
-    private let drawnFor: Date?
-    /// What ran out, from ChargePoint's own state (`cpElapsedKind`, carried by the widget's
-    /// timeline entry): the body says so and the rail keeps only the state word over "—" (F-89).
-    private let elapsed: CpElapsedKind?
     /// The command whose key is running (`cpRunningCommand`, from the phone's operation or the
-    /// brain command's phase, carried by the widget's timeline entry): its key alone takes the row
-    /// and the others never dim by their words (QA-73).
+    /// brain command's phase, carried by the widget's timeline entry): "Joining…" at full strength.
     private let runningCommand: String?
     @Environment(\.cardStyle) private var cardStyle
     @Environment(\.dynamicTypeSize) private var dynamicType
-    public init(_ snap: CpSnapshot, drawnFor: Date? = nil, elapsed: CpElapsedKind? = nil, runningCommand: String? = nil) {
-        self.snap = snap; self.drawnFor = drawnFor; self.elapsed = elapsed; self.runningCommand = runningCommand
+    public init(_ snap: CpSnapshot, runningCommand: String? = nil) {
+        self.snap = snap; self.runningCommand = runningCommand
     }
 
     /// The Card style paints the body; the rail keeps ChargePoint's orange and its own ink.
@@ -31,8 +25,6 @@ public struct CpBeaconView: View {
     private var fill: Color { Color(argb: snap.tone.fillARGB) }      // brand orange
     private var ink: Color { Color(argb: snap.tone.inkARGB) }        // dark brown (on orange)
     private var surfaceInk: Color { Color(argb: look.ink) }
-    /// The extra rail lines are small print (Android `ChargePointWidget.kt:55`).
-    private var contextLines: [String] { cpContextLines(snap.railNotes, smallPrint: look.smallPrint) }
 
     public var body: some View {
         // Both halves are pinned to the widget's own height (`BeaconTwoPanel`). Left to size
@@ -87,8 +79,10 @@ public struct CpBeaconView: View {
     /// Under a state word the countdown is a little larger than the word, not twice its size (Android).
     private static let headlineClockSize: CGFloat = 24
 
-    /// A count or a place in line; anything with a letter in it is a word.
-    private var answerIsCount: Bool { !snap.bigAnswer.contains(where: \.isLetter) }
+    /// The hero is a count (or the dash of one), not words, by the card's structured hero kind
+    /// (`heroKind`, brain 0.3.40 and every phone-built card); a card written before it existed
+    /// draws as a count, the idle card's own kind.
+    private var answerIsCount: Bool { snap.answerKind != .words }
 
     private func answerSize(compactHero: Bool) -> CGFloat {
         if answerIsCount { return compactHero ? Self.compactCountSize : Self.countSize }
@@ -161,50 +155,22 @@ public struct CpBeaconView: View {
             items.append(.word(lines.word(text, size: size, compact: compactHero), size: size, spoken: text))
         }
         if let headline = snap.railHeadline { word(headline, size: compactHero ? Self.compactHeadlineSize : Self.headlineSize) }
-        let underWord = snap.railHeadline == nil ? PanelMetrics.heroSize : Self.headlineClockSize
-        if elapsed != nil {
-            // The body says what ran out (F-89 item 9): the rail keeps ChargePoint's word over the dash.
-            items.append(.number("—", size: underWord))
-            dropped.append(snap.statusDescription ?? snap.sub)
-            return (items, dropped)
-        }
-        if let deadline = snap.deadline {
-            // Timed states: ChargePoint's state word, then the countdown (Android's rail order).
-            if let clock = snap.clockText, clock.contains(where: \.isLetter) { word(clock, size: underWord) }
-            else { items.append(.clock(deadline, text: snap.clockText, size: underWord)) }
-            name(snap.unit.isEmpty ? snap.bigAnswer : snap.unit)
-            // The deadline is the time to act by: bold and full strength, like the line above.
-            if !snap.sub.isEmpty {
-                let spoken = snap.statusDescription ?? snap.sub
-                if snap.subIsDeadline {
-                    // A deadline is whole or not shown, never cut (#265 re-review).
-                    if let fit = lines.deadline(snap.sub, lines: tight ? 1 : 2) { items.append(.name(fit, spoken: spoken)) }
-                    else { dropped.append(spoken) }
-                } else {
-                    detail(snap.sub, lines: 2, spoken: spoken)
-                }
-            }
-            if let status = snap.statusLine { name(status) }
-            // While a command runs its state takes the place of these lines.
-            if !snap.working { for line in contextLines { detail(line, lines: 2, shown: showsDetail) } }
+        if snap.railHeadline == nil {
+            if answerIsCount { items.append(.count(snap.bigAnswer, size: answerSize(compactHero: compactHero))) }
+            else { word(snap.bigAnswer, size: answerSize(compactHero: compactHero)) }
+        } else if !answerIsCount {
+            // Under the state word, words step down whole, never squeezed.
+            word(snap.bigAnswer, size: Self.headlineClockSize)
         } else {
-            if snap.railHeadline == nil {
-                if answerIsCount { items.append(.count(snap.bigAnswer, size: answerSize(compactHero: compactHero))) }
-                else { word(snap.bigAnswer, size: answerSize(compactHero: compactHero)) }
-            } else if snap.bigAnswer.contains(where: \.isLetter) {
-                // Under the state word a word ("Done charging") steps down whole, never squeezed.
-                word(snap.bigAnswer, size: Self.headlineClockSize)
-            } else {
-                // Under the state word the number is one step larger than the word, as a countdown is.
-                items.append(.number(snap.bigAnswer, size: Self.headlineClockSize))
-            }
-            if !snap.unit.isEmpty { name(snap.unit, lines: 2) }
-            // "Every charger is excluded" (brain 0.3.9): the one status line an idle card has.
-            if let status = snap.statusLine { name(status, lines: 2) }
-            for line in cpRailDetailLines(snap.freeDetail, withAccount: showsAccount) { detail(line, lines: 1, shown: showsDetail) }
-            if !snap.sub.isEmpty {
-                detail(snap.sub, lines: 2, spoken: snap.statusDescription ?? snap.sub, gap: snap.unit.isEmpty)
-            }
+            // Under the state word ("Join") the count is one step larger than the word.
+            items.append(.number(snap.bigAnswer, size: Self.headlineClockSize))
+        }
+        if !snap.unit.isEmpty { name(snap.unit, lines: 2) }
+        // "Every charger is excluded" (brain 0.3.9): the one status line an idle card has.
+        if let status = snap.statusLine { name(status, lines: 2) }
+        for line in cpRailDetailLines(snap.freeDetail, withAccount: showsAccount) { detail(line, lines: 1, shown: showsDetail) }
+        if !snap.sub.isEmpty {
+            detail(snap.sub, lines: 2, spoken: snap.statusDescription ?? snap.sub, gap: snap.unit.isEmpty)
         }
         return (items, dropped)
     }
@@ -213,19 +179,6 @@ public struct CpBeaconView: View {
         switch item {
         case .word(let fit, let size, let spoken):
             CpFittedWord(fit: fit, size: size, ink: ink, textScale: textScale, spoken: spoken)
-        case .clock(let deadline, let text, let size):
-            Group {
-                if let text {
-                    Text(text)
-                } else if let interval = cpCountdownInterval(until: deadline, now: drawnFor ?? Date()) {
-                    Text(timerInterval: interval, countsDown: true)
-                } else {
-                    Text("0:00")
-                }
-            }
-            .font(.system(size: size * textScale, weight: .heavy)).monospacedDigit()
-            .tracking(PanelMetrics.heroTracking)
-            .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(Self.heroShrink)
         case .number(let value, let size):
             Self.clockLine(value, size: size * textScale)
                 .tracking(PanelMetrics.heroTracking)
@@ -345,7 +298,7 @@ public struct CpBeaconView: View {
                 .freshness(inFlight: snap.working, shown: snap.showsFreshness,
                            checkFailed: snap.stale && snap.setupSentence == nil)
                 .fitted(title: fit.headerTitle(snap, smallPrint: look.smallPrint))
-            // A container even when there is no detail (an elapsed offer), so the keys stay at the foot.
+            // A container even when there is no detail, so the keys stay at the foot.
             VStack(alignment: .leading, spacing: 0) { detail(floorRows: floorRows, fit: fit) }
                 .cpProbeBox("detail")
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: snap.setupSentence == nil ? .leading : .topLeading)
@@ -402,100 +355,13 @@ public struct CpBeaconView: View {
         .accessibilityLabel(cpOpenAppKeySpokenLabel)
     }
 
-    /// The middle detail: "Go to <charger>" when offered/held, else per-level floor stats when idle,
-    /// else the aggregate plugs-free line (ports Android's CpRight.GoTo / Floors).
+    /// The middle detail: the setup sentence, else per-level floor stats when idle, else the
+    /// aggregate plugs-free line (ports Android's CpRight.Floors).
     @ViewBuilder private func detail(floorRows: Int, fit: CpBodyFit) -> some View {
         if let sentence = snap.setupSentence {
             Text(sentence).font(HearthFont.callout.font(scale: textScale)).foregroundStyle(surfaceInk)
                 .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 .padding(.top, PanelMetrics.sectionGap)
-        } else if let elapsed {
-            // What ran out (F-86, F-89 item 9), from ChargePoint's own state, instead of an empty body.
-            elapsedBody(elapsed, fit: fit)
-        } else if let goTo = snap.goTo {
-            if let level = cpLevelOf(goTo) {
-                // The level is the body's hero: as large as the room above the keys allows, with
-                // even gaps around it.
-                ViewThatFits(in: .vertical) {
-                    ForEach(Self.levelSizes, id: \.self) { size in levelStack(level: level, charger: goTo, size: size, fit: fit) }
-                    // With the other port's line (brain 0.3.9): the level beside the charger, the line under them.
-                    if let note = snap.portNote {
-                        ForEach(Self.levelRowSizes, id: \.self) { size in
-                            levelRow(level: level, charger: goTo, size: size, note: note, fit: fit)
-                        }
-                    }
-                    // A status over the level ("Complete") stays at the largest text when it fits.
-                    if snap.goToLabelIsStatus, let status = fit.statusLabel(snap.goToLabel) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            CpFittedText(fit: status, token: .cardHeading, weight: .heavy, textScale: textScale,
-                                         spoken: snap.goToLabel).foregroundStyle(Color(argb: look.heat))
-                            levelLine(level: level, charger: goTo, fit: fit)
-                        }
-                    }
-                    // Last resort: the level and its charger on one line; the label and the other
-                    // port's line are dropped whole, and still read by VoiceOver.
-                    levelLine(level: level, charger: goTo, fit: fit)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityValue([snap.goToLabel, snap.portNote?.text].compactMap { $0 }.joined(separator: ". "))
-                }
-            } else {
-                // No level: the charger's name is the body's hero.
-                VStack(alignment: .leading, spacing: 2) {
-                    goToLabel("Go to charger")
-                    // Its sizes that fit the body's width (measured), the largest the height allows;
-                    // last, the name fitted on one line (never shrunk unmeasured, never cut).
-                    ViewThatFits(in: .vertical) {
-                        ForEach(fit.chargerHeroSizes(cpChargerShort(goTo), sizes: Self.chargerSizes), id: \.self) { size in
-                            Text(cpChargerShort(goTo)).font(.system(size: size * textScale, weight: .heavy))
-                                .foregroundStyle(surfaceInk).lineLimit(1).fixedSize()
-                                .cpProbeElement("charger", cpChargerShort(goTo)) {
-                                    Text(cpChargerShort(goTo)).font(.system(size: size * textScale, weight: .heavy))
-                                }
-                        }
-                        CpFittedText(fit: fit.chargerHero(cpChargerShort(goTo)), token: .cardHeading, weight: .bold,
-                                     textScale: textScale, spoken: cpChargerShort(goTo))
-                            .foregroundStyle(surfaceInk)
-                    }
-                }
-            }
-        } else if !snap.stats.isEmpty {
-            if let note = snap.portNote, let layout = fit.note {
-                // The session's line (live kW, move-by, a slowdown) under the stats; the stats give
-                // way from the top (the charger last) so the line and the key keep their room.
-                ViewThatFits(in: .vertical) {
-                    ForEach([3, 2, 1], id: \.self) { rows in
-                        VStack(alignment: .leading, spacing: 4) {
-                            statRows(Array(snap.stats.suffix(rows)))
-                            CpPortNoteLine(note: CpPortNote(layout.text, slowed: note.slowed), look: look,
-                                           lines: max(2, layout.lines), shrink: layout.shrink)
-                                .fixedSize(horizontal: false, vertical: true).padding(.top, 2)
-                                .accessibilityLabel(note.text)
-                        }
-                    }
-                    // Last resort (the largest text, a short widget): the line alone, on ONE line
-                    // (F-89 item 3), or nothing; VoiceOver reads it whole either way.
-                    if let one = fit.noteOneLine(note) {
-                        CpPortNoteLine(note: CpPortNote(one.text, slowed: note.slowed), look: look, lines: 1,
-                                       shrink: CGFloat(one.scale))
-                            .accessibilityLabel(note.text)
-                    } else {
-                        Color.clear.frame(width: 1, height: 1).accessibilityElement().accessibilityLabel(note.text)
-                    }
-                }
-            } else {
-                // Charging: the right panel carries Est. distance / Time elapsed / Charger rows (Android
-                // parity). They give way from the top, as they do over the speed line, so the key keeps
-                // its room; a speed line that can't fit even at its floor is left out whole. VoiceOver
-                // reads every row and the line.
-                ViewThatFits(in: .vertical) {
-                    ForEach([3, 2, 1], id: \.self) { rows in
-                        VStack(alignment: .leading, spacing: 4) { statRows(Array(snap.stats.suffix(rows))) }
-                    }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel((snap.stats.map { "\($0.label) \($0.value)" } + [snap.portNote?.text].compactMap { $0 })
-                    .joined(separator: ". "))
-            }
         } else if !snap.floors.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(snap.floors.prefix(floorRows), id: \.level) { f in floorRow(f) }
@@ -507,110 +373,6 @@ public struct CpBeaconView: View {
                     .cpProbeElement("plugs", plugs) { Text(plugs).font(HearthFont.footnote.font(scale: textScale)) }
             }
         }
-    }
-
-    /// What ran out, in the status style, over "Refresh to check": on two lines, else one, with the
-    /// line under it while there is room above the keys, else the title alone (still read whole).
-    private func elapsedBody(_ elapsed: CpElapsedKind, fit: CpBodyFit) -> some View {
-        let line = fit.elapsedLine()
-        return ViewThatFits(in: .vertical) {
-            elapsedStack(fit.elapsedTitle(elapsed, lines: 2), line: line)
-            elapsedStack(fit.elapsedTitle(elapsed, lines: 1), line: line)
-            elapsedStack(fit.elapsedTitle(elapsed, lines: 2), line: nil)
-            elapsedStack(fit.elapsedTitle(elapsed, lines: 1), line: nil)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(elapsed.title). \(cpElapsedBodyLine)")
-    }
-
-    private func elapsedStack(_ title: CpFittedLine, line: CpFittedLine?) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            CpFittedText(fit: title, token: .cardHeading, weight: .heavy, textScale: textScale, spoken: title.text)
-                .foregroundStyle(Color(argb: look.heat))
-            if let line {
-                CpFittedText(fit: line, token: .callout, textScale: textScale, spoken: line.text)
-                    .foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
-            }
-        }
-    }
-
-    /// The level and its charger on one line: the charger a little smaller if that is all it takes,
-    /// else the level alone (the charger still read by VoiceOver).
-    private func levelLine(level: String, charger: String, fit: CpBodyFit) -> some View {
-        let beside = fit.chargerBeside(level: level, charger: cpChargerShort(charger))
-        return HStack(spacing: CpBodyFit.levelGap) {
-            Text(level).font(HearthFont.title3.font(scale: textScale).weight(.heavy)).foregroundStyle(fill)
-                .lineLimit(1).fixedSize()
-            if let beside {
-                CpFittedText(fit: beside, token: .callout, weight: .bold, textScale: textScale, spoken: cpChargerShort(charger))
-                    .foregroundStyle(surfaceInk)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(level) \(cpChargerShort(charger))"))
-    }
-
-    @ViewBuilder private func statRows(_ stats: [CpStat]) -> some View {
-        ForEach(stats, id: \.label) { s in
-            HStack(spacing: 4) {
-                Text(s.label).font(HearthFont.caption.font(scale: textScale)).foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
-                Spacer(minLength: 4)
-                Text(s.value).font(HearthFont.footnote.font(scale: textScale).weight(.semibold)).foregroundStyle(surfaceInk).lineLimit(1).minimumScaleFactor(0.8)
-            }
-        }
-    }
-
-    /// The level's sizes beside the charger, over the other port's line.
-    private static let levelRowSizes: [CGFloat] = [32, 28, 24, 20]
-
-    private func levelRow(level: String, charger: String, size: CGFloat, note: CpPortNote, fit: CpBodyFit) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            goToLabel(snap.goToLabel)
-            Spacer(minLength: 0)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(level).font(.system(size: size * textScale, weight: .heavy))
-                    .foregroundStyle(fill).lineLimit(1).fixedSize()
-                Text(cpChargerShort(charger)).font(HearthFont.callout.font(scale: textScale).weight(.bold))
-                    .foregroundStyle(surfaceInk).lineLimit(1).minimumScaleFactor(0.85)
-                    .cpProbeElement("charger", cpChargerShort(charger)) { chargerCopy(charger) }
-            }
-            Spacer(minLength: 0)
-            fit.noteLine(note)
-        }
-    }
-
-    /// The level's sizes, largest first; the first that fits above the keys is used.
-    private static let levelSizes: [CGFloat] = [56, 50, 44, 38, 34]
-    /// A charger name without a level, as the body's hero.
-    private static let chargerSizes: [CGFloat] = [34, 30, 26, 22]
-
-    private func levelStack(level: String, charger: String, size: CGFloat, fit: CpBodyFit) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            goToLabel(snap.goToLabel)
-            Spacer(minLength: 0)
-            Text(level).font(.system(size: size * textScale, weight: .heavy))
-                .foregroundStyle(fill).lineLimit(1).fixedSize()
-            Spacer(minLength: 0)
-            Text(cpChargerShort(charger)).font(HearthFont.callout.font(scale: textScale).weight(.bold))
-                .foregroundStyle(surfaceInk).lineLimit(1).minimumScaleFactor(0.85)
-                .cpProbeElement("charger", cpChargerShort(charger)) { chargerCopy(charger) }
-            // What the other port means for this charger's speed (brain 0.3.9).
-            if let note = snap.portNote { fit.noteLine(note).padding(.top, 1) }
-        }
-    }
-
-    /// "Go to level" in the body's quiet grey, or a status headline ("Complete") in amber.
-    private func goToLabel(_ text: String) -> some View {
-        Group {
-            if snap.goToLabelIsStatus {
-                Text(text).font(HearthFont.cardHeading.font(scale: textScale).weight(.heavy))
-                    .foregroundStyle(Color(argb: look.heat))
-            } else {
-                Text(text).font(HearthFont.groupLabel.font(scale: textScale))
-                    .foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
-            }
-        }
-        .lineLimit(1)
     }
 
     /// One parking level: its label, a bar from just after the label to just before the count,
@@ -640,10 +402,6 @@ public struct CpBeaconView: View {
         }
     }
 
-    /// A charger name as drawn beside or under its level, without its line limit (the audit's copy).
-    private func chargerCopy(_ charger: String) -> some View {
-        Text(cpChargerShort(charger)).font(HearthFont.callout.font(scale: textScale).weight(.bold))
-    }
     private static let floorGap: CGFloat = 6
 
     /// The key says where it leads: a signed-out or expired card reads "Sign in to ChargePoint",
@@ -692,10 +450,10 @@ public struct CpBeaconView: View {
         }
     }
 
-    /// State-specific keys (Accept / Snooze / Leave / Rejoin / Stop / Keep charging / I'm done).
-    /// While a command runs only Open app takes a tap: the pressed key shows its state at full
-    /// strength ("Accepting…"), the others dim (Android `cpKeyTappable`). A failed check leaves
-    /// every key live; the runtime refuses a tap on a card that has changed.
+    /// A card with keys of its own the one card doesn't draw: only a run whose site is gone (in line
+    /// with no location: the setup sentence over the run's keys, `cpManualKeys`). While a command
+    /// runs its key alone takes the row; a failed check leaves every key live (the runtime refuses
+    /// a tap on a card that has changed).
     private func keyRow(_ fit: CpBodyFit) -> some View {
         HStack(spacing: PanelMetrics.keySpacing) {
             // While a command runs, its key alone takes the row (the Live Activity's way, QA-73), so

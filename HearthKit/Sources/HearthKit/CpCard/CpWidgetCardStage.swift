@@ -80,9 +80,11 @@ public enum CpWidgetEntryRead {
     /// `snapshot`, `storeFailed`, `brain`: the fetch's (`CpLiveSnapshot.fetchReporting`). Brain mode
     /// (`brain` set): the stage from that read itself. Phone mode: the store read once (`readStore`)
     /// for both, the snapshot being its display as the fetch's own is (`CpOwnedRuntime.refresh`).
-    /// A store that couldn't be read: the fetch's card, with no stage (the Beacon card).
+    /// A store that couldn't be read: the fetch's card (already the unavailable one), with no stage;
+    /// a store the fetch read but this read can't: `unavailable`, never a run card with no stage,
+    /// which only the one card draws (QA-73 PR 6).
     public static func entry(snapshot: CpSnapshot, storeFailed: Bool, brain: CpBrainReadResult?, now: Date,
-                             readStore: () throws -> CpStoreSnapshot,
+                             unavailable: CpSnapshot, readStore: () throws -> CpStoreSnapshot,
                              keyOrigin: (CpSnapshot) -> String) -> (snap: CpSnapshot, stage: CpWidgetCardStage?) {
         if storeFailed { return (snapshot, nil) }
         if let brain { return (snapshot, .brain(brain, keyOrigin: keyOrigin(snapshot))) }
@@ -91,7 +93,7 @@ public enum CpWidgetEntryRead {
             let snap = try stored.displaySnapshot(now: now)
             return (snap, .phone(stored, keyOrigin: keyOrigin(snap)))
         } catch {
-            return (snapshot, nil)   // unreadable now: the fetch's card as it was, the Beacon card
+            return (unavailable, nil)   // unreadable now: the store's unavailable card
         }
     }
 }

@@ -6,7 +6,9 @@ import HearthKit
 enum CardStylePreviewData {
     case car(CarSnapshot)
     case alarm(AlarmSnapshot)
-    case chargePoint(CpSnapshot)
+    /// The card and the stage the one card draws it from (`CpLiveSnapshot.fetchEntry`); a card
+    /// the one card doesn't show (Checking, a notice) has none.
+    case chargePoint(CpSnapshot, stage: CpWidgetCardStage?)
     case battery(BatterySnapshot)
     case activity(ActivitySnapshot)
     /// The lights and the ones left off the widget (`HaConfig.hiddenLightIds`), as the widget draws them.
@@ -16,7 +18,8 @@ enum CardStylePreviewData {
 
     var car: CarSnapshot? { if case .car(let value) = self { value } else { nil } }
     var alarm: AlarmSnapshot? { if case .alarm(let value) = self { value } else { nil } }
-    var chargePoint: CpSnapshot? { if case .chargePoint(let value) = self { value } else { nil } }
+    var chargePoint: CpSnapshot? { if case .chargePoint(let value, _) = self { value } else { nil } }
+    var chargePointStage: CpWidgetCardStage? { if case .chargePoint(_, let stage) = self { stage } else { nil } }
     var battery: BatterySnapshot? { if case .battery(let value) = self { value } else { nil } }
     var activity: ActivitySnapshot? { if case .activity(let value) = self { value } else { nil } }
     var lights: LightsSnapshot? { if case .lights(let value, _) = self { value } else { nil } }
@@ -55,9 +58,10 @@ final class CardStylePreviewModel: ObservableObject {
         case .chargePoint:
             #if DEBUG
             // Render harness: `-cpBrainFixtureCard` draws a brain card read back from its JSON.
-            if let card = CpAvoidSharedFixture.previewCard { return .chargePoint(card) }
+            if let card = CpAvoidSharedFixture.previewEntry { return .chargePoint(card.snap, stage: card.stage) }
             #endif
-            return .chargePoint(await CpLiveSnapshot.fetch(now: now))
+            let entry = await CpLiveSnapshot.fetchEntry(now: now)
+            return .chargePoint(entry.snapshot, stage: entry.stage)
         case .battery: return .battery(await CollectionLiveSnapshots.batteries(now: now))
         case .activity: return .activity(await CollectionLiveSnapshots.activity(now: now))
         case .lights:
@@ -106,15 +110,22 @@ struct CardStylePreviewCard: View {
         case .car: CarBeaconView(data?.car ?? .sample, interactionMode: .inert)
         case .alarm: AlarmBeaconView(data?.alarm ?? AlarmParityInputs.snapshot("disarmed"))
         case .thermostat: thermostatWidget
-        // The person's own card says what ran out, from its state, as the widget does.
-        case .chargePoint: CpBeaconView(data?.chargePoint ?? .sample,
-                                        elapsed: data?.chargePoint == nil ? nil : CpCardSource.elapsedKind(),
-                                        runningCommand: data?.chargePoint == nil ? nil : CpCardSource.runningCommand())
+        // The person's own card, drawn by the widget's own body (the one card for a run state).
+        case .chargePoint: chargePointWidget
         case .battery: BatteriesPanelView(data?.battery ?? .sample)
         case .activity: ActivityPanelView(data?.activity ?? .sample)
         case .lights: LightsPanelView(data?.lights ?? .sample, hidden: data?.hiddenLights ?? [])
         case .quick: QuickPanelView(data?.quick ?? .sample)
         case .favourites: FavouritesPanelView(data?.favourites ?? .sample)
+        }
+    }
+
+    @ViewBuilder private var chargePointWidget: some View {
+        if let snap = data?.chargePoint {
+            CpWidgetEntryBody(snap: snap, stage: data?.chargePointStage, running: CpCardSource.runningCommand(), date: .now)
+        } else {
+            let sample = CpWidgetCardStage.sample(now: .now)
+            CpWidgetEntryBody(snap: sample.snap, stage: sample.stage, date: .now)
         }
     }
 

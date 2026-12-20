@@ -23,7 +23,9 @@ final class WidgetBudgetRenderTests: XCTestCase {
     /// The ChargePoint medium widget (F-89 item 7): judged by the median of `medianRuns` runs, not
     /// one, against main's own median (five runs, same fixtures, Simulator, Debug) × `mainMargin`.
     /// One run alone spreads 2–16 MB on main and on this branch alike. Main 540aa2b, 2026-12-19,
-    /// six runs each: failed Accept 6.6–10.6 MB, expired 9.5–12.3 MB.
+    /// six runs each: failed Accept 6.6–10.6 MB, expired 9.5–12.3 MB. Those were the old Beacon
+    /// card's; since QA-73 PR 6 these fixtures draw through the widget's own body (the one card), so
+    /// the same budget now holds the card the widget really draws for them.
     private static let mainMedianMB: [String: Double] = [
         "chargepoint-failed_accept": 10.0,
         "chargepoint-expired": 10.1,

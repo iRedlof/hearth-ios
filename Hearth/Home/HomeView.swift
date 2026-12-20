@@ -22,6 +22,8 @@ struct HomeView: View {
     @State private var alarm: AlarmSnapshot?
     @StateObject private var thermostat = ThermostatLiveModel()
     @State private var cp: CpSnapshot?
+    /// The stage the one card draws Home's ChargePoint card from (`CpLiveSnapshot.fetchEntry`).
+    @State private var cpStage: CpWidgetCardStage?
     @State private var cpSignedIn = (try? CpSessionStore.context().session.isSignedIn) == true
     @State private var loading = true
     @State private var loadID = UUID()
@@ -243,8 +245,8 @@ struct HomeView: View {
         var data = preview.data
         if let car { data[.car] = .car(car) }
         if let alarm { data[.alarm] = .alarm(alarm) }
-        if cpChecking { data[.chargePoint] = .chargePoint(CpHomeCheck.card) }
-        else if let cp { data[.chargePoint] = .chargePoint(cp) }
+        if cpChecking { data[.chargePoint] = .chargePoint(CpHomeCheck.card, stage: nil) }
+        else if let cp { data[.chargePoint] = .chargePoint(cp, stage: cpStage) }
         return data.filter { kinds.contains($0.key) }
     }
 
@@ -286,15 +288,17 @@ struct HomeView: View {
             group.addTask { .alarm(selected.isComplete ? await AlarmLiveSnapshot.fetch(now: now) : nil) }
             group.addTask {
                 if probeFirst { await CpSettingsLoad.probe { _ = await CpBrainModeCache.refresh() } }
-                return .chargePoint(await CpLiveSnapshot.fetch(now: now))
+                let entry = await CpLiveSnapshot.fetchEntry(now: now)
+                return .chargePoint(entry.snapshot, stage: entry.stage)
             }
             for await result in group {
                 guard !Task.isCancelled, loadID == requestID else { group.cancelAll(); return }
                 switch result {
                 case .car(let snapshot): car = snapshot
                 case .alarm(let snapshot): alarm = snapshot.map { AlarmLiveSnapshot.currentFeedback($0) }
-                case .chargePoint(let snapshot):
+                case .chargePoint(let snapshot, let stage):
                     cp = snapshot
+                    cpStage = stage
                     // After the probe: the verdict with the card it chose, so a brain card is never
                     // drawn as the phone's, nor the reverse.
                     if probeFirst { cpBrain = CpBrainModeCache.status(); cpChecking = false }
@@ -398,7 +402,7 @@ struct HomeView: View {
     }
 
     private enum CardResult: Sendable {
-        case car(CarSnapshot), alarm(AlarmSnapshot?), chargePoint(CpSnapshot)
+        case car(CarSnapshot), alarm(AlarmSnapshot?), chargePoint(CpSnapshot, stage: CpWidgetCardStage?)
     }
 }
 

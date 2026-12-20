@@ -55,7 +55,7 @@ struct CpLiveActivityFixtureScreen: View {
             wallpaper(height: 186) {
                 CpCardView(card: CpCardModel.live(content, account: CpLiveFixture.account, now: drawnFor),
                            drawnFor: drawnFor)
-                    .frame(height: CpLiveLockScreenView.height)
+                    .frame(height: CpCardView.lockScreenHeight)
                     .frame(width: Self.lockScreenWidth)
                     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                     .padding(.top, 13)

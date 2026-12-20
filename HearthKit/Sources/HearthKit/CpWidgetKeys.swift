@@ -60,19 +60,22 @@ public func cpKeyRoute(_ command: String, in snap: CpSnapshot, origin: String) -
 
 /// The card's primary key when it has no key row: Join, Sign in, Choose location, Open app.
 /// `brainMode`: Hearth Brain runs ChargePoint here (the App Group verdict, not the card's origin),
-/// so sign-in and location are the Hearth Brain page's, never the phone's own.
+/// so sign-in and location are the Hearth Brain page's, never the phone's own. Routed by the
+/// card's structured action (`primaryAction`, brain 0.3.40 and every phone-built card), never by
+/// its words (QA-73 PR 6); a card without one (written before it existed) has no live key until
+/// its next read.
 public func cpPrimaryKeyRoute(_ snap: CpSnapshot, origin: String, brainMode: Bool) -> CpKeyRoute {
-    if snap.bigAnswer == "Set up" { return brainMode ? .brainPage : .location }
+    if snap.primary == .location { return brainMode ? .brainPage : .location }
     // Every charger excluded: never a Join that would send none, but the page that fixes it.
     if snap.zeroIncluded == true { return .excludedChargers }
-    switch snap.actionLabel {
-    case cpExcludedChargersActionLabel: return .excludedChargers
-    case cpBrainPageActionLabel: return .brainPage
-    case CpBrainNotice.openHearth: return .openHearth
-    case "Open": return .openApp
-    case "Sign in": return brainMode ? .brainPage : .signIn
-    case "Join": return snap.working || origin.isEmpty ? .off : confirm(.join, origin: origin)
-    default: return .off
+    switch snap.primary {
+    case .excludedChargers?: return .excludedChargers
+    case .brainPage?: return .brainPage
+    case .openHearth?: return .openHearth
+    case .open?: return .openApp
+    case .signIn?: return brainMode ? .brainPage : .signIn
+    case .join?: return snap.working || origin.isEmpty ? .off : confirm(.join, origin: origin)
+    case .location?, nil: return .off
     }
 }
 

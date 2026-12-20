@@ -1,6 +1,8 @@
 import XCTest
 
-/// QA-65 / F-89 item 11: every ChargePoint widget fixture, laid out by the real `CpBeaconView` at
+/// QA-65 / F-89 item 11: every ChargePoint widget fixture the widget draws as the Beacon card (QA-73
+/// PR 6: idle, signed out, no site, a notice; every run state is the one card's, audited by
+/// `CpCardFitAuditTests`), laid out by the real `CpBeaconView` at
 /// three medium widths, every card text size and Dynamic Type from Large to xxxLarge, with the
 /// card's own fonts (`-cpFitAudit`, `CpFitAuditScreen`). Fails on any line whose measured width is
 /// wider than the frame it was given, any "…" the copy doesn't have, any shortened line ending on a
@@ -39,7 +41,7 @@ final class CpFitAuditTests: XCTestCase {
                        report)
         XCTAssertEqual(Self.value(report, "structure"), 0, report)
         // Every element the audit probes was laid out somewhere.
-        for kind in ["text", "charger", "floor", "note", "plugs"] {
+        for kind in ["text", "floor", "plugs"] {
             XCTAssertGreaterThan(kinds[kind] ?? 0, 0, "\(kind) never laid out: \(report)")
         }
         XCTAssertEqual(Self.value(report, "lines"), kinds.values.reduce(0, +), report)
@@ -51,7 +53,7 @@ final class CpFitAuditTests: XCTestCase {
     }
 
     /// The negative controls (`-cpFitAuditControl`): a fitted line drawn wider than its frame, a
-    /// body middle taller than its room, and a real card with a charger name too long to fit. The
+    /// body middle taller than its room, and a real idle card with a plugs line too long to fit. The
     /// audit must flag every one, so a pass above means it looked.
     func testTheAuditFlagsEachDeliberatelyTooLongControl() throws {
         let app = XCUIApplication()
@@ -70,7 +72,7 @@ final class CpFitAuditTests: XCTestCase {
         }, uniquingKeysWith: { a, _ in a })
         XCTAssertTrue(flagged["control-wide"]?.contains("wide") == true, report)
         XCTAssertTrue(flagged["control-box"]?.contains("overflow-detail") == true, report)
-        XCTAssertTrue(flagged["control-charger"]?.contains("element-wrap") == true, report)
+        XCTAssertTrue(flagged["control-plugs"]?.contains("element-wrap") == true, report)
         app.terminate()
     }
 
@@ -78,9 +80,10 @@ final class CpFitAuditTests: XCTestCase {
     private static let widths = 3
     private static let cardTextSizes = 3
     private static let dynamicTypeSizes = 4
-    /// The catalog only grows: 53 ChargePoint fixtures and the audit's own 5 cards (2026-12-19),
-    /// one of them progress copy with nothing running, whose keys must all stay (the structure check).
-    private static let leastFixtures = 58
+    /// The Beacon card's fixtures (QA-73 PR 6): the catalog's 9 that the one card doesn't show
+    /// (available, signed out, no site, can't join; a failed check and before a reading while
+    /// idle; the brain's available, signed out and no site) and the audit's plugs-only card.
+    private static let leastFixtures = 10
 
     private static func field(_ report: String, _ key: String) -> String? {
         report.split(separator: " ").first { $0.hasPrefix(key + "=") }.map { String($0.dropFirst(key.count + 1)) }

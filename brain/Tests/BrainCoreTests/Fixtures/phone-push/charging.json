@@ -1,0 +1,298 @@
+{
+  "live" : {
+    "autoOn" : false,
+    "charger" : "MG-29",
+    "checkedAt" : 818442060,
+    "kwh" : 2.5,
+    "level" : "P3",
+    "origin" : "hearth-brain-v1:{\"scope\":\"scope-home\",\"target\":{\"deviceId\":16235001,\"phase\":\"CHARGING\",\"port\":1,\"startMs\":null,\"stationIds\":[13104611,16235001]}}",
+    "phase" : "charging",
+    "portNote" : {
+      "slowed" : false,
+      "text" : "Charging · 6.6 kW"
+    },
+    "sessionKw" : 6.5999999999999996,
+    "sessionMinutes" : 10,
+    "site" : "Work",
+    "updatedAt" : 818442060,
+    "word" : "Charging"
+  },
+  "scope" : "scope-home",
+  "snapshot" : {
+    "acceptMode" : "lastTwoMinutes",
+    "account" : {
+      "hint" : "p•••@e•••.invalid",
+      "idle" : false,
+      "paused" : false
+    },
+    "alert" : "You're up at MG-29: Accept by 9:15 AM · 2 snoozes left",
+    "calls" : {
+      "blocked" : 0,
+      "calls" : 14,
+      "errors" : 1,
+      "pushesFailed" : 0,
+      "pushesSent" : 3,
+      "refusedSignedOut" : 0
+    },
+    "capabilities" : {
+      "auto" : true,
+      "clearTokens" : true,
+      "joinAuto" : true,
+      "stop" : true,
+      "widgetPush" : true
+    },
+    "clients" : {
+      "dashboard" : {
+        "lastReadAt" : null
+      },
+      "iphone" : {
+        "lastReadAt" : null
+      }
+    },
+    "clockSynced" : true,
+    "corrected" : null,
+    "excludedChargers" : [
+
+    ],
+    "health" : "signedIn",
+    "lastReadAt" : "2026-12-08T09:01:00-08:00",
+    "location" : {
+      "address" : "1 Main St, Sunnyvale, CA",
+      "chargers" : 2,
+      "name" : "Work",
+      "plugs" : null
+    },
+    "nextSignInAt" : null,
+    "now" : "2026-12-08T09:01:01-08:00",
+    "phone" : {
+      "charging" : {
+        "kw" : 6.5999999999999996,
+        "moveBy" : null,
+        "slowed" : false
+      },
+      "display" : {
+        "account" : "person",
+        "accountName" : "person",
+        "actionLabel" : "Open",
+        "autoControl" : "disabled",
+        "autoOn" : false,
+        "bigAnswer" : "2.5",
+        "checkedAt" : "9:01 AM",
+        "floors" : [
+
+        ],
+        "freeDetail" : [
+
+        ],
+        "goToLabel" : "Go to level",
+        "goToLabelIsStatus" : false,
+        "heroKind" : "count",
+        "keys" : [
+          {
+            "command" : "stop",
+            "label" : "Stop"
+          }
+        ],
+        "portNote" : {
+          "slowed" : false,
+          "text" : "Charging · 6.6 kW"
+        },
+        "railHeadline" : "Charging",
+        "railNotes" : [
+          "Charging"
+        ],
+        "showOpen" : false,
+        "site" : "Work",
+        "stale" : false,
+        "stats" : [
+          {
+            "label" : "Time elapsed",
+            "value" : "10m 00s"
+          },
+          {
+            "label" : "Charger",
+            "value" : "MG-29 · P3"
+          }
+        ],
+        "sub" : "6.6 kW now",
+        "subIsDeadline" : false,
+        "tone" : "orange",
+        "unit" : "kWh added",
+        "working" : false
+      },
+      "observedAt" : "2026-12-08T09:01:00-08:00",
+      "state" : {
+        "account" : {
+          "needsReauth" : false,
+          "signedIn" : true,
+          "text" : "Signed in · Join & charging expire ~2h after sign-in"
+        },
+        "autoOn" : false,
+        "charging" : {
+          "canStop" : true,
+          "charger" : "MG - 29 P3",
+          "energyKwh" : 2.5,
+          "minutes" : 10,
+          "powerKw" : 6.5999999999999996,
+          "seconds" : 600,
+          "sessionId" : 987654
+        },
+        "floors" : [
+
+        ],
+        "location" : {
+          "address" : "1 Main St",
+          "bounds" : {
+            "neLat" : 37.100000000000001,
+            "neLon" : -122,
+            "swLat" : 37,
+            "swLon" : -122.09999999999999
+          },
+          "city" : "Sunnyvale",
+          "deviceIds" : [
+            13104611,
+            16235001
+          ],
+          "label" : "Work",
+          "name" : "MG1",
+          "state" : "CA"
+        },
+        "signedOut" : false,
+        "waitlist" : {
+          "auto" : false,
+          "kind" : "inLine",
+          "offer" : {
+            "charger" : "MG-29 P3",
+            "deviceId" : 16235001,
+            "port" : 1,
+            "startMs" : 0,
+            "untilMs" : 0
+          },
+          "place" : 3,
+          "state" : "CHARGING",
+          "stations" : 2
+        }
+      },
+      "updatedAt" : "2026-12-08T09:01:00-08:00",
+      "version" : 1
+    },
+    "push" : {
+      "configured" : true,
+      "devices" : 1,
+      "target" : {
+        "deviceId" : "4f2a",
+        "lastSeenAt" : "2026-12-08T09:00:00-08:00"
+      }
+    },
+    "readingAfter" : null,
+    "requests" : [
+
+    ],
+    "run" : {
+      "active" : true,
+      "auto" : false,
+      "deadline" : null,
+      "source" : "iphone",
+      "startedAt" : "2026-12-08T09:00:00-08:00",
+      "state" : "CHARGING"
+    },
+    "runDevice" : "iphone",
+    "sessionStart" : "2026-12-08T09:00:00-08:00",
+    "settings" : {
+      "acceptMode" : "lastTwoMinutes",
+      "alerts" : {
+        "accepted" : true,
+        "move" : true,
+        "offer" : true,
+        "second" : true,
+        "snoozed" : true
+      },
+      "avoidShared" : false,
+      "excludedChargers" : [
+
+      ],
+      "historyDays" : 90,
+      "includeShared" : [
+
+      ],
+      "location" : {
+        "id" : "loc-ba9fa6de4de08489",
+        "name" : "Work"
+      },
+      "sharedCheckedAt" : null,
+      "sharedExcluded" : [
+
+      ],
+      "watchOnly" : false,
+      "zeroIncluded" : false
+    },
+    "signIn" : {
+      "failedLoginsToday" : 0,
+      "lastSignIn" : "2026-12-08T09:00:00-08:00",
+      "loginsToday" : 1,
+      "logoutsToday" : 0,
+      "longestEndedMin" : 0,
+      "marks" : [
+        {
+          "at" : "2026-12-08T09:00:00-08:00",
+          "ok" : true
+        }
+      ],
+      "sessions" : [
+        {
+          "end" : null,
+          "endReason" : null,
+          "start" : "2026-12-08T09:00:00-08:00"
+        }
+      ],
+      "typicalMin" : 0
+    },
+    "signInHeldUntil" : null,
+    "spot" : {
+      "building" : "MG",
+      "chargers" : 2,
+      "joinedAt" : "2026-12-08T09:00:00-08:00",
+      "offer" : {
+        "charger" : "MG-29 P3",
+        "offeredAt" : null,
+        "until" : null
+      },
+      "position" : 3,
+      "state" : "CHARGING"
+    },
+    "stations" : {
+      "excludedQueued" : 0,
+      "queued" : 2
+    },
+    "stopTarget" : {
+      "sessionId" : 987654
+    },
+    "storeProblem" : null,
+    "target" : {
+      "deviceId" : 16235001,
+      "phase" : "CHARGING",
+      "port" : 1,
+      "startMs" : null,
+      "stationIds" : [
+        13104611,
+        16235001
+      ]
+    },
+    "totals" : {
+      "today" : {
+        "dropped" : 0,
+        "failed" : 0,
+        "finished" : 1,
+        "requests" : 1
+      },
+      "week" : {
+        "dropped" : 0,
+        "failed" : 0,
+        "finished" : 1,
+        "requests" : 1
+      }
+    },
+    "watchOnly" : false,
+    "watchOnlySince" : "2026-12-08T09:00:00-08:00"
+  }
+}

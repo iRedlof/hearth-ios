@@ -34,6 +34,14 @@ enum CpLiveSnapshot {
         return result
     }
 
+    /// The card and the stage the one card draws it from, from ONE read (`CpCardSource.widgetEntry`),
+    /// as the widget's own entry has them: for the app's previews of the widget (QA-73 PR 6).
+    static func fetchEntry(now: Date? = nil) async -> (snapshot: CpSnapshot, stage: CpWidgetCardStage?) {
+        let fetched = await fetchReporting(now: now)
+        let entry = CpCardSource.widgetEntry((fetched.snapshot, fetched.storeFailed, fetched.brain))
+        return (entry.snap, entry.stage)
+    }
+
     private static let brainCheckKey = "cp.brainMode.lastCheckAttempt"
 
     /// Outside brain mode a fetch also asks, in the background, whether Hearth Brain has arrived

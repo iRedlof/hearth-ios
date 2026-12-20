@@ -142,7 +142,9 @@ struct AddWidgetGallery: View {
             ThermostatBeaconView(ThermostatParityInputs.payload("auto"))
                 .widgetThumbnail()
         case .chargepoint:
-            CpBeaconView(.sample)
+            // The sample offer, drawn by the widget's own body (the one card), as the gallery's.
+            let sample = CpWidgetCardStage.sample(now: .now)
+            CpWidgetEntryBody(snap: sample.snap, stage: sample.stage, date: .now)
                 .widgetThumbnail()
         case .battery:
             BatteriesPanelView(.sample)

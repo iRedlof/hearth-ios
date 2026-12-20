@@ -3,8 +3,8 @@ import XCTest
 @testable import HearthKit
 
 /// QA-61, QA-62, QA-63: which lines the Live Activity draws, so its keys stay whole and every
-/// stage says something. The views (Shared/CpLiveLockScreenView.swift, CpLiveIslandViews.swift)
-/// draw what these decide.
+/// stage says something. The island (Shared/CpLiveIslandViews.swift) draws what these decide; the
+/// Lock Screen draws the one card (`CpCardView`, its own fit audited in `CpCardFitAuditTests`).
 final class CpLiveStageFitTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -36,16 +36,6 @@ final class CpLiveStageFitTests: XCTestCase {
     }
 
     // MARK: QA-61: the keys are always whole
-
-    func testTheTapAgainLineTakesTheSpeedLinesPlaceOnTheCard() throws {
-        let early = try tapAgain()
-        XCTAssertEqual(cpLiveStepCaption(early), cpConfirmTapAgainTitle)
-        XCTAssertFalse(cpLiveLockShowsPortNote(early), "the caption replaces the speed line")
-        var plain = early
-        plain.pendingStep = nil
-        XCTAssertTrue(cpLiveLockShowsPortNote(plain))
-        XCTAssertFalse(cpLiveLockShowsPortNote(try tapAgain(portNote: nil)))
-    }
 
     func testTheTapAgainLineTakesTheLeadsPlaceInTheIsland() throws {
         let early = try tapAgain()
@@ -102,70 +92,6 @@ final class CpLiveStageFitTests: XCTestCase {
         }
         let offer = try content(state("ACCEPT_PENDING"))
         XCTAssertEqual(cpLiveIslandLeadLine(offer), offer.islandLead)
-    }
-
-    // MARK: Review item 1: the middle's steps, decided in HearthKit
-
-    private func step(_ hero: Double, _ label: Bool, _ note: Bool, _ detail: Bool) -> CpLiveMiddleStep {
-        CpLiveMiddleStep(heroCap: hero, label: label, note: note, detail: detail)
-    }
-
-    func testAnOfferStepsDownLevelThenLabelThenDetailLineThenCharger() throws {
-        let offer = try content(state("ACCEPT_PENDING"), portNote: CpPortNote("Other port free · full 6.6 kW", slowed: false))
-        XCTAssertEqual(cpLiveMiddleSteps(offer, widest: 52), [
-            step(52, true, true, true), step(40, true, true, true), step(34, false, true, true),
-            step(28, true, false, true), step(28, false, false, true), step(28, false, false, false),
-        ])
-    }
-
-    func testWithNoDetailLineTheLabelStaysUntilTheSmallestLevel() throws {
-        // The label only gives way to the detail line; with none (an offer without a speed line,
-        // "Tap again") it stays while the level steps down.
-        let offer = try content(state("ACCEPT_PENDING"))
-        XCTAssertEqual(cpLiveMiddleSteps(offer, widest: 52), [
-            step(52, true, false, true), step(40, true, false, true), step(34, true, false, true),
-            step(28, true, false, true), step(28, false, false, true), step(28, false, false, false),
-        ])
-    }
-
-    func testTapAgainNeverStepsToTheSpeedLine() throws {
-        let steps = cpLiveMiddleSteps(try tapAgain(), widest: 52)
-        XCTAssertTrue(steps.allSatisfy { !$0.note }, "the caption takes its place (QA-61)")
-        XCTAssertEqual(steps.last, step(28, false, false, false), "last the level alone, so the keys keep their room")
-    }
-
-    func testInLineKeepsItsUnitToTheLastStep() throws {
-        let line = try content(state("WAITING"))
-        let steps = cpLiveMiddleSteps(line, widest: 52)
-        XCTAssertTrue(steps.allSatisfy(\.detail), "always \"43 chargers\", never a bare 43 (review item 3)")
-        XCTAssertEqual(steps.last, step(28, false, false, true))
-    }
-
-    func testChargingKeepsItsDetailLineBeforeItsLabel() throws {
-        let charging = try content(state(nil, charging: session(kwh: nil, kw: nil)))
-        let steps = cpLiveMiddleSteps(charging, widest: 52)
-        XCTAssertEqual(steps.first, step(52, true, true, true), "\"Reading pending\" is a detail line")
-        XCTAssertEqual(steps[2], step(34, false, true, true))
-        // Charging has no keys: its detail line (the brain's "Charging numbers unavailable …" at
-        // the largest text takes three lines) outlasts the charger's name, and the level is never alone.
-        XCTAssertEqual(steps[3], step(28, false, true, false))
-        XCTAssertEqual(steps.count, 6)
-        XCTAssertTrue(steps.contains(step(28, false, false, true)))
-        XCTAssertFalse(steps.contains(step(28, false, false, false)))
-    }
-
-    func testANarrowLevelNeverStepsUpAndRepeatsNoStep() throws {
-        let offer = try content(state("ACCEPT_PENDING"))
-        let steps = cpLiveMiddleSteps(offer, widest: 34)
-        XCTAssertTrue(steps.allSatisfy { $0.heroCap <= 34 })
-        XCTAssertEqual(steps.count, Set(steps.map { "\($0)" }).count, "no step twice")
-        XCTAssertLessThanOrEqual(steps.count, CpLiveMiddleStep.most)
-    }
-
-    func testTheWidestLevelIsTheLargestSizeThatFitsTheWidth() {
-        XCTAssertEqual(cpLiveWidestHero(fits: { $0 <= 46 }), 46)
-        XCTAssertEqual(cpLiveWidestHero(fits: { _ in false }), 28, "the smallest, which may shrink (review item 2)")
-        XCTAssertEqual(cpLiveWidestHero(fits: { _ in true }), 52)
     }
 
     // MARK: Review item 5: the island's keys stay 34 pt; its "Checked" line gives way
