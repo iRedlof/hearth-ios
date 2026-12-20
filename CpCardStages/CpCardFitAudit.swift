@@ -105,9 +105,23 @@ struct CpCardFitAuditScreen: View {
                 CpTrackerBadgeColours.of($0, look: look, accentARGB: orange) } }
         let glyphLeast = badges.map { CpTrackerBadgeColours.contrast($0.glyph, $0.fill) }.min() ?? 0
         let circleLeast = badges.map { CpTrackerBadgeColours.contrast($0.fill, $0.circle) }.min() ?? 0
+        // #276 re-review: on every milestone, the badge's rect never touches the main glyph's ink,
+        // and it rises above the tracker no more than the gap under the header row.
+        let tracker = CpTrackerFit(width: 200)
+        let placed = CpTrackerMilestone.allCases.map { milestone in
+            (centre: CpTrackerBadgePlacement.centre(milestone, current: tracker.current, scale: 1),
+             glyph: CpTrackerBadgePlacement.glyph(milestone, current: tracker.current))
+        }
+        let half = CpTrackerBadgePlacement.disk(scale: 1) / 2
+        // The badge's disk against the glyph's ink bounds (the test), and its bounding rect (shown).
+        let clashes = placed.filter { CpTrackerBadgePlacement.diskTouches($0.centre, half, $0.glyph) }.count
+        let rectOverlaps = placed.filter { CpTrackerBadgePlacement.rect($0.centre, half).intersects($0.glyph) }.count
+        let rise = CpTrackerMilestone.allCases.map { CpTrackerBadgePlacement.rise($0, fit: tracker, scale: 1) }.max() ?? 0
         return "checked=\(checked) stages=\(stages.count) levels=\(levels.count) extras=\(extras.count) "
             + "widgetCards=\(widgetCards) tightLeave=\(tightReport) "
             + "badgeGlyph=\(String(format: "%.2f", glyphLeast)) badgeCircle=\(String(format: "%.2f", circleLeast)) "
+            + "badgeClashes=\(clashes) badgeRectOverlaps=\(rectOverlaps) badgeRise=\(String(format: "%.2f", rise)) headerGap=\(String(format: "%.2f", CpCardFit.trackerGap)) "
+            + "badgeRises=\(CpTrackerMilestone.allCases.map { String(format: "%.1f", CpTrackerBadgePlacement.rise($0, fit: tracker, scale: 1)) }.joined(separator: "/")) "
             + "keysExpected=\(keysExpected) structure=\(structure) lines=\(lines) kinds=\(perKind) "
             + "lineFlags=\(lineFlags.count) detail=\(count("detail")) rail=\(count("rail")) "
             + "first=\((lineFlags.first ?? flags.first)?.line.replacingOccurrences(of: " ", with: "_") ?? "none")"

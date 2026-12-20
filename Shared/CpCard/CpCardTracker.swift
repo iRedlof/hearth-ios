@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import HearthKit
 
 // The card's 5-milestone tracker in the main panel, under the header (owner, 2026-12-19: "a little
@@ -39,9 +40,10 @@ struct CpTrackerFit {
     let track: CGFloat
     let height: CGFloat
 
-    /// The badge: half the current node, ringed, at the node's top-right corner and risen into the
-    /// room above the node (`aboveNode`): inside the node's frame across (the last node's right
-    /// edge is the tracker's), so it never overhangs the tracker (F-100).
+    /// The badge (#276 re-review, as approved): a 12 pt disk (a 9 pt glyph circle, a 1.5 pt ring), centred on
+    /// the current circle's top-right edge (45°), moved out along that line only as far as keeps
+    /// the main glyph's ink clear (`CpTrackerBadgePlacement`).
+    static let badgeGlyphCircle: CGFloat = 9
     static let badgeRing: CGFloat = 1.5
     /// The room above the current node inside the tracker's frame, and the point under it.
     static let aboveNode: CGFloat = 2
@@ -53,6 +55,94 @@ struct CpTrackerFit {
         current = 26 * scale
         track = 4.5 * scale
         height = current + (Self.aboveNode + Self.underNode) * scale
+    }
+}
+
+/// Where a side-state badge sits on the current circle (#276 re-review): centred on its top-right
+/// edge at 45°, and moved outward along that line only as far as its disk keeps clear of the main
+/// glyph's ink bounds (each milestone glyph's ink measured once from a drawn bitmap). The disk is
+/// tested, not its bounding rect: a rect's corner overlaps a glyph's ink box where the disk itself
+/// covers nothing, and clearing it would lift every badge into the header row.
+enum CpTrackerBadgePlacement {
+    /// The ink bounds of each milestone's glyph, drawn at a 26 pt circle, around its centre.
+    static let inkAt26: [CpTrackerMilestone: CGRect] = {
+        var bounds: [CpTrackerMilestone: CGRect] = [:]
+        for milestone in CpTrackerMilestone.allCases {
+            let config = UIImage.SymbolConfiguration(pointSize: 26 * 0.48, weight: .bold)
+            guard let image = UIImage(systemName: milestone.symbol, withConfiguration: config) else { continue }
+            bounds[milestone] = ink(of: image)
+        }
+        return bounds
+    }()
+
+    /// `image`'s drawn pixels' bounds, around the image's centre (as `Image` centres it).
+    private static func ink(of image: UIImage) -> CGRect {
+        let size = image.size, scale: CGFloat = 4
+        let width = Int(size.width * scale), height = Int(size.height * scale)
+        // A symbol image has no bitmap of its own: draw it into one first.
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        let drawn = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.withTintColor(.black, renderingMode: .alwaysOriginal).draw(in: CGRect(origin: .zero, size: size))
+        }
+        guard width > 0, height > 0,
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue),
+              let cg = drawn.cgImage else {
+            return CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height)
+        }
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let data = context.data?.assumingMemoryBound(to: UInt8.self) else { return .zero }
+        var minX = width, minY = height, maxX = -1, maxY = -1
+        for y in 0..<height { for x in 0..<width where data[y * width + x] > 40 {
+            minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+        } }
+        guard maxX >= 0 else { return .zero }
+        // CG's rows run bottom-up: flip to the view's top-down y, around the centre.
+        let left = CGFloat(minX) / scale - size.width / 2, right = CGFloat(maxX + 1) / scale - size.width / 2
+        let top = size.height / 2 - CGFloat(maxY + 1) / scale, bottom = size.height / 2 - CGFloat(minY) / scale
+        return CGRect(x: left, y: top, width: right - left, height: bottom - top)
+    }
+
+    /// The badge disk's diameter at `scale`.
+    static func disk(scale: CGFloat) -> CGFloat { (CpTrackerFit.badgeGlyphCircle + 2 * CpTrackerFit.badgeRing) * scale }
+
+    /// The badge's centre from the current circle's centre (x right, y down), for `milestone`'s glyph.
+    static func centre(_ milestone: CpTrackerMilestone, current: CGFloat, scale: CGFloat) -> CGPoint {
+        let radius = current / 2, half = disk(scale: scale) / 2, k = current / 26
+        let glyph = inkAt26[milestone].map { CGRect(x: $0.minX * k, y: $0.minY * k, width: $0.width * k, height: $0.height * k) }
+            ?? .zero
+        let diagonal = CGFloat(0.5).squareRoot()
+        var distance = radius
+        while distance < radius + half {
+            let c = CGPoint(x: distance * diagonal, y: -distance * diagonal)
+            if !diskTouches(c, half, glyph) { return c }
+            distance += 0.25
+        }
+        return CGPoint(x: distance * diagonal, y: -distance * diagonal)
+    }
+
+    /// Whether a disk of `radius` at `centre` touches `rect` (its closest point inside the radius).
+    static func diskTouches(_ centre: CGPoint, _ radius: CGFloat, _ rect: CGRect) -> Bool {
+        let x = min(max(centre.x, rect.minX), rect.maxX), y = min(max(centre.y, rect.minY), rect.maxY)
+        return (centre.x - x) * (centre.x - x) + (centre.y - y) * (centre.y - y) < radius * radius
+    }
+
+    static func rect(_ centre: CGPoint, _ half: CGFloat) -> CGRect {
+        CGRect(x: centre.x - half, y: centre.y - half, width: 2 * half, height: 2 * half)
+    }
+
+    /// The main glyph's ink rect around the circle's centre, at `current`.
+    static func glyph(_ milestone: CpTrackerMilestone, current: CGFloat) -> CGRect {
+        let k = current / 26
+        return inkAt26[milestone].map { CGRect(x: $0.minX * k, y: $0.minY * k, width: $0.width * k, height: $0.height * k) } ?? .zero
+    }
+
+    /// How far the badge rises above the tracker's frame (0: not at all).
+    static func rise(_ milestone: CpTrackerMilestone, fit: CpTrackerFit, scale: CGFloat) -> CGFloat {
+        let c = centre(milestone, current: fit.current, scale: scale)
+        let top = -c.y + disk(scale: scale) / 2   // the badge's top, above the circle's centre
+        return max(0, top - (fit.current / 2 + CpTrackerFit.aboveNode * scale))
     }
 }
 
@@ -164,7 +254,7 @@ struct CpCardTracker: View {
                     .foregroundStyle(monochrome ? AnyShapeStyle(.background) : AnyShapeStyle(Color.white))
             }
             .frame(width: fit.current, height: fit.current)
-            .overlay(alignment: .topTrailing) { badge }
+            .overlay { badge(milestone) }
         } else if milestone.rawValue < currentIndex {
             ZStack {
                 Circle().fill(monochrome ? Color.primary.opacity(0.75) : doneFill)
@@ -186,20 +276,22 @@ struct CpCardTracker: View {
     /// One weight and scale for every glyph: half its circle, bold.
     static func glyph(_ circle: CGFloat) -> Font { .system(size: circle * 0.48, weight: .bold) }
 
-    @ViewBuilder private var badge: some View {
+    @ViewBuilder private func badge(_ milestone: CpTrackerMilestone) -> some View {
         if let marker = state.marker {
-            // An opaque disk, a ring wider than its glyph's circle, so it stands off the node; risen
-            // into the room above the node, never past the tracker's top.
-            let size = fit.current * 0.5
-            let disk = size + 2 * CpTrackerFit.badgeRing
+            // An opaque disk, ringed so it stands off the circle, on the circle's top-right edge,
+            // the main glyph fully visible (`CpTrackerBadgePlacement`).
+            let scale = fit.current / 26
+            let circle = CpTrackerFit.badgeGlyphCircle * scale
+            let disk = CpTrackerBadgePlacement.disk(scale: scale)
+            let centre = CpTrackerBadgePlacement.centre(milestone, current: fit.current, scale: scale)
             let colours = CpTrackerBadgeColours.of(marker, look: look, accentARGB: accentARGB)
             ZStack {
                 Circle().fill(monochrome ? AnyShapeStyle(.background) : AnyShapeStyle(Color(argb: colours.fill)))
-                Image(systemName: marker.badgeSymbol).font(.system(size: size * 0.6, weight: .heavy))
+                Image(systemName: marker.badgeSymbol).font(.system(size: circle * 0.6, weight: .heavy))
                     .foregroundStyle(monochrome ? AnyShapeStyle(.primary) : AnyShapeStyle(Color(argb: colours.glyph)))
             }
             .frame(width: disk, height: disk)
-            .offset(y: -CpTrackerFit.aboveNode * fit.current / 26)
+            .offset(x: centre.x, y: centre.y)
         }
     }
 }

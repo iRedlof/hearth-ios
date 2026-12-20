@@ -47,6 +47,11 @@ final class CpCardFitAuditTests: XCTestCase {
         // its glyph and its disk at least 3:1 from what is under them.
         XCTAssertGreaterThanOrEqual(Double(Self.field(report, "badgeGlyph")) ?? 0, 3, report)
         XCTAssertGreaterThanOrEqual(Double(Self.field(report, "badgeCircle")) ?? 0, 3, report)
+        // The badge never covers the main glyph, and any rise above the tracker stays inside the
+        // gap under the header row.
+        XCTAssertEqual(Self.value(report, "badgeClashes"), 0, report)
+        XCTAssertLessThanOrEqual(Double(Self.field(report, "badgeRise")) ?? .infinity,
+                                 Double(Self.field(report, "headerGap")) ?? 0, report)
     }
 
     /// The negative controls (`-cpCardFitAuditControl`): the card with a site that is one word far
