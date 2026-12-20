@@ -23,7 +23,7 @@ from custom_components.hearth_brain.const import (
     HEALTH_STATES,
     ISSUE_SECRET_MISMATCH,
 )
-from custom_components.hearth_brain.snapshot import RUN_PHASE_TEXT
+from custom_components.hearth_brain.snapshot import LINE_HEADLINES, RUN_PHASE_TEXT
 
 from .helpers import (
     BRAIN_URL,
@@ -192,6 +192,8 @@ def _run(state: Any, *, active: Any = True) -> dict[str, Any]:
         (_run("IN_QUEUE"), {**_SPOT_2, "position": None}, "In line"),
         (_run(None), _SPOT_2, "#2 in line"),
         (_run("PENDING"), _SPOT_2, "#2 in line"),
+        # A run kept with no place: ChargePoint's own NOT_QUEUED (no words of its own), no spot.
+        (_run("NOT_QUEUED"), None, "Not in line"),
         # No run, or a malformed one: the line alone.
         (_run("CHARGING", active=False), _SPOT_2, "#2 in line"),
         (_run(3), _SPOT_2, "#2 in line"),
@@ -314,6 +316,18 @@ def test_every_hearthcore_phase_word_is_the_sensors() -> None:
     assert len(expected) >= 8
     expected["CHARGING"] = "Charging"
     assert {status: RUN_PHASE_TEXT.get(status) for status in expected} == expected
+
+
+def test_the_untimed_in_line_headlines_are_hearthcores() -> None:
+    """Drift guard: LINE_HEADLINES is every word HearthCore's cpUntimedHeadline gives a card in line
+    (all but "Charging", a phase of its own), so a new in-line word keeps the place in line."""
+    mapping = (_HEARTHCORE / "CpSnapshotMapping.swift").read_text()
+    body = re.search(r"func cpUntimedHeadline\(.*?\) -> String\? \{(.*?)\n\}", mapping, re.S)
+    assert body is not None
+    words = set(re.findall(r'return "([^"]+)"', body.group(1)))
+    assert "Charging" in words
+    assert len(words) >= 4
+    assert words - {RUN_PHASE_TEXT["CHARGING"]} == LINE_HEADLINES
 
 
 async def test_waitlist_attribute_names_are_unchanged_by_the_phase(
