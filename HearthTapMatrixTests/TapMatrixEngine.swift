@@ -138,12 +138,14 @@ final class TapMatrix {
 
     /// What WidgetKit draws on this page, for a harness fault's evidence.
     func logWidgets(_ why: String) {
-        let icons = springboard.icons.matching(NSPredicate(format: "label == 'Hearth'")).allElementsBoundByIndex
-        let texts = springboard.staticTexts.allElementsBoundByIndex.prefix(30).map(\.label)
-        let lines = icons.map { "\(NSCoder.string(for: $0.frame)) \($0.label)" } + ["texts: " + texts.joined(separator: " | ")]
-        NSLog("TAPMATRIX widgets (%@): %d\n%@", why, icons.count, lines.joined(separator: "\n"))
-        Render.shot("tapmatrix__widgets__\(Self.slug(why))", group: "tap-matrix", reached: why, shows: lines.joined(separator: "; "),
-                    source: "SpringBoard")
+        let texts = (try? springboard.snapshot()).map { root -> [String] in
+            var out: [String] = []
+            func walk(_ n: XCUIElementSnapshot) { if n.elementType == .staticText, !n.label.isEmpty { out.append(n.label) }; n.children.forEach(walk) }
+            walk(root); return out
+        } ?? []
+        let line = "texts: " + texts.prefix(40).joined(separator: " | ")
+        NSLog("TAPMATRIX widgets (%@)\n%@", why, line)
+        Render.shot("tapmatrix__widgets__\(Self.slug(why))", group: "tap-matrix", reached: why, shows: line, source: "SpringBoard")
     }
 
     // MARK: - One case
@@ -727,17 +729,14 @@ final class TapMatrix {
     func widgetFrame(containing marker: String, prefix: Bool = true) -> CGRect? {
         let predicate = prefix ? NSPredicate(format: "label BEGINSWITH %@", marker)
                                : NSPredicate(format: "label CONTAINS[c] %@", marker)
-        let text = springboard.staticTexts.matching(predicate).firstMatch
-        guard text.exists else { return nil }
-        let center = CGPoint(x: text.frame.midX, y: text.frame.midY)
-        guard springboard.frame.contains(center) else { return nil }   // on another page
-        // Every Hearth widget is an icon element labelled with the app's name (the Home Screen's
-        // caption under it); only those are read, not every icon (each read is a round trip).
-        let candidates = springboard.icons.matching(NSPredicate(format: "label == 'Hearth'")).allElementsBoundByIndex
-        let holders = candidates.filter { $0.frame.contains(center) && $0.frame.width >= 130 && $0.frame.height < 420 }
-        guard let best = holders.min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { return nil }
-        scope = best
-        return best.frame
+        // One query, no enumeration (enumerating elements by index races a redrawing Home Screen and
+        // XCTest stops the test): the widget icon whose subtree holds the marker text.
+        let icon = springboard.icons.containing(predicate).firstMatch
+        guard icon.exists else { return nil }
+        let f = icon.frame
+        guard f.width >= 130, f.height < 420, springboard.frame.contains(CGPoint(x: f.midX, y: f.midY)) else { return nil }
+        scope = icon
+        return f
     }
 
     /// The element `labels(in:)` reads (a widget), and its last screen frame.
@@ -989,7 +988,11 @@ final class TapMatrix {
         guard hearth.waitForExistence(timeout: 3) else { return XCTFail("Hearth not in the widget gallery") }
         hearth.tap(); Thread.sleep(forTimeInterval: 1.5)
         for _ in 0..<16 {
-            let visible = springboard.staticTexts.allElementsBoundByIndex.map(\.label)
+            var visible: [String] = []
+            if let root = try? springboard.snapshot() {
+                func walk(_ n: XCUIElementSnapshot) { if n.elementType == .staticText { visible.append(n.label) }; n.children.forEach(walk) }
+                walk(root)
+            }
             if visible.contains(where: { $0.localizedCaseInsensitiveContains(galleryTitle) }) { break }
             springboard.swipeLeft(); Thread.sleep(forTimeInterval: 0.7)
         }
