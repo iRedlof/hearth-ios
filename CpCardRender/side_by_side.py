@@ -11,12 +11,15 @@ import os
 import shutil
 import sys
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageFilter
 
 APPROVED, PORTED, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 E = html.escape
-# A pixel differs when any channel moves by more than this (anti-aliasing noise sits below it).
-CHANNEL = 24
+# A pixel differs when any channel moves by more than this, both images first blurred by BLUR px so
+# glyph-edge anti-aliasing (a different Simulator runtime) drops out while a moved, missing or
+# re-worded element still shows.
+CHANNEL = 40
+BLUR = 1.2
 # A pair is listed as different when more than this share of its pixels differ.
 LISTED = 0.001
 SURFACES = ["lock", "widget-medium"]
@@ -39,9 +42,9 @@ def compare(name):
     a, p = Image.open(a_path).convert("RGBA"), Image.open(p_path).convert("RGBA")
     if a.size != p.size:
         return {"name": name, "share": 1.0, "size": f"{a.size} vs {p.size}"}
-    diff = ImageChops.difference(a, p)
+    diff = ImageChops.difference(a.filter(ImageFilter.GaussianBlur(BLUR)), p.filter(ImageFilter.GaussianBlur(BLUR)))
     mask = diff.convert("RGB").point(lambda v: 255 if v > CHANNEL else 0).convert("L")
-    changed = sum(1 for v in mask.getdata() if v)
+    changed = mask.histogram()[255]
     share = changed / (a.size[0] * a.size[1])
     if share > LISTED:
         red = Image.new("RGBA", a.size, (255, 40, 40, 255))
@@ -80,7 +83,7 @@ parts = ["<!doctype html><meta charset=utf-8><title>QA-73 PR 3: approved vs port
          ".tag{font-size:11px;margin-bottom:3px}.differ .tag b{color:#ff7a6a}.same .tag b{color:#7ad37a}",
          "table{border-collapse:collapse}td{padding:2px 8px;border-bottom:1px solid #333}</style>",
          f"<h1>QA-73 PR 3: approved (left) vs ported (right)</h1><p>{len(results)} pairs; "
-         f"{len(listed)} differ by more than {LISTED * 100:.1f}% of pixels (a channel moved more than {CHANNEL}); "
+         f"{len(listed)} differ by more than {LISTED * 100:.1f}% of pixels (after a {BLUR}px blur, a channel moved more than {CHANNEL}); "
          f"diff image third, changed pixels in red.</p>",
          "<h2>Differences, largest first</h2><table>"]
 parts += [f'<tr><td><a href="#{E(r["name"])}">{E(r["name"])}</a></td><td>{r["share"] * 100:.2f}%</td></tr>' for r in listed]

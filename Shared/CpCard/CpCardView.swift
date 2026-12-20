@@ -93,8 +93,7 @@ struct CpCardView: View {
 
     @ViewBuilder private func hero(_ fit: CpCardFit) -> some View {
         Group {
-            switch card.rail.hero {
-            case .countdown(let deadline):
+            if case .countdown(let deadline) = card.rail.hero {
                 // The Live Activity's clock is the system's own and counts down live; the widget's
                 // ticks with its timeline (the one allowed difference).
                 if let interval = cpCountdownInterval(until: deadline, now: drawnFor ?? Date()) {
@@ -102,10 +101,11 @@ struct CpCardView: View {
                 } else {
                     Text("0:00")
                 }
-            case .text(let text): Text(text)
-            // What ran out, or charging before its first reading: the dash (VoiceOver skips it).
-            case .noNumber: Text("—").accessibilityHidden(true)
-            case .none: EmptyView()
+            } else if case .text(let words) = card.rail.hero {
+                Text(words)
+            } else if card.rail.hero == .noNumber {
+                // What ran out, or charging before its first reading: the dash (VoiceOver skips it).
+                Text("—").accessibilityHidden(true)
             }
         }
         .font(.system(size: fit.heroSize, weight: .heavy)).monospacedDigit()

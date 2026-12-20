@@ -98,7 +98,8 @@ struct CpLayoutCopyGuardTests {
     static let patterns: [String] = [
         // A member compared: `snap.actionLabel == …`, `… != key.label` (never `== nil`: presence).
         #"\.\#(field)\b(?!\s*\()\s*\#(compares)"#,
-        #"(?<!\bnil)\s(?:==|!=)\s*[\w$.]*\.\#(field)\b(?!\s*\()"#,
+        // (a member of something: `== .warning`, a bare enum case, is structure)
+        #"(?<!\bnil)\s(?:==|!=)\s*[\w$][\w$.]*\.\#(field)\b(?!\s*\()"#,
         // A bare field compared with anything: `label == "S"`, `forms.idle == label`,
         // `title != cpOpenAppKeyLabel` (not `text.split(…)`, a member of it).
         #"(?<![\w.$])\#(field)\b\s*\#(compares)"#,
@@ -247,6 +248,8 @@ struct CpLayoutCopyGuardTests {
         #"rail.note = cpCardPastMoveByLine"#,
         #"if content.phase != .inLine, !charging { }"#,
         #"place: c.phase == .inLine ? c.place : nil,"#,
+        #"let amber = marker == .attention || marker == .warning"#,
+        #"if case .text(let words) = card.rail.hero { }"#,
     ])
     func guardPasses(line: String) {
         #expect(Self.flagged(line).isEmpty, "flagged: \(line)")

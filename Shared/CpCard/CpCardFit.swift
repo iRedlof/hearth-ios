@@ -104,17 +104,19 @@ struct CpCardFit {
         // The "Checked" stamp is drawn at the system caption size, without the card's text size.
         let stampMeasurer = PanelTextMeasurer(textScale: 1, dynamicType: dynamicType)
         let refresh = card.surface == .widget ? Self.refreshSize + PanelMetrics.headerSpacing : 0
-        // The header's name as main's header gives way (F-82, F-82a): whole at its steps, else its
-        // leading whole words at the smallest ("Harbor"), and only a single word too long for the
-        // line breaks. Never "…". Before a word breaks, the "Checked" stamp gives way (small print;
-        // VoiceOver still reads it).
+        // The header's name, always shown (as approved): whole at its steps on one line, else over
+        // two lines between its words; a single word too long for the line breaks only as F-82a
+        // allows. Before a word would break, the "Checked" stamp gives way (small print; VoiceOver
+        // still reads it). Never "…".
         func siteFit(stamp: Bool) -> CpFittedLine {
             let room = width - refresh - (stamp ? Self.stampWidth(card, stampMeasurer) + PanelMetrics.headerSpacing : 0)
-            return cpFitShown(card.site, rule: CpLineRule(scales: [1, 0.9, 0.8], wrapLines: 1, cuts: true, mustShow: true),
-                              wrap: CpLineMeasure(width: room, measurer: measurer).wrap(.cardHeading, weight: .semibold))
+            return cpFitLine(card.site, rule: CpLineRule(scales: [1, 0.9, 0.8], wrapLines: 2, cuts: false, mustShow: true),
+                             wrap: CpLineMeasure(width: room, measurer: measurer).wrap(.cardHeading, weight: .semibold))
+                ?? CpFittedLine(lines: [card.site], scale: 0.8)
         }
         let withStamp = siteFit(stamp: card.checked != nil)
-        let stampShown = card.checked != nil && withStamp.lines == 1
+        let wholeWords = cpBreaksBetweenWords(withStamp.text.components(separatedBy: "\n"), of: card.site)
+        let stampShown = card.checked != nil && wholeWords
         showsStamp = stampShown
         site = stampShown || card.checked == nil ? withStamp : siteFit(stamp: false)
         let header = max(measurer.lineHeight(token: .cardHeading, weight: .semibold, scale: CGFloat(site.scale)) * CGFloat(site.lines),

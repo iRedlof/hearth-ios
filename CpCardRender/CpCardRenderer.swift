@@ -4,17 +4,23 @@ import HearthKit
 
 /// QA-73 PR 3's proof: every card stage drawn with the REAL shared view (`CpCardView`) through
 /// `ImageRenderer`, as the Lock Screen Live Activity's card and as the medium widget, dark and
-/// light, default text and xxxLarge, at 3x; and the in-line stages with 1, 3, 4, 5 and 6 levels.
+/// light, default text and xxxLarge, at 2x; and the in-line stages with 1, 3, 4, 5 and 6 levels.
 /// File names match the approved renders (`card-unify-real/proposed/`) one for one.
 /// `ImageRenderer` draws no `ProgressView`, so a working key's spinner is blank here.
 @MainActor
 enum CpCardRenderer {
-    static let scale: CGFloat = 3
+    /// 2x, as the approved renders are (card-unify-real/proposed/: 748 × 320 for the 374 × 160 card).
+    static let scale: CGFloat = 2
     /// iPhone 17 Pro: the Lock Screen card is 374 pt wide.
     static let cardWidth: CGFloat = 374
     static let cardRadius: CGFloat = 24
     /// The medium widget on this Simulator's Home Screen: 350 x 164 pt.
     static let widgetMedium = CGSize(width: 350, height: 164)
+
+    /// The real clock, as the approved renders were drawn: the system countdown (`Text(timerInterval:)`)
+    /// counts from it, so a pinned clock would show every deadline as passed. The "Checked" time and
+    /// the countdown's seconds therefore differ from the approved renders' (listed as clock-only).
+    static var renderClock: Date { Date() }
 
     enum Surface: String, CaseIterable {
         case lock, widgetMedium = "widget-medium"
@@ -29,7 +35,7 @@ enum CpCardRenderer {
         } catch {
             return "card-stages-failed cannot create \(dir.path): \(error)"
         }
-        let now = Date()
+        let now = renderClock
         var failures: [String] = []
         var manifest: [[String: Any]] = []
         for stage in CpCardStageCatalog.stages(now: now) {
@@ -48,7 +54,8 @@ enum CpCardRenderer {
             manifest.append(["id": stage.id, "title": stage.title, "caption": stage.caption,
                              "cardSpoken": live.spoken, "cardKeys": live.keys.map(\.title),
                              "widgetKeys": widget?.keys.map(\.title) ?? [], "widgetIsCard": widget != nil,
-                             "tracker": live.tracker?.spoken ?? "none"])
+                             "tracker": live.tracker?.spoken ?? "none",
+                             "widgetXXXLSite": widget.map { siteProbe($0) } ?? ""])
         }
         do {
             let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
@@ -105,6 +112,13 @@ enum CpCardRenderer {
         .widgetContainer(size: widgetMedium)
         .background(Color(argb: BeaconSurfaceColors.graphiteARGB))
         .clipShape(RoundedRectangle(cornerRadius: WidgetContainer.cornerRadius, style: .continuous))
+    }
+
+    /// The widget's header at xxxLarge, as its fit measures it: the site's lines and the stamp.
+    private static func siteProbe(_ card: CpCardModel) -> String {
+        let fit = CpCardFit(card: card, size: widgetMedium, railWidth: beaconSplit(width: widgetMedium.width).rail,
+                            dynamicType: .xxxLarge, textScale: 1, keyTextScale: 1)
+        return "\(fit.site.text.replacingOccurrences(of: "\n", with: "|")) scale=\(fit.site.scale) stamp=\(fit.showsStamp)"
     }
 
     private static func write<V: View>(_ view: V, to url: URL) -> CGSize? {
