@@ -239,8 +239,18 @@ struct CpLiveExpandedBottom: View {
             if content.islandRunsClock(now: drawnFor ?? Date()), let deadline = content.deadline {
                 CpLiveTimeBar(deadline: deadline, drawnFor: drawnFor)
             }
-            // The step's "Tap again" caption takes this line's place (QA-61, QA-63).
-            if cpLiveIslandShowsLead(content) {
+            // In line and charging, the card's tracker takes the lead line's place (the island has
+            // no room for both beside the card's keys within its 160 pt); VoiceOver still reads the
+            // lead. Else the lead; the step's "Tap again" caption takes its place (QA-61, QA-63).
+            if let tracker = Self.tracker(content) {
+                GeometryReader { proxy in
+                    CpCardTracker(state: tracker, fit: CpTrackerFit(width: proxy.size.width, scale: Self.trackerScale),
+                                  look: beaconLook(.default), accentARGB: BeaconTone.orange.fillARGB)
+                }
+                .frame(height: CpTrackerFit(width: 0, scale: Self.trackerScale).height)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(Self.lead(content, now: drawnFor ?? Date()))
+            } else if cpLiveIslandShowsLead(content) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     // The lead (what the clock is for, the snooze note) keeps its width first; the aside
                     // beside it shrinks and truncates before the lead loses a word.
@@ -259,15 +269,6 @@ struct CpLiveExpandedBottom: View {
             }
             // The card's keys and routes (F-101: one key rule), or a running command's word.
             CpLiveIslandCardKeys(content: content, now: drawnFor ?? Date())
-            // The card's tracker, in line and charging only (where the island has the room), and
-            // not under a speed line that wraps: the island would grow past its 160 pt (QA-73).
-            if let tracker = Self.tracker(content) {
-                GeometryReader { proxy in
-                    CpCardTracker(state: tracker, fit: CpTrackerFit(width: proxy.size.width, scale: Self.trackerScale),
-                                  look: beaconLook(.default), accentARGB: BeaconTone.orange.fillARGB)
-                }
-                .frame(height: CpTrackerFit(width: 0, scale: Self.trackerScale).height)
-            }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, CpLiveIsland.bottomCornerInset)
@@ -276,12 +277,11 @@ struct CpLiveExpandedBottom: View {
 
     static let trackerScale: CGFloat = 0.62
 
-    /// The island's tracker: in line, or charging where the detail line is drawn on one line (the
-    /// island's own rule, `cpLiveIslandNoteLines`: one line beside keys), so the island never grows
-    /// past its 160 pt; none else.
+    /// The island's tracker, in the lead line's place: in line, or charging with no detail line.
+    /// Beside the card's keys (Stop) the island holds the tracker or the speed line, not both,
+    /// within its 160 pt: the speed line stays (it says what the charge is doing); none else.
     static func tracker(_ content: CpLiveContent) -> CpTrackerState? {
-        let oneLineNote = !cpLiveIslandShowsDetail(content) || cpLiveIslandNoteLines(content) == 1
-        guard content.phase == .inLine || (content.phase == .charging && oneLineNote) else { return nil }
+        guard content.phase == .inLine || (content.phase == .charging && !cpLiveIslandShowsDetail(content)) else { return nil }
         return cpTracker(phase: content.phase, hold: content.hold, line: content.line,
                          signInLapsed: content.signInLapsed == true, elapsed: false, overdue: false)
     }
