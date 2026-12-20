@@ -80,7 +80,8 @@ struct CpLayoutCopyGuardTests {
     // MARK: The detector
 
     /// A copy-bearing field's name.
-    static let field = #"(?:label|actionLabel|title|text|caption|headline|sub|account|bigAnswer|note|word|hero|bodyHero|noteLine|strong|[a-z][A-Za-z0-9]*(?:Label|Title|Text|Caption|Headline))"#
+    /// (`inLine` is `CpLivePhase`'s case, never a line of copy.)
+    static let field = #"(?!inLine\b)(?:label|actionLabel|title|text|caption|headline|sub|account|bigAnswer|note|word|hero|bodyHero|strong|statusLine|warning|site|[a-z][A-Za-z0-9]*(?:Label|Title|Text|Caption|Headline|Line))"#
 
     /// A comparison that reads words: `==` / `!=` with anything but `nil` or a bare enum case
     /// (`rail.hero == .noNumber` is structure; `.text("Now")` carries words, so it is a read).
@@ -209,6 +210,15 @@ struct CpLayoutCopyGuardTests {
         #"if case "Overdue" = c.word { }"#,
         #"if case "Join"? = snap.actionLabel { }"#,
         #"guard case "Now" = rail.hero else { return }"#,
+        // #274 re-review (F-99): the status line, the warning, the site and every …Line field.
+        #"if let line = snap.statusLine, snap.statusLine != cpExcludedOfferLine { }"#,
+        #"if snap.statusLine?.hasPrefix("Accepting") == true { }"#,
+        #"if card.body.warning == cpExcludedOfferLine { }"#,
+        #"if snap.site == "ChargePoint" { }"#,
+        #"if c.railByLine?.hasPrefix("By") == true { }"#,
+        #"switch c.chargersLine { default: break }"#,
+        #"if line != cpExcludedOfferLine { }"#,
+        #"if c.byLine.lowercased() == "by now" { }"#,
     ])
     func guardCatches(line: String) {
         #expect(!Self.flagged(line).isEmpty, "not caught: \(line)")
@@ -230,6 +240,13 @@ struct CpLayoutCopyGuardTests {
         #"if case .countdown(let date) = rail.hero { }"#,
         #"if case .floors(let floors) = body.kind { }"#,
         #"parts += rail.strong"#,
+        #"if snap.statusLine == nil { }"#,
+        #"if body.warning != nil { }"#,
+        #"if snap.site.isEmpty { }"#,
+        #"let byLine = "By \(time)""#,
+        #"rail.note = cpCardPastMoveByLine"#,
+        #"if content.phase != .inLine, !charging { }"#,
+        #"place: c.phase == .inLine ? c.place : nil,"#,
     ])
     func guardPasses(line: String) {
         #expect(Self.flagged(line).isEmpty, "flagged: \(line)")
