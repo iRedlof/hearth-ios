@@ -32,9 +32,10 @@ public enum CpTrackerMilestone: Int, CaseIterable, Sendable {
 public enum CpTrackerMarker: String, Sendable {
     /// Snoozed: back in line until the snooze ends (F-92a).
     case snoozed
-    /// The offer's, hold's or snooze's time ran out.
+    /// The offer's, hold's or snooze's time ran out; also the not-charging and unplugged prompts
+    /// once their deadline has passed (QA-111).
     case expired
-    /// Not charging, or unplugged: it needs an answer.
+    /// Not charging, or unplugged: it needs an answer, until its deadline (then `expired`).
     case attention
     /// Past the move-by (OVER_STAYED).
     case overdue
