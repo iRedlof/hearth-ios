@@ -138,7 +138,7 @@ final class TapMatrix {
 
     /// What WidgetKit draws on this page, for a harness fault's evidence.
     func logWidgets(_ why: String) {
-        let icons = springboard.icons.allElementsBoundByIndex.filter { $0.frame.width >= 130 }
+        let icons = springboard.icons.matching(NSPredicate(format: "label == 'Hearth'")).allElementsBoundByIndex
         let texts = springboard.staticTexts.allElementsBoundByIndex.prefix(30).map(\.label)
         let lines = icons.map { "\(NSCoder.string(for: $0.frame)) \($0.label)" } + ["texts: " + texts.joined(separator: " | ")]
         NSLog("TAPMATRIX widgets (%@): %d\n%@", why, icons.count, lines.joined(separator: "\n"))
@@ -731,9 +731,9 @@ final class TapMatrix {
         guard text.exists else { return nil }
         let center = CGPoint(x: text.frame.midX, y: text.frame.midY)
         guard springboard.frame.contains(center) else { return nil }   // on another page
-        let candidates = springboard.icons.allElementsBoundByIndex + springboard.otherElements
-            .matching(NSPredicate(format: "frame.size.width > 130 AND frame.size.height > 100 AND frame.size.height < 420"))
-            .allElementsBoundByIndex
+        // Every Hearth widget is an icon element labelled with the app's name (the Home Screen's
+        // caption under it); only those are read, not every icon (each read is a round trip).
+        let candidates = springboard.icons.matching(NSPredicate(format: "label == 'Hearth'")).allElementsBoundByIndex
         let holders = candidates.filter { $0.frame.contains(center) && $0.frame.width >= 130 && $0.frame.height < 420 }
         guard let best = holders.min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { return nil }
         scope = best
