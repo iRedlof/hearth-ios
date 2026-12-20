@@ -3,7 +3,7 @@ import XCTest
 @testable import HearthKit
 
 /// F-96 (#197 folded into the phone's diagnostics): a confirm run in `CpPhoneLog`, keyed by its tap;
-/// the draw that closed its step (`confirm.done`) named by the reload hint that asked for it, every
+/// the draw that closed its step (`confirmDone`) named by the reload hints that asked for it, every
 /// hint spent once, and nothing in it naming a person, a place, a charger or a token.
 final class CpPhoneConfirmLogTests: XCTestCase {
     private let tap = Date(timeIntervalSince1970: 1_800_000_000.25)
@@ -267,8 +267,66 @@ final class CpPhoneConfirmLogStorageTests: XCTestCase {
 
     func testTheSettledPathsIntentReturnNeverOverwritesItsOwnWait() {
         // `.settled`: the wait's reload (ownWait), then the intent's deferred return (intentReturn).
+        // WidgetKit merges the two into one draw, named for the wait; the brain's push after it is the push's.
         XCTAssertEqual(draws([CpWidgetReloadHint(.ownWait, at: at(2)), CpWidgetReloadHint(.intentReturn, at: at(2.01))],
-                             at: [2.3, 2.6]), ["ownWait", "intentReturn"])
+                             at: [2.3, 2.6]), ["ownWait", "push"])
+    }
+
+    // MARK: Merged reloads (#272 re-review of 8b5c1ab)
+
+    /// Most specific first: the phone's own wait, the intent's return, an intent's ask, then the plug
+    /// refresh's reloads (foreground, background refresh, the app).
+    private static let precedence: [CpWidgetReloadHint.Reason] =
+        [.ownWait, .intentReturn, .intent, .foreground, .backgroundRefresh, .app]
+
+    func testMergedReloadsAreOneDrawAndThePushAfterThemIsThePushs() {
+        XCTAssertEqual(draws([CpWidgetReloadHint(.intentReturn, at: at(1)), CpWidgetReloadHint(.ownWait, at: at(1.5))],
+                             at: [2, 4]), ["ownWait", "push"])
+        XCTAssertEqual(draws([CpWidgetReloadHint(.foreground, at: at(1)), CpWidgetReloadHint(.intent, at: at(1.2)),
+                              CpWidgetReloadHint(.intentReturn, at: at(1.4))],
+                             at: [2, 4]), ["intentReturn", "push"])
+        XCTAssertEqual(draws([CpWidgetReloadHint(.app, at: at(1)), CpWidgetReloadHint(.ownWait, at: at(1.1)),
+                              CpWidgetReloadHint(.intent, at: at(1.2))],
+                             at: [2, 4, 6]), ["ownWait", "push", "push"])
+    }
+
+    func testAMergedDrawIsNamedForItsMostSpecificHintInEitherOrder() {
+        XCTAssertEqual(Set(Self.precedence), Set(CpWidgetReloadHint.Reason.allCases), "every reason ranked")
+        for (high, a) in Self.precedence.enumerated() {
+            for b in Self.precedence[(high + 1)...] {
+                for order in [[a, b], [b, a]] {
+                    let hints = order.enumerated().map { CpWidgetReloadHint($1, at: at(1 + Double($0) * 0.2)) }
+                    XCTAssertEqual(draws(hints, at: [2, 4]), [a.rawValue, "push"], "\(order)")
+                }
+            }
+        }
+    }
+
+    func testTheAppsAndTheExtensionsHintsBeforeOneDrawGiveOneLabel() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // Two processes, one App Group file: the app's wait, then the extension's intent return.
+        let app = CpWidgetDrawStore(directory: directory)
+        let widgetExtension = CpWidgetDrawStore(directory: directory)
+        XCTAssertTrue(app.leave(CpWidgetReloadHint(.ownWait, at: at(1))))
+        XCTAssertTrue(widgetExtension.leave(CpWidgetReloadHint(.intentReturn, at: at(1.1))))
+        XCTAssertEqual(widgetExtension.draw(now: at(1.4), nextReload: at(900), closing: nil).reason, "ownWait")
+        XCTAssertEqual(widgetExtension.draw(now: at(3), nextReload: at(900), closing: nil).reason, "push")
+    }
+
+    func testADrawSpendsItsHintsAndLeavesOneDatedAfterIt() {
+        let memory = [CpWidgetReloadHint(.intent, at: at(1)), CpWidgetReloadHint(.app, at: at(1.5)),
+                      CpWidgetReloadHint(.ownWait, at: at(5))].reduce(CpWidgetDrawMemory()) { cpWidgetLeave($0, $1) }
+        let first = cpWidgetDraw(memory, now: at(2), nextReload: at(900), closing: nil)
+        XCTAssertEqual(first.draw.reason, "intent")
+        XCTAssertEqual(first.memory.hints, [CpWidgetReloadHint(.ownWait, at: at(5))], "kept for its own draw")
+        XCTAssertEqual(cpWidgetDraw(first.memory, now: at(5.1), nextReload: at(900), closing: nil).draw.reason, "ownWait")
+    }
+
+    func testADrawDelayedFifteenSecondsKeepsItsHintAndLeftoversCannotLinger() {
+        XCTAssertEqual(CP_RELOAD_HINT_LIFETIME, 20)
+        XCTAssertEqual(draws([CpWidgetReloadHint(.ownWait, at: at(0))], at: [15]), ["ownWait"])
+        XCTAssertEqual(draws([CpWidgetReloadHint(.ownWait, at: at(0))], at: [21]), ["timeline"])
     }
 
     func testTwoReloadsLeaveTwoHintsForTwoDraws() {
@@ -276,7 +334,7 @@ final class CpPhoneConfirmLogStorageTests: XCTestCase {
                              at: [1.2, 3.2]), ["ownWait", "ownWait"])
     }
 
-    func testEachDrawSpendsTheOldestHintDatedBeforeIt() {
+    func testEachDrawSpendsTheHintsDatedBeforeIt() {
         // A hint dated after the draw waits for its own.
         XCTAssertEqual(draws([CpWidgetReloadHint(.intent, at: at(1)), CpWidgetReloadHint(.ownWait, at: at(5))],
                              at: [2, 5.1]), ["intent", "ownWait"])

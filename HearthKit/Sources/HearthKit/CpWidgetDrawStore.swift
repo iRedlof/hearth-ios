@@ -12,9 +12,22 @@ import Glibc
 // small file in the App Group under its own `flock`, read and written in one locked step, so the
 // app (which leaves hints) and the widget extension (which draws) never race a read-modify-write.
 
-/// How many reload hints wait for their draws, and how long one waits (#272 review).
+/// How many reload hints wait for their draws, and how long one waits: a draw drains every hint
+/// dated at or before it, so the lifetime only covers a delayed draw (the old hint freshness) and a
+/// leftover can't linger into a later draw (#272 reviews).
 public let CP_RELOAD_HINTS_KEPT = 8
-public let CP_RELOAD_HINT_LIFETIME: TimeInterval = 60
+public let CP_RELOAD_HINT_LIFETIME: TimeInterval = CpPhoneDiagnosticWords.hintFreshness
+
+/// WidgetKit merges reload requests into one draw, so a draw is named for its most specific hint:
+/// the phone's own wait, then the intent's return, then an intent's ask, then the plug refresh's
+/// reloads (foreground, background refresh, the app).
+private let cpReloadHintPrecedence: [CpWidgetReloadHint.Reason] =
+    [.ownWait, .intentReturn, .intent, .foreground, .backgroundRefresh, .app]
+
+/// The rank of a hint's reason (lower names the draw); an unknown reason ranks last.
+private func cpReloadHintRank(_ reason: String) -> Int {
+    cpReloadHintPrecedence.firstIndex { $0.rawValue == reason } ?? cpReloadHintPrecedence.count
+}
 
 /// The draw memory.
 public struct CpWidgetDrawMemory: Codable, Equatable, Sendable {
@@ -49,21 +62,20 @@ public func cpWidgetLeave(_ memory: CpWidgetDrawMemory, _ hint: CpWidgetReloadHi
     return next
 }
 
-/// The draw at `now`: hints past their lifetime are dropped; the oldest hint dated before the draw
-/// names it and is spent (one dated after it waits for its own draw). With none, `push` only for a
-/// draw well before the timeline's own reload, else `timeline` (never `push` for nothing known).
+/// The draw at `now`: hints past their lifetime are dropped; every hint dated at or before the draw
+/// is spent (WidgetKit merged their reloads into it), and the most specific names it. One dated
+/// after it waits for its own draw. With none, `push` only for a draw well before the timeline's own
+/// reload, else `timeline` (never `push` for nothing known).
 /// `closing`: the tap of the run whose step this draw no longer shows loading; it closes the run
 /// once, compared in whole milliseconds.
 public func cpWidgetDraw(_ memory: CpWidgetDrawMemory, now: Date, nextReload: Date,
                          closing run: Date?) -> (memory: CpWidgetDrawMemory, draw: CpWidgetDraw) {
     var next = memory
-    next.hints = memory.hints.filter { $0.at >= now.addingTimeInterval(-CP_RELOAD_HINT_LIFETIME) }
-    var used: CpWidgetReloadHint?
-    if let index = next.hints.firstIndex(where: { $0.at <= now.addingTimeInterval(1) }) {
-        used = next.hints.remove(at: index)
-    }
-    // A spent hint names its draw (it was left for one), within its lifetime.
-    let reason = used?.reason
+    let live = memory.hints.filter { $0.at >= now.addingTimeInterval(-CP_RELOAD_HINT_LIFETIME) }
+    let spent = live.filter { $0.at <= now }
+    next.hints = live.filter { $0.at > now }
+    // The spent hints name their draw (they were left for it), within their lifetime.
+    let reason = spent.min { cpReloadHintRank($0.reason) < cpReloadHintRank($1.reason) }?.reason
         ?? CpPhoneDiagnosticWords.reloadReason(hint: nil, scheduledNext: memory.scheduledNext, now: now)
     next.scheduledNext = nextReload
     var closes = false
@@ -87,7 +99,7 @@ public struct CpWidgetDrawStore: Sendable {
     private var file: URL { directory.appendingPathComponent(Self.name + ".json") }
     private var lockFile: URL { directory.appendingPathComponent(Self.name + ".lock") }
 
-    /// Leaves `hint` for the next draw (the last one left wins). False when it could not be kept.
+    /// Leaves `hint` in the queue for the draw it asks for. False when it could not be kept.
     @discardableResult
     public func leave(_ hint: CpWidgetReloadHint) -> Bool {
         locked { memory in
