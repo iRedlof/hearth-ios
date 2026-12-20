@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import HearthKit
 
 /// The ChargePoint Live Activity in the Dynamic Island (the approved Option A, "Timer"). The
@@ -252,10 +253,39 @@ struct CpLiveExpandedBottom: View {
                 CpLiveIslandPortNote(note: note, lines: cpLiveIslandNoteLines(content))
             }
             if !content.keys.isEmpty { CpLiveKeyRow(content: content, style: .island) }
+            // The card's tracker, in line and charging only (where the island has the room), and
+            // not under a speed line that wraps: the island would grow past its 160 pt (QA-73).
+            if let tracker = Self.tracker(content) {
+                GeometryReader { proxy in
+                    CpCardTracker(state: tracker, fit: CpTrackerFit(width: proxy.size.width, scale: Self.trackerScale),
+                                  look: beaconLook(.default), accentARGB: BeaconTone.orange.fillARGB)
+                }
+                .frame(height: CpTrackerFit(width: 0, scale: Self.trackerScale).height)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, CpLiveIsland.bottomCornerInset)
         .padding(.bottom, CpLiveIsland.bottomLift)
+    }
+
+    static let trackerScale: CGFloat = 0.62
+    /// The expanded island's width (iPhone 17 Pro) and its side insets, as the prototype measured.
+    static let expandedWidth: CGFloat = 374
+    static let sideInset: CGFloat = 18
+
+    /// The island's tracker: in line, or charging with a speed line on one line; none else.
+    static func tracker(_ content: CpLiveContent) -> CpTrackerState? {
+        guard content.phase == .inLine || (content.phase == .charging && noteFitsOneLine(content)) else { return nil }
+        return cpTracker(phase: content.phase, hold: content.hold, line: content.line,
+                         signInLapsed: content.signInLapsed == true, elapsed: false, overdue: false)
+    }
+
+    /// Whether the detail line fits the island's width on one line (its 13 pt semibold, and its icon).
+    static func noteFitsOneLine(_ content: CpLiveContent) -> Bool {
+        guard let note = cpLiveDetailNote(content) else { return true }
+        let font = UIFont.systemFont(ofSize: 13, weight: .semibold)
+        let room = expandedWidth - 2 * sideInset - 2 * CpLiveIsland.bottomCornerInset - 20
+        return (note.text as NSString).size(withAttributes: [.font: font]).width <= room
     }
 }
 

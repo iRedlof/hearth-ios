@@ -39,6 +39,28 @@ import Testing
         #expect(mine == brain, "\(name): the phone's content is the brain's")
     }
 
+    /// QA-73 PR 4: the Live Activity draws `CpCardView` from its content, so the brain's pushed
+    /// content and the phone's own local start must draw the same card: now, an hour on (what ran
+    /// out), and as the widget draws it stale (`cpLiveDrawn`).
+    @Test(arguments: Self.cases)
+    func thePushedContentDrawsTheSameCardAsALocalStart(_ name: String) async throws {
+        let url = Self.folder.appendingPathComponent("\(name).json")
+        let pair = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let brain = try JSONDecoder().decode(CpLiveContent.self,
+                                             from: JSONSerialization.data(withJSONObject: try #require(pair["live"])))
+        let store = Self.store()
+        _ = await F.read(try F.brainBody(now: F.t0, phone: try #require(pair["phone"])), store: store)
+        let record = try #require(store.current(scope: F.scope, since: nil), "\(name)")
+        let mine = try #require(record.liveContent(origin: ""), "\(name)")
+        for now in [F.t0, F.t0.addingTimeInterval(3600)] {
+            for stale in [false, true] {
+                let pushed = CpCardModel.live(cpLiveDrawn(brain, stale: stale), account: "person", now: now)
+                let local = CpCardModel.live(cpLiveDrawn(mine, stale: stale), account: "person", now: now)
+                #expect(pushed == local, "\(name) at +\(Int(now.timeIntervalSince(F.t0)))s stale \(stale)")
+            }
+        }
+    }
+
     /// The kW-only reading: ChargePoint's own reading has no power; the brain's read stands in, on
     /// both sides.
     @Test func aKwOnlyReadingCarriesTheBrainsPower() async throws {

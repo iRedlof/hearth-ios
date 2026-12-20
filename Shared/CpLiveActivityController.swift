@@ -74,6 +74,11 @@ enum CpLiveActivityController {
     }
 
     private static func syncNow(now: Date, origin: CpLiveSyncOrigin) async {
+        #if DEBUG
+        // QA-73 PR 4's stage harness (`-cpCardStage`) owns the activity on its launch: no stored run
+        // stands behind it, so a sync would end it.
+        if ProcessInfo.processInfo.arguments.contains("-cpCardStage") { return }
+        #endif
         guard enabledHere else {
             CpLiveOfferAlerts.flushAsNotification()
             return

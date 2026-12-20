@@ -3,14 +3,16 @@ import SwiftUI
 import WidgetKit
 import HearthKit
 
-/// The ChargePoint Live Activity (mock for approval). The app starts, updates and ends it; this
-/// only draws it, from `CpLiveContent`, with the views the DEBUG fixtures draw in the app.
+/// The ChargePoint Live Activity. The app starts, updates and ends it; this only draws it, from
+/// `CpLiveContent`: on the Lock Screen the one ChargePoint card (`CpCardView`, QA-73 / F-97, the same
+/// card as the medium widget), in the island its own regions.
 /// A tap anywhere outside its buttons opens the ChargePoint card's details sheet, the same
 /// `cpDetailsLink` the home-screen card uses, never just the app's last screen.
 struct CpLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: CpLiveActivityAttributes.self) { context in
-            CpLiveLockScreenView(content: Self.drawn(context), accountName: context.attributes.accountName)
+            CpCardView(card: CpCardModel.live(Self.drawn(context), account: context.attributes.accountName, now: Date()))
+                .frame(height: CpLiveLockScreenView.height)
                 .activityBackgroundTint(Color(argb: BeaconSurfaceColors.graphiteARGB))
                 .activitySystemActionForegroundColor(CpLiveIsland.orange)
                 .widgetURL(cpDetailsLink)
