@@ -35,7 +35,7 @@ struct ThermostatReadingsTextTests {
         let settings = try #require(app.range(of: "}, onSettings: {"))
         let body = String(app[settings.upperBound...].prefix(500))
         #expect(body.contains("presentedSheet = .widgetPage(thermostatSettingsWidgetKind, UUID())"))
-        #expect(!body.prefix(through: body.range(of: "onReconnect")?.lowerBound ?? body.endIndex).contains("presentedSheet = nil"),
-                "Open Settings never just dismisses to Home")
+        let own = body[..<(body.range(of: "onReconnect")?.lowerBound ?? body.endIndex)]
+        #expect(!own.contains("presentedSheet = nil"), "Open Settings never just dismisses to Home")
     }
 }
