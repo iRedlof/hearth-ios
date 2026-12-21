@@ -1389,7 +1389,19 @@ final class TapMatrix {
                     n.children.forEach(walk)
                 }
                 walk(snap)
-                if out.count >= 2 { return out }
+                // A widget's snapshot can give its content in the widget's own coordinates (debug run 4:
+                // taps landed on the Dynamic Island). Anchor it: one live element's screen frame against
+                // the same element in the snapshot gives the offset for all.
+                if out.count >= 2, let anchor = out.first(where: { !$0.isButton }) ?? out.first {
+                    let live = (anchor.isButton ? scope.buttons : scope.staticTexts).matching(NSPredicate(format: "label == %@", anchor.label)).firstMatch
+                    if live.exists {
+                        let lf = live.frame
+                        let dx = lf.minX - anchor.frame.minX, dy = lf.minY - anchor.frame.minY
+                        let moved = out.map { Item(label: $0.label, isButton: $0.isButton, frame: $0.frame.offsetBy(dx: dx, dy: dy)) }
+                        // Every item must then lie in the widget, or the picture isn't trusted.
+                        if moved.allSatisfy({ frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }) { return moved }
+                    }
+                }
             }
             var out: [Item] = []
             for (query, isButton) in [(scope.buttons, true), (scope.staticTexts, false)] {
