@@ -91,3 +91,42 @@ struct LightsAreaTests {
         #expect(Set(views.map(\.id)) == Set(failed.lights.map(\.id)))
     }
 }
+
+/// QA-119: Hue rooms and zones (`is_hue_group`) and groups listing their member `lights` are groups,
+/// as on Android (`lightIsGroup`, LightsState.kt): they never show as ordinary lights on iPhone.
+@Suite("Lights drop Hue rooms, zones and member-list groups (Android parity)")
+struct LightsHueGroupTests {
+    /// A Hue bridge as Home Assistant reports it: two bulbs, the room and the zone they're in
+    /// (`is_hue_group: true`, the hue integration's group lights), a group that lists its `lights`,
+    /// an HA light group, and a bulb whose `is_hue_group` is false.
+    static let hueBridge = #"""
+    [{"entity_id":"light.hue_ambiance_1","state":"on","name":"Lounge lamp","brightness":128,"since":"2026-12-20T18:00:00-08:00","group":false,"hue_group":false,"members":false,"rgb":null,"area":"Lounge","dimmable":true},
+     {"entity_id":"light.hue_color_2","state":"off","name":"Lounge spot","brightness":null,"since":"2026-12-20T18:00:00-08:00","group":false,"hue_group":false,"members":false,"rgb":null,"area":"Lounge","dimmable":true},
+     {"entity_id":"light.lounge","state":"on","name":"Lounge","brightness":128,"since":"2026-12-20T18:00:00-08:00","group":false,"hue_group":true,"members":true,"rgb":null,"area":"Lounge","dimmable":true},
+     {"entity_id":"light.downstairs","state":"on","name":"Downstairs","brightness":128,"since":"2026-12-20T18:00:00-08:00","group":false,"hue_group":true,"members":false,"rgb":null,"area":null,"dimmable":true},
+     {"entity_id":"light.patio_set","state":"off","name":"Patio set","brightness":null,"since":"2026-12-20T18:00:00-08:00","group":false,"hue_group":false,"members":true,"rgb":null,"area":"Patio","dimmable":false},
+     {"entity_id":"light.all_lights","state":"on","name":"All lights","brightness":null,"since":"2026-12-20T18:00:00-08:00","group":true,"hue_group":false,"members":false,"rgb":null,"area":null,"dimmable":true}]
+    """#
+
+    @Test func roomsZonesAndGroupsAreDropped() {
+        let lights = lightsFromTemplate(Self.hueBridge)
+        #expect(lights.map(\.id) == ["light.hue_ambiance_1", "light.hue_color_2"])
+        // The summary counts only the bulbs: one on, not the room and zone that are on with it.
+        let summary = lightsSummary(lights, now: Date(timeIntervalSince1970: 1_800_000_000))
+        #expect(summary.headline == "Lounge lamp on")
+        #expect(summary.onCount == 1)
+    }
+
+    @Test func aReplyWithoutTheNewKeysStillParses() {
+        // The template before QA-119 (no hue_group / members): every non-group row is a light.
+        let old = #"[{"entity_id":"light.a","state":"on","name":"A","brightness":null,"since":"2026-12-13T09:00:00-08:00","group":false,"rgb":null}]"#
+        #expect(lightsFromTemplate(old).map(\.id) == ["light.a"])
+        #expect((try? validateLightsReading(old)) != nil)
+    }
+
+    /// The template asks Home Assistant for the two keys exactly as Android's does.
+    @Test func theTemplateAsksWhatAndroidsDoes() {
+        #expect(LIGHTS_TEMPLATE.contains("'hue_group': l.attributes.is_hue_group | default(false) == true"))
+        #expect(LIGHTS_TEMPLATE.contains("'members': l.attributes.lights is defined and l.attributes.lights is not string"))
+    }
+}
