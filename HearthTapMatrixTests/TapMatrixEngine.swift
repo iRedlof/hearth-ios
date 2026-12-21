@@ -395,6 +395,9 @@ final class TapMatrix {
     private func discover(rules: [[String: Any]], gid: String, frame: () -> CGRect, base: String,
                           skip: Set<String>, reseed: () -> Void) {
         currentCase = nil
+        // The card at its base first (debug run 3: a step the last case opened was still up, so its
+        // "Not yet" read as an unmapped control and the key's words as text).
+        ensureBase(frame: frame, base: base, reseed: reseed)
         let f = frame()
         let items = labels(in: f)
         // Review C2: discovery that reads nothing (or not the group's own labels) is a fault, never a pass.
@@ -434,7 +437,15 @@ final class TapMatrix {
                 record(gid: gid, row: row, target: item.label, pass: false, detail: "OVERLAY: \(overlay)"); continue
             }
             let resolved = Self.resolve(item.label, button: item.isButton, in: labels(in: frame()))
-            guard case .one(let f) = resolved else {
+            // A text the card draws under its own drawing (the tracker's counts, debug run 3) still
+            // answers a tap at its point, and that point is what is judged: only a covered CONTROL
+            // refuses. (System overlays are refused above.)
+            var at: CGRect?
+            if case .one(let r) = resolved { at = r }
+            if at == nil, resolved == .covered, !item.isButton {
+                at = labels(in: frame()).first(where: { $0.label == item.label && !$0.isButton })?.frame
+            }
+            guard let f = at else {
                 record(gid: gid, row: row, target: item.label, pass: false,
                        detail: resolved == .covered ? "COVERED: under a higher layer" : "not drawn (once) after the reset"); continue
             }
