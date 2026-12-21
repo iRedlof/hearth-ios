@@ -12,6 +12,13 @@ public enum CpWidgetBlankTap {
     /// stray tap is never answered with the kept card.
     public static let window: TimeInterval = 3
 
+    /// How soon the card is read after a blank tap's kept draw: a push WidgetKit folded into that
+    /// reload (no hint tells one apart) is read within this, not at the next scheduled reload.
+    public static let readAgain: TimeInterval = 30
+
+    /// The next read after a blank tap's kept draw at `now`.
+    public static func nextRead(after now: Date) -> Date { now.addingTimeInterval(readAgain) }
+
     /// Whether the reload asked at `now` follows the blank tap stamped at `stampedAt`.
     public static func followsTap(stampedAt: Date?, now: Date) -> Bool {
         guard let stampedAt else { return false }

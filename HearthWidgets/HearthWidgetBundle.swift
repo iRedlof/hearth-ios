@@ -687,8 +687,10 @@ struct CpProvider: TimelineProvider {
                 return
             }
             if afterBlankTap, let kept = CpCardSource.keptEntry(now: .now) {
-                // The kept card again, at the reload it would have had (no ChargePoint or brain read).
-                let reload = CpProvider.nextReload()
+                // The kept card again, with no ChargePoint or brain read. The next reload comes soon
+                // (`CpWidgetBlankTap.nextRead`): a brain push WidgetKit folded into this reload is
+                // read then, never lost to the stray tap (#284 review).
+                let reload = min(CpProvider.nextReload(), CpWidgetBlankTap.nextRead(after: .now))
                 let entries = [CpEntry(date: .now, snap: kept.snap,
                                        running: CpProvider.runningCommand(at: .now), stage: kept.stage)]
                     + CpProvider.laterEntries()

@@ -32,6 +32,11 @@ struct CpCardStageWidgetScreen: View {
             CpPhoneLog.noteReload(.app)   // F-96: the seeded draw names the app as who asked
             WidgetCenter.shared.reloadTimelines(ofKind: HearthAppGroup.chargePointWidgetKind)
         }
+        // `turns`: how many ↻ refreshes have run (`RefreshTurnsStore`, bumped in the intent's own
+        // run): the tap proof's evidence that a ↻ ran its refresh, not just woke the app.
+        guard stageID != "turns" else {
+            return "cp-card-widget-stage turns \(RefreshTurnsStore.turns(kind: CpWidgetRefreshIntent.kind))"
+        }
         guard stageID != "clear" else {
             CpWidgetStageSeam.clear()
             return "cp-card-widget-stage cleared"

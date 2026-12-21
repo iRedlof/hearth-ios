@@ -47,6 +47,29 @@ final class CpWidgetTapsTests: XCTestCase {
         finish(removing: placed)
     }
 
+    /// The system timers (#284 review): the rail's countdown and a working key's ring take a tap
+    /// past a control under them in a Live Activity; on the widget they must not open Hearth either.
+    /// And the keys that are no controls: the working key, and keys with no origin (drawn off).
+    func testTimersWorkingAndOffKeysStayOnTheHomeScreen() {
+        let placed = showWidget("04-offer")
+        let word = springboard.staticTexts.matching(NSPredicate(format: "label == %@", "You're up")).firstMatch
+        if word.waitForExistence(timeout: 6) {
+            tapStays("timer__countdown", at: CGPoint(x: word.frame.minX + 30, y: word.frame.maxY + 24))
+        } else {
+            XCTFail("the offer card isn't on the Home Screen")
+        }
+        reseed("13-accepting")
+        Render.shot("taps__13-accepting__before", group: "cp-widget-taps", reached: "-cpCardWidgetStage 13-accepting",
+                    shows: "the working key and its ring", source: "WidgetKit")
+        tapStays("timer__working-key", element: springboard.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH 'Accepting'")).firstMatch)
+        seed("04-offer", liveKeys: false)
+        home()
+        tapStays("off-key__accept-now", element: springboard.staticTexts.matching(
+            NSPredicate(format: "label IN %@", ["Accept now", "Accept"])).firstMatch)
+        finish(removing: placed)
+    }
+
     /// The Beacon card the widget draws for a state the one card doesn't show (idle: Join), and an
     /// open step's question over it (`CpConfirmStepView`), lie on the same catcher.
     func testEveryTapOnTheBeaconCardStaysOnTheHomeScreen() {
@@ -81,11 +104,25 @@ final class CpWidgetTapsTests: XCTestCase {
     /// The ↻: stays on the Home Screen, and its refresh runs, in Hearth's process in the background
     /// (a LiveActivityIntent): a ↻ whose tap fell to the card would run nothing there.
     private func refreshes(_ name: String) {
-        hearth.terminate()
+        let before = refreshTurns()
+        home()
         tapStays(name, element: springboard.buttons["Check again"].firstMatch)
-        let ran = hearth.wait(for: .runningBackground, timeout: 6) || hearth.state == .runningBackgroundSuspended
-        NSLog("CPTAP %@ refreshRan=%@", name, ran ? "yes" : "no")
-        XCTAssertTrue(ran, "\(name): the ↻ ran no refresh (the tap fell to the card)")
+        Render.settle(3)   // the intent's own run, in Hearth's process
+        let after = refreshTurns()
+        home()
+        NSLog("CPTAP %@ refreshTurns=%d→%d", name, before, after)
+        XCTAssertEqual(after, before + 1, "\(name): the ↻ ran no refresh (the tap fell to the card)")
+    }
+
+    /// The ↻ refreshes run so far (`-cpCardWidgetStage turns`, the App Group's `RefreshTurnsStore`).
+    private func refreshTurns() -> Int {
+        let app = Render.launch(["-cpCardWidgetStage", "turns"], appearance: .dark, demoHouse: false)
+        let status = app.staticTexts["cp-card-widget-stage"]
+        let shown = NSPredicate(format: "label BEGINSWITH 'cp-card-widget-stage turns'")
+        XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: shown, object: status)], timeout: 15)
+        let turns = Int(status.label.split(separator: " ").last ?? "") ?? -1
+        app.terminate()
+        return turns
     }
 
     private func key(_ title: String) -> XCUIElement {
@@ -132,9 +169,9 @@ final class CpWidgetTapsTests: XCTestCase {
         return true
     }
 
-    private func seed(_ stage: String) {
-        let app = Render.launch(["-cpCardWidgetStage", stage, "-cpCardWidgetStageOrigin"], appearance: .dark,
-                                demoHouse: false)
+    private func seed(_ stage: String, liveKeys: Bool = true) {
+        let app = Render.launch(["-cpCardWidgetStage", stage] + (liveKeys ? ["-cpCardWidgetStageOrigin"] : []),
+                                appearance: .dark, demoHouse: false)
         let status = app.staticTexts["cp-card-widget-stage"]
         XCTAssertTrue(status.waitForExistence(timeout: 15), "\(stage): no seeding screen")
         let seeded = NSPredicate(format: "label BEGINSWITH 'cp-card-widget-stage seeded' OR label BEGINSWITH 'cp-card-widget-stage cleared'")

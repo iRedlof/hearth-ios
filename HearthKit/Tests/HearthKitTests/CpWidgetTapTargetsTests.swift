@@ -86,6 +86,23 @@ struct CpWidgetTapTargetsTests {
         #expect(!CpWidgetBlankTap.followsTap(stampedAt: nil, now: tap))
     }
 
+    @Test("QA-104 (F-105 Q5): an offer whose snooze count is unknown shows Snooze, never Leave")
+    func unknownSnoozesShowSnooze() throws {
+        let state = CpCardSurfaceParityTests.state("ACCEPT_PENDING", snoozes: nil)
+        #expect(try #require(Self.widget(state)).keys.map(\.title) == ["Accept now", "Snooze"])
+        let content = try #require(cpLiveContent(state, origin: Self.origin, checkedAt: Self.now))
+        #expect(CpCardModel.live(content, account: nil, now: Self.now).keys.map(\.title) == ["Accept now", "Snooze"])
+        // No snooze left is still Leave.
+        let none = CpCardSurfaceParityTests.state("ACCEPT_PENDING", snoozes: 0)
+        #expect(try #require(Self.widget(none)).keys.map(\.title) == ["Accept now", "Leave"])
+    }
+
+    @Test("After a blank tap's kept draw the card is read again soon, so a folded-in push is never lost")
+    func blankTapReadsAgainSoon() {
+        #expect(CpWidgetBlankTap.nextRead(after: Self.now) == Self.now.addingTimeInterval(CpWidgetBlankTap.readAgain))
+        #expect(CpWidgetBlankTap.readAgain <= 60)
+    }
+
     @Test("A card without a key target draws its keys off: drawn, never a tap that opens the app")
     func keysWithoutOriginAreOff() throws {
         let card = try #require(Self.widget(CpCardSurfaceParityTests.state("ACCEPT_PENDING"), origin: ""))
@@ -109,6 +126,34 @@ struct CpWidgetTapSourceTests {
         let begin = try #require(source.range(of: start))
         let end = try #require(source[begin.upperBound...].range(of: "\n}\n"))
         return source[begin.lowerBound..<end.upperBound]
+    }
+
+    /// Every ChargePoint widget view, and the Links each may hold: only keys whose words say they
+    /// open an app (Open app: ChargePoint; the sign-in/setup pages; Hearth; Excluded chargers).
+    static let viewLinks: [String: Set<String>] = [
+        "Shared/CpCard/CpCardView.swift": ["URL(string: \"chargepoint://\")!", "cpExcludedChargersLink", "cpBrainPageLink",
+                                           "cpHearthHomeLink", "cpDetailsLink"],
+        "Shared/CpBeaconView.swift": ["URL(string: \"chargepoint://\")!", "cpBrainPageLink", "cpHearthHomeLink",
+                                      "cpExcludedChargersLink"],
+        "Shared/CpConfirmStepView.swift": ["cpExcludedChargersLink"],
+        "Shared/CpCard/CpWidgetEntryBody.swift": [],
+    ]
+
+    @Test("No ChargePoint widget view has a widgetURL; each Link is an explicit open-an-app key",
+          arguments: Array(viewLinks.keys).sorted())
+    func viewsOpenOnlyFromExplicitKeys(_ path: String) throws {
+        let view = try Self.source(path)
+        #expect(!view.contains(".widgetURL("), "\(path): a widgetURL opens Hearth on any tap off a key")
+        let allowed = try #require(Self.viewLinks[path])
+        let links = view.components(separatedBy: "Link(destination: ").dropFirst().map { tail -> String in
+            var depth = 0, end = tail.startIndex
+            for index in tail.indices {
+                if tail[index] == "(" { depth += 1 }
+                if tail[index] == ")" { if depth == 0 { end = index; break }; depth -= 1 }
+            }
+            return String(tail[..<end])
+        }
+        for link in links { #expect(allowed.contains(link), "\(path): Link to \(link)") }
     }
 
     @Test("The ChargePoint widget has no widgetURL, and its body sits on the blank-tap catcher")
@@ -162,6 +207,8 @@ struct CpWidgetTapSourceTests {
         let kept = try #require(body.range(of: "if afterBlankTap, let kept = CpCardSource.keptEntry(now: .now)"))
         let read = try #require(body.range(of: "await CpProvider.fetchReporting()"))
         #expect(spend.lowerBound < kept.lowerBound && kept.lowerBound < read.lowerBound)
+        // Its next reload is soon: a push folded into the blank tap's reload is read then.
+        #expect(body[kept.lowerBound..<read.lowerBound].contains("CpWidgetBlankTap.nextRead(after: .now)"))
     }
 
     /// The text of the first `Button(intent: <intent>…) {` label in `source`, to its closing brace.
