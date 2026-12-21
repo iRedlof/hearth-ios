@@ -35,6 +35,10 @@ struct BeaconPanelBody<Items: View>: View {
                               interactionsEnabled: interactionsEnabled, thermostatSelection: thermostatSelection)
                 .freshness(inFlight: false, shown: prompt?.keyOnly != true)
                 .linked(to: titleLink)
+                // Never wider than the body: a header that can't fit (AX5's stamp on the smallest
+                // medium) must not widen the column, or the items below it, a fix key with them,
+                // would run past the card's edge (F-106b).
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             if let prompt {
                 BeaconPanelPrompt(prompt: prompt, look: look, kind: kind, interactionsEnabled: interactionsEnabled,
                                   helper: helperPrompt)
