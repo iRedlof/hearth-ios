@@ -38,9 +38,15 @@ struct CpUpdateHearthKeyTests {
         #expect(cpExternalOpenTargets(for: cpUpdateHearthLink) == nil, "never handed to ChargePoint")
     }
 
-    @Test func testFlightFirstThenTheAppStore() {
-        #expect(hearthUpdateTargets(.testFlight) == [URL(string: "itms-beta://")!, URL(string: "itms-apps://")!])
-        #expect(hearthUpdateTargets(.none) == [URL(string: "itms-apps://")!])
+    /// TestFlight first; any other build gets Hearth's TestFlight link, never the App Store's front
+    /// page (Hearth has no listing there).
+    @Test func testFlightThenHearthsTestFlightLinkNeverTheAppStoreFrontPage() {
+        #expect(hearthUpdateTargets(.testFlight) == [URL(string: "itms-beta://")!, hearthTestFlightInvite])
+        #expect(hearthUpdateTargets(.none) == [hearthTestFlightInvite])
+        for source in [HearthUpdateSource.testFlight, .none] {
+            #expect(!hearthUpdateTargets(source).contains { $0.scheme == "itms-apps" }, "\(source)")
+        }
+        #expect(hearthTestFlightInvite.host == "testflight.apple.com")
     }
 
     private static let root = URL(fileURLWithPath: #filePath)

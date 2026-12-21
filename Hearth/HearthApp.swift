@@ -239,7 +239,7 @@ struct ContentView: View {
                 presentedSheet = .chargePointPage(.excludedChargers, UUID())
                 return
             }
-            // "Update Hearth" on a ChargePoint card: TestFlight, else the App Store (QA-105).
+            // "Update Hearth" on a ChargePoint card: TestFlight, else Hearth's TestFlight link (QA-105).
             if cpIsUpdateHearthLink(url) {
                 openFirst(hearthUpdateTargets(hearthUpdateSource(
                     receiptName: Bundle.main.appStoreReceiptURL?.lastPathComponent,

@@ -21,7 +21,7 @@ public enum CpKeyRoute: Equatable, Sendable {
     case brainPage
     /// Hearth itself, where Home Assistant's sign-in lives (`hearth://home`).
     case openHearth
-    /// Where this Hearth is updated: TestFlight, else the App Store (`cpUpdateHearthLink`, QA-105).
+    /// Where this Hearth is updated: TestFlight, else Hearth's TestFlight link (`cpUpdateHearthLink`, QA-105).
     case updateHearth
     /// Every charger is excluded (brain 0.3.9): Settings › ChargePoint › Excluded chargers
     /// (`cpExcludedChargersLink`).
@@ -43,7 +43,7 @@ let cpConfirmedCommands: [String: CpConfirmKind] = [
 /// Opens Hearth on Home (the link Hearth itself takes no further).
 public let cpHearthHomeLink = URL(string: "hearth://home")!
 
-/// "Update Hearth" (QA-105, F-105 Q10): Hearth hands it on to TestFlight, else the App Store
+/// "Update Hearth" (QA-105, F-105 Q10): Hearth hands it on to TestFlight, else Hearth's TestFlight link
 /// (`hearthUpdateTargets`). A widget's link always opens Hearth first; never the ChargePoint app.
 public let cpUpdateHearthLink = URL(string: "hearth://update")!
 
