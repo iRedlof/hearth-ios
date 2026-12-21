@@ -45,7 +45,7 @@ final class WidgetTapsTests: XCTestCase {
     /// The Alarm card: signed out (its actions' slot is "Sign in"), and the front door gone (the
     /// door row's key slot is "Open Settings", "Settings" where the row is short of room).
     func testAlarmFixKeys() {
-        place(gallery: "Home Alarm", seed: "alarm-auth_failed")
+        place(gallery: "Home Alarm", seed: "alarm-auth_failed", marker: "Sign in to Alarm")
         let signIn = key("Sign in to Alarm")
         let placed = signIn.waitForExistence(timeout: 8) ? center(signIn) : nil
         if placed != nil {
@@ -69,7 +69,7 @@ final class WidgetTapsTests: XCTestCase {
     /// The compact square: its reading row is the "›" to the readings; its header, the lit mode key
     /// (already the mode) and the gaps do nothing.
     func testThermostatSquare() {
-        place(gallery: "Thermostat", seed: "thermostat-compact-heat")
+        place(gallery: "Thermostat", seed: "thermostat-compact-heat", marker: "Home 69.5°")
         let reading = springboard.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH 'Home 69.5°'")).firstMatch
         guard reading.waitForExistence(timeout: 8) else {
@@ -90,7 +90,7 @@ final class WidgetTapsTests: XCTestCase {
     /// W-THERMO-REFRESH-NOORIGIN: the medium card's ↻ with no thermostat selection is drawn, not a
     /// control: its tap lands on the catcher (one more blank tap, no read) and opens nothing.
     func testThermostatRefreshWithoutOrigin() {
-        place(gallery: "Thermostat", seed: "thermostat-heat", familyIndex: 1)
+        place(gallery: "Thermostat", seed: "thermostat-heating", marker: "Check again", familyIndex: 1)
         let ring = springboard.descendants(matching: .any).matching(NSPredicate(format: "label == 'Check again'")).firstMatch
         guard ring.waitForExistence(timeout: 8) else {
             XCTFail("the medium Thermostat isn't on the Home Screen")
@@ -108,41 +108,47 @@ final class WidgetTapsTests: XCTestCase {
 
     /// "Car ›" opens the readings; the rail, the place and the gaps do nothing.
     func testCarTitleAndBlankTaps() {
-        place(gallery: "Car", seed: "car-production-mixed_open-ticket")
+        place(gallery: "Car", seed: "car-production-mixed_open-ticket", marker: "Open Tesla")
         let tesla = key("Open Tesla")
         guard tesla.waitForExistence(timeout: 8) else {
             XCTFail("the Car card isn't on the Home Screen")
             return finish(removing: nil)
         }
+        // Every point is read once, up front: each tap redraws the card.
+        let frame = tesla.frame
         let placed = center(tesla)
-        shot("car__before", shows: "the Car card")
-        dump("car")
-        tapDoesNothing("car__blank-above-key", at: CGPoint(x: tesla.frame.midX, y: tesla.frame.minY - 14))
-        tapDoesNothing("car__rail", at: CGPoint(x: tesla.frame.minX - 70, y: tesla.frame.midY - 30))
         let region = widgetRegion(around: tesla)
         // The title is the card's topmost link (WidgetKit may expose a Link as a button): never a key.
         let keys: Set = ["Open Tesla", "Check again"]
         let title = (springboard.links.allElementsBoundByIndex + springboard.buttons.allElementsBoundByIndex)
-            .filter { region.contains(center($0)) && !keys.contains($0.label) && $0.frame.maxY < tesla.frame.minY }
-            .min { $0.frame.minY < $1.frame.minY }
+            .filter { region.contains(center($0)) && !keys.contains($0.label) && $0.frame.maxY < frame.minY }
+            .min { $0.frame.minY < $1.frame.minY }.map(center)
+        shot("car__before", shows: "the Car card")
+        dump("car")
+        tapDoesNothing("car__blank-above-key", at: CGPoint(x: frame.midX, y: frame.minY - 14))
+        tapDoesNothing("car__rail", at: CGPoint(x: frame.minX - 70, y: frame.midY - 30))
         if let title {
-            opens("car__title-link", element: title, landing: .any)
+            opens("car__title-link", at: title, landing: .any)
         } else { XCTFail("no \"Car ›\" link on the Car card") }
         finish(removing: placed)
     }
 
-    /// QA-97 at the largest text size: ↻ and Open Tesla stay, and ↻ reads. Run with the Simulator's
-    /// text size at AX5 (`xcrun simctl ui <device> content_size accessibility-extra-extra-extra-large`)
-    /// and `TEST_RUNNER_HEARTH_XXXL=1`.
+    /// QA-97 at the largest text size: ↻ and Open Tesla stay whole inside the card, and ↻ reads. Run
+    /// after `testStepPlaceCar`, with the Simulator's text size at AX5
+    /// (`xcrun simctl ui <device> content_size accessibility-extra-extra-extra-large`) and
+    /// `TEST_RUNNER_HEARTH_WTAP_STEP=ax5`.
     func testCarAtTheLargestTextSize() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["HEARTH_XXXL"] == "1", "Set HEARTH_XXXL=1 at AX5")
-        place(gallery: "Car", seed: "car-production-mixed_open-ticket")
+        try requireStep("ax5")
+        // Placed at the default size first (`testStepPlaceCar`): the gallery's search can't be driven at AX5.
+        seed("car-production-mixed_open-ticket")
+        home()
         let tesla = key("Open Tesla")
         guard tesla.waitForExistence(timeout: 8) else {
-            XCTFail("the Car card's Open Tesla isn't on the Home Screen at AX5")
-            return finish(removing: nil)
+            return XCTFail("the Car card's Open Tesla isn't on the Home Screen at AX5")
         }
-        let placed = center(tesla)
+        // The widget's name label sits under it: every key ends above it, inside the card.
+        let label = springboard.staticTexts.matching(NSPredicate(format: "label == 'Hearth'")).allElementsBoundByIndex
+            .filter { $0.frame.minY > tesla.frame.minY }.min { $0.frame.minY < $1.frame.minY }
         shot("car-ax5__before", shows: "the Car card at the largest text size")
         dump("car-ax5")
         let refresh = key("Check again")
@@ -150,8 +156,43 @@ final class WidgetTapsTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(tesla.frame.height, 44, "Open Tesla is under 44 pt")
         XCTAssertGreaterThanOrEqual(refresh.frame.height, 44, "↻ is under 44 pt")
         XCTAssertFalse(tesla.frame.intersects(refresh.frame), "the keys overlap (F-109b)")
+        if let label {
+            // The card ends about 6 pt above its name label.
+            XCTAssertLessThanOrEqual(tesla.frame.maxY, label.frame.minY - 4, "Open Tesla is cut at the card's edge")
+            XCTAssertLessThanOrEqual(refresh.frame.maxY, label.frame.minY - 4, "↻ is cut at the card's edge")
+            NSLog("WTAP car-ax5 keys end %.1f, card label at %.1f", max(tesla.frame.maxY, refresh.frame.maxY), label.frame.minY)
+        } else { XCTFail("no widget label under the Car card") }
         refreshReads("car-ax5__refresh", kind: "car", near: tesla)
-        finish(removing: placed)
+    }
+
+    /// The AX5 run's set-up and the run's clean-up, each its own step (`HEARTH_WTAP_STEP`).
+    func testStepPlaceCar() throws {
+        try requireStep("place-car")
+        place(gallery: "Car", seed: "car-production-mixed_open-ticket", marker: "Open Tesla")
+    }
+
+    /// Removes this proof's widgets left by a run that stopped early (the live cards' setup words),
+    /// never another lane's: ChargePoint is not touched.
+    func testStepRemoveLeftovers() throws {
+        try requireStep("cleanup")
+        let app = Render.launch(["-parityLive"], appearance: .dark, demoHouse: false)
+        app.terminate()
+        home()
+        for word in ["Set up thermostat", "Connect Home Assistant", "Open Tesla", "Home 69.5°"] {
+            for _ in 0..<3 {
+                let left = springboard.descendants(matching: .any)
+                    .matching(NSPredicate(format: "label BEGINSWITH %@", word)).firstMatch
+                guard left.waitForExistence(timeout: 3) else { break }
+                NSLog("WTAP cleanup removes the widget showing %@", word)
+                HomeWidgetPlacement.remove(at: center(left))
+                home()
+            }
+        }
+        shot("cleanup__after", shows: "the Home Screen after the clean-up")
+    }
+
+    private func requireStep(_ step: String) throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HEARTH_WTAP_STEP"] == step, "Set HEARTH_WTAP_STEP=\(step)")
     }
 
     // MARK: Steps
@@ -163,7 +204,7 @@ final class WidgetTapsTests: XCTestCase {
                          message: String) {
         let first = signIn ?? settings ?? ""
         let firstKey = signIn != nil ? "Sign in to \(card)" : "Open \(card) settings"
-        place(gallery: gallery, seed: first)
+        place(gallery: gallery, seed: first, marker: firstKey)
         let anchor = key(firstKey)
         guard anchor.waitForExistence(timeout: 8) else {
             XCTFail("\(kind): \(firstKey) isn't on the Home Screen")
@@ -177,7 +218,8 @@ final class WidgetTapsTests: XCTestCase {
         refreshReads("\(kind)__\(first)__refresh", kind: kind, near: anchor)
         if signIn != nil { opens("\(kind)__sign-in", element: key("Sign in to \(card)"), landing: .signIn) }
         if let settings {
-            if signIn != nil { seed(settings); home() }
+            // Seeded again: the ↻ and the proof's launches above redraw the card.
+            seed(settings); home()
             let open = key("Open \(card) settings")
             if open.waitForExistence(timeout: 8) {
                 shot("\(kind)__\(settings)__before", shows: "\(card) with Open Settings")
@@ -198,10 +240,14 @@ final class WidgetTapsTests: XCTestCase {
 
     /// The tap brings Hearth forward on the page its words promise; then back to the Home Screen.
     private func opens(_ name: String, element: XCUIElement, landing: Landing) {
+        guard element.waitForExistence(timeout: 4) else { return XCTFail("\(name): not on the widget") }
+        opens(name, at: center(element), landing: landing)
+    }
+
+    private func opens(_ name: String, at point: CGPoint, landing: Landing) {
         let before = lastProof ?? proof()
         home()
-        guard element.waitForExistence(timeout: 4) else { return XCTFail("\(name): not on the widget") }
-        element.tap()
+        springboard.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
         let opened = hearth.wait(for: .runningForeground, timeout: opensWithin)
         Render.settle(2)
         shot("\(name)__after", shows: opened ? "Hearth came forward" : "still the Home Screen")
@@ -213,9 +259,14 @@ final class WidgetTapsTests: XCTestCase {
             XCTAssertTrue(hearth.staticTexts["Connect to Home Assistant"].exists, "\(name): not the sign-in sheet")
             XCTAssertTrue(hearth.buttons["Cancel"].exists, "\(name): the sign-in screen, not the sign-in sheet")
         case .settings(let card):
-            XCTAssertFalse(hearth.staticTexts["Connect to Home Assistant"].exists, "\(name): Open Settings signed in")
-            let page = hearth.staticTexts[card].exists || hearth.staticTexts["Home Assistant"].exists
-            XCTAssertTrue(page, "\(name): neither \(card)'s page nor the Home Assistant page")
+            // Never the sign-in sheet (its Cancel key); the card's page, or the Home Assistant page when
+            // Home Assistant isn't connected (`widgetSetupDestination`). A signed-out Hearth keeps its
+            // sign-in screen under any sheet, so its words alone prove nothing.
+            XCTAssertFalse(hearth.buttons["Cancel"].exists, "\(name): Open Settings opened the sign-in sheet")
+            let widgetPage = hearth.staticTexts[card].exists && hearth.staticTexts["Uses"].exists
+            let haPage = hearth.staticTexts["Home Assistant"].exists && hearth.staticTexts["CONNECTION"].exists
+            NSLog("WTAP %@ landing widgetPage=%@ homeAssistantPage=%@", name, widgetPage ? "yes" : "no", haPage ? "yes" : "no")
+            XCTAssertTrue(widgetPage || haPage, "\(name): neither \(card)'s page nor the Home Assistant page")
         case .any: break
         }
         hearth.terminate()
@@ -296,12 +347,18 @@ final class WidgetTapsTests: XCTestCase {
         CGRect(x: 0, y: element.frame.minY - 170, width: springboard.frame.width, height: 200 + element.frame.height)
     }
 
-    /// Seeds the fixture and adds the widget (the test removes it again in `finish`).
-    private func place(gallery: String, seed fixture: String, familyIndex: Int = 0) {
+    /// Seeds the fixture and adds the widget (the test removes it again in `finish`). The gallery's
+    /// search sometimes misses Hearth: one more try when the card's marker doesn't show.
+    private func place(gallery: String, seed fixture: String, marker: String, familyIndex: Int = 0) {
         seed(fixture)
         home()
-        HomeWidgetPlacement.add(galleryTitle: gallery, familyIndex: familyIndex)
-        home()
+        let shown = springboard.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", marker)).firstMatch
+        for attempt in 0..<2 {
+            HomeWidgetPlacement.add(galleryTitle: gallery, familyIndex: familyIndex)
+            home()
+            if shown.waitForExistence(timeout: 6) { return }
+            NSLog("WTAP placement of %@ try %d: marker %@ not shown", gallery, attempt + 1, marker)
+        }
     }
 
     private func seed(_ fixture: String) {
