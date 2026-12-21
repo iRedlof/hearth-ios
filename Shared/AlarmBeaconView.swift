@@ -74,7 +74,7 @@ public struct AlarmBeaconView: View {
     /// A state longer than this ("Alarm triggered") is set in the smaller size.
     private static let longStateWord = 10
     private static let kind = "com.rohit.hearth.alarm"
-    /// It matches the Connect key and the rail's "Tap to connect".
+    /// It matches the Connect key and the rail's "Not connected".
     private static let setupMessage = "Connect your alarm"
 
     // MARK: Right — the body (home, door, actions), painted by the Card style

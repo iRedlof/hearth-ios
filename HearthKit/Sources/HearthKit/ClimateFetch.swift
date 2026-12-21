@@ -33,7 +33,7 @@ public struct ThermostatFetchResult: Sendable {
         value.entityID = entityID; value.resumeID = resumeID
         value.setup = setup
         if setup {
-            value.status = "Tap to connect"
+            value.status = PanelCopy.setupDetail   // never "Tap to …" (QA-95)
             value.roomSub = "No reading"
             value.needsSettings = true
         } else if let error {

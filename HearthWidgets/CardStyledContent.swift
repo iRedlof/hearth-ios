@@ -13,20 +13,27 @@ import HearthKit
 struct CardStyledContent<Content: View>: View {
     private let style: CardStyle
     private let content: Content
+    /// F-104a (QA-94): the content lies on the no-open catcher, so a tap off its controls does
+    /// nothing. ChargePoint's widget brings its own (`CpWidgetTapCatcher`, F-103).
+    private let catchesTaps: Bool
     @Environment(\.widgetFamily) private var family
 
     init(beacon kind: HomeWidgetKind, @ViewBuilder content: () -> Content) {
         self.style = CardStyleStore.effectiveStyle(for: kind)
         self.content = content()
+        self.catchesTaps = kind != .chargePoint
     }
 
     var body: some View {
-        content
-            .cardStyle(style)
-            // Large is a real size (offered in the gallery too) for Activity, Lights and
-            // Favourites, drawn with their large layout. Small is not medium: only Thermostat
-            // offers it, and its compact square lays itself out from the slot, ignoring panelSize.
-            .environment(\.panelSize, family == .systemLarge ? .large : .medium)
-            .containerBackground(for: .widget) { Color(argb: BeaconSurfaceColors.graphiteARGB) }
+        ZStack {
+            if catchesTaps { WidgetTapCatcher() }
+            content
+        }
+        .cardStyle(style)
+        // Large is a real size (offered in the gallery too) for Activity, Lights and
+        // Favourites, drawn with their large layout. Small is not medium: only Thermostat
+        // offers it, and its compact square lays itself out from the slot, ignoring panelSize.
+        .environment(\.panelSize, family == .systemLarge ? .large : .medium)
+        .containerBackground(for: .widget) { Color(argb: BeaconSurfaceColors.graphiteARGB) }
     }
 }

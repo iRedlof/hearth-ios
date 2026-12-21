@@ -231,8 +231,11 @@ struct ContentView: View {
             case .widgetPage(let kind):
                 widgetPageFocusesUses = true
                 presentedSheet = .widgetPage(kind, UUID())
-            case .homeAssistant, .signIn:
+            case .homeAssistant:
                 presentedSheet = .homeAssistantPage(UUID())
+            case .signIn:
+                // "Sign in" signs in: the reconnect sheet, never the settings page (QA-96).
+                presentedSheet = .reconnect(UUID(), returningTo: nil)
             }
         }
         .onChange(of: presentedSheet?.id) {
@@ -731,6 +734,9 @@ struct ContentView: View {
         case .homeAssistant:
             retireThermostat()
             presentedSheet = .homeAssistantPage(UUID())
+        case .signIn:
+            retireThermostat()
+            presentedSheet = .reconnect(UUID(), returningTo: nil)
         case .chargePoint:
             retireThermostat()
             presentedSheet = .chargePointPage(nil, UUID())

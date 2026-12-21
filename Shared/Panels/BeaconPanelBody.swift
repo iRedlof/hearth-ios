@@ -20,6 +20,8 @@ struct BeaconPanelBody<Items: View>: View {
     var itemsGap = PanelMetrics.sectionGap
     /// The prompt is a helper line beside one bright key (`BeaconPanelPrompt.helper`).
     var helperPrompt = false
+    /// The card's details page: its title reads "Title ›" (F-105 Q13, QA-94).
+    var titleLink: URL? = nil
     @ViewBuilder let items: () -> Items
     @Environment(\.cardStyle) private var cardStyle
 
@@ -32,6 +34,7 @@ struct BeaconPanelBody<Items: View>: View {
             BeaconPanelHeader(title: title, kind: kind, checked: checked, ink: ink,
                               interactionsEnabled: interactionsEnabled, thermostatSelection: thermostatSelection)
                 .freshness(inFlight: false, shown: prompt?.keyOnly != true)
+                .linked(to: titleLink)
             if let prompt {
                 BeaconPanelPrompt(prompt: prompt, look: look, kind: kind, interactionsEnabled: interactionsEnabled,
                                   helper: helperPrompt)

@@ -1,0 +1,123 @@
+import Foundation
+import Testing
+@testable import HearthKit
+
+/// QA-94 (P1, F-104a: "Yes, all widgets"): no Home Screen widget opens Hearth by itself. Every
+/// widget's content lies on a full-bleed no-op control, so a blank, text, title, placeholder, busy
+/// or unavailable tap does nothing; a details page opens only from an explicit "Title ›" link
+/// (F-105 Q13); "+N more" is only text.
+@Suite("Every widget opens nothing by itself (QA-94 source)")
+struct WidgetNoOpenSourceTests {
+    static func source(_ path: String) throws -> String {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        return try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+    }
+
+    /// `source` from `start` to the next top-level `}` line.
+    static func block(_ source: String, from start: String) throws -> Substring {
+        let begin = try #require(source.range(of: start), "\(start)")
+        let end = try #require(source[begin.upperBound...].range(of: "\n}\n"))
+        return source[begin.lowerBound..<end.upperBound]
+    }
+
+    @Test("Every widget's content lies on the catcher, ChargePoint's on its own")
+    func cardStyledContentCatches() throws {
+        let styled = try Self.block(try Self.source("HearthWidgets/CardStyledContent.swift"), from: "struct CardStyledContent")
+        #expect(styled.contains("if catchesTaps { WidgetTapCatcher() }\n            content"), "the catcher sits under the content")
+        #expect(styled.contains("self.catchesTaps = kind != .chargePoint"))
+    }
+
+    static let widgets = ["BatteryWidget", "ActivityWidget", "LightsWidget", "QuickWidget", "FavouritesWidget",
+                          "CarWidget", "AlarmWidget"]
+
+    @Test("Every widget draws through CardStyledContent", arguments: widgets)
+    func widgetsGoThroughTheCatcher(_ name: String) throws {
+        let widget = try Self.block(try Self.source("HearthWidgets/HearthWidgetBundle.swift"), from: "struct \(name): Widget {")
+        #expect(widget.contains("CardStyledContent(beacon:"), "\(name)")
+        #expect(!widget.contains(".widgetURL("), "\(name): a whole-widget tap opens Hearth")
+    }
+
+    @Test("The Thermostat's placeholders, card and small square draw through CardStyledContent; only the Lock Screen pair keeps its tap")
+    func thermostat() throws {
+        let bundle = try Self.source("HearthWidgets/HearthWidgetBundle.swift")
+        let placeholder = try Self.block(bundle, from: "private struct ThermostatPlaceholderView")
+        #expect(placeholder.components(separatedBy: "CardStyledContent(beacon: .thermostat)").count == 3)
+        let card = try Self.block(bundle, from: "private struct ThermostatBeaconEntryView")
+        #expect(!card.contains(".widgetURL("))
+        let compact = try Self.block(bundle, from: "private struct CompactThermostatEntryView")
+        // The Lock Screen slots hold no control: their whole tap opens the readings (iOS's own rule).
+        #expect(compact.components(separatedBy: ".widgetURL(").count == 2)
+        #expect(compact.contains("case .accessoryRectangular, .accessoryCircular:\n            content.widgetURL("))
+    }
+
+    @Test("No widget view has a whole-card tap", arguments: [
+        "Shared/CarBeaconView.swift", "Shared/ThermostatBeaconView.swift", "Shared/AlarmBeaconView.swift",
+        "Shared/Panels/BeaconPanelBody.swift", "Shared/Panels/BeaconPanelHeader.swift",
+        "Shared/Panels/BeaconPanelMore.swift", "Shared/Panels/LightsHeader.swift",
+    ])
+    func noWholeCardTap(_ path: String) throws {
+        #expect(!(try Self.source(path)).contains(".widgetURL("), "\(path)")
+    }
+
+    @Test("Car and Thermostat open their readings from \"Title ›\" (F-105 Q13)")
+    func titleLinks() throws {
+        let header = try Self.source("Shared/Panels/BeaconPanelHeader.swift")
+        #expect(header.contains("Link(destination: titleLink)"))
+        #expect(header.contains("Image(systemName: \"chevron.right\")"))
+        #expect(try Self.source("Shared/CarBeaconView.swift").contains("titleLink: readingsLink"))
+        #expect(try Self.source("Shared/ThermostatBeaconView.swift")
+            .contains("titleLink: payload.flatMap { thermostatReadingsURL(for: $0.destination) }"))
+    }
+
+    @Test("\"+N more\" is only text")
+    func moreIsText() throws {
+        let more = try Self.block(try Self.source("Shared/Panels/BeaconPanelMore.swift"), from: "struct BeaconPanelMore")
+        #expect(!more.contains("Button(") && !more.contains("Link("))
+    }
+
+    @Test("The ↻ ring holds no invalidatable content (it would lose its tap to the catcher, #284)")
+    func refreshRingIsAControl() throws {
+        let freshness = try Self.source("Shared/BeaconFreshness.swift")
+        let label = try #require(freshness.range(of: "private var refreshLabel: some View {"))
+        let end = try #require(freshness[label.upperBound...].range(of: "\n    }\n"))
+        #expect(!freshness[label.upperBound..<end.lowerBound].contains(".invalidatableContent("))
+        #expect(freshness[..<label.lowerBound].contains(".invalidatableContent()"), "the stamp keeps the waiting look")
+    }
+
+    @Test("The catcher's intent is a plain AppIntent that opens nothing")
+    func catcherIntent() throws {
+        let intent = try Self.block(try Self.source("Shared/WidgetTapCatcher.swift"), from: "struct WidgetBlankTapIntent")
+        #expect(intent.contains(": AppIntent") && !intent.contains("LiveActivityIntent"))
+        #expect(intent.contains("openAppWhenRun: Bool { false }"))
+        let catcher = try Self.block(try Self.source("Shared/WidgetTapCatcher.swift"), from: "struct WidgetTapCatcher")
+        #expect(catcher.contains("Button(intent: WidgetBlankTapIntent())") && catcher.contains(".accessibilityHidden(true)"))
+    }
+
+    @Test("No widget word promises a tap: only an explicit key opens anything (QA-95, F-104)", arguments: [
+        "HearthKit/Sources/HearthKit/Panels/PanelRail.swift", "HearthKit/Sources/HearthKit/Panels/QuickPanel.swift",
+        "HearthKit/Sources/HearthKit/ClimateFetch.swift", "HearthKit/Sources/HearthKit/AlarmView.swift",
+    ])
+    func noTapToCopy(_ path: String) throws {
+        let code = try Self.source(path).split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+        #expect(!code.contains { $0.contains("\"Tap to") }, "\(path)")
+    }
+
+    @Test("\"Sign in\" signs in: a widget's or Home's Sign in opens the reconnect sheet, not the settings page (QA-96)")
+    func signInSignsIn() throws {
+        let app = try Self.source("Hearth/HearthApp.swift")
+        #expect(app.contains("case .signIn:\n                // \"Sign in\" signs in: the reconnect sheet, never the settings page (QA-96).\n                presentedSheet = .reconnect(UUID(), returningTo: nil)"))
+        #expect(app.contains("case .signIn:\n            retireThermostat()\n            presentedSheet = .reconnect(UUID(), returningTo: nil)"))
+        #expect(try Self.source("Hearth/Home/HomeView.swift").contains("onRoute(.signIn)"))
+        #expect(widgetSetupDestination(kindID: nil, haConnected: true, reconnect: true) == .signIn)
+    }
+
+    @Test("At the largest text sizes the Car card keeps ↻, Open Tesla and its setup key (QA-97, F-105 Q15)")
+    func carReadableSummaryKeepsItsKeys() throws {
+        let summary = try Self.block(try Self.source("Shared/CarBeaconView.swift"), from: "private struct CarReadableSummary")
+        #expect(summary.contains("if destination != nil { keys }"))
+        #expect(summary.contains("Button(intent: WidgetRefreshIntent(Self.kind))"))
+        #expect(summary.contains("Link(destination: URL(string: \"tesla://\")!)"))
+        #expect(summary.contains("Button(intent: HaSetupIntent(reconnect: payload.snapshot.needsSignIn, kind: Self.kind))"))
+    }
+}

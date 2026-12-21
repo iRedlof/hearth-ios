@@ -29,6 +29,9 @@ struct BeaconPanelHeader<Subtitle: View>: View {
     /// whole words, "Harbor", then its first word broken over two lines; never "…"), drawn as
     /// measured beside the stamp. Nil: the title steps down itself, then ends in "…".
     var fittedTitle: CpFittedLine? = nil
+    /// F-105 Q13 (QA-94): the card's details page. The title then reads "Title ›", as Lights' does,
+    /// and is the card's one way into Hearth (no whole-card tap). Nil: the title is only text.
+    var titleLink: URL? = nil
     let subtitle: Subtitle
     @Environment(\.cardTextScale) private var textScale
 
@@ -69,7 +72,7 @@ struct BeaconPanelHeader<Subtitle: View>: View {
         HStack(alignment: .top, spacing: PanelMetrics.headerSpacing) {
             // The title owns the spare width (a Spacer beside it would take half of it).
             VStack(alignment: .leading, spacing: 0) {
-                title
+                linked(title)
                 // No ideal width of its own: only the title is tested against the stamp.
                 subtitle.frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
             }
@@ -88,6 +91,35 @@ struct BeaconPanelHeader<Subtitle: View>: View {
             }
         }
     }
+
+    /// The title, as a "Title ›" link to the details page when the card has one.
+    @ViewBuilder private func linked<Title: View>(_ title: Title) -> some View {
+        if let titleLink {
+            Link(destination: titleLink) {
+                HStack(spacing: Self.titleChevronGap) {
+                    title
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: PanelMetrics.titleSize * textScale * Self.titleChevronScale, weight: .heavy))
+                        .foregroundStyle(ink).opacity(Self.titleChevronOpacity)
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityAddTraits(.isLink)
+            .accessibilityHint("Opens \(self.title) readings")
+        } else {
+            title
+        }
+    }
+
+    /// The same header with its details page (`titleLink`).
+    func linked(to url: URL?) -> Self {
+        var copy = self; copy.titleLink = url
+        return copy
+    }
+
+    private static let titleChevronGap: CGFloat = 4
+    private static let titleChevronScale: CGFloat = 0.7
+    private static let titleChevronOpacity: Double = 0.7
 
     /// The same header with its freshness cluster changed (`inFlight`, `showsFreshness`, `checkFailed`).
     func freshness(inFlight: Bool, shown: Bool, checkFailed: Bool = false) -> Self {

@@ -95,7 +95,7 @@ public struct ThermostatBeaconView: View {
     private var surface: some View {
         BeaconPanelBody(title: snap.name, kind: Self.kind, checked: panelCheckedTime(snap.checkedAt),
                         notice: nil, prompt: setupPrompt, thermostatSelection: snap.evidence?.origin,
-                        itemsGap: 0) {
+                        itemsGap: 0, titleLink: payload.flatMap { thermostatReadingsURL(for: $0.destination) }) {
             VStack(alignment: .leading, spacing: 0) {
                 BeaconMiddle(maximumHeight: Self.middleMaximumHeight) { middleContent }
                 if snap.needsSettings { recoveryKey } else { controlRow }

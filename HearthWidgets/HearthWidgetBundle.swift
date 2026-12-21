@@ -590,8 +590,8 @@ private struct ThermostatPlaceholderView: View {
 private struct ThermostatBeaconEntryView: View {
     let entry: ThermostatEntry
     var body: some View {
+        // No whole-card tap (F-104a, QA-94): "Thermostat ›" opens the readings.
         CardStyledContent(beacon: .thermostat) { ParityWidgetContent(prefix: "thermostat") { beacon } }
-            .widgetURL(thermostatReadingsURL(for: entry.payload?.destination ?? .inert))
     }
     // Kept out of `body` so neither expression exceeds the type-checker's complexity budget.
     @ViewBuilder private var beacon: some View {
@@ -601,13 +601,20 @@ private struct ThermostatBeaconEntryView: View {
     }
 }
 
-/// The compact small square and Lock Screen pair. The whole widget opens the thermostat's readings.
+/// The compact small square and Lock Screen pair. On the Lock Screen the whole widget opens the
+/// thermostat's readings (it can hold no control); the small square opens nothing by itself
+/// (F-104a, QA-94): its own keys act, and a tap anywhere else lands on the catcher.
 private struct CompactThermostatEntryView: View {
     let entry: ThermostatEntry
     @Environment(\.widgetFamily) private var family
 
-    var body: some View {
-        content.widgetURL(thermostatReadingsURL(for: entry.payload?.destination ?? .inert))
+    @ViewBuilder var body: some View {
+        switch family {
+        case .accessoryRectangular, .accessoryCircular:
+            content.widgetURL(thermostatReadingsURL(for: entry.payload?.destination ?? .inert))
+        default:
+            content
+        }
     }
 
     @ViewBuilder private var content: some View {

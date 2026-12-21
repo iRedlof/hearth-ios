@@ -5,7 +5,8 @@ private enum QuickPanelCopy {
     static let keyIcon = "play.fill"
     static let noun = "action"
     static let cantRun = "Can't run"
-    static let tapToRun = "Tap to run"
+    /// Never "Tap to run": the chips run, the rail is no control (QA-95).
+    static let tapToRun = "Ready to run"
     static let none = "No actions"
     static let chooseDetail = "Choose scripts"
     static let chooseKey = "Choose scripts"

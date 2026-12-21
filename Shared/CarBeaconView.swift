@@ -75,6 +75,9 @@ public struct CarBeaconView: View {
         BeaconRailReading(name: key, value: value, warns: warn, dimmed: snap.stale, ink: ink, compact: compact)
     }
 
+    /// "Car ›": the readings, the card's one way into Hearth (F-105 Q13; no whole-card tap, QA-94).
+    private var readingsLink: URL? { interactionMode == .live ? carReadingsURL(for: readingsDestination) : nil }
+
     private var hasSavedReadings: Bool {
         guard interactionMode == .live, case .ticket = readingsDestination else { return false }
         return true
@@ -100,7 +103,7 @@ public struct CarBeaconView: View {
     private var surface: some View {
         BeaconPanelBody(title: snap.name, kind: Self.kind, checked: panelCheckedTime(snap.checkedAt),
                         notice: nil, prompt: setupPrompt, interactionsEnabled: interactionMode == .live,
-                        itemsGap: 0) {
+                        itemsGap: 0, titleLink: readingsLink) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(snap.place).font(HearthFont.footnote.font(scale: textScale)).foregroundStyle(surfaceInk)
                     .lineLimit(1).minimumScaleFactor(Self.placeShrink)
@@ -166,7 +169,7 @@ public struct CarBeaconView: View {
         } else if snap.needsSettings {
             Button(intent: HaSetupIntent(reconnect: snap.needsSignIn, kind: Self.kind)) { actionLabel(recovery) }.buttonStyle(.plain)
         } else {
-            // Deep-links to the Tesla app. The whole card otherwise opens Hearth.
+            // Deep-links to the Tesla app: the card's one way into another app (F-104a).
             Link(destination: URL(string: "tesla://")!) { actionLabel(Self.openTeslaTitle) }
         }
     }
@@ -195,7 +198,8 @@ struct CarWidgetPresentation: View {
                         ? .storageUnavailable : payload.destination)
             }
         }
-        .widgetURL(destination)
+        // No whole-card tap (F-104a, QA-94): the title link "Car ›" opens the readings, and a tap
+        // anywhere else lands on the widget's catcher.
     }
 }
 
@@ -331,7 +335,44 @@ private struct CarReadableSummary: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             navigation
+            // QA-97 (F-105 Q15): the keys survive the largest text sizes: ↻, and Open Tesla or
+            // the card's setup key.
+            if destination != nil { keys }
         }
+    }
+
+    private static let kind = "com.rohit.hearth.car"
+
+    /// ↻ (reads only) and the card's key: Open Tesla, or the setup or sign-in key it needs.
+    private var keys: some View {
+        HStack(spacing: 8) {
+            Button(intent: WidgetRefreshIntent(Self.kind)) {
+                Image(systemName: "arrow.clockwise")
+                    .font(scaledFont(size: 15 * textScale, weight: .bold, style: .subheadline))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .background { navigationKey }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Check again")
+            if payload.snapshot.needsSettings {
+                let recovery = panelRecoveryAction(setup: false, needsSignIn: payload.snapshot.needsSignIn).label
+                Button(intent: HaSetupIntent(reconnect: payload.snapshot.needsSignIn, kind: Self.kind)) {
+                    keyLabel(recovery)
+                }
+                .buttonStyle(.plain)
+            } else {
+                Link(destination: URL(string: "tesla://")!) { keyLabel("Open Tesla") }
+            }
+        }
+    }
+
+    private func keyLabel(_ title: String) -> some View {
+        Text(title)
+            .font(scaledFont(size: 15 * textScale, weight: .semibold, style: .subheadline))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background { navigationKey }
     }
 
     @ViewBuilder private var navigation: some View {
