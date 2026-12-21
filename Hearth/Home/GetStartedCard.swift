@@ -134,7 +134,7 @@ private struct GetStartedRowAction: ViewModifier {
             content
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint(title)
-                .accessibilityAction(action)
+                .accessibilityAction(.default) { action() }
         } else {
             content
         }
