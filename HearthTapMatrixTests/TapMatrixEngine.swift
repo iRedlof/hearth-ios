@@ -1383,7 +1383,9 @@ final class TapMatrix {
     /// A system overlay up (an alert, the keyboard, a notification banner): no tap is judged under it.
     func systemOverlay() -> String? {
         if springboard.alerts.firstMatch.exists { return "an alert is up" }
-        if springboard.keyboards.firstMatch.exists || hearth.keyboards.firstMatch.exists { return "the keyboard is up" }
+        if springboard.keyboards.firstMatch.exists { return "the keyboard is up" }
+        // Only a running Hearth is queried: a query on a terminated app waited 3 × 30 s and failed (debug run 2).
+        if hearth.state == .runningForeground, hearth.keyboards.firstMatch.exists { return "the keyboard is up" }
         let banner = springboard.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier CONTAINS[c] 'ShortLook' OR identifier CONTAINS[c] 'NotificationBanner'")).firstMatch
         if banner.exists { return "a notification banner is up" }
@@ -1463,13 +1465,18 @@ final class TapMatrix {
 
     struct StubLog {
         let entries: [[String: Any]]
-        var commands: [(String, Int?)] {
+        /// The brain's read-only command: it re-reads the plugs and never reaches ChargePoint
+        /// (HearthKit CpBrainPlugCheck.swift: "read-only, taken while watch-only is on, no target").
+        /// A ↻ is allowed to send it; it counts as a read, never as an action.
+        static let readOnlyCommands: Set<String> = ["checkPlugs"]
+        private var allCommands: [(String, Int?)] {
             entries.compactMap { e in
                 guard e["method"] as? String == "POST", (e["path"] as? String)?.hasSuffix("/phone/command") == true,
                       let body = e["body"] as? [String: Any], let c = body["command"] as? String else { return nil }
                 return (c, body["minutes"] as? Int)
             }
         }
+        var commands: [(String, Int?)] { allCommands.filter { !Self.readOnlyCommands.contains($0.0) } }
         var services: [String] {
             entries.compactMap { e in
                 guard e["method"] as? String == "POST", let p = e["path"] as? String, p.hasPrefix("/api/services/") else { return nil }
@@ -1487,6 +1494,7 @@ final class TapMatrix {
                 e["method"] as? String == "GET" && ((e["path"] as? String)?.contains("/phone/snapshot") == true
                     || (e["path"] as? String)?.hasPrefix("/api/states") == true)
             }.count + entries.filter { $0["method"] as? String == "POST" && $0["path"] as? String == "/api/template" }.count
+                + allCommands.filter { Self.readOnlyCommands.contains($0.0) }.count
         }
         var widgetReads: Int {
             entries.filter { e in
