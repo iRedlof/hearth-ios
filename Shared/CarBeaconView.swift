@@ -204,6 +204,17 @@ struct CarWidgetPresentation: View {
     }
 }
 
+/// The readable summary's tight metrics at the accessibility sizes (QA-97).
+enum CarSummaryMetrics {
+    static let tightPadding: CGFloat = 4
+    static let tightGap: CGFloat = 4
+    /// A key's label padding: the key keeps its 44 pt minimum.
+    static let tightKeyPadding: CGFloat = 2
+    /// The state word ("Open", "Check tires") shrinks to at most half before it would wrap.
+    static let wordShrink: CGFloat = 0.5
+    static let labelShrink: CGFloat = 0.7
+}
+
 private struct CarReadableSummary: View {
     let payload: CarReadingsEntryPayload
     let destination: URL?
@@ -216,6 +227,9 @@ private struct CarReadableSummary: View {
     /// Status keeps this summary's own raised graphite; any other style paints the body.
     private var keepsOwnBody: Bool { cardStyle.background == .status }
     private var saveFailed: Bool { payload.readingsUnavailable }
+    /// The accessibility sizes: the three rows (the word, Readings ›, the keys) only just fit the card,
+    /// so the gaps tighten and the word and labels shrink before a key is cut (QA-97, AX5 on the Simulator).
+    private var tight: Bool { dynamicType.isAccessibilitySize }
 
     private var title: String {
         saveFailed ? "Not saved" : statusTitle
@@ -295,7 +309,7 @@ private struct CarReadableSummary: View {
                     }
                 }
             }
-            .padding(.horizontal, HearthMetrics.mediumPadding).padding(.vertical, 8)
+            .padding(.horizontal, HearthMetrics.mediumPadding).padding(.vertical, tight ? CarSummaryMetrics.tightPadding : 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
         .foregroundStyle(Color(argb: look.ink))
@@ -325,7 +339,7 @@ private struct CarReadableSummary: View {
     }
 
     private func content(showIdentity: Bool) -> some View {
-        VStack(alignment: .leading, spacing: dynamicType.isAccessibilitySize ? 6 : 8) {
+        VStack(alignment: .leading, spacing: tight ? CarSummaryMetrics.tightGap : 8) {
             if showIdentity {
                 Text(payload.snapshot.name)
                     .font(.system(size: identitySize * textScale, weight: .semibold))
@@ -333,7 +347,8 @@ private struct CarReadableSummary: View {
                     .foregroundStyle(Color(argb: look.soft))
             }
             Text(title).font(primaryFont)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(tight ? 1 : nil).minimumScaleFactor(tight ? CarSummaryMetrics.wordShrink : 1)
+                .fixedSize(horizontal: false, vertical: !tight)
                 .frame(maxWidth: .infinity, alignment: .leading)
             navigation
             // QA-97 (F-105 Q15): the keys survive the largest text sizes: ↻, and Open Tesla or
@@ -371,8 +386,9 @@ private struct CarReadableSummary: View {
     private func keyLabel(_ title: String) -> some View {
         Text(title)
             .font(scaledFont(size: 15 * textScale, weight: .semibold, style: .subheadline))
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 10).padding(.vertical, 6)
+            .lineLimit(tight ? 1 : nil).minimumScaleFactor(tight ? CarSummaryMetrics.labelShrink : 1)
+            .fixedSize(horizontal: false, vertical: !tight)
+            .padding(.horizontal, 10).padding(.vertical, tight ? CarSummaryMetrics.tightKeyPadding : 6)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background { navigationKey }
     }
@@ -392,8 +408,9 @@ private struct CarReadableSummary: View {
             Image(systemName: "chevron.right").accessibilityHidden(true)
         }
         .font(scaledFont(size: 15 * textScale, weight: .semibold, style: .subheadline))
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 10).padding(.vertical, 6)
+        .lineLimit(tight ? 1 : nil).minimumScaleFactor(tight ? CarSummaryMetrics.labelShrink : 1)
+        .fixedSize(horizontal: false, vertical: !tight)
+        .padding(.horizontal, 10).padding(.vertical, tight ? CarSummaryMetrics.tightKeyPadding : 6)
         .frame(maxWidth: .infinity, minHeight: 44)
         .background { navigationKey }
         .accessibilityElement(children: .ignore)

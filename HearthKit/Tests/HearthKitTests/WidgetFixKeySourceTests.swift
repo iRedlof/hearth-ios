@@ -160,6 +160,10 @@ struct WidgetFixKeySourceTests {
         #expect(small.contains("if let readingsLink {\n            Link(destination: readingsLink) {"))
         #expect(small.contains("Image(systemName: \"chevron.right\")"))
         #expect(small.contains(".accessibilityHint(\"Opens the thermostat's readings\")"))
+        // The "›" takes its room from the hero, which scales; never from the rooms, whose names
+        // would then be cut ("Downst…" at 170 pt, the render check of 2026-12-21).
+        #expect(small.contains("let available = m.inner - k.pt(4) - k.pt(6) - glyphW\n"))
+        #expect(small.contains("width: available - rooms.width - chevron)"))
         let widget = try Self.source("Shared/CompactThermostat/CompactThermostatWidgetView.swift")
         #expect(widget.contains("readingsLink: readingsLink"))
         let bundle = try Self.source("HearthWidgets/HearthWidgetBundle.swift")

@@ -130,6 +130,22 @@ struct WidgetNoOpenSourceTests {
         #expect(summary.contains("Button(intent: HaSetupIntent(reconnect: payload.snapshot.needsSignIn, kind: Self.kind))"))
     }
 
+    /// QA-97 on the Simulator at AX5 (2026-12-21): the three rows needed a few points more than the
+    /// 164 pt card, and the overflow fell on the keys (↻ and Open Tesla cut at the bottom edge). At the
+    /// accessibility sizes the summary is tight, and the word and the labels give way before a key does.
+    @Test("At the accessibility sizes the Car summary's keys fit the card, never cut (QA-97)")
+    func carReadableSummaryFitsAtAX5() throws {
+        let summary = try Self.block(try Self.source("Shared/CarBeaconView.swift"), from: "private struct CarReadableSummary")
+        #expect(summary.contains("private var tight: Bool { dynamicType.isAccessibilitySize }"))
+        #expect(summary.contains(".padding(.vertical, tight ? CarSummaryMetrics.tightPadding : 8)"))
+        #expect(summary.contains("spacing: tight ? CarSummaryMetrics.tightGap : 8"))
+        // The state word shrinks on one line instead of wrapping onto the keys.
+        #expect(summary.contains(".lineLimit(tight ? 1 : nil).minimumScaleFactor(tight ? CarSummaryMetrics.wordShrink : 1)"))
+        // The keys' labels: one line, shrinking first, inside a 44 pt key.
+        #expect(summary.components(separatedBy: ".padding(.vertical, tight ? CarSummaryMetrics.tightKeyPadding : 6)").count == 3)
+        #expect(summary.components(separatedBy: ".lineLimit(tight ? 1 : nil).minimumScaleFactor(tight ? CarSummaryMetrics.labelShrink : 1)").count == 3)
+    }
+
     @Test("The compact Thermostat's message card has a real key when it needs the person (QA-95, F-106)")
     func compactThermostatKey() throws {
         var snap = ThermostatSnapshot.sample

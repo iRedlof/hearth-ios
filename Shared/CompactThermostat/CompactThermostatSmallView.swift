@@ -78,7 +78,7 @@ struct CompactThermostatSmallView: View {
     @ViewBuilder private func reading(_ m: Metrics) -> some View {
         if let readingsLink {
             Link(destination: readingsLink) {
-                HStack(spacing: 0) {
+                HStack(spacing: CtReadingsChevron.gap(m.k)) {
                     readingRow(m, chevron: CtReadingsChevron.room(m.k))
                     Image(systemName: "chevron.right")
                         .font(.system(size: CtReadingsChevron.size(m.k), weight: .heavy))
@@ -99,10 +99,12 @@ struct CompactThermostatSmallView: View {
     private func readingRow(_ m: Metrics, chevron: CGFloat) -> some View {
         let k = m.k
         let glyphW = m.showHeader || model.status.glyph == nil ? 0 : k.pt(16)
-        let available = m.inner - k.pt(4) - k.pt(6) - glyphW - chevron
+        let available = m.inner - k.pt(4) - k.pt(6) - glyphW
+        // The rooms keep all the room they had; the "›" is paid for by the hero, which scales down
+        // (never a room's name cut to "…").
         let rooms = CtRoomLayout.fitting(model.rooms, nameSize: k.type(11.5), valueSize: k.type(13), gap: 4,
                                          maxWidth: available - CtHero.width(model, size: k.pt(24)))
-        let hero = CtHero.fitting(model, maximum: min(k.pt(32), m.readH * 0.9), width: available - rooms.width)
+        let hero = CtHero.fitting(model, maximum: min(k.pt(32), m.readH * 0.9), width: available - rooms.width - chevron)
         return HStack(spacing: 0) {
             CtHero(model, size: hero, color: look.ink)
                 .accessibilityElement(children: .ignore)
@@ -127,7 +129,9 @@ enum CtReadingsChevron {
     static func size(_ k: CtScale) -> CGFloat { k.type(13) }
     static func width(_ k: CtScale) -> CGFloat { k.pt(8) }
     /// What the row gives up for it: the chevron and its gap from the rooms.
-    static func room(_ k: CtScale) -> CGFloat { width(k) + k.pt(3) }
+    /// Between the rooms' degree signs and the "›".
+    static func gap(_ k: CtScale) -> CGFloat { k.pt(5) }
+    static func room(_ k: CtScale) -> CGFloat { width(k) + gap(k) }
 }
 
 /// "Home 69.5°, the rooms' average" (the mock's reading label).
