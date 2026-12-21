@@ -94,9 +94,7 @@ public actor HaAuth {
         req.httpBody = form.map { "\($0.key)=\($0.value.urlFormEncoded)" }.joined(separator: "&").data(using: .utf8)
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(code) else {
-            throw HaError(code == 400 ? "Signed out: sign in again" : "Sign-in failed (\(code))", code: code)
-        }
+        guard (200..<300).contains(code) else { throw haTokenFailure(code: code) }
         let o = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
         guard let access = o["access_token"] as? String else { throw HaError("Sign-in failed (no token)") }
         let expiresIn = (o["expires_in"] as? Double) ?? (o["expires_in"] as? Int).map(Double.init) ?? 1800
@@ -255,8 +253,33 @@ public func beaconNeedsSettings(_ error: String?) -> Bool {
 }
 
 public func beaconNeedsSignIn(_ error: String?) -> Bool {
-    guard let e = error?.lowercased() else { return false }
+    guard let e = error?.lowercased(), !haTokenUnavailable(e) else { return false }
     return e.contains("sign in") || e.contains("sign-in")
+}
+
+/// The words for Home Assistant's /auth/token refusing a token request, by its status (QA-94 review,
+/// F-106: "Sign in" only when the cause really is auth). 400 (an invalid or revoked grant) and 401:
+/// signed out, sign in again. 429 or 5xx (Home Assistant restarting): unavailable, which a read
+/// again answers. Anything else: the refusal and its code.
+public func haTokenFailure(code: Int) -> HaError {
+    switch code {
+    case 400, 401: return HaError("Signed out: sign in again", code: code)
+    case 429, 500...599: return HaError(HaClientText.unavailable, code: code)
+    default: return HaError("Sign-in failed (\(code))", code: code)
+    }
+}
+
+public enum HaClientText {
+    /// Home Assistant answered, but can't serve now (restarting, busy): read again later.
+    public static let unavailable = "Home Assistant unavailable"
+}
+
+/// A token refusal stored before `haTokenFailure` (a widget's saved read): "Sign-in failed (503)"
+/// was Home Assistant restarting, never a sign-in.
+private func haTokenUnavailable(_ lowercased: String) -> Bool {
+    guard lowercased.hasPrefix("sign-in failed ("), lowercased.hasSuffix(")") else { return false }
+    let code = Int(lowercased.dropFirst("sign-in failed (".count).dropLast()) ?? 0
+    return code == 429 || (500...599).contains(code)
 }
 
 extension String {
