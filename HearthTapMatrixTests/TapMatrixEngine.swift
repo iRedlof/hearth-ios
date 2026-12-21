@@ -1481,8 +1481,13 @@ final class TapMatrix {
         for item in raw {
             let f = item.frame.offsetBy(dx: dx, dy: dy)
             guard frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: f.midX, y: f.midY)) else { return nil }
-            // Each item still matched to its own live element (label, frame within 2 pt).
-            guard let match = liveFor(item).first(where: { abs($0.frame.midX - f.midX) <= 2 && abs($0.frame.midY - f.midY) <= 2 }) else {
+            // Each item still matched to its own live element (label, frame within 2 pt). A live element's
+            // frame can itself be in the widget's own coordinates (probe of 52b53ed6: the tracker's "0/12"
+            // read outside the card), so it matches the item's screen frame OR its own (unmoved) one.
+            let candidates = liveFor(item)
+            func near(_ a: CGRect, _ b: CGRect) -> Bool { abs(a.midX - b.midX) <= 2 && abs(a.midY - b.midY) <= 2 }
+            guard let match = candidates.first(where: { near($0.frame, f) || near($0.frame, item.frame) }) else {
+                NSLog("TAPMATRIX snapshot not trusted: %@", "'\(item.label)' at \(f) (unmoved \(item.frame)) has no live match among \(candidates.map(\.frame))")
                 return nil   // no live match: the picture isn't trusted
             }
             out.append(Item(label: item.label, isButton: item.isButton, frame: f, hittable: match.hittable))
