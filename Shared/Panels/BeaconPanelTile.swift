@@ -13,10 +13,8 @@ struct BeaconPanelTile: View {
     let planned: PanelPlannedTile
     /// The names' font: as designed, or the one step smaller the whole page takes.
     let nameToken: HearthFont
-    let nameLineHeight: CGFloat
     /// The size the whole page draws its state lines at (`panelReadingPlan`).
     let readingScale: CGFloat
-    let readingLineHeight: CGFloat
     let shape: BeaconTileShape
     let look: BeaconLook
     @Environment(\.cardTextScale) private var textScale
@@ -77,14 +75,14 @@ struct BeaconPanelTile: View {
             .font(nameToken.font(scale: textScale).weight(.bold))
             .foregroundStyle(ink)
             .lineLimit(planned.nameLines.count)
-            .frame(height: CGFloat(planned.nameLines.count) * nameLineHeight, alignment: .topLeading)
+            .frame(height: planned.nameHeight, alignment: .topLeading)
     }
 
     @ViewBuilder private var readingText: some View {
         if !planned.reading.isEmpty {
             Text(planned.reading).font(HearthFont.caption.font(scale: textScale * readingScale))
                 .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
-                .frame(height: readingLineHeight, alignment: .leading)
+                .frame(height: planned.readingHeight, alignment: .leading)
         }
     }
 }

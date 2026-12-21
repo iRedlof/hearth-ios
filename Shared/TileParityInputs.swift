@@ -25,23 +25,29 @@ enum TileParityInputs {
     /// not set up, and unreachable with every favourite kept as Unavailable. As Android's
     /// `TileFixtures`: every other favourite is on, and the twelve are `switch.fixture_1…12`
     /// (their names repeat, so the ids are what tells them apart), so both read "6 on of 12".
-    static let favouriteStates = ["ready", "off", "overflow", "long_names", "setup", "failed", "many12"]
+    /// QA-116: `emoji` (names that start with an emoji, whose line is taller than Roboto's) and
+    /// `cjk` (Chinese, Japanese and Thai names, which have no spaces to break at).
+    static let favouriteStates = ["ready", "off", "overflow", "long_names", "setup", "failed", "many12", "emoji", "cjk"]
     private static let favouriteNames = ["Coffee maker", "Bedroom fan", "Corner lamp", "Guest mode"]
+    static let emojiFavouriteNames = ["🛋️ Living room lamp", "🎄 Tree lights", "☕️ Coffee maker", "🌙 Night light"]
+    static let cjkFavouriteNames = ["客厅灯", "主卧室床头阅读灯", "キッチンの照明", "ไฟห้องนั่งเล่น"]
     private static let longFavouriteName = "Upstairs primary bedroom reading lamp"
     private static let overflowFavouriteCount = 12
 
     static func favourites(_ state: String) -> FavSnapshot {
         precondition(favouriteStates.contains(state))
         var config = base
+        let names = state == "emoji" ? emojiFavouriteNames : state == "cjk" ? cjkFavouriteNames : favouriteNames
         let ids = state == "overflow" || state == "many12"
             ? (1...overflowFavouriteCount).map { "switch.fixture_\($0)" }
+            : state == "emoji" || state == "cjk" ? (1...names.count).map { "switch.\(state)_\($0)" }
             : fixtureIDs(domain: "switch", names: favouriteNames, count: favouriteNames.count)
         config.favouriteIdsJson = String(data: try! JSONEncoder().encode(ids), encoding: .utf8)!
         let replies = Dictionary(uniqueKeysWithValues: ids.enumerated().map { index, id in
             (id, state == "failed" ? Result<String, HaError>.failure(HaError(unreachable)) :
                 .success(raw(id, name: state == "long_names" ? longFavouriteName
                     : state == "many12" ? manyLightNames(overflowFavouriteCount)[index]
-                    : favouriteNames[index % favouriteNames.count],
+                    : names[index % names.count],
                              state: state != "off" && index.isMultiple(of: 2) ? "on" : "off")))
         })
         return mapFavouritesSnapshot(state == "setup" ? nil : config, replies: replies, now: now)

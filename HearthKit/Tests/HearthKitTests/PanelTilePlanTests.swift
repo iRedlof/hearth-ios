@@ -15,15 +15,15 @@ struct PanelTilePlanTests {
     /// 6 pt a letter as designed, 5 pt one step down; lines 15 / 14 pt; state lines 13 pt at scale 1.
     static let measure = PanelTileMeasure(
         name: { text, step in CGFloat(text.count) * (step == .full ? 6 : 5) },
-        nameLineHeight: { $0 == .full ? 15 : 14 },
+        nameHeight: { lines, step in CGFloat(lines.count) * (step == .full ? 15 : 14) },
         reading: { text, scale in CGFloat(text.count) * 5 * scale },
-        readingLineHeight: { (13 * $0).rounded(.up) },
+        readingHeight: { _, scale in (13 * scale).rounded(.up) },
         moreLineHeight: 13)
     static let scales: [CGFloat] = [1, 0.9, 0.8]
 
-    static func tile(_ name: String, reading: String = "On", id: String? = nil) -> PanelTile {
+    static func tile(_ name: String, reading: String = "On", id: String? = nil, tieBreaker: String? = nil) -> PanelTile {
         PanelTile(id: id ?? "switch.\(name.lowercased().replacingOccurrences(of: " ", with: "_"))", name: name,
-                  reading: reading, icon: "power", lit: true, live: true, turnOn: false)
+                  reading: reading, icon: "power", lit: true, live: true, turnOn: false, tieBreaker: tieBreaker)
     }
 
     static func plan(_ tiles: [PanelTile], width: CGFloat = 200, height: CGFloat = 120,
@@ -45,6 +45,12 @@ struct PanelTilePlanTests {
                 #expect(measure.name(line, plan.nameStep) <= inner, "\(line) fits its line", sourceLocation: sourceLocation)
             }
             #expect(drawn.height <= plan.rowHeight, "\(drawn.tile.name) fits its row", sourceLocation: sourceLocation)
+            #expect(drawn.nameHeight == measure.nameHeight(drawn.nameLines, plan.nameStep), "measured as drawn",
+                    sourceLocation: sourceLocation)
+            // The state line fits whole where it is drawn: never "…".
+            let slot = drawn.stacked ? inner : inner - g.glyph - g.glyphGap
+            #expect(drawn.reading.isEmpty || measure.reading(drawn.reading, plan.readingScale) <= slot,
+                    "\(drawn.reading) fits", sourceLocation: sourceLocation)
             // Its words are the tile's own, in order: the whole name or its first word.
             let words = drawn.name.replacingOccurrences(of: "\n", with: " ")
             #expect(words == drawn.tile.name || words == drawn.tile.name.split(separator: " ").first.map(String.init),
@@ -54,8 +60,14 @@ struct PanelTilePlanTests {
                 sourceLocation: sourceLocation)
         #expect(plan.tiles.count + plan.hiddenCount == tiles.count, "every tile is shown or counted",
                 sourceLocation: sourceLocation)
-        #expect(plan.tiles.map(\.tile.id) == Array(tiles.map(\.id).prefix(plan.tiles.count))
-                || plan.hiddenCount > 0, "the owner's order", sourceLocation: sourceLocation)
+        // The owner's order: shown tiles keep their order (a dropped one only leaves a gap in it);
+        // with none left out, they are the tiles themselves.
+        let positions = plan.tiles.compactMap { drawn in tiles.firstIndex { $0.id == drawn.tile.id } }
+        #expect(positions.count == plan.tiles.count && positions == positions.sorted() && Set(positions).count == positions.count,
+                "the owner's order", sourceLocation: sourceLocation)
+        if plan.hiddenCount == 0 {
+            #expect(plan.tiles.map(\.tile.id) == tiles.map(\.id), sourceLocation: sourceLocation)
+        }
     }
 
     @Test func roomEnoughEveryTileIsStackedWithItsWholeName() {
@@ -113,26 +125,57 @@ struct PanelTilePlanTests {
         Self.expectNeverClipped(plan, of: tiles, width: 200, height: 80)
     }
 
-    /// Step 4: a word too wide for a half-width tile even one step down: fewer, wider tiles.
-    @Test func aWordTooWideForHalfATileMeansFewerWiderTiles() {
+    /// Step 4: a name that can't fit a half-width tile even as its first word, one step down, is
+    /// dropped from this grid: its slot goes to the next tile, and the card keeps its grid.
+    @Test func aNameTooWideForItsTileIsDroppedNotTheCard() {
         let tiles = [Self.tile("Dehumidifier-basement"), Self.tile("Fan"), Self.tile("Lamp"), Self.tile("Guest")]
-        // 21 letters: 105 pt at 5 pt, wider than a half tile (81), narrower than a whole one (184).
+        // 21 letters: 105 pt at 5 pt, wider than a half tile (81).
         let plan = Self.plan(tiles, height: 120)
-        #expect(plan.grid.columns == 1)
-        #expect(plan.tiles.first?.name == "Dehumidifier-basement")
-        #expect(plan.moreLabel == "+\(tiles.count - plan.tiles.count) more")
+        #expect(plan.grid == PanelTileGrid(columns: 2, rows: 2))
+        #expect(plan.tiles.map(\.name) == ["Fan", "Lamp", "Guest"])
+        #expect(plan.moreLabel == "+1 more")
         Self.expectNeverClipped(plan, of: tiles, width: 200, height: 120)
     }
 
-    /// Step 5: a tile that doesn't fit even alone in a whole row is dropped, counted in "+N more".
-    @Test func aTileThatNeverFitsIsDroppedAndCounted() {
+    /// The reviewer's case: one giant name with three ordinary ones keeps the other three, "+1 more".
+    @Test func aTileThatNeverFitsIsDroppedAndItsSlotFilled() {
         let giant = Self.tile(String(repeating: "W", count: 60))
-        let tiles = [giant, Self.tile("Fan"), Self.tile("Lamp")]
+        let tiles = [giant, Self.tile("Fan"), Self.tile("Lamp"), Self.tile("Guest")]
         let plan = Self.plan(tiles, height: 120)
-        #expect(!plan.tiles.contains { $0.tile.id == giant.id })
-        #expect(plan.tiles.first?.name == "Fan")
-        #expect(plan.hiddenCount == tiles.count - plan.tiles.count)
+        #expect(plan.grid == PanelTileGrid(columns: 2, rows: 2))
+        #expect(plan.tiles.map(\.name) == ["Fan", "Lamp", "Guest"])
+        #expect(plan.moreLabel == "+1 more")
         Self.expectNeverClipped(plan, of: tiles, width: 200, height: 120)
+    }
+
+    /// Step 5: fewer, wider tiles only when the grid itself can't hold them: here every state line
+    /// is too wide for a half tile even at its smallest size, so one column, never a "…".
+    @Test func aStateLineTooWideForHalfATileMeansFewerWiderTiles() {
+        let reading = "Unavailable since 9:05 PM"   // 125 pt, 100 pt at 0.8: wider than the 63 pt slot
+        let tiles = ["Fan", "Lamp", "Guest"].map { Self.tile($0, reading: reading) }
+        let plan = Self.plan(tiles, height: 120)
+        #expect(plan.grid.columns == 1)
+        #expect(plan.tiles.allSatisfy { $0.reading == reading })
+        Self.expectNeverClipped(plan, of: tiles, width: 200, height: 120)
+    }
+
+    /// A stacked tile's state line takes the tile's full width (as on main): its fuller line shows.
+    @Test func aStackedStateLineUsesTheFullTileWidth() {
+        let tiles = [Self.tile("Fixture", reading: "On · 80%", id: "light.a", tieBreaker: "Fixture 1"),
+                     Self.tile("Fixture", reading: "On · 80%", id: "light.b", tieBreaker: "Fixture 2")]
+        let plan = Self.plan(tiles, height: 120)
+        #expect(plan.tiles.allSatisfy { $0.stacked })
+        // Beside the glyph (63 pt) only "Fixture 1" fits; across the tile (81 pt) "On · Fixture 1" does.
+        #expect(plan.tiles.map(\.reading) == ["On · Fixture 1", "On · Fixture 2"])
+        Self.expectNeverClipped(plan, of: tiles, width: 200, height: 120)
+    }
+
+    /// Word segmentation: an emoji never stands alone as a "first word".
+    @Test func anEmojiStaysWithItsWord() {
+        #expect(panelFirstWord("🛋️ Living room") == "🛋️ Living")
+        #expect(panelFirstWord("Coffee maker") == "Coffee")
+        #expect(panelFirstWord("🎄🎄") == nil, "no letters: no word to shorten to")
+        #expect(panelBreakPieces("🛋️ Living room").map { $0.trimmingCharacters(in: .whitespaces) } == ["🛋️ Living", "room"])
     }
 
     /// Two names that would both shorten to "Kitchen" can't be told apart: never drawn alike.

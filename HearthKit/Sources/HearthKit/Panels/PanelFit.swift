@@ -1,10 +1,11 @@
 import CoreGraphics
 
 /// What gives way, and in which order, when a two-panel widget is short of room (a small iPhone,
-/// Larger text, long names). The views offer these to `ViewThatFits` first to last and SwiftUI
-/// takes the first that fits the widget's height, so nothing overflows its box.
+/// Larger text, long names). Tile grids (Favourites, Quick actions) take only their row counts from
+/// here: `panelTilePlan` measures the rest (F-108). Row lists still offer `PanelRowFit` choices.
 
-/// A tile grid (Lights, Quick actions, Favourites).
+/// A tile grid's rows (Quick actions, Favourites): `PanelSize.tileGrids` reads the row counts; the
+/// stacked/compact choice (`roomy`) is now made per tile by `panelTilePlan`.
 public struct PanelTileFit: Sendable, Equatable, Hashable {
     /// Grid rows shown; each holds `PanelLimits.tileColumns` tiles.
     public let rows: Int

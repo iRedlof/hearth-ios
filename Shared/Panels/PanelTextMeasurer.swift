@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreText
 import HearthKit
 
 /// Widths of a card's text as drawn: Roboto Flex for a `HearthFont` token at the card's text
@@ -22,15 +23,18 @@ struct PanelTextMeasurer {
     /// step every name of a page takes together.
     static func tileNameToken(_ step: PanelTileNameStep) -> HearthFont { step == .full ? .footnote : .caption }
 
-    /// The tile plan's measure (`panelTilePlan`): the widths and line heights the tile draws with.
+    /// The tile plan's measure (`panelTilePlan`): the actual strings, as CoreText lays them out in
+    /// the fonts the tile draws with (Dynamic Type included), so an emoji or CJK line measures as
+    /// tall as it draws (`PanelCoreText`).
     var tileMeasure: PanelTileMeasure {
         let measurer = self
         return PanelTileMeasure(
-            name: { measurer.width($0, token: Self.tileNameToken($1), weight: .bold) },
-            nameLineHeight: { measurer.lineHeight(token: Self.tileNameToken($0), weight: .bold) },
-            reading: { measurer.reading($0, scale: $1) },
-            readingLineHeight: { measurer.lineHeight(token: .caption, weight: .regular, scale: $0) },
-            moreLineHeight: lineHeight(token: .caption, weight: .regular))
+            name: { PanelCoreText.width($0, font: measurer.ctFont(Self.tileNameToken($1), weight: .bold, scale: 1))
+                + Self.slack },
+            nameHeight: { PanelCoreText.height($0, font: measurer.ctFont(Self.tileNameToken($1), weight: .bold, scale: 1)) },
+            reading: { PanelCoreText.width($0, font: measurer.ctFont(.caption, weight: .regular, scale: $1)) + Self.slack },
+            readingHeight: { PanelCoreText.height([$0], font: measurer.ctFont(.caption, weight: .regular, scale: $1)) },
+            moreLineHeight: PanelCoreText.height(["+9 more"], font: ctFont(.caption, weight: .regular, scale: 1)))
     }
 
     /// One line of a tile's name as drawn (Roboto Flex's ascender + descender + leading).
@@ -66,6 +70,11 @@ struct PanelTextMeasurer {
         guard !text.isEmpty else { return 0 }
         let font = UIFont.systemFont(ofSize: size, weight: UIFont.Weight(weight))
         return (text as NSString).size(withAttributes: [.font: font, .kern: tracking]).width.rounded(.up) + Self.slack
+    }
+
+    /// The same font, as CoreText takes it (UIFont and CTFont are toll-free bridged).
+    func ctFont(_ token: HearthFont, weight: Font.Weight, scale: CGFloat) -> CTFont {
+        uiFont(token, weight: weight, scale: scale) as CTFont
     }
 
     private func uiFont(_ token: HearthFont, weight: Font.Weight, scale: CGFloat) -> UIFont {
