@@ -208,5 +208,58 @@ json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
 PY
 git add -A; git commit -qm "approval back, re-digested, no reconfirmation"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
 rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-break)" "a renamed-then-restored approval with a new digest is refused" "was broken in"
+# Quick check of 2779bf51: every break kind, and a reused reconfirmation, each against its mutant.
+# brk <label> <python that breaks scopes.json>: break, then restore with a new digest and no entry: refused.
+brk() {
+  x="$xs2"; reset
+  python3 -I -c "$2"
+  git add -A; git commit -qm "break: $1"
+  python3 -I - "$here" <<'PY'
+import json, sys; sys.path.insert(0, sys.argv[1]); import scope_pins, subprocess
+base = json.loads(subprocess.run(["git", "show", "HEAD~1:docs/tap-matrix/scopes.json"], capture_output=True, text=True).stdout)
+s = base["s"]; s["paths"].append("other.swift"); s["approval"]["definitionDigest"] = scope_pins.definition_digest(s)
+json.dump(base, open("docs/tap-matrix/scopes.json", "w"))
+PY
+  git add -A; git commit -qm "back: $1"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+  rec "releases/ios/$x.json" "$SC" "$AP"; BRK_SHA="$(commit_rec "brk-$RANDOM")"
+}
+brk "unparseable" 'open("docs/tap-matrix/scopes.json", "w").write("{ not json")'
+expect_why 1 "$BRK_SHA" "an unparseable scopes.json, then a new digest, is refused (a break, not a reset)" "was broken in"
+brk "approval gone" 'import json; d = json.load(open("docs/tap-matrix/scopes.json")); del d["s"]["approval"]; json.dump(d, open("docs/tap-matrix/scopes.json", "w"))'
+expect_why 1 "$BRK_SHA" "a deleted approval, then a new digest, is refused" "was broken in"
+brk "undigested" 'import json; d = json.load(open("docs/tap-matrix/scopes.json")); del d["s"]["approval"]["definitionDigest"]; json.dump(d, open("docs/tap-matrix/scopes.json", "w"))'
+expect_why 1 "$BRK_SHA" "an undigested approval, then a new digest, is refused" "was broken in"
+# Mutant: a break treated as a reset must be caught by the case above.
+mkdir -p "$o/mutb"; cp "$here/check_record.py" "$o/mutb/"
+python3 -I - "$here/scope_pins.py" "$o/mutb/scope_pins.py" <<'PY'
+import sys; s = open(sys.argv[1]).read(); old = "            if prev_digest:\n                broken = broken or commit\n            continue"
+assert old in s; open(sys.argv[2], "w").write(s.replace(old, "            prev_digest, prev_entries, broken = None, [], None\n            continue"))
+PY
+# (the real gate refuses BRK_SHA; the mutant must ACCEPT it, which is how the test above catches it)
+if python3 -I "$o/mutb/check_record.py" "$BRK_SHA" --repo "$t" > /dev/null 2>&1; then echo "ok   mutant caught: a break treated as a reset (it would pass the record)"
+else echo "FAIL mutant (a break is a reset) changes nothing: the test can't tell"; exit 1; fi
+# A reconfirmation reused: X->Y (entry), Y->X (entry), X->Y again with no NEW entry: refused.
+x="$xs2"; reset
+for step in a b c; do
+python3 -I - "$here" "$step" <<'PY'
+import json, sys; sys.path.insert(0, sys.argv[1]); import scope_pins
+d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]; a = s["approval"]; old = a["definitionDigest"]
+if "other.swift" in s["paths"]: s["paths"].remove("other.swift")
+else: s["paths"].append("other.swift")
+new = scope_pins.definition_digest(s); a["definitionDigest"] = new
+if sys.argv[2] != "c":   # the third flip reuses the first flip's entry and adds none
+    a.setdefault("reconfirmations", []).append({"old": old, "new": new, "by": "glimpse-82", "date": "2026-12-21", "reason": sys.argv[2]})
+json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm "flip $step"
+done
+x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; REUSE="$(commit_rec sc-reuse-entry)"
+expect_why 1 "$REUSE" "a re-digest that reuses an earlier reconfirmation (none added in its commit) is refused" "with no reconfirmation added"
+mkdir -p "$o/mutr"; cp "$here/check_record.py" "$o/mutr/"
+sed 's/ and e not in prev_entries for e in entries)/ for e in entries)/' "$here/scope_pins.py" > "$o/mutr/scope_pins.py"
+[ "$(grep -c 'e not in prev_entries' "$o/mutr/scope_pins.py")" = 0 ] || { echo "FAIL the mutant wasn't made"; exit 1; }
+if python3 -I "$o/mutr/check_record.py" "$REUSE" --repo "$t" > /dev/null 2>&1; then echo "ok   mutant caught: dropping 'e not in prev_entries' (it would pass the record)"
+else echo "FAIL mutant (reused reconfirmation) changes nothing: the test can't tell"; exit 1; fi
 x="$xs2"
 echo "check_record: all gate tests passed"

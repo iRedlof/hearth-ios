@@ -891,6 +891,14 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertFalse(TapMatrix.appNoSendPass(joinOnly), "an in-app change that fired a join passed as sending nothing")
         XCTAssertFalse(TapMatrix.appNoSendPass(only), "an in-app change that fired a re-check passed as sending nothing")
         XCTAssertTrue(TapMatrix.appNoSendPass(readOnly), "a read failed sending nothing")
+        // Quick check of 2779bf51: a service call or an open alone breaks every verdict that needs quiet.
+        let service: [String: Any] = ["method": "POST", "path": "/api/services/light/turn_on"]
+        let opened: [String: Any] = ["kind": "event", "event": ["kind": "open", "url": "chargepoint://", "via": "openFirst"]]
+        let serviceOnly = TapMatrix.StubLog(entries: [snapshot, service]), openOnly = TapMatrix.StubLog(entries: [snapshot, opened])
+        XCTAssertFalse(TapMatrix.isQuiet(front: "springboard", serviceOnly), "a service call counted as quiet")
+        XCTAssertFalse(TapMatrix.isQuiet(front: "springboard", openOnly), "an open counted as quiet")
+        XCTAssertFalse(TapMatrix.appReadsPass(serviceOnly), "an in-app read that called a service passed")
+        XCTAssertFalse(TapMatrix.appNoSendPass(serviceOnly), "an in-app change that called a service passed as sending nothing")
         // Round-4: text is there if it exists, covered or below the fold (never only when hittable).
         XCTAssertTrue(TapMatrix.hasText([(exists: true, hittable: false)]), "a covered or below-the-fold text counted as absent")
         XCTAssertFalse(TapMatrix.hasText([]), "no match counted as text")

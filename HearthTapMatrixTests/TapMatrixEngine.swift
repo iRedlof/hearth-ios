@@ -408,7 +408,11 @@ final class TapMatrix {
                    detail: items.isEmpty ? "labels(in:) read nothing on the card" : "the card doesn't draw \(missing) (read \(items.count) labels)")
             return
         }
-        record(gid: gid, row: "DISCOVERY", target: "labels", pass: true, detail: "\(items.count) labels")
+        if let fault = lastReadFault {
+            record(gid: gid, row: "*", target: "discovery", pass: false, detail: "card read (\(lastReadPath)): \(fault)")
+            return
+        }
+        record(gid: gid, row: "DISCOVERY", target: "labels", pass: true, detail: "\(items.count) labels via \(lastReadPath)")
         let railEdge = f.minX + f.width * 0.36
         var done = Set<String>()
         let buttonFrames = items.filter(\.isButton).map(\.frame)
@@ -550,6 +554,8 @@ final class TapMatrix {
         let sent = log.commands.map { $0.0 } + log.services
         var pass: Bool
         switch outcome {
+        case _ where expect["coveredPoint"] as? Bool == true && outcome != "noop":
+            pass = false   // a covered point is only ever judged as a no-op (fail closed)
         case "noop":
             pass = Self.isQuiet(front: front, log) && !changed
             if expect["coveredPoint"] as? Bool == true {
@@ -625,7 +631,7 @@ final class TapMatrix {
         // NOT in front: the card's own marker text must still be on screen and hittable.
         let onHome = ["noop", "reads", "step", "closes", "early", "sends", "refused", "inPlace", "busy", "drawn"].contains(outcome) ? cardShowing() : true
         if !onHome { pass = false }
-        let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome)"
+        let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome) read=\(lastReadPath)"
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome)
         if !pass {
             Render.shot("tapmatrix__\(gid)__\(row)__\(Self.slug(target))", group: "tap-matrix", reached: "\(gid) \(target)",
@@ -1376,45 +1382,36 @@ final class TapMatrix {
     /// redraw can't stop the test). Elsewhere (the island): SpringBoard's snapshot.
     func labels(in frame: CGRect) -> [Item] {
         guard frame.width > 0 else { return [] }
+        lastReadFault = nil
         if let scope, scope.exists, abs(scope.frame.minX - frame.minX) < 3, abs(scope.frame.minY - frame.minY) < 3 {
-            // One snapshot of the widget first (debug run 3: an element that existed was gone by the
-            // time its label was read, as the widget redrew, and that read failed the whole method;
-            // a snapshot throws instead, and is one consistent picture).
-            if let snap = try? scope.snapshot() {
-                var out: [Item] = []
-                func walk(_ n: XCUIElementSnapshot) {
-                    if !n.label.isEmpty, n.elementType == .button || n.elementType == .staticText {
-                        out.append(Item(label: n.label, isButton: n.elementType == .button, frame: n.frame))
-                    }
-                    n.children.forEach(walk)
-                }
-                walk(snap)
-                // A widget's snapshot can give its content in the widget's own coordinates (debug run 4:
-                // taps landed on the Dynamic Island). Anchor it: one live element's screen frame against
-                // the same element in the snapshot gives the offset for all.
-                if out.count >= 2, let anchor = out.first(where: { !$0.isButton }) ?? out.first {
-                    let live = (anchor.isButton ? scope.buttons : scope.staticTexts).matching(NSPredicate(format: "label == %@", anchor.label)).firstMatch
-                    if live.exists {
-                        let lf = live.frame
-                        let dx = lf.minX - anchor.frame.minX, dy = lf.minY - anchor.frame.minY
-                        let moved = out.map { Item(label: $0.label, isButton: $0.isButton, frame: $0.frame.offsetBy(dx: dx, dy: dy)) }
-                        // Every item must then lie in the widget, or the picture isn't trusted.
-                        if moved.allSatisfy({ frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }) { return moved }
-                    }
-                }
+            var snapshotCount = 0
+            if let trusted = snapshotLabels(scope, frame: frame, count: &snapshotCount) {
+                lastReadPath = "snapshot"
+                return trusted
             }
+            lastReadPath = "fallback"
+            // Per-element queries. Each element is confirmed by its own snapshot (which throws, never
+            // fails the method) before its hittability is read; one that vanishes mid-read, or more
+            // than the cap, or fewer than the snapshot saw, is a recorded fault (quick check of 2779bf51).
             var out: [Item] = []
             for (query, isButton) in [(scope.buttons, true), (scope.staticTexts, false)] {
-                for i in 0..<min(query.count, 60) {
+                let n = query.count
+                if n > Self.readCap { lastReadFault = "more than \(Self.readCap) \(isButton ? "buttons" : "texts") on the card" }
+                for i in 0..<min(n, Self.readCap) {
                     let el = query.element(boundBy: i)
-                    guard el.exists else { continue }
-                    let label = el.label
-                    guard !label.isEmpty else { continue }
-                    out.append(Item(label: label, isButton: isButton, frame: el.frame, hittable: el.isHittable))
+                    guard let snap = try? el.snapshot() else {
+                        lastReadFault = "an element vanished mid-read (\(isButton ? "button" : "text") \(i))"; continue
+                    }
+                    guard !snap.label.isEmpty else { continue }
+                    out.append(Item(label: snap.label, isButton: isButton, frame: snap.frame, hittable: el.isHittable))
                 }
+            }
+            if snapshotCount > 0, out.count < snapshotCount, lastReadFault == nil {
+                lastReadFault = "the fallback read \(out.count) elements where the snapshot saw \(snapshotCount)"
             }
             return out
         }
+        lastReadPath = "springboard-snapshot"
         return nodes().compactMap { n in
             guard !n.label.isEmpty, n.widget == nil,
                   frame.insetBy(dx: -2, dy: -2).contains(CGPoint(x: n.frame.midX, y: n.frame.midY)) else { return nil }
@@ -1427,6 +1424,48 @@ final class TapMatrix {
             }
         }
     }
+
+    /// The widget's one snapshot, moved to screen points and trusted only item by item: each must match
+    /// a live element (same label, frame within 2 pt), whose hittability it then takes (quick check of
+    /// 2779bf51: a snapshot alone can't tell a covered control). Any unmatched item: not trusted (nil).
+    private func snapshotLabels(_ scope: XCUIElement, frame: CGRect, count: inout Int) -> [Item]? {
+        guard let snap = try? scope.snapshot() else { return nil }
+        var raw: [Item] = []
+        func walk(_ n: XCUIElementSnapshot) {
+            if !n.label.isEmpty, n.elementType == .button || n.elementType == .staticText {
+                raw.append(Item(label: n.label, isButton: n.elementType == .button, frame: n.frame))
+            }
+            n.children.forEach(walk)
+        }
+        walk(snap)
+        count = raw.count
+        // Its frames may be in the widget's own coordinates (debug run 4): the offset from one live element.
+        guard raw.count >= 2, let anchor = raw.first(where: { !$0.isButton }) ?? raw.first,
+              let live = try? (anchor.isButton ? scope.buttons : scope.staticTexts)
+                .matching(NSPredicate(format: "label == %@", anchor.label)).firstMatch.snapshot() else { return nil }
+        let dx = live.frame.minX - anchor.frame.minX, dy = live.frame.minY - anchor.frame.minY
+        var out: [Item] = []
+        for item in raw {
+            let f = item.frame.offsetBy(dx: dx, dy: dy)
+            guard frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: f.midX, y: f.midY)) else { return nil }
+            let q = (item.isButton ? scope.buttons : scope.staticTexts).matching(NSPredicate(format: "label == %@", item.label))
+            var hittable: Bool?
+            for i in 0..<min(q.count, 6) {
+                let el = q.element(boundBy: i)
+                guard let s = try? el.snapshot() else { continue }
+                if abs(s.frame.midX - f.midX) <= 2, abs(s.frame.midY - f.midY) <= 2 { hittable = el.isHittable; break }
+            }
+            guard let hit = hittable else { return nil }   // no live match: the picture isn't trusted
+            out.append(Item(label: item.label, isButton: item.isButton, frame: f, hittable: hit))
+        }
+        return out
+    }
+
+    /// How the last card read was made ("snapshot", "fallback", "springboard-snapshot"), for the record.
+    var lastReadPath = ""
+    /// What went wrong in the last card read (an element vanished, the cap was hit, too few read).
+    var lastReadFault: String?
+    static let readCap = 60
 
     /// Whether the live element with this label and frame takes a tap at its point.
     private func liveHittable(_ n: Node, type: XCUIElement.ElementType) -> Bool {
