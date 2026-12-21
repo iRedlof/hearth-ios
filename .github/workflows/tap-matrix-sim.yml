@@ -1,0 +1,353 @@
+name: Tap-matrix Simulator run (hosted, sharded)
+
+# The tap matrix's Simulator half (docs/tap-matrix/plan.md §4) on GitHub-hosted macOS runners,
+# split across parallel shards, so it no longer needs the shared Mac (run.sh stays as the fallback).
+#
+#   plan      (Linux)  the guard, then ci_plan.py: which methods run (as run.sh picks them), in N shards.
+#   build     (macOS)  ONE build-for-testing of the commit, bound to it (tapmatrix-built-from.json) and
+#                      hashed (build_identity.py); the products go to the shards as a tar.
+#   shard k/N (macOS)  ci_shard.sh: the products checked against the build's hashes, then a private
+#                      `tapmatrix-*` Simulator, the loopback stub (never production) and this shard's
+#                      methods (each self-test runs once, in one shard), through run.sh's sim_session.sh.
+#   assemble  (Linux)  ci_assemble.py merges the shards (every shard's job conclusion, from the API;
+#                      a failed or missing shard fails the record) and record.py writes the record over
+#                      the union (every case exactly once, DISCOVERY, the scope's rules), naming this
+#                      run, its attempt and every shard. The record is then attested (actions/attest):
+#                      check_record.py accepts a hosted record only with that attestation, for its
+#                      commit, run and attempt, and only if GitHub says every shard job passed.
+#
+# Every job checks out exactly the dispatched commit (github.sha) and refuses a tree that isn't it.
+# A recorded run is a clean run: `only` refuses. A scope needs its owner approval in scopes.json.
+# To deliver a passing record: scripts/tap-matrix/fetch_ci_record.sh <run id> (it verifies the
+# attestation) and land releases/ios/<sha>.json through a record-only PR, as for a Mac record.
+#
+# Shards: the account runs at most 5 macOS jobs at once, shared with every PR's iOS checks. The default
+# is 4 shards and at most 4 run at a time (max-parallel), so one slot always stays free for PR CI, and
+# one gate run at a time (the concurrency group below), so two gate runs never take 8 slots.
+
+on:
+  workflow_dispatch:
+    inputs:
+      record:
+        description: "A gating run (clean: no `only`); the assemble job fails unless the record passes"
+        type: boolean
+        default: false
+      scope:
+        description: "A scope in docs/tap-matrix/scopes.json (empty: the full matrix)"
+        type: string
+        default: ""
+      only:
+        description: "Debug only: comma-separated test methods (refused with record)"
+        type: string
+        default: ""
+      shards:
+        description: "Simulator shards (1-40; at most 4 run at once)"
+        type: number
+        default: 4
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tap-matrix-sim   # one gate run at a time, repository-wide (it holds 4 macOS slots); never cancelled
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
+  SHA: ${{ github.sha }}
+  ATTEMPT: ${{ github.run_attempt }}
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: The checkout is exactly the commit
+        run: |
+          [ "$(git rev-parse HEAD)" = "$SHA" ] && [ -z "$(git status --porcelain --untracked-files=all)" ] \
+            || { echo "::error::the checkout isn't exactly $SHA"; exit 1; }
+      - name: The guard (fails closed before any build)
+        run: |
+          mkdir -p "$RUNNER_TEMP/plan"
+          python3 -I scripts/tap-matrix/coverage.py --json "$RUNNER_TEMP/plan/coverage.json" | tail -3
+          python3 -I scripts/tap-matrix/cases.py --check
+          python3 -I scripts/tap-matrix/table.py --check
+      - name: The scope's pins and approval digest hold
+        if: inputs.scope != ''
+        run: python3 -I scripts/tap-matrix/scope_pins.py --check
+      - name: Plan the shards
+        id: plan
+        env:
+          RECORD: ${{ inputs.record }}
+          SCOPE: ${{ inputs.scope }}
+          ONLY: ${{ inputs.only }}
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          date -u +%Y-%m-%dT%H:%M:%SZ > "$RUNNER_TEMP/plan/started"
+          flags=(); [ "$RECORD" = true ] && flags+=(--record)
+          matrix="$(python3 -I scripts/tap-matrix/ci_plan.py --sha "$SHA" --shards "$SHARDS" --scope "$SCOPE" --only "$ONLY" \
+                    "${flags[@]}" --out "$RUNNER_TEMP/plan/plan.json")"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "count=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["shardCount"])' "$RUNNER_TEMP/plan/plan.json")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tapmatrix-plan-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/plan/
+          if-no-files-found: error
+
+  build:
+    name: build
+    needs: plan
+    runs-on: xcode-27
+    timeout-minutes: 40
+    outputs:
+      tar: ${{ steps.pack.outputs.tar }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: The checkout is exactly the commit
+        run: |
+          [ "$(git rev-parse HEAD)" = "$SHA" ] && [ -z "$(git status --porcelain --untracked-files=all)" ] \
+            || { echo "::error::the checkout isn't exactly $SHA"; exit 1; }
+      - name: Verify Xcode toolchain
+        run: |
+          test -d "$DEVELOPER_DIR" || { echo "::error::Xcode 27 missing at $DEVELOPER_DIR"; exit 1; }
+          xcodebuild -version
+      - name: Install XcodeGen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Build the app, its widgets and the tap-matrix tests (build-for-testing, Debug simulator)
+        run: |
+          xcodegen generate --quiet
+          dd="$RUNNER_TEMP/dd"; started=$(date +%s)
+          set -o pipefail
+          xcodebuild build-for-testing -project Hearth.xcodeproj -scheme HearthTapMatrix \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$dd" \
+            -skipMacroValidation -skipPackagePluginValidation > "$RUNNER_TEMP/build.log" 2>&1 \
+            || { grep -E "error:" "$RUNNER_TEMP/build.log" | head -40; tail -20 "$RUNNER_TEMP/build.log"; exit 1; }
+          grep -q "TEST BUILD SUCCEEDED" "$RUNNER_TEMP/build.log" || { tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
+          echo "Build took $(( $(date +%s) - started )) s"
+      - name: Bind the products to the commit (C1) and hash them
+        run: |
+          dd="$RUNNER_TEMP/dd"
+          [ "$(git rev-parse HEAD)" = "$SHA" ] && [ -z "$(git status --porcelain --untracked-files=all)" ] \
+            || { echo "::error::the tree changed during the build"; exit 1; }
+          printf '{"sha":"%s","tree":"%s"}\n' "$SHA" "$(git rev-parse "$SHA^{tree}")" > "$dd/tapmatrix-built-from.json"
+          mkdir -p "$RUNNER_TEMP/identity"
+          python3 -I scripts/tap-matrix/build_identity.py --dd "$dd" --out "$RUNNER_TEMP/identity/build.json"
+          python3 -I -c '
+          import json,sys; b=json.load(open(sys.argv[1]))
+          sys.exit(0 if all(isinstance(b.get(k),str) and len(b[k])==64 for k in ("app","widgets","testBundle")) else "a product is missing")' \
+            "$RUNNER_TEMP/identity/build.json"
+          xcodebuild -version | tr '\n' ' ' > "$RUNNER_TEMP/identity/xcode.txt"
+      - name: Pack the products
+        id: pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/products"
+          tar -C "$RUNNER_TEMP/dd" -cf "$RUNNER_TEMP/products/products.tar" Build/Products tapmatrix-built-from.json
+          ls -lh "$RUNNER_TEMP/products/products.tar"
+          echo "tar=$(shasum -a 256 "$RUNNER_TEMP/products/products.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tapmatrix-identity-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/identity/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tapmatrix-products-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/products/products.tar
+          compression-level: 1
+          retention-days: 3
+          if-no-files-found: error
+
+  shard:
+    name: shard ${{ matrix.shard }}/${{ needs.plan.outputs.count }}
+    needs: [plan, build]
+    runs-on: xcode-27
+    # Hosted, a method takes ~9 min (reboot, xcodebuild, test; on the Mac 20 s to 12 min): a 4-shard full run
+    # is ~4 h a shard (docs/tap-matrix/shard-weights.json). GitHub stops a hosted job at 6 h.
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 4   # of the account's 5 macOS slots: one stays free for PR CI
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: The checkout is exactly the commit
+        run: |
+          [ "$(git rev-parse HEAD)" = "$SHA" ] && [ -z "$(git status --porcelain --untracked-files=all)" ] \
+            || { echo "::error::the checkout isn't exactly $SHA"; exit 1; }
+      - name: Verify Xcode toolchain
+        run: |
+          test -d "$DEVELOPER_DIR" || { echo "::error::Xcode 27 missing at $DEVELOPER_DIR"; exit 1; }
+          xcodebuild -version
+          xcrun simctl list runtimes | grep -i ios
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tapmatrix-plan-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/plan
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tapmatrix-identity-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/identity
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tapmatrix-products-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/products
+          digest-mismatch: error
+      - name: Unpack the build job's products (its tar, by digest)
+        env:
+          TAR: ${{ needs.build.outputs.tar }}
+        run: |
+          [ "$(shasum -a 256 "$RUNNER_TEMP/products/products.tar" | cut -d' ' -f1)" = "$TAR" ] \
+            || { echo "::error::the products aren't the build job's tar"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/dd"; tar -C "$RUNNER_TEMP/dd" -xf "$RUNNER_TEMP/products/products.tar"
+          rm -f "$RUNNER_TEMP/products/products.tar"
+      - name: The Simulator run (this shard)
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          bash scripts/tap-matrix/ci_shard.sh "$RUNNER_TEMP/plan/plan.json" "$SHARD" "$RUNNER_TEMP/dd" \
+            "$RUNNER_TEMP/identity/build.json" "$RUNNER_TEMP/shard"
+      - name: Per-method times
+        if: always()
+        run: cat "$RUNNER_TEMP/shard/timings.jsonl" 2>/dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: tapmatrix-shard-${{ matrix.shard }}-a${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/shard/shard.json
+            ${{ runner.temp }}/shard/results.jsonl
+            ${{ runner.temp }}/shard/methods.jsonl
+            ${{ runner.temp }}/shard/timings.jsonl
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: tapmatrix-evidence-${{ matrix.shard }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/shard/evidence/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  assemble:
+    name: assemble
+    needs: [plan, build, shard]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read          # every shard job's conclusion, from the API
+      id-token: write        # the attestation's Sigstore certificate
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: The checkout is exactly the commit
+        run: |
+          [ "$(git rev-parse HEAD)" = "$SHA" ] && [ -z "$(git status --porcelain --untracked-files=all)" ] \
+            || { echo "::error::the checkout isn't exactly $SHA"; exit 1; }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tapmatrix-plan-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/plan
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true   # a failed build is a fault below, not a missing step
+        with:
+          name: tapmatrix-identity-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/identity
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true   # a missing shard is a fault below
+        with:
+          pattern: tapmatrix-shard-*-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/artifacts
+      - name: The run's jobs, from the API
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        run: |
+          gh api --paginate "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" --jq '.jobs[]' \
+            | python3 -I -c 'import json,sys; json.dump([json.loads(l) for l in sys.stdin if l.strip()], open(sys.argv[1],"w"))' "$RUNNER_TEMP/jobs.json"
+      - name: Merge the shards and write the record
+        id: record
+        env:
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+          RECORD: ${{ inputs.record }}
+        run: |
+          a="$RUNNER_TEMP/artifacts"; mkdir -p "$a" "$RUNNER_TEMP/shards" "$RUNNER_TEMP/out" "$RUNNER_TEMP/record"
+          for d in "$a"/tapmatrix-shard-*-a"$ATTEMPT"; do
+            [ -d "$d" ] || continue
+            k="${d##*/tapmatrix-shard-}"; k="${k%-a"$ATTEMPT"}"; mv "$d" "$RUNNER_TEMP/shards/shard-$k"
+          done
+          mkdir -p "$RUNNER_TEMP/identity"; [ -f "$RUNNER_TEMP/identity/build.json" ] || echo '{}' > "$RUNNER_TEMP/identity/build.json"
+          tree="$(git rev-parse "$SHA^{tree}")"
+          python3 -I scripts/tap-matrix/ci_assemble.py --plan "$RUNNER_TEMP/plan/plan.json" --build "$RUNNER_TEMP/identity/build.json" \
+            --shards "$RUNNER_TEMP/shards" --jobs "$RUNNER_TEMP/jobs.json" --run-id "$RUN" --run-attempt "$ATTEMPT" \
+            --repository "$REPO" --tree "$tree" --out "$RUNNER_TEMP/out"
+          o="$RUNNER_TEMP/out"; meta() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$o/meta.json" "$1"; }
+          scope="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["scope"])' "$RUNNER_TEMP/plan/plan.json")"
+          out="$RUNNER_TEMP/record/$SHA.json"
+          python3 -I scripts/tap-matrix/record.py --sha "$SHA" --results "$o/results.jsonl" --coverage "$RUNNER_TEMP/plan/coverage.json" \
+            --out "$out" --xcode "$(meta xcode)" --runtime "$(meta runtime)" --device "$(meta device)" \
+            --evidence "https://github.com/$REPO/actions/runs/$RUN/attempts/$ATTEMPT" --started "$(cat "$RUNNER_TEMP/plan/started")" \
+            --configs "Debug-simulator" --build "$RUNNER_TEMP/identity/build.json" --mode "$o/mode.json" --scope "$scope" \
+            --methods "$o/methods.jsonl" --expected-methods "$o/expected-methods.txt" \
+            --ci "$o/ci.json" --runner "github-actions:.github/workflows/tap-matrix-sim.yml"
+          cp "$o/ci.json" "$RUNNER_TEMP/record/ci.json"
+          echo "result=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["result"])' "$out")" >> "$GITHUB_OUTPUT"
+          echo "path=$out" >> "$GITHUB_OUTPUT"
+      - name: Attest the record (its provenance is this workflow, commit and run)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.record.outputs.path }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tapmatrix-record-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/record/
+          if-no-files-found: error
+      - name: Summary
+        env:
+          RECORD: ${{ inputs.record }}
+          RESULT: ${{ steps.record.outputs.result }}
+          RECORD_PATH: ${{ steps.record.outputs.path }}
+        run: |
+          python3 -I - "$RECORD_PATH" "$RUNNER_TEMP/jobs.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import datetime, json, sys
+          r = json.load(open(sys.argv[1])); jobs = json.load(open(sys.argv[2]))
+          t = lambda s: datetime.datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
+          print(f"### Tap-matrix record: {r['result']}\n")
+          print(f"- rows {r['counts']} · cases {r['cases']} · harness faults {len(r['harnessFaults'])} · mode {r['mode']}")
+          for f in r["harnessFaults"][:20]:
+              print(f"  - fault {f['group']} / {f['target']}: {f['detail']}")
+          # Queue wait (created -> a runner took it) apart from run time (started -> completed).
+          m = lambda a, b: round((b - a).total_seconds() / 60, 1) if a and b else "-"
+          print("\n| job | conclusion | queued min | ran min |\n|---|---|---|---|")
+          for j in sorted(jobs, key=lambda j: j.get("started_at") or ""):
+              c, a, b = t(j.get("created_at")), t(j.get("started_at")), t(j.get("completed_at"))
+              print(f"| {j['name']} | {j.get('conclusion')} | {m(c, a)} | {m(a, b)} |")
+          PY
+          echo "Record: $RESULT"
+          if [ "$RECORD" = true ] && [ "$RESULT" != passed ]; then echo "::error::the gating run's record is $RESULT"; exit 1; fi

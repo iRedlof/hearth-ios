@@ -21,6 +21,10 @@ on:
 
 permissions:
   contents: read
+  # The tap-matrix gate: a hosted run's record (tap-matrix-sim.yml) is checked against GitHub (its
+  # attestation, its run and every shard job), never taken on its word.
+  actions: read
+  attestations: read
 
 concurrency:
   group: ios-release
@@ -53,6 +57,8 @@ jobs:
       # Owner HARD RULE (2026-12-20, QA-89): no TestFlight build without a passing tap-matrix record
       # for this exact commit (docs/tap-matrix/plan.md §5). First, so nothing is built without one.
       - name: Tap-matrix pass record for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 -I scripts/tap-matrix/check_record.py "$GITHUB_SHA"
 
       - name: Verify Xcode toolchain
@@ -81,6 +87,8 @@ jobs:
     runs-on: xcode-27
     permissions:
       contents: read
+      actions: read        # the tap-matrix gate before upload (a hosted run's record)
+      attestations: read
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
     steps:
@@ -261,6 +269,8 @@ jobs:
 
       # The same gate again, right before anything leaves the runner (belt and braces).
       - name: Tap-matrix pass record (before upload)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 -I scripts/tap-matrix/check_record.py "$GITHUB_SHA"
 
       - name: Upload to TestFlight
