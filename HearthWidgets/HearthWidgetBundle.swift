@@ -676,12 +676,28 @@ struct CpProvider: TimelineProvider {
         #if DEBUG
         if let seeded = CpWidgetStageSeam.timeline(now: askedAt) { completion(seeded); return }   // QA-73's harness
         #endif
+        // F-103: WidgetKit reloads after a blank tap's intent too; that reload reads nothing.
+        let afterBlankTap = CpWidgetBlankTapStore.spend(now: askedAt)
         Task {
             let confirm = await CpProvider.confirmTimeline()
             if let drawn = confirm.drawn {
                 completion(drawn.timeline)
                 CpPhoneLog.drawn(askedAt: askedAt, state: CpPhoneDiagnosticWords.stateKind(nil, confirm: true),
                                  nextReload: drawn.reload, closing: confirm.closing)
+                return
+            }
+            if afterBlankTap, let kept = CpCardSource.keptEntry(now: .now) {
+                // The kept card again, with no ChargePoint or brain read. The next reload comes soon
+                // (`CpWidgetBlankTap.nextRead`): a brain push WidgetKit folded into this reload is
+                // read then, never lost to the stray tap (#284 review).
+                let reload = min(CpProvider.nextReload(), CpWidgetBlankTap.nextRead(after: .now))
+                let entries = [CpEntry(date: .now, snap: kept.snap,
+                                       running: CpProvider.runningCommand(at: .now), stage: kept.stage)]
+                    + CpProvider.laterEntries()
+                completion(Timeline(entries: entries, policy: .after(reload)))
+                cpTimelineLog.notice("timeline: after a blank tap, the kept card")
+                CpPhoneLog.drawn(askedAt: askedAt, state: CpPhoneDiagnosticWords.stateKind(kept.stage?.state, unread: false),
+                                 nextReload: reload, closing: confirm.closing)
                 return
             }
             let (snap, unread, stage) = await CpProvider.fetchReporting()   // one read, never while it draws
@@ -876,19 +892,24 @@ struct ChargePointWidget: Widget {
     var body: some WidgetConfiguration {
         let configuration = StaticConfiguration(kind: HearthAppGroup.chargePointWidgetKind, provider: CpProvider()) { entry in
             CardStyledContent(beacon: .chargePoint) {
-                ParityWidgetContent(prefix: "chargepoint") {
-                    if entry.isPlaceholder { BeaconPlaceholderSkeleton(tone: entry.snap.tone) }
-                    // QA-73 PR 5: the one card for every run state (an open step asking in its key
-                    // row), from the stage the entry carries; the Beacon card for the rest.
-                    else {
-                        CpWidgetEntryBody(snap: entry.snap, stage: entry.stage, confirm: entry.confirm,
-                                          confirmPhase: entry.confirmPhase,
-                                          running: entry.running, date: entry.date)
+                // F-103: a tap never opens Hearth. The keys and ↻ act in place; a tap anywhere else
+                // lands on the catcher under the card and does nothing (iOS would open the app on
+                // any tap outside a control, so there is no widgetURL either). Opening an app is a
+                // key's own, by its words: Open app, a sign-in or setup step.
+                ZStack {
+                    CpWidgetTapCatcher()
+                    ParityWidgetContent(prefix: "chargepoint") {
+                        if entry.isPlaceholder { BeaconPlaceholderSkeleton(tone: entry.snap.tone) }
+                        // QA-73 PR 5: the one card for every run state (an open step asking in its
+                        // key row), from the stage the entry carries; the Beacon card for the rest.
+                        else {
+                            CpWidgetEntryBody(snap: entry.snap, stage: entry.stage, confirm: entry.confirm,
+                                              confirmPhase: entry.confirmPhase,
+                                              running: entry.running, date: entry.date)
+                        }
                     }
                 }
             }
-            // The site, the account and the rail open the ChargePoint details sheet (Android).
-            .widgetURL(cpDetailsLink)
         }
         .configurationDisplayName("ChargePoint")
         .description("Your ChargePoint site, waitlist, and charging at a glance.")

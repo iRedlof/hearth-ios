@@ -201,8 +201,9 @@ enum CpLiveActivityController {
         // A close only closes its own step: a newer step, or one a push already closed, is left.
         if record == nil, shown.pendingStep?.token != token { return }
         let step = record.map { CpLiveStep(kind: $0.kind.rawValue, token: $0.token) }
-        let next = cpLiveStepContent(shown: shown, stored: storedContent(accountName: live.attributes.accountName),
-                                     step: step, origin: record?.origin, until: record?.expiresAt)
+        // The card's key rule decides whether the step's key is drawn (QA-109: Rejoin, Stop, I'm done).
+        let next = cpLiveCardStepContent(shown: shown, stored: storedContent(accountName: live.attributes.accountName),
+                                         step: step, origin: record?.origin, until: record?.expiresAt, now: Date())
         if record != nil, next.pendingStep == nil {
             log.notice("Live Activity step not drawn: the card changed under it")
             CpPendingConfirmStore.clear(.liveActivity)

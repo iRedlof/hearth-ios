@@ -72,7 +72,7 @@ struct CpWidgetEntrySourceTests {
     func configurationDrawsTheBody() throws {
         let source = try Self.bundle()
         let start = try #require(source.range(of: "struct ChargePointWidget: Widget {"))
-        let end = try #require(source[start.upperBound...].range(of: ".widgetURL(cpDetailsLink)"))
+        let end = try #require(source[start.upperBound...].range(of: ".configurationDisplayName("))
         let content = source[start.upperBound..<end.lowerBound]
         #expect(content.contains("CpWidgetEntryBody("))
         #expect(!content.contains("CpBeaconView("), "the Beacon card is the body's to pick (idle, sign-in, setup)")

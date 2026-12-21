@@ -183,7 +183,9 @@ struct CpLiveExpandedLeading: View {
             }
             Group {
                 if content.islandRunsClock(now: drawnFor ?? Date()), let deadline = content.deadline {
-                    CpLiveClock(deadline: deadline, drawnFor: drawnFor)
+                    // The system's timer in the expanded island takes a tap past the catcher under it
+                    // and opens the app (QA-109, proved on the Simulator): the catcher over it too.
+                    CpLiveClock(deadline: deadline, drawnFor: drawnFor).overlay { CpLiveTapCatcher() }
                 } else if cpCardPastMoveBy(content, now: drawnFor ?? Date()) {
                     Text("Now")
                 } else if let hero = cpLiveHero(content) {
@@ -237,7 +239,9 @@ struct CpLiveExpandedBottom: View {
     var body: some View {
         VStack(spacing: CpLiveIsland.bottomSpacing) {
             if content.islandRunsClock(now: drawnFor ?? Date()), let deadline = content.deadline {
-                CpLiveTimeBar(deadline: deadline, drawnFor: drawnFor)
+                // The system's timer bar takes a tap past the catcher under it, as the clock does
+                // (#288 review): the catcher over it too.
+                CpLiveTimeBar(deadline: deadline, drawnFor: drawnFor).overlay { CpLiveTapCatcher() }
             }
             // The step's "Tap again" caption takes this line's place (QA-61, QA-63).
             if cpLiveIslandShowsLead(content) {

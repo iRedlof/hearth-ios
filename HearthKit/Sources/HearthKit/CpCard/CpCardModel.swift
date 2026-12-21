@@ -167,8 +167,10 @@ public enum CpCardKeyAction: Equatable, Sendable {
     case widgetAnswer(token: String, answer: CpConfirmAnswer, brain: Bool)
     case widgetCancel(token: String)
     case openApp
-    /// Hearth's ChargePoint page (`cpDetailsLink`): a Live Activity key with no step of its own yet.
-    case openHearth
+    /// The Live Activity's direct command (Keep charging, F-105 Q6): sent at once, in place.
+    case liveCommand(String, origin: String)
+    /// The Hearth Brain page, where the brain's sign-in lives (the lapsed sign-in's key, F-105 Q9).
+    case brainPage
     /// Check ChargePoint now (the Live Activity's check; the widget's is `.widgetRoute(.checkAgain, …)`).
     case check
     case inert
@@ -342,6 +344,7 @@ func cpCardStepCaption(_ kind: CpConfirmKind, autoOn: Bool) -> String {
     case .leave: "Tap Leave again to give up your place"
     case .unsnooze: "Tap Rejoin again to go back in line"
     case .stop: "Tap Stop again to end charging"
+    case .done: "Tap I'm done again to end charging"
     default: "Tap again to confirm"
     }
 }

@@ -132,21 +132,24 @@ private func widgetRoute(_ command: String, snap: CpSnapshot, origin: String, br
     command == cpCardSignInCommand ? (brainMode ? .brainPage : .signIn) : cpKeyRoute(command, in: snap, origin: origin)
 }
 
-/// A Live Activity key: Accept, Snooze and Leave ask in the row (`liveAsk`); Open app opens
-/// ChargePoint; Check again checks now; Sign in, Rejoin, Stop, Keep charging and I'm done open
-/// Hearth's ChargePoint page until their Live Activity steps exist (F-85). With no origin (dropped
-/// past the payload's budget) every key but Open app and Check again is inert.
+/// A Live Activity key, never one that opens Hearth (QA-109, F-103): Accept, Snooze, Leave, Rejoin,
+/// Stop and I'm done ask in the row (`liveAsk`, F-85); Keep charging is sent at once (F-105 Q6);
+/// Open app opens ChargePoint; Check again checks now; Sign in opens the Hearth Brain page (Q9).
+/// With no origin (dropped past the payload's budget) every other key is inert (Q11).
 private func liveAction(_ command: String, content: CpLiveContent) -> CpCardKeyAction {
     if command == "open" { return .openApp }
     if command == cpCheckAgainCommand { return .check }
+    if command == cpCardSignInCommand { return .brainPage }
     guard !content.origin.isEmpty else { return .inert }
-    switch command {
-    case "accept": return .liveAsk(.accept, origin: content.origin)
-    case "snooze": return .liveAsk(.snooze, origin: content.origin)
-    case "leave": return .liveAsk(.leave, origin: content.origin)
-    default: return .openHearth
-    }
+    if command == "still" { return .liveCommand(command, origin: content.origin) }
+    guard let kind = cpLiveAskedKinds[command] else { return .inert }
+    return .liveAsk(kind, origin: content.origin)
 }
+
+/// The Live Activity keys that ask in its row, by command.
+private let cpLiveAskedKinds: [String: CpConfirmKind] = [
+    "accept": .accept, "snooze": .snooze, "leave": .leave, "unsnooze": .unsnooze, "stop": .stop, "done": .done,
+]
 
 /// The island's keys (F-101): the card's own, words and routes alike, from the one key rule
 /// (`cpCardCommands`, `liveAction`), never the content's `keys`; a running command's word instead.
