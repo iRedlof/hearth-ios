@@ -18,12 +18,25 @@ struct LightToggleIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         guard let config = HaConfigStore.load() else { return .result() }
         guard id.hasPrefix("light.") else { return .result() }
-        let client = HaClient(config)
-        let current = try favouriteFromState(await client.stateJson(id), id: id)
-        guard current.available else { return .result() }
-        // Pending (never flipped) until a reload shows HA agreeing or the entry expires.
+        // A second tap while this light is still "Turning on…" the same way does nothing (F-105
+        // Q16, QA-98): the first tap's call is the one that counts.
+        guard !lightTapIsRepeat(LightsPendingStore.load()[id], turnOn: turnOn, now: .now) else { return .result() }
+        // Pending (never flipped) until a reload shows HA agreeing or the entry expires. Claimed
+        // before the read, so a tap landing during it is a repeat too.
         let pending = LightPending(turnOn: turnOn, at: .now)
         LightsPendingStore.set(id, pending)
+        let client = HaClient(config)
+        let current: Fav
+        do {
+            current = try favouriteFromState(await client.stateJson(id), id: id)
+        } catch {
+            LightsPendingStore.set(id, nil)
+            throw error
+        }
+        guard current.available else {
+            LightsPendingStore.set(id, nil)
+            return .result()
+        }
         do {
             try await client.callService(domain: "light", service: turnOn ? "turn_on" : "turn_off", entityId: id)
         } catch {
