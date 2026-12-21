@@ -15,13 +15,14 @@ struct BeaconPanelNotice: View {
     /// The clock glyph and its gap before the text, as measured for a footer's height (F-106b): the
     /// SF Symbol at the caption's size is a little wider than its point size; the measure errs wide.
     static let spacing: CGFloat = 5
-    static func leading(measure: PanelTextMeasurer) -> CGFloat {
-        (measure.pointSize(.caption) * 1.2).rounded(.up) + spacing
+    static func leading(measure: PanelTextMeasurer, scale: CGFloat = 1) -> CGFloat {
+        (measure.pointSize(.caption, scale: scale) * 1.2).rounded(.up) + spacing
     }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Self.spacing) {
-            Image(systemName: "clock").font(HearthFont.caption.font)
+            // The glyph steps down with the text: the line is as tall as measured (F-106b, AX5).
+            Image(systemName: "clock").font(HearthFont.caption.font(scale: textScale * scale))
             Text(message).font(HearthFont.caption.font(scale: textScale * scale))
                 .lineLimit(lines).fixedSize(horizontal: false, vertical: true)
         }

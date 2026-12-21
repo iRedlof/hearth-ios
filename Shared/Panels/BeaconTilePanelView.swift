@@ -95,7 +95,7 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
         let key = PanelMetrics.keyHeight
         guard let step, let notice = noticeText(step) else { return key }
         let form = Self.noticeSteps[step]
-        let textWidth = max(width - BeaconPanelNotice.leading(measure: measure), 1)
+        let textWidth = max(width - BeaconPanelNotice.leading(measure: measure, scale: form.scale), 1)
         let lines = (measure.width(notice, token: .caption, weight: .regular, scale: form.scale) / textWidth).rounded(.up)
         guard lines <= (form.short ? 1 : 2) else { return nil }
         return max(lines, 1) * measure.lineHeight(token: .caption, weight: .regular, scale: form.scale)
