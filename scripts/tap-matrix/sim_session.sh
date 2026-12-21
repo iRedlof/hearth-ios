@@ -19,7 +19,7 @@ udid="$(cat "$work/udid" 2>/dev/null || true)"
 # I4: the harness only ever drives a Simulator it created. A UDID that isn't a Simulator (a
 # physical device, a stale id) is refused before any install or test; nothing here can reach one.
 assert_simulator() {
-  python3 -I "$here/sim_only.py" "$1" || { log "REFUSED: $1 is not a Simulator this run created"; exit 3; }
+  python3 -I "$here/sim_only.py" "$1" --name "tapmatrix-$TAPMATRIX_SHORT" || { log "REFUSED: $1 is not a Simulator this run created"; exit 3; }
 }
 
 case "${1:-}" in
@@ -78,19 +78,21 @@ print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
   xb=$!
   # Watchdog (it holds both locks while it runs): xcodebuild has been seen to linger after its tests
   # finished (2026-12-20, ~8 min). 60 s after the suite's end line, or 40 min in all, it is stopped.
-  started=$(date +%s); ended=""
+  started=$(date +%s); ended=""; watchdog=false
   while kill -0 "$xb" 2>/dev/null; do
     now=$(date +%s)
     if [ -z "$ended" ] && grep -q "Test Suite 'Selected tests' \(passed\|failed\)" "$work/test-$m.log" 2>/dev/null; then ended=$now; fi
     if { [ -n "$ended" ] && [ $((now - ended)) -gt 60 ]; } || [ $((now - started)) -gt 2400 ]; then
-      log "  $m: xcodebuild lingered; stopped by the watchdog"; kill "$xb" 2>/dev/null; sleep 3; kill -9 "$xb" 2>/dev/null
+      log "  $m: xcodebuild lingered; stopped by the watchdog"; watchdog=true; kill "$xb" 2>/dev/null; sleep 3; kill -9 "$xb" 2>/dev/null
       break
     fi
     sleep 5
   done
   wait "$xb" 2>/dev/null; rc=$?
+  # Review C2: the method's exit, for the record (a non-zero exit or the watchdog fails the run).
+  printf '{"method":"%s","rc":%d,"watchdog":%s}\n' "$m" "$rc" "$watchdog" >> "$work/methods.jsonl"
   grep -o 'TAPMATRIX-RESULT {.*}' "$work/test-$m.log" | sed 's/^TAPMATRIX-RESULT //' >> "$TAPMATRIX_RESULTS_FILE"
-  if ! grep -q 'TAPMATRIX-RESULT' "$work/test-$m.log"; then
+  if [[ "$m" != testSelf* ]] && ! grep -q 'TAPMATRIX-RESULT' "$work/test-$m.log"; then   # self-tests answer by exit code
     printf '{"group":"%s","row":"*","target":"method","result":"failed","detail":"no results (see test-%s.log)"}\n' "$m" "$m" >> "$TAPMATRIX_RESULTS_FILE"
     cp "$work/test-$m.log" "$evidence/" 2>/dev/null
   fi

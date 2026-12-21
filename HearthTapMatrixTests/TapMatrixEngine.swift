@@ -61,9 +61,15 @@ final class TapMatrix {
     /// launch and would block every tap (dry run 2026-12-20: the notification ask hid the widget
     /// gallery, so the card was never placed). Only these are answered (Allow); any other alert is
     /// still refused by `systemOverlay`.
-    func answerHearthPermissions(wait: TimeInterval) {
-        let asks = springboard.alerts.matching(NSPredicate(format:
-            "label CONTAINS[c] 'Hearth' AND (label CONTAINS[c] 'Notifications' OR label CONTAINS[c] 'Live Activities')"))
+    func answerHearthPermissions(wait: TimeInterval) { Self.answerHearthPermissions(springboard, wait: wait) }
+
+    /// The one predicate any Allow is tapped under (review I7): an alert naming Hearth AND notifications
+    /// or Live Activities. Nothing else is ever answered.
+    static let hearthPermissionAsk = NSPredicate(format:
+        "label CONTAINS[c] 'Hearth' AND (label CONTAINS[c] 'Notifications' OR label CONTAINS[c] 'Live Activities')")
+
+    static func answerHearthPermissions(_ springboard: XCUIApplication, wait: TimeInterval) {
+        let asks = springboard.alerts.matching(hearthPermissionAsk)
         let deadline = Date().addingTimeInterval(wait)
         repeat {
             let ask = asks.firstMatch
@@ -79,6 +85,7 @@ final class TapMatrix {
         let surface = group["surface"] as? String ?? ""
         let seed = group["seed"] as? [String: Any] ?? [:]
         NSLog("TAPMATRIX group %@ (%@)", gid, surface)
+        currentCase = nil
         switch surface {
         case "cp-widget" where seed["placeholder"] as? Bool == true: runPlaceholder(group, gid: gid, seed: seed)
         case "cp-widget": runCard(group, gid: gid, seed: seed, place: { self.placeChargePoint() }, locate: { self.cardFrame() })
@@ -161,6 +168,7 @@ final class TapMatrix {
         defer { currentMarker = nil; homeBase = "" }
         cardCache = frame; cardRelocate = { frame }
         for c in group["cases"] as? [[String: Any]] ?? [] {
+            currentCase = c["id"] as? String   // review C2: every case answers exactly once
             runCase(c, gid: gid, frame: { frame }, base: base, reseed: {})
             if frontmost() != "springboard" { home() }
         }
@@ -322,8 +330,10 @@ final class TapMatrix {
                     guard let el = hittable.first else { return false }
                     el.tap()
                 } else if let pair = step["type"] as? [String], pair.count == 2 {
-                    let field = hearth.textFields.matching(NSPredicate(format: "label == %@ OR placeholderValue == %@", pair[0], pair[0])).firstMatch
-                    guard field.waitForExistence(timeout: 6) else { return false }
+                    let fields = hearth.textFields.matching(NSPredicate(format: "label == %@ OR placeholderValue == %@", pair[0], pair[0]))
+                    guard fields.firstMatch.waitForExistence(timeout: 6) else { return false }
+                    if fields.count > 1 { lastAmbiguity = "AMBIGUOUS: \(fields.count) fields '\(pair[0])'"; return false }
+                    let field = fields.firstMatch
                     field.tap(); field.typeText(pair[1])
                 } else if step["pull"] as? Bool == true {
                     let start = hearth.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
@@ -336,8 +346,12 @@ final class TapMatrix {
                     guard banner.waitForExistence(timeout: 10) else { lastAmbiguity = "no banner '\(title)'"; return false }
                     banner.tap()
                 } else if let id = step["appTapId"] as? String {
-                    let el = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier CONTAINS[c] %@ OR label CONTAINS[c] %@", id, id)).firstMatch
-                    guard el.waitForExistence(timeout: 6) else { return false }
+                    // Exactly one hittable match (review minor: never the first of several).
+                    let query = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier CONTAINS[c] %@ OR label CONTAINS[c] %@", id, id))
+                    guard query.firstMatch.waitForExistence(timeout: 6) else { return false }
+                    let hits = (0..<min(query.count, 12)).map { query.element(boundBy: $0) }.filter { $0.exists && $0.isHittable }
+                    if hits.count > 1 { lastAmbiguity = "AMBIGUOUS: \(hits.count) hittable '\(id)'"; return false }
+                    guard let el = hits.first else { return false }
                     el.tap()
                 }
             }
@@ -356,8 +370,18 @@ final class TapMatrix {
 
     private func discover(rules: [[String: Any]], gid: String, frame: () -> CGRect, base: String,
                           skip: Set<String>, reseed: () -> Void) {
+        currentCase = nil
         let f = frame()
         let items = labels(in: f)
+        // Review C2: discovery that reads nothing (or not the group's own labels) is a fault, never a pass.
+        let expected = groups.first { $0["id"] as? String == gid }?["expectLabels"] as? [String] ?? []
+        let missing = expected.filter { want in !items.contains { $0.label.hasPrefix(want) } }
+        if items.isEmpty || !missing.isEmpty {
+            record(gid: gid, row: "*", target: "discovery", pass: false,
+                   detail: items.isEmpty ? "labels(in:) read nothing on the card" : "the card doesn't draw \(missing) (read \(items.count) labels)")
+            return
+        }
+        record(gid: gid, row: "DISCOVERY", target: "labels", pass: true, detail: "\(items.count) labels")
         let railEdge = f.minX + f.width * 0.36
         var done = Set<String>()
         let buttonFrames = items.filter(\.isButton).map(\.frame)
@@ -410,7 +434,8 @@ final class TapMatrix {
                     points.append(("\(b.label) \(side)", p))
                 }
             }
-            for (name, p) in points.prefix(10) {
+            // Every point, no cap (review I9): a card with 5 keys has up to 20.
+            for (name, p) in points {
                 ensureBase(frame: frame, base: base, reseed: reseed)
                 let before = bodyHash(frame()), seq = stubSeq()
                 tap(p)
@@ -471,7 +496,8 @@ final class TapMatrix {
             if outcome == "sends", log.matches(expect) { break }
             Thread.sleep(forTimeInterval: 0.3)
         }
-        if front == "springboard" { Thread.sleep(forTimeInterval: 1.2) }
+        // Settle: a second (duplicate) send or an open after the first match is still seen (review I6).
+        if front == "springboard" { Thread.sleep(forTimeInterval: outcome == "sends" ? 2.5 : 1.2) }
         log = stubLog(since: seq)
         let screen = front == "hearth" ? currentScreen() : nil
         let after = front == "springboard" ? bodyHash(frame()) : ""
@@ -496,17 +522,26 @@ final class TapMatrix {
         case "refused":
             // The key is refused where it is: nothing sent, and the card says so in its own words.
             let words = expect["contains"] as? [String] ?? []
-            pass = front == "springboard" && log.commands.isEmpty && log.opens.isEmpty && (words.isEmpty || words.allSatisfy { drawn([$0], contains: true) })
+            pass = front == "springboard" && log.commands.isEmpty && log.opens.isEmpty && !words.isEmpty
+                && words.allSatisfy { drawn([$0], contains: true) }
         case "busy":
-            pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty
+            // Positive evidence (review I10): the busy label is still drawn, and nothing new happened.
+            let want = expect["all"] as? [String] ?? []
+            let scoped = labels(in: frame()).map(\.label)
+            pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && !want.isEmpty
+                && want.allSatisfy { w in scoped.contains { $0.hasPrefix(w) } }
         case "drawn":
             let want = expect["all"] as? [String] ?? []
             let scoped = labels(in: frame()).map(\.label)
             pass = front == "springboard" && !want.isEmpty && want.allSatisfy { w in scoped.contains { $0.hasPrefix(w) } }
         case "inPlace":
-            // Acts (sends or refuses) on the card; whatever it does, it never opens anything.
-            pass = front == "springboard" && log.opens.isEmpty
-        case "sends": pass = front == "springboard" && log.matches(expect)
+            // Acts on the card, proven by what it does (review I10): its words drawn, or its send.
+            let want = expect["all"] as? [String] ?? []
+            let scoped = labels(in: frame()).map(\.label)
+            let acted = (!want.isEmpty && want.allSatisfy { w in scoped.contains { $0.hasPrefix(w) } })
+                || ((expect["command"] ?? expect["service"]) != nil && log.matches(expect))
+            pass = front == "springboard" && log.opens.isEmpty && acted
+        case "sends": pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
         case "opensApp", "exception":
             let want = expect["screen"] as? String ?? ""
             pass = front == "hearth" && screen == want
@@ -515,7 +550,13 @@ final class TapMatrix {
             }
         case "opensUrl":
             let want = expect["url"] as? String ?? ""
-            pass = log.opens.contains { $0.hasPrefix(want) } || front == "safari" && want.hasPrefix("https")
+            // Noted by the app, or (a SwiftUI openURL the app can't note) Safari in front SHOWING the
+            // expected host (review minor: Safari merely in front proved nothing).
+            let host = expect["safariHost"] as? String ?? ""
+            pass = log.opens.contains { $0.hasPrefix(want) }
+                || (front == "safari" && !host.isEmpty && others.first(where: { $0.0 == "safari" }).map { _, safari in
+                    safari.descendants(matching: .any).matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", host, host)).firstMatch.exists
+                } == true)
         default: pass = false
         }
         // Review item 1: "stays on the Home Screen" is proven, not inferred from which known apps are
@@ -633,29 +674,46 @@ final class TapMatrix {
         let stageKeys = seed["keys"] as? [String] ?? []
         let reseed = { self.unlock(); _ = start(); self.home(); self.lockAndWake() }
         let baseRow = regionHash(keyRow(card))
+        // The stage's own keys must be drawn (by OCR) before anything is judged on it.
+        let drawnBase = ScreenText.read(card)
+        guard ScreenText.drawsAll(stageKeys, in: drawnBase) else {
+            Render.shot("tapmatrix__\(gid)__keys-not-drawn", group: "tap-matrix", reached: gid, shows: ScreenText.describe(drawnBase), source: "SpringBoard")
+            unlock()
+            return record(gid: gid, row: "*", target: "stage keys", pass: false,
+                          detail: "the Live Activity doesn't draw its keys \(stageKeys) (OCR read: \(ScreenText.describe(drawnBase)))")
+        }
         for c in group["cases"] as? [[String: Any]] ?? [] {
+            currentCase = c["id"] as? String   // review C2: every case answers exactly once
             let row = c["row"] as? String ?? "?"
             let target = c["target"] as? [String: Any] ?? [:]
             if regionHash(keyRow(card)) != baseRow { reseed() }
-            var keys = stageKeys
             let before = regionHash(keyRow(card)), seq = stubSeq()
             let steps: [[String: Any]] = target["kind"] as? String == "flow" ? (target["steps"] as? [[String: Any]] ?? [])
                 : [["tap": target["label"] as? String ?? ""]]
-            var ok = true
-            for step in steps {
+            // Every key, the first and each later one, is found where the card draws its word (OCR):
+            // a later key found proves the step before it opened (review C1: no predicted key rows).
+            var failure: String?, taps: [String] = []
+            for step in steps where failure == nil {
                 if let label = step["tap"] as? String {
-                    guard let i = keys.firstIndex(of: label) else { ok = false; break }
-                    tap(keyPoint(i, of: keys.count, in: card))
-                    keys = Self.keysAfter(label, current: keys)
+                    guard let at = lockKey(label, in: card) else {
+                        failure = "key '\(label)' isn't drawn\(taps.isEmpty ? "" : " after \(taps)") (OCR read: \(ScreenText.describe(ScreenText.read(card))))"
+                        break
+                    }
+                    tap(CGPoint(x: at.midX, y: at.midY)); taps.append(label)
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
                 }
             }
-            guard ok else {
-                record(gid: gid, row: row, target: describe(target), pass: false, detail: "no such key in \(keys)"); continue
+            if let failure {
+                record(gid: gid, row: row, target: describe(target), pass: false, detail: failure)
+                if frontmost() != "springboard" { home(); lockAndWake() }
+                continue
             }
+            // A close is judged only after a step was proven open: its answer key was found drawn and
+            // is not one of the stage's own keys.
+            let provenOpen = taps.count >= 2 && !(stageKeys.contains(taps.last ?? ""))
             judgeLock(gid: gid, row: row, target: describe(target), expect: c["expect"] as? [String: Any] ?? [:], seq: seq,
-                      before: before, base: baseRow, card: card)
+                      before: before, card: card, stageKeys: stageKeys, provenOpen: provenOpen)
             if frontmost() != "springboard" { home(); lockAndWake() }
         }
         // The card's non-key areas: the rail, the site and body text, and blank corners.
@@ -673,7 +731,7 @@ final class TapMatrix {
             let before = regionHash(keyRow(card)), seq = stubSeq()
             tap(p)
             judgeLock(gid: gid, row: row, target: "point \(name)", expect: ["outcome": "noop"], seq: seq, before: before,
-                      base: baseRow, card: card)
+                      card: card, stageKeys: stageKeys, provenOpen: false)
             if frontmost() != "springboard" { home(); lockAndWake() }
         }
         unlock()
@@ -687,8 +745,7 @@ final class TapMatrix {
 
     /// The first Live Activity asks "Allow Live Activities from Hearth?" over its own card.
     private func allowLiveActivities() {
-        let allow = springboard.buttons.matching(NSPredicate(format: "label == 'Allow'")).firstMatch
-        if allow.waitForExistence(timeout: 2) { allow.tap(); Thread.sleep(forTimeInterval: 1.5) }
+        answerHearthPermissions(wait: 2)   // only Hearth's own ask (review I7)
     }
 
     private func lockCell() -> CGRect? {
@@ -718,18 +775,22 @@ final class TapMatrix {
         return CGPoint(x: left + share * (CGFloat(i) + 0.5), y: card.maxY - 4 - 17)
     }
 
-    /// The key row after tapping `label` (the one confirm pattern: "Not yet" first, then the choices).
-    static func keysAfter(_ label: String, current: [String]) -> [String] {
-        switch label {
-        case "Accept now", "Accept": return ["Not yet", label]
-        case "Snooze", "Snooze now": return ["Not yet", "10 min", "30 min", "60 min"]
-        case "Leave", "Rejoin", "Stop", "I'm done": return current.first == "Not yet" ? current : ["Not yet", label]
-        default: return current
-        }
+    /// Where the card's key row draws `label` (OCR, up to 3 s while it redraws). Exactly one match:
+    /// two keys drawing one word are ambiguous (nil, like a locator that matches twice).
+    private func lockKey(_ label: String, in card: CGRect) -> CGRect? {
+        let deadline = Date().addingTimeInterval(3)
+        repeat {
+            let hits = ScreenText.find(label, in: ScreenText.read(keyRow(card)))
+                .filter { ScreenText.normalized(label).count > 3 || $0.width < 120 }
+            if hits.count == 1 { return hits[0] }
+            if hits.count > 1 { lastAmbiguity = "AMBIGUOUS: '\(label)' drawn \(hits.count) times in the key row"; return nil }
+            Thread.sleep(forTimeInterval: 0.5)
+        } while Date() < deadline
+        return nil
     }
 
     private func judgeLock(gid: String, row: String, target: String, expect: [String: Any], seq: Int,
-                           before: String, base: String, card: CGRect) {
+                           before: String, card: CGRect, stageKeys: [String], provenOpen: Bool) {
         let outcome = expect["outcome"] as? String ?? "noop"
         let window: TimeInterval = outcome == "sends" ? 12 : 4
         var front = "springboard"
@@ -747,22 +808,43 @@ final class TapMatrix {
         let changed = after != before
         let sent = log.commands.map { $0.0 } + log.services
         let screen = front == "hearth" ? currentScreen() : nil
+        // Words, not pixels (review C1): what the card draws after the tap, read by OCR.
+        let drawn = front == "springboard" ? ScreenText.read(card) : []
+        let quiet = front == "springboard" && sent.isEmpty && log.opens.isEmpty
         let pass: Bool
         switch outcome {
-        case "noop": pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && !changed
-        case "reads": pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && log.reads > 0
-        case "step", "early": pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && changed
-        case "closes": pass = front == "springboard" && sent.isEmpty && after == base
-        case "sends": pass = front == "springboard" && log.matches(expect)
+        case "noop", "reads", "step", "early", "closes":
+            pass = Self.lockPass(outcome, quiet: quiet, changed: changed, reads: log.reads,
+                                 drawsAll: { ScreenText.drawsAll($0, in: drawn) },
+                                 all: expect["all"] as? [String] ?? [], stageKeys: stageKeys, provenOpen: provenOpen)
+        case "sends": pass = front == "springboard" && log.opens.isEmpty && log.matches(expect)
         case "opensUrl": pass = log.opens.contains { $0.hasPrefix(expect["url"] as? String ?? "") }
         case "opensApp", "exception": pass = front == "hearth" && screen == expect["screen"] as? String
         default: pass = false
         }
-        let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) keyRowChanged=\(changed) (Lock Screen: pixels, no labels)"
+        let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) provenOpen=\(provenOpen) "
+            + "drawn: \(ScreenText.describe(drawn))"
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome)
         if !pass {
             Render.shot("tapmatrix__\(gid)__\(row)__\(Self.slug(target))", group: "tap-matrix", reached: "\(gid) \(target)",
                         shows: detail, source: "SpringBoard")
+        }
+    }
+
+    /// The Lock Screen's in-place verdicts, by words (review C1). Pure, so its self-test
+    /// (`TapMatrixTests.testLockScreenJudgeRules`) proves each failure mode without a Simulator.
+    /// `quiet`: Home Screen in front, nothing sent or opened.
+    static func lockPass(_ outcome: String, quiet: Bool, changed: Bool, reads: Int, drawsAll: ([String]) -> Bool,
+                         all: [String], stageKeys: [String], provenOpen: Bool) -> Bool {
+        switch outcome {
+        case "noop": return quiet && !changed
+        case "reads": return quiet && reads > 0
+        // Every word the step draws (its caption and answers); pixels alone never prove a step.
+        case "step": return quiet && !all.isEmpty && drawsAll(all)
+        case "early": return quiet && drawsAll(["Tap again"])
+        // Only after the step was proven open; then the stage's own keys are drawn again.
+        case "closes": return quiet && provenOpen && !stageKeys.isEmpty && drawsAll(stageKeys)
+        default: return false
         }
     }
 
@@ -783,18 +865,32 @@ final class TapMatrix {
         scope = nil
         guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
         home()
+        // Expanded means the island itself draws the site or one of the stage's keys inside its own
+        // rect (review I8: "any text on screen" proved nothing).
+        let rect = CGRect(x: 10, y: 10, width: springboard.frame.width - 20, height: 210)
+        let marks = [Self.site] + (group["cases"] as? [[String: Any]] ?? []).compactMap { c -> String? in
+            let t = c["target"] as? [String: Any] ?? [:]
+            return t["label"] as? String ?? (t["steps"] as? [[String: Any]])?.first?["tap"] as? String
+        }
         let expand = { () -> CGRect? in
             self.home()
             self.coordinate(self.islandPoint).press(forDuration: 1.2)
-            Thread.sleep(forTimeInterval: 1.2)
-            let site = self.springboard.staticTexts.firstMatch
-            return site.exists ? CGRect(x: 10, y: 10, width: self.springboard.frame.width - 20, height: 210) : nil
+            let deadline = Date().addingTimeInterval(3)
+            repeat {
+                let shown = self.nodes().contains { n in
+                    rect.contains(CGPoint(x: n.frame.midX, y: n.frame.midY)) && marks.contains { n.label.hasPrefix($0) }
+                }
+                if shown { return rect }
+                Thread.sleep(forTimeInterval: 0.4)
+            } while Date() < deadline
+            return nil
         }
         guard let frame = expand() else { return record(gid: gid, row: "*", target: "expand", pass: false, detail: "the island didn't expand") }
         // The island animates (its time bar), so no pixel base: steps are judged by their drawn words.
         let base = ""
         let reseed = { self.seedStage(seed, foreground: 5); _ = expand() }
         for c in group["cases"] as? [[String: Any]] ?? [] {
+            currentCase = c["id"] as? String   // review C2: every case answers exactly once
             _ = expand()
             runCase(c, gid: gid, frame: { frame }, base: "", reseed: reseed)
         }
@@ -809,6 +905,7 @@ final class TapMatrix {
         guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
         let island = CGRect(x: islandPoint.x - 90, y: islandPoint.y - 18, width: 180, height: 36)
         for c in group["cases"] as? [[String: Any]] ?? [] {
+            currentCase = c["id"] as? String   // review C2: every case answers exactly once
             home()
             runCase(c, gid: gid, frame: { island }, base: "", reseed: { self.seedStage(seed, foreground: 5) })
         }
@@ -845,6 +942,7 @@ final class TapMatrix {
         homeBase = homeHash()
         defer { currentMarker = nil; homeBase = "" }
         for c in group["cases"] as? [[String: Any]] ?? [] {
+            currentCase = c["id"] as? String   // review C2: every case answers exactly once
             runCase(c, gid: gid, frame: locate, base: base,
                     reseed: { self.seedStage(widgetSeed); self.home(); _ = self.findWidget(marker: marker) })
         }
@@ -878,6 +976,7 @@ final class TapMatrix {
     private func runDeepLinks(_ group: [String: Any], gid: String) {
         guard seedStage(["stage": "B-idle"]) else { return }
         for c in group["cases"] as? [[String: Any]] ?? [] {
+            currentCase = c["id"] as? String   // review C2: every case answers exactly once
             home()
             let row = c["row"] as? String ?? "?"
             let seq = stubSeq()
@@ -893,6 +992,7 @@ final class TapMatrix {
     private func runApp(_ group: [String: Any], gid: String) {
         guard seedStage(["stage": "B-idle"]) else { return }
         for c in group["cases"] as? [[String: Any]] ?? [] {
+            currentCase = c["id"] as? String   // review C2: every case answers exactly once
             let row = c["row"] as? String ?? "?"
             let target = c["target"] as? [String: Any] ?? [:]
             var seed: [String: Any] = ["stage": target["stage"] as? String ?? "B-idle"]
@@ -901,8 +1001,7 @@ final class TapMatrix {
             if target["background"] as? Bool == true {
                 // A notification case: Hearth launched once (its permission asked and allowed), then sent home.
                 _ = Render.launch(["-tapMatrixStub", config.stub.absoluteString], appearance: .dark, demoHouse: false)
-                let allow = springboard.alerts.buttons["Allow"]
-                if allow.waitForExistence(timeout: 4) { allow.tap() }
+                answerHearthPermissions(wait: 4)
                 home()
             } else {
                 _ = Render.launch(["-tapMatrixStub", config.stub.absoluteString] + (target["args"] as? [String] ?? []),
@@ -951,6 +1050,11 @@ final class TapMatrix {
             if pass { break }
             Thread.sleep(forTimeInterval: 0.5)
         } while Date() < deadline
+        if outcome == "appSends" && pass {   // settle: a duplicate send after the first match fails (review I6)
+            Thread.sleep(forTimeInterval: 2.5)
+            log = stubLog(since: seq)
+            pass = log.opens.isEmpty && log.matches(expect)
+        }
         // Effects that must NOT happen are judged at the end of the window.
         switch outcome {
         case "appNoSend": pass = frontmost() == "hearth" && stubLog(since: seq).services.isEmpty
@@ -1104,12 +1208,26 @@ final class TapMatrix {
         return nodes().compactMap { n in
             guard !n.label.isEmpty, n.widget == nil,
                   frame.insetBy(dx: -2, dy: -2).contains(CGPoint(x: n.frame.midX, y: n.frame.midY)) else { return nil }
+            // A snapshot can't tell what a higher layer covers (review I8): hittable only when the
+            // live element at that frame says so.
             switch n.type {
-            case .button: return Item(label: n.label, isButton: true, frame: n.frame)
-            case .staticText, .image: return Item(label: n.label, isButton: false, frame: n.frame)
+            case .button: return Item(label: n.label, isButton: true, frame: n.frame, hittable: liveHittable(n, type: .button))
+            case .staticText, .image: return Item(label: n.label, isButton: false, frame: n.frame, hittable: liveHittable(n, type: n.type))
             default: return nil
             }
         }
+    }
+
+    /// Whether the live element with this label and frame takes a tap at its point.
+    private func liveHittable(_ n: Node, type: XCUIElement.ElementType) -> Bool {
+        let query = springboard.descendants(matching: type).matching(NSPredicate(format: "label == %@", n.label))
+        for i in 0..<min(query.count, 6) {
+            let el = query.element(boundBy: i)
+            guard el.exists else { continue }
+            let f = el.frame
+            if abs(f.midX - n.frame.midX) < 2, abs(f.midY - n.frame.midY) < 2 { return el.isHittable }
+        }
+        return false
     }
 
     /// How a locator resolved: exactly one element, none, or several (review: a locator that matches
@@ -1261,16 +1379,18 @@ final class TapMatrix {
             }.count
         }
 
+        /// Exactly the expected sends and nothing else (review I6): `count` of the named command (with
+        /// its minutes) or service, no other command and no service call beside it. (Opens are checked
+        /// by each judge.) An empty `service` means any one service call (APP-HOUSECONFIRM).
         func matches(_ expect: [String: Any]) -> Bool {
+            let want = expect["count"] as? Int ?? 1
             if let command = expect["command"] as? String {
                 let hits = commands.filter { $0.0 == command && (expect["minutes"] as? Int == nil || $0.1 == expect["minutes"] as? Int) }
-                let want = expect["count"] as? Int ?? 1
-                return hits.count >= want
+                return hits.count == want && commands.count == want && services.isEmpty
             }
             if let service = expect["service"] as? String {
-                let hits = services.filter { $0.hasPrefix(service) || $0.contains(service) }.count
-                let want = expect["count"] as? Int ?? 1
-                return expect["exact"] as? Bool == true ? hits == want : hits >= want
+                let hits = services.filter { service.isEmpty || $0.hasPrefix(service) || $0.contains(service) }.count
+                return hits == want && services.count == want && commands.isEmpty
             }
             return false
         }
@@ -1313,9 +1433,13 @@ final class TapMatrix {
 
     // MARK: - Results
 
+    /// The case being run (its cases.json id), carried on its one result; nil for discovery and faults.
+    private var currentCase: String?
+
     private func record(gid: String, row: String, target: String, pass: Bool, detail: String, outcome: String = "") {
-        let entry: [String: Any] = ["group": gid, "row": row, "target": target, "result": pass ? "passed" : "failed",
+        var entry: [String: Any] = ["group": gid, "row": row, "target": target, "result": pass ? "passed" : "failed",
                                     "outcome": outcome, "detail": detail, "at": Date().timeIntervalSince1970]
+        if let id = currentCase, row != "*" { entry["case"] = id; currentCase = nil }
         guard let data = try? JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys]),
               let line = String(data: data, encoding: .utf8) else { return }
         NSLog("TAPMATRIX-RESULT %@", line)
@@ -1350,8 +1474,7 @@ final class TapMatrix {
 @MainActor enum TapMatrixPlacement {
     static func add(galleryTitle: String) {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let allow = springboard.alerts.buttons["Allow"].firstMatch
-        if allow.waitForExistence(timeout: 2) { allow.tap(); Thread.sleep(forTimeInterval: 1) }
+        TapMatrix.answerHearthPermissions(springboard, wait: 2)   // Hearth's own asks only (review I7)
         XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1.5)
         springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)).press(forDuration: 1.6)
         Thread.sleep(forTimeInterval: 1.0)

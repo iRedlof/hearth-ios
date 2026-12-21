@@ -16,8 +16,27 @@
 # $TAPMATRIX_EVIDENCE_ROOT/<sha>/ (default: hearth-task-artifacts/tap-matrix/runs).
 set -euo pipefail
 
+# Review I3: the run builds and tests a fresh detached worktree of the commit (never the caller's
+# tree, which may be dirty or move mid-run); the record goes back to the caller's releases/ios/.
+if [ -z "${TAPMATRIX_FRESH:-}" ]; then
+  origin="$(git rev-parse --show-toplevel)"; cd "$origin"; sha="$(git rev-parse HEAD)"
+  if [ -n "$(git status --porcelain --untracked-files=all)" ] && ! printf '%s\n' "$@" | grep -qx -- '--no-record'; then
+    echo "run.sh: the worktree has changes (tracked or untracked); a record must describe a commit exactly (use --no-record to try)"; exit 2
+  fi
+  src="/tmp/tapmatrix-src-${sha:0:10}"
+  git worktree remove --force "$src" >/dev/null 2>&1 || true
+  git worktree add -q --detach "$src" "$sha"
+  set +e
+  TAPMATRIX_FRESH=1 TAPMATRIX_ORIGIN="$origin" TAPMATRIX_SHA="$sha" bash "$src/scripts/tap-matrix/run.sh" "$@"; rc=$?
+  set -e
+  git worktree remove --force "$src" >/dev/null 2>&1 || true
+  exit $rc
+fi
 repo="$(git rev-parse --show-toplevel)"; cd "$repo"
 sha="$(git rev-parse HEAD)"; short="${sha:0:10}"
+[ "$sha" = "$TAPMATRIX_SHA" ] || { echo "run.sh: the fresh tree is at $sha, not $TAPMATRIX_SHA"; exit 2; }
+# The tree is exactly the commit: nothing changed, nothing untracked (ignored build output aside).
+tree_clean() { [ "$(git rev-parse HEAD)" = "$sha" ] && [ -z "$(git status --porcelain --untracked-files=all)" ]; }
 only=""; record=1; keep=0; build=1; scope=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -37,9 +56,7 @@ overrides="$(env | { grep -E '^(TAPMATRIX_SLOT_|TAPMATRIX_LOCK_LIST_TOP|TAPMATRI
 if [ "$record" = 1 ] && { [ -n "$only" ] || [ "$build" = 0 ] || [ -n "$overrides" ]; }; then
   echo "run.sh: a recorded run is a clean run: no --only, no --no-build, no overrides (${overrides:-none}); use --no-record to try"; exit 2
 fi
-if [ -n "$(git status --porcelain --untracked-files=no)" ] && [ "$record" = 1 ]; then
-  echo "run.sh: the worktree has changes; a record must describe a commit exactly (use --no-record to try)"; exit 2
-fi
+tree_clean || { echo "run.sh: the fresh tree isn't exactly $sha"; exit 2; }
 if [ -n "$scope" ] && ! python3 -I -c 'import json,sys; a=(json.load(open(sys.argv[1])).get(sys.argv[2]) or {}).get("approval") or {}; sys.exit(0 if a.get("text") and a.get("id") else 1)' docs/tap-matrix/scopes.json "$scope"; then
   echo "run.sh: scope '$scope' has no owner approval in docs/tap-matrix/scopes.json"; exit 2
 fi
@@ -108,6 +125,9 @@ if sys.argv[3]:   # a scope: the methods of its groups (by surface, or named)
     keep={g["method"] for g in d["groups"] if g["surface"] in sc.get("surfaces",[]) or g["id"] in sc.get("groups",[])}
     seen=[m for m in seen if m in keep]
 print("\n".join(m for m in seen if not only or m in only))' docs/tap-matrix/cases.json "$only" "$scope" docs/tap-matrix/scopes.json)"
+# The harness's own self-tests run first, every run: a resolver, Lock Screen judge or OCR fault fails it.
+methods="testSelfResolver testSelfLockJudge testSelfScreenText $methods"
+printf '%s\n' $methods > "$work/expected-methods.txt"; rm -f "$work/methods.jsonl"
 trap 'bash scripts/tap-matrix/sim_session.sh teardown' EXIT
 trap 'bash scripts/tap-matrix/sim_session.sh teardown; trap - EXIT; exit 143' TERM INT   # a stopped run leaves no Simulator
 set +e
@@ -126,16 +146,20 @@ runtime="$(cat "$work/runtime" 2>/dev/null | sed 's/.*SimRuntime.//' || echo unk
 # and the hashes of the app, the widget extension and the test bundle that ran.
 python3 -I scripts/tap-matrix/build_identity.py --dd "$dd" --out "$work/build.json"
 clean=true; { [ -n "$only" ] || [ "$build" = 0 ] || [ -n "$overrides" ]; } && clean=false
+# Review I3: still exactly the commit after the build and the run (HEAD, tracked and untracked files).
+tree_clean || { log "the tree changed during the run (HEAD or files): the record can't be clean"; clean=false; }
 printf '{"clean":%s,"only":"%s","noBuild":%s,"overrides":"%s","scope":"%s"}\n' "$clean" "$only" "$([ "$build" = 0 ] && echo true || echo false)" "${overrides% }" "$scope" > "$work/mode.json"
 if [ "$record" = 1 ]; then
   python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$results" --coverage "$work/coverage.json" \
-    --out "releases/ios/$sha.json" --xcode "$xcode" --runtime "$runtime" --device "$device_type" \
-    --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json" --mode "$work/mode.json" --scope "$scope"
-  cp "releases/ios/$sha.json" "$evidence/record.json"
+    --out "$TAPMATRIX_ORIGIN/releases/ios/$sha.json" --xcode "$xcode" --runtime "$runtime" --device "$device_type" \
+    --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json" --mode "$work/mode.json" --scope "$scope" \
+    --methods "$work/methods.jsonl" --expected-methods "$work/expected-methods.txt"
+  cp "$TAPMATRIX_ORIGIN/releases/ios/$sha.json" "$evidence/record.json"
 else
   python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$results" --coverage "$work/coverage.json" \
     --out "$evidence/record-$(date +%H%M%S).json" --xcode "$xcode" --runtime "$runtime" --device "$device_type" \
-    --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json" --mode "$work/mode.json" --scope "$scope"
+    --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json" --mode "$work/mode.json" --scope "$scope" \
+    --methods "$work/methods.jsonl" --expected-methods "$work/expected-methods.txt"
 fi
 [ "$keep" = 1 ] || rm -rf "$dd"
 log "done (session exit $session_rc); evidence in $evidence"

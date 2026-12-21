@@ -16,6 +16,10 @@ ok 11111111-1111-1111-1111-111111111111 "the run's own Simulator is allowed"
 no 22222222-2222-2222-2222-222222222222 "another lane's Simulator is refused"
 no 00008140-001A2B3C4D5E801E "a physical device id is refused"
 no "" "an empty id is refused"
+python3 -I "$here/sim_only.py" 11111111-1111-1111-1111-111111111111 --name tapmatrix-abc --devices-json "$t/devices.json" >/dev/null \
+  && echo "ok   pinned to this run's own name, its Simulator is allowed" || { echo "FAIL pinned own"; exit 1; }
+if python3 -I "$here/sim_only.py" 11111111-1111-1111-1111-111111111111 --name tapmatrix-def --devices-json "$t/devices.json" >/dev/null; then
+  echo "FAIL another run's tapmatrix Simulator was allowed"; exit 1; else echo "ok   another run's tap-matrix Simulator is refused when pinned"; fi
 # No script may reach a device: only `id=$udid` (checked) or the generic Simulator destination.
 if grep -n -E "devicectl|ios-deploy|idevice|platform=iOS[^ S]|platform=iOS\"|-destination [\"']?generic/platform=iOS[\"' ]" "$here"/*.sh "$here"/*.py | grep -v "test_sim_only.sh" | grep -v "iOS Simulator"; then
   echo "FAIL a tap-matrix script names a device destination or tool"; exit 1

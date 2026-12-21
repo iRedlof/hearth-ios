@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """I4: exit 0 only if <udid> is a Simulator (in `xcrun simctl list devices -j`) named `tapmatrix-*`,
 i.e. one this harness created. A physical device's id, or any other Simulator, exits 1.
-Usage: sim_only.py <udid> [--devices-json FILE]   (the file stands in for simctl in the tests)"""
+Usage: sim_only.py <udid> [--name NAME] [--devices-json FILE]   (the file stands in for simctl in the tests)
+--name pins it to this run's own Simulator (`tapmatrix-<sha>`): another run's is refused too."""
 import json, subprocess, sys
 
 
@@ -25,6 +26,8 @@ def main():
         print(f"sim_only: {udid} is not a Simulator (a physical device or an unknown id): refused"); return 1
     if not sims[udid].startswith("tapmatrix-"):
         print(f"sim_only: {udid} ({sims[udid]}) is a Simulator this harness didn't create: refused"); return 1
+    if "--name" in sys.argv and sims[udid] != sys.argv[sys.argv.index("--name") + 1]:
+        print(f"sim_only: {udid} ({sims[udid]}) is not this run's Simulator: refused"); return 1
     return 0
 
 

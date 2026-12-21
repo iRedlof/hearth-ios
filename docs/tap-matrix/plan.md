@@ -316,3 +316,32 @@ What changed from §2 while building, and why:
 - **The Release-config smoke (§2.7) isn't built yet.** Release has no seam to reach the stub. The way in is the stub implementing HA's OAuth sign-in (`/auth/authorize` → `hearth://auth-callback`), driven by XCUITest. Records carry `configs: ["Debug-simulator"]` until then.
 - **Records:** `releases/ios/<sha>.json`, delivered by a record-only commit. `check_record.py` accepts the record's own commit, or a descendant whose only changes are under `releases/ios/`.
 - **`docs/tap-matrix/known-failing.json` starts empty**, so every row must pass. An entry needs its bug and the owner ruling that allows shipping with it.
+
+### 10.1 Sign-offs: what they are and what they are not
+
+A substitute's `approval` in cases.json (`by`, `date`, `ruling`) records the coordinator session's
+written ruling, relayed to the harness in that session's messages. `by` names the session
+("glimpse-82"), not a person, and it is not a cryptographic identity: anyone who can edit cases.json
+on a branch can write one. What keeps it honest is review, not the gate. CODEOWNERS on
+scripts/tap-matrix/, docs/tap-matrix/ and releases/ios/, and record signing (the follow-up PR for
+review item I1) are what make an edited sign-off or record visible and refusable. Until that PR
+lands, a release's job summary prints every substitute with its sign-off, so a reviewer sees each one.
+
+### 10.2 Review fixes (independent review of 6df865b1, 2026-12-21)
+
+- C1: Lock Screen steps and closes are judged by Vision OCR of the card (every `all` word drawn); a
+  close only after its step was proven open (its answer key found drawn); every key, first and later,
+  is tapped where OCR finds its word, never at a predicted position. Self-tests: testSelfLockJudge,
+  testSelfScreenText (run first in every run).
+- C2: the record requires every method's exit status (0, no watchdog), exactly one result per case
+  id, and a DISCOVERY result per discovering group; discovery that reads nothing, or not the group's
+  own labels, is a fault. Self-tests: test_record.sh (C2 cases).
+- I3: a run builds and tests a fresh `git worktree add --detach <sha>`; the tree must stay exactly the
+  commit (HEAD, tracked and untracked files) through the build and the run. Self-tests: test_run_tree.sh.
+- I6: sends are exact: the expected count of the one command or service, nothing else sent or opened.
+- I7: Allow is only ever tapped on an alert naming Hearth and notifications or Live Activities.
+- I8: the island counts as expanded only when its own rect draws the site or a stage key; snapshot
+  elements are hittable only when their live element says so.
+- I9: every EDGE point is tapped (no cap).
+- I10: refused, busy and inPlace need positive evidence (the words drawn, or the send); the lint
+  refuses them without it.

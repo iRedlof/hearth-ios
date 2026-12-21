@@ -16,5 +16,12 @@ assert cases.lint_specific(g(("R", k("A"), {"outcome": "opensApp"})))
 print("ok   an app-open with no screen fails")
 assert any("SHARED" in p for p in cases.lint_specific(g(("R1", k("Accept now"), cases.ACCEPT_STEP), ("R2", k("Snooze"), cases.ACCEPT_STEP))))
 print("ok   two keys sharing one step assertion fail (a swapped wiring would pass both)")
+for o in ("inPlace", "busy"):
+    assert any("NEGATIVE" in p for p in cases.lint_specific(g(("R", k("A"), {"outcome": o}))))
+    print(f"ok   review I10: {o} with no words or send fails")
+assert any("NEGATIVE" in p for p in cases.lint_specific(g(("R", k("A"), {"outcome": "refused"}))))
+print("ok   review I10: a refusal that names no words fails")
+assert not cases.lint_specific(g(("R", k("A"), {"outcome": "busy", "all": ["Working…"]})))
+print("ok   busy with its drawn label passes the lint")
 print("cases lint: all tests passed")
 PY

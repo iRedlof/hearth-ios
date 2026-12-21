@@ -148,7 +148,7 @@ CP_FLOWS = {
         # The brain stops answering after a good read: the card is kept (stale); its keys act in
         # place or refuse there, never the app.
         ("CPW-X-STALE-KEYS", flow({"stub": {"probe": 503}}, {"tapNth": ["Check again", 0]}, WAIT(5), TAP("Accept now")),
-         expect("inPlace")),
+         dict(ACCEPT_STEP, sameStepAs="CPW-04-ACCEPT")),   # the kept card's key still opens its step in place
     ],
     "07-offer-no-snoozes": [
         ("CPW-17-NOTYET", ANSWER("Leave", "Not yet"), expect("closes")),
@@ -406,12 +406,12 @@ WIDGET_STATES = [
     ("alarm-noanswer", "Home Alarm", "medium", "Front door", {"serviceMode": "fail"}, [
         ("W-ALARM-CHECK", flow(TAP("Arm home"), WAIT(26), MARK, TAP("Check again: Arm home")), expect("reads"))]),
     ("alarm-working", "Home Alarm", "medium", "Front door", {"serviceMode": "hang"}, [
-        ("W-ALL-WORKING", flow(TAP("Arm home"), WAIT(1.5), MARK, {"tapText": "^Working…"}), expect("busy"))]),
+        ("W-ALL-WORKING", flow(TAP("Arm home"), WAIT(1.5), MARK, {"tapText": "^Working…"}), expect("busy", all=["Working…"]))]),
     ("alarm-nodoor", "Home Alarm", "medium", "Home Alarm", {"args": ["-tapMatrixNoDoor"]}, [
         ("W-ALARM-NODOOR", {"kind": "flow", "steps": [{"tapText": "^No door selected"}]}, expect("opensApp", screen="widgetPage"))]),
     ("lock-held", "Home Alarm", "medium", "Front door", {"haPatch": unlocked}, [
         ("W-LOCK-CHECK", flow(TAP("Lock Front Door"), WAIT(33), MARK, TAP("Check again Front Door")), expect("reads")),
-        ("W-ALL-WORKING", flow(TAP("Lock Front Door"), WAIT(1.5), MARK, {"tapText": "^Locking…$"}), expect("busy"))]),
+        ("W-ALL-WORKING", flow(TAP("Lock Front Door"), WAIT(1.5), MARK, {"tapText": "^Locking…$"}), expect("busy", all=["Locking…"]))]),
     ("lock-jammed", "Home Alarm", "medium", "Front door", {}, [
         ("W-LOCK-RETRY", flow(TAP("Unlock Front Door"), WAIT(2), STUB(haPatch={LOCK: {"state": "jammed"}}), WAIT(31), MARK,
                               TAP("Try again, Unlock Front Door")), expect("sends", service="lock.unlock"))]),
@@ -467,7 +467,8 @@ APP_EXTRA = [
      expect("appShows", all=["Sign out of Home Assistant?"])),
     ("APP-HA-*", A({"appTap": "Home Assistant"}, MARK, {"appTap": "Check connection"}), expect("appShows", all=["Connection OK"])),
     ("APP-CP-HELP", A({"appTap": "ChargePoint"}, {"appTap": "Help and diagnostics"}), expect("appShows", all=["Copy diagnostics"])),
-    ("APP-CP-BRAINPAGE", A({"appTap": "ChargePoint"}, {"appTap": "Hearth Brain page"}), expect("opensUrl", url="https://")),
+    ("APP-CP-BRAINPAGE", A({"appTap": "ChargePoint"}, {"appTap": "Hearth Brain page"}),
+     expect("opensUrl", url="https://127.0.0.1", safariHost="127.0.0.1")),
     ("APP-CP-OPENCP", A({"stub": {"probe": 503}}, {"appTap": "ChargePoint"}, {"appTap": "Open the ChargePoint app"}),
      expect("opensUrl", url="chargepoint://")),
     ("APP-CPDETAILS", A({"url": "hearth://chargepoint-details"}, {"appTap": "ChargePoint settings"}),
@@ -575,10 +576,17 @@ def cases():
     out, groups = [], []
 
     def add_group(gid, method, surface, seed, items, rules=None, extra=None):
+        # Review C2: every case has an id the run must answer exactly once.
         g = {"id": gid, "method": method, "surface": surface, "seed": seed,
-             "cases": [{"row": r, "target": t, "expect": e} for r, t, e in items]}
+             "cases": [{"id": f"{gid}#{i}", "row": r, "target": t, "expect": e} for i, (r, t, e) in enumerate(items)]}
         if rules:
             g["discover"] = {"rules": rules}
+            # ...and discovery must read at least the group's own keys (and its marker) on the card.
+            want = {t.get("label") for _, t, _ in items if t.get("kind") == "key"}
+            want |= {(t.get("steps") or [{}])[0].get("tap") for _, t, _ in items if t.get("kind") == "flow"}
+            if seed.get("marker"):
+                want.add(seed["marker"])
+            g["expectLabels"] = sorted(w for w in want if w)
         if extra:
             g.update(extra)
         groups.append(g)
@@ -705,6 +713,11 @@ def lint_specific(groups):
                 out.append(f"GENERIC {g['id']} {row}: sends what?")
             if o in ("opensApp", "exception") and not e.get("screen"):
                 out.append(f"GENERIC {g['id']} {row}: opens which screen?")
+            # Review I10: an outcome that only says what did NOT happen needs positive evidence too.
+            if o == "refused" and not e.get("contains"):
+                out.append(f"NEGATIVE {g['id']} {row}: a refusal must name the words that say so")
+            if o in ("busy", "inPlace") and not (e.get("all") or e.get("command") or e.get("service")):
+                out.append(f"NEGATIVE {g['id']} {row}: {o} must name the words drawn or the send")
             if o == "opensUrl" and not e.get("url"):
                 out.append(f"GENERIC {g['id']} {row}: opens which URL?")
             if o in ("step", "sends") and target.get("kind") == "key" and not e.get("sameStepAs"):
@@ -723,6 +736,7 @@ def swift_tests(groups):
     funcs = "\n".join(f"    func {m}() throws {{ try run(\"{m}\") }}" for m in methods)
     return f"""// GENERATED by scripts/tap-matrix/cases.py --write: one method per cases.json group set (each
 // stays under the Simulator's ~12-launch budget; run.sh reboots the Simulator between methods).
+import UIKit
 import XCTest
 
 @MainActor
@@ -740,8 +754,47 @@ final class TapMatrixTests: XCTestCase {{
     }}
 
     /// The locator rule (review): a locator that matches more than one element is an error.
-    func testResolverRefusesAmbiguity() {{
+    func testSelfResolver() {{
         XCTAssertNil(TapMatrix.resolverSelfTest())
+    }}
+
+    /// Review C1: on the Lock Screen a step needs its words and a close needs a proven-open step;
+    /// "some pixels changed" never passes.
+    func testSelfLockJudge() {{
+        let none: ([String]) -> Bool = {{ _ in false }}, every: ([String]) -> Bool = {{ _ in true }}
+        let words = ["Not yet", "Accept now"], keys = ["Accept now", "Snooze"]
+        func pass(_ o: String, quiet: Bool = true, changed: Bool = true, draws: @escaping ([String]) -> Bool,
+                  all: [String] = words, open: Bool = false) -> Bool {{
+            TapMatrix.lockPass(o, quiet: quiet, changed: changed, reads: 0, drawsAll: draws, all: all, stageKeys: keys, provenOpen: open)
+        }}
+        XCTAssertFalse(pass("step", draws: none), "pixels changed with none of the step's words passed")
+        XCTAssertFalse(pass("step", draws: every, all: []), "a step that names no words passed")
+        XCTAssertFalse(pass("step", quiet: false, draws: every), "a step that sent or opened something passed")
+        XCTAssertTrue(pass("step", draws: every), "a drawn step failed")
+        XCTAssertFalse(pass("closes", changed: false, draws: every, open: false), "a close with no proven-open step passed")
+        XCTAssertFalse(pass("closes", changed: false, draws: none, open: true), "a close whose keys didn't come back passed")
+        XCTAssertTrue(pass("closes", changed: false, draws: every, open: true), "a proven close failed")
+        XCTAssertFalse(pass("early", draws: none), "Tap again not drawn, but early passed")
+        XCTAssertFalse(pass("noop", changed: true, draws: every), "a no-op that changed the card passed")
+    }}
+
+    /// Review C1: OCR finds the words a card draws, and where.
+    func testSelfScreenText() throws {{
+        let size = CGSize(width: 320, height: 60)
+        let format = UIGraphicsImageRendererFormat(); format.scale = 3
+        let image = UIGraphicsImageRenderer(size: size, format: format).image {{ ctx in
+            UIColor.black.setFill(); ctx.fill(CGRect(origin: .zero, size: size))
+            let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 17, weight: .semibold), .foregroundColor: UIColor.white]
+            ("Not yet" as NSString).draw(at: CGPoint(x: 12, y: 18), withAttributes: attrs)
+            ("Accept now" as NSString).draw(at: CGPoint(x: 180, y: 18), withAttributes: attrs)
+        }}
+        let cg = try XCTUnwrap(image.cgImage)
+        let lines = ScreenText.recognize(cg, region: CGRect(origin: .zero, size: size))
+        XCTAssertTrue(ScreenText.drawsAll(["Not yet", "Accept now"], in: lines), ScreenText.describe(lines))
+        XCTAssertFalse(ScreenText.drawsAll(["Stop"], in: lines), "a word not drawn was found")
+        let at = try XCTUnwrap(ScreenText.find("Accept now", in: lines).first)
+        XCTAssertGreaterThan(at.midX, 160, "a word found in the wrong place")
+        XCTAssertEqual(ScreenText.normalized("I\\u{{2019}}m done\\u{{2026}}"), "i'm done...")
     }}
 
 {funcs}

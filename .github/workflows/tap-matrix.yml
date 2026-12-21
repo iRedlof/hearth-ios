@@ -48,3 +48,5 @@ jobs:
         run: bash scripts/tap-matrix/test_record.sh
       - name: Every expectation is specific (no shared or generic assertion)
         run: bash scripts/tap-matrix/test_cases.sh
+      - name: A record is made only from a fresh tree that is exactly the commit (review I3)
+        run: bash scripts/tap-matrix/test_run_tree.sh

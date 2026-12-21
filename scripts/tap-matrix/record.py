@@ -12,7 +12,7 @@ The record is never overwritten (an existing file is an error). Standard library
 Usage: record.py --sha SHA --results R.jsonl --coverage C.json --out releases/ios/SHA.json
        [--xcode V] [--runtime V] [--device NAME] [--evidence DIR] [--started ISO] [--configs a,b]
 """
-import argparse, collections, datetime, fnmatch, hashlib, json, os, re, sys
+import argparse, collections, datetime, fnmatch, hashlib, json, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -34,11 +34,48 @@ def load_results(path):
     return out
 
 
+def completeness(args, cases, results, in_scope):
+    """Review C2: a crashed, stopped or partial method can never pass. Every method the run meant to
+    run exited 0 without the watchdog; every case of those methods (in scope) answered exactly once;
+    every discovering group read its card (a DISCOVERY result)."""
+    faults = []
+    if not args.expected_methods or not os.path.exists(args.expected_methods):
+        return [{"group": "*", "target": "methods", "detail": "no list of the methods the run meant to run"}]
+    meant = [m.strip() for m in open(args.expected_methods, encoding="utf-8") if m.strip()]
+    status = {}
+    if args.methods and os.path.exists(args.methods):
+        for line in open(args.methods, encoding="utf-8"):
+            if line.strip():
+                s = json.loads(line); status[s.get("method")] = s
+    for m in meant:
+        s = status.get(m)
+        if s is None:
+            faults.append({"group": m, "target": "method", "detail": "no exit status: it crashed, was stopped or never ran"})
+        elif s.get("rc") != 0 or s.get("watchdog"):
+            faults.append({"group": m, "target": "method",
+                           "detail": f"xcodebuild exit {s.get('rc')}" + (", stopped by the watchdog" if s.get("watchdog") else "")})
+    groups = [g for g in cases.get("groups", []) if g.get("method") in meant]
+    expected = {c["id"]: g["id"] for g in groups for c in g.get("cases", []) if in_scope(c["row"])}
+    seen = collections.Counter(r.get("case") for r in results if r.get("case"))
+    for cid, gid in sorted(expected.items()):
+        if seen[cid] != 1:
+            faults.append({"group": gid, "target": cid, "detail": f"{seen[cid]} results for this case (exactly 1 needed)"})
+    for cid in sorted(set(seen) - set(expected)):
+        faults.append({"group": "*", "target": cid, "detail": "a result for a case this run didn't mean to run"})
+    discovered = {r.get("group") for r in results if r.get("row") == "DISCOVERY" and r.get("result") == "passed"}
+    for g in groups:
+        rules = (g.get("discover") or {}).get("rules") or []
+        if rules and any(in_scope(r["row"]) for r in rules) and g["id"] not in discovered:
+            faults.append({"group": g["id"], "target": "discovery", "detail": "discovery never read this card"})
+    return faults
+
+
 def main():
     ap = argparse.ArgumentParser()
     for a in ("--sha", "--results", "--coverage", "--out"):
         ap.add_argument(a, required=True)
-    for a in ("--xcode", "--runtime", "--device", "--evidence", "--started", "--configs", "--build", "--mode", "--scope"):
+    for a in ("--xcode", "--runtime", "--device", "--evidence", "--started", "--configs", "--build", "--mode", "--scope",
+              "--methods", "--expected-methods"):
         ap.add_argument(a, default="")
     args = ap.parse_args()
     docs = os.path.join(REPO, "docs", "tap-matrix")
@@ -67,6 +104,7 @@ def main():
             unmapped.append(r)
         else:
             by_row[r["row"]].append(r)
+    harness += completeness(args, cases, results, in_scope)
     rows, counts = [], collections.Counter()
     not_auto = cases.get("notAutomated", {})
     for t in table:
@@ -118,7 +156,7 @@ def main():
     # C1: the record is bound to the build that ran: built from this exact commit and its tree, with
     # every product hashed. A build from another commit (or of unknown origin) can't pass.
     build = json.load(open(args.build, encoding="utf-8")) if args.build and os.path.exists(args.build) else {}
-    tree = os.popen(f"git -C '{REPO}' rev-parse '{args.sha}^{{tree}}' 2>/dev/null").read().strip()
+    tree = subprocess.run(["git", "-C", REPO, "rev-parse", f"{args.sha}^{{tree}}"], capture_output=True, text=True).stdout.strip()
     build_ok = (build.get("builtFrom") == args.sha and build.get("tree") == tree
                 and all(isinstance(build.get(k), str) and len(build[k]) == 64 for k in ("app", "widgets", "testBundle")))
     # I1: every intent-table row has exactly one verdict from the allowed set; anything else fails.
