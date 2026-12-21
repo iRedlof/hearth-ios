@@ -3,7 +3,7 @@
 with code it doesn't is pinned by the sha256 of its exact change since the scope's baseline, so any
 later edit to it needs a new approval. check_record.py computes the same digest at the release commit.
 
-Usage: scope_pins.py [--scope cp-surfaces] [--write]   (prints each pin; --write stores them in scopes.json)"""
+Usage: scope_pins.py [--scope cp-surfaces] [--check | --write]   (prints each pin; --check fails on a changed pin)"""
 import hashlib, json, os, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -24,6 +24,11 @@ def main():
     pins = {f: change_digest(REPO, scope["baselineCommit"], "HEAD", f) for f in sorted(scope.get("pinned", {}))}
     for f, h in pins.items():
         print(f"{h}  {f}")
+    if "--check" in sys.argv:
+        stale = [f for f, h in pins.items() if scope["pinned"].get(f) != h]
+        for f in stale:
+            print(f"FAIL: {f} changed since its pinned approval (a new approval is needed; then scope_pins.py --write)")
+        return 1 if stale else 0
     if "--write" in sys.argv:
         scope["pinned"] = pins
         open(path, "w", encoding="utf-8").write(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
