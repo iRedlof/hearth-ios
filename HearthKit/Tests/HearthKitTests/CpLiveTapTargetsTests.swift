@@ -71,6 +71,36 @@ struct CpLiveTapTargetsTests {
         }
     }
 
+    /// #288 review (critical): a step opens only on a key the content draws, and the content's own
+    /// `keys` list has no Rejoin, Stop or I'm done, so their steps were never drawn ("the card
+    /// changed under it"). Every step the row asks now draws on its own stage.
+    @Test("Each of the six steps draws on its stage (QA-109)", arguments: [
+        ("accept", "ACCEPT_PENDING"), ("snooze", "ACCEPT_PENDING"), ("leave", "WAITING"),
+        ("unsnooze", "PASS"), ("stop", "CHARGING"), ("done", "CHARGING_FAULT"), ("done", "DIB_PLUG_OUT"),
+    ])
+    func eachStepDraws(_ kind: String, _ status: String) throws {
+        let s = status == "CHARGING" ? S.state(status, charging: S.session) : S.state(status)
+        let c = try #require(cpLiveContent(s, origin: Self.origin, checkedAt: Self.now))
+        let step = CpLiveStep(kind: kind, token: "t")
+        let until = Self.now.addingTimeInterval(20)
+        let drawn = cpLiveCardStepContent(shown: c, stored: nil, step: step, origin: Self.origin, until: until, now: Self.now)
+        #expect(drawn.pendingStep == step, "\(kind) on \(status)")
+        // Its row: Not yet, then the step's own key, in the card's words.
+        let card = CpCardModel.live(drawn, account: nil, now: Self.now)
+        #expect(card.keys.first?.title == cpCardNotYet, "\(kind) on \(status): \(card.keys.map(\.title))")
+        // Another target, or a key the card does not draw there, opens nothing.
+        #expect(cpLiveCardStepContent(shown: c, stored: nil, step: step, origin: "other", until: until, now: Self.now)
+            .pendingStep == nil)
+    }
+
+    @Test("A step for a key the stage does not draw opens nothing")
+    func stepForAnAbsentKey() throws {
+        let c = try #require(cpLiveContent(S.state("PASS"), origin: Self.origin, checkedAt: Self.now))
+        let drawn = cpLiveCardStepContent(shown: c, stored: nil, step: CpLiveStep(kind: "stop", token: "t"),
+                                          origin: Self.origin, until: Self.now.addingTimeInterval(20), now: Self.now)
+        #expect(drawn.pendingStep == nil)
+    }
+
     @Test("The island's keys are the card's: Rejoin, Keep charging, I'm done and Stop act there too")
     func islandKeysFollow() throws {
         let c = try #require(cpLiveContent(S.state("CHARGING_FAULT"), origin: Self.origin, checkedAt: Self.now))
@@ -101,7 +131,7 @@ struct CpLiveTapTargetsTests {
         let content = cpConfirmContent(request, context: context, now: Self.now)
         #expect(content.cancelTitle == "Not yet")
         #expect(content.choices.map(\.step) == [.perform("done")])
-        #expect(cpCardStepCaption(.done, autoOn: true) == "Tap I'm done again to end the session")
+        #expect(cpCardStepCaption(.done, autoOn: true) == "Tap I'm done again to end charging")
         #expect(cpConfirmWorkingLabel(.perform("done")) == "Finishing…")
         #expect(cpConfirmFailedTitle(.perform("done")) == "Couldn't finish")
     }
@@ -153,8 +183,15 @@ struct CpLiveTapSourceTests {
         #expect(lockScreen.contains("CpLiveTapCatcher()"))
         let regions = widget.components(separatedBy: "DynamicIslandExpandedRegion(").dropFirst()
         #expect(regions.count == 3)
-        for region in regions { #expect(region.hasPrefix(".leading) { Self.caught(") || region.hasPrefix(".trailing) { Self.caught(")
-                                        || region.hasPrefix(".bottom) { Self.caught("), "\(region.prefix(60))") }
+        for region in regions {
+            let block = region.prefix(400)
+            #expect(region.hasPrefix(".leading) { Self.caught(") || region.hasPrefix(".trailing) { Self.caught(")
+                    || (region.hasPrefix(".bottom) {") && block.contains("CpLiveTapCatcher()")), "\(region.prefix(60))")
+        }
+        // The system timers take a tap past a catcher under them: each carries one on top.
+        let islandViews = try Self.source("Shared/CpLiveIslandViews.swift")
+        #expect(islandViews.contains("CpLiveClock(deadline: deadline, drawnFor: drawnFor).overlay { CpLiveTapCatcher() }"))
+        #expect(islandViews.contains("CpLiveTimeBar(deadline: deadline, drawnFor: drawnFor).overlay { CpLiveTapCatcher() }"))
         // One widgetURL: the compact and minimal island's (F-105 Q2), landing on the details card.
         #expect(widget.components(separatedBy: ".widgetURL(").count == 2)
         #expect(widget.contains(".widgetURL(cpDetailsLink)"))

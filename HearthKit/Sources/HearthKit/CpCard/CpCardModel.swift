@@ -344,7 +344,7 @@ func cpCardStepCaption(_ kind: CpConfirmKind, autoOn: Bool) -> String {
     case .leave: "Tap Leave again to give up your place"
     case .unsnooze: "Tap Rejoin again to go back in line"
     case .stop: "Tap Stop again to end charging"
-    case .done: "Tap I'm done again to end the session"
+    case .done: "Tap I'm done again to end charging"
     default: "Tap again to confirm"
     }
 }

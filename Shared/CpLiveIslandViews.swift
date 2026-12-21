@@ -239,7 +239,9 @@ struct CpLiveExpandedBottom: View {
     var body: some View {
         VStack(spacing: CpLiveIsland.bottomSpacing) {
             if content.islandRunsClock(now: drawnFor ?? Date()), let deadline = content.deadline {
-                CpLiveTimeBar(deadline: deadline, drawnFor: drawnFor)
+                // The system's timer bar takes a tap past the catcher under it, as the clock does
+                // (#288 review): the catcher over it too.
+                CpLiveTimeBar(deadline: deadline, drawnFor: drawnFor).overlay { CpLiveTapCatcher() }
             }
             // The step's "Tap again" caption takes this line's place (QA-61, QA-63).
             if cpLiveIslandShowsLead(content) {

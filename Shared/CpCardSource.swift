@@ -63,8 +63,7 @@ import HearthKit
         switch step {
         case .perform(let name, let minutes):
             // The Live Activity's Stop: its origin names no session; the kept answer's (QA-109).
-            let origin = name == "stop" && via == .liveActivity
-                ? CpBrainCard.stopOrigin(origin, record: CpBrainViewCache.current()) : origin
+            let origin = name == "stop" && via == .liveActivity ? await liveStopOrigin(origin) : origin
             return await CpWidgetOperation.perform(name, origin: origin, snoozeMinutes: minutes, via: via,
                                                    requestIds: requestIds, onSent: onSent)
         case .setAuto(let mode):
@@ -75,6 +74,16 @@ import HearthKit
         // Nothing to send: the step's key links to Excluded chargers (`cpExcludedChargersLink`).
         case .openExcludedChargers: return nil
         }
+    }
+
+    /// The Live Activity's Stop origin with the session the kept answer names; with no kept answer
+    /// for it (none, or an older one), the brain is read once first, so Stop is never refused for
+    /// want of a fresh read (#288 review).
+    private static func liveStopOrigin(_ origin: String) async -> String {
+        let kept = CpBrainCard.stopOrigin(origin, record: CpBrainViewCache.current())
+        guard kept == origin, CpBrainKeyOrigin.decode(origin) != nil else { return kept }
+        _ = await CpLiveSnapshot.fetchReporting(advanceAuto: false)
+        return CpBrainCard.stopOrigin(origin, record: CpBrainViewCache.current())
     }
 
     /// The card as last read, from the App Group (no network): Hearth Brain's kept answer in brain

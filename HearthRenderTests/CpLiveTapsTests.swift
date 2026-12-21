@@ -27,7 +27,7 @@ final class CpLiveTapsTests: XCTestCase {
         tapStays("ls__19__site-text", element: site)
         if site.exists { tapStays("ls__19__blank", at: CGPoint(x: site.frame.maxX + 24, y: site.frame.midY)) }
         tapStays("ls__19__rejoin", element: key("Rejoin"))
-        shot("ls__19__rejoin-step")
+        asksInTheRow("ls__19__rejoin-step")
         unlock()
         start("21-not-charging")
         lockScreen()
@@ -36,12 +36,12 @@ final class CpLiveTapsTests: XCTestCase {
         start("21-not-charging")
         lockScreen()
         tapStays("ls__21__im-done", element: key("I'm done"))
-        shot("ls__21__im-done-step")
+        asksInTheRow("ls__21__im-done-step")
         unlock()
         start("23-charging")
         lockScreen()
         tapStays("ls__23__stop", element: key("Stop"))
-        shot("ls__23__stop-step")
+        asksInTheRow("ls__23__stop-step")
         unlock()
     }
 
@@ -80,35 +80,32 @@ final class CpLiveTapsTests: XCTestCase {
         start("19-snoozed")
         expand()
         tapStays("di__19__rejoin", element: key("Rejoin"))
-        start("02-in-line-5levels")
-        expand()
-        tapStays("di__02__body", at: islandPoint(dy: 0.15))
-        start("19-snoozed")
-        expand()
-        shot("di__19__expanded")
+        asksInTheRow("di__19__rejoin-step")
         start("02-in-line-5levels")
         expand()
         shot("di__02__expanded")
+        tapStays("di__02__body", at: islandPoint(dy: 0.15))
+        expand()
         tapStays("di__02__hero", at: islandPoint(dx: 0.2, dy: 0.08))
         start("23-charging")
         expand()
         tapStays("di__23__body", at: islandPoint(dy: 0.15))
+        // The offer: its clock and the bottom's timer bar (system timers, #288 review), the word,
+        // the level and the bottom region's edge. A catcher's tap leaves the island as it was.
         start("04-offer")
         expand()
         shot("di__04__expanded")
-        tapStays("di__04__clock", at: islandPoint(dx: 0.2, dy: 0.08))
-        start("04-offer")
-        expand()
-        tapStays("di__04__word", at: islandPoint(dx: 0.3, dy: 0.055))
-        start("04-offer")
-        expand()
-        tapStays("di__04__level", at: islandPoint(dx: 0.8, dy: 0.08))
+        for (name, point) in [("di__04__clock", islandPoint(dx: 0.2, dy: 0.08)),
+                              ("di__04__word", islandPoint(dx: 0.3, dy: 0.055)),
+                              ("di__04__level", islandPoint(dx: 0.8, dy: 0.08)),
+                              ("di__04__time-bar", islandPoint(dx: 0.5, dy: 0.111)),
+                              ("di__04__bottom-edge", islandPoint(dx: 0.07, dy: 0.125))] {
+            tapStays(name, at: point)
+            expand()
+        }
         // The gap beside the camera, between the leading and trailing regions: no region is drawn
         // there, so nothing can catch it (PLATFORM). Recorded, not asserted.
-        start("04-offer")
-        expand()
         tapStays("di__04__between", at: islandPoint(dx: 0.5, dy: 0.07), asserted: false)
-        start("04-offer")
         XCUIDevice.shared.press(.home)
         Render.settle(2)
         springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).tap()
@@ -118,6 +115,7 @@ final class CpLiveTapsTests: XCTestCase {
         XCTAssertTrue(opened, "the compact island's tap opens the details card (F-105 Q2)")
         hearth.terminate()
     }
+
 
     // MARK: Steps
 
@@ -171,6 +169,16 @@ final class CpLiveTapsTests: XCTestCase {
         Render.settle(2.5)
         springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).press(forDuration: 1.2)
         Render.settle(1.5)
+    }
+
+    /// The key's step opened in the row (#288 review: a step that never draws is a dead key): its
+    /// Not yet is there.
+    private func asksInTheRow(_ name: String) {
+        let notYet = springboard.buttons.matching(NSPredicate(format: "label == %@", "Not yet")).firstMatch
+        let asked = notYet.waitForExistence(timeout: 6)
+        shot(name)
+        NSLog("CPLATAP %@ asked=%@", name, asked ? "yes" : "no")
+        XCTAssertTrue(asked, "\(name): the key's step never opened in the row")
     }
 
     private func shot(_ name: String) {

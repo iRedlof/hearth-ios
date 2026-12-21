@@ -35,6 +35,8 @@ public func cpLiveWorkingWord(_ command: String) -> String {
     case "accept": "Accepting…"
     case "snooze": "Snoozing…"
     case "leave": "Leaving…"
+    // Keep charging, sent at once from the Live Activity (QA-109, F-105 Q6).
+    case "still": "Keeping on…"
     default: "Working…"
     }
 }
@@ -63,8 +65,8 @@ public func cpLiveWorkingLabel(_ content: CpLiveContent) -> String? {
 public func cpLiveWorkingContent(shown: CpLiveContent, stored: CpLiveContent?, answer: String, origin: String,
                                  token: String, until: Date) -> CpLiveContent? {
     guard case .choose(let step)? = CpConfirmAnswer(wire: answer), let command = cpLiveKeyCommand(step) else { return nil }
-    let keyed = cpLiveStepContent(shown: shown, stored: stored, step: CpLiveStep(kind: command, token: token),
-                                  origin: origin, until: until)
+    let keyed = cpLiveCardStepContent(shown: shown, stored: stored, step: CpLiveStep(kind: command, token: token),
+                                      origin: origin, until: until, now: nil)
     guard keyed.pendingStep != nil else { return nil }
     return keyed.showing(cpLiveWorkingStep(answer: answer, token: token), until: until)
 }
@@ -97,7 +99,7 @@ public let cpLiveNoAnswerTitle = "No answer"
 /// under (the same token and target): nil when the activity no longer shows that step.
 public func cpLiveFailedContent(shown: CpLiveContent, answer: String, token: String, until: Date) -> CpLiveContent? {
     guard shown.pendingStep?.token == token, case .choose(let step)? = CpConfirmAnswer(wire: answer),
-          let command = cpLiveKeyCommand(step), shown.keys.contains(where: { $0.command == command }) else { return nil }
+          let command = cpLiveKeyCommand(step), cpLiveOffers(shown, command: command, now: nil) else { return nil }
     return shown.showing(cpLiveFailedStep(answer: answer, token: token), until: until)
 }
 
@@ -195,9 +197,25 @@ public func cpLiveKeepingWorking(_ content: CpLiveContent, over shown: CpLiveCon
     return kept
 }
 
+/// A running or failed choice keeps its step while its key is the stage's (what ran out since the
+/// tap does not take it away).
 private func cpLiveHasKey(_ content: CpLiveContent, for step: CpConfirmStep) -> Bool {
     guard let command = cpLiveKeyCommand(step) else { return false }
-    return content.keys.contains { $0.command == command }
+    return cpLiveOffers(content, command: command, now: nil)
+}
+
+/// Whether the Live Activity's card draws the key `command` on `content`: the card's one key rule
+/// (`cpCardCommands`), never the content's older `keys` list, which has no Rejoin, Stop or I'm done
+/// (QA-109). `now`: with what ran out by then (a step opening); nil: the stage's own keys.
+public func cpLiveOffers(_ content: CpLiveContent, command: String, now: Date?) -> Bool {
+    cpCardCommands(content, elapsed: now.flatMap { cpCardElapsed(content, now: $0) }).contains(command)
+}
+
+/// `cpLiveStepContent` with the card's key rule: a step opens only on a key the card draws.
+public func cpLiveCardStepContent(shown: CpLiveContent, stored: CpLiveContent?, step: CpLiveStep?, origin: String?,
+                                  until: Date?, now: Date?) -> CpLiveContent {
+    cpLiveStepContent(shown: shown, stored: stored, step: step, origin: origin, until: until,
+                      offers: { cpLiveOffers($0, command: $1, now: now) })
 }
 
 /// `content` with `step` and no time of its own (it never makes the activity stale).

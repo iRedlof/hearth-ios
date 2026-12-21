@@ -25,7 +25,12 @@ struct CpLiveActivityWidget: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { Self.caught(CpLiveExpandedLeading(content: context.state)) }
                 DynamicIslandExpandedRegion(.trailing) { Self.caught(CpLiveExpandedTrailing(content: context.state)) }
-                DynamicIslandExpandedRegion(.bottom) { Self.caught(CpLiveExpandedBottom(content: Self.drawn(context))) }
+                DynamicIslandExpandedRegion(.bottom) {
+                    // The bottom spans the island's width: its catcher fills the region, edges included.
+                    CpLiveExpandedBottom(content: Self.drawn(context))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .background { CpLiveTapCatcher() }
+                }
             } compactLeading: {
                 CpLiveCompactLeading(content: context.state)
             } compactTrailing: {
