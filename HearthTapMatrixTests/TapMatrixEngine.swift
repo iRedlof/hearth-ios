@@ -440,19 +440,29 @@ final class TapMatrix {
             // A text the card draws under its own drawing (the tracker's counts, debug run 3) still
             // answers a tap at its point, and that point is what is judged: only a covered CONTROL
             // refuses. (System overlays are refused above.)
-            var at: CGRect?
+            var at: CGRect?, coveredPoint = false
             if case .one(let r) = resolved { at = r }
             if at == nil, resolved == .covered, !item.isButton {
                 at = labels(in: frame()).first(where: { $0.label == item.label && !$0.isButton })?.frame
+                coveredPoint = at != nil
             }
             guard let f = at else {
                 record(gid: gid, row: row, target: item.label, pass: false,
                        detail: resolved == .covered ? "COVERED: under a higher layer" : "not drawn (once) after the reset"); continue
             }
+            var expect = rule["expect"] as? [String: Any] ?? [:]
+            if coveredPoint {
+                // A covered point is judged harder (round-4 check): inside the card, nothing read, and
+                // the WHOLE card unchanged (rail and header included).
+                guard frame().contains(CGPoint(x: f.midX, y: f.midY)) else {
+                    record(gid: gid, row: row, target: item.label, pass: false, detail: "covered point outside the card"); continue
+                }
+                expect["coveredPoint"] = true; expect["fullBefore"] = regionHash(frame())
+            }
             let before = bodyHash(frame()), seq = stubSeq()
             tap(CGPoint(x: f.midX, y: f.midY))
-            judge(gid: gid, row: row, target: (item.isButton ? "button " : "text ") + item.label,
-                  expect: rule["expect"] as? [String: Any] ?? [:], seq: seq, before: before, frame: frame)
+            judge(gid: gid, row: row, target: (item.isButton ? "button " : "text ") + item.label + (coveredPoint ? " (covered point)" : ""),
+                  expect: expect, seq: seq, before: before, frame: frame)
             restore(frame: frame, base: base, reseed: reseed)
         }
         // F-109b: an enlarged touch area may never overlap a neighbour: 3 pt outside every control,
@@ -540,7 +550,11 @@ final class TapMatrix {
         let sent = log.commands.map { $0.0 } + log.services
         var pass: Bool
         switch outcome {
-        case "noop": pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && !changed
+        case "noop":
+            pass = Self.isQuiet(front: front, log) && !changed
+            if expect["coveredPoint"] as? Bool == true {
+                pass = pass && log.reads == 0 && regionHash(frame()) == expect["fullBefore"] as? String
+            }
         case "reads":   // a real re-read; the plug re-check is the only send allowed beside it
             pass = front == "springboard" && (log.commandsBesidesRecheck.map { $0.0 } + log.services).isEmpty
                 && log.opens.isEmpty && log.reads > 0
@@ -887,7 +901,7 @@ final class TapMatrix {
         let screen = front == "hearth" ? currentScreen() : nil
         // Words, not pixels (review C1): what the card draws after the tap, read by OCR.
         let drawn = front == "springboard" ? ScreenText.read(card) : []
-        let quiet = front == "springboard" && sent.isEmpty && log.opens.isEmpty
+        let quiet = Self.isQuiet(front: front, log)
         let pass: Bool
         switch outcome {
         case "noop", "reads", "step", "early", "closes":
@@ -1133,7 +1147,7 @@ final class TapMatrix {
             case "appSends":
                 // resultAny: one of these words must be drawn as the send's feedback (DL-CONFIRM, F-104).
                 pass = log.matches(expect) && ((expect["resultAny"] as? [String]).map { $0.contains(where: shows) } ?? true)
-            case "appReads": pass = log.reads > 0 && log.services.isEmpty
+            case "appReads": pass = Self.appReadsPass(log)
             case "appShows": pass = (expect["all"] as? [String] ?? []).allSatisfy(shows)
             case "systemAlert":
                 let text = expect["contains"] as? String ?? ""
@@ -1150,7 +1164,7 @@ final class TapMatrix {
         }
         // Effects that must NOT happen are judged at the end of the window.
         switch outcome {
-        case "appNoSend": pass = frontmost() == "hearth" && stubLog(since: seq).services.isEmpty
+        case "appNoSend": pass = frontmost() == "hearth" && Self.appNoSendPass(stubLog(since: seq))
         case "appAbsent": pass = frontmost() == "hearth" && !(expect["all"] as? [String] ?? []).contains(where: appHasText)   // anywhere, even below the fold
         default: break
         }
@@ -1303,9 +1317,28 @@ final class TapMatrix {
 
     /// A text anywhere in the app (any layer, scrolled out of view or not).
     func appHasText(_ text: String) -> Bool {
-        hearth.state == .runningForeground
-            && hearth.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists
+        guard hearth.state == .runningForeground else { return false }
+        let q = hearth.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text))
+        let found = (0..<min(q.count, 6)).map { q.element(boundBy: $0) }.map { (exists: $0.exists, hittable: $0.exists && $0.isHittable) }
+        return Self.hasText(found)
     }
+
+    /// Text is there if any match exists, covered or below the fold alike (round-4: never hittability).
+    static func hasText(_ matches: [(exists: Bool, hittable: Bool)]) -> Bool { matches.contains { $0.exists } }
+
+    /// The Home Screen in front, nothing sent (any brain command, the plug re-check included, or
+    /// service) and nothing opened: what a no-op, a step and a close all need (pure, self-tested).
+    static func isQuiet(front: String, _ log: StubLog) -> Bool {
+        front == "springboard" && log.commands.isEmpty && log.services.isEmpty && log.opens.isEmpty
+    }
+
+    /// An in-app read: a real read, and nothing sent beside it but the plug re-check (round-4 check).
+    static func appReadsPass(_ log: StubLog) -> Bool {
+        log.reads > 0 && log.commandsBesidesRecheck.isEmpty && log.services.isEmpty
+    }
+
+    /// An in-app change that sends nothing: no brain command at all and no service call.
+    static func appNoSendPass(_ log: StubLog) -> Bool { log.commands.isEmpty && log.services.isEmpty }
 
     /// A text drawn in the app's topmost layer: it exists and takes a tap (nothing covers it).
     func appShowsHittable(_ text: String) -> Bool {

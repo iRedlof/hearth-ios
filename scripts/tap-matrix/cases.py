@@ -879,6 +879,21 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertFalse(TapMatrix.StubLog(entries: [recheck, join]).commandsBesidesRecheck.isEmpty, "a join beside the re-check passed as a read")
         XCTAssertFalse(TapMatrix.StubLog(entries: [recheck]).matches(["command": "join"]), "a re-check matched a join")
         XCTAssertFalse(TapMatrix.StubLog(entries: [recheck, join]).matches(["command": "join"]), "a join with a re-check beside it matched exactly")
+        // Round-4 check: the judges' quiet and in-app verdicts see brain commands too.
+        let joinOnly = TapMatrix.StubLog(entries: [join]), readOnly = TapMatrix.StubLog(entries: [snapshot])
+        XCTAssertFalse(TapMatrix.isQuiet(front: "springboard", joinOnly), "a join counted as quiet (the no-op / Lock Screen judge)")
+        XCTAssertFalse(TapMatrix.isQuiet(front: "springboard", only), "a plug re-check counted as quiet")
+        XCTAssertFalse(TapMatrix.isQuiet(front: "hearth", readOnly), "Hearth in front counted as quiet")
+        XCTAssertTrue(TapMatrix.isQuiet(front: "springboard", readOnly), "a read alone wasn't quiet")
+        XCTAssertFalse(TapMatrix.appReadsPass(TapMatrix.StubLog(entries: [snapshot, join])), "an in-app read that fired a join passed")
+        XCTAssertTrue(TapMatrix.appReadsPass(TapMatrix.StubLog(entries: [snapshot, recheck])), "an in-app read with its re-check failed")
+        XCTAssertFalse(TapMatrix.appReadsPass(only), "a re-check alone passed as an in-app read")
+        XCTAssertFalse(TapMatrix.appNoSendPass(joinOnly), "an in-app change that fired a join passed as sending nothing")
+        XCTAssertFalse(TapMatrix.appNoSendPass(only), "an in-app change that fired a re-check passed as sending nothing")
+        XCTAssertTrue(TapMatrix.appNoSendPass(readOnly), "a read failed sending nothing")
+        // Round-4: text is there if it exists, covered or below the fold (never only when hittable).
+        XCTAssertTrue(TapMatrix.hasText([(exists: true, hittable: false)]), "a covered or below-the-fold text counted as absent")
+        XCTAssertFalse(TapMatrix.hasText([]), "no match counted as text")
         // Round-4 minor: a widget's family decides its size.
         XCTAssertTrue(TapMatrix.fits(CGRect(x: 0, y: 80, width: 170, height: 170), family: "small"))
         XCTAssertFalse(TapMatrix.fits(CGRect(x: 0, y: 80, width: 170, height: 170), family: "medium"), "a small widget fit a medium")

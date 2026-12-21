@@ -22,11 +22,14 @@ open(p, "w").write(json.dumps(d, indent=1, ensure_ascii=False) + "\n")
 PY
 if python3 -I scripts/tap-matrix/scope_pins.py --check > "$t/out.txt" 2>&1; then echo "FAIL a widened scope passed under the old approval"; exit 1; fi
 grep -q "isn't the one its approval was given for" "$t/out.txt" && echo "ok   a widened scope invalidates its approval (for its own reason)" || { cat "$t/out.txt"; exit 1; }
-python3 -I - <<'PY' && echo "ok   a pin of something that isn't one file (a directory) is refused"
+if ! python3 -I - <<'PY'
 import sys; sys.path.insert(0, "scripts/tap-matrix"); import scope_pins
 try:
-    scope_pins.pin(".", "HEAD", "scripts/tap-matrix"); sys.exit(1)
+    scope_pins.pin(".", "HEAD", "scripts/tap-matrix")
 except ValueError:
-    pass
+    sys.exit(0)
+sys.exit(1)
 PY
+then echo "FAIL a pin of a directory (one '040000 tree' line) was accepted"; exit 1; fi
+echo "ok   a pin of something that isn't one file (a directory) is refused"
 echo "scope pins: all tests passed"

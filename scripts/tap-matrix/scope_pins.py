@@ -22,9 +22,13 @@ def pin(repo, sha, path):
     """`<mode> blob <full id>` of `path` at `sha` ("" when it doesn't exist there)."""
     out = subprocess.run(["git", "-C", repo, "ls-tree", "--full-tree", sha, "--", path],
                          capture_output=True, text=True, check=True).stdout.strip()
-    if "\n" in out:   # a directory or a pattern: a pin names exactly one file (round-4 minor)
-        raise ValueError(f"pin: {path} is not one file at {sha[:12]} ({out.count(chr(10)) + 1} entries)")
-    return out.split("\t", 1)[0] if out else ""
+    if not out:
+        return ""
+    meta = out.split("\t", 1)[0].split()
+    # Exactly one entry, and a file: ls-tree gives a directory as ONE "040000 tree" line (round-4 check).
+    if "\n" in out or len(meta) != 3 or meta[1] != "blob":
+        raise ValueError(f"pin: {path} is not one file at {sha[:12]} ({out.splitlines()[0]})")
+    return " ".join(meta)
 
 
 def definition_digest(scope):
@@ -50,18 +54,30 @@ def redigest_problems(repo, sha, name, approval_id):
     commit, so each re-digest is a visible, attributable edit."""
     log = subprocess.run(["git", "-C", repo, "log", "--reverse", "--format=%H", sha, "--", "docs/tap-matrix/scopes.json"],
                          capture_output=True, text=True).stdout.split()
-    out, prev_digest, prev_entries = [], None, []
+    out, prev_digest, prev_entries, broken = [], None, [], None
     for commit in log:
         raw = subprocess.run(["git", "-C", repo, "show", f"{commit}:docs/tap-matrix/scopes.json"], capture_output=True, text=True)
         try:
             scope = json.loads(raw.stdout).get(name) if raw.returncode == 0 else None
-        except ValueError:
+        except (ValueError, AttributeError):
             scope = None
-        approval = (scope or {}).get("approval") or {}
-        if approval.get("id") != approval_id:
-            prev_digest, prev_entries = None, []
+        approval = (scope or {}).get("approval") if isinstance(scope, dict) else None
+        if not isinstance(approval, dict) or approval.get("id") != approval_id or not approval.get("definitionDigest"):
+            # Unparseable, or the approval gone or renamed, after its digest existed: a break, never a
+            # reset (round-4 check). Its return needs a reconfirmation like any re-digest.
+            if prev_digest:
+                broken = broken or commit
             continue
         digest, entries = approval.get("definitionDigest"), approval.get("reconfirmations") or []
+        if broken:
+            ok = any(e.get("old") == prev_digest and e.get("new") == digest and e.get("by") and e.get("date") and e.get("reason")
+                     and e not in prev_entries for e in entries)
+            if not ok:
+                out.append(f"the approval's scope was broken in {broken[:12]} (unreadable, gone or renamed) and came back in "
+                           f"{commit[:12]} with no reconfirmation ({prev_digest[:12]} -> {str(digest)[:12]})")
+            broken = None
+            prev_digest, prev_entries = digest, entries
+            continue
         if prev_digest and digest != prev_digest:
             ok = any(e.get("old") == prev_digest and e.get("new") == digest and e.get("by") and e.get("date") and e.get("reason")
                      and e not in prev_entries for e in entries)

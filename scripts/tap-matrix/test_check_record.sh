@@ -194,5 +194,19 @@ json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
 PY
 git add -A; git commit -qm "reconfirmation added a commit late"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
 rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-late)" "a reconfirmation added after the re-digest commit doesn't cover it" "with no reconfirmation added"
+# Round-4 check: a broken approval (renamed, then back) is a break needing a reconfirmation, not a reset.
+x="$xs2"; reset
+python3 -I - <<'PY'
+import json; d = json.load(open("docs/tap-matrix/scopes.json")); d["s"]["approval"]["id"] = "TF-renamed"; json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm "approval renamed"
+python3 -I - "$here" <<'PY'
+import json, sys; sys.path.insert(0, sys.argv[1]); import scope_pins
+d = json.load(open("docs/tap-matrix/scopes.json")); s = d["s"]; s["approval"]["id"] = "TF-1"
+s["paths"].append("other.swift"); s["approval"]["definitionDigest"] = scope_pins.definition_digest(s)
+json.dump(d, open("docs/tap-matrix/scopes.json", "w"))
+PY
+git add -A; git commit -qm "approval back, re-digested, no reconfirmation"; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-break)" "a renamed-then-restored approval with a new digest is refused" "was broken in"
 x="$xs2"
 echo "check_record: all gate tests passed"
