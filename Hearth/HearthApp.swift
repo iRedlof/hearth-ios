@@ -211,65 +211,7 @@ struct ContentView: View {
             carReadings.request = nil
             presentCarReadings(request)
         }
-        .onOpenURL { url in
-            // "Open app" on a ChargePoint widget or Live Activity: hand it on to ChargePoint.
-            if let targets = cpExternalOpenTargets(for: url) {
-                openFirst(targets)
-                return
-            }
-            // A ChargePoint widget key Android confirms: its confirm or picker sheet.
-            if let request = CpConfirmRequest(url: url) {
-                presentChargePointConfirm(request)
-                return
-            }
-            // "Lights ›" on the Lights widget: All lights.
-            if LightsLink.matches(url) {
-                retireThermostat()
-                presentedSheet = .allLights(UUID())
-                return
-            }
-            // The ChargePoint card's own tap: its details sheet.
-            if cpIsDetailsLink(url) {
-                retireThermostat()
-                presentedSheet = .chargePointDetails(UUID())
-                return
-            }
-            // Every charger excluded (brain 0.3.9): the card's key opens Settings › ChargePoint › Excluded chargers.
-            if cpIsExcludedChargersLink(url) {
-                guard !inertTabs else { return }
-                retireThermostat()
-                presentedSheet = .chargePointPage(.excludedChargers, UUID())
-                return
-            }
-            // "Open Hearth Brain" on a ChargePoint card: Home Assistant's Hearth Brain page; with no
-            // Home Assistant address yet, Settings › Home Assistant (QA-101 DL-BRAIN).
-            if cpIsBrainPageLink(url) {
-                land(cpBrainPageLanding(baseUrl: HaConfigStore.load()?.baseUrl, homeShown: config?.carReady == true))
-                return
-            }
-            // "Open Hearth" on a ChargePoint card: Home Assistant's sign-in, or with it signed in the
-            // ChargePoint page, where Hearth Brain's account is set up (QA-101 DL-HOME).
-            if cpIsHearthHomeLink(url) {
-                land(cpHearthHomeLanding(homeShown: config?.carReady == true,
-                                         ha: HaConfigStore.load().map(haConnectionStatus)))
-                return
-            }
-            if let destination = thermostatDestination(from: url) {
-                presentThermostat(destination)
-                return
-            }
-            guard let destination = carReadingsDestination(from: url) else { return }
-            let request = CarReadingsRequest(destination: destination)
-            #if DEBUG
-            var fields = ["requestID": request.id.uuidString, "destination": "unavailable"]
-            if case .ticket(let id) = destination {
-                fields["destination"] = "ticket"
-                fields["ticketID"] = id.uuidString
-            }
-            carReadingsRuntime.probeReceipts?.record(phase: "sceneReceived", fields: fields)
-            #endif
-            presentCarReadings(request)
-        }
+        .onOpenURL { handleOpenURL($0) }
         .onChange(of: haSetup.request, initial: true) {
             guard haSetup.request != nil else { return }
             haSetup.request = nil
@@ -677,6 +619,68 @@ struct ContentView: View {
         } catch {
             NSLog("[FirstRun] device look after sign-in failed: \(friendlyError(error))")
         }
+    }
+
+    /// A link Hearth was opened with: a widget's or Live Activity's key, a deep link (kept out of
+    /// `body`'s modifier chain so the type checker keeps up).
+    private func handleOpenURL(_ url: URL) {
+        // "Open app" on a ChargePoint widget or Live Activity: hand it on to ChargePoint.
+        if let targets = cpExternalOpenTargets(for: url) {
+            openFirst(targets)
+            return
+        }
+        // A ChargePoint widget key Android confirms: its confirm or picker sheet.
+        if let request = CpConfirmRequest(url: url) {
+            presentChargePointConfirm(request)
+            return
+        }
+        // "Lights ›" on the Lights widget: All lights.
+        if LightsLink.matches(url) {
+            retireThermostat()
+            presentedSheet = .allLights(UUID())
+            return
+        }
+        // The ChargePoint card's own tap: its details sheet.
+        if cpIsDetailsLink(url) {
+            retireThermostat()
+            presentedSheet = .chargePointDetails(UUID())
+            return
+        }
+        // Every charger excluded (brain 0.3.9): the card's key opens Settings › ChargePoint › Excluded chargers.
+        if cpIsExcludedChargersLink(url) {
+            guard !inertTabs else { return }
+            retireThermostat()
+            presentedSheet = .chargePointPage(.excludedChargers, UUID())
+            return
+        }
+        // "Open Hearth Brain" on a ChargePoint card: Home Assistant's Hearth Brain page; with no
+        // Home Assistant address yet, Settings › Home Assistant (QA-101 DL-BRAIN).
+        if cpIsBrainPageLink(url) {
+            land(cpBrainPageLanding(baseUrl: HaConfigStore.load()?.baseUrl, homeShown: config?.carReady == true))
+            return
+        }
+        // "Open Hearth" on a ChargePoint card: Home Assistant's sign-in, or with it signed in the
+        // ChargePoint page, where Hearth Brain's account is set up (QA-101 DL-HOME).
+        if cpIsHearthHomeLink(url) {
+            land(cpHearthHomeLanding(homeShown: config?.carReady == true,
+                                     ha: HaConfigStore.load().map(haConnectionStatus)))
+            return
+        }
+        if let destination = thermostatDestination(from: url) {
+            presentThermostat(destination)
+            return
+        }
+        guard let destination = carReadingsDestination(from: url) else { return }
+        let request = CarReadingsRequest(destination: destination)
+        #if DEBUG
+        var fields = ["requestID": request.id.uuidString, "destination": "unavailable"]
+        if case .ticket(let id) = destination {
+            fields["destination"] = "ticket"
+            fields["ticketID"] = id.uuidString
+        }
+        carReadingsRuntime.probeReceipts?.record(phase: "sceneReceived", fields: fields)
+        #endif
+        presentCarReadings(request)
     }
 
     /// Lands a ChargePoint card's Hearth link where `cpBrainPageLanding` / `cpHearthHomeLanding`
