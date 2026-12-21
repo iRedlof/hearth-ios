@@ -23,6 +23,15 @@ public func getStartedSteps(haConnected: Bool, devicesToChoose: [HaPickSlot],
     return steps
 }
 
+/// Whether the Get started row at `index` has its key (F-104, QA-103 APP-HOME-GETSTARTED): only
+/// the current step, the first still to do, is tappable. The later rows are only listed.
+public func getStartedRowHasKey(index: Int) -> Bool { index == 0 }
+
+/// Whether an Every day row (Goodnight, Routines, Leave-by, Travel days, Safety alerts) opens
+/// its page (F-105 Q17, QA-99): each acts on the house, so until Home Assistant is set up the
+/// row is dimmed and inert.
+public func everyDayRowIsLive(haReady: Bool) -> Bool { haReady }
+
 /// The devices still waiting for a choice: those the confirm left, minus any chosen since.
 public func haDevicesToChoose(waiting: [HaPickSlot], config: HaConfig) -> [HaPickSlot] {
     HaPickSlot.allCases.filter { waiting.contains($0) && !HaAutoPick.isFilled($0, config) }

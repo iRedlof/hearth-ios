@@ -37,6 +37,7 @@ struct EveryDaySection: View {
     private func row(_ route: HomeRoute, icon: String, hue: TileHue, title: String,
                      subtitle: String, warn: Bool = false) -> some View {
         Button {
+            guard everyDayRowIsLive(haReady: haReady) else { return }
             onTap(route)
         } label: {
             HearthRow(
@@ -51,6 +52,8 @@ struct EveryDaySection: View {
             .opacity(haReady ? 1 : Self.dimmed)
         }
         .buttonStyle(.plain)
+        // Inert until Home Assistant is set up (F-105 Q17): no tap, and VoiceOver says dimmed.
+        .disabled(!everyDayRowIsLive(haReady: haReady))
     }
 
     private var goodnightSubtitle: String {

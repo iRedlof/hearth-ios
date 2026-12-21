@@ -44,7 +44,7 @@ struct GetStartedCard: View {
                             .frame(height: 1)
                             .padding(.leading, Self.badgeSize + Self.stepSpacing)
                     }
-                    row(index + 1, step, current: index == 0)
+                    row(index + 1, step, current: getStartedRowHasKey(index: index))
                     if step == .addWidget && showsHowTo { howTo }
                 }
             }
@@ -71,10 +71,13 @@ struct GetStartedCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            Button(step == .addWidget && showsHowTo ? "Hide" : text.button) {
-                if step == .addWidget { showsHowTo.toggle() } else { onStep(step) }
+            // Only the current step has its key (F-104); a later one is listed, not tappable.
+            if current {
+                Button(step == .addWidget && showsHowTo ? "Hide" : text.button) {
+                    if step == .addWidget { showsHowTo.toggle() } else { onStep(step) }
+                }
+                .hearthInkSmall()
             }
-            .hearthInkSmall()
         }
         .padding(.vertical, 12)
     }
