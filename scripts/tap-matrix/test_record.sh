@@ -29,6 +29,9 @@ res passed;  check "failed unexpectedPass" "review 2: an open-bug row that passe
 res failed;  check "failed knownFailing"   "review 2: an open-bug row that fails is knownFailing (its bug), blocking without a ruling"
 echo '{"rows":{"R-BUG":{"bug":"QA-94","ruling":"F-999"}}}' > docs/tap-matrix/known-failing.json
 res failed;  check "passed knownFailing"   "review 2: with the owner's ruling the known bug is allowed (and logged)"
+echo '{"rows":{"R-BUG":{"bug":"QA-94","ruling":"F-999","approval":"TF-9"}}}' > docs/tap-matrix/known-failing.json
+res failed;  check "failed knownFailing"   "a known bug bound to a scope approval is NOT allowed in a full run"
+echo '{"rows":{"R-BUG":{"bug":"QA-94","ruling":"F-999"}}}' > docs/tap-matrix/known-failing.json
 res failed;  check "failed knownFailing"   "review 3: a run with --only fails the record" "$t/dirty.json"
 printf '{"builtFrom":"%s","tree":"%s","app":"%s","widgets":"%s","testBundle":"%s"}\n' "$(printf 'b%.0s' $(seq 1 40))" "$tree" "$h" "$h" "$h" > "$t/build.json"
 res failed;  check "failed knownFailing"   "C1: a build from another commit fails the record"

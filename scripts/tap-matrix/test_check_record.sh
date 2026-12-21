@@ -124,6 +124,14 @@ git rm -q "releases/ios/$x.json"; git commit -qm "drop the record"
 echo again >> app.swift; git add -A; git commit -qm code3; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; mkdir -p releases/ios
 rec "releases/ios/$x.json" "$SC" "$AP"; expect_why 1 "$(commit_rec sc-reuse)" "I5: a second use is refused even after the first record was deleted (history)" "already used by"
 x="$xs2"; tree="$(git rev-parse "$x^{tree}")"
+# A known-failing row bound to a scope approval: allowed in the scoped record citing it, refused anywhere else.
+reset; echo '{"rows":{"R-1":{"bug":"QA-1","ruling":"r","approval":"TF-1"}}}' > docs/tap-matrix/known-failing.json
+git add -A; git commit -qm bound; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"; xk="$x"
+rec "releases/ios/$x.json" "$SC" "$AP" 'r["rows"][0]["result"]="knownFailing"'
+expect 0 "$(commit_rec sc-known)" "a known-failing row bound to the scope's approval is allowed in that scoped record"
+x="$xk"; reset; rec "releases/ios/$x.json" 'r["rows"][0]["result"]="knownFailing"'
+expect_why 1 "$(commit_rec full-known)" "a known-failing row bound to a scope approval is refused in a full record" "row R-1: verdict 'knownFailing' is not allowed"
+x="$xs2"; tree="$(git rev-parse "$x^{tree}")"
 # A pinned (mixed) file: accepted with exactly its approved change; any other change to it is refused.
 reset
 python3 -I - "$base0" <<'PY'

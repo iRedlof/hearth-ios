@@ -1,4 +1,25 @@
 {
-    "note": "Rows that may fail without blocking a release: each needs its bug and the owner ruling that allows shipping with it. Empty: every row must pass (owner HARD RULE, 2026-12-20).",
-    "rows": {}
+    "note": "Rows that may fail without blocking a release: each needs its bug and the owner ruling that allows shipping with it. An entry with `approval` is allowed ONLY in a scoped record citing that scope approval id (it can't be carried into a later release); every other row must pass (owner HARD RULE, 2026-12-20).",
+    "rows": {
+        "CPW-08-SECOND": {
+            "bug": "QA-104",
+            "approval": "TF-QA89-109-110",
+            "ruling": "glimpse-82 ruling 2026-12-21, for the TF-QA89-109-110 scoped release only: unchanged since TF 101, fix scheduled (its own aligned PR: HearthCore + brain + card); must pass in the next release."
+        },
+        "LA-08-SECOND": {
+            "bug": "QA-104",
+            "approval": "TF-QA89-109-110",
+            "ruling": "glimpse-82 ruling 2026-12-21, for the TF-QA89-109-110 scoped release only: unchanged since TF 101, fix scheduled (its own aligned PR: HearthCore + brain + card); must pass in the next release."
+        },
+        "CPB-UPDATE": {
+            "bug": "QA-105",
+            "approval": "TF-QA89-109-110",
+            "ruling": "glimpse-82 ruling 2026-12-21, for the TF-QA89-109-110 scoped release only: unchanged since TF 101, fix scheduled (Train C, F-105 Q10: Update Hearth to TestFlight / App Store, Update Hearth Brain to the brain page); must pass in the next release."
+        },
+        "W-ALL-STAMP": {
+            "bug": "QA-94",
+            "approval": "TF-QA89-109-110",
+            "ruling": "glimpse-82 ruling 2026-12-21, for the TF-QA89-109-110 scoped release only: unchanged since TF 101, fix scheduled (#290, Train B); must pass in the next release."
+        }
+    }
 }

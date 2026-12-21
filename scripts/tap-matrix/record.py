@@ -34,6 +34,15 @@ def load_results(path):
     return out
 
 
+def known_allowed(entry, scope):
+    """A known-failing row is allowed with its bug and ruling; one bound to a scope approval
+    (`approval`) only in a scoped run citing that approval id, never in a full or later release."""
+    if not entry or not entry.get("bug") or not entry.get("ruling"):
+        return False
+    bound = entry.get("approval")
+    return not bound or bool(scope and (scope.get("approval") or {}).get("id") == bound)
+
+
 def scope_sha(scope):
     return hashlib.sha256(json.dumps(scope, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
@@ -139,13 +148,13 @@ def main():
                 entry["first"] = {"target": failed[0].get("target"), "detail": failed[0].get("detail")}
             if bug and failed:
                 entry["result"] = "knownFailing"; entry["bug"] = bug.group(0)
-                allowed_known = rid in known and known[rid].get("bug") and known[rid].get("ruling")
+                allowed_known = known_allowed(known.get(rid), scope)
                 entry["allowed"] = bool(allowed_known)
                 if allowed_known:
                     entry["bug"] = f"{known[rid]['bug']} ({known[rid]['ruling']})"
             elif bug and not failed:
                 entry["result"] = "unexpectedPass"; entry["bug"] = bug.group(0)
-            elif failed and rid in known and known[rid].get("bug") and known[rid].get("ruling"):
+            elif failed and known_allowed(known.get(rid), scope):
                 entry["result"] = "knownFailing"; entry["allowed"] = True
                 entry["bug"] = f"{known[rid]['bug']} ({known[rid]['ruling']})"
         elif rid in not_auto:

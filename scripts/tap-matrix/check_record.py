@@ -215,7 +215,10 @@ def main():
             if verdict == "substitute" and rid in approved:
                 a = approved[rid]
                 overrides.append((rid, "substitute", f"approved by {a['by']}, {a['date']}: {a.get('ruling', '')}".rstrip(": "))); continue
-            if verdict == "knownFailing" and rid in known and known[rid].get("bug") and known[rid].get("ruling"):
+            bound = (known.get(rid) or {}).get("approval")
+            cites = (rec.get("scopeApproval") or {}).get("id") if scope_name else None
+            if verdict == "knownFailing" and rid in known and known[rid].get("bug") and known[rid].get("ruling") \
+                    and (not bound or bound == cites):
                 overrides.append((rid, "knownFailing", f"{known[rid]['bug']} ({known[rid]['ruling']})")); continue
             why.append(f"row {rid}: verdict {verdict!r} is not allowed")
         if not why:
