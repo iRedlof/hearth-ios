@@ -65,9 +65,7 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
 
     // MARK: F-106b: a partial read's footer
 
-    /// The notice's steps, as it gives way: the full notice (two lines at most), then its short
-    /// form ("Not found") on one line at smaller type.
-    private static let noticeSteps: [(short: Bool, scale: CGFloat)] = [(false, 1), (true, 1), (true, 0.85), (true, 0.7)]
+    private static var noticeSteps: [(short: Bool, scale: CGFloat)] { BeaconFooterNotice.steps }
 
     private func noticeText(_ step: Int) -> String? {
         panel.notice.map { Self.noticeSteps[step].short ? panelShortNotice($0) : $0 }
@@ -183,4 +181,11 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
             label
         }
     }
+}
+
+/// A partial read's footer notice steps, as it gives way (F-106b): the full notice (two lines at
+/// most), then its short form ("Not found") on one line at smaller type. (A generic view holds no
+/// static stored property.)
+enum BeaconFooterNotice {
+    static let steps: [(short: Bool, scale: CGFloat)] = [(false, 1), (true, 1), (true, 0.85), (true, 0.7)]
 }
