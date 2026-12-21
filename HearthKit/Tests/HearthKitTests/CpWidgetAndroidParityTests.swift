@@ -489,9 +489,9 @@ struct CpBrainAndroidParityTests {
         #expect(tooOld.display.setupSentence == CpBrainText.updateBrain)
         #expect(tooOld.display.primary == .brainPage)
         #expect(tooOld.display.actionLabel == cpBrainPageActionLabel)
+        let kept = CpBrainNotice.updateBrain(from: F.iPhoneDisplay(F.offered), checkedAt: F.t0)
         for brainMode in [true, false] {
             #expect(cpPrimaryKeyRoute(tooOld.display, origin: "", brainMode: brainMode) == .brainPage)
-            let kept = CpBrainNotice.updateBrain(from: F.iPhoneDisplay(F.offered), checkedAt: F.t0)
             #expect(cpPrimaryKeyRoute(kept, origin: "", brainMode: brainMode) == .brainPage)
         }
     }
