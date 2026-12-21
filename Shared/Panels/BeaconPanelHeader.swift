@@ -96,11 +96,11 @@ struct BeaconPanelHeader<Subtitle: View>: View {
     @ViewBuilder private func linked<Title: View>(_ title: Title) -> some View {
         if let titleLink {
             Link(destination: titleLink) {
-                HStack(spacing: Self.titleChevronGap) {
+                HStack(spacing: BeaconTitleChevron.gap) {
                     title
                     Image(systemName: "chevron.right")
-                        .font(.system(size: PanelMetrics.titleSize * textScale * Self.titleChevronScale, weight: .heavy))
-                        .foregroundStyle(ink).opacity(Self.titleChevronOpacity)
+                        .font(.system(size: PanelMetrics.titleSize * textScale * BeaconTitleChevron.scale, weight: .heavy))
+                        .foregroundStyle(ink).opacity(BeaconTitleChevron.opacity)
                         .accessibilityHidden(true)
                 }
             }
@@ -117,9 +117,6 @@ struct BeaconPanelHeader<Subtitle: View>: View {
         return copy
     }
 
-    private static let titleChevronGap: CGFloat = 4
-    private static let titleChevronScale: CGFloat = 0.7
-    private static let titleChevronOpacity: Double = 0.7
 
     /// The same header with its freshness cluster changed (`inFlight`, `showsFreshness`, `checkFailed`).
     func freshness(inFlight: Bool, shown: Bool, checkFailed: Bool = false) -> Self {
@@ -165,4 +162,11 @@ extension BeaconPanelHeader where Subtitle == EmptyView {
 enum BeaconCheckFailedDot {
     static let argb: UInt32 = 0xFFFFB547
     static let size: CGFloat = 6
+}
+
+/// The "Title ›" chevron's size and spacing (a generic header can hold no static stored property).
+enum BeaconTitleChevron {
+    static let gap: CGFloat = 4
+    static let scale: CGFloat = 0.7
+    static let opacity: Double = 0.7
 }
