@@ -239,6 +239,13 @@ struct ContentView: View {
                 presentedSheet = .chargePointPage(.excludedChargers, UUID())
                 return
             }
+            // "Update Hearth" on a ChargePoint card: TestFlight, else the App Store (QA-105).
+            if cpIsUpdateHearthLink(url) {
+                openFirst(hearthUpdateTargets(hearthUpdateSource(
+                    receiptName: Bundle.main.appStoreReceiptURL?.lastPathComponent,
+                    hasEmbeddedProfile: Bundle.main.path(forResource: "embedded", ofType: "mobileprovision") != nil)))
+                return
+            }
             // "Open Hearth Brain" on a ChargePoint card: Home Assistant's Hearth Brain page.
             if cpIsBrainPageLink(url) {
                 if let page = HaConfigStore.load().flatMap({ cpBrainPageURL(baseUrl: $0.baseUrl) }) { openFirst([page]) }

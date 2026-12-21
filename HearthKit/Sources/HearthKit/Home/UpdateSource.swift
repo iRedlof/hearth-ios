@@ -17,6 +17,13 @@ public enum HearthUpdateSource: Equatable, Sendable {
     }
 }
 
+/// Where "Update Hearth" goes, in order (QA-105, F-105 Q10): TestFlight for a TestFlight build,
+/// then the App Store, which also serves any other build.
+public func hearthUpdateTargets(_ source: HearthUpdateSource) -> [URL] {
+    let appStore = URL(string: "itms-apps://")!
+    return [source.url, appStore].compactMap { $0 }
+}
+
 /// TestFlight builds have a sandbox receipt and no embedded provisioning profile; a build
 /// installed from a Mac has both; an App Store build has an ordinary receipt.
 public func hearthUpdateSource(receiptName: String?, hasEmbeddedProfile: Bool) -> HearthUpdateSource {
