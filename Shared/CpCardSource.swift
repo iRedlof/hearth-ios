@@ -14,6 +14,9 @@ import HearthKit
         let acceptMode: CpAcceptMode?
         /// The chargers a join leaves out (Hearth Brain 0.3.6); nil: none, or the phone's own run.
         var excludedChargers: [Int64]? = nil
+        /// The Auto run as the details sheet's run plan reads it (F-107): the phone's own run in
+        /// full; Hearth Brain's answer says only whether Auto is on.
+        var run: CpDetailsRun? = nil
     }
 
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpCardSource")
@@ -21,14 +24,17 @@ import HearthKit
     static func current(now: Date = .now) -> Card? {
         if CpBrainModeCache.runsChargePoint {
             guard let record = CpBrainViewCache.current() else { return nil }
+            let armed = record.state?.autoOn ?? record.display.autoOn
             return Card(display: record.display, state: record.state, location: record.state?.location,
-                        autoArmed: record.state?.autoOn ?? record.display.autoOn, acceptMode: record.acceptMode,
-                        excludedChargers: record.excludedChargers)
+                        autoArmed: armed, acceptMode: record.acceptMode,
+                        excludedChargers: record.excludedChargers, run: CpDetailsRun(armed: armed))
         }
         do {
             let stored = try CpSessionStore.context()
             return Card(display: try stored.displaySnapshot(now: now), state: try stored.viewState,
-                        location: stored.location, autoArmed: stored.run.armed, acceptMode: nil)
+                        location: stored.location, autoArmed: stored.run.armed, acceptMode: nil,
+                        run: CpDetailsRun(armed: stored.run.armed, snoozeUsed: stored.run.snoozeUsed,
+                                          failure: stored.run.failedReason))
         } catch {
             logger.error("ChargePoint card not read for a sheet: \(error.localizedDescription, privacy: .private)")
             return nil

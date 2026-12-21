@@ -69,10 +69,14 @@ struct CpConfirmSheet: View {
     }
 }
 
-/// The ChargePoint details sheet the card's own tap opens (Android "ChargePoint details"): what
-/// the card is drawn from, its summary, and the way to ChargePoint's settings.
+/// The ChargePoint details sheet (Android "ChargePoint details", opened by
+/// `hearth://chargepoint-details` and ChargePoint notifications): what the card is drawn from, its
+/// "Details" section (F-107), its summary, and the way to ChargePoint's settings.
 struct CpDetailsSheet: View {
     let card: CpCardSource.Card?
+    /// Hearth Brain runs ChargePoint for this iPhone: with no card kept, the sheet says the brain
+    /// hasn't read it yet, never that ChargePoint isn't set up here (QA-101 DL-DETAILS).
+    let brainMode: Bool
     let onSettings: () -> Void
 
     var body: some View {
@@ -83,11 +87,19 @@ struct CpDetailsSheet: View {
                         HearthValueRow(row.name, value: row.value)
                     }
                 }
+                let details = cpDetailsSection(card.display, state: card.state, run: card.run)
+                if !details.isEmpty {
+                    HearthGroup("Details", dividerInset: HearthMetrics.rowSidePadding) {
+                        ForEach(details) { row in
+                            HearthValueRow(row.name, value: row.value)
+                        }
+                    }
+                }
                 HearthGroup("Summary", dividerInset: HearthMetrics.rowSidePadding) {
                     HearthTextRow(cpDetailSummary(card.display))
                 }
             } else {
-                HearthFootnote("ChargePoint isn't set up on this iPhone yet.")
+                HearthFootnote(cpDetailsEmptyMessage(brainMode: brainMode))
             }
             Button { onSettings() } label: { Text("ChargePoint settings").frame(maxWidth: .infinity) }
                 .hearthInk()
