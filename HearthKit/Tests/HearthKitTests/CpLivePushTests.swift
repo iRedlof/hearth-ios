@@ -390,7 +390,9 @@ import Testing
         #expect(notify.contains("content.threadIdentifier = CpBrainPushAlerts.thread"))
         let center = try String(contentsOf: Self.root.appendingPathComponent("Hearth/CpPushCenter.swift"), encoding: .utf8)
         let didReceive = try #require(center.range(of: "didReceive response: UNNotificationResponse"))
-        let handler = String(center[didReceive.upperBound...].prefix(600))
+        // The handler's own body: up to the function's closing brace.
+        let body = center[didReceive.upperBound...]
+        let handler = String(body[..<(body.range(of: "\n    }\n")?.lowerBound ?? body.endIndex)])
         #expect(handler.contains("CpBrainPushAlerts.opensChargePoint("))
         #expect(!handler.contains("isBrainAlert"), "the tap must not require a pushed alert")
         let app = try String(contentsOf: Self.root.appendingPathComponent("Hearth/HearthApp.swift"), encoding: .utf8)
