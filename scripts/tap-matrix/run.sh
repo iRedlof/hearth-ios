@@ -53,12 +53,21 @@ python3 -I scripts/tap-matrix/table.py --check
 # 2. Build (one heavy job).
 # Every heavy step takes the build lock, THEN the sim lock (the Mac's one order: never the reverse).
 heavy() {   # heavy <who> <command…>
+  # The build lock first; the sim lock is only TRIED (-t 0). If another lane holds the Simulator, the
+  # build lock is let go at once and the step retries in 30 s, so a long sim job elsewhere never
+  # leaves the build lock held by a waiter (2026-12-20: a 2 h rail audit held sim-03 alone).
   local who="$1"; shift
-  lockf -k /tmp/hearth-locks/xcodebuild.lock lockf -k /tmp/hearth-locks/sim-03.lock bash -c '
-    echo "$0 (held $(date +%H:%M:%S))" | tee /tmp/hearth-locks/xcodebuild.who > /tmp/hearth-locks/sim-03.who
-    "$@"; rc=$?
-    echo "free ($0 released $(date +%H:%M:%S))" | tee /tmp/hearth-locks/xcodebuild.who > /tmp/hearth-locks/sim-03.who
-    exit $rc' "$who" "$@"
+  while :; do
+    lockf -k /tmp/hearth-locks/xcodebuild.lock lockf -k -t 0 /tmp/hearth-locks/sim-03.lock bash -c '
+      echo "$0 (held $(date +%H:%M:%S))" | tee /tmp/hearth-locks/xcodebuild.who > /tmp/hearth-locks/sim-03.who
+      "$@"; rc=$?
+      echo "free ($0 released $(date +%H:%M:%S))" | tee /tmp/hearth-locks/xcodebuild.who > /tmp/hearth-locks/sim-03.who
+      [ $rc -eq 75 ] && rc=1   # never mistaken for "the sim lock was busy"
+      exit $rc' "$who" "$@"
+    local rc=$?
+    [ $rc -eq 75 ] || return $rc   # 75: lockf -t 0 found sim-03 busy
+    sleep 30
+  done
 }
 if [ "$build" = 1 ]; then
 xcodegen generate --quiet
