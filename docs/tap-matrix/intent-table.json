@@ -730,8 +730,8 @@
    "today": "`openKey` Link"
   },
   {
-   "context": "Waitlist opens later (\"8:00 AM\" hero)",
-   "expected": "opens in-widget step \"Join the waitlist?\" (F-105 Q7, today's rule: ChargePoint takes a join before the line opens, and the card then shows \"Pending\" in line with Leave). Never the app.",
+   "context": "Waitlist not open yet (the brain sends the idle card: iOS and the brain have no opens-later state)",
+   "expected": "opens in-widget step \"Join the waitlist?\" (F-105 Q7, glimpse-82 2026-12-20: today's rule exists, so the \"inert with Opens at <time>\" branch never applies; ChargePoint takes a join before the line opens, and the card then shows \"Pending\" in line with Leave). Never the app. Re-rule if the brain ever sends an open time (coverage.py fails if CpWaitlist gains a case).",
    "flag": "OK",
    "id": "CPB-SOON-JOIN",
    "section": "2. ChargePoint medium widget: idle, sign-in, setup, notice and error cards (`CpBeaconView`, `CpConfirmStepView`)",

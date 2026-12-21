@@ -87,6 +87,8 @@ CARD_RULES = [
 ]
 
 OPEN_CP = expect("opensUrl", url="chargepoint://")
+# Every ChargePoint Open-app key speaks this (cpOpenAppKeySpokenLabel), so that is its label.
+OPEN = "Open the ChargePoint app"
 # stage -> [(row, target, expect)]: the stage's keys (rows 1b), each a key tap on the stub-driven card
 CP_KEYS = {
     "01-joined-no-place": [("CPW-01-LEAVE", key("Leave"), LEAVE_STEP)],
@@ -101,9 +103,9 @@ CP_KEYS = {
     "08-offer-snoozes-unknown": [("CPW-08-ACCEPT", key("Accept now"), ACCEPT_STEP), ("CPW-08-SECOND", key("Snooze"), SNOOZE_STEP)],
     "09-offer-no-level": [("CPW-04-ACCEPT", key("Accept now"), ACCEPT_STEP), ("CPW-04-SNOOZE", key("Snooze"), SNOOZE_STEP)],
     "10-offer-excluded": [("CPW-10-SNOOZE", key("Snooze"), SNOOZE_STEP)],
-    "18-offer-time-up": [("CPW-18-OPEN", key("Open app"), OPEN_CP), ("CPW-18-LEAVE", key("Leave"), LEAVE_STEP)],
+    "18-offer-time-up": [("CPW-18-OPEN", key(OPEN), OPEN_CP), ("CPW-18-LEAVE", key("Leave"), LEAVE_STEP)],
     "19-snoozed": [("CPW-19-REJOIN", key("Rejoin"), REJOIN_STEP), ("CPW-19-LEAVE", key("Leave"), LEAVE_STEP)],
-    "20-on-hold": [("CPW-20-OPEN", key("Open app"), OPEN_CP), ("CPW-20-SNOOZE", key("Snooze"), SNOOZE_STEP)],
+    "20-on-hold": [("CPW-20-OPEN", key(OPEN), OPEN_CP), ("CPW-20-SNOOZE", key("Snooze"), SNOOZE_STEP)],
     "21-not-charging": [("CPW-21-KEEP", key("Keep charging"), expect("sends", command="still")),
                         ("CPW-21-DONE", key("I'm done"), DONE_STEP)],
     "22-unplugged": [("CPW-22-KEEP", key("Keep charging"), expect("sends", command="still")),
@@ -112,8 +114,20 @@ CP_KEYS = {
     "24-charging-slowed": [("CPW-23-STOP", key("Stop"), STOP_STEP)],
     "25-charging-no-numbers": [("CPW-23-STOP", key("Stop"), STOP_STEP)],
     "26-charging-numbers-unavailable": [("CPW-23-STOP", key("Stop"), STOP_STEP)],
-    "27-complete": [("CPW-27-OPEN", key("Open app"), OPEN_CP)],
-    "28-overdue": [("CPW-28-OPEN", key("Open app"), OPEN_CP)],
+    "27-complete": [("CPW-27-OPEN", key(OPEN), OPEN_CP)],
+    "28-overdue": [("CPW-28-OPEN", key(OPEN), OPEN_CP)],
+    # Tap-matrix stages (the app's -tapMatrixExport, intent table §1c).
+    "X-offer-no-deadline": [("CPW-X-OFFERNODEADLINE-CHECK", key("Check again", nth=1), expect("reads")),   # nth 0 is the ↻
+                            ("CPW-X-OFFERNODEADLINE-LEAVE", key("Leave"), LEAVE_STEP)],
+    "X-snooze-now": [("CPW-X-SNOOZENOW", key("Snooze now"), SNOOZE_STEP)],
+    "X-lapsed": [("CPW-X-LAPSED-SIGNIN", key("Sign in"), expect("opensUrl", url="hearth://brain-page")),
+                 ("CPW-X-LAPSED-OPEN", key(OPEN), OPEN_CP)],
+    "X-canstop-false": [("CPW-X-CANSTOPFALSE", key(OPEN), OPEN_CP)],
+    "X-hold-up": [("CPW-X-HOLDUP-OPEN", key(OPEN), OPEN_CP), ("CPW-X-HOLDUP-LEAVE", key("Leave"), LEAVE_STEP)],
+    "X-snooze-up": [("CPW-X-SNOOZEUP-OPEN", key(OPEN), OPEN_CP), ("CPW-X-SNOOZEUP-LEAVE", key("Leave"), LEAVE_STEP)],
+    "X-prompt-up": [("CPW-X-PROMPTUP-OPEN", key(OPEN), OPEN_CP)],
+    "X-pending": [("CPW-X-PENDING-LEAVE", key("Leave"), LEAVE_STEP)],
+    "X-late-prompt": [("CPW-X-LATEDONE", flow(WAIT(26), TAP("Keep charging")), expect("refused", contains=["wasn't sent"]))],
 }
 # The step stages (11-17 and the in-line Leave ask), reached on the stub-driven card by their taps.
 ANSWER = lambda first, then: flow(TAP(first), WAIT(1.6), TAP(then))
@@ -130,6 +144,10 @@ CP_FLOWS = {
         ("CPW-16-10", ANSWER("Snooze", "10 min"), expect("sends", command="snooze", minutes=10)),
         ("CPW-16-30", ANSWER("Snooze", "30 min"), expect("sends", command="snooze", minutes=30)),
         ("CPW-16-60", ANSWER("Snooze", "60 min"), expect("sends", command="snooze", minutes=60)),
+        # The brain stops answering after a good read: the card is kept (stale); its keys act in
+        # place or refuse there, never the app.
+        ("CPW-X-STALE-KEYS", flow({"stub": {"probe": 503}}, {"tapNth": ["Check again", 0]}, WAIT(5), TAP("Accept now")),
+         expect("inPlace")),
     ],
     "07-offer-no-snoozes": [
         ("CPW-17-NOTYET", ANSWER("Leave", "Not yet"), expect("closes")),
@@ -143,6 +161,11 @@ CP_FLOWS = {
     "19-snoozed": [("CPW-X-REJOIN-STEP", ANSWER("Rejoin", "Rejoin"), expect("sends", command="unsnooze"))],
 }
 # Failed and unanswered answers: the stub's command modes.
+BEACON_FAIL_FLOWS = {
+    "hang": [("CPB-STEP-LOADING", flow(TAP("Join"), WAIT(1.6), TAP("Join"), WAIT(1.5), {"tapText": "…$"}), expect("noop"))],
+    "fail": [("CPB-STEP-FAILED", flow(TAP("Join"), WAIT(1.6), TAP("Join"), WAIT(9), TAP("Try again")),
+              expect("sends", command="join", count=2))],
+}
 CP_FAIL_FLOWS = {
     "fail": [("CPW-14-RETRY", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(9), TAP("Accept now")),
               expect("sends", command="accept", count=2)),
@@ -167,12 +190,28 @@ BEACON = {
                ("CPB-JOINSTEP-AUTORUN", ANSWER("Join", "Auto-run"), expect("sends", command="joinAuto")),
                ("CPB-AUTOSTEP-CANCEL", ANSWER("Join + Auto", "Cancel"), expect("closes")),
                ("CPB-AUTOSTEP-GO", ANSWER("Join + Auto", "Join & start auto"), expect("sends", command="joinAuto")),
-               ("CPB-STEP-TEXT", flow(TAP("Join"), WAIT(1.0), {"tapText": "^Join the waitlist\\?$"}), expect("noop"))],
-    "B-signed-out": [("CPB-SIGNEDOUT", key("Open Hearth Brain"), expect("opensUrl", url="hearth://brain-page"))],
+               ("CPB-STEP-TEXT", flow(TAP("Join"), WAIT(1.0), {"tapText": "^Join the waitlist\\?$"}), expect("noop")),
+               ("CPB-IDLE-PILL", key("Auto off. Join and start Auto"),
+                dict(step("Start auto-run?", "Cancel", "Join & start auto"), sameStepAs="CPB-IDLE-JOINAUTO"))],
+    "B-idle-auto": [("CPB-RUN-PILL", key("Auto on. Stop Auto"), step("Stop auto-run?", "Cancel", "Stop auto"))],
+    "B-idle-open": [("CPB-IDLE-OPEN", key(OPEN), OPEN_CP)],
+    # F-105 Q7 (glimpse-82, 2026-12-20): today's rule exists, so before the line opens Join is the idle
+    # Join (the brain and iOS have no opens-later state; coverage.py fails if CpWaitlist gains one, and
+    # the row is then re-ruled). B-soon is what the brain sends before the line opens: the idle card.
+    "B-soon": [("CPB-SOON-JOIN", key("Join"), dict(step("Join the waitlist?", "Cancel", "Auto-run", "Join"),
+                                                   sameStepAs="CPB-IDLE-JOIN"))],
+    "B-idle-paused": [("CPB-PAUSED-PILL", key("Auto off. Resume Auto"), step("Resume auto-run?", "Cancel", "Resume auto"))],
+    "B-zero": [("CPB-ZERO", key("Excluded chargers"), expect("opensApp", screen="chargePointPage"))],
+    "X-update-hearth": [("CPB-UPDATE", key(OPEN), expect("opensUrl", url="itms-beta://"))],
+    "X-update-brain": [("CPB-UPDATE", key(OPEN), expect("opensUrl", url="hearth://brain-page"))],
+    "X-waiting": [("CPB-WAITING", key(OPEN), OPEN_CP)],
+    "B-signed-out": [("CPB-SIGNEDOUT", key("Open Hearth Brain"), expect("opensUrl", url="hearth://brain-page")),
+                     ("CPB-SIGNEDOUT-PILL", key("Auto off. Sign in to start Auto"), expect("opensUrl", url="hearth://brain-page"))],
     "B-setup": [("CPB-SETUP", key("Open Hearth Brain"), expect("opensUrl", url="hearth://brain-page"))],
 }
 BEACON_PROBES = {  # brain answers the phone turns into notice cards (CpBrainNotice)
-    403: [("CPB-NOTALLOWED", key("Open"), OPEN_CP)],
+    403: [("CPB-NOTALLOWED", key(OPEN), OPEN_CP)],
+    409: [("CPB-NOTLINKED", key("Open Hearth"), expect("opensApp", screen="chargePointPage"))],
     401: [("CPB-HASIGNIN", key("Open Hearth"), expect("opensApp", screen="sign-in"))],
 }
 
@@ -205,15 +244,24 @@ LA_KEYS = {
                             ("LA-17-NOTYET", ANSWER("Leave", "Not yet"), expect("closes"))],
     "08-offer-snoozes-unknown": [("LA-08-SECOND", key("Snooze"), SNOOZE_STEP)],
     "10-offer-excluded": [("LA-10-SNOOZE", key("Snooze"), SNOOZE_STEP)],
-    "18-offer-time-up": [("LA-18-OPEN", key("Open app"), OPEN_CP), ("LA-18-LEAVE", key("Leave"), LEAVE_STEP)],
+    "18-offer-time-up": [("LA-18-OPEN", key(OPEN), OPEN_CP), ("LA-18-LEAVE", key("Leave"), LEAVE_STEP)],
     "19-snoozed": [("LA-19-REJOIN", key("Rejoin"), REJOIN_STEP),
                    ("LA-19-LEAVE", key("Leave"), LEAVE_STEP)],
-    "20-on-hold": [("LA-20-OPEN", key("Open app"), OPEN_CP), ("LA-20-SNOOZE", key("Snooze"), SNOOZE_STEP)],
+    "20-on-hold": [("LA-20-OPEN", key(OPEN), OPEN_CP), ("LA-20-SNOOZE", key("Snooze"), SNOOZE_STEP)],
     "21-not-charging": [("LA-21-KEEP", key("Keep charging"), expect("sends", command="still")),
                         ("LA-21-DONE", key("I'm done"), DONE_STEP)],
     "23-charging": [("LA-23-STOP", key("Stop"), STOP_STEP)],
-    "27-complete": [("LA-27-OPEN", key("Open app"), OPEN_CP)],
+    "27-complete": [("LA-27-OPEN", key(OPEN), OPEN_CP)],
+    "X-offer-no-deadline": [("LA-X-OFFERNODEADLINE", key("Check again"), expect("reads"))],
+    "X-lapsed": [("LA-X-LAPSED-SIGNIN", key("Sign in"), expect("opensUrl", url="hearth://brain-page")),
+                 ("LA-X-LAPSED-OPEN", key(OPEN), OPEN_CP)],
+    "X-canstop-false": [("LA-X-CANSTOPFALSE", key(OPEN), OPEN_CP)],
+    "X-prompt-up": [("LA-X-PROMPTUP", key(OPEN), OPEN_CP)],
 }
+# The step's own expiry: an open step reverts to the keys by itself (CpLiveContent.stepUntil).
+LA_STALE = [("LA-X-STALE", flow(TAP("Accept now"), WAIT(40)), expect("closes"))]
+# An activity whose origin was dropped (the seam's -cpCardStage stages carry none): its keys are inert.
+LA_INERT = [("LA-ALL-INERT", key("Accept now"), expect("noop"))]
 LA_FAIL = {
     "fail": [("LA-14-RETRY", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(9), TAP("Accept now")),
               expect("sends", command="accept", count=2)),
@@ -227,8 +275,10 @@ LA_FAIL = {
 LA_STAGE_KEYS = {
     "02-in-line": ["Leave"], "04-offer": ["Accept now", "Snooze"], "07-offer-no-snoozes": ["Accept now", "Leave"],
     "08-offer-snoozes-unknown": ["Accept now", "Leave"], "10-offer-excluded": ["Snooze"],
-    "18-offer-time-up": ["Open app", "Leave"], "19-snoozed": ["Rejoin", "Leave"], "20-on-hold": ["Open app", "Snooze"],
-    "21-not-charging": ["Keep charging", "I'm done"], "23-charging": ["Stop"], "27-complete": ["Open app"],
+    "18-offer-time-up": [OPEN, "Leave"], "19-snoozed": ["Rejoin", "Leave"], "20-on-hold": [OPEN, "Snooze"],
+    "21-not-charging": ["Keep charging", "I'm done"], "23-charging": ["Stop"], "27-complete": [OPEN],
+    "X-offer-no-deadline": ["Check again", "Leave"], "X-lapsed": ["Sign in", OPEN], "X-canstop-false": [OPEN],
+    "X-prompt-up": [OPEN],
 }
 ISLAND_RULES = [
     {"type": "text", "row": "DI-X-ALL-TEXT", "expect": expect("noop")},
@@ -237,7 +287,10 @@ ISLAND_RULES = [
 ]
 ISLAND = {  # expanded: the stages whose island differs (keys or none)
     "02-in-line": [("DI-X-INLINE", {"kind": "point", "x": 0.5, "y": 0.6}, expect("noop"))],
-    "04-offer": [("DI-X-KEYS", key("Accept now"), ACCEPT_STEP)],
+    "04-offer": [("DI-X-KEYS", key("Accept now"), ACCEPT_STEP),
+                 ("DI-X-TAPAGAIN", flow(TAP("Accept now"), WAIT(0.3), TAP("Accept now")), expect("early")),
+                 ("DI-X-WORKING", flow(TAP("Accept now"), WAIT(1.6), TAP("Accept now"), WAIT(0.8), {"tapText": "…$"}),
+                  expect("noop"))],
     "19-snoozed": [("DI-X-KEYS", key("Rejoin"), REJOIN_STEP)],
     "23-charging": [("DI-X-CHARGING", {"kind": "point", "x": 0.5, "y": 0.6}, expect("noop"))],
 }
@@ -358,39 +411,26 @@ APP = [
 NOT_AUTOMATED = {
     "DL-CPOPEN": ("decided by probe P7 and the Open app key rows (CPW-*-OPEN, LA-*-OPEN): a system open of chargepoint:// never reaches Hearth", True),
     "CPW-ALL-DOT": ("covered by CPW-ALL-REFRESH on 04-offer-check-failed (the dot overlays the ↻ button)", True),
-    "CPW-X-OFFERNODEADLINE-CHECK": ("GAP: needs a catalog stage (offer with no deadline)", False),
-    "CPW-X-OFFERNODEADLINE-LEAVE": ("GAP: needs a catalog stage (offer with no deadline)", False),
-    "CPW-X-SNOOZENOW": ("GAP: needs a catalog stage (Auto's snooze failed)", False),
-    "CPW-X-LAPSED-SIGNIN": ("GAP: needs a catalog stage (sign-in lapsed)", False),
-    "CPW-X-LAPSED-OPEN": ("GAP: needs a catalog stage (sign-in lapsed)", False),
-    "CPW-X-CANSTOPFALSE": ("GAP: needs a catalog stage (canStop false)", False),
-    "CPW-X-HOLDUP-OPEN": ("GAP: needs a catalog stage (hold time ran out)", False),
-    "CPW-X-HOLDUP-LEAVE": ("GAP: needs a catalog stage (hold time ran out)", False),
-    "CPW-X-SNOOZEUP-OPEN": ("GAP: needs a catalog stage (snooze ended)", False),
-    "CPW-X-SNOOZEUP-LEAVE": ("GAP: needs a catalog stage (snooze ended)", False),
-    "CPW-X-PROMPTUP-OPEN": ("GAP: needs a catalog stage (prompt past its deadline)", False),
-    "CPW-X-LATEDONE": ("GAP: needs a timed stage crossing its deadline mid-test", False),
     "CPW-X-STOP-STEP": ("covered by CPW-23-STOPANS (the same Stop step)", True),
-    "CPW-X-STALE-KEYS": ("GAP: needs the stub's unreachable-after-a-card mode", False),
-    "CPW-X-PENDING-LEAVE": ("GAP: needs a catalog stage (in line, pending)", False),
-    "CPB-PLACEHOLDER": ("WidgetKit draws the placeholder only at install, before the first entry: not reachable on demand", False),
-    "CPB-SOON-JOIN": ("GAP: needs a Beacon stage (waitlist opens later)", False),
-    "CPB-PAUSED-PILL": ("GAP: needs a Beacon stage (Auto paused)", False),
-    "CPB-RUN-PILL": ("GAP: needs a Beacon stage (Auto on, Beacon card)", False),
-    "CPB-IDLE-PILL": ("GAP: the Auto pill has no accessibility label to target yet (\"Auto off. Join and start Auto\" is set; verify in run)", False),
-    "CPB-IDLE-OPEN": ("GAP: needs a Beacon stage with showOpen", False),
-    "CPB-STEP-LOADING": ("GAP: needs the stub's slow-command mode on the Join step", False),
-    "CPB-STEP-FAILED": ("GAP: needs the stub's failing-command mode on the Join step", False),
-    "CPB-ZERO-STEP": ("GAP: needs a Beacon stage (every charger excluded)", False),
-    "CPB-SIGNEDOUT-PHONE": ("phone-mode ChargePoint is refused on the Simulator and in Debug (CpSignInView)", False),
-    "CPB-SIGNEDOUT-PILL": ("GAP: needs the pill's sign-in route on the signed-out Beacon stage", False),
-    "CPB-ZERO": ("GAP: needs a Beacon stage (every charger excluded)", False),
-    "CPB-NOTLINKED": ("GAP: needs the stub's 409 not-bound mode", False),
-    "CPB-UNREACH": ("GAP: needs the stub's 503 with no prior card", False),
-    "CPB-UPDATE": ("GAP: needs the stub's brain-too-old (501) mode", False),
-    "CPB-WAITING": ("GAP: needs the stub's not-read-yet snapshot", False),
-    "CPB-CHECKING": ("GAP: the home-check card shows only while Settings checks", False),
+    "CPB-ZERO-STEP": ("SUBSTITUTE: the widget's zero-included key opens Excluded chargers directly (CPB-ZERO); the step with that choice is only the app's confirm sheet (DL-CONFIRM)", True),
+    "CPB-SIGNEDOUT-PHONE": ("SUBSTITUTE (platform limit): phone-mode ChargePoint is legacy and refused on the Simulator and in Debug (CpSignInView)", True),
+    "CPB-UNREACH": ("SUBSTITUTE: the no-prior-card notice is the same notice view and Open key as CPB-NOTALLOWED (probe 403) with other words; the kept-card case is CPW-X-STALE-KEYS", True),
+    "CPB-CHECKING": ("SUBSTITUTE: the home-check card is drawn only inside the app's Settings check, never on the widget", True),
     "LA-02A-NOTYET": ("covered by LA-11-NOTYET and LA-16-NOTYET (the same cancel intent)", True),
+}
+# Substitutes count only with the coordinator's sign-off, recorded by row (with the ruling's words).
+APPROVER = {"by": "glimpse-82", "date": "2026-12-20"}
+APPROVED = {
+    "CPB-ZERO-STEP": "approved", "CPB-UNREACH": "approved",
+    "CPB-CHECKING": "approved, with a guard that the widget never draws it (coverage.py SUBSTITUTE_GUARDS)",
+    "CPB-SIGNEDOUT-PHONE": "approved as a platform limit: phone mode is legacy; the Simulator refuses it",
+    "W-THERMO-LOCKCIRC": "approved as an EXCEPTION row: DL-THERMO's asserted landing plus the accessory's widgetURL guard",
+    "W-THERMO-LOCKRECT": "approved as an EXCEPTION row: DL-THERMO's asserted landing plus the accessory's widgetURL guard",
+    "W-ALARM-TITLE": "approved, with the guard (coverage.py SUBSTITUTE_GUARDS)",
+    "W-DOORS-RUN": "approved as N/A on iOS",
+    "CPL-CIRC": "approved (not shipped)", "CPL-INLINE": "approved (not shipped)", "CPL-RECT": "approved (not shipped)",
+    "CPS-ALL": "approved (not shipped)", "W-DBG-CARPROBE": "approved (DEBUG only)", "W-DBG-READABLE": "approved (DEBUG only)",
+    "CPW-ALL-DOT": "approved", "CPW-X-STOP-STEP": "approved", "LA-02A-NOTYET": "approved", "DL-CPOPEN": "approved",
 }
 # The rest of the Live Activity / island / widget / app rows not listed above or as cases are
 # filled in below by `remaining()`.
@@ -416,6 +456,13 @@ def cases():
     for mode, items in CP_FAIL_FLOWS.items():
         add_group(f"cpw:04-offer:{mode}", f"testCpWidgetFail{mode.title()}", "cp-widget",
                   {"stage": "04-offer", "commandMode": mode}, items)
+    # CPB-PLACEHOLDER (provisional sign-off replaced by this case): the provider's placeholder entry.
+    add_group("cpb:placeholder", "testCpPlaceholder", "cp-widget", {"stage": "B-idle", "placeholder": True},
+              [("CPB-PLACEHOLDER", {"kind": "point", "x": x, "y": y}, expect("noop"))
+               for x, y in ((0.5, 0.5), (0.15, 0.2), (0.85, 0.2), (0.15, 0.85), (0.85, 0.85), (0.3, 0.5))])
+    for mode, items in BEACON_FAIL_FLOWS.items():
+        add_group(f"cpb:B-idle:{mode}", f"testCpBeaconFail{mode.title()}", "cp-widget",
+                  {"stage": "B-idle", "commandMode": mode}, items)
     for i, (sid, items) in enumerate(BEACON.items()):
         add_group(f"cpb:{sid}", f"testCpBeacon{i:02d}", "cp-widget", {"stage": sid}, items, BEACON_RULES)
     for code, items in BEACON_PROBES.items():
@@ -424,6 +471,10 @@ def cases():
     for i, (sid, items) in enumerate(LA_KEYS.items()):
         add_group(f"la:{sid}", f"testLiveActivity{i:02d}", "cp-lock", {"stage": sid, "keys": LA_STAGE_KEYS[sid]}, items,
                   LA_RULES)   # the Lock Screen engine taps these rows at fixed card points (no labels there)
+    add_group("la:04-offer:stale", "testLiveActivityStale", "cp-lock",
+              {"stage": "04-offer", "keys": LA_STAGE_KEYS["04-offer"]}, LA_STALE)
+    add_group("la:04-offer:inert", "testLiveActivityInert", "cp-lock",
+              {"stage": "04-offer", "keys": LA_STAGE_KEYS["04-offer"], "liveSeam": True}, LA_INERT)
     for mode, items in LA_FAIL.items():
         add_group(f"la:04-offer:{mode}", f"testLiveActivityFail{mode.title()}", "cp-lock",
                   {"stage": "04-offer", "commandMode": mode, "keys": LA_STAGE_KEYS["04-offer"]}, items)
@@ -460,7 +511,12 @@ def remaining(rows, groups):
         elif rid.startswith("W-DBG"):
             why, sub = "DEBUG-only widget, not in Release", True
         elif rid in ("W-THERMO-LOCKRECT", "W-THERMO-LOCKCIRC"):
-            why, sub = "Lock Screen accessory: run by the accessory case when probe P9 can place one; else substitute", False
+            why, sub = ("EXCEPTION, substitute: a Lock Screen accessory can't be placed by a test (probe P9); its landing "
+                        "is DL-THERMO's (asserted), and coverage.py requires the accessory's widgetURL to stay the readings URL"), True
+        elif rid == "W-ALARM-TITLE":
+            why, sub = "not built: the Alarm widget has no details page or title link; the guard fails the day one is drawn", True
+        elif rid == "W-DOORS-RUN":
+            why, sub = "N/A on iOS: there is no Doors widget (an Android routine)", True
         elif rid.startswith(("APP-", "N-")):
             why, sub = "an app screen or notification row: needs its flow in APP (not written yet)", False
         elif rid.startswith(("LA-", "DI-")):
@@ -471,6 +527,13 @@ def remaining(rows, groups):
     for rid, (why, sub) in NOT_AUTOMATED.items():
         if why:
             out[rid] = {"why": why, "substitute": sub}
+    for rid, v in out.items():
+        if v["substitute"] and rid in APPROVED:
+            v["approval"] = dict(APPROVER, ruling=APPROVED[rid])
+        elif v["substitute"]:
+            # Not signed off: it counts as not run.
+            v["substitute"] = False
+            v["why"] = "awaiting the coordinator's sign-off: " + v["why"]
     return out
 
 
@@ -499,7 +562,7 @@ def lint_specific(groups):
                 out.append(f"GENERIC {g['id']} {row}: opens which screen?")
             if o == "opensUrl" and not e.get("url"):
                 out.append(f"GENERIC {g['id']} {row}: opens which URL?")
-            if o in ("step", "sends") and target.get("kind") == "key":
+            if o in ("step", "sends") and target.get("kind") == "key" and not e.get("sameStepAs"):
                 k = json.dumps(e, sort_keys=True)
                 if k in seen and seen[k][1] != target.get("label"):
                     out.append(f"SHARED {g['id']}: {row} ({target.get('label')}) and {seen[k][0]} ({seen[k][1]}) share one assertion")

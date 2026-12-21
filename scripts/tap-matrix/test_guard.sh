@@ -7,6 +7,7 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
 fresh() { rm -rf "$t/r"; mkdir -p "$t/r"; cp -R "$repo/Shared" "$repo/HearthWidgets" "$repo/CpCardStages" "$t/r/";
+          mkdir -p "$t/r/HearthCore/Sources/HearthCore"; cp "$repo/HearthCore/Sources/HearthCore/ChargePoint.swift" "$t/r/HearthCore/Sources/HearthCore/";
           mkdir -p "$t/r/docs" "$t/r/scripts"; cp -R "$repo/docs/tap-matrix" "$t/r/docs/"; cp -R "$repo/scripts/tap-matrix" "$t/r/scripts/"; }
 guard() { python3 -I "$t/r/scripts/tap-matrix/coverage.py" --repo "$t/r" > "$t/out.txt" 2>&1; }
 expect_fail() { if guard; then echo "FAIL $1 (the guard passed)"; exit 1; fi
@@ -38,4 +39,17 @@ PY
 expect_fail "a new card stage fails until it has rows" "STAGE 29-injected"
 fresh; inject Shared/CpCard/CpCardView.swift "    private var refresh: some View {" "    private var injectedHit: some View { Text(\"x\").frame(minHeight: 44).contentShape(Rectangle()) }"
 expect_fail "F-109b: a new enlarged touch area (contentShape / frame(min…)) fails until it has an EDGE row" "hit-shape"
+# Approved substitutes and rulings that hold only while the code stays as it is (glimpse-82, 2026-12-20).
+fresh; inject HearthCore/Sources/HearthCore/ChargePoint.swift "    case notQueued" "    case opensLater(Date)"
+expect_fail "Q7: a new CpWaitlist case (an opens-later state) fails until CPB-SOON-JOIN is re-ruled" "SUBSTITUTE CPB-SOON-JOIN"
+fresh; inject Shared/CpBeaconView.swift "    private var autoLabel: some View {" "    private var injected: some View { CpHomeCheck.card }"
+expect_fail "CPB-CHECKING: widget code drawing the home-check card fails" "SUBSTITUTE CPB-CHECKING"
+fresh; inject Shared/AlarmBeaconView.swift "import SwiftUI" "private let injectedTitle = Link(\"Readings ›\", destination: URL(string: \"hearth://x\")!)"
+expect_fail "W-ALARM-TITLE: a title link on the Alarm widget fails" "SUBSTITUTE W-ALARM-TITLE"
+fresh; python3 -I - "$t/r/HearthWidgets/HearthWidgetBundle.swift" <<'PY'
+import sys; p = sys.argv[1]; s = open(p).read()
+a = "content.widgetURL(thermostatReadingsURL(for: entry.payload?.destination ?? .inert))"
+assert a in s; open(p, "w").write(s.replace(a, "content", 1))
+PY
+expect_fail "W-THERMO-LOCK*: the accessory losing its readings widgetURL fails" "SUBSTITUTE W-THERMO-LOCKCIRC"
 echo "coverage guard: all guard tests passed"

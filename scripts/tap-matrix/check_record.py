@@ -14,11 +14,15 @@ intent table at S (a changed table needs a new run). Checked here, never taken f
 - review 2: an open-bug row is never "passed" (record.py marks it knownFailing or unexpectedPass;
   unexpectedPass is refused here);
 - review 3: the record's run mode is clean (no --only, no reused build, no override env).
+- a scoped record (run.sh --scope NAME) counts only with that scope's owner approval in
+  docs/tap-matrix/scopes.json at S, once: on the commit it ran or its own record commit (nothing else
+  changed), and no other record in releases/ios/ may cite the same approval. Rows outside the scope
+  are `outOfScope`; inside it, the same verdicts as a full run.
 
 Usage: check_record.py <sha> [--repo DIR]     Exit 0 covered, 1 refused (with the reason).
 Standard library only (the self-hosted runner needs nothing installed).
 """
-import hashlib, json, os, subprocess, sys
+import fnmatch, hashlib, json, os, subprocess, sys
 
 HARNESS_VERSION = "1"
 
@@ -39,7 +43,13 @@ def refuse(msg):
 
 def summary(sha, x, rec, overrides):
     """I2: every override, by row, in the log and (on Actions) the job summary."""
-    lines = [f"tap-matrix gate: {sha[:12]} is covered by releases/ios/{x}.json "
+    scoped = []
+    if rec.get("scope"):
+        o = rec.get("outOfScope") or {}
+        scoped = [f"SCOPED gate {rec['scope']!r}: {(rec.get('scopeApproval') or {}).get('text')}.",
+                  f"Not gated: {', '.join(o.get('surfaces', []))} ({o.get('rows')} rows): {o.get('why')}. "
+                  "The next release needs the full matrix."]
+    lines = scoped + [f"tap-matrix gate: {sha[:12]} is covered by releases/ios/{x}.json "
              f"({rec.get('cases', {}).get('total')} cases, build {str((rec.get('build') or {}).get('app'))[:12]}, "
              f"{rec.get('endedAt')}).",
              f"Overrides: {len(overrides)} row(s) passed without a live pass:"]
@@ -49,6 +59,38 @@ def summary(sha, x, rec, overrides):
     if path:
         with open(path, "a") as f:
             f.write("### Tap-matrix gate\n\n" + "\n".join(lines) + "\n")
+
+
+def scope_refusals(repo, sha, x, rec, scopes, names):
+    """A scoped record: its owner approval, used once, for the commit it ran."""
+    out = []
+    name = rec.get("scope")
+    spec = scopes.get(name) if isinstance(scopes.get(name), dict) else None
+    approval = (spec or {}).get("approval") or {}
+    if not spec:
+        return [f"scope {name!r} is not in scopes.json"]
+    if not approval.get("text") or not approval.get("id"):
+        return [f"scope {name!r} has no owner approval"]
+    cited = rec.get("scopeApproval") or {}
+    if cited.get("id") != approval["id"] or cited.get("text") != approval["text"]:
+        out.append(f"its scope approval isn't the owner's ({approval['text']!r})")
+    if (rec.get("mode") or {}).get("scope") != name:
+        out.append("its run mode doesn't name the scope")
+    # Once: only on the commit it ran, or that commit plus its own record file (no later commit).
+    changed = git(repo, "diff", "--name-only", x, sha).stdout.split() if x != sha else []
+    if any(c != f"releases/ios/{x}.json" for c in changed):
+        out.append("a scoped record covers only the commit it ran (it is not reused for a later commit)")
+    for n in names:
+        if n == f"{x}.json":
+            continue
+        other = git(repo, "show", f"{sha}:releases/ios/{n}", check=False)
+        try:
+            cites = (json.loads(other.stdout).get("scopeApproval") or {}).get("id") if other.returncode == 0 else None
+        except ValueError:
+            cites = None
+        if cites == approval["id"]:
+            out.append(f"the scope approval {approval['id']} was already used by releases/ios/{n}")
+    return out
 
 
 def main():
@@ -85,8 +127,11 @@ def main():
     table_ids = json.loads(compiled.stdout)["rows"] if compiled.returncode == 0 else []
     table_ids = [r["id"] for r in table_ids]
     cases = git(repo, "show", f"{sha}:docs/tap-matrix/cases.json", check=False)
-    approved = {k for k, v in (json.loads(cases.stdout).get("notAutomated", {}) if cases.returncode == 0 else {}).items()
-                if v.get("substitute")}
+    # A substitute counts only with its sign-off (who and when) in cases.json at this commit.
+    approved = {k: v["approval"] for k, v in (json.loads(cases.stdout).get("notAutomated", {}) if cases.returncode == 0 else {}).items()
+                if v.get("substitute") and (v.get("approval") or {}).get("by") and (v.get("approval") or {}).get("date")}
+    scopes_raw = git(repo, "show", f"{sha}:docs/tap-matrix/scopes.json", check=False)
+    scopes = json.loads(scopes_raw.stdout) if scopes_raw.returncode == 0 else {}
     known_raw = git(repo, "show", f"{sha}:docs/tap-matrix/known-failing.json", check=False)
     known = json.loads(known_raw.stdout).get("rows", {}) if known_raw.returncode == 0 else {}
     reasons = []
@@ -121,11 +166,20 @@ def main():
         if missing: why.append(f"{len(missing)} table rows have no verdict (e.g. {missing[0]})")
         if extra: why.append(f"{len(extra)} verdicts name no table row (e.g. {extra[0]})")
         overrides = []
+        scope_name = rec.get("scope")
+        in_scope = lambda rid: True
+        if scope_name:
+            why += scope_refusals(repo, sha, x, rec, scopes, names)
+            spec = scopes.get(scope_name) or {}
+            in_scope = lambda rid, pats=spec.get("rows", []): any(fnmatch.fnmatchcase(rid, p) for p in pats)
         for rid, verdict in verdicts.items():
             if verdict == "passed":
                 continue
+            if verdict == "outOfScope" and scope_name and not in_scope(rid):
+                continue
             if verdict == "substitute" and rid in approved:
-                overrides.append((rid, "substitute", "approved in cases.json")); continue
+                a = approved[rid]
+                overrides.append((rid, "substitute", f"approved by {a['by']}, {a['date']}: {a.get('ruling', '')}".rstrip(": "))); continue
             if verdict == "knownFailing" and rid in known and known[rid].get("bug") and known[rid].get("ruling"):
                 overrides.append((rid, "knownFailing", f"{known[rid]['bug']} ({known[rid]['ruling']})")); continue
             why.append(f"row {rid}: verdict {verdict!r} is not allowed")

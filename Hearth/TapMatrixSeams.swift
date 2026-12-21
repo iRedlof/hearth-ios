@@ -19,6 +19,7 @@ import HearthKit
 enum TapMatrixSeams {
     static let stubFlag = "-tapMatrixStub"
     static let stubOffFlag = "-tapMatrixStubOff"
+    static let placeholderFlag = "-tapMatrixPlaceholder"
     static let exportFlag = "-tapMatrixExport"
     private static let stubKey = "tapMatrix.stub"
     static let stubToken = "tap-matrix-stub-token"
@@ -51,6 +52,14 @@ enum TapMatrixSeams {
         guard let url = loopbackStub(raw) else {
             NSLog("[TapMatrix] refused stub \(raw): only https://127.0.0.1 or https://localhost")
             return
+        }
+        // CPB-PLACEHOLDER: the ChargePoint widget draws its placeholder entry while this seed lasts;
+        // any other stub launch removes it, so it never outlives its case.
+        if arguments.contains(placeholderFlag) {
+            CpWidgetStageSeam(id: CpWidgetStageSeam.placeholderID, snap: .sample, state: nil,
+                              until: Date().addingTimeInterval(CpWidgetStageSeam.lifetime)).save()
+        } else if CpWidgetStageSeam.load(now: Date())?.id == CpWidgetStageSeam.placeholderID {
+            CpWidgetStageSeam.clear()
         }
         var config = DemoHouseCatalog.config
         config.baseUrl = url.absoluteString.hasSuffix("/") ? String(url.absoluteString.dropLast()) : url.absoluteString
@@ -110,7 +119,7 @@ struct TapMatrixExportScreen: View {
             let inputs = CpCardStageInputs.all(now: now)
             var written = 0
             for input in inputs + extraInputs(now: now) {
-                let view = CpCardStageInputs.brainView(input, now: now)
+                let view = Self.phoneView(input, now: now)
                 let phone = try JSONSerialization.jsonObject(with: encoder.encode(view))
                 let snapshot: [String: Any] = [
                     "now": ISO8601DateFormatter().string(from: now), "phone": phone, "requests": [],
@@ -121,6 +130,20 @@ struct TapMatrixExportScreen: View {
                 let data = try JSONSerialization.data(withJSONObject: snapshot, options: [.sortedKeys])
                 try data.write(to: stagesDir.appendingPathComponent("\(input.id).json"))
                 written += 1
+            }
+            // The brain's notice cards (CpBrainView's heads): phone absent (brain too old), null (not
+            // read yet), another version (update Hearth), from the offer's snapshot.
+            if let offer = try? Data(contentsOf: stagesDir.appendingPathComponent("04-offer.json")),
+               let base = try JSONSerialization.jsonObject(with: offer) as? [String: Any] {
+                var tooOld = base; tooOld.removeValue(forKey: "phone")
+                var waiting = base; waiting["phone"] = NSNull()
+                var newer = base
+                if var phone = newer["phone"] as? [String: Any] { phone["version"] = 99; newer["phone"] = phone }
+                for (id, body) in [("X-update-brain", tooOld), ("X-waiting", waiting), ("X-update-hearth", newer)] {
+                    try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+                        .write(to: stagesDir.appendingPathComponent("\(id).json"))
+                    written += 1
+                }
             }
             let ha: [String: Any] = [
                 "config": ["location_name": "Our Home", "components": ["hearth_brain", "api", "http"],
@@ -138,6 +161,19 @@ struct TapMatrixExportScreen: View {
         }
     }
 
+    /// A stage's phone view, with the brain's extra flags the tap-matrix stages need (`X-*`).
+    private static func phoneView(_ input: CpCardStageInput, now: Date) -> CpBrainPhoneView {
+        let v = CpCardStageInputs.brainView(input, now: now)
+        var display = v.display
+        if input.id == "B-idle-open" { display.showOpen = true }
+        if input.id == "B-zero" { display.zeroIncluded = true }
+        if input.id == "B-idle-paused" { display.autoControl = .resume }   // a resumable run, paused
+        return CpBrainPhoneView(state: v.state, display: display, observedAt: v.observedAt, updatedAt: v.updatedAt,
+                                offerExcluded: v.offerExcluded, charging: v.charging,
+                                signInLapsed: input.id == "X-lapsed" ? true : v.signInLapsed,
+                                autoSnoozeFailed: input.id == "X-snooze-now" ? true : v.autoSnoozeFailed)
+    }
+
     /// The catalog's audit-only stages, by their inputs (`extraStages` builds them the same way), and
     /// the Beacon card's states (`B-*`: idle, ChargePoint signed out, no place set).
     private static func extraInputs(now: Date) -> [CpCardStageInput] {
@@ -147,8 +183,30 @@ struct TapMatrixExportScreen: View {
                                 autoOn: false, floors: idle.floors, snoozesLeft: nil)
         let noPlace = CpState(signedOut: false, account: idle.account, location: nil, now: nil,
                               waitlist: .notQueued, charging: nil, autoOn: false, floors: [], snoozesLeft: nil)
+        let st = { (status: String?, untilIn: TimeInterval?) in CpCardStageInputs.state(status, untilIn: untilIn, now: now) }
+        var noStop = CpCardStageInputs.state(nil, charging: CpCardStageInputs.session(kwh: 7.4, kw: 6.6), now: now)
+        if let c = noStop.charging {
+            noStop.charging = CpCharging(sessionId: c.sessionId, powerKw: c.powerKw, energyKwh: c.energyKwh, minutes: c.minutes,
+                                         canStop: false, miles: c.miles, vehicle: c.vehicle, charger: c.charger)
+        }
+        let charging = CpCardStageInputs.state(nil, charging: CpCardStageInputs.session(kwh: 7.4, kw: 6.6), now: now)
         let beacon = [("B-idle", "Idle, not in line", idle), ("B-signed-out", "ChargePoint signed out", signedOut),
-                      ("B-setup", "No place set", noPlace)]
+                      ("B-setup", "No place set", noPlace),
+                      ("B-idle-auto", "Idle, Auto on", CpCardStageInputs.state(nil, auto: true, now: now)),
+                      ("B-idle-open", "Idle, with Open app", idle), ("B-zero", "Every charger excluded", idle),
+                      ("B-idle-paused", "Idle, Auto paused (resumable)", idle),
+                      // Before the waitlist opens the brain sends the idle card (no opens-later state, Q7).
+                      ("B-soon", "Waitlist not open yet", idle),
+                      // The run stages the catalog doesn't have yet (intent table §1c and LA-X-*).
+                      ("X-offer-no-deadline", "Offer, deadline unknown", st("ACCEPT_PENDING", nil)),
+                      ("X-snooze-now", "Offer, Auto's snooze failed", st("ACCEPT_PENDING", 1687)),
+                      ("X-lapsed", "Charging, sign-in lapsed", charging),
+                      ("X-canstop-false", "Charging, canStop false", noStop),
+                      ("X-hold-up", "Hold time ran out", st("PENDING_PLUG_IN", -30)),
+                      ("X-snooze-up", "Snooze ended", st("PASS", -30)),
+                      ("X-prompt-up", "Not charging past its deadline", st("CHARGING_FAULT", -30)),
+                      ("X-late-prompt", "Not charging, 20 s before its deadline", st("CHARGING_FAULT", 20)),
+                      ("X-pending", "In line, pending", CpCardStageInputs.state("PENDING", untilIn: nil, now: now))]
         return CpCardStageCatalog.extraStages(now: now).map(\.input)
             + beacon.map { CpCardStageInput(id: $0.0, title: $0.1, caption: "tap-matrix Beacon state", state: $0.2) }
     }

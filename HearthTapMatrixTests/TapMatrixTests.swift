@@ -33,12 +33,28 @@ final class TapMatrixTests: XCTestCase {
     func testCpWidget09() throws { try run("testCpWidget09") }
     func testCpWidget10() throws { try run("testCpWidget10") }
     func testCpWidget11() throws { try run("testCpWidget11") }
+    func testCpWidget12() throws { try run("testCpWidget12") }
+    func testCpWidget13() throws { try run("testCpWidget13") }
+    func testCpWidget14() throws { try run("testCpWidget14") }
+    func testCpWidget15() throws { try run("testCpWidget15") }
     func testCpWidgetFailFail() throws { try run("testCpWidgetFailFail") }
     func testCpWidgetFailHang() throws { try run("testCpWidgetFailHang") }
+    func testCpPlaceholder() throws { try run("testCpPlaceholder") }
+    func testCpBeaconFailHang() throws { try run("testCpBeaconFailHang") }
+    func testCpBeaconFailFail() throws { try run("testCpBeaconFailFail") }
     func testCpBeacon00() throws { try run("testCpBeacon00") }
     func testCpBeacon01() throws { try run("testCpBeacon01") }
     func testCpBeacon02() throws { try run("testCpBeacon02") }
+    func testCpBeacon03() throws { try run("testCpBeacon03") }
+    func testCpBeacon04() throws { try run("testCpBeacon04") }
+    func testCpBeacon05() throws { try run("testCpBeacon05") }
+    func testCpBeacon06() throws { try run("testCpBeacon06") }
+    func testCpBeacon07() throws { try run("testCpBeacon07") }
+    func testCpBeacon08() throws { try run("testCpBeacon08") }
+    func testCpBeacon09() throws { try run("testCpBeacon09") }
+    func testCpBeacon10() throws { try run("testCpBeacon10") }
     func testCpBeaconProbe403() throws { try run("testCpBeaconProbe403") }
+    func testCpBeaconProbe409() throws { try run("testCpBeaconProbe409") }
     func testCpBeaconProbe401() throws { try run("testCpBeaconProbe401") }
     func testLiveActivity00() throws { try run("testLiveActivity00") }
     func testLiveActivity01() throws { try run("testLiveActivity01") }
@@ -51,6 +67,12 @@ final class TapMatrixTests: XCTestCase {
     func testLiveActivity08() throws { try run("testLiveActivity08") }
     func testLiveActivity09() throws { try run("testLiveActivity09") }
     func testLiveActivity10() throws { try run("testLiveActivity10") }
+    func testLiveActivity11() throws { try run("testLiveActivity11") }
+    func testLiveActivity12() throws { try run("testLiveActivity12") }
+    func testLiveActivity13() throws { try run("testLiveActivity13") }
+    func testLiveActivity14() throws { try run("testLiveActivity14") }
+    func testLiveActivityStale() throws { try run("testLiveActivityStale") }
+    func testLiveActivityInert() throws { try run("testLiveActivityInert") }
     func testLiveActivityFailFail() throws { try run("testLiveActivityFailFail") }
     func testLiveActivityFailHang() throws { try run("testLiveActivityFailHang") }
     func testIsland00() throws { try run("testIsland00") }

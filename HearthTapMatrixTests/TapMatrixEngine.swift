@@ -62,6 +62,7 @@ final class TapMatrix {
         let seed = group["seed"] as? [String: Any] ?? [:]
         NSLog("TAPMATRIX group %@ (%@)", gid, surface)
         switch surface {
+        case "cp-widget" where seed["placeholder"] as? Bool == true: runPlaceholder(group, gid: gid, seed: seed)
         case "cp-widget": runCard(group, gid: gid, seed: seed, place: { self.placeChargePoint() }, locate: { self.cardFrame() })
         case "cp-lock": runLiveActivity(group, gid: gid, seed: seed)
         case "cp-island": runIsland(group, gid: gid, seed: seed)
@@ -111,6 +112,41 @@ final class TapMatrix {
     }
 
     static var placedThisMethod = false
+
+    /// CPB-PLACEHOLDER: the card is found on a live stage first (the skeleton has no accessible text),
+    /// then the app seeds the provider's placeholder entry (`-tapMatrixPlaceholder`); it must redraw
+    /// there, then every point of it is a no-op. The next stub launch removes the seed.
+    private func runPlaceholder(_ group: [String: Any], gid: String, seed: [String: Any]) {
+        scope = nil
+        guard seedStage(seed) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
+        home()
+        if waitForCard({ self.cardFrame() }, timeout: 8) == nil { placeChargePoint(); seedStage(seed); home() }
+        guard let frame = waitForCard({ self.cardFrame() }) else {
+            return record(gid: gid, row: "*", target: "locate", pass: false, detail: "the card isn't on the Home Screen")
+        }
+        let live = bodyHash(frame)
+        let app = Render.launch(["-tapMatrixStub", config.stub.absoluteString, "-tapMatrixPlaceholder"], appearance: .dark, demoHouse: false)
+        Thread.sleep(forTimeInterval: 2.5); app.terminate(); home()
+        var drawn = false
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline, !drawn {
+            Thread.sleep(forTimeInterval: 1)
+            drawn = bodyHash(frame) != live && widgetFrame(containing: Self.site) == nil
+        }
+        defer { seedStage(["stage": "B-idle"]) }   // a stub launch without the flag removes the seed
+        guard drawn else {
+            Render.shot("tapmatrix__\(gid)__no-placeholder", group: "tap-matrix", reached: gid, shows: "placeholder not drawn", source: "SpringBoard")
+            return record(gid: gid, row: "*", target: "placeholder", pass: false, detail: "the placeholder entry wasn't drawn in 20 s")
+        }
+        let base = bodyHash(frame)
+        currentMarker = "placeholder"; homeBase = homeHash()
+        defer { currentMarker = nil; homeBase = "" }
+        cardCache = frame; cardRelocate = { frame }
+        for c in group["cases"] as? [[String: Any]] ?? [] {
+            runCase(c, gid: gid, frame: { frame }, base: base, reseed: {})
+            if frontmost() != "springboard" { home() }
+        }
+    }
 
     private func waitForCard(_ locate: () -> CGRect?, timeout: TimeInterval = 25) -> CGRect? {
         let deadline = Date().addingTimeInterval(timeout)
@@ -177,6 +213,8 @@ final class TapMatrix {
         }
         judge(gid: gid, row: row, target: describe(target), expect: expect, seq: seq, before: before, frame: frame)
         restore(frame: frame, base: base, reseed: reseed)
+        let steps = target["steps"] as? [[String: Any]] ?? []
+        if steps.contains(where: { $0["stub"] != nil }) { reseed() }
     }
 
     private func perform(_ target: [String: Any], frame: CGRect) -> Bool {
@@ -199,6 +237,12 @@ final class TapMatrix {
                     Thread.sleep(forTimeInterval: wait)
                 } else if let pattern = step["tapText"] as? String {
                     guard let el = text(matching: pattern, in: frame) else { return false }
+                    el.tap()
+                } else if let control = step["stub"] as? [String: Any] {
+                    // The brain changes its answer mid-case (e.g. stops answering after a good read).
+                    guard stubPost("/_stub/stage", control) else { return false }
+                } else if let pair = step["tapNth"] as? [Any], let label = pair.first as? String, let nth = pair.last as? Int {
+                    guard let el = button(label, in: frame, nth: nth) else { return false }
                     el.tap()
                 } else if let url = step["url"] as? String, let u = URL(string: url) {
                     XCUIDevice.shared.system.open(u); Thread.sleep(forTimeInterval: 3)
@@ -373,6 +417,13 @@ final class TapMatrix {
             let scoped = labels(in: frame()).map(\.label)
             pass = front == "springboard" && sent.isEmpty && !scoped.contains("Not yet") && !scoped.contains("Cancel")
         case "early": pass = front == "springboard" && sent.isEmpty && drawn(["Tap again"], contains: true)
+        case "refused":
+            // The key is refused where it is: nothing sent, and the card says so in its own words.
+            let words = expect["contains"] as? [String] ?? []
+            pass = front == "springboard" && log.commands.isEmpty && log.opens.isEmpty && (words.isEmpty || words.allSatisfy { drawn([$0], contains: true) })
+        case "inPlace":
+            // Acts (sends or refuses) on the card; whatever it does, it never opens anything.
+            pass = front == "springboard" && log.opens.isEmpty
         case "sends": pass = front == "springboard" && log.matches(expect)
         case "opensApp", "exception":
             let want = expect["screen"] as? String ?? ""
@@ -387,7 +438,7 @@ final class TapMatrix {
         }
         // Review item 1: "stays on the Home Screen" is proven, not inferred from which known apps are
         // NOT in front: the card's own marker text must still be on screen and hittable.
-        let onHome = ["noop", "reads", "step", "closes", "early", "sends"].contains(outcome) ? cardShowing() : true
+        let onHome = ["noop", "reads", "step", "closes", "early", "sends", "refused", "inPlace"].contains(outcome) ? cardShowing() : true
         if !onHome { pass = false }
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome)"
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome)
@@ -480,7 +531,13 @@ final class TapMatrix {
     /// foot), and what it draws is read as a pixel hash of the key row (the rail's clock ticks).
     private func runLiveActivity(_ group: [String: Any], gid: String, seed: [String: Any]) {
         scope = nil
-        guard seedStage(seed, foreground: 5) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
+        let start = { () -> Bool in
+            guard seed["liveSeam"] as? Bool == true else { return self.seedStage(seed, foreground: 5) }
+            // The DEBUG seam's activity: the stage's content with its origin dropped (CpCardStageLiveScreen).
+            let app = Render.launch(["-cpCardStage", seed["stage"] as? String ?? ""], appearance: .dark, demoHouse: false)
+            Thread.sleep(forTimeInterval: 5); app.terminate(); return true
+        }
+        guard start() else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stage not seeded") }
         home(); lockAndWake()
         guard let cell = lockCell() else {
             Render.shot("tapmatrix__\(gid)__no-lock-card", group: "tap-matrix", reached: gid, shows: "no Live Activity", source: "SpringBoard")
@@ -492,7 +549,7 @@ final class TapMatrix {
         // card is drawn under the clock): the list's top on this device is added.
         let card = CGRect(x: cell.minX, y: Self.lockListTop + cell.minY, width: cell.width, height: 160)
         let stageKeys = seed["keys"] as? [String] ?? []
-        let reseed = { self.unlock(); self.seedStage(seed, foreground: 5); self.home(); self.lockAndWake() }
+        let reseed = { self.unlock(); _ = start(); self.home(); self.lockAndWake() }
         let baseRow = regionHash(keyRow(card))
         for c in group["cases"] as? [[String: Any]] ?? [] {
             let row = c["row"] as? String ?? "?"
@@ -611,6 +668,7 @@ final class TapMatrix {
         let pass: Bool
         switch outcome {
         case "noop": pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && !changed
+        case "reads": pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && log.reads > 0
         case "step", "early": pass = front == "springboard" && sent.isEmpty && log.opens.isEmpty && changed
         case "closes": pass = front == "springboard" && sent.isEmpty && after == base
         case "sends": pass = front == "springboard" && log.matches(expect)
@@ -686,6 +744,7 @@ final class TapMatrix {
         let marker = seed["marker"] as? String ?? gallery
         var widgetSeed: [String: Any] = ["stage": "B-idle"]
         if let ha = seed["ha"] as? Int { widgetSeed["ha"] = ha }
+        for k in ["haPatch", "serviceMode"] { if let v = seed[k] { widgetSeed[k] = v } }
         guard seedStage(widgetSeed) else { return record(gid: gid, row: "*", target: "seed", pass: false, detail: "stub not seeded") }
         home()
         var frame = findWidget(marker: marker)
@@ -777,6 +836,7 @@ final class TapMatrix {
         var body: [String: Any] = ["id": stage]
         if let mode = seed["commandMode"] as? String { body["commandMode"] = mode }
         body["ha"] = seed["ha"] as? Int ?? 200
+        for k in ["haPatch", "serviceMode"] { if let v = seed[k] { body[k] = v } }
         guard stubPost("/_stub/stage", body) else { return false }
         _ = stubPost("/_stub/stage", ["probe": seed["probe"] as? Int ?? 200])
         let seq = stubSeq()
@@ -858,13 +918,15 @@ final class TapMatrix {
         let text = springboard.descendants(matching: .any).matching(predicate).firstMatch
         guard text.exists else { return nil }
         let center = CGPoint(x: text.frame.midX, y: text.frame.midY)
+        // Widget-sized, filtered here: XCUI query predicates can't read into `frame` (a key path like
+        // frame.size.height is refused at run time: XCTElementQueryInvalidPredicate, full run 2).
         let containers = springboard.otherElements.containing(predicate)
-            .matching(NSPredicate(format: "frame.size.height < 420 AND frame.size.width > 130 AND frame.size.height > 100"))
         var best: XCUIElement?, bestArea = CGFloat.infinity
-        for i in 0..<min(containers.count, 24) {
+        for i in 0..<min(containers.count, 32) {
             let c = containers.element(boundBy: i)
             guard c.exists else { continue }
             let f = c.frame
+            guard f.height > 100, f.height < 420, f.width > 130 else { continue }
             guard f.contains(center), springboard.frame.contains(CGPoint(x: f.midX, y: f.midY)) else { continue }
             if f.width * f.height < bestArea { best = c; bestArea = f.width * f.height }
         }

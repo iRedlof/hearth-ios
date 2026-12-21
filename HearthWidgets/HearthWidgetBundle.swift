@@ -876,6 +876,9 @@ extension CpWidgetStageSeam {
     static func entries(now: Date) -> [CpEntry] {
         guard let seam = load(now: now) else { return [] }
         cpTimelineLog.notice("timeline: seeded stage \(seam.id, privacy: .public)")
+        // The tap matrix's placeholder (CPB-PLACEHOLDER): the provider's own placeholder entry, drawn
+        // by the same body WidgetKit uses at install, so its taps can be tested on demand.
+        if seam.id == CpWidgetStageSeam.placeholderID { return [CpEntry(date: now, snap: seam.snap, isPlaceholder: true)] }
         return [CpEntry(date: now, snap: seam.snap, confirm: seam.confirm, confirmPhase: seam.phase, stage: seam.stage)]
     }
 

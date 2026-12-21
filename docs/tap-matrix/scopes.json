@@ -1,0 +1,27 @@
+{
+ "_doc": "Scoped gates (scripts/tap-matrix/run.sh --scope NAME). A scope gates only its rows; every other row is recorded outOfScope. check_record accepts a scoped record only with the scope's owner approval, once (one record cites the approval id, on the commit it ran), never for a later commit. Every release after a scoped one needs the full matrix.",
+ "cp-surfaces": {
+  "rows": [
+   "CPW-*",
+   "CPB-*",
+   "LA-*",
+   "DI-*",
+   "CPL-*",
+   "CPS-*"
+  ],
+  "surfaces": [
+   "cp-widget",
+   "cp-lock",
+   "cp-island",
+   "cp-compact"
+  ],
+  "outOfScope": "unchanged since TF 101, not gated",
+  "approval": {
+   "id": "TF-QA89-109-110",
+   "text": "scoped gate approved by owner 2026-12-20 for QA-89/109/110 TF",
+   "by": "owner (relayed by glimpse-82)",
+   "date": "2026-12-20",
+   "uses": 1
+  }
+ }
+}

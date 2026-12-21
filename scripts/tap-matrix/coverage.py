@@ -28,7 +28,7 @@ Usage: coverage.py [--repo DIR] [--list] [--json OUT]
   --list   print every anchor found (for writing anchors.json)
 Exit 0: covered. Exit 1: a gap, with one line per problem.
 """
-import argparse, json, os, re, sys
+import argparse, glob, json, os, re, sys
 
 SCAN_DIRS = ["Shared", "HearthWidgets"]
 # The DEBUG-only harness and probe sources are not shipping UI.
@@ -48,6 +48,24 @@ WRAPPERS = re.compile(r"Button\(|Link\(|CpCardKeyButton\(|routed\(|label:|\{ *la
 CP_FILES = re.compile(r"^(Shared/CpCard/|Shared/Cp[A-Z]|HearthWidgets/CpLive|HearthWidgets/HearthWidgetBundle\.swift)")
 DECL = re.compile(r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:public |private |fileprivate |internal )?(?:static )?(?:final )?"
                   r"(struct|class|enum|extension|func|var)\s+([A-Za-z_][A-Za-z0-9_]*)")
+
+
+# (row, files, pattern, what): an approved substitute that is valid only while the pattern is absent.
+WIDGET_SOURCES = ["HearthWidgets/**/*.swift", "Shared/**/*.swift"]
+SUBSTITUTE_GUARDS = [
+    ("CPB-CHECKING", WIDGET_SOURCES, r"\bCpHomeCheck\b", "the home-check card in widget code"),
+    ("W-ALARM-TITLE", ["Shared/Alarm*.swift"], r"Readings ›|readingsURL|\bLink\(", "a title link on the Alarm widget"),
+]
+
+# (row, file, pattern, what): an approved substitute that is valid only while the pattern is present.
+SUBSTITUTE_REQUIRES = [
+    # A ruling, not a substitute: CPB-SOON-JOIN asserts today's Join (F-105 Q7) only while there is no
+    # opens-later waitlist state; a new CpWaitlist case means the row must be re-ruled.
+    ("CPB-SOON-JOIN", "HearthCore/Sources/HearthCore/ChargePoint.swift",
+     r"enum CpWaitlist\b[^{]*\{\s*case notQueued\s*case inLine\([^)]*\)\s*\}", "CpWaitlist with only notQueued and inLine"),
+    ("W-THERMO-LOCKCIRC", "HearthWidgets/HearthWidgetBundle.swift",
+     r"struct CompactThermostatEntryView\b.*?content\.widgetURL\(thermostatReadingsURL\(", "the accessory's readings widgetURL"),
+]
 
 
 def strip_comment(line):
@@ -233,6 +251,20 @@ def main():
             for rid in wl[w].get("rows", []):
                 if rid not in by_id:
                     problems.append(f"UNKNOWN row {rid} for widget {w}")
+    # 5b. what an approved substitute relies on must stay in the code.
+    for rid, path, pattern, what in SUBSTITUTE_REQUIRES:
+        full = os.path.join(repo, path)
+        text = "".join(strip_comment(l) for l in open(full, encoding="utf-8")) if os.path.exists(full) else ""
+        if not re.search(pattern, text, re.S):
+            problems.append(f"SUBSTITUTE {rid} {path}: {what} is gone; the approved substitute no longer holds")
+    # 5. approved substitutes that hold only while something is NOT drawn (glimpse-82, 2026-12-20):
+    # the day it is drawn, the substitute no longer holds and the row needs its case.
+    for rid, globs, pattern, what in SUBSTITUTE_GUARDS:
+        for path in sorted({f for g in globs for f in glob.glob(os.path.join(repo, g), recursive=True)}):
+            for n, line in enumerate(open(path, encoding="utf-8"), 1):
+                if re.search(pattern, strip_comment(line)):
+                    problems.append(f"SUBSTITUTE {rid} {os.path.relpath(path, repo)}:{n}: {what} is drawn now; "
+                                    "the approved substitute no longer holds (write its case)")
     summary = {"anchors": len(code_keys), "mapped": sum(1 for k in code_keys if k in mapped),
                "unmapped": sum(1 for k in code_keys if k not in mapped), "stagesCovered": len(listed & stage_ids(repo)),
                "rows": len(rows), "problems": problems, "knownFailing": sorted(set(notes))}

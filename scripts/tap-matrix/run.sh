@@ -18,14 +18,17 @@ set -euo pipefail
 
 repo="$(git rev-parse --show-toplevel)"; cd "$repo"
 sha="$(git rev-parse HEAD)"; short="${sha:0:10}"
-only=""; record=1; keep=0; build=1
+only=""; record=1; keep=0; build=1; scope=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --only) only="$2"; shift 2 ;;
     --no-record) record=0; shift ;;
     --keep) keep=1; shift ;;
     --no-build) build=0; shift ;;   # reuse this commit's DerivedData from an earlier (stopped) run
-    *) echo "usage: run.sh [--only m1,m2] [--no-record] [--keep] [--no-build]"; exit 2 ;;
+    # A scoped gate (docs/tap-matrix/scopes.json, owner-approved, one use): only the scope's groups run;
+    # every other row is recorded outOfScope. Still a clean gating run.
+    --scope) scope="$2"; shift 2 ;;
+    *) echo "usage: run.sh [--scope NAME] [--only m1,m2] [--no-record] [--keep] [--no-build]"; exit 2 ;;
   esac
 done
 # Review item 3: a gating (recorded) run takes no debug or tracing modes. --only, --no-build and every
@@ -36,6 +39,9 @@ if [ "$record" = 1 ] && { [ -n "$only" ] || [ "$build" = 0 ] || [ -n "$overrides
 fi
 if [ -n "$(git status --porcelain --untracked-files=no)" ] && [ "$record" = 1 ]; then
   echo "run.sh: the worktree has changes; a record must describe a commit exactly (use --no-record to try)"; exit 2
+fi
+if [ -n "$scope" ] && ! python3 -I -c 'import json,sys; a=(json.load(open(sys.argv[1])).get(sys.argv[2]) or {}).get("approval") or {}; sys.exit(0 if a.get("text") and a.get("id") else 1)' docs/tap-matrix/scopes.json "$scope"; then
+  echo "run.sh: scope '$scope' has no owner approval in docs/tap-matrix/scopes.json"; exit 2
 fi
 work="/tmp/tapmatrix-run-$short"; dd="$work/dd"; data="$work/data"; certs="$work/certs"
 evidence="${TAPMATRIX_EVIDENCE_ROOT:-/Volumes/xHome/Github/hearth-task-artifacts/tap-matrix/runs}/$short"
@@ -97,7 +103,11 @@ d=json.load(open(sys.argv[1])); seen=[]
 for g in d["groups"]:
     if g["method"] not in seen: seen.append(g["method"])
 only=[m for m in sys.argv[2].split(",") if m]
-print("\n".join(m for m in seen if not only or m in only))' docs/tap-matrix/cases.json "$only")"
+if sys.argv[3]:   # a scope: the methods of its groups (by surface, or named)
+    sc=json.load(open(sys.argv[4]))[sys.argv[3]]
+    keep={g["method"] for g in d["groups"] if g["surface"] in sc.get("surfaces",[]) or g["id"] in sc.get("groups",[])}
+    seen=[m for m in seen if m in keep]
+print("\n".join(m for m in seen if not only or m in only))' docs/tap-matrix/cases.json "$only" "$scope" docs/tap-matrix/scopes.json)"
 trap 'bash scripts/tap-matrix/sim_session.sh teardown' EXIT
 trap 'bash scripts/tap-matrix/sim_session.sh teardown; trap - EXIT; exit 143' TERM INT   # a stopped run leaves no Simulator
 set +e
@@ -116,16 +126,16 @@ runtime="$(cat "$work/runtime" 2>/dev/null | sed 's/.*SimRuntime.//' || echo unk
 # and the hashes of the app, the widget extension and the test bundle that ran.
 python3 -I scripts/tap-matrix/build_identity.py --dd "$dd" --out "$work/build.json"
 clean=true; { [ -n "$only" ] || [ "$build" = 0 ] || [ -n "$overrides" ]; } && clean=false
-printf '{"clean":%s,"only":"%s","noBuild":%s,"overrides":"%s"}\n' "$clean" "$only" "$([ "$build" = 0 ] && echo true || echo false)" "${overrides% }" > "$work/mode.json"
+printf '{"clean":%s,"only":"%s","noBuild":%s,"overrides":"%s","scope":"%s"}\n' "$clean" "$only" "$([ "$build" = 0 ] && echo true || echo false)" "${overrides% }" "$scope" > "$work/mode.json"
 if [ "$record" = 1 ]; then
   python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$results" --coverage "$work/coverage.json" \
     --out "releases/ios/$sha.json" --xcode "$xcode" --runtime "$runtime" --device "$device_type" \
-    --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json" --mode "$work/mode.json"
+    --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json" --mode "$work/mode.json" --scope "$scope"
   cp "releases/ios/$sha.json" "$evidence/record.json"
 else
   python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$results" --coverage "$work/coverage.json" \
     --out "$evidence/record-$(date +%H%M%S).json" --xcode "$xcode" --runtime "$runtime" --device "$device_type" \
-    --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json" --mode "$work/mode.json"
+    --evidence "$evidence" --started "$started" --configs "Debug-simulator" --build "$work/build.json" --mode "$work/mode.json" --scope "$scope"
 fi
 [ "$keep" = 1 ] || rm -rf "$dd"
 log "done (session exit $session_rc); evidence in $evidence"

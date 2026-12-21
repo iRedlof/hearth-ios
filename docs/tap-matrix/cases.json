@@ -776,6 +776,34 @@
        }
       ]
      }
+    },
+    {
+     "expect": {
+      "outcome": "inPlace"
+     },
+     "row": "CPW-X-STALE-KEYS",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "probe": 503
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "tap": "Accept now"
+       }
+      ]
+     }
     }
    ],
    "discover": {
@@ -1865,7 +1893,7 @@
      "row": "CPW-18-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open app"
+      "label": "Open the ChargePoint app"
      }
     },
     {
@@ -2150,7 +2178,7 @@
      "row": "CPW-20-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open app"
+      "label": "Open the ChargePoint app"
      }
     },
     {
@@ -3037,7 +3065,7 @@
      "row": "CPW-27-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open app"
+      "label": "Open the ChargePoint app"
      }
     }
    ],
@@ -3152,7 +3180,7 @@
      "row": "CPW-28-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open app"
+      "label": "Open the ChargePoint app"
      }
     }
    ],
@@ -3254,6 +3282,1116 @@
    "method": "testCpWidget11",
    "seed": {
     "stage": "28-overdue"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "chargepoint://"
+     },
+     "row": "CPW-X-CANSTOPFALSE",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPW-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Last check failed$",
+      "row": "CPW-ALL-DOT"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "CPW-ALL-SITE"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Checked|Checking)",
+      "row": "CPW-ALL-STAMP"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Step \\d of 5|Not started)",
+      "row": "CPW-ALL-TRACKER"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "CPW-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Accept now|Accept|Snooze|Snooze now|Leave|Rejoin|Keep charging|Charge|I'm done|Stop|Open app|Check again|Sign in)$",
+      "row": "CPW-ALL-OFFKEY",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Tap |No answer yet|Couldn't|Snooze for how long)",
+      "row": "CPW-ALL-CAPTION",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-RAIL",
+      "type": "text",
+      "zone": "rail"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BODY",
+      "type": "text",
+      "zone": "body"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpw:X-canstop-false",
+   "method": "testCpWidget11",
+   "seed": {
+    "stage": "X-canstop-false"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "chargepoint://"
+     },
+     "row": "CPW-X-HOLDUP-OPEN",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "row": "CPW-X-HOLDUP-LEAVE",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPW-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Last check failed$",
+      "row": "CPW-ALL-DOT"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "CPW-ALL-SITE"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Checked|Checking)",
+      "row": "CPW-ALL-STAMP"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Step \\d of 5|Not started)",
+      "row": "CPW-ALL-TRACKER"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "CPW-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Accept now|Accept|Snooze|Snooze now|Leave|Rejoin|Keep charging|Charge|I'm done|Stop|Open app|Check again|Sign in)$",
+      "row": "CPW-ALL-OFFKEY",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Tap |No answer yet|Couldn't|Snooze for how long)",
+      "row": "CPW-ALL-CAPTION",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-RAIL",
+      "type": "text",
+      "zone": "rail"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BODY",
+      "type": "text",
+      "zone": "body"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpw:X-hold-up",
+   "method": "testCpWidget12",
+   "seed": {
+    "stage": "X-hold-up"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "hearth://brain-page"
+     },
+     "row": "CPW-X-LAPSED-SIGNIN",
+     "target": {
+      "kind": "key",
+      "label": "Sign in"
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "chargepoint://"
+     },
+     "row": "CPW-X-LAPSED-OPEN",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPW-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Last check failed$",
+      "row": "CPW-ALL-DOT"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "CPW-ALL-SITE"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Checked|Checking)",
+      "row": "CPW-ALL-STAMP"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Step \\d of 5|Not started)",
+      "row": "CPW-ALL-TRACKER"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "CPW-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Accept now|Accept|Snooze|Snooze now|Leave|Rejoin|Keep charging|Charge|I'm done|Stop|Open app|Check again|Sign in)$",
+      "row": "CPW-ALL-OFFKEY",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Tap |No answer yet|Couldn't|Snooze for how long)",
+      "row": "CPW-ALL-CAPTION",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-RAIL",
+      "type": "text",
+      "zone": "rail"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BODY",
+      "type": "text",
+      "zone": "body"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpw:X-lapsed",
+   "method": "testCpWidget12",
+   "seed": {
+    "stage": "X-lapsed"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "contains": [
+       "wasn't sent"
+      ],
+      "outcome": "refused"
+     },
+     "row": "CPW-X-LATEDONE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 26
+       },
+       {
+        "tap": "Keep charging"
+       }
+      ]
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPW-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Last check failed$",
+      "row": "CPW-ALL-DOT"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "CPW-ALL-SITE"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Checked|Checking)",
+      "row": "CPW-ALL-STAMP"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Step \\d of 5|Not started)",
+      "row": "CPW-ALL-TRACKER"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "CPW-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Accept now|Accept|Snooze|Snooze now|Leave|Rejoin|Keep charging|Charge|I'm done|Stop|Open app|Check again|Sign in)$",
+      "row": "CPW-ALL-OFFKEY",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Tap |No answer yet|Couldn't|Snooze for how long)",
+      "row": "CPW-ALL-CAPTION",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-RAIL",
+      "type": "text",
+      "zone": "rail"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BODY",
+      "type": "text",
+      "zone": "body"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpw:X-late-prompt",
+   "method": "testCpWidget13",
+   "seed": {
+    "stage": "X-late-prompt"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "row": "CPW-X-OFFERNODEADLINE-CHECK",
+     "target": {
+      "kind": "key",
+      "label": "Check again",
+      "nth": 1
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "row": "CPW-X-OFFERNODEADLINE-LEAVE",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPW-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Last check failed$",
+      "row": "CPW-ALL-DOT"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "CPW-ALL-SITE"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Checked|Checking)",
+      "row": "CPW-ALL-STAMP"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Step \\d of 5|Not started)",
+      "row": "CPW-ALL-TRACKER"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "CPW-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Accept now|Accept|Snooze|Snooze now|Leave|Rejoin|Keep charging|Charge|I'm done|Stop|Open app|Check again|Sign in)$",
+      "row": "CPW-ALL-OFFKEY",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Tap |No answer yet|Couldn't|Snooze for how long)",
+      "row": "CPW-ALL-CAPTION",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-RAIL",
+      "type": "text",
+      "zone": "rail"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BODY",
+      "type": "text",
+      "zone": "body"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpw:X-offer-no-deadline",
+   "method": "testCpWidget13",
+   "seed": {
+    "stage": "X-offer-no-deadline"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "row": "CPW-X-PENDING-LEAVE",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPW-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Last check failed$",
+      "row": "CPW-ALL-DOT"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "CPW-ALL-SITE"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Checked|Checking)",
+      "row": "CPW-ALL-STAMP"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Step \\d of 5|Not started)",
+      "row": "CPW-ALL-TRACKER"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "CPW-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Accept now|Accept|Snooze|Snooze now|Leave|Rejoin|Keep charging|Charge|I'm done|Stop|Open app|Check again|Sign in)$",
+      "row": "CPW-ALL-OFFKEY",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Tap |No answer yet|Couldn't|Snooze for how long)",
+      "row": "CPW-ALL-CAPTION",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-RAIL",
+      "type": "text",
+      "zone": "rail"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BODY",
+      "type": "text",
+      "zone": "body"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpw:X-pending",
+   "method": "testCpWidget14",
+   "seed": {
+    "stage": "X-pending"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "chargepoint://"
+     },
+     "row": "CPW-X-PROMPTUP-OPEN",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPW-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Last check failed$",
+      "row": "CPW-ALL-DOT"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "CPW-ALL-SITE"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Checked|Checking)",
+      "row": "CPW-ALL-STAMP"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Step \\d of 5|Not started)",
+      "row": "CPW-ALL-TRACKER"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "CPW-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Accept now|Accept|Snooze|Snooze now|Leave|Rejoin|Keep charging|Charge|I'm done|Stop|Open app|Check again|Sign in)$",
+      "row": "CPW-ALL-OFFKEY",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Tap |No answer yet|Couldn't|Snooze for how long)",
+      "row": "CPW-ALL-CAPTION",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-RAIL",
+      "type": "text",
+      "zone": "rail"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BODY",
+      "type": "text",
+      "zone": "body"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpw:X-prompt-up",
+   "method": "testCpWidget14",
+   "seed": {
+    "stage": "X-prompt-up"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Snooze for how long?",
+       "Not yet",
+       "10 min",
+       "30 min",
+       "60 min"
+      ],
+      "outcome": "step"
+     },
+     "row": "CPW-X-SNOOZENOW",
+     "target": {
+      "kind": "key",
+      "label": "Snooze now"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPW-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Last check failed$",
+      "row": "CPW-ALL-DOT"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "CPW-ALL-SITE"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Checked|Checking)",
+      "row": "CPW-ALL-STAMP"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Step \\d of 5|Not started)",
+      "row": "CPW-ALL-TRACKER"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "CPW-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Accept now|Accept|Snooze|Snooze now|Leave|Rejoin|Keep charging|Charge|I'm done|Stop|Open app|Check again|Sign in)$",
+      "row": "CPW-ALL-OFFKEY",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Tap |No answer yet|Couldn't|Snooze for how long)",
+      "row": "CPW-ALL-CAPTION",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-RAIL",
+      "type": "text",
+      "zone": "rail"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BODY",
+      "type": "text",
+      "zone": "body"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpw:X-snooze-now",
+   "method": "testCpWidget15",
+   "seed": {
+    "stage": "X-snooze-now"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "chargepoint://"
+     },
+     "row": "CPW-X-SNOOZEUP-OPEN",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Tap Leave again to give up your place",
+       "Not yet",
+       "Leave"
+      ],
+      "outcome": "step"
+     },
+     "row": "CPW-X-SNOOZEUP-LEAVE",
+     "target": {
+      "kind": "key",
+      "label": "Leave"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPW-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Last check failed$",
+      "row": "CPW-ALL-DOT"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "CPW-ALL-SITE"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Checked|Checking)",
+      "row": "CPW-ALL-STAMP"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Step \\d of 5|Not started)",
+      "row": "CPW-ALL-TRACKER"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "CPW-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Accept now|Accept|Snooze|Snooze now|Leave|Rejoin|Keep charging|Charge|I'm done|Stop|Open app|Check again|Sign in)$",
+      "row": "CPW-ALL-OFFKEY",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^(Tap |No answer yet|Couldn't|Snooze for how long)",
+      "row": "CPW-ALL-CAPTION",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-RAIL",
+      "type": "text",
+      "zone": "rail"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BODY",
+      "type": "text",
+      "zone": "body"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPW-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpw:X-snooze-up",
+   "method": "testCpWidget15",
+   "seed": {
+    "stage": "X-snooze-up"
    },
    "surface": "cp-widget"
   },
@@ -3384,6 +4522,159 @@
    "seed": {
     "commandMode": "hang",
     "stage": "04-offer"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "row": "CPB-PLACEHOLDER",
+     "target": {
+      "kind": "point",
+      "x": 0.5,
+      "y": 0.5
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "row": "CPB-PLACEHOLDER",
+     "target": {
+      "kind": "point",
+      "x": 0.15,
+      "y": 0.2
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "row": "CPB-PLACEHOLDER",
+     "target": {
+      "kind": "point",
+      "x": 0.85,
+      "y": 0.2
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "row": "CPB-PLACEHOLDER",
+     "target": {
+      "kind": "point",
+      "x": 0.15,
+      "y": 0.85
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "row": "CPB-PLACEHOLDER",
+     "target": {
+      "kind": "point",
+      "x": 0.85,
+      "y": 0.85
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "row": "CPB-PLACEHOLDER",
+     "target": {
+      "kind": "point",
+      "x": 0.3,
+      "y": 0.5
+     }
+    }
+   ],
+   "id": "cpb:placeholder",
+   "method": "testCpPlaceholder",
+   "seed": {
+    "placeholder": true,
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "row": "CPB-STEP-LOADING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "tapText": "…$"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpb:B-idle:hang",
+   "method": "testCpBeaconFailHang",
+   "seed": {
+    "commandMode": "hang",
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "command": "join",
+      "count": 2,
+      "outcome": "sends"
+     },
+     "row": "CPB-STEP-FAILED",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Join"
+       },
+       {
+        "wait": 9
+       },
+       {
+        "tap": "Try again"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "cpb:B-idle:fail",
+   "method": "testCpBeaconFailFail",
+   "seed": {
+    "commandMode": "fail",
+    "stage": "B-idle"
    },
    "surface": "cp-widget"
   },
@@ -3542,6 +4833,22 @@
        }
       ]
      }
+    },
+    {
+     "expect": {
+      "all": [
+       "Start auto-run?",
+       "Cancel",
+       "Join & start auto"
+      ],
+      "outcome": "step",
+      "sameStepAs": "CPB-IDLE-JOINAUTO"
+     },
+     "row": "CPB-IDLE-PILL",
+     "target": {
+      "kind": "key",
+      "label": "Auto off. Join and start Auto"
+     }
     }
    ],
    "discover": {
@@ -3588,6 +4895,452 @@
    "cases": [
     {
      "expect": {
+      "all": [
+       "Stop auto-run?",
+       "Cancel",
+       "Stop auto"
+      ],
+      "outcome": "step"
+     },
+     "row": "CPB-RUN-PILL",
+     "target": {
+      "kind": "key",
+      "label": "Auto on. Stop Auto"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPB-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpb:B-idle-auto",
+   "method": "testCpBeacon01",
+   "seed": {
+    "stage": "B-idle-auto"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "chargepoint://"
+     },
+     "row": "CPB-IDLE-OPEN",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPB-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpb:B-idle-open",
+   "method": "testCpBeacon02",
+   "seed": {
+    "stage": "B-idle-open"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Join the waitlist?",
+       "Cancel",
+       "Auto-run",
+       "Join"
+      ],
+      "outcome": "step",
+      "sameStepAs": "CPB-IDLE-JOIN"
+     },
+     "row": "CPB-SOON-JOIN",
+     "target": {
+      "kind": "key",
+      "label": "Join"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPB-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpb:B-soon",
+   "method": "testCpBeacon03",
+   "seed": {
+    "stage": "B-soon"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Resume auto-run?",
+       "Cancel",
+       "Resume auto"
+      ],
+      "outcome": "step"
+     },
+     "row": "CPB-PAUSED-PILL",
+     "target": {
+      "kind": "key",
+      "label": "Auto off. Resume Auto"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPB-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpb:B-idle-paused",
+   "method": "testCpBeacon04",
+   "seed": {
+    "stage": "B-idle-paused"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "chargePointPage"
+     },
+     "row": "CPB-ZERO",
+     "target": {
+      "kind": "key",
+      "label": "Excluded chargers"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPB-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpb:B-zero",
+   "method": "testCpBeacon05",
+   "seed": {
+    "stage": "B-zero"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "itms-beta://"
+     },
+     "row": "CPB-UPDATE",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPB-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpb:X-update-hearth",
+   "method": "testCpBeacon06",
+   "seed": {
+    "stage": "X-update-hearth"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "hearth://brain-page"
+     },
+     "row": "CPB-UPDATE",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPB-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpb:X-update-brain",
+   "method": "testCpBeacon07",
+   "seed": {
+    "stage": "X-update-brain"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "chargepoint://"
+     },
+     "row": "CPB-WAITING",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPB-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpb:X-waiting",
+   "method": "testCpBeacon08",
+   "seed": {
+    "stage": "X-waiting"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "outcome": "opensUrl",
       "url": "hearth://brain-page"
      },
@@ -3595,6 +5348,17 @@
      "target": {
       "kind": "key",
       "label": "Open Hearth Brain"
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "hearth://brain-page"
+     },
+     "row": "CPB-SIGNEDOUT-PILL",
+     "target": {
+      "kind": "key",
+      "label": "Auto off. Sign in to start Auto"
      }
     }
    ],
@@ -3632,7 +5396,7 @@
     ]
    },
    "id": "cpb:B-signed-out",
-   "method": "testCpBeacon01",
+   "method": "testCpBeacon09",
    "seed": {
     "stage": "B-signed-out"
    },
@@ -3686,7 +5450,7 @@
     ]
    },
    "id": "cpb:B-setup",
-   "method": "testCpBeacon02",
+   "method": "testCpBeacon10",
    "seed": {
     "stage": "B-setup"
    },
@@ -3702,7 +5466,7 @@
      "row": "CPB-NOTALLOWED",
      "target": {
       "kind": "key",
-      "label": "Open"
+      "label": "Open the ChargePoint app"
      }
     }
    ],
@@ -3743,6 +5507,61 @@
    "method": "testCpBeaconProbe403",
    "seed": {
     "probe": 403,
+    "stage": "B-idle"
+   },
+   "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensApp",
+      "screen": "chargePointPage"
+     },
+     "row": "CPB-NOTLINKED",
+     "target": {
+      "kind": "key",
+      "label": "Open Hearth"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "reads"
+      },
+      "match": "^Check again$",
+      "row": "CPB-ALL-REFRESH",
+      "type": "button"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "CPB-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "cpb:probe-409",
+   "method": "testCpBeaconProbe409",
+   "seed": {
+    "probe": 409,
     "stage": "B-idle"
    },
    "surface": "cp-widget"
@@ -4463,7 +6282,7 @@
      "row": "LA-18-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open app"
+      "label": "Open the ChargePoint app"
      }
     },
     {
@@ -4527,7 +6346,7 @@
    "method": "testLiveActivity05",
    "seed": {
     "keys": [
-     "Open app",
+     "Open the ChargePoint app",
      "Leave"
     ],
     "stage": "18-offer-time-up"
@@ -4629,7 +6448,7 @@
      "row": "LA-20-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open app"
+      "label": "Open the ChargePoint app"
      }
     },
     {
@@ -4695,7 +6514,7 @@
    "method": "testLiveActivity07",
    "seed": {
     "keys": [
-     "Open app",
+     "Open the ChargePoint app",
      "Snooze"
     ],
     "stage": "20-on-hold"
@@ -4861,7 +6680,7 @@
      "row": "LA-27-OPEN",
      "target": {
       "kind": "key",
-      "label": "Open app"
+      "label": "Open the ChargePoint app"
      }
     }
    ],
@@ -4910,9 +6729,337 @@
    "method": "testLiveActivity10",
    "seed": {
     "keys": [
-     "Open app"
+     "Open the ChargePoint app"
     ],
     "stage": "27-complete"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "reads"
+     },
+     "row": "LA-X-OFFERNODEADLINE",
+     "target": {
+      "kind": "key",
+      "label": "Check again"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "la:X-offer-no-deadline",
+   "method": "testLiveActivity11",
+   "seed": {
+    "keys": [
+     "Check again",
+     "Leave"
+    ],
+    "stage": "X-offer-no-deadline"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "hearth://brain-page"
+     },
+     "row": "LA-X-LAPSED-SIGNIN",
+     "target": {
+      "kind": "key",
+      "label": "Sign in"
+     }
+    },
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "chargepoint://"
+     },
+     "row": "LA-X-LAPSED-OPEN",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "la:X-lapsed",
+   "method": "testLiveActivity12",
+   "seed": {
+    "keys": [
+     "Sign in",
+     "Open the ChargePoint app"
+    ],
+    "stage": "X-lapsed"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "chargepoint://"
+     },
+     "row": "LA-X-CANSTOPFALSE",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "la:X-canstop-false",
+   "method": "testLiveActivity13",
+   "seed": {
+    "keys": [
+     "Open the ChargePoint app"
+    ],
+    "stage": "X-canstop-false"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "opensUrl",
+      "url": "chargepoint://"
+     },
+     "row": "LA-X-PROMPTUP",
+     "target": {
+      "kind": "key",
+      "label": "Open the ChargePoint app"
+     }
+    }
+   ],
+   "discover": {
+    "rules": [
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "^Harbor Garage",
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "match": "…$",
+      "row": "LA-ALL-WORKING",
+      "type": "text"
+     },
+     {
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-TEXT",
+      "type": "text"
+     },
+     {
+      "blank": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-BLANK"
+     },
+     {
+      "edge": true,
+      "expect": {
+       "outcome": "noop"
+      },
+      "row": "LA-ALL-EDGE"
+     }
+    ]
+   },
+   "id": "la:X-prompt-up",
+   "method": "testLiveActivity14",
+   "seed": {
+    "keys": [
+     "Open the ChargePoint app"
+    ],
+    "stage": "X-prompt-up"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "closes"
+     },
+     "row": "LA-X-STALE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 40
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:04-offer:stale",
+   "method": "testLiveActivityStale",
+   "seed": {
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "stage": "04-offer"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "row": "LA-ALL-INERT",
+     "target": {
+      "kind": "key",
+      "label": "Accept now"
+     }
+    }
+   ],
+   "id": "la:04-offer:inert",
+   "method": "testLiveActivityInert",
+   "seed": {
+    "keys": [
+     "Accept now",
+     "Snooze"
+    ],
+    "liveSeam": true,
+    "stage": "04-offer"
    },
    "surface": "cp-lock"
   },
@@ -5146,6 +7293,52 @@
      "target": {
       "kind": "key",
       "label": "Accept now"
+     }
+    },
+    {
+     "expect": {
+      "outcome": "early"
+     },
+     "row": "DI-X-TAPAGAIN",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 0.3
+       },
+       {
+        "tap": "Accept now"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "row": "DI-X-WORKING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 1.6
+       },
+       {
+        "tap": "Accept now"
+       },
+       {
+        "wait": 0.8
+       },
+       {
+        "tapText": "…$"
+       }
+      ]
      }
     }
    ],
@@ -6401,166 +8594,105 @@
    "why": "an app screen or notification row: needs its flow in APP (not written yet)"
   },
   "CPB-CHECKING": {
-   "substitute": false,
-   "why": "GAP: the home-check card shows only while Settings checks"
-  },
-  "CPB-IDLE-OPEN": {
-   "substitute": false,
-   "why": "GAP: needs a Beacon stage with showOpen"
-  },
-  "CPB-IDLE-PILL": {
-   "substitute": false,
-   "why": "GAP: the Auto pill has no accessibility label to target yet (\"Auto off. Join and start Auto\" is set; verify in run)"
-  },
-  "CPB-NOTLINKED": {
-   "substitute": false,
-   "why": "GAP: needs the stub's 409 not-bound mode"
-  },
-  "CPB-PAUSED-PILL": {
-   "substitute": false,
-   "why": "GAP: needs a Beacon stage (Auto paused)"
-  },
-  "CPB-PLACEHOLDER": {
-   "substitute": false,
-   "why": "WidgetKit draws the placeholder only at install, before the first entry: not reachable on demand"
-  },
-  "CPB-RUN-PILL": {
-   "substitute": false,
-   "why": "GAP: needs a Beacon stage (Auto on, Beacon card)"
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved, with a guard that the widget never draws it (coverage.py SUBSTITUTE_GUARDS)"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE: the home-check card is drawn only inside the app's Settings check, never on the widget"
   },
   "CPB-SIGNEDOUT-PHONE": {
-   "substitute": false,
-   "why": "phone-mode ChargePoint is refused on the Simulator and in Debug (CpSignInView)"
-  },
-  "CPB-SIGNEDOUT-PILL": {
-   "substitute": false,
-   "why": "GAP: needs the pill's sign-in route on the signed-out Beacon stage"
-  },
-  "CPB-SOON-JOIN": {
-   "substitute": false,
-   "why": "GAP: needs a Beacon stage (waitlist opens later)"
-  },
-  "CPB-STEP-FAILED": {
-   "substitute": false,
-   "why": "GAP: needs the stub's failing-command mode on the Join step"
-  },
-  "CPB-STEP-LOADING": {
-   "substitute": false,
-   "why": "GAP: needs the stub's slow-command mode on the Join step"
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved as a platform limit: phone mode is legacy; the Simulator refuses it"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE (platform limit): phone-mode ChargePoint is legacy and refused on the Simulator and in Debug (CpSignInView)"
   },
   "CPB-UNREACH": {
-   "substitute": false,
-   "why": "GAP: needs the stub's 503 with no prior card"
-  },
-  "CPB-UPDATE": {
-   "substitute": false,
-   "why": "GAP: needs the stub's brain-too-old (501) mode"
-  },
-  "CPB-WAITING": {
-   "substitute": false,
-   "why": "GAP: needs the stub's not-read-yet snapshot"
-  },
-  "CPB-ZERO": {
-   "substitute": false,
-   "why": "GAP: needs a Beacon stage (every charger excluded)"
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE: the no-prior-card notice is the same notice view and Open key as CPB-NOTALLOWED (probe 403) with other words; the kept-card case is CPW-X-STALE-KEYS"
   },
   "CPB-ZERO-STEP": {
-   "substitute": false,
-   "why": "GAP: needs a Beacon stage (every charger excluded)"
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved"
+   },
+   "substitute": true,
+   "why": "SUBSTITUTE: the widget's zero-included key opens Excluded chargers directly (CPB-ZERO); the step with that choice is only the app's confirm sheet (DL-CONFIRM)"
   },
   "CPL-CIRC": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved (not shipped)"
+   },
    "substitute": true,
    "why": "the surface is not shipped (N/A until it is; the guard fails the day it appears)"
   },
   "CPL-INLINE": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved (not shipped)"
+   },
    "substitute": true,
    "why": "the surface is not shipped (N/A until it is; the guard fails the day it appears)"
   },
   "CPL-RECT": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved (not shipped)"
+   },
    "substitute": true,
    "why": "the surface is not shipped (N/A until it is; the guard fails the day it appears)"
   },
   "CPS-ALL": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved (not shipped)"
+   },
    "substitute": true,
    "why": "the surface is not shipped (N/A until it is; the guard fails the day it appears)"
   },
   "CPW-ALL-DOT": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved"
+   },
    "substitute": true,
    "why": "covered by CPW-ALL-REFRESH on 04-offer-check-failed (the dot overlays the ↻ button)"
   },
-  "CPW-X-CANSTOPFALSE": {
-   "substitute": false,
-   "why": "GAP: needs a catalog stage (canStop false)"
-  },
-  "CPW-X-HOLDUP-LEAVE": {
-   "substitute": false,
-   "why": "GAP: needs a catalog stage (hold time ran out)"
-  },
-  "CPW-X-HOLDUP-OPEN": {
-   "substitute": false,
-   "why": "GAP: needs a catalog stage (hold time ran out)"
-  },
-  "CPW-X-LAPSED-OPEN": {
-   "substitute": false,
-   "why": "GAP: needs a catalog stage (sign-in lapsed)"
-  },
-  "CPW-X-LAPSED-SIGNIN": {
-   "substitute": false,
-   "why": "GAP: needs a catalog stage (sign-in lapsed)"
-  },
-  "CPW-X-LATEDONE": {
-   "substitute": false,
-   "why": "GAP: needs a timed stage crossing its deadline mid-test"
-  },
-  "CPW-X-OFFERNODEADLINE-CHECK": {
-   "substitute": false,
-   "why": "GAP: needs a catalog stage (offer with no deadline)"
-  },
-  "CPW-X-OFFERNODEADLINE-LEAVE": {
-   "substitute": false,
-   "why": "GAP: needs a catalog stage (offer with no deadline)"
-  },
-  "CPW-X-PENDING-LEAVE": {
-   "substitute": false,
-   "why": "GAP: needs a catalog stage (in line, pending)"
-  },
-  "CPW-X-PROMPTUP-OPEN": {
-   "substitute": false,
-   "why": "GAP: needs a catalog stage (prompt past its deadline)"
-  },
-  "CPW-X-SNOOZENOW": {
-   "substitute": false,
-   "why": "GAP: needs a catalog stage (Auto's snooze failed)"
-  },
-  "CPW-X-SNOOZEUP-LEAVE": {
-   "substitute": false,
-   "why": "GAP: needs a catalog stage (snooze ended)"
-  },
-  "CPW-X-SNOOZEUP-OPEN": {
-   "substitute": false,
-   "why": "GAP: needs a catalog stage (snooze ended)"
-  },
-  "CPW-X-STALE-KEYS": {
-   "substitute": false,
-   "why": "GAP: needs the stub's unreachable-after-a-card mode"
-  },
   "CPW-X-STOP-STEP": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved"
+   },
    "substitute": true,
    "why": "covered by CPW-23-STOPANS (the same Stop step)"
-  },
-  "DI-X-TAPAGAIN": {
-   "substitute": false,
-   "why": "a Live Activity / island row with no stage case yet"
-  },
-  "DI-X-WORKING": {
-   "substitute": false,
-   "why": "a Live Activity / island row with no stage case yet"
   },
   "DL-CONFIRM": {
    "substitute": false,
    "why": "no case yet"
   },
   "DL-CPOPEN": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved"
+   },
    "substitute": true,
    "why": "decided by probe P7 and the Open app key rows (CPW-*-OPEN, LA-*-OPEN): a system open of chargepoint:// never reaches Hearth"
   },
@@ -6577,36 +8709,13 @@
    "why": "no case yet"
   },
   "LA-02A-NOTYET": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved"
+   },
    "substitute": true,
    "why": "covered by LA-11-NOTYET and LA-16-NOTYET (the same cancel intent)"
-  },
-  "LA-ALL-INERT": {
-   "substitute": false,
-   "why": "a Live Activity / island row with no stage case yet"
-  },
-  "LA-X-CANSTOPFALSE": {
-   "substitute": false,
-   "why": "a Live Activity / island row with no stage case yet"
-  },
-  "LA-X-LAPSED-OPEN": {
-   "substitute": false,
-   "why": "a Live Activity / island row with no stage case yet"
-  },
-  "LA-X-LAPSED-SIGNIN": {
-   "substitute": false,
-   "why": "a Live Activity / island row with no stage case yet"
-  },
-  "LA-X-OFFERNODEADLINE": {
-   "substitute": false,
-   "why": "a Live Activity / island row with no stage case yet"
-  },
-  "LA-X-PROMPTUP": {
-   "substitute": false,
-   "why": "a Live Activity / island row with no stage case yet"
-  },
-  "LA-X-STALE": {
-   "substitute": false,
-   "why": "a Live Activity / island row with no stage case yet"
   },
   "N-CP-BRAIN": {
    "substitute": false,
@@ -6633,8 +8742,13 @@
    "why": "no case yet"
   },
   "W-ALARM-TITLE": {
-   "substitute": false,
-   "why": "no case yet"
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved, with the guard (coverage.py SUBSTITUTE_GUARDS)"
+   },
+   "substitute": true,
+   "why": "not built: the Alarm widget has no details page or title link; the guard fails the day one is drawn"
   },
   "W-ALL-DISABLED": {
    "substitute": false,
@@ -6661,16 +8775,31 @@
    "why": "no case yet"
   },
   "W-DBG-CARPROBE": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved (DEBUG only)"
+   },
    "substitute": true,
    "why": "DEBUG-only widget, not in Release"
   },
   "W-DBG-READABLE": {
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved (DEBUG only)"
+   },
    "substitute": true,
    "why": "DEBUG-only widget, not in Release"
   },
   "W-DOORS-RUN": {
-   "substitute": false,
-   "why": "no case yet"
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved as N/A on iOS"
+   },
+   "substitute": true,
+   "why": "N/A on iOS: there is no Doors widget (an Android routine)"
   },
   "W-GARAGE-CHECK": {
    "substitute": false,
@@ -6705,12 +8834,22 @@
    "why": "no case yet"
   },
   "W-THERMO-LOCKCIRC": {
-   "substitute": false,
-   "why": "Lock Screen accessory: run by the accessory case when probe P9 can place one; else substitute"
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved as an EXCEPTION row: DL-THERMO's asserted landing plus the accessory's widgetURL guard"
+   },
+   "substitute": true,
+   "why": "EXCEPTION, substitute: a Lock Screen accessory can't be placed by a test (probe P9); its landing is DL-THERMO's (asserted), and coverage.py requires the accessory's widgetURL to stay the readings URL"
   },
   "W-THERMO-LOCKRECT": {
-   "substitute": false,
-   "why": "Lock Screen accessory: run by the accessory case when probe P9 can place one; else substitute"
+   "approval": {
+    "by": "glimpse-82",
+    "date": "2026-12-20",
+    "ruling": "approved as an EXCEPTION row: DL-THERMO's asserted landing plus the accessory's widgetURL guard"
+   },
+   "substitute": true,
+   "why": "EXCEPTION, substitute: a Lock Screen accessory can't be placed by a test (probe P9); its landing is DL-THERMO's (asserted), and coverage.py requires the accessory's widgetURL to stay the readings URL"
   },
   "W-THERMO-REFRESH-NOORIGIN": {
    "substitute": false,
@@ -6725,5 +8864,5 @@
    "why": "no case yet"
   }
  },
- "tableSha256": "c02d0ee58d1a575ac52cfca513b2ba9664a5d28ee357650c8683ff4dd1cf02db"
+ "tableSha256": "d69b5545d82fac6e9d67a1c1bcdf50ae7761235d035b8700654b81943db80146"
 }

@@ -8,7 +8,7 @@ cd "$t"; git init -q; git config user.email t@example.com; git config user.name 
 mkdir -p docs/tap-matrix releases/ios
 printf '| ID | Target | Expected | Today | Flag |\n|---|---|---|---|---|\n| R-1 | a | no-op | x | OK |\n| R-2 | b | no-op | x | OK |\n| R-3 | c | no-op | x | OK |\n' > docs/tap-matrix/intent-table.md
 echo '{"rows":[{"id":"R-1"},{"id":"R-2"},{"id":"R-3"}]}' > docs/tap-matrix/intent-table.json
-echo '{"notAutomated":{"R-3":{"why":"approved substitute","substitute":true}}}' > docs/tap-matrix/cases.json
+echo '{"notAutomated":{"R-3":{"why":"approved substitute","substitute":true,"approval":{"by":"glimpse-82","date":"2026-12-20","ruling":"approved"}}}}' > docs/tap-matrix/cases.json
 echo '{"rows":{}}' > docs/tap-matrix/known-failing.json
 echo code > app.swift; git add -A; git commit -qm base
 x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
@@ -42,7 +42,7 @@ reset() { git checkout -q "$x" 2>/dev/null; git checkout -q -B "case-$RANDOM"; m
 expect 1 "$x" "no record is refused"
 reset; rec "releases/ios/$x.json"; y="$(commit_rec record)"
 expect 0 "$y" "a passing record covers its record-only child"
-grep -q "R-3: substitute" "$o/summary.md" && echo "ok   I2: the approved substitute is printed in the job summary" || { echo "FAIL I2 summary"; exit 1; }
+grep -q "R-3: substitute: approved by glimpse-82, 2026-12-20" "$o/summary.md" && echo "ok   I2: the approved substitute is printed with its sign-off in the job summary" || { echo "FAIL I2 summary"; exit 1; }
 echo more >> app.swift; z="$(commit_rec code)"
 expect 1 "$z" "a code change after the run is refused"
 reset; rec "releases/ios/$x.json" 'r["result"]="failed"'; expect 1 "$(commit_rec bad)" "a failing record is refused"
@@ -65,6 +65,11 @@ reset; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="substitute"'; expect 
 reset; rec "releases/ios/$x.json" 'r["rows"][0]["result"]="unexpectedPass"'; expect 1 "$(commit_rec r2a)" "review 2: an open-bug row that passed (unexpectedPass) is refused"
 reset; rec "releases/ios/$x.json" 'r["mode"]["clean"]=False; r["mode"]["only"]="testCpWidget00"'; expect 1 "$(commit_rec r3a)" "review 3: a run with --only is refused"
 reset; rec "releases/ios/$x.json" 'del r["mode"]'; expect 1 "$(commit_rec r3b)" "review 3: a record with no run mode is refused"
+# A substitute with no sign-off (who and when) in cases.json is refused.
+reset; echo '{"notAutomated":{"R-3":{"why":"approved substitute","substitute":true}}}' > docs/tap-matrix/cases.json
+git add -A; git commit -qm unsigned; xu="$(git rev-parse HEAD)"; xs="$x"; ts="$tree"; x="$xu"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json"; expect 1 "$(commit_rec unsigned-rec)" "a substitute with no recorded sign-off is refused"
+x="$xs"; tree="$ts"
 # I2: a known-failing row passes only with its bug and ruling, and is printed by row.
 reset; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="knownFailing"'; expect 1 "$(commit_rec i2a)" "I2: knownFailing not in known-failing.json is refused"
 reset; echo '{"rows":{"R-2":{"bug":"QA-1"}}}' > docs/tap-matrix/known-failing.json; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="knownFailing"'
@@ -76,4 +81,27 @@ x="$x2"; tree="$(git rev-parse "$x^{tree}")"
 rec "releases/ios/$x.json" 'r["rows"][1]["result"]="knownFailing"'; : > "$o/summary.md"
 expect 0 "$(commit_rec i2c)" "I2: knownFailing with its bug and ruling is accepted"
 grep -q "R-2: knownFailing: QA-1 (F-999)" "$o/summary.md" && echo "ok   I2: the known-failing row is printed by row in the job summary" || { echo "FAIL I2 knownFailing summary"; exit 1; }
+# Scoped gates (owner approval 2026-12-20): the approval, once, on the commit it ran only.
+reset; rec "releases/ios/$x.json" 'r["rows"][1]["result"]="outOfScope"'; expect 1 "$(commit_rec unscoped-oos)" "an unscoped record with an outOfScope row is refused"
+reset
+cat > docs/tap-matrix/scopes.json <<'J'
+{"s": {"rows": ["R-1", "R-3"], "surfaces": ["a"], "outOfScope": "unchanged since TF 101, not gated",
+       "approval": {"id": "TF-1", "text": "scoped gate approved by owner", "by": "owner", "date": "2026-12-20", "uses": 1}}}
+J
+git add -A; git commit -qm scopes; x="$(git rev-parse HEAD)"; tree="$(git rev-parse "$x^{tree}")"
+SC='r["scope"]="s"; r["mode"]["scope"]="s"; r["rows"][1]["result"]="outOfScope"; r["outOfScope"]={"surfaces":["b"],"why":"unchanged since TF 101, not gated","rows":1}'
+AP='r["scopeApproval"]={"id":"TF-1","text":"scoped gate approved by owner","by":"owner","date":"2026-12-20","uses":1}'
+reset() { git checkout -q "$x" 2>/dev/null; git checkout -q -B "case-$RANDOM"; mkdir -p releases/ios; }
+reset; rec "releases/ios/$x.json" "$SC"; expect 1 "$(commit_rec sc-noapproval)" "scoped: a record without the owner approval is refused"
+reset; rec "releases/ios/$x.json" "$SC" "$AP" 'r["rows"][0]["result"]="outOfScope"'; expect 1 "$(commit_rec sc-inscope)" "scoped: an in-scope row can't be outOfScope"
+reset; rec "releases/ios/$x.json" "$SC" "$AP" 'r["mode"]["scope"]=""'; expect 1 "$(commit_rec sc-mode)" "scoped: a run whose mode doesn't name the scope is refused"
+reset; rec "releases/ios/$x.json" "$SC" "$AP"; : > "$o/summary.md"; ys="$(commit_rec sc-ok)"
+expect 0 "$ys" "scoped: with the owner approval, on the commit it ran, it is accepted"
+grep -q "SCOPED gate 's': scoped gate approved by owner" "$o/summary.md" && grep -q "Not gated: b" "$o/summary.md" \
+  && echo "ok   scoped: the summary says it is scoped, by whose approval, and what is not gated" || { echo "FAIL scoped summary"; cat "$o/summary.md"; exit 1; }
+echo x > releases/ios/notes.json; expect 1 "$(commit_rec sc-later)" "scoped: reused for a later commit (even record-only) is refused"
+git checkout -q "$ys"; git checkout -q -B "case-$RANDOM"; echo more >> app.swift; git add -A; git commit -qm code2; x3="$(git rev-parse HEAD)"
+xo="$x"; x="$x3"; tree="$(git rev-parse "$x^{tree}")"
+rec "releases/ios/$x.json" "$SC" "$AP"; expect 1 "$(commit_rec sc-twice)" "scoped: a second record citing the same approval is refused (one use)"
+x="$xo"
 echo "check_record: all gate tests passed"

@@ -12,7 +12,8 @@ ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
 - Hearth Brain at /api/hearth_brain/<instance>/phone/…: `snapshot` answers the current stage's
   snapshot (`<data>/stages/<id>.json`, its times moved to now); `command` answers 202 with the request
   id, and its request row runs for STUB_DELAY seconds, then finishes. Every other phone route: 200 {}.
-- Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|hang][, "ha": 401]} or {"probe": <http code>} (the brain
+- Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|hang][, "ha": 401]
+  [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|hang]} or {"probe": <http code>} (the brain
   answers that code, e.g. 403 not allowed, 503 unreachable); POST /_stub/reset; GET /_stub/log
   [?since=<seq>]; POST /_stub/event (the app's opened-URL notes, `TapMatrixSeams.noteOpened`).
 
@@ -25,7 +26,9 @@ from urllib.parse import parse_qs, urlparse
 
 LOCK = threading.Lock()
 LOG = []
-STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200}
+STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200,
+         "haPatch": {}, "serviceMode": "ok"}
+SERVICE_HANG_S = 90   # longer than any widget's own hold (it must give up first)
 DELAY = float(os.environ.get("STUB_DELAY", "2"))
 DATA = {"dir": None, "ha": {}}
 LOG_FILE = {"path": None}
@@ -94,6 +97,20 @@ def current_snapshot():
     body["now"] = now_iso()
     body["requests"] = rows
     return body
+
+
+def patched_states(states):
+    """The demo house's states with the group's overrides ({entity_id: {"state": …, "attributes": {…}}})."""
+    with LOCK:
+        patch = dict(STATE["haPatch"])
+    out = []
+    for s in states:
+        o = patch.get(s.get("entity_id"))
+        if o:
+            s = dict(s, state=o.get("state", s.get("state")),
+                     attributes=dict(s.get("attributes", {}), **o.get("attributes", {})))
+        out.append(s)
+    return out
 
 
 def settle(row, mode):
@@ -167,11 +184,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"message": "API running."})
         if p == "/api/config":
             return self.reply(200, ha.get("config", {}))
+        states = patched_states(ha.get("states", []))
         if p == "/api/states":
-            return self.reply(200, ha.get("states", []))
+            return self.reply(200, states)
         if p.startswith("/api/states/"):
             eid = p[len("/api/states/"):]
-            for s in ha.get("states", []):
+            for s in states:
                 if s.get("entity_id") == eid:
                     return self.reply(200, s)
             return self.reply(404, {"message": "Entity not found."})
@@ -188,6 +206,12 @@ class Handler(BaseHTTPRequestHandler):
         if p.startswith("/api/logbook/"):
             return self.reply(200, ha.get("logbook", "[]"))
         if p.startswith("/api/services/"):
+            with LOCK:
+                mode = STATE["serviceMode"]
+            if mode == "fail":
+                return self.reply(500, {"message": "tap-matrix stub service failure"})
+            if mode == "hang":
+                time.sleep(SERVICE_HANG_S)
             return self.reply(200, [])
         if p == "/auth/token":
             return self.reply(200, {"access_token": "tap-matrix-stub-token", "expires_in": 1800, "token_type": "Bearer"})
@@ -202,7 +226,9 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             probe = STATE["probe"]
         if probe != 200:
-            return self.reply(probe, {"error": f"stub-{probe}"})
+            # The brain's own reasons where the phone reads them (HaBrain.brainReason).
+            reason = {409: "not-bound", 501: "brain-too-old"}.get(probe, f"stub-{probe}")
+            return self.reply(probe, {"error": reason})
         if endpoint == "snapshot" and method == "GET":
             snap = current_snapshot()
             if snap is None:
@@ -240,6 +266,9 @@ class Handler(BaseHTTPRequestHandler):
             if isinstance(parsed.get("ha"), int):
                 with LOCK:
                     STATE["ha"] = parsed["ha"]
+            with LOCK:   # every stage post sets these (absent = the demo house as is, services answer)
+                STATE["haPatch"] = parsed.get("haPatch") if isinstance(parsed.get("haPatch"), dict) else {}
+                STATE["serviceMode"] = parsed.get("serviceMode") if parsed.get("serviceMode") in ("ok", "fail", "hang") else "ok"
             if parsed.get("commandMode") in ("ok", "fail", "hang"):
                 with LOCK:
                     STATE["commandMode"] = parsed["commandMode"]

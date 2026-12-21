@@ -29,4 +29,32 @@ res failed;  check "passed knownFailing"   "review 2: with the owner's ruling th
 res failed;  check "failed knownFailing"   "review 3: a run with --only fails the record" "$t/dirty.json"
 printf '{"builtFrom":"%s","tree":"%s","app":"%s","widgets":"%s","testBundle":"%s"}\n' "$(printf 'b%.0s' $(seq 1 40))" "$tree" "$h" "$h" "$h" > "$t/build.json"
 res failed;  check "failed knownFailing"   "C1: a build from another commit fails the record"
+# A substitute is a verdict only with its sign-off: unsigned, the row is notRun and the record fails.
+printf '{"builtFrom":"%s","tree":"%s","app":"%s","widgets":"%s","testBundle":"%s"}\n' "$sha" "$tree" "$h" "$h" "$h" > "$t/build.json"
+printf '{"group":"g","row":"R-OK","target":"a","result":"passed"}\n{"group":"g","row":"R-OK","target":"b","result":"passed"}\n' > "$t/r.jsonl"
+echo '{"notAutomated":{"R-BUG":{"why":"w","substitute":true}}}' > docs/tap-matrix/cases.json
+got="$(run)"; [ "$got" = "failed notRun" ] && echo "ok   an unsigned substitute is notRun (the record fails)" || { echo "FAIL unsigned: $got"; exit 1; }
+echo '{"notAutomated":{"R-BUG":{"why":"w","substitute":true,"approval":{"by":"glimpse-82","date":"2026-12-20"}}}}' > docs/tap-matrix/cases.json
+got="$(run)"; [ "$got" = "passed substitute" ] && echo "ok   a signed substitute is a verdict" || { echo "FAIL signed: $got"; exit 1; }
+python3 -I -c 'import json,sys; a=json.load(open(sys.argv[1]))["approvals"]; assert a and a[0]["by"]=="glimpse-82" and a[0]["id"]=="R-BUG"' "$t/out.json" \
+  && echo "ok   the record lists the sign-off in its approvals" || { echo "FAIL approvals"; exit 1; }
+# A scoped run: only the scope's rows get verdicts; the rest are outOfScope, with the owner approval.
+echo '{"notAutomated":{}}' > docs/tap-matrix/cases.json
+cat > docs/tap-matrix/scopes.json <<'J'
+{"s": {"rows": ["R-OK"], "surfaces": [], "outOfScope": "unchanged since TF 101, not gated",
+       "approval": {"id": "TF-1", "text": "scoped gate approved by owner", "by": "owner", "date": "2026-12-20"}}}
+J
+printf '{"group":"g","row":"R-OK","target":"a","result":"passed"}\n{"group":"g","row":"R-BUG","target":"b","result":"failed"}\n' > "$t/r.jsonl"
+echo '{"clean":true,"scope":"s"}' > "$t/scoped.json"; rm -f "$t/out.json"
+python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$t/r.jsonl" --coverage "$t/cov.json" --out "$t/out.json" \
+  --build "$t/build.json" --mode "$t/scoped.json" --scope s >/dev/null
+python3 -I -c '
+import json,sys; r=json.load(open(sys.argv[1])); v={x["id"]:x["result"] for x in r["rows"]}
+assert r["result"]=="passed" and v=={"R-OK":"passed","R-BUG":"outOfScope"} and r["scope"]=="s" and r["scopeApproval"]["id"]=="TF-1", r
+assert r["outOfScope"]["why"]=="unchanged since TF 101, not gated"' "$t/out.json" \
+  && echo "ok   scoped: out-of-scope rows are outOfScope (their failures not gated); the approval is in the record" || { echo "FAIL scoped record"; exit 1; }
+echo '{"s": {"rows": ["R-OK"], "outOfScope": "x"}}' > docs/tap-matrix/scopes.json
+python3 -I scripts/tap-matrix/record.py --sha "$sha" --results "$t/r.jsonl" --coverage "$t/cov.json" --out "$t/out2.json" \
+  --build "$t/build.json" --mode "$t/scoped.json" --scope s >/dev/null && { echo "FAIL scoped with no approval wrote a record"; exit 1; } \
+  || echo "ok   scoped: a scope with no owner approval writes no record"
 echo "record: all writer tests passed"

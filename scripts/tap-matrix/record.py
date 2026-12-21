@@ -12,7 +12,7 @@ The record is never overwritten (an existing file is an error). Standard library
 Usage: record.py --sha SHA --results R.jsonl --coverage C.json --out releases/ios/SHA.json
        [--xcode V] [--runtime V] [--device NAME] [--evidence DIR] [--started ISO] [--configs a,b]
 """
-import argparse, collections, datetime, hashlib, json, os, re, sys
+import argparse, collections, datetime, fnmatch, hashlib, json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -38,10 +38,17 @@ def main():
     ap = argparse.ArgumentParser()
     for a in ("--sha", "--results", "--coverage", "--out"):
         ap.add_argument(a, required=True)
-    for a in ("--xcode", "--runtime", "--device", "--evidence", "--started", "--configs", "--build", "--mode"):
+    for a in ("--xcode", "--runtime", "--device", "--evidence", "--started", "--configs", "--build", "--mode", "--scope"):
         ap.add_argument(a, default="")
     args = ap.parse_args()
     docs = os.path.join(REPO, "docs", "tap-matrix")
+    # A scoped gate (scopes.json): only the scope's rows get verdicts; the rest are outOfScope.
+    scope = None
+    if args.scope:
+        scope = json.load(open(os.path.join(docs, "scopes.json"), encoding="utf-8")).get(args.scope)
+        if not scope or not (scope.get("approval") or {}).get("text"):
+            print(f"record: scope {args.scope!r} has no owner approval in scopes.json"); return 2
+    in_scope = (lambda rid: True) if scope is None else (lambda rid: any(fnmatch.fnmatchcase(rid, p) for p in scope["rows"]))
     table = json.load(open(os.path.join(docs, "intent-table.json"), encoding="utf-8"))["rows"]
     cases = json.load(open(os.path.join(docs, "cases.json"), encoding="utf-8"))
     known = json.load(open(os.path.join(docs, "known-failing.json"), encoding="utf-8")).get("rows", {})
@@ -51,6 +58,9 @@ def main():
     by_row = collections.defaultdict(list)
     harness, unmapped = [], []
     for r in results:
+        if r.get("row") not in ("*", None) and not str(r.get("row", "")).startswith(("UNMAPPED", "AMBIGUOUS")) \
+                and not in_scope(r["row"]):
+            continue   # a shared group's out-of-scope row: not gated by this scope
         if r.get("row") == "*":
             harness.append(r)
         elif str(r.get("row", "")).startswith("UNMAPPED"):
@@ -67,7 +77,9 @@ def main():
         # or, if every case passed, it is an unexpected pass: the fix landed and the table must say so,
         # or the assertion is blind. Either way the record can't pass until a human looks.
         bug = re.search(r"QA-\d+", t.get("flag", "")) if "MISMATCH" in t.get("flag", "").upper() else None
-        if got:
+        if not in_scope(rid):
+            entry = {"id": rid, "result": "outOfScope", "why": scope["outOfScope"]}
+        elif got:
             failed = [g for g in got if g.get("result") != "passed"]
             entry = {"id": rid, "result": "failed" if failed else "passed", "cases": len(got), "failedCases": len(failed)}
             if failed:
@@ -84,14 +96,20 @@ def main():
                 entry["result"] = "knownFailing"; entry["allowed"] = True
                 entry["bug"] = f"{known[rid]['bug']} ({known[rid]['ruling']})"
         elif rid in not_auto:
-            entry = {"id": rid, "result": "substitute" if not_auto[rid].get("substitute") else "notRun",
-                     "why": not_auto[rid].get("why")}
+            approval = not_auto[rid].get("approval") or {}
+            signed = bool(not_auto[rid].get("substitute") and approval.get("by"))
+            entry = {"id": rid, "result": "substitute" if signed else "notRun", "why": not_auto[rid].get("why")}
+            if signed:
+                entry["approval"] = approval
         else:
             entry = {"id": rid, "result": "notRun", "why": "no case ran (a harness gap or a skipped group)"}
         counts[entry["result"]] += 1
         rows.append(entry)
     total_cases = sum(len(v) for v in by_row.values())
     failed_cases = sum(1 for v in by_row.values() for g in v if g.get("result") != "passed")
+    # A failed case on no table row (AMBIGUOUS: a locator matched more than one element) fails the run.
+    ids = {t["id"] for t in table}
+    stray = [g for k, v in by_row.items() if k not in ids for g in v if g.get("result") != "passed"]
     # C1: the record is bound to the build that ran: built from this exact commit and its tree, with
     # every product hashed. A build from another commit (or of unknown origin) can't pass.
     build = json.load(open(args.build, encoding="utf-8")) if args.build and os.path.exists(args.build) else {}
@@ -99,13 +117,13 @@ def main():
     build_ok = (build.get("builtFrom") == args.sha and build.get("tree") == tree
                 and all(isinstance(build.get(k), str) and len(build[k]) == 64 for k in ("app", "widgets", "testBundle")))
     # I1: every intent-table row has exactly one verdict from the allowed set; anything else fails.
-    allowed = {"passed", "substitute", "knownFailing"}   # (unexpectedPass and blocking knownFailing fail below)
+    allowed = {"passed", "substitute", "knownFailing"} | ({"outOfScope"} if scope else set())
     unknown = [r["id"] for r in rows if r["result"] not in allowed]
     # Review item 3: a gating run is a clean run (no --only, no reused build, no override env).
     mode = json.load(open(args.mode, encoding="utf-8")) if args.mode and os.path.exists(args.mode) else {"clean": False}
     blocking_known = [r["id"] for r in rows if r["result"] == "knownFailing" and not r.get("allowed")]
     passed = (mode.get("clean") is True and not blocking_known and counts["unexpectedPass"] == 0
-              and build_ok and not unknown and counts["failed"] == 0 and counts["notRun"] == 0 and not harness and not unmapped
+              and build_ok and not unknown and counts["failed"] == 0 and not stray and counts["notRun"] == 0 and not harness and not unmapped
               and coverage.get("unmapped", 1) == 0 and not coverage.get("problems"))
     record = {
         "sha": args.sha, "result": "passed" if passed else "failed", "runner": "scripts/tap-matrix/run.sh",
@@ -119,13 +137,23 @@ def main():
         "counts": dict(counts),
         "cases": {"total": total_cases, "passed": total_cases - failed_cases, "failed": failed_cases},
         "drawnWithoutRow": [{"target": u.get("target"), "group": u.get("group")} for u in unmapped],
-        "harnessFaults": [{"group": h.get("group"), "target": h.get("target"), "detail": h.get("detail")} for h in harness],
+        "harnessFaults": [{"group": h.get("group"), "target": h.get("target"), "detail": h.get("detail")} for h in harness]
+                         + [{"group": g.get("group"), "target": g.get("target"), "detail": g.get("detail")} for g in stray],
         "build": dict(build, ok=build_ok, treeAtSha=tree),
         "mode": mode,
         "overrides": [{"id": r["id"], "result": r["result"], "why": r.get("why") or r.get("bug")}
                       for r in rows if r["result"] in ("substitute", "knownFailing")],
+        # Every substitute with who signed it off, when, and the ruling's words.
+        "approvals": [dict(r["approval"], id=r["id"], reason=r.get("why")) for r in rows if r.get("approval")],
         "rows": rows, "evidence": args.evidence,
     }
+    if scope is not None:
+        record["scope"] = args.scope
+        record["scopeApproval"] = scope["approval"]
+        groups = cases.get("groups", [])
+        gated = {g["surface"] for g in groups if g["surface"] in scope.get("surfaces", [])}
+        record["outOfScope"] = {"surfaces": sorted({g["surface"] for g in groups} - gated),
+                                "why": scope["outOfScope"], "rows": counts["outOfScope"]}
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     fd = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)   # never overwrite a record
     with os.fdopen(fd, "w") as f:
