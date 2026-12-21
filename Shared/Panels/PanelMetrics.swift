@@ -117,7 +117,9 @@ enum PanelMetrics {
     /// Under a roomy tile's glyph, before the name.
     static let tileGlyphBottomGap: CGFloat = 1
     static let tileLineGap: CGFloat = 1
-    /// A tile's name takes two lines, then ends in "…"; it is never shrunk.
+    /// Grid tiles (Favourites, Quick actions) take their name lines and sizes from `panelTilePlan`
+    /// (whole words, two lines at most, one shared step down, never "…"); the paged Lights tiles
+    /// still use this.
     static let tileNameLines = 2
     static let nameShrink: CGFloat = 0.85
     /// A reading is a fixed word ("Unavailable"): beside its glyph in half a compact card at
